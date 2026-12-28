@@ -183,6 +183,9 @@ internal sealed partial class TotalLoweringContext
     // Only the developer census lowers a finalizer body. It checks the base
     // finalizer chain before admitting this context.
     internal bool AdmitsDestructor { get; init; }
+    // A checked call needs the accessor's contract, not a separately lowered
+    // event body. Only the callee precondition check enables this signature.
+    internal bool BindsEventAccessorContract { get; set; }
     internal bool AwaitsAsync { get; set; }
     // The frame of an async callee whose call is not awaited: its task is
     // stored, returned or passed on, so its exceptions fault that task.
@@ -338,11 +341,12 @@ internal sealed partial class TotalLoweringContext
 
     // The receiver an instance member of a C# 14 extension block declares:
     // `extension(Box b) { int Get() => b.N; }`. It is a by-value parameter of
-    // the block, not `this`, so it may be null.
+    // the block, not `this`, so it may be null. A type parameter of the block
+    // is opaque, as one of a generic method is.
     internal static IParameterSymbol? ExtensionReceiver(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return method is { IsStatic: false, MethodKind: MethodKind.Ordinary, ContainingType: { TypeParameters.IsEmpty: true } owner } &&
+        return method is { IsStatic: false, MethodKind: MethodKind.Ordinary, ContainingType: { } owner } &&
             RoslynVersionCompatibility.IsExtension(owner) &&
             RoslynVersionCompatibility.ExtensionParameter(owner) is { RefKind: RefKind.None, Type.IsRefLikeType: false } receiver
             ? receiver : null;
@@ -459,6 +463,7 @@ internal sealed partial class TotalLoweringContext
     // to it are a separate concern, so only a body-free method is excluded.
     internal bool HasScalarSignature => (Target.IsStatic || AdmitsAnonymousFunction && Target.MethodKind == MethodKind.AnonymousFunction ||
         AdmitsDestructor && Target.MethodKind == MethodKind.Destructor ||
+        BindsEventAccessorContract && Target.MethodKind is MethodKind.EventAdd or MethodKind.EventRemove ||
         Target.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or
         MethodKind.PropertySet or MethodKind.Constructor or MethodKind.LocalFunction or MethodKind.ExplicitInterfaceImplementation &&
         !Target.IsAbstract) &&

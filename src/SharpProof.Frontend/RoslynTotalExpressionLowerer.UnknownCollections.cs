@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using SharpProof.Ir;
 
@@ -17,6 +18,9 @@ namespace SharpProof.Frontend;
 // runs code the model does not see. A builder method is one unknown call that
 // takes every value. Nothing is known of the contents, and nothing of the type
 // the compiler picked.
+//
+// `[]` of a class declared here is `new T()`, so it is admitted where that
+// constructor may run as an unknown call.
 //
 // A callee keeps its earlier handling, an unknown call: the worker cannot replay
 // a counterexample about some of these values.
@@ -142,15 +146,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (type is IArrayTypeSymbol array)
         {
             // An array that Task.WhenAll takes belongs to the fork-join analysis.
+            // The array is a reference whatever it holds, so a struct or type-parameter element is as unknown as
+            // any other. An array of arrays has no reference domain.
             return array.IsSZArray && CSharpOperationSemantics.IsReferenceDomain(array) &&
-                (CSharpOperationSemantics.IsScalar(array.ElementType) || CSharpOperationSemantics.IsReferenceDomain(array.ElementType)) &&
                 !(collection.Parent is IArgumentOperation { Parent: IInvocationOperation invocation } && IsForkJoinJoin(invocation.TargetMethod))
                 ? UnknownCollectionShape.Compiler : null;
         }
         // A type declared in this compilation has code whose contracts an
         // unknown call would not check.
         if (type is not INamedTypeSymbol named || !named.DeclaringSyntaxReferences.IsEmpty)
-        { return null; }
+        { return type is INamedTypeSymbol source ? SourceCollectionShape(collection, source) : null; }
         if (named.TypeKind == TypeKind.Interface)
         { return IsFrameworkCollectionInterface(named) ? UnknownCollectionShape.Compiler : null; }
         var construct = collection.ConstructMethod;
@@ -159,8 +164,32 @@ internal sealed partial class RoslynTotalExpressionLowerer
             : construct.MethodKind != MethodKind.Constructor
                 ? construct.IsStatic && construct.Parameters.Length == 1 ? UnknownCollectionShape.Builder : null
             // Which Add the compiler calls is not exposed, so elements need a class whose own Add it is.
-            : named.TypeKind == TypeKind.Class && construct.Parameters.IsEmpty && (collection.Elements.IsEmpty || IsFrameworkAddCollection(named))
+            : named.TypeKind == TypeKind.Class && (construct.Parameters.IsEmpty || IsEmptyBrackets(collection) && TakesNoWrittenArgument(construct)) &&
+                (collection.Elements.IsEmpty || IsFrameworkAddCollection(named))
                 ? UnknownCollectionShape.Class : null;
+    }
+
+    // Only the constructor of a class declared here runs, as `new T()` does, and
+    // that construction is admitted first.
+    private UnknownCollectionShape? SourceCollectionShape(ICollectionExpressionOperation collection, INamedTypeSymbol type)
+    {
+        return type.TypeKind == TypeKind.Class && IsEmptyBrackets(collection) &&
+            collection.ConstructMethod is { MethodKind: MethodKind.Constructor } declared && TakesNoWrittenArgument(declared) &&
+            _factory.GetTypeInfo(_context.Type(type)).Kind == IrTypeKind.Reference &&
+            SourceCollectionConstruction?.Invoke(declared) == true
+            ? UnknownCollectionShape.Class : null;
+    }
+
+    // `[with(...)]` has no element either, but it passes arguments.
+    private static bool IsEmptyBrackets(ICollectionExpressionOperation collection)
+    {
+        return collection.Syntax is CollectionExpressionSyntax { Elements.Count: 0 };
+    }
+
+    // The compiler passes only defaults and an empty `params` array.
+    private static bool TakesNoWrittenArgument(IMethodSymbol constructor)
+    {
+        return constructor.Parameters.All(static parameter => parameter.RefKind == RefKind.None && (parameter.IsOptional || parameter.IsParams));
     }
 
     private static bool IsFrameworkCollectionInterface(INamedTypeSymbol type)

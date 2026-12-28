@@ -4,6 +4,38 @@ namespace SharpProof.Frontend;
 // reached from one condition there, in the same order as before.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
+    private IrTerm SizeOf(ISizeOfOperation operation, IrBlockId block)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var operand = _context.RuntimeType(operation.TypeOperand);
+        var primitive = CSharpOperationSemantics.ScalarSpecialType(operand);
+        // A closed generic call may specialize a type parameter to a primitive
+        // or enum even when Roslyn supplied no constant for the declaration.
+        if (primitive == SpecialType.System_Boolean)
+        { return _factory.Integer(1); }
+        if (CSharpOperationSemantics.TryGetScalarInteger(primitive, out var integer))
+        { return _factory.Integer(integer.BitWidth / 8); }
+        if (primitive == SpecialType.System_Single)
+        { return _factory.Integer(4); }
+        if (primitive == SpecialType.System_Double)
+        { return _factory.Integer(8); }
+        if (primitive == SpecialType.System_Decimal)
+        { return _factory.Integer(16); }
+        if (primitive is SpecialType.System_IntPtr or SpecialType.System_UIntPtr ||
+            operand.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer)
+        {
+            // The target can run in either a 32-bit or a 64-bit process.
+            return _factory.Conditional(Unknown(operation, block), _factory.Integer(4), _factory.Integer(8));
+        }
+        var size = Unknown(operation, block, _factory.IntegerType);
+        // Unmanaged structs, including empty ones, occupy at least one byte.
+        // Their padding and layout depend on the runtime.
+        return operand.IsUnmanagedType
+            ? _factory.Conditional(_factory.Binary(IrBinaryOperator.GreaterThan, size, _factory.Integer(0)), size, _factory.Integer(1))
+            : size;
+    }
+
     // new T[n], with or without constant initializer values.
     private TotalBodyValue LowerArrayCreation(IOperation operation, IArrayCreationOperation arrayCreation, IrBlockId block, int depth)
     {
@@ -33,7 +65,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     // An array initializer or collection expression whose elements are
     // evaluated and stored one by one. A scalar element is stored with its
-    // value. A string array argument also retains its elements for replay.
+    // value. Direct string and params object array arguments retain their elements for replay.
     // Other elements are stored as effects only.
     private TotalBodyValue LowerElementwiseArray(IOperation operation, ImmutableArray<IOperation> elements, IrBlockId block, int depth)
     {
@@ -66,10 +98,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 }
                 if (operation is IArrayCreationOperation
                     {
-                        Parent: IArgumentOperation,
-                        Type: IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_String }
+                        Parent: IArgumentOperation argument,
+                        Type: IArrayTypeSymbol arrayType
                     } &&
-                    lowered.Value.Type == _factory.StringType)
+                    (arrayType.ElementType.SpecialType == SpecialType.System_String && lowered.Value.Type == _factory.StringType ||
+                        arrayType.ElementType.SpecialType == SpecialType.System_Object && argument.Parameter?.IsParams == true &&
+                        lowered.Value.Type == _factory.ObjectType))
                 { _builder.ElementStore(block, _context.FreshWriteSite(element), array, _factory.Integer(index), lowered.Value); }
                 else
                 { ElementWrite(block, _context.FreshWriteSite(element), array); }

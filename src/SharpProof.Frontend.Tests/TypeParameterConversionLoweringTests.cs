@@ -23,6 +23,11 @@ public sealed class TypeParameterConversionLoweringTests
     [TestCase("System.IDisposable Target<T>(T x) where T : System.IDisposable { return x; }", 1, new string[0], false)]
     [TestCase("U Target<T, U>(T x) where T : U { return x; }", 1, new string[0], false)]
     [TestCase("T Target<T>(object o) where T : class { return o as T; }", 0, new string[0], true)]
+    [TestCase("T? Target<T>(object o) where T : struct { return (T?)o; }", 0, new[] { Cast }, false)]
+    [TestCase("T? Target<T>(object o) where T : struct { return o as T?; }", 0, new string[0], false)]
+    [TestCase("T? Target<T>(System.IComparable o) where T : struct, System.IComparable { return (T?)o; }", 0, new[] { Cast }, false)]
+    [TestCase("uint? Target<T>(T input) { return input as uint?; }", 1, new string[0], false)]
+    [TestCase("int? Target<T>(T input) where T : class { return input as int?; }", 0, new string[0], false)]
     [TestCase("System.IDisposable Target<T>(T x) { return x as System.IDisposable; }", 1, new string[0], true)]
     [TestCase("T Target<T>(T x) { return (T)x; }", 0, new string[0], false)]
     public void AConversionBoxesOrUnboxes(string members, int allocations, string[] thrown, bool asks)
@@ -74,8 +79,8 @@ public sealed class TypeParameterConversionLoweringTests
             Is.EqualTo(allocations));
     }
 
-    // A nullable of a type parameter is not one of these conversions, and neither is one whose operand does not lower.
-    [TestCase("T? Target<T>(object o) where T : struct { return (T?)o; }")]
+    // An operand that does not lower still blocks the conversion.
+    [TestCase("T? Target<T>(int x) where T : struct { return (T?)(object)((nint)x + 1).ToString(); }")]
     [TestCase("T Target<T>(int x) { return (T)(object)((nint)x + 1).ToString(); }")]
     public void OtherConversionsStayUnlowered(string members)
     {

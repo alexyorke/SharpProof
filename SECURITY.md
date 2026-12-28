@@ -22,4 +22,4 @@ Supported hosts, SDK and MSBuild requirements, and what the release workflow doe
 
 `docker compose run --rm tooling security` runs the dependency audit and full Release build with banned-API enforcement. These checks are separate from ordinary PR tests; passing them is not a blanket security guarantee.
 
-See the [repository security runbook](eng/security/README.md) for enforced GitHub controls, CodeQL merge protection, image servicing, release qualification, and package provenance verification.
+See the [repository security runbook](eng/security/README.md) for enforced GitHub controls, merge protection, image servicing, release qualification, and package provenance verification.

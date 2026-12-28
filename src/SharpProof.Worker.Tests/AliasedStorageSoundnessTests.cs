@@ -44,6 +44,41 @@ public sealed class AliasedStorageSoundnessTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
     }
 
+    [TestCase("var a = new int[1]; ref int r = ref a[0]; r = 5; return a[0] == 5;")]
+    [TestCase("var a = new int[1]; ref var r = ref a[0]; a[0] = 2; return r == 2;")]
+    [TestCase("var a = new int[2]; var i = 0; ref int r = ref a[i]; i = 1; r++; return a[0] == 1 && a[1] == 0;")]
+    [TestCase("var b = new int[1]; var a = b; ref int r = ref a[0]; a = new int[1]; r += 7; return b[0] == 7 && a[0] == 0;")]
+    [TestCase("var a = new bool[1]; ref readonly bool r = ref a[0]; a[0] = true; return r;")]
+    [TestCase("var a = new int[1]; try { ref int r = ref a[1]; return false; } catch { return true; }")]
+    public async Task ARefLocalIsTheElementItWasBoundTo(string body)
+    {
+        var claim = await Single("public static class C { public static bool M() { Contract.Ensures(Contract.Result<bool>()); " +
+            body + " } }");
+
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
+    }
+
+    [TestCase("x[0] = 1; ref int r = ref y[0]; r = 2; return x[0] == 1;")]
+    [TestCase("x[0] = 1; ref int r = ref x[0]; r = 2; return x[0] == 1;")]
+    [TestCase("ref int r = ref x[0]; var before = r; y[0] = before + 1; return r == before;")]
+    public async Task AnAliasedElementIsNotACopy(string body)
+    {
+        var claim = await Single("public static class C { public static bool M(int[] x, int[] y) { " +
+            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+
+        Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+    }
+
+    [TestCase("ref int r = ref a[0]; r = 1;")]
+    [TestCase("ref int r = ref a[0]; r++;")]
+    [TestCase("ref int r = ref a[0]; r += 2;")]
+    public async Task AWriteThroughARefLocalIsNotPure(string body)
+    {
+        var claim = await Single("public static class C { [EnforcePure] public static void M(int[] a) { " + body + " } }");
+
+        Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+    }
+
     [TestCase("static void G(ref int v, Action a) { a(); }", "var x = 0; G(ref x, () => x = 5); return x;", 0)]
     [TestCase("static int G(ref int v, Action a) { a(); return v; }", "var x = 0; Action a = () => x = 5; return G(ref x, a);", 0)]
     [TestCase("static int G(out int v, Action a) { v = 1; a(); return v; }", "int x; return G(out x, () => x = 5);", 1)]

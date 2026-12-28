@@ -269,6 +269,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             RootClosure = closure,
             RootClosureFrame = rootClosureFrame,
             RootClosureFields = rootClosureFields,
+            ElementAliasLocals = ElementAliasLocals(graph),
             Spend = SpendRegion,
             Calls = _calls,
             PrepareEmptyArray = _calls == null ? null : _calls.PrepareEmptyArray,
@@ -284,6 +285,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             InitializedStatic = InitializedStaticValue,
             ImmutableStatic = HoldsImmutableStatic,
             SourceConstruction = InlineSourceConstruction,
+            SourceCollectionConstruction = AdmitsSourceCollectionConstruction,
             SourceSetter = InlineSourceSetter,
             FreshReceiver = freshReceiver,
             AllowObjectWidening = _calls?.MetadataRequiresEnabled == true,
@@ -300,10 +302,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             DelegateBinding = _calls == null ? null : _calls.CanBindDelegate,
             ExceptionTarget = _frame == null ? null : (kind, site) => site.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(site)) : (_frame.Search(kind, site, static target => target.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(target)) : (target)))
         };
+        _expressions.PlanCapturedHoles(graph);
         EmitClosureFrame(entry, graph.OriginalOperation, includeAnonymous: closure == null);
         if (graph.OriginalOperation.Language != LanguageNames.VisualBasic)
         {
-            var continuation = LowerRootConstructionInitializers(entry);
+            var continuation = LowerRootConstructionInitializers(entry, graph.OriginalOperation);
             _builder.Goto(continuation, structural, _blocks[graph.Blocks[0]]);
         }
         EmitAsyncEntry(_blocks[graph.Blocks[0]], graph.OriginalOperation);
@@ -544,6 +547,15 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private IrBlockId Statement(IOperation operation, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var next = StatementOperation(operation, block);
+        return operation is IFlowCaptureOperation capture && _emission?.IsElided(operation) != true
+            ? _expressions.AppendCapturedHole(capture.Id, next)
+            : next;
+    }
+
+    private IrBlockId StatementOperation(IOperation operation, IrBlockId block)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         SpendRegion();
         if (_context.TryGetSpecificationAssumption(operation, out var assumption, out var site))
         {
@@ -608,13 +620,42 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             // The location of a conditional ref store depends on the selected
             // path. Recording one field or property would redirect every arm.
             case IFlowCaptureOperation merged when _mergedCaptures?.Contains(merged.Id) == true &&
-                _context.IsStoreTargetCapture(merged.Id) && merged.Value is IFieldReferenceOperation or IPropertyReferenceOperation:
+                _context.IsStoreTargetCapture(merged.Id) && merged.Value is IFieldReferenceOperation or IPropertyReferenceOperation or
+                    IArrayElementReferenceOperation { Type.SpecialType: SpecialType.System_String }:
                 Abstain(new(_context.Site(merged.Value), FrontendAbstention.UnsupportedControlFlow));
                 return block;
             case IFlowCaptureOperation { Value: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } thisCapture
                 when _expressions.IsImplicitThis(thisCapture.Value) && _mergedCaptures?.Contains(thisCapture.Id) != true:
                 _context.RecordThisCapture(thisCapture.Id);
                 return block;
+            // A string array coalescing store holds the array and index, not
+            // just the element value. The following capture reads that place
+            // before the right-hand side can replace either operand.
+            case IFlowCaptureOperation
+            {
+                Value: IArrayElementReferenceOperation
+                {
+                    ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_String },
+                    Indices.Length: 1, Syntax.Parent.RawKind: (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression
+                } element
+            } arrayCapture when _expressions.AllowOpaqueCalls && IsRootBody() && _context.IsStoreTargetCapture(arrayCapture.Id) &&
+                CSharpOperationSemantics.IsModeledElementAccess(element):
+                {
+                    var array = _expressions.PinStoreReceiver(element.ArrayReference, block);
+                    if (!array.Classification.IsExact)
+                    {
+                        Abstain(new(_context.Site(element.ArrayReference), array.Classification.Abstention));
+                        return array.Continuation;
+                    }
+                    var index = _expressions.PinStoreReceiver(element.Indices[0], array.Continuation);
+                    if (!index.Classification.IsExact)
+                    {
+                        Abstain(new(_context.Site(element.Indices[0]), index.Classification.Abstention));
+                        return index.Continuation;
+                    }
+                    _context.RecordArrayElementCapture(arrayCapture.Id, element);
+                    return index.Continuation;
+                }
             // A span element captured only as the target of an assignment: the
             // getter and its bounds check run here, before the right-hand side.
             case IFlowCaptureOperation { Value: IPropertyReferenceOperation element } spanCapture
@@ -646,6 +687,18 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     { Abstain(new(_context.Site(propertyReceiver), pinned.Classification.Abstention)); }
                     _context.RecordPropertyCapture(otherPropertyCapture.Id, otherProperty);
                     return pinned.Continuation;
+                }
+            // An indexer of an object: its receiver and indices are evaluated
+            // here. Only the body being verified is admitted, so a callee that
+            // holds one stays an unknown call.
+            case IFlowCaptureOperation { Value: IPropertyReferenceOperation { Arguments.Length: > 0 } indexer } indexerCapture
+                when IsRootBody() && _context.IsStoreTargetCapture(indexerCapture.Id) &&
+                    _expressions.PinIndexerStoreTarget(indexer, block) is { } held:
+                {
+                    if (!held.Classification.IsExact)
+                    { Abstain(new(_context.Site(indexer), held.Classification.Abstention)); }
+                    _context.RecordPropertyCapture(indexerCapture.Id, indexer);
+                    return held.Continuation;
                 }
             case IFlowCaptureOperation
             {
@@ -743,6 +796,15 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             PreservedSourceCalls = _preservedSourceCalls == null ? ImmutableDictionary<IrCallInstruction, IMethodSymbol>.Empty : _preservedSourceCalls.ToImmutable(),
             CallPreconditions = _callPreconditions == null ? ImmutableDictionary<IrAssignInstruction, TotalCallPrecondition>.Empty : _callPreconditions.ToImmutable()
         };
+    }
+
+    // An element alias writes like an element store, so it needs the same
+    // lowering that admits those.
+    private ImmutableHashSet<ILocalSymbol> ElementAliasLocals(ControlFlowGraph graph)
+    {
+        return _preserveSourceCall == null && _calls?.OpaqueCalls == true
+            ? RoslynTotalExpressionLowerer.ElementAliasesOf(graph, _context.Target, SpendRegion)
+            : ImmutableHashSet<ILocalSymbol>.Empty.WithComparer(SymbolEqualityComparer.Default);
     }
 
     private bool HasUnsupportedRegion(ControlFlowRegion region)

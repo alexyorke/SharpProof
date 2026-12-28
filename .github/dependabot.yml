@@ -50,13 +50,8 @@ updates:
       default-days: 7
     schedule:
       interval: "weekly"
-    # The CodeQL init and analyze steps must use one version, so they update together.
-    groups:
-      codeql-action:
-        patterns:
-          - "github/codeql-action/*"
-  # Tool stages in eng/container/Dockerfile (node, actionlint, zizmor, lychee,
-  # golang) use literal digest-pinned images that Dependabot updates automatically.
+  # Tool stages in eng/container/Dockerfile (node, actionlint, zizmor, lychee) use
+  # literal digest-pinned images that Dependabot updates automatically.
   # SDK images use ARG defaults and are bumped together with toolchain.json.
   - package-ecosystem: "docker"
     directory: "/eng/container"
