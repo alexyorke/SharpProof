@@ -176,6 +176,8 @@ public sealed class BlockerCensusTests
     [TestCase("public static float? M(float? x, float? y) { float? result = x; result %= y; return result; }", "(lowers exactly)")]
     [TestCase("public static decimal? M(decimal? x) { x += 1m; return x; }", "(lowers exactly)")]
     [TestCase("public static decimal? M(decimal? x, decimal? y) { decimal? result = x; result /= y; return result; }", "(lowers exactly)")]
+    [TestCase("public static nint M(nint? value) => value.Value;", "(lowers exactly)")]
+    [TestCase("public static nuint M(nuint? value) => value.Value;", "(lowers exactly)")]
     [TestCase("public static T? M<T>(object value) where T : struct => (T?)value;", "(lowers exactly)")]
     [TestCase("public static T? M<T>(object value) where T : struct => value as T?;", "(lowers exactly)")]
     [TestCase("public static uint? M<T>(T input) => input as uint?;", "(lowers exactly)")]
@@ -194,6 +196,8 @@ public sealed class BlockerCensusTests
     [TestCase("public sealed class H { public int? N; } public static void M(H h) { h.N++; }", "UnsupportedOperationKind: Increment of nullable to field of another object")]
     [TestCase("public sealed class H { public H? Next; } public static void M(H h, H v) { h.Next ??= v; }", "(lowers exactly)")]
     [TestCase("public static string M(string[] a, int i, string s) => a[i] ??= s;", "(lowers exactly)")]
+    [TestCase("public static string[] M(string[] platforms) { var result = new string[platforms.Length]; for (int i = 0; i < platforms.Length; i++) result[i] = platforms[i] == \"AnyCPU\" ? \"Any CPU\" : platforms[i]; return result; }", "(lowers exactly)")]
+    [TestCase("public static void M(string[] names, int i, string name, bool rename) { names[i] = rename ? name.ToLowerInvariant() : name; }", "(lowers exactly)")]
     [TestCase("public static string M(string[] a, int i) => (uint)i < (uint)a.Length ? (a[i] ??= i.ToString()) : i.ToString();", "(lowers exactly)")]
     [TestCase("public static string M(System.DayOfWeek? level) => level.ToString();", "(lowers exactly)")]
     [TestCase("public enum Level : byte { A, B } public static string M(Level? level) => level.ToString().ToUpper();", "(lowers exactly)")]
@@ -223,6 +227,8 @@ public sealed class BlockerCensusTests
     [TestCase("public static int M<T>(T[] data, int size) { var local = data; System.Array.Resize(ref local, size); return local.Length; }", "(lowers exactly)")]
     [TestCase("public struct Item { public object Key; public object Value; } public class Box { private Item[] data; public void M(int count) { System.Array.Resize(ref data, count + 2); } }", "(lowers exactly)")]
     [TestCase("public readonly record struct Range(int Start, int End); public static int M(Range[] data, int size) { var local = data; System.Array.Resize(ref local, size); return local.Length; }", "(lowers exactly)")]
+    [TestCase("public class Buffer { private float[] data; public void M(int count) { if (data.Length < count) System.Array.Resize(ref data, count); } }", "(lowers exactly)")]
+    [TestCase("public static int M(double[] data, int size) { var local = data; System.Array.Resize(ref local, size); return local.Length; }", "(lowers exactly)")]
     [TestCase("public static void M(int[] data) { System.Array.Resize(ref data, 1); }", "UnsupportedOperationKind: call System.Array static ref/out generic")]
     [TestCase("static T Get<T>() => default!; public static int? M() => Get<int?>();", "(lowers exactly)")]
     [TestCase("static System.ReadOnlySpan<T> Read<T>(T x) => default; public static System.ReadOnlySpan<int> M() => Read(1);", "(lowers exactly)")]
@@ -320,6 +326,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static bool M(string s) => s is ['a', 'b'];", "(lowers exactly)")]
     [TestCase("public static bool M(string s) => s is ['{', .., '}'];", "(lowers exactly)")]
     [TestCase("public static bool M(string s) => s is ['a', _, ..];", "(lowers exactly)")]
+    [TestCase("public static bool M(string s) => s is [var first, ..] && first == 'a';", "(lowers exactly)")]
     [TestCase("public static bool M(string s) => s is not (\";\" or \":\" or ['z', '/' or '.' or ',']);", "(lowers exactly)")]
     [TestCase("public static bool M(string s) => s is ['a', .. var rest] && rest.Length > 0;", "(lowers exactly)")]
     [TestCase("public static bool M(int[] a) => a is [var first, ..] && first == 1;", "(lowers exactly)")]
@@ -330,6 +337,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static double[,] M() => new double[,] { { 10, 11 }, { 12, 13 } };", "(lowers exactly)")]
     [TestCase("public static int[,] M() => new[,] { { 1, 2 }, { 3, 4 } };", "(lowers exactly)")]
     [TestCase("public static object M(int n) => new string[n, 2];", "(lowers exactly)")]
+    [TestCase("public static double[,] M(int rows, int columns) { var matrix = new double[rows, columns]; matrix[0, 0] = 1; return matrix; }", "(lowers exactly)")]
     [TestCase("public static int M(string s, string t) { var matrix = new int[s.Length + 1, t.Length + 1]; matrix[0, 0] = 1; return matrix[0, 0]; }", "(lowers exactly)")]
     [TestCase("public static object M(int n) => new int[n, 2, 3];", "UnsupportedOperationKind: ArrayCreation of array [sized,System_Int32 elements,multi-dimensional]")]
     [TestCase("public static object M(int n) => new int[n][];", "UnsupportedOperationKind: ArrayCreation of array [sized,array elements]")]
@@ -541,7 +549,20 @@ public sealed class BlockerCensusTests
     }
 
     // A member of a struct with a primary constructor reads a captured parameter from the struct's storage: an unconstrained value,
-    // as in a class. A write, a ref use or a parameter of a struct type is not a read of a value and keeps its label.
+    // as in a class. Only reads of the admitted types, including nullable values, have this treatment.
+    [TestCase("public readonly struct Stamp(System.DateTime? ts) { public override string ToString() => ts?.ToString(\"o\") ?? \"none\"; }", "(lowers exactly)")]
+    [TestCase("public sealed class Restore((System.TimeSpan Timeout, System.TimeSpan Delay)? previous) { public static readonly System.Threading.AsyncLocal<(System.TimeSpan Timeout, System.TimeSpan Delay)?> Timing = new(); public void Dispose() => Timing.Value = previous; }", "(lowers exactly)")]
+    [TestCase("public sealed class Box(int? limit) { public int Read() => limit ?? 0; }", "(lowers exactly)")]
+    [TestCase("public readonly struct Box(int? limit) { public int Read() => limit.GetValueOrDefault(); }", "(lowers exactly)")]
+    [TestCase("public sealed class Scope(bool? previous) { public static readonly System.Threading.AsyncLocal<bool?> Setting = new(); public void Dispose() => Setting.Value = previous; }", "(lowers exactly)")]
+    [TestCase("public sealed class Reader(byte[] data) { public int Position { get; set; } public byte Read() => data[Position++]; }", "(lowers exactly)")]
+    [TestCase("public sealed class Reader(byte[] data) { public System.ReadOnlySpan<byte> Read(int offset, int count) => System.MemoryExtensions.AsSpan(data, offset, count); }", "(lowers exactly)")]
+    [TestCase("public sealed class Detectors(params object[] items) { public bool Available() => System.Linq.Enumerable.Any(items, item => item != null); }", "(lowers exactly)")]
+    [TestCase("public sealed class Buffer(int[] values) { public void Set(int n) { values[0] = n; } }", "(lowers exactly)")]
+    [TestCase("public sealed class State(int period, double decay) { public double Rate(long age) => decay == 0 ? 0 : 1 - System.Math.Exp(-(decay * .1) * age / period); }", "(lowers exactly)")]
+    [TestCase("public readonly struct Box(float factor) { public float Read() => factor; }", "(lowers exactly)")]
+    [TestCase("public sealed class Box(decimal factor) { public decimal Read() => factor; }", "(lowers exactly)")]
+    [TestCase("public sealed class StreamItem(System.Func<System.Threading.Tasks.Task<System.IO.Stream>> open, long? size) { public async System.Threading.Tasks.Task<long?> SaveAsync() { await using var stream = await open(); return size; } }", "(lowers exactly)")]
     [TestCase("public sealed class Dep { public int Value; } public struct Box(Dep dep) { public int Read() { return dep.Value; } }", "(lowers exactly)")]
     [TestCase("public sealed class Dep { public int Value; } public readonly struct Box(Dep dep) { public int Read() => dep.Value; }", "(lowers exactly)")]
     [TestCase("public struct Box(string name) { public int Len() { return name.Length; } }", "(lowers exactly)")]
@@ -927,6 +948,26 @@ public sealed class BlockerCensusTests
             public static class C
             {
                 public static object M(State[] states, int[] keys) => {{expression}};
+            }
+            """;
+        var (compilation, declaration) = Compile(source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var lambda = declaration.DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, token);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
+    public void SelectManyLambdaReturnsFreshEncodedByteRows()
+    {
+        const string source = """
+            using System.Linq;
+            using System.Text;
+            public static class C
+            {
+                public static byte[][] M(string[] names) =>
+                    names.SelectMany(n => new[] { Encoding.ASCII.GetBytes(n), Encoding.Unicode.GetBytes(n) }).ToArray();
             }
             """;
         var (compilation, declaration) = Compile(source);

@@ -48,6 +48,15 @@ public sealed class CapturedStoreReceiverLoweringTests
     [TestCase("void Target(K k, bool x) { k.Next.Q = x ? 1 : 2; }", true)]
     [TestCase("void Target(K k, bool x) { k.Next.Z = x ? 1 : 2; }", true)]
     [TestCase("void Target(K[] ks, bool x) { ks[0].Q = x ? 1 : 2; }", true)]
+    [TestCase("void Target(string[] a, int i, bool x) { a[i] = x ? \"a\" : \"b\"; }", true)]
+    [TestCase("string Target(string[] a, int i, string x) => a[i++] = x ?? \"b\";", true)]
+    [TestCase("void Target(string[] a, string[] b, int i) { a[i] = (a = b) == b && (i = 1) == 1 ? \"a\" : \"b\"; }", true)]
+    [TestCase("void Target(string[] a, int i, bool x) { a[i] = x ? a[i] : null; }", true)]
+    [TestCase("void Target(string[] a, bool x) { ((string[])((dynamic)a).GetArray())[0] = x ? \"a\" : \"b\"; }", false)]
+    [TestCase("void Target(string[] a, bool x) { a[(int)((dynamic)a).GetIndex()] = x ? \"a\" : \"b\"; }", false)]
+    [TestCase("void Target(string[,] a, bool x) { a[0, 0] = x ? \"a\" : \"b\"; }", false)]
+    [TestCase("void Target(object[] a, bool x) { a[0] = x ? \"a\" : \"b\"; }", false)]
+    [TestCase("void Target(K[] a, bool x, K k) { a[0] = x ? k : null; }", false)]
     [TestCase("void Target(K k, K c, bool x) { var p = k; p.Q = ((p = c) != null && x) ? 1 : 2; }", true)]
     // A receiver that does not lower leaves the store refused, as a static
     // whose beforefieldinit type runs an initializer the body cannot see does.
