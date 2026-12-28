@@ -66,6 +66,10 @@ public sealed class PatternChildAdmissionCoverageTests
     [TestCase("['a', 'b']", true)]
     [TestCase("['a', .., 'b']", true)]
     [TestCase("['a', _, ..]", true)]
+    [TestCase("[> 'a', ..]", true)]
+    [TestCase("['a' or > 'b', ..]", true)]
+    [TestCase("[>= '0' and <= '9', ..]", true)]
+    [TestCase("[.., not (< 'A' or > 'Z')]", true)]
     [TestCase("not ['a', ..]", true)]
     [TestCase("['a'] or ['b', ..]", true)]
     [TestCase("['z', '/' or '.' or ',']", true)]
@@ -120,8 +124,7 @@ public sealed class PatternChildAdmissionCoverageTests
     [TestCase("bool Target(string s) => s is [.. var rest, 'a'] && rest.Length == 1;")]
     [TestCase("bool Target(string s) => s is [.. var rest] && rest.Length == 1;")]
     [TestCase("bool Target(string s) => s is ['a', ..] matched && matched.Length > 0;")]
-    [TestCase("bool Target(string s) => s is [> 'a', ..];")]
-    [TestCase("bool Target(string s) => s is ['a' or > 'b', ..];")]
+    [TestCase("bool Target(string s) => s is [> 'a' and var first, ..] && first == 'z';")]
     [TestCase("bool Target(char[] s) => s is ['a', ..];")]
     public void StringListPatternAdmissionExcludesBindingsAndOtherReceivers(string member)
     {
