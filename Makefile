@@ -29,7 +29,7 @@ help: ## Show available targets
 	@echo "  make pack-tool         Pack developer tool/codefix/template packages (Release)"
 	@echo "  make samples           Validate package-backed consumer samples (Release)"
 	@echo "  make pr                Run Release PR qualification gates"
-	@echo "  make ci                Run all 12 CI lanes in parallel and merge coverage"
+	@echo "  make ci                Run all 11 CI lanes in parallel and merge coverage"
 
 doctor:
 	$(TOOLING) doctor

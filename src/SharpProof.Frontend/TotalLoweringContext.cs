@@ -168,8 +168,12 @@ internal sealed partial class TotalLoweringContext
             }
             Parameters = bindings.MoveToImmutable();
         }
+        // The worker's result slot can hold an object reference but only one
+        // sequence dimension. A jagged async result crosses this boundary as
+        // the same object, after evaluating its operand in its original type.
         Result = ReturnedType(target) is { } returned
-            ? factory.CreateVariable("result", returned.TypeKind == TypeKind.Dynamic ? factory.ObjectType : _types.GetTypeId(returned))
+            ? factory.CreateVariable("result", returned.TypeKind == TypeKind.Dynamic ||
+                target.IsAsync && CSharpOperationSemantics.IsJaggedVector(returned) ? factory.ObjectType : _types.GetTypeId(returned))
             : null;
     }
 
@@ -197,19 +201,48 @@ internal sealed partial class TotalLoweringContext
 
     // The async methods whose body can be lowered as written: one returning
     // Task, Task<T>, ValueTask or ValueTask<T> through the default builder
-    // of that type. A method-level builder or another task-like type runs
-    // arbitrary builder code. A modeled struct's async method runs on the
+    // of that type. A root can also use the framework's pooling ValueTask
+    // builder. A modeled struct's async method runs on the
     // state machine's copy of `this`. An async iterator returns neither task type.
-    internal static bool IsAdmittedAsync(IMethodSymbol method, bool allowVoidRoot = false)
+    internal static bool IsAdmittedAsync(IMethodSymbol method, bool allowRootBuilders = false)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         // A void root's body can be checked with opaque synchronization-context
         // callbacks. Its caller cannot wait for completion, so it is never inlined.
         var ordinaryReceiver = method.IsStatic || method.ContainingType.IsReferenceType;
-        return method.IsAsync && !HasMethodBuilder(method) && (method.ReturnsVoid
-            ? ordinaryReceiver && allowVoidRoot && HasDefaultAsyncVoidBuilder(method)
+        return method.IsAsync && (!HasMethodBuilder(method) || allowRootBuilders && HasPoolingValueTaskBuilder(method)) && (method.ReturnsVoid
+            ? ordinaryReceiver && allowRootBuilders && HasDefaultAsyncVoidBuilder(method)
             : AsyncResultKind(method.ReturnType) != AsyncReturnKind.None && (ordinaryReceiver ||
                 method.MethodKind == MethodKind.Ordinary && CSharpOperationSemantics.IsModeledStruct(method.ContainingType)));
+    }
+
+    // A pooling builder may reuse a state machine box. The root still runs
+    // the same body and records a possible allocation. Only a root can use
+    // this rule, since a caller could observe or consume the pooled task.
+    internal static bool HasPoolingValueTaskBuilder(IMethodSymbol method)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        if (method.MethodKind != MethodKind.Ordinary ||
+            method.ReturnType is not INamedTypeSymbol { Name: "ValueTask", TypeKind: TypeKind.Struct, ContainingAssembly: { } core } task ||
+            !SymbolEqualityComparer.Default.Equals(core, core.GetTypeByMetadataName("System.Object")?.ContainingAssembly))
+        { return false; }
+        AttributeData? selected = null;
+        foreach (var candidate in method.GetAttributes())
+        {
+            if (!IsMethodBuilderAttribute(candidate))
+            { continue; }
+            if (selected != null)
+            { return false; }
+            selected = candidate;
+        }
+        if (selected is not { AttributeClass: { } attribute, ConstructorArguments.Length: 1 } ||
+            selected.ConstructorArguments[0].Value is not INamedTypeSymbol builder)
+        { return false; }
+        const string prefix = "System.Runtime.CompilerServices.";
+        var builderName = prefix + "PoolingAsyncValueTaskMethodBuilder" + (task.Arity == 1 ? "`1" : "");
+        return SymbolEqualityComparer.Default.Equals(attribute, core.GetTypeByMetadataName(prefix + "AsyncMethodBuilderAttribute")) &&
+            SymbolEqualityComparer.Default.Equals(builder.OriginalDefinition, core.GetTypeByMetadataName(builderName)) &&
+            (task.Arity == 0 || builder.IsUnboundGenericType);
     }
 
     private static bool HasDefaultAsyncVoidBuilder(IMethodSymbol method)
@@ -240,15 +273,23 @@ internal sealed partial class TotalLoweringContext
     internal static bool HasMethodBuilder(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return method.GetAttributes().Any(static attribute => attribute.AttributeClass is
+        return method.GetAttributes().Any(IsMethodBuilderAttribute);
+    }
+
+    private static bool IsMethodBuilderAttribute(AttributeData attribute)
+    {
+        attribute = RepositoryParameterGuard.NotNull(attribute, nameof(attribute));
+        return attribute.AttributeClass is
         {
             Name: "AsyncMethodBuilderAttribute",
             ContainingNamespace: { Name: "CompilerServices", ContainingNamespace: { Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } }
-        });
+        };
     }
 
     private enum AsyncReturnKind { None, Completion, Value }
 
+    // Early .NET Standard targets get Task and Task<T> from the signed
+    // System.Threading.Tasks reference assembly, separate from System.Object.
     // Task, Task<T>, ValueTask or ValueTask<T> of the core library, or the ValueTask types of the extensions package that an
     // older target takes in their place. Its `ValueTask` is the same struct, awaited through the same awaiter and built by the
     // same default builder, so an `async` method returning one is lowered as one returning the core library's.
@@ -262,6 +303,7 @@ internal sealed partial class TotalLoweringContext
             named.ContainingType != null || named.Name is not ("Task" or "ValueTask") || !named.DeclaringSyntaxReferences.IsEmpty ||
             named.ContainingAssembly is not { } assembly ||
             !(SymbolEqualityComparer.Default.Equals(assembly, assembly.GetTypeByMetadataName("System.Object")?.ContainingAssembly) ||
+                CSharpOperationSemantics.IsFrameworkTaskFacade(named) ||
                 named.Name == "ValueTask" && TotalSourceCallSession.IsExtensionsValueTask(named)))
         { return AsyncReturnKind.None; }
         return named.Arity switch { 0 => AsyncReturnKind.Completion, 1 => AsyncReturnKind.Value, _ => AsyncReturnKind.None };
@@ -465,7 +507,7 @@ internal sealed partial class TotalLoweringContext
         MethodKind.PropertySet or MethodKind.Constructor or MethodKind.LocalFunction or MethodKind.ExplicitInterfaceImplementation &&
         !Target.IsAbstract) &&
         (!Target.IsAsync || IsAsyncIterator(Target) || BindsOpaqueAsyncCall ||
-            (AdmitsAsync || AwaitsAsync || DetachesAsync) && IsAdmittedAsync(Target, allowVoidRoot: AdmitsAsync)) &&
+            (AdmitsAsync || AwaitsAsync || DetachesAsync) && IsAdmittedAsync(Target, allowRootBuilders: AdmitsAsync)) &&
         (Target.Arity == 0 && (!Target.ContainingType.IsGenericType || _allowGenericContainer) ||
             SymbolEqualityComparer.Default.Equals(Target, Target.OriginalDefinition)) &&
         Target.PartialImplementationPart == null &&
@@ -483,7 +525,16 @@ internal sealed partial class TotalLoweringContext
                 binding.Parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } &&
                     (UsesCallSiteArguments || Target is { MethodKind: MethodKind.Ordinary, IsAsync: false }) ||
                 UsesCallSiteArguments && binding.Parameter is { RefKind: RefKind.None, Type: IArrayTypeSymbol, HasExplicitDefaultValue: true, ExplicitDefaultValue: null })) &&
-        (ReturnsDynamicReference || ReturnedType() is not { } returned || CSharpOperationSemantics.IsValueDomain(returned));
+        (ReturnsDynamicReference || ReturnedType() is not { } returned || CSharpOperationSemantics.IsValueDomain(returned) ||
+            IsAsyncJaggedResult(returned) || CSharpOperationSemantics.HasFreshJaggedReturn(Target));
+
+    // A root can carry the outer reference of a jagged result across the
+    // task boundary. This grants no access to either array's elements.
+    internal bool IsAsyncJaggedResult(ITypeSymbol? type)
+    {
+        return AdmitsAsync && Target is { IsAsync: true, MethodKind: MethodKind.Ordinary } &&
+            CSharpOperationSemantics.IsJaggedVector(type) && SymbolEqualityComparer.Default.Equals(type, ReturnedType());
+    }
 
     // A dynamic result carries an object reference. In an async root this
     // is the body result, not the task. Awaited callers keep their own

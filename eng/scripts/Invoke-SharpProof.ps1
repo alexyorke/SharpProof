@@ -685,10 +685,10 @@ function Invoke-SideBySide([string[]]$SideChecks, [string]$ForegroundName, [scri
 }
 
 function Invoke-RepositoryLane {
-    # Lint mostly waits for the link check's requests, so the corpus and the
+    # Lint mostly waits for the link check's requests, so the Gates tests and the
     # image scan run beside it.
-    Invoke-SideBySide -SideChecks @('lint', 'scan_image') -ForegroundName 'gates_corpus_a' -Foreground {
-        Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesCorpusA')
+    Invoke-SideBySide -SideChecks @('lint', 'scan_image') -ForegroundName 'gates_repository' -Foreground {
+        Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesRepositoryCI')
     }
 
     if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_STEP_SUMMARY)) {
@@ -718,9 +718,9 @@ function Invoke-CiLane([string]$Lane) {
             Invoke-Tooling @('self-apply', '-Configuration', 'Release')
             Write-Host '::endgroup::'
         }
-        '^gates-shards$' { Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesShardsWithFuzz') }
-        '^package-([0-3])$' {
-            Invoke-CoverageShard @('-CoveragePart', 'Package', '-PackagePartitionCount', '4', '-PackagePartition', $Matches[1])
+        '^gates-shards$' { Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesShardsCI') }
+        '^package-([0-2])$' {
+            Invoke-CoverageShard @('-CoveragePart', 'Package', '-PackagePartitionCount', '3', '-PackagePartition', $Matches[1])
         }
         '^gates-corpus-b$' {
             # The corpus tests run one after another and leave room for the
@@ -1617,7 +1617,7 @@ try {
                 if ($rest.Count -eq 0) { Invoke-CoverageMerge }
                 else { Invoke-Tooling (@('coverage') + $rest) }
             }
-            { $_ -in @('worker-a4', 'worker-b', 'projects', 'gates-corpus-b', 'gates-shards', 'package-0', 'package-1', 'package-2', 'package-3', 'repository') } {
+            { $_ -in @('worker-a4', 'worker-b', 'projects', 'gates-corpus-b', 'gates-shards', 'package-0', 'package-1', 'package-2', 'repository') } {
                 Invoke-CiLane -Lane $command
             }
             'image' {

@@ -243,7 +243,8 @@ internal sealed class PassiveCallableVcBuilder
                 instruction is IrAssumeInstruction assume && HasStringConcat(assume.Condition));
         var order = IrBlockOrder.TryCreateAcyclicOrder(program, amount => { Spend(amount); return true; }, out var failure);
         if (failure != IrAcyclicOrderFailure.None ||
-            _candidate.Result is { } result && !Scalar(_factory.GetVariableInfo(result).Type, arrayDepth: 1) ||
+            _candidate.Result is { } result && (!Scalar(_factory.GetVariableInfo(result).Type) ||
+                !Scalar(_factory.GetVariableInfo(result).Type, arrayDepth: 1) && !program.HasFreshArrayResult(result)) ||
             _candidate.Requires.Any(clause => !Term(clause.Value, entryFields: true) || !Term(clause.Safe, entryFields: true)) ||
             _candidate.Ensures.Any(clause => !Term(clause.Value) || !Term(clause.Safe)))
         { return null; }

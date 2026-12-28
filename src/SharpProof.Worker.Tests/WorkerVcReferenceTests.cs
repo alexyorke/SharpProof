@@ -232,6 +232,11 @@ public sealed class WorkerVcReferenceTests
     [TestCase("int Target(int[] x, long index) { Contract.Ensures(true); return x[index]; }")]
     [TestCase("int Target(int[] x, ulong index) { Contract.Ensures(true); return x[index]; }")]
     [TestCase("int[][] Target() { Contract.Ensures(true); return []; }")]
+    [TestCase("int[][] Target(int[][] rows) { Contract.Ensures(true); return rows; }")]
+    [TestCase("int[][] Target(int[][] rows) { Contract.Ensures(true); var local = new int[1][]; local = rows; return local; }")]
+    [TestCase("int[][] Target(int[] row) { Contract.Ensures(true); return new int[][] { row }; }")]
+    [TestCase("int[][][] Target() { Contract.Ensures(true); return new int[1][][]; }")]
+    [TestCase("int[][] Target(bool flag, int[][] rows) { Contract.Ensures(true); if (flag) return rows; return new int[1][]; }")]
     [TestCase("int[] Target(int[] x) { Contract.Ensures(true); return [..x, x.Length]; }")]
     [TestCase("System.Collections.Generic.List<int> Target(int[] x) { Contract.Ensures(true); return [..x, x.Length]; }")]
     public void UnsupportedReferenceOperationsRemainUnenrolled(string member)
@@ -259,6 +264,44 @@ public sealed class WorkerVcReferenceTests
         Assert.That(PassiveCallableVcBuilder.TryBuild(candidate!, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
         using var solver = new PassiveCallableSolver(plan!);
         Assert.That((await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome, Is.TypeOf<ProvenOutcome>());
+    }
+
+    [TestCase("int", true)]
+    [TestCase("byte", true)]
+    [TestCase("object", true)]
+    [TestCase("int", false)]
+    public async Task FreshJaggedArrayReturnPreservesAllocationAndLength(string element, bool correct)
+    {
+        System.ArgumentNullException.ThrowIfNull(element);
+        var result = "Contract.Result<" + element + "[][]>()";
+        var subject = PassiveSourceSubject.Create("using SharpProof.Attributes; public static class Subject { " +
+            "public static " + element + "[][] Target(" + element + "[][] rows, int n) { " +
+            "Contract.Requires(n >= 0 && n < 16); Contract.Ensures(" + result + " != null && " + result + " != rows && " +
+            result + ".Length == " + (correct ? "n" : "n + 1") + "); return new " + element + "[n][]; } }");
+        var candidate = subject.Enroll();
+        Assert.That(candidate, Is.Not.Null);
+        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate!, out var plan, out var reason,
+            cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
+        using var solver = new PassiveCallableSolver(plan!);
+        var outcome = await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        Assert.That(outcome.Outcome, Is.TypeOf(correct ? typeof(ProvenOutcome) : typeof(RefutedOutcome)));
+    }
+
+    [TestCase("var rows = new byte[n][]; return rows;")]
+    [TestCase("var rows = new byte[n][]; if (n > 0) rows[0] = row; return rows;")]
+    public async Task FreshJaggedLocalReturnPreservesAllocationAndLength(string body)
+    {
+        System.ArgumentNullException.ThrowIfNull(body);
+        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
+            "public static byte[][] Target(byte[] row, int n) { Contract.Requires(n >= 0 && n < 16); " +
+            "Contract.Ensures(Contract.Result<byte[][]>() != null && Contract.Result<byte[][]>().Length == n); " + body + " } }");
+        var candidate = PassiveCallableArtifactAdapter.Enroll(project.Snapshot.Callables.Single());
+        Assert.That(candidate, Is.Not.Null);
+        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate!, out var plan, out var reason,
+            cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
+        using var solver = new PassiveCallableSolver(plan!);
+        var outcome = await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        Assert.That(outcome.Outcome, Is.TypeOf<ProvenOutcome>());
     }
 
     [TestCase("int[] values = new int[] { 1, -2 }; return values[0] + values[1];", -1)]

@@ -130,7 +130,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             (method.ReturnsVoid && !TotalLoweringContext.HasMethodBuilder(method) ||
                 method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Interface, Arity: 1, Name: "IAsyncEnumerable" or "IAsyncEnumerator" } ||
                 method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Struct, Name: "ValueTask", Arity: 0 or 1, ContainingType: null } type &&
-                type.DeclaringSyntaxReferences.IsEmpty && !TotalLoweringContext.HasMethodBuilder(method) &&
+                type.DeclaringSyntaxReferences.IsEmpty &&
+                (!TotalLoweringContext.HasMethodBuilder(method) || TotalLoweringContext.HasPoolingValueTaskBuilder(method)) &&
                 type.ContainingNamespace is
                 {
                     Name: "Tasks",
@@ -453,6 +454,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         // Its out arguments are forgotten after the call, as those of any unknown call are.
         var frame = caller.CreateFrame(method.OriginalDefinition);
+        // An awaited dynamic call asks about every candidate's entry clauses.
+        frame.AwaitsAsync = method.IsAsync;
         frame.BindsEventAccessorContract = method.MethodKind is MethodKind.EventAdd or MethodKind.EventRemove;
         frame.WritesBackReferences = true;
         frame.ForgetsReferenceOutputs = true;
@@ -760,15 +763,14 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         graph = null;
         if (mismatched || !Spend(method.Parameters.Length + 1))
         { return false; }
-        // A conversion taking a struct by in can receive an ordinary
-        // call result as a temporary. There is no caller variable to
-        // expose, and a conversion retry cannot use any preconditions.
+        // A by-value call or property getter supplies a temporary to a
+        // conversion taking a struct by in. A ref return would expose
+        // caller storage. A conversion retry cannot use preconditions.
         readOnlyArguments |= conversion && !operands.IsDefault && operands.Length == 1 &&
-            operands[0] is IInvocationOperation
-            {
-                TargetMethod: { ReturnsByRef: false, ReturnsByRefReadonly: false },
-                Type: INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false }
-            } && method.Parameters[0].RefKind == RefKind.In;
+            operands[0].Type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false } &&
+            operands[0] is (IInvocationOperation { TargetMethod: { ReturnsByRef: false, ReturnsByRefReadonly: false } } or
+                IPropertyReferenceOperation { Property: { ReturnsByRef: false, ReturnsByRefReadonly: false } }) &&
+            method.Parameters[0].RefKind == RefKind.In;
         // Scalar, reference and opaque specialization belongs to a supported collection
         // boundary. Other generic source calls specialize a type parameter only
         // to a type its declaration's values cannot carry by a reference cast

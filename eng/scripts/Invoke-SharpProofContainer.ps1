@@ -21,7 +21,7 @@ param(
 
     [ValidateRange(0, 5)][int]$PackagePartition = 0,
 
-    [ValidateSet(1, 4, 6)][int]$PackagePartitionCount = 1,
+    [ValidateSet(1, 3, 4, 6)][int]$PackagePartitionCount = 1,
 
     [string]$TestFilter = '',
 
@@ -31,7 +31,7 @@ param(
     # CI runs the Remaining cohort's Worker remainder shards and its other
     # tasks on separate runners; the cohort gate requires every part.
     [ValidateSet('All', 'Worker', 'WorkerA', 'WorkerA4', 'WorkerB', 'Projects', 'ProjectsA', 'ProjectsB', 'ProjectsWithoutFuzz',
-        'GatesCorpus', 'GatesCorpusA', 'GatesCorpusB', 'GatesShards', 'GatesShardsWithFuzz')]
+        'GatesCorpus', 'GatesCorpusA', 'GatesCorpusB', 'GatesShards', 'GatesShardsWithFuzz', 'GatesRepositoryCI', 'GatesShardsCI')]
     [string]$TaskGroup = 'All',
 
     [string]$TestResultsDirectory = '',

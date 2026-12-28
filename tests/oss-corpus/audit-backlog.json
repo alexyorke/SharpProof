@@ -34,7 +34,7 @@
       "title": "Reads of a primary constructor's parameter in a member",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: ParameterReference of" ],
-      "note": "Class, interface, string and scalar reads lower as unconstrained values. Arrays, delegates, type parameters and nullables are not admitted. Why some class and interface reads are still refused has not been investigated.",
+      "note": "Supported references, including arrays, scalars, floating-point, decimal and nullable values lower as unconstrained reads. Type parameters remain outside this rule. Why some class and interface reads are still refused has not been investigated.",
       "pr": "#620"
     },
     {
@@ -166,7 +166,7 @@
       "title": "Collection expressions and array creation",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: (CollectionExpression|ArrayCreation)" ],
-      "note": "Array initializers and array collection expressions of class, interface, string and object elements lower in the verified body, but not as a call argument, in a callee or in the field initializers of a constructed class (docs/analyzer-audit.md). An empty `[]` of an array, `IEnumerable<T>`, `IReadOnlyCollection<T>` or `IReadOnlyList<T>` lowers as the cached empty array. What remains: a callee or a field initializer that holds an array initializer, a collection expression with elements or a spread, the empty `[]` of `ICollection<T>`, `IList<T>` or a class (`List<T>`), struct and type-parameter elements, multidimensional and jagged arrays."
+      "note": "Array initializers and array collection expressions of class, interface, string and object elements lower in the verified body, but not as a call argument, in a callee or in the field initializers of a constructed class (docs/analyzer-audit.md). An empty `[]` of an array, `IEnumerable<T>`, `IReadOnlyCollection<T>` or `IReadOnlyList<T>` lowers as the cached empty array. What remains: a callee or a field initializer that holds an array initializer, a collection expression with elements or a spread, the empty `[]` of `ICollection<T>`, `IList<T>` or a class (`List<T>`), struct and type-parameter elements outside the verified body, multidimensional and jagged arrays."
     },
     {
       "id": "events",

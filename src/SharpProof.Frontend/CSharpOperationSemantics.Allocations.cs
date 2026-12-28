@@ -28,9 +28,28 @@ internal static partial class CSharpOperationSemantics
                 creation.Initializer.ElementValues.All(IsConstantArrayElement));
     }
 
+    // Validate the shape before allocating. Only numeric elements may need
+    // evaluation, since reference-valued stores could escape their contents.
+    internal static bool IsSupportedRectangularArrayInitializer(IArrayCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        if (creation is not { Type: IArrayTypeSymbol { Rank: 2 } array, DimensionSizes.Length: 2, Initializer: { } initializer } ||
+            !IsReferenceDomain(array) ||
+            creation.DimensionSizes[0].ConstantValue is not { HasValue: true, Value: int rows } ||
+            creation.DimensionSizes[1].ConstantValue is not { HasValue: true, Value: int columns } ||
+            rows != initializer.ElementValues.Length || columns < 0 ||
+            (long)rows * columns > 0x7FEFFFFF / (array.ElementType.SpecialType == SpecialType.System_Decimal ? 16 : 8))
+        { return false; }
+        var numeric = IsScalar(array.ElementType) || IsFloatingPoint(array.ElementType);
+        return initializer.ElementValues.All(row =>
+            row is IArrayInitializerOperation values && values.ElementValues.Length == columns &&
+            values.ElementValues.All(element => SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType) &&
+                (numeric || IsConstantArrayElement(element))));
+    }
+
     // C# allocates the array, then evaluates and stores each element in order.
-    // Booleans, integers and enums have modeled values. Floating-point and
-    // DateTime stores record only effects. None can carry an object reference.
+    // Booleans, integers and enums have modeled values. Other stores record
+    // effects only. No element can carry an object reference.
     internal static bool IsSupportedElementwiseArrayInitializer(IArrayCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
@@ -54,6 +73,19 @@ internal static partial class CSharpOperationSemantics
             length == initializer.ElementValues.Length && IsReferenceElementArray(array, initializer.ElementValues);
     }
 
+    // An initializer of an array of struct or type-parameter elements whose
+    // elements are not all constants. Nullable elements are not included.
+    internal static bool IsSupportedValueArrayInitializer(IArrayCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation is { Type: IArrayTypeSymbol { IsSZArray: true } array, DimensionSizes.Length: 1, Initializer: { } initializer } &&
+            creation.DimensionSizes[0].Type?.SpecialType == SpecialType.System_Int32 &&
+            creation.DimensionSizes[0].ConstantValue is { HasValue: true, Value: int length } &&
+            length == initializer.ElementValues.Length && IsReferenceDomain(array) &&
+            (array.ElementType is ITypeParameterSymbol { IsReferenceType: false } ||
+                array.ElementType.TypeKind == TypeKind.Struct && array.ElementType.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T);
+    }
+
     // The same for a collection expression without spreads, such as `[a, b]`,
     // of such an array.
     internal static bool IsSupportedReferenceArrayCollection(ICollectionExpressionOperation collection)
@@ -71,7 +103,7 @@ internal static partial class CSharpOperationSemantics
     }
 
     // The same for a collection expression without spreads, such as `[a, b]`,
-    // of a bool, integer, enum, floating-point or DateTime array.
+    // including nullable values whose underlying type is unmanaged.
     internal static bool IsSupportedElementwiseArrayCollection(ICollectionExpressionOperation collection)
     {
         collection = RepositoryParameterGuard.NotNull(collection, nameof(collection));
@@ -82,7 +114,9 @@ internal static partial class CSharpOperationSemantics
     private static bool IsElementwiseArray(IArrayTypeSymbol array, ImmutableArray<IOperation> elements)
     {
         return array.IsSZArray &&
-            (IsScalar(array.ElementType) || IsFloatingPoint(array.ElementType) || array.ElementType.SpecialType == SpecialType.System_DateTime) &&
+            (IsScalar(array.ElementType) || IsFloatingPoint(array.ElementType) ||
+                array.ElementType.SpecialType == SpecialType.System_DateTime ||
+                GetNullableUnderlyingType(array.ElementType) is { IsUnmanagedType: true }) &&
             IsReferenceDomain(array) &&
             elements.All(element => element is not ISpreadOperation &&
                 SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType));

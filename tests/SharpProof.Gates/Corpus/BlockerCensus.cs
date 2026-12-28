@@ -438,7 +438,8 @@ internal static class BlockerCensus
         {
             var graph = method.MethodKind == MethodKind.StaticConstructor
                 ? StaticConstructorGraph(declaration, method, model, cancellationToken)
-                : SourceBodyGraphs.CreateGraph(declaration, method, model, cancellationToken, checkExpressionTree: !anonymous);
+                : SourceBodyGraphs.CreateGraph(declaration, method, model, cancellationToken, checkExpressionTree: !anonymous,
+                    anonymousContext: context);
             if (graph == null && declaration is LocalFunctionStatementSyntax local)
             {
                 graph = CapturedLocalGraph(local, method, model, context, cancellationToken);
@@ -614,7 +615,7 @@ internal static class BlockerCensus
             return "declaration has no body";
         }
         // An admitted async method fails only on what follows.
-        if (method.IsAsync && !TotalLoweringContext.IsAdmittedAsync(method, allowVoidRoot: context.AdmitsAsync) && !TotalLoweringContext.IsAsyncIterator(method))
+        if (method.IsAsync && !TotalLoweringContext.IsAdmittedAsync(method, allowRootBuilders: context.AdmitsAsync) && !TotalLoweringContext.IsAsyncIterator(method))
         {
             return method.ReturnsVoid ? "async void"
                 : !TotalLoweringContext.IsTaskType(method.ReturnType) ? "async return of " + Kind(method.ReturnType)

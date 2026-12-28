@@ -11,8 +11,36 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var targets = CSharpOperationSemantics.FrameworkDeconstruction(operation);
-        if (targets.IsDefault || targets.Any(target => target is not IDiscardOperation && !TryStorage(target, out _)))
+        if (targets.IsDefault || targets.Any(target => target is not (IDiscardOperation or IArrayElementReferenceOperation or IFieldReferenceOperation) && !TryStorage(target, out _)))
         { return targets.IsDefault ? DeconstructCall(operation, block, depth) : null; }
+        if (targets.Any(static target => target is IFieldReferenceOperation))
+        {
+            if (RootBody?.Invoke() != true || operation.Parent is not IExpressionStatementOperation ||
+                targets.Any(target => target is not IFieldReferenceOperation field || !IsImplicitThis(field.Instance) ||
+                    !CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field.Field), _context.Target.ContainingAssembly, simpleAssignment: true)))
+            { return null; }
+            if (CSharpOperationSemantics.FrameworkTupleLiteral(operation.Value) is { } literal)
+            { return LowerTupleLiteral(literal, block, depth + 1, targets, discardResult: true); }
+            var source = LowerBodyValue(operation.Value, block, depth + 1);
+            if (source.Classification.IsExact)
+            {
+                foreach (var target in targets)
+                {
+                    var field = (IFieldReferenceOperation)target;
+                    StoreTupleField(field, UnknownTupleElement(field, source.Continuation), source.Continuation);
+                }
+            }
+            return source;
+        }
+        if (targets.Any(static target => target is IArrayElementReferenceOperation))
+        {
+            if (RootBody?.Invoke() != true || operation.Parent is not IExpressionStatementOperation ||
+                targets.Any(static target => target is IParameterReferenceOperation) ||
+                targets.All(static target => target is IArrayElementReferenceOperation) &&
+                    targets.Any(static target => target is IArrayElementReferenceOperation { ArrayReference: ILocalReferenceOperation }))
+            { return null; }
+            return ArrayDeconstruction(operation, targets, block, depth);
+        }
         if (targets.Any(static target => target is IParameterReferenceOperation))
         {
             var captures = _context.OwnerCapturedStorage(Spend, Calls);
@@ -28,6 +56,41 @@ internal sealed partial class RoslynTotalExpressionLowerer
         block = lowered.Continuation;
         StoreUnknownElements(targets, block, byCall: false);
         return new(lowered.Value, block, FrontendSubsetClassification.Exact);
+    }
+
+    // Capture all target locations before the right side. The array stores
+    // themselves check null and bounds after the right side.
+    private TotalBodyValue ArrayDeconstruction(IDeconstructionAssignmentOperation operation,
+        ImmutableArray<IOperation> targets, IrBlockId block, int depth)
+    {
+        foreach (var target in targets)
+        {
+            if (target is not IArrayElementReferenceOperation element)
+            { continue; }
+            var location = PinArrayElementTarget(element, block);
+            if (!location.Classification.IsExact)
+            { return Approximate(operation, location.Continuation, location.Classification.Abstention); }
+            block = location.Continuation;
+        }
+        if (CSharpOperationSemantics.FrameworkTupleLiteral(operation.Value) is { } tuple)
+        { return LowerTupleLiteral(tuple, block, depth + 1, targets, discardResult: true); }
+
+        // A computed tuple has no modeled components. Evaluate it once, then
+        // assign unknown values of the declared types from left to right.
+        var result = LowerBodyValue(operation.Value, block, depth + 1);
+        for (var index = 0; index < targets.Length && result.Classification.IsExact; index++)
+        {
+            var target = targets[index];
+            block = result.Continuation;
+            if (target is IArrayElementReferenceOperation element)
+            {
+                var value = UnknownTupleElement(element, block);
+                result = ElementAccess(element, element, block, depth + 1, tupleElement: (element, value));
+            }
+            else if (TryStorage(target, out var storage))
+            { StoreLocal(target, target, storage, new(UnknownTupleElement(target, block), block, FrontendSubsetClassification.Exact)); }
+        }
+        return result;
     }
 
     // Roslyn includes the element conversions. Keep their effects and faults
@@ -52,7 +115,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             for (var i = 0; i < targets.Length; i++)
             {
-                if (TryStorage(targets[i], out var storage))
+                if (targets[i] is IArrayElementReferenceOperation element)
+                {
+                    var store = ElementAccess(element, element, block, depth + 1, tupleElement: (tuple.Elements[i], values[i]));
+                    // Array targets occur only in standalone statements. The
+                    // final store completes the statement and its value is unused.
+                    if (!store.Classification.IsExact || i == targets.Length - 1)
+                    { return store; }
+                    block = store.Continuation;
+                }
+                else if (targets[i] is IFieldReferenceOperation field)
+                { StoreTupleField(field, values[i], block); }
+                else if (TryStorage(targets[i], out var storage))
                 { StoreLocal(targets[i], targets[i], storage, new(values[i], block, FrontendSubsetClassification.Exact)); }
             }
         }
@@ -63,6 +137,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
     }
 
+    private void StoreTupleField(IFieldReferenceOperation field, IrTerm value, IrBlockId block)
+    {
+        Store(block, _context.Site(field), IrWriteRegion.Field, field.Field, ImplicitReceiver(field.Instance), value);
+    }
+
     // Each target of a computed tuple takes an unknown value of its type.
     private void StoreUnknownElements(ImmutableArray<IOperation> targets, IrBlockId block, bool byCall)
     {
@@ -70,13 +149,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             if (!TryStorage(target, out var storage))
             { continue; }
-            var element = _context.Temporary(_context.Type(target.Type));
-            _builder!.Havoc(block, _context.Site(target), IrHavocKind.Variables, IrHavocOrigin.Approximation, element);
-            StoreLocal(target, target, storage, new(_factory.Variable(element), block, FrontendSubsetClassification.Exact));
+            StoreLocal(target, target, storage, new(UnknownTupleElement(target, block), block, FrontendSubsetClassification.Exact));
             // A handler's filter forgets what a call has written, as for an out argument.
             if (byCall)
-            { _builder.CallWritten.Add(storage); }
+            { _builder!.CallWritten.Add(storage); }
         }
+    }
+
+    private IrVariableTerm UnknownTupleElement(IOperation target, IrBlockId block)
+    {
+        var element = _context.Temporary(_context.Type(target.Type));
+        _builder!.Havoc(block, _context.Site(target), IrHavocKind.Variables, IrHavocOrigin.Approximation, element);
+        return _factory.Variable(element);
     }
 
     // The store of `right` to a local or an owned parameter, and to the field of

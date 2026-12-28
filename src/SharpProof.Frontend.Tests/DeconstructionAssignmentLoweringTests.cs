@@ -1,4 +1,8 @@
 using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.FlowAnalysis;
 using NUnit.Framework;
 using SharpProof.Ir;
 
@@ -112,6 +116,82 @@ public sealed class DeconstructionAssignmentLoweringTests
         ArgumentNullException.ThrowIfNull(body);
         using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " } " + Members, Types);
         Assert.That(Lower(subject).IsExact, Is.False);
+    }
+
+    [TestCase("void Target<T>(T[] a, int i, int j) { (a[i], a[j]) = (a[j], a[i]); }")]
+    [TestCase("T[] Target<T>(T[] array) { if (array == null || array.Length < 2) return array; var r = new System.Random(); for (var i = array.Length - 1; i > 0; i--) { var j = r.Next(0, i + 1); (array[i], array[j]) = (array[j], array[i]); } return array; }")]
+    [TestCase("void Target(int[] a, int i, int j) { (a[i++], a[j]) = (a[j], a[i]); }")]
+    [TestCase("void Target(int[] a, int i, int j) { (a[i], a[j]) = (i = 2, j = 3); }")]
+    [TestCase("void Target(int[] a, int[] b, int i) { (a[i], b[i]) = (b[i], a[i]); }")]
+    public void ArrayTargetsCaptureLocationsBeforeStoringTheTuple(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = Lower(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var writes = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>();
+        Assert.That(writes.Count(write => write.Region == IrWriteRegion.Element), Is.EqualTo(2));
+    }
+
+    [TestCase("void Target(int[] a, int i) { (a[__refvalue(__makeref(i), int)], a[1]) = (1, 2); }")]
+    [TestCase("void Target(int[] a, int i) { (a[0], i) = (1, 2); }")]
+    [TestCase("void Target(int[] a, int i) { (a[0], a[1]) = (1, __refvalue(__makeref(i), int)); }")]
+    [TestCase("void Target(int[] a, int i) { (a[0], _) = Pair(__refvalue(__makeref(i), int)); } static (int, int) Pair(int x) => (x, x);")]
+    public void ArrayTargetsRequireSupportedLocationsAndValues(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(Lower(subject).IsExact, Is.False);
+    }
+
+    [TestCase("void Target(int[] a, int i) { (a[0], a[1]) = P(i); } static (int, int) P(int n) => (n,n);")]
+    [TestCase("void Target(int[] a, int i) { int x; (a[i], x) = (1, 2); }")]
+    [TestCase("void Target(int i) { var a = new int[2]; (a[i], _) = P(i); } static (int, int) P(int n) => (n,n);")]
+    [TestCase("void Target(int i) { var a = new Pt[2]; (a[i], _) = Pair(); } static (Pt, string) Pair() => (new Pt(), null);")]
+    [TestCase("void Target(int i) { var a = new System.Func<int>[2]; (a[i], string name) = Pair(); } static (System.Func<int>, string) Pair() => (null, null);")]
+    [TestCase("void Target(int[] a, int i) { (a[0], _) = (2, i++); }")]
+    [TestCase("void Target(int[] a, int i) { (a[0], _) = Pair(i); } static (int, int) Pair(int n) => (n,n);")]
+    public void ArrayAndLocalTargetsAcceptComputedTuplesAndDiscards(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member, Types);
+        var lowered = Lower(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var writes = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>();
+        Assert.That(writes.Any(write => write.Region == IrWriteRegion.Element), Is.True);
+    }
+
+    [TestCase("int x, y; void Target() { (x, y) = (y, x); }")]
+    [TestCase("string version; int downloads; void Target() { (version, downloads) = Read(); } (string, int) Read() => (null, 1);")]
+    [TestCase("string version; int downloads; async System.Threading.Tasks.Task Target() { (version, downloads) = await Read(); } async System.Threading.Tasks.Task<(string, int)> Read() { await System.Threading.Tasks.Task.Yield(); return (null, 1); }")]
+    [TestCase("System.Uri index; bool cached; void Target(System.Uri uri) { (index, cached) = (uri, true); }")]
+    [TestCase("int x, y; void Target() { (this.x, this.y) = (1, 2); }")]
+    public void TupleStoresToThisKeepBothFieldWrites(string member)
+    {
+        var lowering = LowerInstance(member);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var writes = lowering.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>();
+        Assert.That(writes.Count(write => write.Region == IrWriteRegion.Field), Is.EqualTo(2));
+    }
+
+    [TestCase("int x; static int y; void Target() { (x, y) = (1, 2); }")]
+    [TestCase("int x; volatile int y; void Target() { (x, y) = (1, 2); }")]
+    [TestCase("int x; void Target(int y) { (x, y) = (1, 2); }")]
+    [TestCase("int x, y; void Target(int z) { (x, y) = (1, __refvalue(__makeref(z), int)); }")]
+    public void TupleFieldStoresRequireSupportedInstanceTargets(string member)
+    {
+        Assert.That(LowerInstance(member).IsExact, Is.False);
+    }
+
+    private static FrontendProgramLoweringResult LowerInstance(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var tree = CSharpSyntaxTree.ParseText("public sealed class Subject { " + member + " }");
+        var compilation = CSharpCompilation.Create("Subject", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var model = compilation.GetSemanticModel(tree);
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "Target");
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(method)!) { Compilation = compilation, AdmitsAsync = true };
+        return RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(method, model)!, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
     }
 
     [Test]

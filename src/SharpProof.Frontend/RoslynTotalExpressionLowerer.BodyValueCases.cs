@@ -36,6 +36,61 @@ internal sealed partial class RoslynTotalExpressionLowerer
             : size;
     }
 
+    // The fresh matrix cannot be observed during initialization. Its elements
+    // have no modeled storage, but their expressions still run in row order.
+    private TotalBodyValue LowerRectangularArrayInitializer(IArrayCreationOperation creation, IrBlockId block, int depth)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var allocated = AllocateValue(creation, block);
+        block = allocated.Continuation;
+        foreach (var row in creation.Initializer!.ElementValues)
+        {
+            foreach (var element in ((IArrayInitializerOperation)row).ElementValues)
+            {
+                if (element.ConstantValue.HasValue)
+                { continue; }
+                var lowered = LowerBodyValue(element, block, depth + 1);
+                if (!lowered.Classification.IsExact)
+                { return Approximate(creation, lowered.Continuation, lowered.Classification.Abstention); }
+                block = lowered.Continuation;
+            }
+        }
+        return new(allocated.Value, block, FrontendSubsetClassification.Exact);
+    }
+
+    // The two dimensions are evaluated before the allocation can fault. The
+    // second expression can change the storage read by the first.
+    private TotalBodyValue LowerRectangularArrayCreation(IArrayCreationOperation creation, IrBlockId block, int depth)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var rows = LowerBodyValue(creation.DimensionSizes[0], block, depth + 1);
+        if (!rows.Classification.IsExact)
+        { return Approximate(creation, rows.Continuation, rows.Classification.Abstention); }
+        rows = Pin(creation.DimensionSizes[0], rows);
+        var columns = LowerBodyValue(creation.DimensionSizes[1], rows.Continuation, depth + 1);
+        if (!columns.Classification.IsExact)
+        { return Approximate(creation, columns.Continuation, columns.Classification.Abstention); }
+        var negative = Or(_factory.Binary(IrBinaryOperator.LessThan, rows.Value, _factory.Integer(0)),
+            _factory.Binary(IrBinaryOperator.LessThan, columns.Value, _factory.Integer(0)));
+        block = ApplyRule(creation, new TotalScalarRule(rows.Value, [new(IrExceptionKind.Overflow, negative)],
+            FrontendSubsetClassification.Exact), columns.Continuation).Continuation;
+        // Widen before multiplying. A rectangular allocation can exceed the
+        // runtime's size limit even when both dimensions fit individually.
+        var wide = _factory.GetOrCreateIntegerType(64, true);
+        var count = _factory.Binary(IrBinaryOperator.Multiply, _factory.Cast(wide, rows.Value), _factory.Cast(wide, columns.Value));
+        // Decimal takes sixteen bytes. The other admitted elements take at most eight.
+        var bytesPerElement = creation.Type is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Decimal } ? 16 : 8;
+        var beyond = Or(_factory.Binary(IrBinaryOperator.GreaterThan, count, _factory.Integer(wide, SmallestMaximumArrayLength / bytesPerElement)),
+            Or(_factory.Binary(IrBinaryOperator.GreaterThan, rows.Value, _factory.Integer(SmallestMaximumArrayLength)),
+                _factory.Binary(IrBinaryOperator.GreaterThan, columns.Value, _factory.Integer(SmallestMaximumArrayLength))));
+        block = MayFault(creation, beyond, IrOpaqueCallSite.BeyondMaximumArrayLength, block);
+        // A matrix is a fresh opaque reference. Its elements do not share the
+        // length or element model of a single-dimensional vector.
+        return AllocateValue(creation, block);
+    }
+
     // new T[n], with or without constant initializer values.
     private TotalBodyValue LowerArrayCreation(IOperation operation, IArrayCreationOperation arrayCreation, IrBlockId block, int depth)
     {
@@ -67,7 +122,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     // An array initializer or collection expression whose elements are
     // evaluated and stored one by one. A scalar element is stored with its
-    // value. A string array argument also retains its elements for replay.
+    // value. Direct string and params object array arguments retain their elements for replay.
     // Other elements are stored as effects only.
     private TotalBodyValue LowerElementwiseArray(IOperation operation, ImmutableArray<IOperation> elements, IrBlockId block, int depth)
     {
@@ -100,10 +155,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 }
                 if (operation is IArrayCreationOperation
                     {
-                        Parent: IArgumentOperation,
-                        Type: IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_String }
+                        Parent: IArgumentOperation argument,
+                        Type: IArrayTypeSymbol arrayType
                     } &&
-                    lowered.Value.Type == _factory.StringType)
+                    (arrayType.ElementType.SpecialType == SpecialType.System_String && lowered.Value.Type == _factory.StringType ||
+                        arrayType.ElementType.SpecialType == SpecialType.System_Object && argument.Parameter?.IsParams == true &&
+                        lowered.Value.Type == _factory.ObjectType))
                 { _builder.ElementStore(block, _context.FreshWriteSite(element), array, _factory.Integer(index), lowered.Value); }
                 else
                 { ElementWrite(block, _context.FreshWriteSite(element), array); }

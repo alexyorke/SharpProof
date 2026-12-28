@@ -104,6 +104,8 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { " + Maybe + "return n is { } ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is not { } ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is { } v ? v + 1 : -1; }")]
+    [TestCase("int Target(int x) { Cell c = default; c.Number = x; Cell? n = x == 0 ? null : c; return n is { Number: > 0 } v ? v.Number : -1; } public struct Cell { public int Number; }")]
+    [TestCase("int Target(int x) { Cell c = default; c.Number = x; Cell? n = x == 0 ? null : c; return n is not { Number: > 0 } ? 1 : 0; } public struct Cell { public int Number; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is { } and > 1 ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is { } or null ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is not { } or < 3 ? 1 : 0; }")]
@@ -128,6 +130,9 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { " + Maybe + "return n switch { int v when v > 2 => 1, int => 2, null => 3 }; }")]
     [TestCase("int Target(int x) { " + Maybe + "if (n is int v) { int F() => v; return F(); } return -1; }")]
     [TestCase("int Target(int x) { Small? m = (Small)x; m |= Small.B; return (int)(m ?? Small.A); } enum Small : byte { A, B }")]
+    [TestCase("int Target(int x) { var n = x; var values = new int?[] { n++, null, n++ }; return values.Length * 10 + n; }")]
+    [TestCase("int Target(int x) { var n = x; int?[] values = [n++, null, n++]; return values.Length * 10 + n; }")]
+    [TestCase("int Target(int x) { var values = new int?[] { 10 / x, null }; return values.Length; }")]
     public void UnaryNullablesReplayLikeTheRuntime(string members)
     {
         foreach (var input in new[] { -3, 0, 1, 3, 6, 12 })
@@ -178,10 +183,12 @@ public sealed class NullableValueLoweringTests
 
     // Formatting a present value goes through the current culture: an unknown
     // call. An empty value formats as "".
-    [Test]
-    public void FormattingAPresentValueIsAnUnknownCall()
+    [TestCase("int Target(int x) { " + Maybe + "return n.ToString().Length; }")]
+    [TestCase("int Target(int x) { System.DayOfWeek? d = x < 0 ? null : (System.DayOfWeek)x; return d.ToString().Length; }")]
+    [TestCase("int Target(int x) { Flag? d = x < 0 ? null : (Flag)x; return d.ToString().Length; } enum Flag : byte { A, B }")]
+    public void FormattingAPresentValueIsAnUnknownCall(string members)
     {
-        const string members = "int Target(int x) { " + Maybe + "return n.ToString().Length; }";
+        System.ArgumentNullException.ThrowIfNull(members);
         AssertAgrees(members, [-1]);
         using var subject = TypedProgramSubject.Create(members);
         var replay = subject.Execute(subject.LowerSourceCalls(), [5]);
@@ -215,6 +222,19 @@ public sealed class NullableValueLoweringTests
         Assert.That(instructions.OfType<IrHavocInstruction>(), Is.Not.Empty);
         Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
         Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
+    }
+
+    [TestCase("bool Target(System.DateTimeOffset? d) => d is { Year: > 1 };")]
+    [TestCase("bool Target(System.DateTime? d) => d is not { Month: 1, Day: 1 };")]
+    [TestCase("int Target(System.DateTime? d) => d is { Year: 2020 } value ? value.Day : 0;")]
+    [TestCase("bool Target(Cell? c) => c is { Visible: true } value && value.Visible; public struct Cell { public bool Visible; }")]
+    public void NullablePropertyPatternsBranchBeforeReadingMembers(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.Select(block => block.Terminator).OfType<IrBranchInstruction>().Count(), Is.GreaterThanOrEqualTo(2));
     }
 
     // Equals with an argument of another type, hash codes whose formula

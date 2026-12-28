@@ -391,7 +391,7 @@ class ToolingTests(unittest.TestCase):
         initialize = tooling_cmds.index(["dev", "-c", "true"])
         self.assertLess(initialize, tooling_cmds.index(["lint"]))
         self.assertLess(initialize, tooling_cmds.index(["scan-image"]))
-        self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesCorpusA"], tooling_cmds)
+        self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesRepositoryCI"], tooling_cmds)
         self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesCorpusB"], tooling_cmds)
         for record in records:
             if record["args"][:1] == ["compose"]:
@@ -909,7 +909,32 @@ class ToolingTests(unittest.TestCase):
         return subprocess.run(["pwsh", "-NoLogo", "-NoProfile", "-File", str(self.repo / "eng/scripts" / script), *arguments],
                               env=self.env, capture_output=True, text=True, timeout=30)
 
-    def test_ci_moves_fuzz_once_without_changing_semantic_tasks(self):
+    def test_embedded_symbol_export_preserves_current_files_and_repairs_stale_bytes(self):
+        self.copy("eng/scripts/Export-SharpProofEmbeddedSymbols.ps1")
+        self.write("eng/scripts/SharpProof.EmbeddedSymbols.psm1", '''
+            function Get-SharpProofEmbeddedPdb {
+                param($AssemblyPath)
+                Write-Output -NoEnumerate -InputObject ([byte[]](0..255))
+            }
+        ''')
+        self.write("SharpProof.slnx", '<Solution><Project Path="src/Sample.csproj" /></Solution>')
+        output = self.repo / "artifacts/bin/Sample/Release"
+        output.mkdir(parents=True)
+        expected = bytes(range(256))
+        for name in ("Missing", "Stale", "Current"):
+            (output / f"SharpProof.{name}.dll").touch()
+        (output / "SharpProof.Stale.pdb").write_bytes(expected[:-1] + b"\x00")
+        current = output / "SharpProof.Current.pdb"
+        current.write_bytes(expected)
+        os.utime(current, (1, 1))
+
+        result = self.pwsh("Export-SharpProofEmbeddedSymbols.ps1")
+        self.assertEqual(0, result.returncode, result.stderr)
+        for assembly in output.glob("*.dll"):
+            self.assertEqual(expected, assembly.with_suffix(".pdb").read_bytes())
+        self.assertEqual(1, current.stat().st_mtime)
+
+    def test_ci_distributes_gates_and_fuzz_once_without_changing_semantic_tasks(self):
         self.copy("SharpProof.Semantic.Tests.slnf")
         self.copy("eng/scripts/SharpProof.SemanticBuildPlan.ps1")
         self.copy("eng/scripts/Invoke-SharpProofSemanticTests.ps1")
@@ -947,6 +972,11 @@ class ToolingTests(unittest.TestCase):
         combined = tasks("GatesShardsWithFuzz")
         self.assertCountEqual(gates + fuzz, combined)
         self.assertEqual(1, sum(t["Name"] == fuzz[0]["Name"] for t in combined))
+        repository = tasks("GatesRepositoryCI")
+        shards = tasks("GatesShardsCI")
+        self.assertCountEqual(tasks("GatesCorpusA") + combined, repository + shards)
+        self.assertCountEqual(["gates-corpus", "gates-remainder-3"], [t["Name"] for t in repository])
+        self.assertEqual(4, sum(t["Slots"] for t in shards))
 
     def test_verifier_defaults_get_an_early_start_in_package_partitions(self):
         self.copy("eng/scripts/SharpProof.PackagePartitions.ps1")
@@ -964,8 +994,8 @@ class ToolingTests(unittest.TestCase):
                     [pscustomobject]@{method = "$class.$method"; filter = "$method$index"}
                 }
             })
-            foreach ($partition in 0..3) {
-                $filters = @(Get-SharpProofPackagePartitionFilters $cases $partition 4 $seconds)
+            foreach ($partition in 0..2) {
+                $filters = @(Get-SharpProofPackagePartitionFilters $cases $partition 3 $seconds)
                 $weight = 0
                 foreach ($case in $cases) {
                     if ($case.filter -in $filters) {
@@ -981,9 +1011,43 @@ class ToolingTests(unittest.TestCase):
         filters = [name for part in parts for name in part["filters"]]
         self.assertEqual(24, len(filters))
         self.assertEqual(24, len(set(filters)))
-        # Six serial consumer builds should precede a 30-second worker shard.
+        # Eight serial consumer builds should precede a 30-second worker shard.
+        self.assertEqual(3, len(parts))
         for part in parts:
             self.assertGreater(part["seconds"], 30)
+
+    def test_package_shards_split_one_partition_listing_and_require_unique_ownership(self):
+        self.copy("eng/scripts/SharpProof.PackagePartitions.ps1")
+        self.write("eng/scripts/listings.ps1", '''
+            $ErrorActionPreference = 'Stop'
+            . "$PSScriptRoot/SharpProof.PackagePartitions.ps1"
+            $category = 'TestCategory!=Performance&TestCategory!=Coverage&TestCategory!=Corpus'
+            $shards = @(
+                @{ Name = 'core'; Filter = "($category)&(FullyQualifiedName~SharpProof.A|FullyQualifiedName~SharpProof.B)" }
+                @{ Name = 'worker'; Filter = "($category)&(FullyQualifiedName~SharpProof.Worker.M)" }
+                @{ Name = 'empty'; Filter = "($category)&(FullyQualifiedName~SharpProof.Other)" }
+            )
+            $names = @('SharpProof.B.T(0)', 'SharpProof.Worker.M(2)', 'SharpProof.a.T', 'SharpProof.B.T(0)')
+            Get-SharpProofPackageShardListings -Names $names -Shards $shards -CategoryFilter $category |
+                ConvertTo-Json -Compress
+            foreach ($name in 'SharpProof.Unknown.T', 'SharpProof.A.T(SharpProof.Worker.M)') {
+                try {
+                    Get-SharpProofPackageShardListings -Names $name -Shards $shards -CategoryFilter $category
+                }
+                catch {
+                    if ($_.Exception.Message -notlike "*$name*") { throw }
+                    continue
+                }
+                throw "Expected a missing or ambiguous assignment for $name"
+            }
+        ''')
+        result = self.pwsh("listings.ps1")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual({
+            "core": ["SharpProof.B.T(0)", "SharpProof.a.T", "SharpProof.B.T(0)"],
+            "worker": ["SharpProof.Worker.M(2)"],
+            "empty": [],
+        }, json.loads(result.stdout))
 
     def test_package_discovery_splits_safe_parameterized_methods_and_prefers_case_weights(self):
         self.copy("eng/scripts/SharpProof.PackagePartitions.ps1")
@@ -1039,26 +1103,39 @@ class ToolingTests(unittest.TestCase):
                 sys.exit(2 if args[-1].endswith("broken.md") else 0)
             out = pathlib.Path(args[args.index("--output") + 1])
             if prior == 0:
+                detail = os.environ["MOCK_LYCHEE_DETAIL"]
                 out.write_text(
-                    "# Summary\n| Total | 10 |\n| Errors | 1 |\n| Unsupported | 1 |\n| Timeouts | 0 |\n| Unknown | 0 |\n"
-                    "## Errors\n* [503] <https://raw.githubusercontent.com/example/a.cs> | 503\n",
+                    "# Summary\n| Total | 10 |\n| Errors | 2 |\n| Unsupported | 1 |\n| Timeouts | 0 |\n| Unknown | 0 |\n"
+                    "## Errors\n* [503] <https://raw.githubusercontent.com/example/a.cs> | 503\n"
+                    f"{detail}\n",
                     encoding="utf-8",
                 )
                 sys.exit(2)
             # Second call must retry only the failed transient URL file, not '.'
             retried = pathlib.Path(args[-1]).read_text(encoding="utf-8").strip().splitlines()
-            assert retried == ["https://raw.githubusercontent.com/example/a.cs"], retried
-            out.write_text("# Summary\n| Total | 1 |\n| Errors | 0 |\n", encoding="utf-8")
+            assert sorted(retried) == ["https://llvm.org/", "https://raw.githubusercontent.com/example/a.cs"], retried
+            out.write_text("# Summary\n| Total | 2 |\n| Errors | 0 |\n", encoding="utf-8")
             sys.exit(0)
         ''')
         report = self.repo / "artifacts/lint/links.md"
         report.parent.mkdir(parents=True, exist_ok=True)
-        result = subprocess.run(["sh", str(self.repo / "eng/scripts/Test-SharpProofLinks.sh"), str(report)],
-                                cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=15)
+        command = ["sh", str(self.repo / "eng/scripts/Test-SharpProofLinks.sh"), str(report)]
+        self.env["MOCK_LYCHEE_DETAIL"] = (
+            "* [ERROR] <https://llvm.org/> (at 358:5) | Connection failed. Check network connectivity and firewall settings"
+        )
+        result = subprocess.run(command, cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=15)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         calls = [json.loads(line) for line in calls_file.read_text().splitlines()]
         self.assertEqual(".", calls[0][-1])
         self.assertNotEqual(".", calls[1][-1])
+
+        for detail in ("* [ERROR] <https://llvm.org/> (at 358:5) | Cannot find fragment",
+                       "* [404] <https://llvm.org/> (at 358:5) | Not Found"):
+            calls_file.unlink()
+            self.env["MOCK_LYCHEE_DETAIL"] = detail
+            result = subprocess.run(command, cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=15)
+            self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+            self.assertEqual(1, len(calls_file.read_text().splitlines()))
 
     def test_pinned_link_recovery_requires_the_exact_immutable_file(self):
         self.copy("eng/lint/check-pinned-links.mjs")
@@ -1088,7 +1165,7 @@ class ToolingTests(unittest.TestCase):
         self.assertEqual(urls[1:], result.stdout.splitlines())
         self.assertIn(urls[0], result.stderr)
 
-    def test_package_coverage_forwards_the_requested_filter(self):
+    def test_package_coverage_forwards_the_filter_and_writes_sorted_line_hits(self):
         self.powershell_fixture()
         self.copy("eng/scripts/Invoke-SharpProofCoverage.ps1")
         self.copy("eng/scripts/Resolve-SharpProofContainedPath.ps1")
@@ -1098,10 +1175,20 @@ class ToolingTests(unittest.TestCase):
             $PSBoundParameters | ConvertTo-Json | Set-Content -LiteralPath $env:MOCK_PACKAGE_ARGUMENTS
             [void][IO.Directory]::CreateDirectory($CoverageResultsDirectory)
             $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-            '<coverage><sources><source>' + $root + '</source></sources><packages><package><classes>' +
-                '<class filename="src/Subject.cs"><lines><line number="1" hits="1"/></lines></class>' +
-                '</classes></package></packages></coverage>' |
-                Set-Content (Join-Path $CoverageResultsDirectory 'mock.cobertura.xml')
+            $report = '<coverage><sources><source>' + $root + '</source></sources><packages><package><classes>' +
+                '<class filename="src/Demo/Z.cs"><lines><line number="2" hits="0"/>' +
+                '<line number="10" hits="1"/><line number="10" hits="0"/></lines></class>' +
+                (' ' * 65536) +
+                '<class filename="src/Demo/alpha.cs"><lines><line number="3" hits="2"/></lines></class>' +
+                '</classes></package></packages></coverage>'
+            # The TRX attachment duplicates the collector output. A second host
+            # has the same name and size but a different line near the end.
+            foreach ($folder in 'collector', 'trx', 'other') {
+                $directory = Join-Path $CoverageResultsDirectory $folder
+                [void][IO.Directory]::CreateDirectory($directory)
+                $xml = if ($folder -eq 'other') { $report.Replace('number="3"', 'number="4"') } else { $report }
+                Set-Content (Join-Path $directory 'mock.cobertura.xml') $xml
+            }
             $global:LASTEXITCODE = 0
         ''')
         arguments = self.root / "package.json"
@@ -1109,6 +1196,10 @@ class ToolingTests(unittest.TestCase):
         result = self.pwsh("Invoke-SharpProofCoverage.ps1", "-Part", "Package", "-TestFilter", "FullyQualifiedName~ChosenFixture")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertEqual("FullyQualifiedName~ChosenFixture", json.loads(arguments.read_text())["TestFilter"])
+        rows = self.repo / "artifacts/coverage/package-0/lines.tsv"
+        self.assertEqual(b"src/Demo/alpha.cs:3\t1\nsrc/Demo/alpha.cs:4\t1\nsrc/Demo/Z.cs:10\t1\nsrc/Demo/Z.cs:2\t0\n",
+                         rows.read_bytes())
+        self.assertEqual([], list(rows.parent.rglob("*.cobertura.xml")))
 
     def test_coverage_lane_enforces_the_floor_on_the_merged_total(self):
         self.copy("eng/scripts/Invoke-SharpProofCoverage.ps1")
@@ -1330,7 +1421,8 @@ class ToolingTests(unittest.TestCase):
         full_ids = gate_ids(self.preflight_plan("-Full"))
         self.assertIn("build", full_ids)
         self.assertIn("gates-corpus-b", full_ids)
-        self.assertIn("package-0", full_ids)
+        self.assertEqual(["package-0", "package-1", "package-2"],
+                         [lane for lane in full_ids if lane.startswith("package-")])
         self.assertIn("repository", full_ids)
         self.assertEqual("coverage", full_ids[-1])
 
@@ -1802,7 +1894,7 @@ class ToolingTests(unittest.TestCase):
         helper_res = self.pwsh("check_ci_helpers.ps1")
         self.assertEqual(0, helper_res.returncode, helper_res.stdout + helper_res.stderr)
         hdata = json.loads(helper_res.stdout)
-        self.assertEqual(12, len(hdata["lanes"]))
+        self.assertEqual(11, len(hdata["lanes"]))
         self.assertEqual(1, hdata["jobs1"])
         self.assertEqual(2, hdata["jobs2"])
         self.assertEqual(4, hdata["jobs4"])
@@ -1810,16 +1902,16 @@ class ToolingTests(unittest.TestCase):
         self.assertLess(hdata["md"].index("| repository | FAIL | 3 | 22 | 25 |"),
                         hdata["md"].index("| build | PASS | 0 | 12 | 12 |"))
 
-        # 1. Full 12-lane parallel CI + coverage merge via ./ci.sh ci --jobs 3.
+        # 1. Full 11-lane parallel CI + coverage merge via ./ci.sh ci --jobs 3.
         self.log.unlink(missing_ok=True)
         res = self.ci("ci", "--jobs", "3")
         self.assertEqual(0, res.returncode, res.stdout + res.stderr)
-        self.assertIn("Local CI passed (13 step(s)", res.stdout)
+        self.assertIn("Local CI passed (12 step(s)", res.stdout)
         self.assertTrue((self.repo / "artifacts/ci-run/timings.md").is_file())
         records = self.calls()
         compose_runs = [c for c in records if c["args"][:1] == ["compose"] and "run" in c["args"]]
         lane_projects = {c["env"]["COMPOSE_PROJECT_NAME"] for c in compose_runs}
-        self.assertGreaterEqual(len(lane_projects), 13)
+        self.assertGreaterEqual(len(lane_projects), 12)
         for c in compose_runs:
             self.assertEqual("4", c["env"]["SHARPPROOF_CONTAINER_CPU_LIMIT"])
             self.assertEqual("12g", c["env"]["SHARPPROOF_CONTAINER_MEMORY_LIMIT"])
@@ -1838,18 +1930,18 @@ class ToolingTests(unittest.TestCase):
         self.assertIn(["security", "-Configuration", "Release", "-IncludeIsolatedCoverage"], cmds)
         # Throwaway volumes for every lane were cleaned up.
         vol_removals = [c["args"] for c in records if c["args"][:3] == ["volume", "rm", "-f"]]
-        self.assertGreaterEqual(len(vol_removals), 13)
+        self.assertGreaterEqual(len(vol_removals), 12)
 
-        # 2. Full 12-lane parallel CI + coverage merge via .\ci.ps1 ci -ParallelLanes 3.
+        # 2. Full 11-lane parallel CI + coverage merge via .\ci.ps1 ci -ParallelLanes 3.
         self.log.unlink()
         ps_res = subprocess.run(["pwsh", "-NoLogo", "-NoProfile", "-File", str(self.repo / "ci.ps1"),
                                  "ci", "-ParallelLanes", "3"],
                                 env=self.env, capture_output=True, text=True, timeout=60)
         self.assertEqual(0, ps_res.returncode, ps_res.stdout + ps_res.stderr)
-        self.assertIn("Local CI passed (13 step(s)", ps_res.stdout)
+        self.assertIn("Local CI passed (12 step(s)", ps_res.stdout)
         ps_records = self.calls()
         ps_compose = [c for c in ps_records if c["args"][:1] == ["compose"] and "run" in c["args"]]
-        self.assertGreaterEqual(len({c["env"]["COMPOSE_PROJECT_NAME"] for c in ps_compose}), 13)
+        self.assertGreaterEqual(len({c["env"]["COMPOSE_PROJECT_NAME"] for c in ps_compose}), 12)
         for c in ps_compose:
             self.assertEqual("4", c["env"]["SHARPPROOF_CONTAINER_CPU_LIMIT"])
             self.assertEqual("12g", c["env"]["SHARPPROOF_CONTAINER_MEMORY_LIMIT"])
@@ -1871,9 +1963,14 @@ class ToolingTests(unittest.TestCase):
                              if "tooling" in c["args"] and c["env"]["COMPOSE_PROJECT_NAME"].endswith(lane))
                 self.assertEqual(["dev", "-c", "true"], first)
         for commands in (cmds, ps_cmds):
+            self.assertCountEqual(
+                [["coverage", "-CoveragePart", "Package", "-PackagePartitionCount", "3", "-PackagePartition", str(i)]
+                 for i in range(3)],
+                [cmd for cmd in commands if "-PackagePartitionCount" in cmd])
             self.assertEqual(1, commands.count(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesCorpusB"]))
             self.assertEqual(1, commands.count(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "ProjectsWithoutFuzz"]))
-            self.assertEqual(1, commands.count(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesShardsWithFuzz"]))
+            self.assertEqual(1, commands.count(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesShardsCI"]))
+            self.assertEqual(1, commands.count(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesRepositoryCI"]))
             self.assertEqual(1, commands.count(["self-apply", "-Configuration", "Release"]))
         for calls in (records, ps_records):
             for args in (["mocked-tooling-regressions", "-v"], ["mocked-consumer-baseline"]):
