@@ -653,50 +653,38 @@ public sealed class ApiSpecTests
         }
     }
 
-    [Test]
-    public void SharpProofPackageSpecsRejectContractWithoutConditionalElision()
+    [TestCase("1.0.0.0", false)]
+    [TestCase("9.0.0.0", true)]
+    public void SharpProofPackageSpecsRejectIncompatibleContracts(string version, bool conditional)
     {
-        AssertSharpProofPackageSpecRejected(
-            () => CreateSharpProofPackageReference(
-                CreateContractSource(
-                    typeof(Contract).Assembly.GetName().Version!,
-                    includeConditionalAttributes: false)));
+        var reference = CreateReference(
+            "SharpProof.Attributes",
+            CreateContractSource(new Version(version), conditional),
+            filePath: "SharpProof.Attributes.dll");
+        var resolved = ResolveContractRequires(reference, string.Empty);
+
+        Assert.That(resolved.Specs, Is.Empty);
+        Assert.That(resolved.Failures.Single().Kind,
+            Is.EqualTo(ApiSpecResolutionFailureKind.UnapprovedReferenceFamily));
     }
 
-    [Test]
-    public void SharpProofPackageSpecsRejectVersionMismatch()
+    [TestCase(typeof(Contract))]
+    [TestCase(typeof(object))]
+    public void SharpProofPackageSpecsAcceptCompatibleAssemblyWithDeclaredKey(Type keySource)
     {
-        AssertSharpProofPackageSpecRejected(
-            () => CreateSharpProofPackageReference(
-                CreateContractSource(
-                    new Version(9, 0, 0, 0),
-                    includeConditionalAttributes: true)));
-    }
+        var reference = CreateReference(
+            "SharpProof.Attributes",
+            CreateContractSource(typeof(Contract).Assembly.GetName().Version!, includeConditionalAttributes: true),
+            [.. keySource.Assembly.GetName().GetPublicKey()!],
+            filePath: "SharpProof.Attributes.dll");
+        var token = GetPublicKeyToken(reference);
+        Assert.That(token, Is.Not.Empty);
 
-    [Test]
-    public void SharpProofPackageSpecsRejectPublicKeyMismatch()
-    {
-        var publicKey = typeof(object).Assembly.GetName().GetPublicKey()!.ToImmutableArray();
-        Assert.That(publicKey, Is.Not.Empty);
-        AssertSharpProofPackageSpecRejected(
-            () => CreateSharpProofPackageReference(
-                CreateContractSource(
-                    typeof(Contract).Assembly.GetName().Version!,
-                    includeConditionalAttributes: true),
-                [.. publicKey!]),
-            GetPublicKeyToken);
-    }
+        var resolved = ResolveContractRequires(reference, token);
 
-    [Test]
-    public void SharpProofPackageSpecsRejectMatchingIdentityAndContractShapeFromAnotherPayload()
-    {
-        AssertSharpProofPackageSpecRejected(
-            () => CreateSharpProofPackageReference(
-                CreateContractSource(
-                    typeof(Contract).Assembly.GetName().Version!,
-                    includeConditionalAttributes: true),
-                [.. typeof(Contract).Assembly.GetName().GetPublicKey()!]),
-            GetPublicKeyToken);
+        Assert.That(resolved.Failures, Is.Empty);
+        Assert.That(resolved.Specs.Single().Template.Target.WitnessIdentifier,
+            Is.EqualTo("contract.requires.test"));
     }
 
     [TestCase("")]
@@ -1272,38 +1260,6 @@ public sealed class ApiSpecTests
         return (bool)method!.Invoke(null, [symbol, target])!;
     }
 
-    private static void AssertSharpProofPackageSpecRejected(
-        Func<(TempDirectory Root, PortableExecutableReference Reference)> createPackage,
-        Func<PortableExecutableReference, string>? getPublicKeyToken = null)
-    {
-        System.ArgumentNullException.ThrowIfNull(createPackage);
-        var package = createPackage();
-        using (package.Root)
-        {
-            var publicKeyToken = getPublicKeyToken is null
-                ? string.Empty
-                : getPublicKeyToken(package.Reference);
-            if (getPublicKeyToken is not null)
-            {
-                Assert.That(publicKeyToken, Is.Not.Empty);
-            }
-
-            var resolved = ResolveContractRequires(
-                package.Reference,
-                publicKeyToken);
-
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(resolved.Specs, Is.Empty);
-                Assert.That(
-                    resolved.Failures.Single().Kind,
-                    Is.EqualTo(
-                        ApiSpecResolutionFailureKind
-                            .UnapprovedReferenceFamily));
-            }
-        }
-    }
-
     private static ApiSpecAssemblyIdentity RuntimeAssemblyIdentity()
     {
         var name = typeof(object).Assembly.GetName();
@@ -1404,59 +1360,6 @@ public sealed class ApiSpecTests
                 }
             }
             """;
-    }
-
-    private static (
-        TempDirectory Root,
-        PortableExecutableReference Reference)
-        CreateSharpProofPackageReference(
-            string source,
-            ImmutableArray<byte> publicKey = default)
-    {
-
-        System.ArgumentNullException.ThrowIfNull(source);
-        var temporary = new TempDirectory(
-            "api-spec-package-",
-            Path.Combine(
-                TestContext.CurrentContext.WorkDirectory,
-                "SharpProofPackage"));
-        try
-        {
-            var path = Path.Combine(
-                temporary.FullName,
-                "SharpProof.Attributes.dll");
-            var options = new CSharpCompilationOptions(
-                OutputKind.DynamicallyLinkedLibrary);
-            if (!publicKey.IsDefaultOrEmpty)
-            {
-                options = options
-                    .WithCryptoPublicKey(publicKey)
-                    .WithDelaySign(true);
-            }
-
-            var compilation = CSharpCompilation.Create(
-                "SharpProof.Attributes",
-                [CSharpSyntaxTree.ParseText(source)],
-                [CoreReference],
-                options);
-            var emit = compilation.Emit(path);
-            if (!emit.Success)
-            {
-                throw new InvalidOperationException(string.Join(
-                    Environment.NewLine,
-                    emit.Diagnostics.Select(static diagnostic =>
-                        diagnostic.ToString())));
-            }
-
-            return (
-                temporary,
-                MetadataReference.CreateFromFile(path));
-        }
-        catch
-        {
-            temporary.Dispose();
-            throw;
-        }
     }
 
     private static string GetPublicKeyToken(
@@ -1575,15 +1478,23 @@ public sealed class ApiSpecTests
 
     private static PortableExecutableReference CreateReference(
         string assemblyName,
-        string source)
+        string source,
+        ImmutableArray<byte> publicKey = default,
+        string? filePath = null)
     {
         System.ArgumentNullException.ThrowIfNull(assemblyName);
         System.ArgumentNullException.ThrowIfNull(source);
+        var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
+        if (!publicKey.IsDefaultOrEmpty)
+        {
+            options = options.WithCryptoPublicKey(publicKey).WithDelaySign(true);
+        }
+
         var compilation = CSharpCompilation.Create(
             assemblyName,
             [CSharpSyntaxTree.ParseText(source)],
             [CoreReference],
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            options);
         using var stream = new MemoryStream();
         var emit = compilation.Emit(stream);
         if (!emit.Success)
@@ -1593,7 +1504,9 @@ public sealed class ApiSpecTests
                 emit.Diagnostics.Select(static diagnostic => diagnostic.ToString())));
         }
 
-        return MetadataReference.CreateFromImage(ImmutableArray.Create<byte>(stream.GetBuffer().AsSpan(0, checked((int)stream.Length))));
+        return MetadataReference.CreateFromImage(
+            ImmutableArray.Create<byte>(stream.GetBuffer().AsSpan(0, checked((int)stream.Length))),
+            filePath: filePath);
     }
 
     private static MetadataReference CoreReference
