@@ -855,6 +855,21 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
+    [TestCase("new[] { 1, 2, 4, 8 }")]
+    [TestCase("new[] { -10, 0, 10 }")]
+    public void LambdaEnumeratesItsFreshScalarArray(string sourceArray)
+    {
+        ArgumentNullException.ThrowIfNull(sourceArray);
+        var (compilation, declaration) = Compile("public class Column { public void Add(int value) { } " +
+            "public static System.Action<Column> Draw() => column => { foreach (var value in " +
+            sourceArray + ") column.Add(value); }; }");
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var lambda = declaration.DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, token);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
     [TestCase("public static partial class C { private static partial int Generated(); private static partial int Generated() => 1; public static int M() => Generated(); }")]
     [TestCase("public static partial class C { private static partial int Check(int n); private static partial int Check(int n) => n; public static int M() => Check(1); }")]
     public void ImplementedPartialMethodsLowerExactly(string source)
