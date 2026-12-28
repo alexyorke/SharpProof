@@ -54,6 +54,8 @@ internal sealed class IrFactory
     private bool _threadSafe;
     private int _identityCount;
     private long _stringEvaluations;
+    // Identities and impure calls made, which no second lowering would share.
+    private long _unshared;
     internal object? RuntimeTypeRelationsState;
 
     public IrFactory()
@@ -184,6 +186,7 @@ internal sealed class IrFactory
     {
         using (EnterGate())
         {
+            _unshared++;
             return CreateIdentityCore();
         }
     }
@@ -620,6 +623,26 @@ internal sealed class IrFactory
             return GetTypeInfoCore(id, nameof(id));
         }
     }
+
+    // What the factory has made so far. Two marks enclose what one lowering
+    // made: ids count up from zero.
+    internal IrFactoryMark Mark()
+    {
+        lock (_gate)
+        { return new(_variables.Count, _operations.Count, _terms.Count, _stringEvaluations, _unshared); }
+    }
+
+    internal IrTerm TermAt(int index)
+    {
+        lock (_gate)
+        { return _terms[index]; }
+    }
+
+    internal IrVarId VariableAt(int index)
+    { return new(_scope, index); }
+
+    internal OperationId OperationAt(int index)
+    { return new(_scope, index); }
 
     public IrVarId CreateVariable(string name, IrTypeId type)
     {
@@ -1402,6 +1425,7 @@ internal sealed class IrFactory
             if (purity != IrOpaquePurity.Pure)
             {
                 GetOperationInfoCore(operation, nameof(operation));
+                _unshared++;
             }
             var childIds = ImmutableArray.Create(receiver?.Id.Value ?? -1).AddRange(
                 immutableArguments.Select(static (IrTerm argument) => argument.Id.Value));
@@ -1692,3 +1716,6 @@ internal sealed class IrFactory
         }
     }
 }
+
+// Made only by IrFactory.Mark, from its own counts.
+internal readonly record struct IrFactoryMark(int Variables, int Operations, int Terms, long Evaluations, long Unshared);

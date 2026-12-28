@@ -148,6 +148,7 @@ internal sealed partial class TotalLoweringContext
         _document = ArgumentNullGuard.NotNull(document, nameof(document));
         _allowGenericContainer = allowGenericContainer;
         _types = new RoslynTypeMapper(factory, callerTypes);
+        FirstVariable = factory.Mark().Variables;
         var sourceParameters = target.Parameters;
         var count = sourceParameters.Length - leadingParameters;
         if (count <= 0)
@@ -336,8 +337,8 @@ internal sealed partial class TotalLoweringContext
     // unknown call. The analyzer reports violations without a replay, and that
     // constructor may throw, so it keeps refusing such a call.
     internal bool AdmitsUnknownInitializerCalls { get; init; }
-    // Whether this frame entered an instance member of a beforefieldinit type
-    // without proving its type initializer free, so static members of its own
+    // Whether this frame entered a member of a beforefieldinit type without
+    // proving its type initializer free, so static members of its own
     // type must still verify type initialization.
     internal bool UncheckedTypeInitialization { get; set; }
     // Opt-in prototype: one lowering, in which

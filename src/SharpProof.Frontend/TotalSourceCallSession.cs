@@ -36,6 +36,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     private readonly HashSet<INamedTypeSymbol> _allocatingInitialization = new(SymbolEqualityComparer.Default);
     private readonly LoweringWorkBudget _budget = new(cancellationToken);
 
+    internal bool HasUncheckedStaticInitializer { get; private set; }
     internal bool SourceInitializationEffectsComplete { get; private set; } = true;
     // A callee's type initialization the body reaches constructs fresh
     // values: an effect only claims that count allocation see.
@@ -508,6 +509,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     {
         owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
         spend = RepositoryParameterGuard.NotNull(spend, nameof(spend));
+        // Its cost depends on whether an earlier scan is still paid for.
+        _unrepeatable++;
         if (!_capturedStorage.TryGetValue(owner, out var captures))
         {
             captures = AnonymousFunctionCreation.OwnerCapturedStorage(owner, _compilation, spend, cancellationToken);
@@ -579,9 +582,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         if (!Spend())
-        { return false; }
+        { _unrepeatable++; return false; }
         if (_active.Count >= 256)
         {
+            _unrepeatable++;
             SawActiveRecursion = true;
             return false;
         }
@@ -589,8 +593,14 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         { Root ??= method; }
         if (!_active.Add(method))
         {
+            _unrepeatable++;
             SawActiveRecursion = true;
             return false;
+        }
+        if (_recording > 0)
+        {
+            _asked.Add(method);
+            _deepest = Math.Max(_deepest, _active.Count);
         }
         return true;
     }
@@ -609,7 +619,12 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     internal bool IsActive(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return _active.Contains(method) || _active.Contains(method.OriginalDefinition);
+        var active = _active.Contains(method) || _active.Contains(method.OriginalDefinition);
+        if (active)
+        { _unrepeatable++; }
+        else if (_recording > 0)
+        { _asked.Add(method); }
+        return active;
     }
 
     internal void Leave(IMethodSymbol method)
@@ -621,6 +636,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     internal TotalIlBody? PrepareIl(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        _unrepeatable++;
         if (resolveIl == null || !Spend(method.Parameters.Length + 1) || _activeIl.Contains(IlKey(method)))
         { return null; }
         return resolveIl(method, cancellationToken);
@@ -629,6 +645,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     internal bool EnterIl(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        _unrepeatable++;
         if (!Spend() || _active.Count + _activeIl.Count >= 256)
         { return false; }
         var key = IlKey(method);
@@ -1042,6 +1059,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 { iterator = true; break; }
             }
             _iterators[method.OriginalDefinition] = iterator;
+            _unrepeatable++;
         }
         if (opaqueAsync && method.ReturnType.TypeKind == TypeKind.Interface && !iterator ||
             contractOnly && !unknownInitializer && !unexpanded && !IsActive(method) && !iterator &&
@@ -1065,17 +1083,28 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet &&
             method.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) &&
             (!contractOnly || unexpanded && HasNoBeforeFieldInitStaticAccess(method, declaration));
-        if (unknownInitializer ? !mayInitialize : mayInitialize && !coversInitializer && !beforeFieldInitInstance)
+        // Calling a static method does not run a beforefieldinit initializer
+        // either; only an access to one of the type's static fields does. The
+        // whole body must show it reaches none, expanded or not. The callee
+        // may still sit in a type whose initializer does anything, so effect
+        // claims stay incomplete.
+        var beforeFieldInitStatic = mayInitialize && !unknownInitializer && !coversInitializer && UnknownInitializerCalls &&
+            method.IsStatic && method.MethodKind == MethodKind.Ordinary && !method.IsAsync && (!contractOnly || unexpanded) &&
+            HasNoExplicitStaticConstructor(method.ContainingType) &&
+            HasNoBeforeFieldInitStaticAccess(method, declaration);
+        if (unknownInitializer ? !mayInitialize :
+            mayInitialize && !coversInitializer && !beforeFieldInitInstance && !beforeFieldInitStatic)
         { return false; }
         var initializes = unknownInitializer || coversInitializer && mayInitialize;
-        if (initializes)
+        HasUncheckedStaticInitializer |= beforeFieldInitStatic;
+        if (initializes || beforeFieldInitStatic)
         { SourceInitializationEffectsComplete = false; }
         if (!Spend(method.Parameters.Length * 3 + 1))
         { return false; }
         // Source operations bind to declaration symbols. Reconcile parameter and
         // result storage from validated arguments before binding contracts or bodies.
         frame = caller.CreateFrame(method.OriginalDefinition);
-        frame.UncheckedTypeInitialization = beforeFieldInitInstance;
+        frame.UncheckedTypeInitialization = beforeFieldInitInstance || beforeFieldInitStatic;
         frame.AwaitsAsync = awaited;
         frame.DetachesAsync = detached;
         frame.BindsOpaqueAsyncCall = opaqueAsync;
@@ -1263,8 +1292,21 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             HasNoTypeInitialization(method.ContainingType);
     }
 
-    // Whether an instance member on a beforefieldinit type executes without
-    // reaching any static field or unverified source type initializer.
+    // Neither the type nor one that encloses it declares a static
+    // constructor. A member of an extension block is compiled into the class
+    // around the block, whose explicit constructor the call would run.
+    private static bool HasNoExplicitStaticConstructor(INamedTypeSymbol type)
+    {
+        for (var current = type; current != null; current = current.ContainingType)
+        {
+            if (current.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared))
+            { return false; }
+        }
+        return true;
+    }
+
+    // Whether a member of a beforefieldinit type executes without reaching
+    // any static field or unverified source type initializer.
     internal bool HasNoBeforeFieldInitStaticAccess(IMethodSymbol method, SyntaxNode declaration, int depth = 0)
     {
         var definition = method.OriginalDefinition;
@@ -1465,6 +1507,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             }
         }
         _typeInitialization[type] = eligible;
+        _unrepeatable++;
         return eligible;
     }
 

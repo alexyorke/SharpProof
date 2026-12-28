@@ -112,7 +112,7 @@ internal static class RoslynProgramLowering
         // can run unexpanded, and copies only small ones. A body that
         // overflowed gets a last pass that copies none and still expands the
         // calls an unknown call describes less well.
-        if (result.IsExact || !result.ConstructionLimitExceeded && !calls.BoundExpansion)
+        if (result.IsExact || lowerer.AbstainedBeforeExpansion || !result.ConstructionLimitExceeded && !calls.BoundExpansion)
         { return result; }
         var unexpanded = LowerUnexpanded(onlyPlainCalls: false, RoslynTotalProgramLowerer.SecondPassCopyRoom);
         if (unexpanded.IsExact)

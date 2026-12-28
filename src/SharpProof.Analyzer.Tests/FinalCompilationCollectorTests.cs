@@ -166,7 +166,7 @@ public sealed class FinalCompilationCollectorTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public async Task ReceiverFieldPostconditionAdmitsExactBodyAndRejectsOpaqueArrayMutation(bool mutate)
+    public async Task ReceiverFieldPostconditionRetainsTheArrayMutationCall(bool mutate)
     {
         using var workspace = new CollectorWorkspace();
         var mutation = mutate ? "Mutator.Clear(values);" : string.Empty;
@@ -182,7 +182,7 @@ public sealed class FinalCompilationCollectorTests
                 }
             }
             internal static class Mutator {
-                // A field initializer alone may run before the call.
+                // Clear never reads Started.
                 private static readonly int Started = System.Environment.TickCount;
                 internal static void Clear(int[] values) =>
                     System.Array.Clear(values, 0, values.Length);
@@ -216,21 +216,14 @@ public sealed class FinalCompilationCollectorTests
         {
             Assert.That(artifact.Manifest.Claims, Has.Length.EqualTo(1));
             Assert.That(artifact.Manifest.Callables, Has.Length.EqualTo(1));
-            // The exact receiver body is admitted; the opaque mutation leaves no Total program.
+            Assert.That(artifact.Callables.Single().FailureReason, Is.EqualTo(WorkerClaimReason.None));
+            Assert.That(total, Is.Not.Null);
+            Assert.That(total!.IsBodyAbstraction, Is.False);
+            Assert.That(total.HasReceiver, Is.True);
             Assert.That(
-                artifact.Callables.Single().FailureReason,
-                Is.EqualTo(mutate ? WorkerClaimReason.UnsupportedBody : WorkerClaimReason.None)
+                total.Graph.Blocks.SelectMany(block => block.Instructions).Count(instruction => instruction.Kind == IrInstructionKind.Call),
+                Is.EqualTo(mutate ? 1 : 0)
             );
-        }
-        if (mutate)
-        {
-            Assert.That(artifact.Callables.Single().Total, Is.Null);
-        }
-        else
-        {
-            Assert.That(artifact.Callables.Single().Total, Is.Not.Null);
-            Assert.That(artifact.Callables.Single().Total!.IsBodyAbstraction, Is.False);
-            Assert.That(artifact.Callables.Single().Total!.HasReceiver, Is.True);
         }
     }
 

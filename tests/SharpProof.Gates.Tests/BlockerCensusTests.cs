@@ -12,7 +12,14 @@ public sealed class BlockerCensusTests
 {
     private static readonly string[] ExactRow = ["(lowers exactly)"];
     private static readonly string[] UnsupportedTreeRow = ["UnsupportedCallable: expression tree"];
-    private static readonly string[] StaticPropertyRow = ["UnsupportedOperationKind: property source class static"];
+    private static readonly string[] StaticFieldRow =
+    [
+        "UnsupportedOperationKind: field source class static [type initializer: static member initializers]",
+    ];
+    private static readonly string[] StaticPropertyRow =
+    [
+        "UnsupportedOperationKind: property source class static [type initializer: static member initializers]",
+    ];
     private static readonly string[] EntryKinds =
     [
         "accessor",
@@ -274,9 +281,16 @@ public sealed class BlockerCensusTests
         "public sealed class H<T> { public T V { get; set; } } public static void M<T>(H<T> h, bool b, T v, T w) { h.V = b ? v : w; }",
         "(lowers exactly)"
     )]
+    [TestCase("public sealed class H { public int? N; } public static void M(H h) { h.N++; }", "(lowers exactly)")]
     [TestCase(
-        "public sealed class H { public int? N; } public static void M(H h) { h.N++; }",
-        "UnsupportedOperationKind: Increment of nullable to field of another object"
+        "public sealed class H { public int? NumberOfDeletedFiles { get; set; } } public sealed class Model { public H DeleteExportedFiles { get; set; } } public static void M(Model model) { model.DeleteExportedFiles.NumberOfDeletedFiles++; }",
+        "(lowers exactly)"
+    )]
+    [TestCase("public sealed class H { public int? N { get; set; } } public static int? M(H h) => checked(--h.N);", "(lowers exactly)")]
+    [TestCase("public sealed class View { public int? offset; } public static void M(View view) { view.offset--; }", "(lowers exactly)")]
+    [TestCase(
+        "public sealed class ListBox { int? index; public int? SelectedItemIndex { get => index; set { if (index != value) index = value; } } } public static void M(ListBox list) { list.SelectedItemIndex--; }",
+        "(lowers exactly)"
     )]
     [TestCase("public sealed class H { public H? Next; } public static void M(H h, H v) { h.Next ??= v; }", "(lowers exactly)")]
     [TestCase("public static string M(string[] a, int i, string s) => a[i] ??= s;", "(lowers exactly)")]
@@ -555,10 +569,10 @@ public sealed class BlockerCensusTests
         "public interface I<T> { bool Get(out T x); } public static bool M(I<int> s, out int n) => s.Get(out n);",
         "(lowers exactly)"
     )]
-    // The initializer of an enclosing type is named like the callee type's own.
+    // A field initializer alone does not block a method independent of static state.
     [TestCase(
         "public class Outer { public static readonly int Seed = System.Environment.ProcessorCount; public class Inner { public static int Id(int x) { return x; } } } public static int M(int x) { return Outer.Inner.Id(x); }",
-        "UnsupportedOperationKind: call source class static [type-initializer]"
+        "(lowers exactly)"
     )]
     [TestCase(
         "public class Outer { static Outer() { } public class Inner { public static int Id(int x) { return x; } } } public static int M(int x) { return Outer.Inner.Id(x); }",
@@ -570,7 +584,7 @@ public sealed class BlockerCensusTests
     )]
     [TestCase(
         "public class Outer { public class Inner { public static readonly int Seed = System.Environment.ProcessorCount; public static int Id(int x) { return x; } } } public static int M(int x) { return Outer.Inner.Id(x); }",
-        "UnsupportedOperationKind: call source class static [type-initializer]"
+        "(lowers exactly)"
     )]
     [TestCase(
         "public class B { public virtual void Set(ref int x) { x = 1; } } public static int M(B b, int x) { b.Set(ref x); return x; }",
@@ -1023,11 +1037,9 @@ public sealed class BlockerCensusTests
         Assert.That(BlockerCensus.RootCause(compilation, declaration, cancellationToken), Is.EqualTo(cause));
     }
 
-    // A C# extension block belongs to a static class, and its members run that class's initializer.
-    [TestCase(
-        "public static readonly int Seed = System.Environment.ProcessorCount;",
-        "UnsupportedOperationKind: call source class static [type-initializer]"
-    )]
+    // An explicit constructor still runs on entry to the extension's class.
+    [TestCase("static Guard() { System.Console.WriteLine(); }", "UnsupportedOperationKind: call source class static [type-initializer]")]
+    [TestCase("public static readonly int Seed = System.Environment.ProcessorCount;", "(lowers exactly)")]
     [TestCase("public static readonly int Seed = 7;", "(lowers exactly)")]
     [TestCase("public const int Seed = 7;", "(lowers exactly)")]
     public void AnExtensionBlockMemberIsTaggedWithTheInitializerOfItsClass(string field, string label)
@@ -2078,6 +2090,77 @@ public sealed class BlockerCensusTests
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(labels, Is.EqualTo(StaticPropertyRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
+    public void RefusedFieldNamesTheInitializer()
+    {
+        var (compilation, declaration) = Compile(
+            "public static class D { public static int Seed = System.Environment.ProcessorCount; } public class C { public static int M() => D.Seed; }",
+            LanguageVersion.Preview
+        );
+
+        Assert.That(
+            BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo(StaticFieldRow)
+        );
+    }
+
+    // These members now lower exactly. Check their descriptions independently so
+    // a reason used for reporting an abstention never creates a new blocker.
+    [TestCase(
+        "public static class D { public static int Seed; static D() { System.Console.WriteLine(); } }",
+        "public static int M() => D.Seed;",
+        "field source class static [type initializer: static constructor]"
+    )]
+    [TestCase(
+        "",
+        "private static int s = System.Environment.ProcessorCount; public static int M() => s;",
+        "field source class static [type initializer: static member initializers, own type]"
+    )]
+    [TestCase("", "private static volatile int s; public static int M() => s;", "field source class static [volatile]")]
+    [TestCase(
+        "",
+        "private readonly System.Threading.Lock gate = new(); private int n; public void M() { lock (gate) { n++; } }",
+        "field source class [lock statement on System.Threading.Lock]"
+    )]
+    [TestCase(
+        "public class D { private static int s = System.Environment.ProcessorCount; public int X => 1; }",
+        "public static int M(D d) => d.X;",
+        "property source class [type initializer: static member initializers]"
+    )]
+    [TestCase(
+        "public partial class D { private int x; public partial int X { get; } public partial int X => x + 1; }",
+        "public static int M(D d) => d.X;",
+        "property source class [partial]"
+    )]
+    [TestCase(
+        "public readonly ref struct D { public D(int x) { X = x; } public int X { get; } }",
+        "public static int M(D d) => d.X;",
+        "property source struct [auto-property not read as its field, ref struct, readonly getter]"
+    )]
+    [TestCase(
+        "public class D { public D(params object[] values) { } }",
+        "public static D M() => new D(1, 2);",
+        "new source class [params argument]"
+    )]
+    public void DescribingAMemberPreservesExactLowering(string other, string member, string label)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        ArgumentNullException.ThrowIfNull(member);
+
+        var (compilation, declaration) = Compile(other + " public class C { " + member + " }", LanguageVersion.Preview);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var model = compilation.GetSemanticModel(declaration.SyntaxTree);
+        var operation = declaration
+            .DescendantNodes()
+            .Select(node => model.GetOperation(node, token))
+            .First(static op =>
+                op?.Kind is OperationKind.FieldReference or OperationKind.PropertyReference or OperationKind.ObjectCreation
+            );
+
+        Assert.That(BlockerCensus.Describe(operation!, compilation, token), Is.EqualTo(label));
+        Assert.That(BlockerCensus.Blockers(compilation, declaration, token), Is.EqualTo(ExactRow));
     }
 
     // A [ThreadStatic] field holds its value per thread, so the initializer's
