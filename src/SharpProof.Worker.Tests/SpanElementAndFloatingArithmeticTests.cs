@@ -18,6 +18,10 @@ public sealed class SpanElementAndFloatingArithmeticTests
     [TestCase("[DoesNotThrow] public static bool M(double x) { return x is < 0 or > 1 and not 2.0; }")]
     [TestCase("[EnforcePure] public static double M(double x) { return Twice(x); } private static double Twice(double x) { return x * 2; }")]
     [TestCase("public static int M(int[] a, Span<int> s) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; var read = s[0]; return a[0]; }")]
+    [TestCase("[DoesNotThrow] public static void M() { Span<byte> s = stackalloc byte[8]; }")]
+    [TestCase("[DoesNotThrow] public static void M(int x) { ReadOnlySpan<int> s = stackalloc[] { x, 2 }; }")]
+    [TestCase("[DoesNotThrow] public static void M() { Span<byte> s = stackalloc byte[8]; }")]
+    [TestCase("[DoesNotThrow] public static void M(int x) { ReadOnlySpan<int> s = stackalloc[] { x, 2 }; }")]
     public async Task ArithmeticAndSpanReadsAreProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -47,6 +51,22 @@ public sealed class SpanElementAndFloatingArithmeticTests
     [TestCase("public static void M(Span<int> s) { Contract.Ensures(false); var x = s[0]; }")]
     [TestCase("[EnforcePure] public static void M(Span<double> s, double value) { s[0] = value; }")]
     [TestCase("[EnforcePure] public static void M(Span<double> s) { Set(s); } private static void Set(Span<double> s) { s[0] = 1; }")]
+    // A stack buffer's length may be negative, its elements are not modeled,
+    // and its length and initializer expressions run.
+    [TestCase("[DoesNotThrow] public static void M(int n) { Span<byte> s = stackalloc byte[n]; }")]
+    [TestCase("[DoesNotThrow] public static void M() { Span<byte> s = stackalloc byte[4]; s[0] = 1; }")]
+    [TestCase("[DoesNotThrow] public static void M() { Span<int> s = stackalloc int[] { 1 }; if (s[0] != 1) { throw new InvalidOperationException(); } }")]
+    [TestCase("[DoesNotThrow] public static void M(int x) { Span<int> s = stackalloc int[] { 1 / x }; }")]
+    [TestCase("public static int M(int[] a) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; Span<byte> s = stackalloc byte[Grow(a)]; return a[0]; } private static int Grow(int[] a) { a[0] = 2; return 1; }")]
+    [TestCase("public static int M(int[] a) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; Span<int> s = stackalloc int[] { a[0] = 2 }; return a[0]; }")]
+    // A stack buffer's length may be negative, its elements are not modeled,
+    // and its length and initializer expressions run.
+    [TestCase("[DoesNotThrow] public static void M(int n) { Span<byte> s = stackalloc byte[n]; }")]
+    [TestCase("[DoesNotThrow] public static void M() { Span<byte> s = stackalloc byte[4]; s[0] = 1; }")]
+    [TestCase("[DoesNotThrow] public static void M() { Span<int> s = stackalloc int[] { 1 }; if (s[0] != 1) { throw new InvalidOperationException(); } }")]
+    [TestCase("[DoesNotThrow] public static void M(int x) { Span<int> s = stackalloc int[] { 1 / x }; }")]
+    [TestCase("public static int M(int[] a) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; Span<byte> s = stackalloc byte[Grow(a)]; return a[0]; } private static int Grow(int[] a) { a[0] = 2; return 1; }")]
+    [TestCase("public static int M(int[] a) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; Span<int> s = stackalloc int[] { a[0] = 2 }; return a[0]; }")]
     public async Task ClaimsThatDependOnThemAreNotProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
