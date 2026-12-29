@@ -343,7 +343,7 @@ public sealed partial class BlockerCensusTests
     [TestCase("public sealed class H { public static H? Shared; } public static void M(H v) { H.Shared ??= v; }", "(lowers exactly)")]
     [TestCase(
         "public sealed class H { public static volatile H? Shared; } public static void M(H v) { H.Shared ??= v; }",
-        "UnsupportedOperationKind: CoalesceAssignment of class to static field"
+        "(lowers exactly)"
     )]
     [TestCase(
         "public struct V { public double D; } public static void M(ref V s, double v) { s.D = v; }",
@@ -2568,17 +2568,20 @@ public sealed partial class BlockerCensusTests
         "public sealed class C { public readonly struct Area { public readonly long Size; } readonly Area F; public ref readonly Area M() => ref F; }",
         true
     )]
-    [TestCase("public static class C { static int F; public static ref int M() => ref F; }", false)]
-    [TestCase("public static class C { static int F; public static ref readonly int M() { F++; return ref F; } }", false)]
-    [TestCase("public static class C { public static ref readonly int M(in int n) => ref n; }", false)]
-    [TestCase("public static class C { static int[] F = new int[1]; public static ref readonly int M() => ref F[0]; }", false)]
-    [TestCase("public sealed class C { int F; public ref readonly int M(C other) => ref other.F; }", false)]
+    [TestCase("public static class C { static int F; public static ref int M() => ref F; }", true)]
+    [TestCase("public static class C { static int F; public static ref readonly int M() { F++; return ref F; } }", true)]
+    [TestCase("public static class C { public static ref readonly int M(in int n) => ref n; }", true)]
+    [TestCase("public static class C { static int[] F = new int[1]; public static ref readonly int M() => ref F[0]; }", true)]
+    [TestCase("public sealed class C { int F; public ref readonly int M(C other) => ref other.F; }", true)]
     [TestCase("public struct C { static int F; public static ref readonly int M() => ref F; }", true)]
     [TestCase("public sealed class C<T> { static T F; public static ref readonly T M() => ref F; }", true)]
     [TestCase("public sealed class C<T> { readonly T F; public ref readonly T M() => ref F; }", true)]
     [TestCase("public readonly struct C<T> { static readonly T F; public static ref readonly T M() => ref F; }", true)]
-    [TestCase("public sealed class C<T> { static int F; public static ref readonly int M() => ref C<int>.F; }", false)]
-    public void OnlyDirectReadOnlyFieldAddressesAreProjected(string source, bool admitted)
+    [TestCase("public sealed class C<T> { static int F; public static ref readonly int M() => ref C<int>.F; }", true)]
+    [TestCase("public static class C { public static ref int M(bool c, ref int a, ref int b) => ref (c ? ref a : ref b); }", true)]
+    [TestCase("public static class C { public static ref dynamic M(ref dynamic x) => ref x; }", false)]
+    [TestCase("public static class C { public static ref int[][] M(ref int[][] x) => ref x; }", false)]
+    public void ReferenceReturnsProjectAddressWhenReturnTypeIsValueDomain(string source, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(source);
 

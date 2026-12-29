@@ -542,6 +542,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         _context.TrackFreshLists(graph);
         _context.TrackManagedValueReceivers(graph);
         _context.TrackStoreTargetCaptures(graph);
+        _context.TrackReferenceReturnCaptures(graph);
         if (_preserveSourceCall == null && _calls?.OpaqueCalls == true && IsRootBody())
         { _context.TrackStringSliceCaptures(graph); }
         _context.PrepareCapturedReferences(graph, _calls, _cancellationToken);
@@ -678,6 +679,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             Calls = _calls,
             PrepareEmptyArray = _calls == null ? null : _calls.PrepareEmptyArray,
             SourceCall = InlineSourceCall,
+            SourceReferenceReturn = InlineReferenceReturnMember,
             AwaitedSourceCall = InlineAwaitedSourceCall,
             SourceOperator = InlineSourceOperator,
             SourceConvertedOperator = InlineSourceConvertedOperator,
@@ -756,6 +758,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     var value = Value(returnOperation, block);
                     _builder.Assign(value.Continuation, site, result, Bridge(value.Value, _context.Factory.GetVariableInfo(result).Type));
                     Return(value.Continuation, site, _context.Factory.Variable(result));
+                }
+                else if (source.BranchValue is { } referenceReturn && _context.ProjectsReferenceAddress)
+                {
+                    block = LowerReferenceReturn(referenceReturn, block);
+                    Return(block, site);
                 }
                 else
                 {
@@ -1017,13 +1024,16 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 return Value(implicitDeconstruction, block).Continuation;
             case ISimpleAssignmentOperation or IIncrementOrDecrementOperation or ICompoundAssignmentOperation:
                 return Value(operation, block).Continuation;
+            case IFlowCaptureOperation referenceCapture when _context.IsReferenceReturnCapture(referenceCapture.Id):
+                return LowerReferenceReturn(referenceCapture.Value, block);
             case IFlowCaptureOperation merged when _mergedCaptures?.Contains(merged.Id) == true &&
                 _context.IsStoreTargetCapture(merged.Id) && (merged.Value is IFieldReferenceOperation or IPropertyReferenceOperation ||
                     merged.Value is IArrayElementReferenceOperation arrayElement && IsCoalescingArrayElement(arrayElement.Type)):
                 Abstain(new(_context.Site(merged.Value), FrontendAbstention.UnsupportedControlFlow));
                 return block;
             case IFlowCaptureOperation { Value: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } thisCapture
-                when _expressions.IsImplicitThis(thisCapture.Value) && _mergedCaptures?.Contains(thisCapture.Id) != true:
+                when (_expressions.IsImplicitThis(thisCapture.Value) || _expressions.IsUnmodeledStructThis(thisCapture.Value)) &&
+                    _mergedCaptures?.Contains(thisCapture.Id) != true:
                 _context.RecordThisCapture(thisCapture.Id);
                 return block;
             case IFlowCaptureOperation { Value: IArrayElementReferenceOperation element } arrayCapture
@@ -1054,7 +1064,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     return target.Continuation;
                 }
             case IFlowCaptureOperation { Value: IPropertyReferenceOperation { Arguments.Length: 0, Property.IsStatic: false } property } propertyCapture
-                when _context.IsStoreTargetCapture(propertyCapture.Id) && _expressions.IsImplicitThis(property.Instance):
+                when _context.IsStoreTargetCapture(propertyCapture.Id) &&
+                    (_expressions.IsImplicitThis(property.Instance) || _expressions.IsUnmodeledStructThis(property.Instance)):
                 _context.RecordPropertyCapture(propertyCapture.Id, property);
                 return block;
             case IFlowCaptureOperation
@@ -1101,11 +1112,18 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                         _expressions.IsInitializedStaticWrite(staticField.Field, simpleAssignment: true) ||
                         (_calls?.MayRunUnknownInitializer(staticField.Field.ContainingType) == true ||
                             staticField == _expressions.LeadingInitialization && _calls?.CanTakeLeadingInitializer(staticField.Field.ContainingType) == true) &&
-                            CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true)):
+                            CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true) ||
+                        _expressions.CanLowerVolatileFieldWrite(staticField.Field)):
                 _context.RecordFieldCapture(staticFieldCapture.Id, staticField);
                 return block;
+            case IFlowCaptureOperation { Value: IFieldReferenceOperation { Field.IsStatic: false } unmodeledField } unmodeledFieldCapture
+                when _context.IsStoreTargetCapture(unmodeledFieldCapture.Id) && _expressions.IsUnmodeledStructThis(unmodeledField.Instance):
+                _context.RecordFieldCapture(unmodeledFieldCapture.Id, unmodeledField);
+                return block;
             case IFlowCaptureOperation { Value: IFieldReferenceOperation field } fieldCapture
-                when (CSharpOperationSemantics.IsSupportedFieldRead(field.Field) && _expressions.IsImplicitThis(field.Instance) ||
+                when ((CSharpOperationSemantics.IsSupportedFieldRead(field.Field) ||
+                        _context.IsStoreTargetCapture(fieldCapture.Id) && _expressions.CanLowerVolatileFieldWrite(field.Field)) &&
+                    _expressions.IsImplicitThis(field.Instance) ||
                     _context.IsStoreTargetCapture(fieldCapture.Id) && CSharpOperationSemantics.IsOpenStructConstructor(_context.Target) &&
                     CSharpOperationSemantics.IsConstructorReadOnlyStore(field.Field, field.Instance, _context.Target, _context.Target.ContainingAssembly)) &&
                     !_context.IsManagedValueReceiverCapture(fieldCapture.Id) && _mergedCaptures?.Contains(fieldCapture.Id) != true:
@@ -1151,6 +1169,17 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             Abstain(new(_context.Site(operation), value.Classification.Abstention));
         }
         return value;
+    }
+
+    private IrBlockId LowerReferenceReturn(IOperation operation, IrBlockId block)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var value = _expressions.LowerReferenceAddress(operation, block, _context.Target.ReturnsByRefReadonly);
+        if (!value.Classification.IsExact)
+        {
+            Abstain(new(_context.Site(operation), value.Classification.Abstention));
+        }
+        return value.Continuation;
     }
 
     private FrontendProgramLoweringResult Result(IrProgram? program = null)

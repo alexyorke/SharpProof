@@ -20,26 +20,29 @@ internal sealed partial class RoslynTotalProgramLowerer
     private TotalBodyValue? InlineSourceMember(IOperation invocation, IMethodSymbol method, IOperation? instance,
         ImmutableArray<IArgumentOperation> callArguments, IrBlockId block, int depth, IOperation? assigned = null,
         Func<IrBlockId, IrBlockId>? prelude = null, Func<IrTerm?>? constructedReceiver = null, OperatorOperands operands = default,
-        bool exactTarget = false, bool opaqueConstructor = false, bool awaited = false, bool leadingStatic = false)
+        bool exactTarget = false, bool opaqueConstructor = false, bool awaited = false, bool projectReferenceReturn = false,
+        bool leadingStatic = false)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var poolMark = _calls?.ExpansionMark() ?? 0;
         if (_calls != null)
         { _calls.CalleeRanOut = false; }
         var bound = BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
-            constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: false, leadingStatic: leadingStatic);
+            constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: false,
+            projectReferenceReturn: projectReferenceReturn, leadingStatic: leadingStatic);
         if (bound != null || _calls == null)
         { return bound; }
         var ranOut = _calls.CalleeRanOut;
         _calls.DiscardExpansion(poolMark);
         bound = BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
-            constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true, leadingStatic: leadingStatic);
+            constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true,
+            projectReferenceReturn: projectReferenceReturn, leadingStatic: leadingStatic);
         if (bound == null && awaited && !ranOut)
         {
             _calls.DiscardExpansion(poolMark);
             bound = BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
                 constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true, opaqueTask: true,
-                leadingStatic: leadingStatic);
+                projectReferenceReturn: projectReferenceReturn, leadingStatic: leadingStatic);
         }
         if (bound != null || !ranOut)
         { return bound; }

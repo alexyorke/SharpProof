@@ -332,6 +332,10 @@ internal sealed partial class RoslynTotalProgramLowerer
                 _builder.Assign(value.Continuation, site, result, Bridge(value.Value, _context.Factory.GetVariableInfo(result).Type));
                 block = value.Continuation;
             }
+            else if (source.BranchValue is { } referenceExpression && _context.ProjectsReferenceAddress)
+            {
+                block = LowerReferenceReturn(referenceExpression, block);
+            }
             if (branch.FinallyRegions.IsEmpty)
             { Return(block, site, _context.Result is { } returned ? _context.Factory.Variable(returned) : null); }
             else

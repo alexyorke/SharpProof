@@ -46,9 +46,9 @@ public sealed class StructConstructorEffectTests
         Assert.That(writes.All(static write => !write.IsFieldStore), Is.True);
     }
 
-    [TestCase("public struct Option<T> { public Option(T value) { } }")]
-    [TestCase("public readonly ref struct Option<T> { public Option(T value) { } }")]
-    [TestCase("public readonly struct Option<T> { public Option(T value) : this() { } }")]
+    [TestCase("public struct Option<T> { public Option(T value) { } }", 0)]
+    [TestCase("public readonly ref struct Option<T> { public Option(T value) { } }", 0)]
+    [TestCase("public readonly struct Option<T> { public Option(T value) : this() { } }", 0)]
     [TestCase("""
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)]
         public readonly struct Option<T> {
@@ -56,13 +56,21 @@ public sealed class StructConstructorEffectTests
             [System.Runtime.InteropServices.FieldOffset(0)] readonly int _two;
             public Option(T value) { _one = 1; _two = 2; }
         }
-        """)]
-    public async Task UnsupportedOpenStructStorageDoesNotGetAConstructorGraph(string source)
+        """, 2)]
+    public async Task UnmodeledOpenStructConstructorsLowerAsOpaqueFieldEffects(string source, int expectedWrites)
     {
         ArgumentNullException.ThrowIfNull(source);
         using var subject = TypedProgramSubject.Create("int Target() => 0;", source);
-        var (_, graph) = await ConstructorGraph(subject, "Option`1");
-        Assert.That(graph, Is.Null);
+        var (constructor, graph) = await ConstructorGraph(subject, "Option`1");
+        Assert.That(graph, Is.Not.Null);
+        var lowered = Lower(subject.Factory, constructor, graph!, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var writes = lowered.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrWriteInstruction>()
+            .Where(static write => write.Region == IrWriteRegion.Field)
+            .ToArray();
+        Assert.That(writes, Has.Length.EqualTo(expectedWrites));
+        Assert.That(writes.All(static write => !write.IsFieldStore), Is.True);
     }
 
     [TestCase("Entry", """
