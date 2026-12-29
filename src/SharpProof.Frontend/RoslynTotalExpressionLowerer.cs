@@ -591,6 +591,19 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             if (operation is IDynamicInvocationOperation dynamicCall)
             { return LowerDynamicInvocation(dynamicCall, block, depth); }
+            if (operation is IUnaryOperation
+                {
+                    OperatorKind: UnaryOperatorKind.Plus or UnaryOperatorKind.Minus or UnaryOperatorKind.Not or UnaryOperatorKind.BitwiseNegation,
+                    OperatorMethod: null, IsLifted: false, Type.TypeKind: TypeKind.Dynamic, Operand.Type.TypeKind: TypeKind.Dynamic
+                } dynamicUnary)
+            { return DynamicBinding(operation, null, [dynamicUnary.Operand], null, block, depth, "dynamic-unary"); }
+            // Only eager operators evaluate both operands before the binder runs.
+            if (operation is IBinaryOperation
+                {
+                    OperatorMethod: null, Type.TypeKind: TypeKind.Dynamic, IsLifted: false,
+                    OperatorKind: not (BinaryOperatorKind.None or BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr)
+                } dynamicBinary)
+            { return DynamicBinding(operation, null, [dynamicBinary.LeftOperand, dynamicBinary.RightOperand], null, block, depth, "dynamic-binary"); }
             if (operation is IDynamicObjectCreationOperation construction)
             { return LowerDynamicConstruction(construction, block, depth); }
             if (operation is IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation or
@@ -733,18 +746,6 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return rangeValue; }
         if (depth < 256 && operation is IUnaryOperation fromEndIndex && LowerFromEndIndex(fromEndIndex, block, depth) is { } indexValue)
         { return indexValue; }
-        if (depth < 256 && AllowOpaqueCalls && operation is IUnaryOperation
-            {
-                OperatorKind: UnaryOperatorKind.Plus or UnaryOperatorKind.Minus or UnaryOperatorKind.Not or UnaryOperatorKind.BitwiseNegation,
-                OperatorMethod: null, IsLifted: false, Type.TypeKind: TypeKind.Dynamic, Operand.Type.TypeKind: TypeKind.Dynamic
-            } dynamicUnary && _context.Compilation is { } runtime)
-        {
-            // Even unary plus can dispatch to user code when the operand is dynamic.
-            var value = LowerBodyValue(dynamicUnary.Operand, block, depth + 1);
-            return value.Classification.IsExact
-                ? EmitUnknownRuntimeCall(operation, value.Value, runtime.ObjectType, value.Continuation, "dynamic-unary")
-                : Approximate(operation, value.Continuation, value.Classification.Abstention);
-        }
         if (operation is ITypeOfOperation { Type: { } typeType } && CSharpOperationSemantics.IsReferenceDomain(typeType))
         {
             var loaded = _context.Temporary(_context.Type(typeType));
@@ -1108,23 +1109,6 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             SymbolEqualityComparer.Default.Equals(sourceConversion.Type, returnType) &&
             SourceOperator(operation, convert, [sourceConversion.Operand], block, depth) is { } userConversionCall)
         { return userConversionCall; }
-        if (depth < 256 && AllowOpaqueCalls && operation is IBinaryOperation
-            {
-                OperatorMethod: null, Type.TypeKind: TypeKind.Dynamic, IsLifted: false,
-                OperatorKind: not (BinaryOperatorKind.None or BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr)
-            } dynamicBinary && _context.Compilation is { } compilation)
-        {
-            // Binding and operator execution can both throw. The right operand
-            // may overwrite a variable that the left operand has already read.
-            var left = LowerBodyValue(dynamicBinary.LeftOperand, block, depth + 1);
-            if (!left.Classification.IsExact)
-            { return Approximate(operation, left.Continuation, left.Classification.Abstention); }
-            var saved = Pin(dynamicBinary.LeftOperand, left.Value, left.Continuation);
-            var right = LowerBodyValue(dynamicBinary.RightOperand, left.Continuation, depth + 1);
-            return right.Classification.IsExact
-                ? EmitUnknownRuntimeCall(operation, right.Value, compilation.ObjectType, right.Continuation, "dynamic-binary", saved)
-                : Approximate(operation, right.Continuation, right.Classification.Abstention);
-        }
         if (depth < 256 && SourceOperator != null && operation is IBinaryOperation
             {
                 OperatorMethod: { DeclaringSyntaxReferences.IsEmpty: false } sourceBinary, IsLifted: false,
