@@ -78,6 +78,7 @@ internal static partial class CSharpOperationSemantics
             !field.IsVolatile && (!field.IsReadOnly || initializing) && !field.IsConst &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsFloatingPoint(field.Type) ||
                 simpleAssignment && !field.IsStatic && field.Type.TypeKind == TypeKind.Dynamic ||
+                simpleAssignment && IsNestedVectorField(field) ||
                 simpleAssignment && (IsPointerType(field.Type) || IsStructFieldType(field.Type) || field.Type is ITypeParameterSymbol { AllowsRefLikeType: false })) &&
             (!field.IsStatic || field.ContainingType.StaticConstructors.Length == 0);
     }

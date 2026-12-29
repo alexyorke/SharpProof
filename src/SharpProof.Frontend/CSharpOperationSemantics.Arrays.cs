@@ -148,6 +148,7 @@ internal static partial class CSharpOperationSemantics
                 local.Local.RefKind != RefKind.None && (IsNestedVector(local.Local.Type) || IsMixedArrayType(local.Local.Type)),
             IConversionOperation conversion => IsJaggedObjectCast(conversion),
             IInvocationOperation invocation => HasJaggedReturn(invocation.TargetMethod),
+            IPropertyReferenceOperation property => property.Property.GetMethod is { } getter && HasJaggedReturn(getter),
             _ => false
         };
     }

@@ -63,6 +63,7 @@ public sealed class SpanElementAndFloatingLoweringTests
     [TestCase("int Target(System.Span<int> s, nint x) => s[(int)x];")]
     [TestCase("void Target(nint x) { System.Span<byte> s = stackalloc byte[(int)x]; }")]
     [TestCase("void Target(System.Span<int> s) { ref var r = ref s[0]; r = 1; }")]
+    [TestCase("void Target(System.Span<int> s) { System.Threading.Interlocked.Increment(ref s[0]); }")]
     public void SpanElementsAndFloatingOperatorsLower(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -74,7 +75,6 @@ public sealed class SpanElementAndFloatingLoweringTests
     }
 
     [TestCase("void Target(System.Span<int> s) { N(ref s[0]); } private static void N(ref int x) { x = 1; }")]
-    [TestCase("void Target(System.Span<int> s) { System.Threading.Interlocked.Increment(ref s[0]); }")]
     [TestCase("string Target(System.Span<System.DateTime> s) => s[0].ToString();")]
     [TestCase("void Target(System.Span<int> s) { s[^1] = 1; }")]
     [TestCase("int Target(System.Span<int> s, nint x) => s.Slice((int)(x + 1))[0];")]

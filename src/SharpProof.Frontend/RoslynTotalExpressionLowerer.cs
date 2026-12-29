@@ -748,6 +748,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && AllowOpaqueCalls && operation is IInvocationOperation boxing &&
             RuntimeBoxBody(boxing, block, depth) is { } boxed)
         { return boxed; }
+        if (depth < 256 && AllowOpaqueCalls && operation is IInvocationOperation interlockedOrUnsafe &&
+            InterlockedOrUnsafeBody(interlockedOrUnsafe, block, depth) is { } loweredRefCall)
+        { return loweredRefCall; }
         if (depth < 256 && operation is IInvocationOperation identity &&
             ReferenceEqualsBody(identity, block, depth) is { } referenceEquality)
         { return referenceEquality; }
@@ -888,6 +891,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         if (depth < 256 && SpanElement(operation, block, depth) is { } spanElement)
         { return spanElement; }
+        if (depth < 256 && UnsafeRefMutation(operation, block, depth) is { } unsafeMutated)
+        { return unsafeMutated; }
         if (depth < 256 && operation is IInlineArrayAccessOperation inline &&
             InlineArrayRead(inline, block, depth) is { } inlineElement)
         { return inlineElement; }
@@ -1633,7 +1638,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             instance != null && !CSharpOperationSemantics.IsValueDomain(instance.Type) ||
             !method.ReturnsVoid && method.ReturnType.TypeKind != TypeKind.Dynamic && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
                 !(operation is IInvocationOperation or IPropertyReferenceOperation && _context.SupportsNestedVector(operation)) ||
-            assigned != null && !CSharpOperationSemantics.IsValueDomain(assigned.Type))
+            assigned != null && !CSharpOperationSemantics.IsValueDomain(assigned.Type) &&
+                assigned.Type?.TypeKind != TypeKind.Dynamic && !CSharpOperationSemantics.IsNestedVector(assigned.Type))
         { return null; }
         var hasOutParameter = false;
         foreach (var parameter in method.Parameters)
@@ -1876,7 +1882,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             ResourceForkJoinPlan.TryCreate(_context.Target, _context.Compilation, default) != null;
     }
 
-    internal TotalBodyValue? TryLowerReferenceArrayArgument(IArgumentOperation argument, IrBlockId block, int depth)
+    internal TotalBodyValue? TryLowerReferenceArrayArgument(IArgumentOperation argument, IrBlockId block, int depth,
+        bool allowNestedVector = false)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         argument = RepositoryParameterGuard.NotNull(argument, nameof(argument));
@@ -1885,7 +1892,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return null; }
         var value = CSharpOperationSemantics.OpaqueArgument(argument.Value);
         // Passing a nested sequence to an unknown callee can expose its rows.
-        if (CSharpOperationSemantics.IsNestedVector(value.Type))
+        if (!allowNestedVector && CSharpOperationSemantics.IsNestedVector(value.Type))
         { return null; }
         if (value is IConversionOperation { OperatorMethod: null, IsTryCast: false, Operand: ICollectionExpressionOperation converted } conversion &&
             !conversion.Conversion.IsUserDefined && SymbolEqualityComparer.Default.Equals(conversion.Type, converted.Type))
@@ -3809,6 +3816,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     CSharpOperationSemantics.IsMixedArrayLocal(local.Local)) ||
             operation is ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation declaration } &&
                 (CSharpOperationSemantics.IsNestedVectorLocal(declaration.Local) || CSharpOperationSemantics.IsMixedArrayLocal(declaration.Local)) ||
+            operation is ISimpleAssignmentOperation { IsRef: false, Target: IFieldReferenceOperation fieldAssignment } &&
+                CSharpOperationSemantics.IsNestedVectorField(fieldAssignment.Field) ||
             operation is IFlowCaptureReferenceOperation && _context.SupportsNestedVector(operation) ||
             (operation is IDefaultValueOperation || IsDefaultLiteral(operation)) &&
                 (AllowOpaqueCalls && type?.TypeKind == TypeKind.Dynamic || _context.SupportsNestedVector(operation)) ||

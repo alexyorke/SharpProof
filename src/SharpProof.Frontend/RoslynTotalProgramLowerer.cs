@@ -367,6 +367,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             IConditionalOperation conditional =>
                 IsEntryInput(conditional.Condition, depth + 1) &&
                 IsEntryInput(conditional.WhenTrue, depth + 1) &&
+                conditional.WhenFalse is not null &&
                 IsEntryInput(conditional.WhenFalse, depth + 1),
             _ => false
         };
