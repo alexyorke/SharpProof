@@ -1035,11 +1035,16 @@ public sealed class BlockerCensusTests
     {
         var (compilation, declaration) = Compile(
             """
+            public readonly struct EagerIndex
+            {
+                private static readonly int Seed = System.Environment.TickCount;
+                public static implicit operator EagerIndex(int value) => default;
+            }
             public static class C
             {
                 public static int M(System.Collections.Generic.IEnumerable<int?> values)
                 {
-                    foreach (System.Index? value in values)
+                    foreach (EagerIndex? value in values)
                     {
                         if (value == null) return 1;
                     }
