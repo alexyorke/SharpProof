@@ -736,6 +736,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         RepositoryParameterGuard.ThrowIfInvalid(entry.IsDefault, nameof(entry));
         body = RepositoryParameterGuard.NotNull(body, nameof(body));
         var target = _context.Target;
+        if (target.MethodKind == MethodKind.StaticConstructor && IsRootBody())
+        { return LowerStaticInitializers(target.ContainingType, entry); }
         if (target.MethodKind != MethodKind.Constructor || !IsRootBody())
         { return entry; }
         if (!TryConstructionInitializers(target, out var initializers, allowSourceBase: true, allowMetadataBase: true))
@@ -749,8 +751,43 @@ internal sealed partial class RoslynTotalProgramLowerer
         // Instance initializers run before the base call and constructor body.
         // Only the first initializer of a root class constructor can lead.
         else if (_calls?.UnknownInitializerCalls == true)
-        { _expressions.LeadingStaticField = LeadingStaticRead(initializers[0].Value); }
+        { _expressions.LeadingStaticMember = LeadingStaticRead(initializers[0].Value); }
         return StoreConstructionInitializers(initializers, receiver, entry, 0, _expressions.FreshReceiver);
+    }
+
+    private IrBlockId LowerStaticInitializers(INamedTypeSymbol owner, IrBlockId block)
+    {
+        var clauses = SourceBodyGraphs.StaticInitializerClauses(owner, _cancellationToken);
+        if (clauses.IsDefault)
+        { throw new RegionIncompleteException(detail: "static initializer inventory"); }
+        foreach (var (property, clause) in clauses)
+        {
+            SpendRegion();
+            if (_context.Compilation is not { } compilation)
+            { throw new RegionIncompleteException(detail: "static initializer model"); }
+            var model = CompilationModelProvider.GetSemanticModel(compilation, clause.SyntaxTree);
+            var candidate = (property == null, model.GetOperation(clause, _cancellationToken), property);
+            if (!TryConstructionInitializerValue(owner, candidate, _cancellationToken, out var initializer) ||
+                !CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(initializer.Field))
+            { throw new RegionIncompleteException(detail: "static initializer storage"); }
+            var value = LowerConstructionValue(initializer.Value, block, 0);
+            block = value.Continuation;
+            _builder.Write(block, _context.Site(initializer.Value), IrWriteRegion.Static);
+        }
+        return block;
+    }
+
+    private TotalBodyValue LowerConstructionValue(IOperation initializer, IrBlockId current, int depth)
+    {
+        _constructionInitializers++;
+        TotalBodyValue lowered;
+        try
+        { lowered = _expressions.LowerBodyValue(initializer, current, depth + 1); }
+        finally
+        { _constructionInitializers--; }
+        if (!lowered.Classification.IsExact)
+        { throw new RegionIncompleteException(detail: "field initializer " + lowered.Classification.Abstention); }
+        return lowered;
     }
 
     private void StoreConstructionDefaults(INamedTypeSymbol owner, IrTerm receiver, IOperation site, IrBlockId block)
@@ -778,18 +815,9 @@ internal sealed partial class RoslynTotalProgramLowerer
         foreach (var (field, initializer) in initializers)
         {
             SpendRegion();
-            _constructionInitializers++;
-            TotalBodyValue lowered;
-            try
-            { lowered = _expressions.LowerBodyValue(initializer, current, depth + 1); }
-            finally
-            { _constructionInitializers--; }
-            if (!lowered.Classification.IsExact ||
-                !_expressions.StoreInitializer(field, receiver, initializer, lowered.Value, lowered.Continuation, fresh: fresh))
-            {
-                throw new RegionIncompleteException(detail: lowered.Classification.IsExact
-                    ? "field initializer store" : "field initializer " + lowered.Classification.Abstention);
-            }
+            var lowered = LowerConstructionValue(initializer, current, depth);
+            if (!_expressions.StoreInitializer(field, receiver, initializer, lowered.Value, lowered.Continuation, fresh: fresh))
+            { throw new RegionIncompleteException(detail: "field initializer store"); }
             current = lowered.Continuation;
         }
         return current;

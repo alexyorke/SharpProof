@@ -222,6 +222,55 @@ public sealed class BaseConstructorChainAdmissionTests
         Assert.That(RoslynProgramLowering.LowerCandidate(graph!, strict, static _ => true, null, token, opaqueCalls: false).IsExact, Is.False);
     }
 
+    [TestCase("public Item() { value = 2; }", 0, 2)]
+    [TestCase("public Item() : base(3) { value = 2; }", 1, 2)]
+    [TestCase("public Item(Item other) : base(other) { value = 2; }", 1, 1)]
+    public void RecordConstructorsKeepTheExternalBaseCallAndOnlyTheirOwnWrites(string declaration, int arguments, int stores)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
+        var library = CSharpCompilation.Create(
+            "External",
+            [CSharpSyntaxTree.ParseText("public abstract record Model { protected Model() { } protected Model(int n) { } }")],
+            TestMetadataReferences.Platform, options
+        );
+        using var image = new MemoryStream();
+        CompilationAssert.EmitSucceeded(library.Emit(image, cancellationToken: token));
+        var tree = CSharpSyntaxTree.ParseText($"public sealed record Item : Model {{ int value = 1; {declaration} }}");
+        var compilation = CSharpCompilation.Create(
+            "Client", [tree], TestMetadataReferences.Platform.Append(MetadataReference.CreateFromImage(image.ToArray())), options
+        );
+        CompilationAssert.NoErrors(compilation);
+        var constructor = compilation.GetTypeByMetadataName("Item")!.InstanceConstructors.Single(
+            static candidate => !candidate.IsImplicitlyDeclared);
+        var syntax = constructor.DeclaringSyntaxReferences.Single().GetSyntax(token);
+        var graph = SourceBodyGraphs.CreateGraph(syntax, constructor, compilation.GetSemanticModel(tree), token);
+        Assert.That(graph, Is.Not.Null);
+        Assert.That(CSharpOperationSemantics.HasSourceBaseChain(constructor.ContainingType, token), Is.False);
+        Assert.That(CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, token), Is.False);
+
+        var context = new TotalLoweringContext(new IrFactory(), constructor) { AdmitsUnknownInitializerCalls = true };
+        context.ModelReceiver();
+        var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(call.Arguments, Has.Length.EqualTo(arguments));
+        Assert.That(IrOpaqueCallSite.Effects(context.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        var writes = instructions.OfType<IrWriteInstruction>().Where(static write => write.IsFieldStore).ToArray();
+        Assert.That(writes, Has.Length.EqualTo(stores));
+        Assert.That(Array.IndexOf(instructions, call), Is.LessThan(Array.IndexOf(instructions, writes[^1])));
+        if (stores == 2)
+        {
+            Assert.That(Array.IndexOf(instructions, writes[0]), Is.LessThan(Array.IndexOf(instructions, call)));
+        }
+
+        var strict = new TotalLoweringContext(new IrFactory(), constructor);
+        strict.ModelReceiver();
+        Assert.That(RoslynProgramLowering.LowerCandidate(graph!, strict, static _ => true, null, token, opaqueCalls: false).IsExact, Is.False);
+    }
+
     [TestCase("D1", true)]
     [TestCase("D2", false)]
     [TestCase("D3", true)]
@@ -387,6 +436,7 @@ public sealed class BaseConstructorChainAdmissionTests
 
     [TestCase("class", "int _value = Source.Number; public Item() { }", true, true)]
     [TestCase("record", "int _value = Source.Number; public Item() { }", true, true)]
+    [TestCase("record", "int _value = Source.Value; public Item() { }", true, true)]
     [TestCase("record", "int _prior = System.Console.Read(); int _value = Source.Number; public Item() { }", true, false)]
     [TestCase("class", "int _value = Source.Number; public Item() { }", false, false)]
     [TestCase("record", "int _value; public Item() : this(Source.Number) { } Item(int n) => _value = n;", true, true)]
@@ -399,7 +449,10 @@ public sealed class BaseConstructorChainAdmissionTests
         using var subject = TypedProgramSubject.Create(
             "int Target() => 0;",
             $$"""
-            public static class Source { public static readonly int Number = System.Console.Read(); }
+            public static class Source {
+                public static readonly int Number = System.Console.Read();
+                public static int Value { get; } = System.Console.Read();
+            }
             public sealed {{kind}} Item { {{members}} }
             """
         );
