@@ -1421,7 +1421,7 @@ public sealed class BlockerCensusTests
     )]
     [TestCase(
         "public static class C { static int G(System.Func<int,int> f) => f(1); public static int T(object o) { int Local(int y) => o == null ? y : 0; return G(Local); } }",
-        "UnsupportedOperationKind: MethodReference"
+        "(lowers exactly)"
     )]
     [TestCase(
         "public static class C { static int G(System.Func<int,int> f) => f(1); public static int T() { static int Local(int y) => y; return G(Local); } }",
@@ -2840,6 +2840,45 @@ public sealed class BlockerCensusTests
         {
             Assert.That(constructor.Labels, Is.EqualTo(ExactRow), string.Join(", ", constructor.Labels));
         }
+    }
+
+    [TestCase("System.Threading.Tasks.Task.Run((System.Func<System.Threading.Tasks.Task>)RunAsync)")]
+    [TestCase("System.Threading.Tasks.Task.Run(RunAsync)")]
+    [TestCase("System.Threading.Tasks.Task.Run((System.Func<System.Threading.Tasks.Task>)this.RunAsync)")]
+    public void ConstructorCanPassAMethodGroupToAnExternalCall(string creation)
+    {
+        ArgumentNullException.ThrowIfNull(creation);
+        var (compilation, _) = Compile(
+            "using System; using System.Threading.Tasks; public sealed class C { readonly Task work; public C() { work = " +
+            creation + "; } Task RunAsync() => Task.CompletedTask; }"
+        );
+        var entries = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken);
+        var constructor = entries.Single(static entry => entry.Kind == "constructor");
+        Assert.That(constructor.Labels, Is.EqualTo(ExactRow), string.Join(", ", constructor.Labels));
+    }
+
+    [Test]
+    public void ConstructorCanPassALocalFactoryOrInvokeItDirectly()
+    {
+        var (compilation, _) = Compile(
+            """
+            public sealed class Item
+            {
+                public object Value { get; }
+                public Item(object options, bool cached)
+                {
+                    if (cached) Value = GetOrAdd(Create);
+                    else Value = Create();
+                    object Create() => options;
+                }
+                static object GetOrAdd(System.Func<object> factory) => factory();
+            }
+            """
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var constructor = BlockerCensus.NonMethodEntries(compilation, token).Single(static entry => entry.Kind == "constructor");
+        Assert.That(constructor.Labels, Is.EqualTo(ExactRow), string.Join(", ", constructor.Labels));
     }
 
     [Test]
