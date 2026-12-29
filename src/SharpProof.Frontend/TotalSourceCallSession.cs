@@ -945,6 +945,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         frame.BindsOpaqueAsyncCall = opaqueAsync;
         frame.CopiesReferenceResult = referenceCopy;
         frame.WritesBackReferences = referenceArguments;
+        frame.AdmitsReferenceParameters = readOnlyArguments && !referenceArguments && !contractOnly;
         frame.ForgetsReferenceOutputs = (referenceArguments || readOnlyArguments) && contractOnly &&
             (unexpanded || method.MethodKind == MethodKind.Constructor);
         if (sharesOwner || capturesReceiver)
