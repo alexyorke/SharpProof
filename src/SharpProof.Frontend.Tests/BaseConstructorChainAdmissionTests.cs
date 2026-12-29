@@ -452,6 +452,49 @@ public sealed class BaseConstructorChainAdmissionTests
         Assert.That(SourceBodyGraphs.CreateGraph(syntax, constructor, model, token), Is.Null);
     }
 
+    [TestCase("record struct")]
+    [TestCase("struct")]
+    [TestCase("readonly struct")]
+    public async Task DelegatingUnmodeledStructConstructorsKeepTheCalleeEffects(string kind)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        var generic = kind == "readonly struct";
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            generic ? """
+            public readonly struct Entry<T> {
+                private readonly int _counter = System.Console.Read();
+                public Entry(T item) : this(item, System.Console.Read()) { }
+                private Entry(T item, int count) { }
+            }
+            """ : $$"""
+            public {{kind}} Entry(System.DateTimeOffset date, int count) {
+                public Entry(System.DateTimeOffset date) : this(date, System.Console.Read()) { }
+            }
+            """
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        var type = subject.Compilation.GetTypeByMetadataName(generic ? "Entry`1" : "Entry")!;
+        var constructor = type.InstanceConstructors.Single(static member => member.Parameters.Length == 1);
+        var syntax = await constructor.DeclaringSyntaxReferences.Single().GetSyntaxAsync(token);
+        var model = subject.Compilation.GetSemanticModel(syntax.SyntaxTree);
+        var graph = SourceBodyGraphs.CreateGraph(syntax, constructor, model, token)!;
+        Assert.That(graph, Is.Not.Null);
+        var context = new TotalLoweringContext(subject.Factory, constructor) { AdmitsUnknownInitializerCalls = true };
+        context.ModelReceiver();
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        var chained = calls.Single(static call => call.Arguments.Length == 2);
+        var read = calls.Single(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name).Contains("Read", StringComparison.Ordinal));
+        Assert.That(read.Id.Value, Is.LessThan(chained.Id.Value));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, chained.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+
+        var strict = new TotalLoweringContext(new IrFactory(), constructor);
+        strict.ModelReceiver();
+        Assert.That(RoslynProgramLowering.LowerCandidate(graph, strict, static _ => true, null, token, opaqueCalls: false).IsExact, Is.False);
+    }
+
     private static readonly CSharpCompilation Compilation = CSharpCompilation.Create(
         "Chains",
         [CSharpSyntaxTree.ParseText(Source, new CSharpParseOptions(LanguageVersion.CSharp12))],

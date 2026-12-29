@@ -824,7 +824,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var declaration = reference.GetSyntax(cancellationToken);
         var primaryConstructor = contractOnly && method.MethodKind == MethodKind.Constructor &&
             (method.ContainingType.TypeKind == TypeKind.Class ||
-                method.ContainingType.IsRecord && CSharpOperationSemantics.IsModeledStruct(method.ContainingType)) &&
+                method.ContainingType.IsRecord && CSharpOperationSemantics.IsModeledStruct(method.ContainingType) ||
+                chainedConstructor && CSharpOperationSemantics.IsUnmodeledSourceStruct(method.ContainingType)) &&
             declaration is TypeDeclarationSyntax { ParameterList: not null };
         var autoAccessor = contractOnly && unknownInitializer &&
             method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet &&

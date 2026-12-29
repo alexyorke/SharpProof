@@ -82,7 +82,8 @@ internal static class SourceBodyGraphs
             {
                 case ConstructorDeclarationSyntax constructor:
                     return CSharpOperationSemantics.IsDirectObjectConstructor(method, true, cancellationToken, allowMetadataBase: true) ||
-                        constructor.Initializer == null && CSharpOperationSemantics.CanLowerOpenStructConstructor(method)
+                        constructor.Initializer == null && CSharpOperationSemantics.CanLowerOpenStructConstructor(method) ||
+                        CSharpOperationSemantics.IsDelegatingOpaqueStructConstructor(method, cancellationToken)
                         ? ControlFlowGraph.Create(constructor, model, cancellationToken) : null;
                 case LocalFunctionStatementSyntax local:
                     if (model.GetOperation(local, cancellationToken) is not { } operation ||

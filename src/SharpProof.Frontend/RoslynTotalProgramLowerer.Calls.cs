@@ -581,6 +581,14 @@ internal sealed partial class RoslynTotalProgramLowerer
                 ? InlineImplicitConstruction(invocation, constructor.ContainingType, () => receiver, block, depth, _expressions.FreshReceiver)
                 : null;
         }
+        if (!baseChain && receiver != null && IsRootBody() && _expressions.AllowOpaqueCalls &&
+            CSharpOperationSemantics.IsUnmodeledSourceStruct(constructor.ContainingType) &&
+            CSharpOperationSemantics.IsByValueSourceConstructor(constructor, invocation.Arguments) &&
+            _calls?.HasNoTypeInitialization(constructor.ContainingType) == true)
+        {
+            return InlineSourceMember(invocation, constructor, null, invocation.Arguments, block, depth,
+                constructedReceiver: () => receiver, opaqueConstructor: true);
+        }
         if (receiver == null || !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken,
                 allowMetadataBase: _expressions.AllowOpaqueCalls) ||
             baseChain && CSharpOperationSemantics.ConstructorDispatchesOnThis(constructor, _context.Compilation, _cancellationToken) ||
@@ -823,8 +831,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return true; }
         var openStruct = IsRootBody() && SymbolEqualityComparer.Default.Equals(constructor, _context.Target) &&
             CSharpOperationSemantics.IsOpenStructConstructor(constructor);
-        if (!openStruct && (CSharpOperationSemantics.IsDirectObjectConstructor(constructor, false, _cancellationToken, allowSourceBase, allowMetadataBase) ||
-            CSharpOperationSemantics.ChainsToThis(constructor, _cancellationToken) ||
+        if (CSharpOperationSemantics.ChainsToThis(constructor, _cancellationToken) ||
+            !openStruct && (CSharpOperationSemantics.IsDirectObjectConstructor(constructor, false, _cancellationToken, allowSourceBase, allowMetadataBase) ||
             !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken, allowMetadataBase: allowMetadataBase)))
         { return true; }
         var type = constructor.ContainingType;

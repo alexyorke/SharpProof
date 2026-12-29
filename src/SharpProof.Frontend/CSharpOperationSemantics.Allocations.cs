@@ -592,9 +592,20 @@ internal static partial class CSharpOperationSemantics
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         return creation is { Type: { } type, Constructor: { } constructor } &&
-            !constructor.DeclaringSyntaxReferences.IsEmpty && constructor.Parameters.All(static parameter => parameter.RefKind == RefKind.None) &&
-            creation.Arguments.All(static argument => argument.ArgumentKind != ArgumentKind.ParamArray) &&
-            IsUnmodeledSourceStruct(type);
+            IsUnmodeledSourceStruct(type) && IsByValueSourceConstructor(constructor, creation.Arguments);
+    }
+
+    internal static bool IsByValueSourceConstructor(IMethodSymbol constructor, ImmutableArray<IArgumentOperation> arguments)
+    {
+        return constructor is { MethodKind: MethodKind.Constructor, DeclaringSyntaxReferences.IsEmpty: false } &&
+            constructor.Parameters.All(static parameter => parameter.RefKind == RefKind.None) &&
+            !arguments.IsDefault && arguments.All(static argument => argument.ArgumentKind != ArgumentKind.ParamArray);
+    }
+
+    internal static bool IsDelegatingOpaqueStructConstructor(IMethodSymbol constructor, CancellationToken cancellationToken)
+    {
+        return constructor is { MethodKind: MethodKind.Constructor, IsStatic: false, IsImplicitlyDeclared: false } &&
+            IsUnmodeledSourceStruct(constructor.ContainingType) && ChainsToThis(constructor, cancellationToken);
     }
 
     internal static bool IsUnmodeledSourceStruct(ITypeSymbol type)
