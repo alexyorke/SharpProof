@@ -2,11 +2,32 @@ namespace SharpProof.Worker;
 
 internal static partial class CallableVerificationPolicy
 {
-    internal static async Task<CallableVerificationResult> VerifyNativeTargetAsync(
+    internal static Task<CallableVerificationResult> VerifyNativeTargetAsync(
         ISmtBackend backend, CompilerCallablePreparation target, WorkerBudgets budgets,
         Func<long>? readConsumedResourceCount, int methodWallTimeMilliseconds,
         CancellationTokenSource projectBoundary, CancellationToken callerCancellation,
         Action<long>? reportConsumedResources = null)
+    {
+        return VerifyNativeTargetAsync(
+            backend,
+            target,
+            budgets,
+            readConsumedResourceCount,
+            methodWallTimeMilliseconds,
+            projectBoundary,
+            callerCancellation,
+            reportConsumedResources,
+            equivalenceClaims: [],
+            targetsById: ImmutableDictionary<string, CompilerCallablePreparation>.Empty);
+    }
+
+    internal static async Task<CallableVerificationResult> VerifyNativeTargetAsync(
+        ISmtBackend backend, CompilerCallablePreparation target, WorkerBudgets budgets,
+        Func<long>? readConsumedResourceCount, int methodWallTimeMilliseconds,
+        CancellationTokenSource projectBoundary, CancellationToken callerCancellation,
+        Action<long>? reportConsumedResources,
+        ImmutableArray<WorkerClaimManifestEntry> equivalenceClaims,
+        ImmutableDictionary<string, CompilerCallablePreparation> targetsById)
     {
         ArgumentNullGuard.NotNull(target, nameof(target));
         ArgumentNullGuard.NotNull(budgets, nameof(budgets));
@@ -30,7 +51,10 @@ internal static partial class CallableVerificationPolicy
         var pending = ImmutableDictionary.CreateBuilder<string, WorkerClaimResult>(StringComparer.Ordinal);
         var effects = ImmutableDictionaryCapture.Create(target.EffectClaims, evidence => evidence.ClaimId, static evidence => evidence, StringComparer.Ordinal);
         var calls = NativeCallPreconditionClaims.ClaimIds(target);
-        var hasPostconditions = target.Entry.ClaimIds.Any(id => !effects.ContainsKey(id) && !calls.Contains(id));
+        var equivalenceIds = equivalenceClaims.IsDefaultOrEmpty
+            ? ImmutableHashSet<string>.Empty
+            : equivalenceClaims.Select(static claim => claim.ClaimId).ToImmutableHashSet(StringComparer.Ordinal);
+        var hasPostconditions = target.Entry.ClaimIds.Any(id => !effects.ContainsKey(id) && !calls.Contains(id) && !equivalenceIds.Contains(id));
         var entryPublished = false;
         var entryFeasibility = CallableEntryFeasibility.Feasible;
         MethodResourceBudget? measuredBudget = null;
@@ -68,6 +92,21 @@ internal static partial class CallableVerificationPolicy
                     ArgumentNullException.ThrowIfNull(result);
                     completed[result.ClaimId] = result;
                 }, resourceBudget, methodBoundary.Token).ConfigureAwait(false);
+            if (!equivalenceClaims.IsDefaultOrEmpty)
+            {
+                await MethodEquivalenceVerifier.VerifyClaimsAsync(
+                    target,
+                    equivalenceClaims,
+                    targetsById,
+                    budgets,
+                    resourceBudget,
+                    result =>
+                    {
+                        ArgumentNullException.ThrowIfNull(result);
+                        completed[result.ClaimId] = result;
+                    },
+                    methodBoundary.Token).ConfigureAwait(false);
+            }
             var records = Fill(target.IsSuccess ? WorkerClaimReason.UnsupportedBody : target.FailureReason);
             var reason = records.IsEmpty && entryFeasibility.IsUnknown
                 ? entryFeasibility.Reason switch

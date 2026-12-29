@@ -23,6 +23,7 @@ internal enum ContractApiAttributeCategory
     Closed,
     Effect,
     Control,
+    Equivalence,
 }
 
 [Flags]
@@ -83,6 +84,7 @@ internal static class ContractApiCatalog
     internal const string InRange = AttributesNamespace + ".InRangeAttribute";
     internal const string Suppress = AttributesNamespace + ".SharpProofSuppressAttribute";
     internal const string Trusted = AttributesNamespace + ".SharpProofTrustedAttribute";
+    internal const string EquivalentTo = AttributesNamespace + ".EquivalentToAttribute";
 
     internal static ImmutableArray<ContractApiMethodDescriptor> Methods { get; } =
         [
@@ -194,6 +196,11 @@ internal static class ContractApiCatalog
                 "SharpProofTrustedAttribute",
                 ContractApiAttributeCategory.Control,
                 ContractApiSelectionFeature.All),
+            new(
+                EquivalentTo,
+                "EquivalentToAttribute",
+                ContractApiAttributeCategory.Equivalence,
+                ContractApiSelectionFeature.Contracts),
         ];
 
     internal static ImmutableArray<string> ContractMethodCandidateNames { get; } =
@@ -266,6 +273,8 @@ internal static partial class ContractApiMetadata
         ContractApiCatalog.Suppress;
     internal const string Trusted =
         ContractApiCatalog.Trusted;
+    internal const string EquivalentTo =
+        ContractApiCatalog.EquivalentTo;
 
     internal static ImmutableArray<ContractApiMethodDescriptor> Methods { get; } = ContractApiCatalog.Methods;
     internal static ImmutableArray<ContractApiAttributeDescriptor> Attributes { get; } = ContractApiCatalog.Attributes;
