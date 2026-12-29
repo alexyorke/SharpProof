@@ -114,6 +114,37 @@ public sealed class ArrayReceiverModelOwnershipTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
+    [TestCase(true, 3)]
+    [TestCase(false, 2)]
+    public void JaggedArrayReturnsCanUseAScalarOutput(bool large, int expected)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int[][][] Target(bool large, out int length) { length = large ? 3 : 2; return new int[length][][]; }"
+        );
+        subject.Context.AdmitsReferenceParameters = true;
+        subject.Context.AdmitsOutParameters = true;
+        var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var writes = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>();
+        Assert.That(writes.Any(static write => write.Region == IrWriteRegion.Parameter), Is.True);
+        var replay = subject.Execute(lowered, [large, 99]);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ReturnValue!.Elements, Has.Length.EqualTo(expected));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+    }
+
+    [TestCase("int[][] Target(out int[][] alias) { alias = new int[1][]; return alias; }")]
+    [TestCase("int[][] Target(ref int x) => new int[x][];")]
+    [TestCase("int[][] Target(out int x, out int y) { x = 1; y = 2; return new int[x][]; }")]
+    public void JaggedArrayReturnsDoNotIntroduceCompetingWritableAliases(string method)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        using var subject = TypedProgramSubject.Create(method);
+        subject.Context.AdmitsReferenceParameters = true;
+        subject.Context.AdmitsOutParameters = true;
+        Assert.That(subject.Context.HasScalarSignature, Is.False);
+    }
+
     [TestCase("int[][] Target(int[][] rows) => Forward(rows); static int[][] Forward(int[][] value) => value;")]
     [TestCase("int Target(int[][] rows) => Size(rows); static int Size(int[][] value) => value.Length;")]
     [TestCase("int[][] Target(int n) => Allocate(n); static int[][] Allocate(int n) => new int[n][];")]

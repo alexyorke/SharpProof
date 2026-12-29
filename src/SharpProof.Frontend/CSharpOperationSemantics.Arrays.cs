@@ -75,7 +75,9 @@ internal static partial class CSharpOperationSemantics
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         return !method.IsAsync && method.RefKind == RefKind.None && IsNestedVector(method.ReturnType) &&
-            method.Parameters.All(static parameter => parameter.RefKind == RefKind.None);
+            method.Parameters.All(parameter => parameter.RefKind == RefKind.None ||
+                parameter.RefKind == RefKind.Out && IsScalar(parameter.Type) &&
+                    method.Parameters.Count(static item => item.RefKind != RefKind.None) == 1);
     }
 
     internal static bool IsNestedVectorLocal(ILocalSymbol local)
