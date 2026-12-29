@@ -148,12 +148,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 _builder!.Write(right.Continuation, writeSite, IrWriteRegion.Field);
                 return new(right.Value, right.Continuation, FrontendSubsetClassification.Exact);
             }
-            if (TryUnmodeledConstructorTarget(simple.Target, allowReadOnly: true, out _))
+            if (TryUnmodeledConstructorTarget(simple.Target, allowReadOnly: true, out var targetField))
             {
+                if (CSharpOperationSemantics.IsOpenStructConstructor(_context.Target) &&
+                    _context.Receiver != null &&
+                    CSharpOperationSemantics.IsConstructorReadOnlyStore(BoundField(targetField!),
+                        (simple.Target as IFieldReferenceOperation)?.Instance ??
+                        (simple.Target as IPropertyReferenceOperation)?.Instance,
+                        _context.Target, _context.Target.ContainingAssembly))
+                { return null; }
                 var right = LowerBodyValue(simple.Value, block, depth + 1);
                 if (!right.Classification.IsExact)
                 { return right; }
-                _builder!.Write(right.Continuation, writeSite, IrWriteRegion.Field);
+                WriteFieldEffect(right.Continuation, writeSite, _context.ReceiverValue());
                 return new(right.Value, right.Continuation, FrontendSubsetClassification.Exact);
             }
             return null;

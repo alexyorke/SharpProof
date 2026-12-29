@@ -2687,6 +2687,25 @@ public sealed class BlockerCensusTests
         }
     }
 
+    [TestCase("sealed record")]
+    [TestCase("readonly record struct")]
+    public void ForwardingConstructorUsesThePositionalRecordProperties(string kind)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        var (compilation, _) = Compile(
+            $$"""
+            public {{kind}} Point(int X, int Y)
+            {
+                public Point(int n) : this(n, n + 1) { }
+                public int Difference() => Y - X;
+            }
+            """
+        );
+        var entries = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(entries.Single(static entry => entry.Kind == "constructor").Labels, Is.EqualTo(ExactRow));
+    }
+
     [TestCase("public Leaf() { }")]
     [TestCase("public Leaf(byte first, byte second) : base(first, second) { }")]
     public void AConstructedIntermediateBaseWithNoOwnInitializersKeepsItsBaseCall(string constructor)
@@ -2868,6 +2887,50 @@ public sealed class BlockerCensusTests
         Assert.That(constructors, Is.Not.Empty);
         var derived = constructors.Last();
         Assert.That(derived.Labels, Is.EqualTo(ExactRow), string.Join(", ", derived.Labels));
+    }
+
+    [Test]
+    public void DelegatingStructConstructorRetainsOpaqueValueArguments()
+    {
+        var (compilation, _) = Compile(
+            """
+            public record struct TimeSlot(System.DateTimeOffset Start, int Duration)
+            {
+                public TimeSlot(System.DateTime value) : this(new System.DateTimeOffset(value), 5) { }
+                public int Minutes() => Duration;
+            }
+            """
+        );
+        var entries = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(entries.Single(static entry => entry.Kind == "constructor").Labels, Is.EqualTo(ExactRow));
+    }
+
+    [Test]
+    public void GenericReadonlyStructConstructorsRetainConditionalStores()
+    {
+        var (compilation, _) = Compile(
+            """
+            using System.Collections.Generic;
+            public readonly partial record struct Option<T>
+            {
+                private readonly T _value = default;
+                private readonly List<string> _errors = null;
+                public Option(T value) => _value = value;
+                public Option(string issue) => _errors = [issue];
+                public Option(List<string> issues) => _errors = issues?.Count == 0 ? null : issues;
+            }
+            public readonly partial record struct Option<T> { public T Get() => _value; }
+            """
+        );
+        var constructors = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken)
+            .Where(static entry => entry.Kind == "constructor").ToArray();
+
+        Assert.That(constructors, Has.Length.EqualTo(3));
+        foreach (var constructor in constructors)
+        {
+            Assert.That(constructor.Labels, Is.EqualTo(ExactRow), string.Join(", ", constructor.Labels));
+        }
     }
 
     [Test]

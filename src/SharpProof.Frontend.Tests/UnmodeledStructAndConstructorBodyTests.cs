@@ -58,10 +58,9 @@ public sealed class UnmodeledStructAndConstructorBodyTests
     {
         ArgumentNullException.ThrowIfNull(source);
 
-        var (context, lowered) = await LowerPublicConstructorAsync(source, opaqueCalls: true);
+        var (_, lowered) = await LowerPublicConstructorAsync(source, opaqueCalls: true);
 
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
-        Assert.That(context.Receiver, Is.Null);
     }
 
     [TestCase("11", false, 2)]

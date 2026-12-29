@@ -123,7 +123,9 @@ internal static class SourceBodyGraphs
             {
                 case ConstructorDeclarationSyntax constructor:
                     return CSharpOperationSemantics.IsDirectObjectConstructor(method, true, cancellationToken, allowMetadataBase: true) ||
-                            CSharpOperationSemantics.IsUnmodeledStructConstructor(method, cancellationToken)
+                        constructor.Initializer == null && CSharpOperationSemantics.CanLowerOpenStructConstructor(method) ||
+                        CSharpOperationSemantics.IsDelegatingOpaqueStructConstructor(method, cancellationToken) ||
+                        CSharpOperationSemantics.IsUnmodeledStructConstructor(method, cancellationToken)
                         ? ControlFlowGraph.Create(constructor, model, cancellationToken) : null;
                 case LocalFunctionStatementSyntax local:
                     if (model.GetOperation(local, cancellationToken) is not { } operation ||
