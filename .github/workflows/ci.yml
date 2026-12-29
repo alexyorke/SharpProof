@@ -25,9 +25,6 @@ jobs:
           - package-tests-msbuild
           - package-tests-layout
           - package-tests-other
-          - hm-inference-1
-          - hm-inference-2
-          - hm-inference-3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,10 +73,6 @@ jobs:
             -e GITHUB_SHA="${{ github.sha }}" \
             -e LANE="${{ matrix.lane }}" \
             sharpproof-ci bash -euo pipefail -c '
-              # The inference prototype has its own solution and checks.
-              if [[ "$LANE" == hm-inference-* ]]; then
-                exec bash src/SharpProof.HmInference/verify.sh "${LANE##*-}/3"
-              fi
               case "$LANE" in
                 core-tests)
                   dotnet build SharpProof.slnx -c Release

@@ -100,7 +100,10 @@ public sealed class InitializedStaticPropertyReadTests
     {
         ArgumentNullException.ThrowIfNull(member);
 
-        var result = await ResultAsync(member, "public struct J { public static explicit operator bool(J v) { return false; } }\n");
+        var result = await ResultAsync(
+            member,
+            "public struct J { static int s = System.Environment.TickCount; public static explicit operator bool(J v) { return s != 0; } }\n"
+        );
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }

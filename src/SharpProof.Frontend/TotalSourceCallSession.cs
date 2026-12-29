@@ -234,7 +234,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             : readsReferences ? method.Parameters.Any(static p => p.RefKind != RefKind.None && !p.RefKind.IsReadOnlyParameter())
                 : writesReferences && method.Parameters.Any(static p => p.RefKind.IsReadOnlyParameter()))
         { return false; }
-        if ((writesReferences || readsReferences) && (!invokesDelegate && (method.MethodKind != MethodKind.Ordinary ||
+        var readOnlyOperator = readsReferences && !writesReferences && !dispatchedReferences &&
+            method.MethodKind is MethodKind.UserDefinedOperator or MethodKind.Conversion &&
+            method.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct;
+        if ((writesReferences || readsReferences) && (!invokesDelegate && !readOnlyOperator && (method.MethodKind != MethodKind.Ordinary ||
             method.ContainingType.TypeKind != TypeKind.Class && !structInstance &&
                 (instance == null || !method.ContainingType.IsExtension) &&
                 !(dispatchedReferences && method.ContainingType.TypeKind == TypeKind.Interface)) ||
@@ -744,7 +747,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             (method.ContainingType.TypeKind == TypeKind.Class ||
              chainedConstructor && method.ContainingType.TypeKind == TypeKind.Struct &&
                  CSharpOperationSemantics.IsPrimaryConstructor(method, cancellationToken));
-        var opaqueCallable = opaqueMethod || opaqueConstructor || conversion || contractOnly && (unexpanded || unknownInitializer) &&
+        var opaqueCallable = opaqueMethod || opaqueConstructor || conversion ||
+            contractOnly && unexpanded && method.MethodKind == MethodKind.UserDefinedOperator ||
+            contractOnly && (unexpanded || unknownInitializer) &&
             method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet;
         var vectorCall = method.MethodKind is MethodKind.Ordinary or MethodKind.LocalFunction && !method.IsAsync && !method.IsExtern;
         var extension = opaqueMethod && instance != null && method.ContainingType.IsExtension;
@@ -813,7 +818,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         { return false; }
         bool HasCompatibleStructStorage(IParameterSymbol parameter)
         {
-            return opaqueMethod && referenceArguments &&
+            return (opaqueMethod && referenceArguments ||
+                    opaqueCallable && readOnlyArguments && parameter.RefKind.IsReadOnlyParameter() && !parameter.Type.IsRefLikeType) &&
                 (parameter.RefKind == RefKind.Ref || readOnlyArguments && parameter.RefKind.IsReadOnlyParameter() && !parameter.Type.IsRefLikeType) &&
                 parameter.Type is INamedTypeSymbol { TypeKind: TypeKind.Struct } actual &&
                 method.OriginalDefinition.Parameters[parameter.Ordinal].Type is INamedTypeSymbol declared &&
