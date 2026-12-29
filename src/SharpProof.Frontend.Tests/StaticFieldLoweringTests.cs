@@ -130,11 +130,55 @@ public sealed class StaticFieldLoweringTests
 
     [TestCase("private static volatile int Slot = 5;")]
     [TestCase("[System.ThreadStatic] private static int Slot = 5;")]
-    [TestCase("public static event System.Action Tick = delegate { };")]
     public async Task UnsupportedStaticStorageIsNeverSkipped(string member)
     {
         var lowering = await LowerStaticConstructorAsync("public class Holder { " + member + " static Holder() { } }");
         Assert.That(lowering.IsExact, Is.False);
+    }
+
+    [Test]
+    public async Task StaticEventPartialClassAndPartialPropertyInitializersLowerViaSourceBodyGraphs()
+    {
+        const string source = """
+            public partial class Holder
+            {
+                private static readonly int First = 1;
+                public static event System.Action? Tick = delegate { };
+                public static partial int Value { get; }
+                static Holder() { Result = First; }
+            }
+            public partial class Holder
+            {
+                public static partial int Value { get => field; } = 2;
+                private static int Result;
+            }
+            """;
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: token);
+        var compilation = CSharpCompilation.Create(
+            "PartialStaticHolder",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+
+        var syntax = (await tree.GetRootAsync(token)).DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single();
+        var model = compilation.GetSemanticModel(tree);
+        var method = (IMethodSymbol)model.GetDeclaredSymbol(syntax, token)!;
+        var graph = SourceBodyGraphs.CreateGraph(syntax, method, model, token);
+        Assert.That(graph, Is.Not.Null);
+
+        var context = new TotalLoweringContext(new IrFactory(), method);
+        var lowering = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var writes = lowering.Program.Blocks
+            .SelectMany(static block => block.Instructions)
+            .OfType<IrWriteInstruction>()
+            .ToArray();
+        Assert.That(writes, Has.Length.EqualTo(4));
+        Assert.That(writes.Select(static write => write.Region), Is.All.EqualTo(IrWriteRegion.Static));
     }
 
     [Test]
