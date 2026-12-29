@@ -68,8 +68,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             negative = Or(negative, _factory.Binary(IrBinaryOperator.LessThan, dimensions[i], _factory.Integer(0)));
             beyond = Or(beyond, _factory.Binary(IrBinaryOperator.GreaterThan, dimensions[i], _factory.Integer(SmallestMaximumArrayLength)));
         }
-        block = ApplyRule(creation, new TotalScalarRule(dimensions[0], [new(IrExceptionKind.Overflow, negative)],
-            FrontendSubsetClassification.Exact), block).Continuation;
+        block = ApplyGuard(creation, new TotalScalarRule(dimensions[0], [new(IrExceptionKind.Overflow, negative)],
+            FrontendSubsetClassification.Exact), block);
         var wide = _factory.GetOrCreateIntegerType(64, true);
         var limit = _factory.Integer(wide, SmallestMaximumArrayLength / bytesPerElement);
         var count = _factory.Cast(wide, dimensions[0]);
@@ -93,7 +93,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var rule = new TotalScalarRule(dimension.Value,
             [new(IrExceptionKind.Overflow, _factory.Binary(IrBinaryOperator.LessThan, dimension.Value, _factory.Integer(0)))],
             FrontendSubsetClassification.Exact);
-        block = ApplyRule(operation, rule, dimension.Continuation).Continuation;
+        block = ApplyGuard(operation, rule, dimension.Continuation);
         block = ExceedsMaximumArrayLength(operation, arrayCreation.DimensionSizes[0], dimension.Value, block);
         var type = _context.Type(operation.Type);
         var target = _context.Temporary(type);
@@ -181,7 +181,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var rule = new TotalScalarRule(arguments[1],
             [new(IrExceptionKind.ArgumentOutOfRange, _factory.Binary(IrBinaryOperator.LessThan, arguments[1], _factory.Integer(0)))],
             FrontendSubsetClassification.Exact);
-        block = ApplyRule(operation, rule, block).Continuation;
+        block = ApplyGuard(operation, rule, block);
         var count = stringCreation.Arguments.Single(argument => argument.Parameter!.Ordinal == 1).Value;
         if (count.ConstantValue is not { HasValue: true, Value: <= MaximumStringLength })
         {
@@ -367,7 +367,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 mayCheckNull = _factory.Variable(choice);
             }
             var exception = target == null ? IrExceptionKind.Argument : CSharpOperationSemantics.NullDelegateReceiverException(target.Method);
-            block = ApplyRule(operation, CSharpOperationSemantics.DelegateReceiver(_factory, receiver.Value, exception, mayCheckNull), receiver.Continuation).Continuation;
+            block = ApplyGuard(operation, CSharpOperationSemantics.DelegateReceiver(_factory, receiver.Value, exception, mayCheckNull), receiver.Continuation);
             if (target != null && CSharpOperationSemantics.DelegateTargetMayAskReceiver(target, _context.SpecializeSourceType(instance.Type!)!))
             {
                 if (!AllowOpaqueCalls)

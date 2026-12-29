@@ -74,12 +74,12 @@ internal static partial class CSharpOperationSemantics
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
         sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
         return HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
-            field.ContainingType.IsReferenceType && !field.IsVolatile && (!field.IsReadOnly || initializing) && !field.IsConst &&
+            (field.IsStatic ? field.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct : field.ContainingType.IsReferenceType) &&
+            !field.IsVolatile && (!field.IsReadOnly || initializing) && !field.IsConst &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsFloatingPoint(field.Type) ||
                 simpleAssignment && !field.IsStatic && field.Type.TypeKind == TypeKind.Dynamic ||
                 simpleAssignment && IsNestedVectorField(field) ||
-                simpleAssignment && (IsPointerType(field.Type) || IsStructFieldType(field.Type) &&
-                    (!IsModeledStruct(field.Type) || !field.IsStatic && field.Type is INamedTypeSymbol { IsReadOnly: true }))) &&
+                simpleAssignment && (IsPointerType(field.Type) || IsStructFieldType(field.Type) || field.Type is ITypeParameterSymbol { AllowsRefLikeType: false })) &&
             (!field.IsStatic || field.ContainingType.StaticConstructors.Length == 0);
     }
 
@@ -164,9 +164,9 @@ internal static partial class CSharpOperationSemantics
             instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
             HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsModeledStruct(field.Type) ||
-                field.Type is ITypeParameterSymbol { AllowsRefLikeType: false } && IsOpenStructConstructor(target) ||
-                field.Type.TypeKind == TypeKind.Dynamic && field.ContainingType.IsReferenceType ||
-                (IsStructFieldType(field.Type) || IsPointerType(field.Type)) && field.ContainingType.IsReferenceType) &&
+                (field.Type.TypeKind == TypeKind.Dynamic || IsStructFieldType(field.Type) || IsPointerType(field.Type) ||
+                    field.Type is ITypeParameterSymbol { AllowsRefLikeType: false }) && field.ContainingType.IsReferenceType ||
+                field.Type is ITypeParameterSymbol { AllowsRefLikeType: false } && IsOpenStructConstructor(target)) &&
             (field.ContainingType.IsReferenceType || IsModeledStruct(field.ContainingType) || IsOpenStructConstructor(target));
     }
 
@@ -248,7 +248,8 @@ internal static partial class CSharpOperationSemantics
         return field is { IsStatic: true, IsVolatile: false, IsReadOnly: false, IsConst: false } &&
             SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsFloatingPoint(field.Type) ||
-                simpleAssignment && (IsStructFieldType(field.Type) || IsPointerType(field.Type))) && field.ContainingType.IsReferenceType &&
+                simpleAssignment && (IsStructFieldType(field.Type) || IsPointerType(field.Type) || field.Type is ITypeParameterSymbol { AllowsRefLikeType: false })) &&
+            field.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct &&
             !field.GetAttributes().Any(static attribute => attribute.AttributeClass is
             {
                 Name: "ThreadStaticAttribute",

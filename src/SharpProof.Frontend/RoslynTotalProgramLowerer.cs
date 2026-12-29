@@ -55,6 +55,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private readonly TotalRegionWork _regionWork = new(cancellationToken, calls);
 
     internal bool StopAtFirstAbstention { get; init; }
+    internal bool CompactIr { get; init; }
 
     private static bool IsCoalescingArrayElement(ITypeSymbol? type)
     {
@@ -82,10 +83,21 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     }
 
     private IInvocationOperation? _leadingAwaitedCall;
+    private IInvocationOperation? _leadingRefCall;
+
+    private static bool IsUnprotectedRegion(ControlFlowRegion? region)
+    {
+        for (; region != null; region = region.EnclosingRegion)
+        {
+            if (region.Kind is not (ControlFlowRegionKind.Root or ControlFlowRegionKind.LocalLifetime))
+            { return false; }
+        }
+        return true;
+    }
 
     // A beforefieldinit initializer can run at any point up to the first
     // access. Only move its unknown effects to the first observable evaluation.
-    // This runs on the ordinary CFG path, outside protected regions and inlined callees.
+    // This runs on the entry path, outside protected regions and inlined callees.
     private IOperation? LeadingOperation(ControlFlowGraph graph)
     {
         if (_calls?.UnknownInitializerCalls != true || !IsRootBody() ||
@@ -94,7 +106,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 !CSharpOperationSemantics.ChainsToThis(_context.Target, _cancellationToken) &&
                 (_context.Target.ContainingType.TypeKind != TypeKind.Class ||
                     !CSharpOperationSemantics.IsPlainConstructor(_context.Target, _cancellationToken)) ||
-            graph.Blocks[0].FallThroughSuccessor?.Destination is not { Predecessors.Length: 1 } first)
+            graph.Blocks[0].FallThroughSuccessor is not { FinallyRegions.IsEmpty: true, Destination: { Predecessors.Length: 1 } first } ||
+            !IsUnprotectedRegion(first.EnclosingRegion))
         { return null; }
         var current = first.BranchValue;
         foreach (var operation in first.Operations)
@@ -103,7 +116,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             // A plain class constructor has no earlier instance initializer or
             // user base call. The parameterless object constructor is inert.
             if (_context.IsSpecificationOperation(expression) ||
-                _context.Target.MethodKind == MethodKind.Constructor && CSharpOperationSemantics.IsObjectConstructorCall(expression))
+                _context.Target.MethodKind == MethodKind.Constructor && CSharpOperationSemantics.IsObjectConstructorCall(expression) ||
+                expression is ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } } localInit &&
+                    IsEntryInput(localInit.Value))
             { continue; }
             current = expression;
             break;
@@ -125,19 +140,104 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     }
 
     // A directly awaited opaque call can include the initializer's effects
-    // when argument evaluation only copies scalars already held at entry.
+    // when receiver and argument evaluation only uses values already held at entry.
     private static IInvocationOperation? LeadingAwaitedCall(IOperation? current)
     {
-        if (current is ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } } assignment)
+        if (current is ISimpleAssignmentOperation
+            {
+                IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } or IDiscardOperation
+            } assignment)
         { current = assignment.Value; }
+        else if (current is IFlowCaptureOperation capture)
+        { current = capture.Value; }
         return current is IAwaitOperation awaited &&
             RoslynTotalExpressionLowerer.WithoutConfigureAwait(awaited.Operation) is IInvocationOperation
             {
-                Instance: null, TargetMethod: { MethodKind: MethodKind.Ordinary, IsStatic: true, IsAsync: true }
-            } call && call.Arguments.All(static argument => argument.Parameter is { RefKind: RefKind.None } &&
-                CSharpOperationSemantics.IsScalar(argument.Value.Type) &&
-                (argument.Value.ConstantValue.HasValue || argument.Value is IParameterReferenceOperation { Parameter.RefKind: RefKind.None }))
+                TargetMethod.MethodKind: MethodKind.Ordinary
+            } call && FirstObservedInput(call) == null
             ? call : null;
+    }
+
+    // A leading static ref/out/in call can include a beforefieldinit type's
+    // initializer when nothing observable precedes it and it is outside try/catch.
+    private IInvocationOperation? LeadingBeforeFieldInitRefCall(ControlFlowGraph graph)
+    {
+        if (_calls?.UnknownInitializerCalls != true || !IsRootBody() || _context.Target.IsAsync ||
+            _context.Target.MethodKind is MethodKind.StaticConstructor or MethodKind.Constructor ||
+            graph.Blocks[0].FallThroughSuccessor?.Destination is not { Predecessors.Length: 1 } first)
+        { return null; }
+        for (var region = first.EnclosingRegion; region != null; region = region.EnclosingRegion)
+        {
+            if (region.Kind is not (ControlFlowRegionKind.Root or ControlFlowRegionKind.LocalLifetime))
+            { return null; }
+        }
+        var current = first.BranchValue;
+        foreach (var operation in first.Operations)
+        {
+            var expression = operation is IExpressionStatementOperation statement ? statement.Operation : operation;
+            if (_context.IsSpecificationOperation(expression))
+            { continue; }
+            if (expression is ISimpleAssignmentOperation
+                {
+                    IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None }, Value: var initial
+                } && IsObservationFreeInput(initial))
+            { continue; }
+            current = expression;
+            break;
+        }
+        while (current != null)
+        {
+            if (current is IInvocationOperation invocation)
+            { return IsLeadingBeforeFieldInitRefCall(invocation) ? invocation : null; }
+            current = current switch
+            {
+                ISimpleAssignmentOperation
+                {
+                    IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } or IDiscardOperation
+                } store => store.Value,
+                IFlowCaptureOperation capture => capture.Value,
+                IUnaryOperation { OperatorKind: UnaryOperatorKind.Not, OperatorMethod: null } negate => negate.Operand,
+                IConversionOperation { OperatorMethod: null, IsImplicit: true, Conversion.IsIdentity: true } identity => identity.Operand,
+                _ => null
+            };
+        }
+        return null;
+    }
+
+    private static bool IsLeadingBeforeFieldInitRefCall(IInvocationOperation invocation)
+    {
+        var method = invocation.TargetMethod;
+        if (invocation.Instance != null || !method.IsStatic || method.MethodKind != MethodKind.Ordinary ||
+            method.IsAsync || method.ContainingType.TypeKind is not (TypeKind.Class or TypeKind.Struct) ||
+            !method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None))
+        { return false; }
+        foreach (var argument in invocation.Arguments)
+        {
+            if (argument.Parameter is not { } parameter)
+            { return false; }
+            var value = argument.Value is IDeclarationExpressionOperation { Expression: var declared } ? declared : argument.Value;
+            if (parameter.RefKind == RefKind.Out)
+            {
+                if (value is not (IDiscardOperation or ILocalReferenceOperation { Local.RefKind: RefKind.None } or IParameterReferenceOperation))
+                { return false; }
+                continue;
+            }
+            if (!IsObservationFreeInput(value))
+            { return false; }
+        }
+        return true;
+    }
+
+    private static bool IsObservationFreeInput(IOperation value)
+    {
+        while (value is IConversionOperation { OperatorMethod: null, IsTryCast: false } conversion &&
+            (conversion.Conversion.IsIdentity || conversion.Conversion.IsImplicit &&
+                (conversion.Conversion.IsReference || conversion.Operand is IDefaultValueOperation)))
+        { value = conversion.Operand; }
+        return value.ConstantValue.HasValue ||
+            value is IDefaultValueOperation or IParameterReferenceOperation or
+                ILocalReferenceOperation { Local.RefKind: RefKind.None } or
+                IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance };
     }
 
     private static IOperation? LeadingInitialization(IOperation? current)
@@ -146,46 +246,124 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         {
             if (current is IMemberReferenceOperation { Member.IsStatic: true })
             { return current; }
-            // The arguments run before the constructor. Anything they read
+            // The arguments run before the constructor or call. Anything they read
             // could already see the initializer's effects.
             if (current is IObjectCreationOperation creation)
-            { return FirstObservedInput(creation) == null ? creation : null; }
+            {
+                if (FirstObservedInput(creation) is { } observed)
+                { current = observed; continue; }
+                return creation;
+            }
+            if (current is IInvocationOperation invocation)
+            {
+                if (FirstObservedInput(invocation) is { } observed)
+                { current = observed; continue; }
+                return invocation;
+            }
             current = current switch
             {
                 ISimpleAssignmentOperation
                 {
                     IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } or IDiscardOperation
                 } store => store.Value,
+                ISimpleAssignmentOperation { IsRef: false, Target: IMemberReferenceOperation { Member.IsStatic: true } staticTarget } store =>
+                    IsEntryInput(store.Value) ? staticTarget : store.Value,
+                IIncrementOrDecrementOperation { Target: IMemberReferenceOperation { Member.IsStatic: true } staticTarget } => staticTarget,
+                ICompoundAssignmentOperation { Target: IMemberReferenceOperation { Member.IsStatic: true } staticTarget } => staticTarget,
                 IFlowCaptureOperation capture => capture.Value,
-                IConversionOperation conversion => conversion.Operand,
-                IBinaryOperation or IInvocationOperation => FirstObservedInput(current),
-                IUnaryOperation unary => unary.Operand,
+                IParenthesizedOperation parenthesized => parenthesized.Operand,
+                IConversionOperation { OperatorMethod: null } conversion => conversion.Operand,
+                IBinaryOperation { OperatorKind: not (BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr) } binary =>
+                    FirstObservedInput(binary),
+                IUnaryOperation { OperatorMethod: null } unary => unary.Operand,
                 IIsNullOperation test => test.Operand,
                 IIsPatternOperation pattern => pattern.Value,
-                IArrayElementReferenceOperation element => element.ArrayReference,
+                IConditionalOperation conditional => conditional.Condition,
+                ICoalesceOperation coalesce => coalesce.Value,
+                ITupleOperation tuple => FirstObservedInput(tuple),
+                IArrayElementReferenceOperation element => IsEntryInput(element.ArrayReference)
+                    ? FirstObservedInput(element) : element.ArrayReference,
                 IMemberReferenceOperation member => member.Instance,
                 _ => null
             };
         }
         return null;
+    }
 
-        // A value argument already held by the caller needs no heap read.
-        // In particular, a cache may be the second argument of a call.
-        static IOperation? FirstObservedInput(IOperation operation)
+    // A value argument already held by the caller needs no heap read.
+    // In particular, a cache may be the second argument of a call.
+    private static IOperation? FirstObservedInput(IOperation operation)
+    {
+        foreach (var input in operation.ChildOperations)
         {
-            foreach (var input in operation.ChildOperations)
+            if (input is IArgumentOperation argument)
             {
-                // A delegating constructor evaluates its arguments before any
-                // member initializer. Capturing this does not read a field.
-                if (operation is IInvocationOperation { TargetMethod.MethodKind: MethodKind.Constructor } &&
-                    input is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
+                if (argument.Parameter is not { RefKind: RefKind.None })
+                {
+                    if (argument.Parameter?.RefKind == RefKind.Out &&
+                        argument.Value is IDiscardOperation or IDeclarationExpressionOperation { Expression: ILocalReferenceOperation { Local.RefKind: RefKind.None } })
+                    { continue; }
+                    return argument.Value;
+                }
+                if (IsEntryInput(argument.Value))
                 { continue; }
-                var value = input is IArgumentOperation argument ? argument.Value : input;
-                if (!value.ConstantValue.HasValue && value is not IParameterReferenceOperation { Parameter.RefKind: RefKind.None })
-                { return value; }
+                return argument.Value;
             }
-            return null;
+            if (IsEntryInput(input))
+            { continue; }
+            return input;
         }
+        return null;
+    }
+
+    private static bool IsEntryInput(IOperation value, int depth = 0)
+    {
+        if (depth > 8)
+        { return false; }
+        while (value is IConversionOperation { OperatorMethod: null, IsTryCast: false, IsChecked: false } conversion &&
+            conversion.Conversion is { IsUserDefined: false } &&
+            (conversion.Conversion.IsImplicit && (conversion.Conversion.IsIdentity || conversion.Conversion.IsReference ||
+                    conversion.Conversion.IsNumeric || conversion.Conversion.IsNullable || conversion.Operand is IDefaultValueOperation) ||
+                conversion.Conversion.IsNumeric &&
+                    conversion.Type?.SpecialType is not (SpecialType.System_Decimal or SpecialType.None) &&
+                    conversion.Operand.Type?.SpecialType is not (SpecialType.System_Decimal or SpecialType.None)))
+        {
+            if (++depth > 8)
+            { return false; }
+            value = conversion.Operand;
+        }
+        if (value.ConstantValue.HasValue ||
+            value is IDefaultValueOperation ||
+            value is IParameterReferenceOperation { Parameter.RefKind: RefKind.None } ||
+            // Only stores of entry inputs to locals can precede the leading operation.
+            value is ILocalReferenceOperation { Local.RefKind: RefKind.None } ||
+            value is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
+        { return true; }
+        return value switch
+        {
+            IParenthesizedOperation parenthesized => IsEntryInput(parenthesized.Operand, depth + 1),
+            IUnaryOperation
+            {
+                OperatorMethod: null, IsChecked: false,
+                OperatorKind: UnaryOperatorKind.Not or UnaryOperatorKind.BitwiseNegation or UnaryOperatorKind.Plus or UnaryOperatorKind.Minus,
+                Type.SpecialType: not SpecialType.System_Decimal
+            } unary => IsEntryInput(unary.Operand, depth + 1),
+            IBinaryOperation
+            {
+                OperatorMethod: null, IsChecked: false,
+                OperatorKind: not (BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder),
+                Type.SpecialType: not (SpecialType.System_String or SpecialType.System_Decimal),
+                LeftOperand.Type.SpecialType: not SpecialType.System_Decimal,
+                RightOperand.Type.SpecialType: not SpecialType.System_Decimal
+            } binary => IsEntryInput(binary.LeftOperand, depth + 1) && IsEntryInput(binary.RightOperand, depth + 1),
+            ICoalesceOperation { ValueConversion.MethodSymbol: null } coalesce =>
+                IsEntryInput(coalesce.Value, depth + 1) && IsEntryInput(coalesce.WhenNull, depth + 1),
+            IConditionalOperation conditional =>
+                IsEntryInput(conditional.Condition, depth + 1) &&
+                IsEntryInput(conditional.WhenTrue, depth + 1) &&
+                IsEntryInput(conditional.WhenFalse, depth + 1),
+            _ => false
+        };
     }
 
     private INamedTypeSymbol? _initializedCallOwner;
@@ -358,6 +536,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         _context.TrackFreshLists(graph);
         _context.TrackManagedValueReceivers(graph);
         _context.TrackStoreTargetCaptures(graph);
+        _context.TrackReferenceReturnCaptures(graph);
         if (_preserveSourceCall == null && _calls?.OpaqueCalls == true && IsRootBody())
         { _context.TrackStringSliceCaptures(graph); }
         _context.PrepareCapturedReferences(graph, _calls, _cancellationToken);
@@ -483,6 +662,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         }
         var leading = LeadingOperation(graph);
         _leadingAwaitedCall = _context.Target.IsAsync ? LeadingAwaitedCall(leading) : null;
+        _leadingRefCall = LeadingBeforeFieldInitRefCall(graph);
         _expressions = new(_context, _builder, exceptionalExit)
         {
             RootClosure = closure,
@@ -493,8 +673,10 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             Calls = _calls,
             PrepareEmptyArray = _calls == null ? null : _calls.PrepareEmptyArray,
             SourceCall = InlineSourceCall,
+            SourceReferenceReturn = InlineReferenceReturnMember,
             AwaitedSourceCall = InlineAwaitedSourceCall,
             SourceOperator = InlineSourceOperator,
+            SourceConvertedOperator = InlineSourceConvertedOperator,
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
             UnknownStaticInitializer = type => _calls?.TryTakeUnknownInitializer(type),
             LeadingInitialization = _context.Target.IsAsync ? null : LeadingInitialization(leading),
@@ -510,6 +692,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             FreshReceiver = freshReceiver,
             AllowObjectWidening = _calls?.MetadataRequiresEnabled == true,
             AllowOpaqueCalls = _preserveSourceCall == null && _calls?.OpaqueCalls == true,
+            CompactIr = CompactIr,
             ShadowCallSkeleton = _preserveSourceCall != null,
             OpaqueEffects = _calls?.OpaqueEffects,
             MetadataCallee = _preserveSourceCall == null ? PrepareMetadataCallee : null,
@@ -568,6 +751,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     var value = Value(returnOperation, block);
                     _builder.Assign(value.Continuation, site, result, Bridge(value.Value, _context.Factory.GetVariableInfo(result).Type));
                     Return(value.Continuation, site, _context.Factory.Variable(result));
+                }
+                else if (source.BranchValue is { } referenceReturn && _context.ProjectsReferenceAddress)
+                {
+                    block = LowerReferenceReturn(referenceReturn, block);
+                    Return(block, site);
                 }
                 else
                 {
@@ -829,6 +1017,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 return Value(implicitDeconstruction, block).Continuation;
             case ISimpleAssignmentOperation or IIncrementOrDecrementOperation or ICompoundAssignmentOperation:
                 return Value(operation, block).Continuation;
+            case IFlowCaptureOperation referenceCapture when _context.IsReferenceReturnCapture(referenceCapture.Id):
+                return LowerReferenceReturn(referenceCapture.Value, block);
             case IFlowCaptureOperation merged when _mergedCaptures?.Contains(merged.Id) == true &&
                 _context.IsStoreTargetCapture(merged.Id) && (merged.Value is IFieldReferenceOperation or IPropertyReferenceOperation ||
                     merged.Value is IArrayElementReferenceOperation arrayElement && IsCoalescingArrayElement(arrayElement.Type)):
@@ -902,16 +1092,25 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     _context.RecordFieldCapture(otherFieldCapture.Id, otherField);
                     return pinned.Continuation;
                 }
+            case IFlowCaptureOperation { Value: IPropertyReferenceOperation { Arguments.Length: 0, Property.IsStatic: true, Instance: null } staticProperty } staticPropertyCapture
+                when _context.IsStoreTargetCapture(staticPropertyCapture.Id) &&
+                    _expressions.IsCapturableStaticPropertyStore(staticProperty):
+                _context.RecordPropertyCapture(staticPropertyCapture.Id, staticProperty);
+                return block;
             case IFlowCaptureOperation { Value: IFieldReferenceOperation { Field.IsStatic: true, Instance: null } staticField } staticFieldCapture
                 when _context.IsStoreTargetCapture(staticFieldCapture.Id) &&
                     (CSharpOperationSemantics.IsSupportedFieldWrite(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true) ||
                         _expressions.IsInitializedStaticWrite(staticField.Field, simpleAssignment: true) ||
-                        _calls?.MayRunUnknownInitializer(staticField.Field.ContainingType) == true &&
-                            CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true)):
+                        (_calls?.MayRunUnknownInitializer(staticField.Field.ContainingType) == true ||
+                            staticField == _expressions.LeadingInitialization && _calls?.CanTakeLeadingInitializer(staticField.Field.ContainingType) == true) &&
+                            CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true) ||
+                        _expressions.CanLowerVolatileFieldWrite(staticField.Field)):
                 _context.RecordFieldCapture(staticFieldCapture.Id, staticField);
                 return block;
             case IFlowCaptureOperation { Value: IFieldReferenceOperation field } fieldCapture
-                when (CSharpOperationSemantics.IsSupportedFieldRead(field.Field) && _expressions.IsImplicitThis(field.Instance) ||
+                when ((CSharpOperationSemantics.IsSupportedFieldRead(field.Field) ||
+                        _context.IsStoreTargetCapture(fieldCapture.Id) && _expressions.CanLowerVolatileFieldWrite(field.Field)) &&
+                    _expressions.IsImplicitThis(field.Instance) ||
                     _context.IsStoreTargetCapture(fieldCapture.Id) && CSharpOperationSemantics.IsOpenStructConstructor(_context.Target) &&
                     CSharpOperationSemantics.IsConstructorReadOnlyStore(field.Field, field.Instance, _context.Target, _context.Target.ContainingAssembly)) &&
                     !_context.IsManagedValueReceiverCapture(fieldCapture.Id) && _mergedCaptures?.Contains(fieldCapture.Id) != true:
@@ -957,6 +1156,17 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             Abstain(new(_context.Site(operation), value.Classification.Abstention));
         }
         return value;
+    }
+
+    private IrBlockId LowerReferenceReturn(IOperation operation, IrBlockId block)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var value = _expressions.LowerReferenceAddress(operation, block, _context.Target.ReturnsByRefReadonly);
+        if (!value.Classification.IsExact)
+        {
+            Abstain(new(_context.Site(operation), value.Classification.Abstention));
+        }
+        return value.Continuation;
     }
 
     private FrontendProgramLoweringResult Result(IrProgram? program = null)
