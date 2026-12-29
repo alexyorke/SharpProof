@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+    <PackageReference Include="System.Collections.Immutable" PrivateAssets="all" />
+    <Compile Include="../SharpProof.HmInference/DynamicOperations.cs" Link="DynamicOperations.cs" />
+    <Compile Include="../SharpProof.HmInference/AliasImports.cs" Link="AliasImports.cs" />
+    <Compile Include="../SharpProof.HmInference/PartialMethods.cs" Link="PartialMethods.cs" />
+    <Compile Include="../SharpProof.HmInference/PartialContracts.cs" Link="PartialContracts.cs" />
+    <Compile Include="../SharpProof.HmInference/Inference.cs" Link="Inference.cs" />
+    <Compile Include="../SharpProof.HmInference/RecursiveGroups.cs" Link="RecursiveGroups.cs" />
+    <Compile Include="../SharpProof.HmInference/CallerRefinement.cs" Link="CallerRefinement.cs" />
+    <Compile Include="../SharpProof.HmInference/NullableAsync.cs" Link="NullableAsync.cs" />
+    <Compile Include="../SharpProof.HmInference/IndirectStorage.cs" Link="IndirectStorage.cs" />
+    <Compile Include="../SharpProof.HmInference/LegacyBuilderLayouts.cs" Link="LegacyBuilderLayouts.cs" />
+    <Compile Include="../SharpProof.HmInference/VariantConstraints.cs" Link="VariantConstraints.cs" />
+    <Compile Include="../SharpProof.HmInference/LocalBuilderLayouts.cs" Link="LocalBuilderLayouts.cs" />
+    <Compile Include="../SharpProof.HmInference/NestedBuilderLayouts.cs" Link="NestedBuilderLayouts.cs" />
+    <Compile Include="../SharpProof.HmInference/BuilderLayouts.cs" Link="BuilderLayouts.cs" />
+    <Compile Include="../SharpProof.HmInference/AsyncBuilders.cs" Link="AsyncBuilders.cs" />
+    <Compile Include="../SharpProof.HmInference/NamedTypeShapes.cs" Link="NamedTypeShapes.cs" />
+    <Compile Include="../SharpProof.HmInference/UnsafeInference.cs" Link="UnsafeInference.cs" />
+    <Compile Include="../SharpProof.HmInference/Pinning.cs" Link="Pinning.cs" />
+    <Compile Include="../SharpProof.HmInference/Resources.cs" Link="Resources.cs" />
+    <Compile Include="../SharpProof.HmInference/Interpolation.cs" Link="Interpolation.cs" />
+    <Compile Include="../SharpProof.HmInference/UserOperators.cs" Link="UserOperators.cs" />
+    <Compile Include="../SharpProof.HmInference/CollectionExpressions.cs" Link="CollectionExpressions.cs" />
+    <Compile Include="../SharpProof.HmInference/MemberBindings.cs" Link="MemberBindings.cs" />
+    <Compile Include="../SharpProof.HmInference/EnumerationProtocols.cs" Link="EnumerationProtocols.cs" />
+    <Compile Include="../SharpProof.HmInference/Patterns.cs" Link="Patterns.cs" />
+    <Compile Include="../SharpProof.HmInference/ArgumentConversions.cs" Link="ArgumentConversions.cs" />
+    <Compile Include="../SharpProof.HmInference/DelegateInference.cs" Link="DelegateInference.cs" />
+    <Compile Include="../SharpProof.HmInference/QueryInference.cs" Link="QueryInference.cs" />
+    <Compile Include="../SharpProof.HmInference/Enumeration.cs" Link="Enumeration.cs" />
+    <Compile Include="../SharpProof.HmInference/Deconstruction.cs" Link="Deconstruction.cs" />
+    <Compile Include="../SharpProof.HmInference/StructuredFlow.cs" Link="StructuredFlow.cs" />
+    <Compile Include="../SharpProof.HmInference/ConstraintRules.cs" Link="ConstraintRules.cs" />
+    <Compile Include="../SharpProof.HmInference/ConstraintNormalization.cs" Link="ConstraintNormalization.cs" />
+    <Compile Include="../SharpProof.HmInference/DependentConstraints.cs" Link="DependentConstraints.cs" />
+    <Compile Include="../SharpProof.HmInference/NominalTypes.cs" Link="NominalTypes.cs" />
+    <Compile Include="../SharpProof.HmInference/CSharpTypes.cs" Link="CSharpTypes.cs" />
+    <Compile Include="../SharpProof.HmInference/Types.cs" Link="Types.cs" />
+    <Compile Include="../SharpProof.HmInference/HmInferenceAnalyzer.cs" Link="HmInferenceAnalyzer.cs" />
+    <Compile Include="../Shared/Polyfills/IsExternalInit.cs" Link="IsExternalInit.cs" />
+    <AdditionalFiles Include="AnalyzerReleases.Shipped.md" />
+    <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
+  </ItemGroup>
+</Project>
