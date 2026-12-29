@@ -900,14 +900,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 // variable later. Check the owner as a whole, including sibling local functions.
                 var model = CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree);
                 if (declaration.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Body is not { } ownerBody ||
-                    RegionDataFlow.Analyze(model, ownerBody) is not { Succeeded: true } flow ||
-                    flow.WrittenInside.Any(variable => variable is IParameterSymbol && captures.Contains(variable, SymbolEqualityComparer.Default)))
-                { return false; }
-                // WrittenInside includes the declaration initializer. Check the uses of a
-                // captured reference local separately for writes after it was initialized.
-                if (captures.Any(static symbol => symbol is ILocalSymbol) &&
-                    (model.GetOperation(ownerBody, cancellationToken) is not { } body ||
-                        !AnonymousFunctionCreation.HasStableLocalBindings(body, captures, () => Spend(), cancellationToken)))
+                    model.GetOperation(ownerBody, cancellationToken) is not { } body ||
+                    !AnonymousFunctionCreation.HasStableNestedCaptures(body, captures, () => Spend(), cancellationToken))
                 { return false; }
             }
         }
