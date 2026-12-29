@@ -12,9 +12,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
             !field.IsStatic && !owner.IsReferenceType)
         { return null; }
         if (field.IsStatic && owner.StaticConstructors.Length != 0 &&
-            (ShadowCallSkeleton || TypeInitializationFree?.Invoke(owner) != true && !IsInitializedOwnType(owner)))
+            (ShadowCallSkeleton || TypeInitializationFree?.Invoke(owner) != true && !IsInitializedOwnType(owner) && !IsInitializedAtEntry(owner)))
         {
-            if (ShadowCallSkeleton || UnknownStaticInitializer?.Invoke(owner) is not { } initializer)
+            if (ShadowCallSkeleton)
+            { return null; }
+            var initializer = UnknownStaticInitializer?.Invoke(owner);
+            if (initializer == null && read == LeadingInitialization)
+            {
+                initializer = Calls?.TryTakeLeadingInitializer(owner);
+                if (initializer != null)
+                { _initializedAtEntry = owner; }
+            }
+            if (initializer == null)
             { return null; }
             block = EmitOpaqueCall(read, initializer, [], block, null, IrOpaqueCallEffects.All).Continuation;
         }
