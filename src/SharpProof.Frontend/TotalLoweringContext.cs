@@ -336,7 +336,7 @@ internal sealed partial class TotalLoweringContext
             Target.IsAsync && Target.MethodKind is MethodKind.LocalFunction or MethodKind.AnonymousFunction &&
                 Target.ContainingType.TypeKind == TypeKind.Struct ||
             !Target.ContainingType.IsReferenceType && !CSharpOperationSemantics.IsModeledStruct(Target.ContainingType) &&
-            !CSharpOperationSemantics.IsOpenStructConstructor(Target) &&
+            !CSharpOperationSemantics.CanLowerOpenStructConstructor(Target) &&
             !CSharpOperationSemantics.IsDelegatingOpaqueStructConstructor(Target, default))
         { return; }
         var ordinal = Parameters.Length;
