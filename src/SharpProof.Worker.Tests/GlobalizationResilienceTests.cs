@@ -16,7 +16,7 @@ namespace SharpProof.Worker.Test;
 [NonParallelizable]
 public sealed class GlobalizationResilienceTests
 {
-    private const string UnicodeDirectorySuffix = "JÃ¶rg å±±ç”°/my project";
+    private const string UnicodeDirectorySuffix = "Jörg 山田/my project";
 
     private static readonly ImmutableArray<string> TestedCultures = [string.Empty, "tr-TR", "de-DE", "ar-SA", "th-TH"];
 
@@ -84,7 +84,7 @@ public sealed class GlobalizationResilienceTests
     {
         var ct = TestContext.CurrentContext.CancellationToken;
         using var temporary = new TempDirectory("sharp-worker-invariant-");
-        var unicodeProjectDir = Path.Combine(temporary.FullName, "JÃ¶rg å±±ç”°", "my project");
+        var unicodeProjectDir = Path.Combine(temporary.FullName, "Jörg 山田", "my project");
         Directory.CreateDirectory(unicodeProjectDir);
         var sourceFile = Path.Combine(unicodeProjectDir, "Program.cs");
 

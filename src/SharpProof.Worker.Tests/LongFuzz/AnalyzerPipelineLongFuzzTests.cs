@@ -20,6 +20,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test.LongFuzz;
 
 [TestFixture]
+[NonParallelizable]
 [Explicit("Long-running fuzz campaign; select with TestCategory=LongFuzz.")]
 [Category(LongFuzzSession.Category)]
 [Order(0)]
