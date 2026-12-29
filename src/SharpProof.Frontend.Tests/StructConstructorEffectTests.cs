@@ -1,0 +1,120 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.FlowAnalysis;
+using NUnit.Framework;
+using SharpProof.Ir;
+
+namespace SharpProof.Frontend.Test;
+
+[TestFixture]
+public sealed class StructConstructorEffectTests
+{
+    [TestCase("struct", false)]
+    [TestCase("record struct", false)]
+    [TestCase("record struct", true)]
+    public async Task OpenStructConstructorsKeepWritesOnlyWhenInitializerOrderIsKnown(string kind, bool splitInitializers)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        const string code = "private readonly int _code = System.Console.Read();";
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            $$"""
+            public readonly partial {{kind}} Option<T> {
+                private readonly T _value = default;
+                {{(splitInitializers ? "" : code)}}
+            }
+            public readonly partial {{kind}} Option<T> {
+                {{(splitInitializers ? code : "")}}
+                public Option(T value) => _value = value;
+            }
+            """
+        );
+        var (constructor, graph) = await ConstructorGraph(subject, "Option`1");
+        Assert.That(graph, Is.Not.Null);
+        var lowered = Lower(subject.Factory, constructor, graph!, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(!splitInitializers), lowered.Classification.Abstention.ToString());
+        if (splitInitializers)
+        { return; }
+
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var writes = instructions.OfType<IrWriteInstruction>().Where(static write => write.Region == IrWriteRegion.Field).ToArray();
+        var names = instructions.OfType<IrCallInstruction>()
+            .Select(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name));
+
+        Assert.That(names.Count(static name => name.Contains("Read", StringComparison.Ordinal)), Is.EqualTo(1));
+        Assert.That(writes, Has.Length.EqualTo(5));
+        Assert.That(writes.All(static write => !write.IsFieldStore), Is.True);
+    }
+
+    [TestCase("public struct Option<T> { public Option(T value) { } }")]
+    [TestCase("public readonly ref struct Option<T> { public Option(T value) { } }")]
+    [TestCase("public readonly struct Option<T> { public Option(T value) : this() { } }")]
+    [TestCase("""
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)]
+        public readonly struct Option<T> {
+            [System.Runtime.InteropServices.FieldOffset(0)] readonly int _one;
+            [System.Runtime.InteropServices.FieldOffset(0)] readonly int _two;
+            public Option(T value) { _one = 1; _two = 2; }
+        }
+        """)]
+    public async Task UnsupportedOpenStructStorageDoesNotGetAConstructorGraph(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", source);
+        var (_, graph) = await ConstructorGraph(subject, "Option`1");
+        Assert.That(graph, Is.Null);
+    }
+
+    [TestCase("Entry", """
+        public record struct Entry(System.DateTimeOffset date, int count) {
+            public Entry(System.DateTimeOffset date) : this(date, System.Console.Read()) { }
+        }
+        """)]
+    [TestCase("Entry", """
+        public struct Entry(System.DateTimeOffset date, int count) {
+            public Entry(System.DateTimeOffset date) : this(date, System.Console.Read()) { }
+        }
+        """)]
+    [TestCase("Entry`1", """
+        public readonly struct Entry<T> {
+            private readonly int _counter = System.Console.Read();
+            public Entry(T item) : this(item, System.Console.Read()) { }
+            private Entry(T item, int count) { }
+        }
+        """)]
+    public async Task DelegatingUnmodeledStructConstructorsKeepTheCalleeEffects(string name, string source)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(source);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", source);
+        var (constructor, graph) = await ConstructorGraph(subject, name);
+        Assert.That(graph, Is.Not.Null);
+        var lowered = Lower(subject.Factory, constructor, graph!, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        var chained = calls.Single(static call => call.Arguments.Length == 2);
+        var read = calls.Single(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name)
+            .Contains("Read", StringComparison.Ordinal));
+        Assert.That(read.Id.Value, Is.LessThan(chained.Id.Value));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, chained.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(Lower(new IrFactory(), constructor, graph!, opaqueCalls: false).IsExact, Is.False);
+    }
+
+    private static async Task<(IMethodSymbol, ControlFlowGraph?)> ConstructorGraph(TypedProgramSubject subject, string name)
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var type = subject.Compilation.GetTypeByMetadataName(name)!;
+        var constructor = type.InstanceConstructors.Single(static member => member.Parameters.Length == 1);
+        var syntax = await constructor.DeclaringSyntaxReferences.Single().GetSyntaxAsync(token);
+        var model = subject.Compilation.GetSemanticModel(syntax.SyntaxTree);
+        return (constructor, SourceBodyGraphs.CreateGraph(syntax, constructor, model, token));
+    }
+
+    private static FrontendProgramLoweringResult Lower(IrFactory factory, IMethodSymbol constructor, ControlFlowGraph graph, bool opaqueCalls)
+    {
+        var context = new TotalLoweringContext(factory, constructor) { AdmitsUnknownInitializerCalls = opaqueCalls };
+        context.ModelReceiver();
+        return RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: opaqueCalls);
+    }
+}
