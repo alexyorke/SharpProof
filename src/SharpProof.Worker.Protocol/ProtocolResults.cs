@@ -193,6 +193,8 @@ internal sealed record WorkerClaimResult
     [JsonRequired]
     public WorkerEffectViolationWitness? EffectWitness { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkerEquivalenceWitness? EquivalenceWitness { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WorkerResourceBoundEvidence? ResourceBound { get; init; }
     [JsonRequired]
     public WorkerVacuityKind Vacuity { get; init; }
@@ -205,6 +207,22 @@ internal sealed record WorkerClaimResult
     [JsonRequired]
     [JsonConverter(typeof(ProtocolArrayJsonConverter))]
     public ImmutableArray<WorkerAssumptionEvidence> Assumptions { get; set; } = [];
+}
+
+internal sealed record WorkerEquivalenceWitness
+{
+    [JsonRequired]
+    public string EquivalenceId { get; init; } = string.Empty;
+    [JsonRequired]
+    public string LeftCallable { get; init; } = string.Empty;
+    [JsonRequired]
+    public string RightCallable { get; init; } = string.Empty;
+    [JsonRequired]
+    public string LeftOutcome { get; init; } = string.Empty;
+    [JsonRequired]
+    public string RightOutcome { get; init; } = string.Empty;
+    [JsonRequired]
+    public string Counterexample { get; init; } = string.Empty;
 }
 
 internal sealed record WorkerEffectViolationWitness

@@ -82,9 +82,9 @@ public sealed class CallableFunctionPointerWrapperIdentityControlTests
             Assert.That(WorkerProtocolJson.ValidateManifest(discovery.Manifest).IsValid, Is.True);
         }
 
-        var expectedTotalIds = wrapperKind is 3 or 4
-            ? discovery.Manifest.Callables.Select(static entry => entry.CallableId).ToImmutableHashSet(StringComparer.Ordinal)
-            : null;
+        var expectedTotalIds = discovery
+            .Manifest.Callables.Select(static entry => entry.CallableId)
+            .ToImmutableHashSet(StringComparer.Ordinal);
         AssertUnsupportedArtifactRoundTrip(compilation, discovery, expectedTotalIds);
     }
 
@@ -181,7 +181,10 @@ public sealed class CallableFunctionPointerWrapperIdentityControlTests
         Assert.That(discovery.Manifest.Callables.Single().CallableId, Is.EqualTo(expectedCallableId));
         Assert.That(WorkerProtocolJson.ValidateManifest(discovery.Manifest).IsValid, Is.True);
         TestContext.Out.WriteLine($"directGeneric={generic}; callableId={discovery.Manifest.Callables.Single().CallableId}");
-        AssertUnsupportedArtifactRoundTrip(compilation, discovery);
+        var expectedTotalIds = discovery
+            .Manifest.Callables.Select(static entry => entry.CallableId)
+            .ToImmutableHashSet(StringComparer.Ordinal);
+        AssertUnsupportedArtifactRoundTrip(compilation, discovery, expectedTotalIds);
     }
 
     [TestCase(false)]
@@ -242,11 +245,10 @@ public sealed class CallableFunctionPointerWrapperIdentityControlTests
         }
 
         var expectedTotalIds = discovery
-            .Targets.Values.Where(static target => target.Method.Parameters[0].Type is INamedTypeSymbol)
-            .Select(static target => target.Entry.CallableId)
+            .Manifest.Callables.Select(static entry => entry.CallableId)
             .ToImmutableHashSet(StringComparer.Ordinal);
 
-        Assert.That(expectedTotalIds, Has.Count.EqualTo(3));
+        Assert.That(expectedTotalIds, Has.Count.EqualTo(types.Length));
         AssertUnsupportedArtifactRoundTrip(compilation, discovery, expectedTotalIds);
     }
 

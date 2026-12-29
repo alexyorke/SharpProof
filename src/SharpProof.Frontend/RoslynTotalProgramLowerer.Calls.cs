@@ -249,7 +249,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             if (target.MethodKind != MethodKind.Constructor || level >= 16)
             { return false; }
-            if (CSharpOperationSemantics.IsPrimaryClassConstructor(target, cancellationToken))
+            if (CSharpOperationSemantics.IsPrimaryConstructor(target, cancellationToken))
             { return false; }
             if (target.IsImplicitlyDeclared && target.ContainingType.TypeKind == TypeKind.Class)
             {
@@ -608,7 +608,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         // Keep their field captures, initializers and base call together at
         // the same opaque boundary used for construction by new.
         if (receiver != null && _expressions.AllowOpaqueCalls &&
-            CSharpOperationSemantics.IsPrimaryClassConstructor(constructor, _cancellationToken))
+            CSharpOperationSemantics.IsPrimaryConstructor(constructor, _cancellationToken) &&
+            (baseChain || !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken)))
         {
             return InlineSourceMember(invocation, constructor, null, invocation.Arguments, block, depth,
                 constructedReceiver: () => receiver, opaqueConstructor: true);
@@ -740,7 +741,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 metadataBase = next;
                 break;
             }
-            if (CSharpOperationSemantics.IsPrimaryClassConstructor(next, _cancellationToken))
+            if (CSharpOperationSemantics.IsPrimaryConstructor(next, _cancellationToken))
             {
                 if (!allowMetadataBase)
                 { return null; }
@@ -924,8 +925,11 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (_context.Compilation is not { } compilation)
             { throw new RegionIncompleteException(detail: "static initializer model"); }
             var model = CompilationModelProvider.GetSemanticModel(compilation, clause.SyntaxTree);
-            var candidate = (property == null, model.GetOperation(clause, _cancellationToken), property);
-            if (!TryConstructionInitializerValue(owner, candidate, _cancellationToken, out var initializer) ||
+            var operation = model.GetOperation(clause, _cancellationToken);
+            var candidate = (property == null, operation, property);
+            if (!TryConstructionInitializerValue(owner, candidate, _cancellationToken, out var initializer) &&
+                (property?.PartialImplementationPart is not { } implementation ||
+                 !TryConstructionInitializerValue(owner, (false, operation, implementation), _cancellationToken, out initializer)) ||
                 !CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(initializer.Field))
             { throw new RegionIncompleteException(detail: "static initializer storage"); }
             var value = LowerConstructionValue(initializer.Value, block, 0);
