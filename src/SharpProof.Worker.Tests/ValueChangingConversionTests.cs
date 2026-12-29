@@ -9,6 +9,9 @@ public sealed class ValueChangingConversionTests
     private const string Types = "#nullable enable\nusing System;\nusing SharpProof.Attributes;\n";
 
     [TestCase("[DoesNotThrow] public static int M(double x) { return (int)x; }")]
+    [TestCase("[DoesNotThrow] public static nint M(nint i, int step) => unchecked(i += step);")]
+    [TestCase("[EnforcePure] public static nuint M(nuint x, nuint y) => x ^= y;")]
+    [TestCase("[DoesNotThrow] public static nint M(nint x, nint y) { try { return checked(x -= y); } catch (OverflowException) { return x; } }")]
     [TestCase("[DoesNotThrow] public static double M(decimal x, float y) { return (double)x + (float)(double)y; }")]
     [TestCase(
         "public static int M(double x) { Contract.Ensures(Contract.Result<int>() == 1); var i = 0; var y = (long)(x + i++); return i; }"
@@ -48,6 +51,9 @@ public sealed class ValueChangingConversionTests
     }
 
     [TestCase("public static int M(double x) { Contract.Ensures(Contract.Result<int>() == 1); return (int)x; }")]
+    [TestCase("[DoesNotThrow] public static nint M(nint x, nint y) => checked(x += y);")]
+    [TestCase("[DoesNotThrow] public static nuint M(nuint x, nuint y) => x /= y;")]
+    [TestCase("[DoesNotThrow] public static nint M(nint x, int y) => x <<= (2 / y);")]
     [TestCase("public static bool M(double x) { Contract.Ensures(Contract.Result<bool>()); return (int)x == (int)x; }")]
     [TestCase("public static bool M(nuint x, nuint y) { Contract.Ensures(Contract.Result<bool>()); return x > y; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var x = 2.5; return (int)x; }")]

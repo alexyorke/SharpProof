@@ -746,6 +746,13 @@ public sealed class BaseConstructorChainAdmissionTests
     }
 
     [TestCase("class", "int _value = Source.Number; public Item() { }", true, true)]
+    [TestCase("class", "int _value; public Item() { _value = Source.Number; }", true, true)]
+    [TestCase("record", "int X { get; } public Item() : base() { this.X = Source.Value; }", true, true)]
+    [TestCase("class", "int _value; public Item() { _value = Source.Number; }", false, false)]
+    [TestCase("class", "int _prior = System.Console.Read(); int _value; public Item() { _value = Source.Number; }", true, false)]
+    [TestCase("class", "int _value; public Item() { System.Console.Read(); _value = Source.Number; }", true, false)]
+    [TestCase("class", "int _value; ref int X => ref _value; public Item() { X = Source.Number; }", true, false)]
+    [TestCase("class", "int this[int i] { set { } } public Item() { this[System.Console.Read()] = Source.Number; }", true, false)]
     [TestCase("record", "int _value = Source.Number; public Item() { }", true, true)]
     [TestCase("record", "int _value = Source.Value; public Item() { }", true, true)]
     [TestCase("record", "int _prior = System.Console.Read(); int _value = Source.Number; public Item() { }", true, false)]

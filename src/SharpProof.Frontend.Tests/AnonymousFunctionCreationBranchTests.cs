@@ -64,7 +64,7 @@ public sealed class AnonymousFunctionCreationBranchTests
         Assert.That(SourceBodyGraphs.CreateGraph(syntax, owner, model, Token), Is.Null);
 
         var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
-        var graph = SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, anonymousContext: context);
+        var graph = SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, standaloneContext: context);
 
         Assert.That(graph, Is.Not.Null);
         Assert.That(context.Inputs, Has.Length.EqualTo(2));
@@ -88,7 +88,7 @@ public sealed class AnonymousFunctionCreationBranchTests
         var syntax = (await tree.GetRootAsync(Token)).DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().Single();
         var owner = SourceBodyGraphs.BodySymbol(syntax, model, Token)!;
         var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
-        var graph = SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, anonymousContext: context);
+        var graph = SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, standaloneContext: context);
 
         Assert.That(graph, Is.Not.Null);
         Assert.That(context.Inputs, Has.Length.EqualTo(3));
@@ -117,9 +117,9 @@ public sealed class AnonymousFunctionCreationBranchTests
         var owner = SourceBodyGraphs.BodySymbol(syntax, model, Token)!;
         var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
 
-        Assert.That(SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, anonymousContext: context), Is.Null);
+        Assert.That(SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, standaloneContext: context), Is.Null);
         Assert.That(
-            SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, checkExpressionTree: false, anonymousContext: context),
+            SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, checkExpressionTree: false, standaloneContext: context),
             Is.Null
         );
         Assert.That(context.Receiver, Is.Null);
@@ -142,7 +142,7 @@ public sealed class AnonymousFunctionCreationBranchTests
             .First();
         var owner = SourceBodyGraphs.BodySymbol(outer, model, Token)!;
         var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
-        var graph = SourceBodyGraphs.CreateGraph(outer, owner, model, Token, anonymousContext: context);
+        var graph = SourceBodyGraphs.CreateGraph(outer, owner, model, Token, standaloneContext: context);
 
         Assert.That(graph, Is.Not.Null);
         Assert.That(context.Receiver, Is.Null);
@@ -429,6 +429,45 @@ public sealed class AnonymousFunctionCreationBranchTests
         Assert.That(instructions.OfType<IrWriteInstruction>().Count(static w => w.Region == IrWriteRegion.Parameter), Is.EqualTo(1));
         Assert.That(instructions.OfType<IrAssignInstruction>().Any(a =>
             a.Target == field && a.Value is IrVariableTerm variable && forgotten.Contains(variable.Variable)), Is.True);
+    }
+
+    [Test]
+    public async Task AnonymousRefCallForgetsTheLocalCopyOfAValueParameter()
+    {
+        var (context, lowered) = await LowerAnonymousAsync("""
+            public class C<T> {
+                public System.Func<T, T> Target() => value => { Replace(ref value); return value; };
+                private void Replace(ref T value) { value = default; }
+            }
+            """);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static b => b.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(context.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        var value = context.Parameters.Single(static b => b.Parameter.Name == "value").Current;
+        var forgotten = instructions.OfType<IrHavocInstruction>()
+            .Where(static h => h.Origin == IrHavocOrigin.Approximation)
+            .SelectMany(static h => h.Variables)
+            .ToHashSet();
+        Assert.That(instructions.OfType<IrAssignInstruction>().Any(a =>
+            a.Target == value && a.Value is IrVariableTerm variable && forgotten.Contains(variable.Variable)), Is.True);
+        Assert.That(instructions.OfType<IrWriteInstruction>().Any(static w => w.Region == IrWriteRegion.Parameter), Is.False);
+    }
+
+    [TestCase("void Write(ref int x, in int y) { }", "Write(ref value, in value)")]
+    [TestCase("void Write(ref int x, ref int y) { }", "Write(ref value, ref value)")]
+    [TestCase("ref int Write(ref int x) => ref x;", "Write(ref value)")]
+    public async Task AnonymousRefCallRequiresAnUnaliasedLocalCopy(string declaration, string call)
+    {
+        var (_, lowered) = await LowerAnonymousAsync($$"""
+            public class C {
+                public System.Action<int> Target() => value => {{call}};
+                private {{declaration}}
+            }
+            """);
+
+        Assert.That(lowered.IsExact, Is.False);
     }
 
     [Test]

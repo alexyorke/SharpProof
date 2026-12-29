@@ -926,8 +926,8 @@ public sealed class BlockerCensusTests
         "int y = n; int F() { y++; return y; } System.Func<int> f = F; return f();",
         "UnsupportedCallable: captures state or nests a function"
     )]
-    [TestCase("int F() => n; System.Func<int> f = () => n; return F();", "UnsupportedCallable: captures state or nests a function")]
-    [TestCase("string y = \"a\"; int F() => y.Length; return F();", "UnsupportedCallable: captures state or nests a function")]
+    [TestCase("int F() => n; System.Func<int> f = () => n; return F();", "(lowers exactly)")]
+    [TestCase("string y = \"a\"; int F() => y.Length; return F();", "(lowers exactly)")]
     [TestCase("int F(ref int z) => z + n; return F(ref n);", "UnsupportedCallable: captures state or nests a function")]
     [TestCase(
         "int F() { void Inner() { n++; } Inner(); return n; } return F();",
@@ -941,7 +941,14 @@ public sealed class BlockerCensusTests
         "System.Collections.Generic.IEnumerable<int> F() { yield return n; } return 0;",
         "UnsupportedCallable: captures state or nests a function"
     )]
-    public void AuditUsesScalarOwnerStorageOnlyForDirectLocalFunctions(string body, string expected)
+    [TestCase("int F() => n; System.Action mutate = () => n++; return F();", "UnsupportedCallable: captures state or nests a function")]
+    [TestCase("int[] data = new int[2]; int F() => data[n]; return F();", "(lowers exactly)")]
+    [TestCase("int F() => n; System.Func<int> f = F; return f();", "(lowers exactly)")]
+    [TestCase(
+        "var values = new System.Collections.Generic.List<byte>(); void F(int v) { values.AddRange(System.BitConverter.GetBytes((ushort)System.Net.IPAddress.HostToNetworkOrder((short)v))); } F(n); return values.Count;",
+        "(lowers exactly)"
+    )]
+    public void AuditBindsStableLocalFunctionInputsAndDirectScalarStorage(string body, string expected)
     {
         ArgumentNullException.ThrowIfNull(body);
 
@@ -1992,6 +1999,27 @@ public sealed class BlockerCensusTests
     }
 
     [Test]
+    public void LambdaPassesItsOwnValueParameterByReference()
+    {
+        const string source = """
+            public struct Input { public int Number; }
+            public class C
+            {
+                private static void Process(ref Input value) => value.Number++;
+                public static System.Action<Input> Create() => value => Process(ref value);
+            }
+            """;
+        var (compilation, declaration) = Compile(source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        var lambda = declaration.DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, token);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
     public void LambdaForwardsCallerStateToAnInterface()
     {
         const string source = """
@@ -2432,6 +2460,29 @@ public sealed class BlockerCensusTests
         );
     }
 
+    [TestCase("object", true)]
+    [TestCase("Parent", false)]
+    public void ConstructorCanReadStaticDefaultsBeforeItsFirstPropertyStore(string parent, bool admitted)
+    {
+        var (compilation, marker) = Compile(
+            $$"""
+            public static class Defaults { public static readonly string Value = System.Environment.MachineName; }
+            public class Parent { public Parent() { System.Console.WriteLine(); } }
+            public sealed class Item : {{parent}}
+            {
+                public string Value { get; set; }
+                public Item() { Value = Defaults.Value; }
+                public void Marker() { }
+            }
+            """
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var constructor = marker.Parent!.ChildNodes().OfType<ConstructorDeclarationSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, constructor, token);
+        Assert.That(labels, Is.EqualTo(admitted ? ExactRow : StaticFieldRow), string.Join(", ", labels));
+    }
+
     [TestCase("bool M(string key) => D.Names.TryGetValue(key, out var value);")]
     [TestCase("string M(string key) => Format(Format(key, D.Options), D.Options);")]
     public void LeadingCacheAccessMayBeAReceiverOrArgument(string member)
@@ -2710,6 +2761,32 @@ public sealed class BlockerCensusTests
     }
 
     [Test]
+    public void EventAccessorBodiesAreLoweredIndividually()
+    {
+        var (compilation, _) = Compile(
+            """
+            public sealed class E
+            {
+                private System.Action? handlers;
+                public event System.Action Changed
+                {
+                    add { handlers = value; }
+                    remove => handlers = null;
+                }
+                public bool HasHandlers() => handlers != null;
+            }
+            """
+        );
+        var entries = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken)
+            .Where(static entry => entry.Kind == "accessor").ToArray();
+        Assert.That(entries, Has.Length.EqualTo(2));
+        foreach (var entry in entries)
+        {
+            Assert.That(entry.Labels, Is.EqualTo(ExactRow));
+        }
+    }
+
+    [Test]
     public void NonMethodEntriesAreClassifiedByKind()
     {
         var cancellationToken = TestContext.CurrentContext.CancellationToken;
@@ -2753,16 +2830,30 @@ public sealed class BlockerCensusTests
     [TestCase("public static Expression<Func<Uri, string>> M() => u => u.Host;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<Row, object>> M() => row => new { row.Count, row.Name };", "(lowers exactly)")]
     [TestCase("public static Expression<Func<Row, Row>> M() => row => new Row { Name = row.Name, Count = row.Count };", "(lowers exactly)")]
-    [TestCase("public static Expression<Func<Row, object>> M(int k) => row => new { row.Count, k };", "UnsupportedCallable: expression tree")]
+    [TestCase("public static Expression<Func<Row, object>> M(int k) => row => new { row.Count, k };", "(lowers exactly)")]
     [TestCase("public static Expression<Func<Row, bool>> M() => row => row.Count > 0;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<Row, long>> M() => row => row.Count;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<Row, string>> M() => row => row.Count > 0 ? row.Name : \"\";", "(lowers exactly)")]
     [TestCase("public static Expression<Func<Row, bool>> M() => row => row.Parent != null;", "(lowers exactly)")]
-    [TestCase("public static Expression<Func<Row, string>> M(Row owner) => row => owner.Name;", "UnsupportedCallable: expression tree")]
+    [TestCase("public static Expression<Func<Row, string>> M(Row owner) => row => owner.Name;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<Row, int>> M() => row => row.Mutating;", "UnsupportedCallable: expression tree")]
+    [TestCase(
+        "public static Expression<Func<Row, bool>> M(System.Collections.Generic.List<Guid> skip) => x => !skip.Contains(x.Tag);",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static Expression<Func<Row, System.Text.StringBuilder>> M() => x => new System.Text.StringBuilder { Capacity = x.Count };",
+        "(lowers exactly)"
+    )]
     [TestCase("public static Expression<Func<int, bool>> M() => x => Probe(x);", "UnsupportedCallable: expression tree")]
-    [TestCase("public static Expression<Func<int, bool>> M(int n) => x => x > n;", "UnsupportedCallable: expression tree")]
+    [TestCase("public static Expression<Func<int, bool>> M(int n) => x => x > n;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<int, bool>> M() => x => x != 0 && 100 / x > 1;", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, bool>> M(Guid key) => row => row.Tag == key;", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, bool>> M() { int n = 3; return row => row.Count > n; }", "(lowers exactly)")]
+    [TestCase(
+        "public static Expression<Func<int, bool>> M(int n) { n++; return x => x > n; }",
+        "UnsupportedCallable: captures state or nests a function"
+    )]
     [TestCase("public static Expression<Func<int, bool>> M() => x => !(x > 0);", "(lowers exactly)")]
     [TestCase("public static Expression<Func<int, int>> M() => x => checked(x + 1);", "(lowers exactly)")]
     [TestCase("public static Expression<Func<long, long>> M() => x => -x;", "(lowers exactly)")]
@@ -2771,7 +2862,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static Expression<Func<int?, bool>> M() => x => x > 0;", "UnsupportedCallable: expression tree")]
     [TestCase(
         "public static int M(string s) { Expression<Func<int, bool>> e = x => x > s.Length; return s.Length; }",
-        "UnsupportedCallable: expression tree"
+        "(lowers exactly)"
     )]
     [TestCase(
         "public static int M() { Expression<Func<int, bool>> e = x => x > 1; return __refvalue(__makeref(e), int); }",
