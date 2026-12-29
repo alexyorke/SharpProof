@@ -544,10 +544,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && (AllowOpaqueCalls || ShadowCallSkeleton) && operation is IConversionOperation tree &&
             AnonymousFunctionCreation.Captures(tree, _context.Compilation, default) is { } treeCaptures)
         {
-            var storage = _context.OwnerCapturedStorage(Spend, Calls);
-            if (storage.IsDefault || treeCaptures && !AdmitsCapturedStorage(storage) && !_context.ForgetsCapturedReferences &&
-                !_context.ReferenceStorageUnreadAfterExposure(storage, Spend))
-            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+            // Only a tree that closes over storage can expose that storage.
+            // Independent selectors need no inventory of the entire owner.
+            if (treeCaptures)
+            {
+                var storage = _context.OwnerCapturedStorage(Spend, Calls);
+                if (storage.IsDefault || !AdmitsCapturedStorage(storage) && !_context.ForgetsCapturedReferences &&
+                    !_context.ReferenceStorageUnreadAfterExposure(storage, Spend))
+                { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+            }
             return LowerExpressionTree(tree, block);
         }
         if (depth < 256 && operation is IDelegateCreationOperation extensionGroup &&
