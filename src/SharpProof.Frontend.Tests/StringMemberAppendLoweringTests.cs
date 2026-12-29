@@ -59,9 +59,11 @@ public sealed class StringMemberAppendLoweringTests
     [TestCase("void Target(Box b, nint m) { b.F += m + 1; }", false)]
     [TestCase("void Target(Box b, nint m) { b.P += m + 1; }", false)]
     [TestCase("void Target(string[] a, nint m) { a[0] += m + 1; }", false)]
-    [TestCase("void Target(Box b, nint m, string s) { b[(int)m] += s; }", false)]
+    [TestCase("void Target(Box b, nint m, string s) { b[(int)(m + 1)] += s; }", false)]
+    [TestCase("void Target(Box b, nint m, string s) { b[(int)m] += s; }")]
     [TestCase("void Target(V v, nint m) { v.F += m + 1; }", false)]
-    [TestCase("void Target(V v, nint m) { v.N = (int)m; }", false)]
+    [TestCase("void Target(V v, nint m) { v.N = (int)(m + 1); }", false)]
+    [TestCase("void Target(V v, nint m) { v.N = (int)m; }")]
     public void MemberAppendsLowerOrStayRefused(string member, bool exact = true)
     {
         ArgumentNullException.ThrowIfNull(member);
