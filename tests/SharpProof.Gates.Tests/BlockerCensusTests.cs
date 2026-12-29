@@ -2365,6 +2365,23 @@ public sealed class BlockerCensusTests
     }
 
     [Test]
+    public void DelegatingStructConstructorRetainsOpaqueValueArguments()
+    {
+        var (compilation, _) = Compile(
+            """
+            public record struct TimeSlot(System.DateTimeOffset Start, int Duration)
+            {
+                public TimeSlot(System.DateTime value) : this(new System.DateTimeOffset(value), 5) { }
+                public int Minutes() => Duration;
+            }
+            """
+        );
+        var entries = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(entries.Single(static entry => entry.Kind == "constructor").Labels, Is.EqualTo(ExactRow));
+    }
+
+    [Test]
     public void GenericReadonlyStructConstructorsRetainConditionalStores()
     {
         var (compilation, _) = Compile(
