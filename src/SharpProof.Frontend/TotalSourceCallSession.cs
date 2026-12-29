@@ -203,7 +203,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         if (!UnknownInitializerCalls && !(writesReferences && !readsReferences &&
             ForwardsLambdaParameters(method, caller, arguments, dispatchedReferences)) &&
-            (Root?.MethodKind != MethodKind.AnonymousFunction || method.MethodKind is not (MethodKind.Ordinary or MethodKind.Conversion) ||
+            (Root?.MethodKind != MethodKind.AnonymousFunction ||
+                method.MethodKind is not (MethodKind.Ordinary or MethodKind.Conversion or MethodKind.PropertyGet or MethodKind.PropertySet) ||
                 method.ContainingType.TypeKind != TypeKind.Class || method.ReturnType.IsRefLikeType ||
                 method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type.IsRefLikeType ||
                     p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })))
