@@ -343,7 +343,7 @@ public sealed partial class BlockerCensusTests
     [TestCase("public sealed class H { public static H? Shared; } public static void M(H v) { H.Shared ??= v; }", "(lowers exactly)")]
     [TestCase(
         "public sealed class H { public static volatile H? Shared; } public static void M(H v) { H.Shared ??= v; }",
-        "UnsupportedOperationKind: CoalesceAssignment of class to static field"
+        "(lowers exactly)"
     )]
     [TestCase(
         "public struct V { public double D; } public static void M(ref V s, double v) { s.D = v; }",
