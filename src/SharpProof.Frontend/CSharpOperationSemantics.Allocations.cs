@@ -98,6 +98,7 @@ internal static partial class CSharpOperationSemantics
     {
         return array.IsSZArray &&
             (IsScalar(array.ElementType) || IsFloatingPoint(array.ElementType) ||
+                IsPointerType(array.ElementType) ||
                 array.ElementType.SpecialType == SpecialType.System_DateTime ||
                 GetNullableUnderlyingType(array.ElementType) is { IsUnmanagedType: true }) &&
             IsReferenceDomain(array) &&
@@ -169,10 +170,17 @@ internal static partial class CSharpOperationSemantics
 
     private static bool IsConstantArrayElement(IOperation element)
     {
-        return element is not ISpreadOperation && element.ConstantValue.HasValue &&
-            (IsScalar(element.Type) || element.ConstantValue.Value == null && (element.Type == null || IsReferenceDomain(element.Type)) ||
-                element.Type?.SpecialType == SpecialType.System_String && element.ConstantValue.Value is string text &&
-                Utf16WellFormedness.IsWellFormed(text));
+        return element is not ISpreadOperation &&
+            (element.ConstantValue.HasValue &&
+                (IsScalar(element.Type) || element.ConstantValue.Value == null &&
+                    (element.Type == null || IsReferenceDomain(element.Type) || IsPointerType(element.Type)) ||
+                    element.Type?.SpecialType == SpecialType.System_String && element.ConstantValue.Value is string text &&
+                    Utf16WellFormedness.IsWellFormed(text)) ||
+                element is IConversionOperation
+                {
+                    OperatorMethod: null, IsTryCast: false, Conversion.IsUserDefined: false,
+                    Operand: ILiteralOperation { ConstantValue: { HasValue: true, Value: null } }
+                } && IsPointerType(element.Type));
     }
 
     internal static bool IsStringConcatenation(IOperation operation)
@@ -568,7 +576,8 @@ internal static partial class CSharpOperationSemantics
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         return creation is { Type: { IsValueType: true, TypeKind: TypeKind.Struct } type, Constructor: { } constructor } &&
             (!type.IsRefLikeType || IsInterpolatedStringHandler(type) ||
-                constructor.Parameters.All(static parameter => parameter.RefKind == RefKind.None && IsValueDomain(parameter.Type))) &&
+                constructor.Parameters.All(static parameter => parameter.RefKind == RefKind.None &&
+                    IsValueDomain(parameter.Type) && !IsPointerType(parameter.Type))) &&
             constructor.DeclaringSyntaxReferences.IsEmpty && type.DeclaringSyntaxReferences.IsEmpty && IsOpaqueDomain(type) &&
             type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
     }
@@ -594,7 +603,8 @@ internal static partial class CSharpOperationSemantics
             Type.SpecialType: SpecialType.System_String,
             Initializer: null,
             Constructor: { DeclaringSyntaxReferences.IsEmpty: true } constructor
-        } && constructor.Parameters.All(static parameter => parameter.RefKind == RefKind.None && IsValueDomain(parameter.Type));
+        } && constructor.Parameters.All(static parameter => parameter.RefKind == RefKind.None &&
+            IsValueDomain(parameter.Type) && !IsPointerType(parameter.Type));
     }
 
     internal static bool IsTargetTypedStructCreation(IConversionOperation conversion)
