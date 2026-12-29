@@ -336,8 +336,11 @@ internal sealed partial class RoslynTotalProgramLowerer
         foreach (var initializer in creation.Initializer?.Initializers ?? [])
         {
             SpendRegion();
-            if (initializer is not ISimpleAssignmentOperation { IsRef: false } assignment ||
-                ObjectInitializerField(assignment.Target) == null)
+            if (initializer is not ISimpleAssignmentOperation
+                {
+                    IsRef: false, Target: IFieldReferenceOperation
+                    { Field.IsStatic: false, Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver } }
+                })
             { return null; }
         }
         ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers = [];
@@ -407,10 +410,10 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 SpendRegion();
                 var assignment = (ISimpleAssignmentOperation)initializer;
-                var field = ObjectInitializerField(assignment.Target)!;
+                var target = (IFieldReferenceOperation)assignment.Target;
                 var lowered = _expressions.LowerBodyValue(assignment.Value, current, depth + 1);
                 if (!lowered.Classification.IsExact ||
-                    !_expressions.StoreInitializer(field, created!, assignment.Value, lowered.Value, lowered.Continuation))
+                    !_expressions.StoreInitializer(target.Field, created!, assignment.Value, lowered.Value, lowered.Continuation))
                 { throw new RegionIncompleteException(); }
                 current = lowered.Continuation;
             }
@@ -548,24 +551,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             { return null; }
         }
         return _expressions.LowerOpaqueConstruction(creation, block, depth, allowSource: true, references: references);
-    }
-
-    private static IFieldSymbol? ObjectInitializerField(IOperation target)
-    {
-        return target switch
-        {
-            IFieldReferenceOperation
-            {
-                Field: { IsStatic: false } field,
-                Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver }
-            } => field,
-            IPropertyReferenceOperation
-            {
-                Property: { IsStatic: false } property, Arguments.IsEmpty: true,
-                Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver }
-            } => CSharpOperationSemantics.SetterField(property) ?? CSharpOperationSemantics.InitSetterField(property),
-            _ => null
-        };
     }
 
     private bool AdmitsSourceCollectionConstruction(IMethodSymbol constructor)

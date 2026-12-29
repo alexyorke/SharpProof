@@ -67,12 +67,6 @@ public sealed class SourceClassConstructionAndCallLoweringTests
         }
 
         public class ImplicitMidOverMetadata : System.EventArgs { }
-
-        public class FieldInitWithAutoProp
-        {
-            private readonly Box _box = new Box { Tag = 3, InitTag = 4 };
-            public int Value => _box.Tag;
-        }
         """;
 
     [TestCase("int Target(Box b) { var x = b.GetRef(); return x; }", true)]
@@ -93,7 +87,6 @@ public sealed class SourceClassConstructionAndCallLoweringTests
     [TestCase("LeadingBeforeInitRefCtor Target(int x) => new LeadingBeforeInitRefCtor(ref x);", true)]
     [TestCase("LeadingBeforeInitRefCtor Target(int x) { System.Console.WriteLine(); return new LeadingBeforeInitRefCtor(ref x); }", false)]
     [TestCase("ImmutableOptions Target(ImmutableOptions o, int n) => o.WithLimit(n);", true)]
-    [TestCase("FieldInitWithAutoProp Target() => new FieldInitWithAutoProp();", true)]
     public void SourceClassMethodsPropertiesAndConstructionsLowerSoundly(string member, bool expected)
     {
         ArgumentNullException.ThrowIfNull(member);

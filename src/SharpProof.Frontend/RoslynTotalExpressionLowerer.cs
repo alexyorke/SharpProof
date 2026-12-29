@@ -1625,6 +1625,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var dispatched = method.IsVirtual || method.IsAbstract || method.IsOverride || method.ContainingType.TypeKind == TypeKind.Interface;
         var recordClone = IsRecordClone(method);
         var copiedRefReturn = assigned == null && (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
+            method.ContainingType.TypeKind is TypeKind.Class or TypeKind.Interface &&
             !method.ReturnType.IsRefLikeType && IsValueCopyUse(operation);
         if (!AllowOpaqueCalls || !method.DeclaringSyntaxReferences.IsEmpty && !dispatched && !sourceAccessor && !recordClone ||
             IsSharpProofApi(method.ContainingNamespace) ||
