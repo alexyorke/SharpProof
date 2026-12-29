@@ -47,7 +47,7 @@ public sealed class DynamicLocalStorageTests
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
-    [TestCase("object Target(object input) { dynamic x = input; return x.Member; }")]
+    [TestCase("object Target(object input, int i) { dynamic x = input; return x.Read(ref i).Member; }")]
     [TestCase("object Target(object input) { dynamic x = input; return x + 1; }")]
     [TestCase("bool Target(object input) { dynamic x = input; return x == null; }")]
     public void LocalStorageDoesNotEraseRuntimeBinding(string member)
