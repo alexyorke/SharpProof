@@ -18,7 +18,7 @@ public sealed class DynamicArrayTypeTestApiCoverageTests
     [TestCase("dynamic[] Target(object[] values) => values;", true)]
     [TestCase("int Target(dynamic[] values) => Length(values); static int Length(dynamic[] values) => values.Length;", true)]
     [TestCase("int Target(dynamic[,] values) => values.Length;", false)]
-    [TestCase("int Target(dynamic[][,] values) => values.Length;", false)]
+    [TestCase("int Target(dynamic[][,] values) => values.Length;", true)]
     [TestCase("int Target(dynamic[] values) => values[0].Count();", false)]
     public void DynamicVectorAdmissionUsesStaticArrayOperations(string method, bool exact)
     {
