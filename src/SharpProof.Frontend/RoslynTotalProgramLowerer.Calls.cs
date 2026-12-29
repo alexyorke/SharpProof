@@ -479,7 +479,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             _calls != null && (creation.Initializer?.Initializers ?? []).IsEmpty &&
             (type.TypeKind == TypeKind.Struct || type.TypeKind == TypeKind.Class && HasNoUncheckedBeforeFieldInitBase(type)) &&
             !_calls.HasNoTypeInitialization(type) &&
-            _calls.MayRunUnknownInitializer(type, construction: !IsWithinCallerTypeInitialization(type));
+            _calls.MayRunUnknownInitializer(type,
+                leadingConstruction: creation == _expressions.LeadingInitialization && !IsWithinCallerTypeInitialization(type));
     }
 
     private TotalBodyValue? LowerOpaqueConstructionFallback(IObjectCreationOperation creation, IMethodSymbol constructor,
@@ -828,7 +829,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         // Instance initializers run before the base call and constructor body.
         // Only the first initializer of a root class constructor can lead.
         else if (_calls?.UnknownInitializerCalls == true)
-        { _expressions.LeadingStaticMember = LeadingStaticRead(initializers[0].Value); }
+        { _expressions.LeadingInitialization = LeadingInitialization(initializers[0].Value); }
         return StoreConstructionInitializers(initializers, receiver, entry, 0, _expressions.FreshReceiver);
     }
 
@@ -1229,7 +1230,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                         constructorInitializers: constructedReceiver != null, operands: operands, exactTarget: exactTarget,
                         readOnlyArguments: unknownConstructorReads, sharedReferences: unknownConstructorReads ? sharedArguments : default) ||
                     (_calls.MayRunUnknownInitializer(method.ContainingType) ||
-                        opaqueConstructor && invocation is IObjectCreationOperation creation && MayConstructWithUnknownInitializer(creation, method)) && (
+                        opaqueConstructor && invocation is IObjectCreationOperation creation && MayConstructWithUnknownInitializer(creation, method) ||
+                        awaited && unexpanded && ReferenceEquals(invocation, _leadingAwaitedCall) &&
+                            _calls.TryTakeLeadingInitializer(method.ContainingType) != null) && (
                         constructedReceiver != null
                             ? opaqueConstructor && references == null && !awaited &&
                                 _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,

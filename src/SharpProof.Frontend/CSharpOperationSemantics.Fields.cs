@@ -213,10 +213,17 @@ internal static partial class CSharpOperationSemantics
             .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
     }
 
+    internal static bool IsNestedVectorField(IFieldSymbol field)
+    {
+        return !field.IsStatic && !field.IsVolatile && field.ContainingType.IsReferenceType &&
+            IsNestedVector(field.Type) && HasIndependentFieldStorage(field);
+    }
+
     internal static bool IsSupportedFieldRead(IFieldSymbol field)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
-        return HasIndependentFieldStorage(field) && !field.IsVolatile && !field.HasConstantValue && IsValueDomain(field.Type) &&
+        return HasIndependentFieldStorage(field) && !field.IsVolatile && !field.HasConstantValue &&
+            (IsValueDomain(field.Type) || IsNestedVectorField(field)) &&
             (field.IsStatic ? field.ContainingType.StaticConstructors.Length == 0
                 : field.ContainingType.IsReferenceType || IsModeledStruct(field.ContainingType));
     }

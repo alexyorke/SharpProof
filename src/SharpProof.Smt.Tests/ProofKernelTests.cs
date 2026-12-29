@@ -8,14 +8,16 @@ namespace SharpProof.Smt.Test;
 [TestFixture]
 internal sealed class ProofKernelTests
 {
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task JaggedArrayWitnessesRespectTheSupportedArrayDepth(bool extraLevel)
+    [TestCase(2, true)]
+    [TestCase(3, true)]
+    [TestCase(255, true)]
+    [TestCase(256, false)]
+    public async Task JaggedArrayWitnessesRespectTheSupportedArrayDepth(int dimensions, bool supported)
     {
         var factory = new IrFactory();
-        var row = factory.GetOrCreateSequenceType(factory.IntegerType);
-        var outer = factory.GetOrCreateSequenceType(row);
-        var type = extraLevel ? factory.GetOrCreateSequenceType(outer) : outer;
+        var type = factory.IntegerType;
+        for (var i = 0; i < dimensions; i++)
+        { type = factory.GetOrCreateSequenceType(type); }
         var variable = factory.CreateVariable("rows", type);
         var predicate = factory.Binary(IrBinaryOperator.NotEqual, factory.Variable(variable), factory.Null(type));
         var query = new VerificationQuery(
@@ -30,7 +32,7 @@ internal sealed class ProofKernelTests
             TestContext.CurrentContext.CancellationToken
         );
 
-        Assert.That(outcome, Is.TypeOf(extraLevel ? typeof(UnknownOutcome) : typeof(RefutedOutcome)));
+        Assert.That(outcome, Is.TypeOf(supported ? typeof(RefutedOutcome) : typeof(UnknownOutcome)));
     }
 
     [Test]
