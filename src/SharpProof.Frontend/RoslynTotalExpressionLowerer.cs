@@ -988,6 +988,23 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             SymbolEqualityComparer.Default.Equals(sourceConversion.Type, returnType) &&
             SourceOperator(operation, convert, [sourceConversion.Operand], block, depth) is { } userConversionCall)
         { return userConversionCall; }
+        if (depth < 256 && AllowOpaqueCalls && operation is IBinaryOperation
+            {
+                OperatorMethod: null, Type.TypeKind: TypeKind.Dynamic, IsLifted: false,
+                OperatorKind: not (BinaryOperatorKind.None or BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr)
+            } dynamicBinary && _context.Compilation is { } compilation)
+        {
+            // Binding and operator execution can both throw. The right operand
+            // may overwrite a variable that the left operand has already read.
+            var left = LowerBodyValue(dynamicBinary.LeftOperand, block, depth + 1);
+            if (!left.Classification.IsExact)
+            { return Approximate(operation, left.Continuation, left.Classification.Abstention); }
+            var saved = Pin(dynamicBinary.LeftOperand, left.Value, left.Continuation);
+            var right = LowerBodyValue(dynamicBinary.RightOperand, left.Continuation, depth + 1);
+            return right.Classification.IsExact
+                ? EmitUnknownRuntimeCall(operation, right.Value, compilation.ObjectType, right.Continuation, "dynamic-binary", saved)
+                : Approximate(operation, right.Continuation, right.Classification.Abstention);
+        }
         if (depth < 256 && SourceOperator != null && operation is IBinaryOperation
             {
                 OperatorMethod: { DeclaringSyntaxReferences.IsEmpty: false } sourceBinary, IsLifted: false,
