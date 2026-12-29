@@ -56,14 +56,20 @@ internal static class AdvisoryLowering
             tree => paths.TryGetValue(tree, out var path) ? path : throw new InvalidOperationException("The syntax tree is not part of the compilation."))
         {
             AdmitsAnonymousFunction = anonymous,
-            AdmitsAsync = anonymous
+            AdmitsAsync = anonymous,
+            AdmitsReferenceParameters = !anonymous && (method.ReturnsByRef || method.ReturnsByRefReadonly)
         };
         if (method is { MethodKind: MethodKind.Constructor, ContainingType.TypeKind: TypeKind.Class } &&
             !CSharpOperationSemantics.IsPlainConstructor(method, cancellationToken))
         { context.ModelReceiver(); }
         var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, declaration.SyntaxTree);
-        if (method.ReturnsByRefReadonly)
-        { context.ProjectReadOnlyFieldAddress(declaration, model, cancellationToken); }
+        if (method.ReturnsByRef || method.ReturnsByRefReadonly)
+        {
+            if (method.ReturnsByRefReadonly)
+            { context.ProjectReadOnlyFieldAddress(declaration, model, cancellationToken); }
+            if (!context.ProjectsReadOnlyFieldAddress)
+            { context.ProjectReferenceReturn(); }
+        }
         FrontendProgramLoweringResult? lowering;
         ImmutableArray<BoundTotalContractClause> clauses = [];
         if (TotalBodyLowering.AutoAccessor(declaration) is { } autoAccessor)
@@ -77,7 +83,8 @@ internal static class AdvisoryLowering
             if (!binding.IsSuccess)
             { return (null, "ContractBinding:" + binding.Failure); }
             clauses = binding.Clauses;
-            if ((anonymous || context.ProjectsReadOnlyFieldAddress) && !clauses.IsEmpty)
+            if (anonymous && !clauses.IsEmpty ||
+                context.ProjectsReferenceAddress && clauses.Any(static clause => clause.Kind == BoundContractKind.Ensures))
             { return (null, "UnsupportedCallable"); }
             var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, cancellationToken, standaloneContext: context);
             lowering = graph == null ? null : TotalBodyLowering.Lower(compilation, graph, context, cancellationToken, opaqueCalls: true, stopAtFirstAbstention: stopAtFirstAbstention);

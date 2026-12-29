@@ -1546,7 +1546,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private TotalBodyValue? OpaqueCall(IOperation operation, IMethodSymbol method, IOperation? instance,
         ImmutableArray<IArgumentOperation> arguments, IrBlockId block, int depth, IOperation? assigned = null,
-        ImmutableArray<(int Ordinal, IrVarId? Local)> validatedReferences = default, bool sourceAccessor = false)
+        ImmutableArray<(int Ordinal, IrVarId? Local)> validatedReferences = default, bool sourceAccessor = false,
+        bool allowReferenceReturn = false)
     {
         var dispatched = method.IsVirtual || method.IsAbstract || method.IsOverride || method.ContainingType.TypeKind == TypeKind.Interface;
         var recordClone = IsRecordClone(method);
@@ -1554,7 +1555,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             method.MethodKind == MethodKind.Constructor &&
                 SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _context.Target.ContainingAssembly) ||
             IsSharpProofApi(method.ContainingNamespace) ||
-            method.ReturnsByRef || method.ReturnsByRefReadonly || method.IsStatic != (instance == null) ||
+            !allowReferenceReturn && (method.ReturnsByRef || method.ReturnsByRefReadonly) || method.IsStatic != (instance == null) ||
             instance != null && !CSharpOperationSemantics.IsValueDomain(instance.Type) ||
             !method.ReturnsVoid && method.ReturnType.TypeKind != TypeKind.Dynamic && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
                 !(operation is IInvocationOperation && _context.SupportsNestedVector(operation)) ||
@@ -1766,12 +1767,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     }
 
     internal TotalBodyValue? LowerDispatchedReferenceCall(IInvocationOperation invocation,
-        ImmutableArray<(int Ordinal, IrVarId? Local)> validatedReferences, IrBlockId block, int depth)
+        ImmutableArray<(int Ordinal, IrVarId? Local)> validatedReferences, IrBlockId block, int depth,
+        bool allowReferenceReturn = false)
     {
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
         RepositoryParameterGuard.RequireInitialized(validatedReferences.IsDefault, nameof(validatedReferences), "Array must be initialized.");
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        return OpaqueCall(invocation, invocation.TargetMethod, invocation.Instance, invocation.Arguments, block, depth, validatedReferences: validatedReferences);
+        return OpaqueCall(invocation, invocation.TargetMethod, invocation.Instance, invocation.Arguments, block, depth,
+            validatedReferences: validatedReferences, allowReferenceReturn: allowReferenceReturn);
     }
 
     internal void ForgetOutputs(IOperation operation, IrBlockId continued, ImmutableArray<(int Ordinal, IrVarId? Local)> outputs)
@@ -2379,7 +2382,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private TotalBodyValue ElementAccess(IArrayElementReferenceOperation access, IOperation? mutation, IrBlockId block, int depth,
         bool addressOnly = false, bool narrowIndex = false, (IOperation Source, IrTerm Value)? tupleElement = null,
-        bool lastIndex = false)
+        bool lastIndex = false, bool readOnlyAddress = false)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var array = LowerBodyValue(access.ArrayReference, block, depth + 1);
@@ -2441,7 +2444,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 StoreAsksObject(_context.ConcreteArray(access.ArrayReference)?.ElementType ?? elementType, source,
                     exactArray: _context.ConcreteArray(access.ArrayReference) != null))
             { block = AskObject(mutation ?? access, asking.Value, block); }
-            if ((addressOnly || stored != null) && !modeled && CSharpOperationSemantics.ArrayStoreNeedsCompatibility(elementType))
+            if ((addressOnly && !readOnlyAddress || stored != null) && !modeled && CSharpOperationSemantics.ArrayStoreNeedsCompatibility(elementType))
             {
                 var mismatch = _context.Temporary(_factory.BooleanType);
                 _builder!.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, mismatch);

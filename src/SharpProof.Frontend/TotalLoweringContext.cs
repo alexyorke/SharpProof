@@ -464,7 +464,7 @@ internal sealed partial class TotalLoweringContext
         (Target.Arity == 0 && (!Target.ContainingType.IsGenericType || _allowGenericContainer) ||
             SymbolEqualityComparer.Default.Equals(Target, Target.OriginalDefinition)) &&
         Target.PartialImplementationPart == null &&
-        (ProjectsReadOnlyFieldAddress || CopiesReferenceResult || !Target.ReturnsByRef && !Target.ReturnsByRefReadonly) &&
+        (ProjectsReferenceAddress || CopiesReferenceResult || !Target.ReturnsByRef && !Target.ReturnsByRefReadonly) &&
         Parameters.All(binding => (binding.Parameter.RefKind == RefKind.None || IsReadOnlyReference(binding.Parameter) ||
                 ForgetsReferenceOutputs && binding.Parameter.RefKind.IsReadOnlyParameter() ||
                 WritesBackReferences && binding.Parameter.RefKind is RefKind.Ref or RefKind.Out &&
@@ -562,11 +562,24 @@ internal sealed partial class TotalLoweringContext
 
     internal bool ProjectsReadOnlyFieldAddress { get; private set; }
 
+    internal bool ProjectsReferenceReturn { get; private set; }
+
+    internal bool ProjectsReferenceAddress => ProjectsReadOnlyFieldAddress || ProjectsReferenceReturn;
+
     internal void ProjectReadOnlyFieldAddress(SyntaxNode declaration, SemanticModel model, CancellationToken cancellationToken)
     {
         if (!SourceBodyGraphs.IsReadOnlyFieldAddress(Target, declaration, model, cancellationToken))
         { return; }
         ProjectsReadOnlyFieldAddress = true;
+        Result = null;
+    }
+
+    internal void ProjectReferenceReturn()
+    {
+        if (!Target.ReturnsByRef && !Target.ReturnsByRefReadonly ||
+            !CSharpOperationSemantics.IsValueDomain(Target.ReturnType))
+        { return; }
+        ProjectsReferenceReturn = true;
         Result = null;
     }
 
@@ -613,7 +626,9 @@ internal sealed partial class TotalLoweringContext
         }
         return !Target.DeclaringSyntaxReferences[0].GetSyntax().DescendantNodes().Any(node => node switch
         {
-            Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax assignment => Names(assignment.Left),
+            Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax assignment =>
+                assignment.Parent is not Microsoft.CodeAnalysis.CSharp.Syntax.InitializerExpressionSyntax &&
+                Names(assignment.Left),
             Microsoft.CodeAnalysis.CSharp.Syntax.PrefixUnaryExpressionSyntax prefix => Names(prefix.Operand) &&
                 (!readOnly || prefix.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.AddressOfExpression) ||
                     prefix.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.PreIncrementExpression) ||
@@ -621,9 +636,10 @@ internal sealed partial class TotalLoweringContext
             Microsoft.CodeAnalysis.CSharp.Syntax.PostfixUnaryExpressionSyntax postfix => Names(postfix.Operand) &&
                 !(readOnly && postfix.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.SuppressNullableWarningExpression)),
             Microsoft.CodeAnalysis.CSharp.Syntax.ArgumentSyntax argument => !argument.RefKindKeyword.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.None) &&
-                !(root && argument.RefKindKeyword.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.InKeyword)) &&
+                !(root && (argument.RefKindKeyword.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.InKeyword) ||
+                    readOnly && argument.RefKindKeyword.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.RefKeyword))) &&
                 Names(argument.Expression),
-            Microsoft.CodeAnalysis.CSharp.Syntax.RefExpressionSyntax reference => Names(reference.Expression),
+            Microsoft.CodeAnalysis.CSharp.Syntax.RefExpressionSyntax reference => !(root && readOnly) && Names(reference.Expression),
             _ => false
         });
     }

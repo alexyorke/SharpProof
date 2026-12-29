@@ -78,12 +78,21 @@ public sealed class RefOutSourceCalleeTests
     }
 
     [TestCase("private static readonly int F = 7; [EnforcePure] public static ref readonly int M() => ref F;")]
+    [TestCase("private static int F; [EnforcePure] public static ref int M() => ref F;")]
     [TestCase("private static int F; [ZeroAllocations] public static ref readonly int M() { return ref F; }")]
+    [TestCase("private static int F; [ZeroAllocations] public static ref int M() { F++; return ref F; }")]
     [TestCase("private int F; [DoesNotThrow] public ref readonly int M() => ref this.F;")]
     [TestCase(
         "public readonly struct Shape { public readonly int N; } private readonly Shape F; [ZeroAllocations] public ref readonly Shape M() => ref F;"
     )]
     [TestCase("public struct S { private static int F; [ZeroAllocations] public static ref readonly int M() => ref F; }")]
+    [TestCase("private static int F; [EnforcePure] public static ref readonly int M(int x) { Contract.Requires(x > 0); return ref F; }")]
+    [TestCase("[EnforcePure] public static ref readonly int M(in int x) => ref x;")]
+    [TestCase("[EnforcePure] public static ref int M(bool c, ref int a, ref int b) => ref (c ? ref a : ref b);")]
+    [TestCase("[DoesNotThrow] public static ref int M(int[] a, int i) { Contract.Requires(a != null && i >= 0 && i < a.Length); return ref a[i]; }")]
+    [TestCase("[DoesNotThrow] public static ref readonly object M(object[] a, int i) { Contract.Requires(a != null && i >= 0 && i < a.Length); return ref a[i]; }")]
+    [TestCase("public sealed class Box { public int F; } [DoesNotThrow] public static ref int M(Box b) { Contract.Requires(b != null); return ref b.F; }")]
+    [TestCase("[ZeroAllocations] public static ref int M() => ref System.Runtime.CompilerServices.Unsafe.NullRef<int>();")]
     public async Task FieldAddressEffectsAreVerifiedWithoutAPointeeValue(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -104,9 +113,30 @@ public sealed class RefOutSourceCalleeTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    [TestCase("private static int F; public static ref readonly int M() { Contract.Ensures(Contract.Result<int>() == 0); return ref F; }")]
     [TestCase("private static int F; [EnforcePure] public static ref readonly int M() { F++; return ref F; }")]
-    [TestCase("private static int F; [EnforcePure] public static ref int M() => ref F;")]
+    [TestCase("[DoesNotThrow] public static ref int M(int[] a, int i) => ref a[i];")]
+    [TestCase("public sealed class Box { public int F; } [DoesNotThrow] public static ref int M(Box b) => ref b.F;")]
+    [TestCase("public sealed class Box { public int F; } [DoesNotThrow] public static ref int M(bool c, Box x, Box y) => ref (c ? x : y).F;")]
+    public async Task ReferenceReturnEffectViolationsAreRefuted(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var result = await ResultAsync(member);
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task MutableCovariantArrayReferenceReturnDoesNotProveDoesNotThrow()
+    {
+        var result = await ResultAsync(
+            "[DoesNotThrow] public static ref object M(object[] a, int i) { Contract.Requires(a != null && i >= 0 && i < a.Length); return ref a[i]; }"
+        );
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("private static int F; public static ref readonly int M() { Contract.Ensures(Contract.Result<int>() == 0); return ref F; }")]
     [TestCase(
         "private static int F; [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] [EnforcePure] public static ref readonly int M() => ref F;"
     )]
@@ -117,8 +147,6 @@ public sealed class RefOutSourceCalleeTests
     [TestCase(
         "private static readonly object Gate = new object(); private static int F; [ZeroAllocations] public static ref readonly int M() => ref F;"
     )]
-    [TestCase("private static int F; [EnforcePure] public static ref readonly int M(int x) { Contract.Requires(x > 0); return ref F; }")]
-    [TestCase("[EnforcePure] public static ref readonly int M(in int x) => ref x;")]
     public async Task ReturningAReferenceDoesNotEstablishAValueContract(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
