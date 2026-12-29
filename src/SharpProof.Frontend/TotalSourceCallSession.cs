@@ -1119,11 +1119,15 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 HasNoTypeInitialization(type);
         }
 
-        bool IsSafeInstanceMethod(IMethodSymbol target)
+        bool IsSafeSourceMethod(IMethodSymbol target)
         {
             target = target.PartialImplementationPart ?? target;
             return IsSafeSourceType(target.ContainingType) ||
-                target.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) &&
+                (target.IsStatic
+                    ? target.MethodKind == MethodKind.Ordinary && !target.IsAsync && !target.IsExtern &&
+                        !target.IsAbstract && !target.IsVirtual && !target.IsPartialDefinition &&
+                        HasNoExplicitStaticConstructor(target.ContainingType)
+                    : target.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared)) &&
                 target.DeclaringSyntaxReferences.Length == 1 &&
                 _compilation.ContainsSyntaxTree(target.DeclaringSyntaxReferences[0].SyntaxTree) &&
                 HasNoBeforeFieldInitStaticAccess(target, target.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken), depth + 1);
@@ -1135,7 +1139,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 ? IsSafeSourceType(target.ContainingType)
                 : target.IsVirtual || target.IsOverride || target.IsAbstract ||
                     target.ContainingType.TypeKind == TypeKind.Interface ||
-                    IsSafeInstanceMethod(target);
+                    IsSafeSourceMethod(target);
         }
 
         bool IsSafeOperation(IOperation node, SemanticModel model)
@@ -1145,7 +1149,6 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 IFieldReferenceOperation { Field: { IsStatic: true, HasConstantValue: false } field } => field.ContainingType,
                 IPropertyReferenceOperation { Property: { IsStatic: true } property } => property.ContainingType,
                 IEventReferenceOperation { Event: { IsStatic: true } evt } => evt.ContainingType,
-                IInvocationOperation { TargetMethod: { IsStatic: true } target } => target.ContainingType,
                 IObjectCreationOperation { Constructor: { } ctor } => ctor.ContainingType,
                 IMethodReferenceOperation { Method: { IsStatic: true } target } => target.ContainingType,
                 IBinaryOperation { OperatorMethod: { } op } => op.ContainingType,
@@ -1166,7 +1169,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     IsSafeInstanceProperty(propRef, property),
                 IInvocationOperation { TargetMethod: { IsStatic: false } target } invocation =>
                     invocation.IsVirtual || target.ContainingType.TypeKind == TypeKind.Interface ||
-                    IsSafeInstanceMethod(target),
+                    IsSafeSourceMethod(target),
+                IInvocationOperation { TargetMethod: { IsStatic: true } target } => IsSafeSourceMethod(target),
                 IMethodReferenceOperation { Method: { IsStatic: false } target } =>
                     IsSafeHelperMethod(target),
                 IEventReferenceOperation { Event: { IsStatic: false } evt } =>
@@ -1175,8 +1179,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     IsSafeSourceType(evt.ContainingType) ||
                     evt.AddMethod is { IsImplicitlyDeclared: true } && evt.RemoveMethod is { IsImplicitlyDeclared: true } &&
                         evt.PartialImplementationPart == null ||
-                    (evt.AddMethod is not { } add || IsSafeInstanceMethod(add)) &&
-                        (evt.RemoveMethod is not { } remove || IsSafeInstanceMethod(remove)),
+                    (evt.AddMethod is not { } add || IsSafeSourceMethod(add)) &&
+                        (evt.RemoveMethod is not { } remove || IsSafeSourceMethod(remove)),
                 IForEachLoopOperation forEach => IsSafeForEach(forEach, model),
                 IAwaitOperation awaitOp => IsSafeAwait(awaitOp, model),
                 IUsingOperation usingOp => IsSafeUsing(usingOp.Resources),
@@ -1253,8 +1257,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 propRef.Parent is IIncrementOrDecrementOperation step && step.Target == propRef ||
                 propRef.Parent is ICoalesceAssignmentOperation coalesce && coalesce.Target == propRef ||
                 propRef.Parent is ITupleOperation or IDeconstructionAssignmentOperation;
-            return (isSimpleWrite || property.GetMethod is not { } getter || IsSafeInstanceMethod(getter)) &&
-                (!(isSimpleWrite || isReadModifyWrite) || property.SetMethod is not { } setter || IsSafeInstanceMethod(setter));
+            return (isSimpleWrite || property.GetMethod is not { } getter || IsSafeSourceMethod(getter)) &&
+                (!(isSimpleWrite || isReadModifyWrite) || property.SetMethod is not { } setter || IsSafeSourceMethod(setter));
         }
     }
 
