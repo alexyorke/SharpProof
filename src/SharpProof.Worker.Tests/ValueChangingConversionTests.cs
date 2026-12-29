@@ -9,6 +9,9 @@ public sealed class ValueChangingConversionTests
     private const string Types = "#nullable enable\nusing System;\nusing SharpProof.Attributes;\n";
 
     [TestCase("[DoesNotThrow] public static int M(double x) { return (int)x; }")]
+    [TestCase("[DoesNotThrow] public static nint M(nint i, int step) => unchecked(i += step);")]
+    [TestCase("[EnforcePure] public static nuint M(nuint x, nuint y) => x ^= y;")]
+    [TestCase("[DoesNotThrow] public static nint M(nint x, nint y) { try { return checked(x -= y); } catch (OverflowException) { return x; } }")]
     [TestCase("[DoesNotThrow] public static double M(decimal x, float y) { return (double)x + (float)(double)y; }")]
     [TestCase(
         "public static int M(double x) { Contract.Ensures(Contract.Result<int>() == 1); var i = 0; var y = (long)(x + i++); return i; }"
@@ -17,13 +20,24 @@ public sealed class ValueChangingConversionTests
     [TestCase("[DoesNotThrow] public static int M(double x) { try { return checked((int)x); } catch (OverflowException) { return 0; } }")]
     [TestCase("public static bool M(double x) { Contract.Ensures(Contract.Result<bool>()); var y = (byte)x; return y <= 255; }")]
     [TestCase("[DoesNotThrow] public static bool M(nint x, nint y) => x < y;")]
+    [TestCase("[DoesNotThrow] public static nint M(nint x, int count) => checked((~x) << count);")]
+    [TestCase("[EnforcePure] public static nuint M(nuint x, nuint y) => x & y;")]
+    [TestCase("[ZeroAllocations] public static nint M(nint x, nint y) => x ^ y;")]
+    [TestCase(
+        "public static int M(nint x, nint y) { Contract.Ensures(Contract.Result<int>() == 2); int i = 0; var mask = (i++ == 0 ? x : y) | (i++ == 1 ? y : x); return i; }"
+    )]
     [TestCase("[DoesNotThrow] public static long M(nint x) => checked((long)x);")]
+    [TestCase("[DoesNotThrow] public static E M(nuint x) => checked((E)x); public enum E : ulong { None = 0 }")]
+    [TestCase("[DoesNotThrow] public static E M(nuint x) => unchecked((E)x); public enum E : byte { None = 0 }")]
     [TestCase("[DoesNotThrow] public static ulong M(nuint x) => checked((ulong)x);")]
     [TestCase("[DoesNotThrow] public static int M(nint x) { try { return checked((int)x); } catch (OverflowException) { return 0; } }")]
     [TestCase("[DoesNotThrow] public static nuint M(uint x) => checked((nuint)x);")]
     [TestCase("[EnforcePure] public static ulong M(nint x) => unchecked((ulong)x);")]
     [TestCase("[EnforcePure] public static bool M(nuint x, nuint y) => x >= y;")]
     [TestCase("[ZeroAllocations] public static bool M(nint x, nint y) => x <= y;")]
+    [TestCase("[DoesNotThrow] public static nint M(nint x) => unchecked(++x);")]
+    [TestCase("[EnforcePure] public static nuint M(nuint x) => x--;")]
+    [TestCase("[DoesNotThrow] public static nuint M(nuint x) { try { return checked(--x); } catch (OverflowException) { return x; } }")]
     [TestCase(
         "public static int M(nint x, nint y) { Contract.Ensures(Contract.Result<int>() == 2); int i = 0; bool b = (i++ == 0 ? x : y) < (i++ == 1 ? y : x); return i; }"
     )]
@@ -37,6 +51,9 @@ public sealed class ValueChangingConversionTests
     }
 
     [TestCase("public static int M(double x) { Contract.Ensures(Contract.Result<int>() == 1); return (int)x; }")]
+    [TestCase("[DoesNotThrow] public static nint M(nint x, nint y) => checked(x += y);")]
+    [TestCase("[DoesNotThrow] public static nuint M(nuint x, nuint y) => x /= y;")]
+    [TestCase("[DoesNotThrow] public static nint M(nint x, int y) => x <<= (2 / y);")]
     [TestCase("public static bool M(double x) { Contract.Ensures(Contract.Result<bool>()); return (int)x == (int)x; }")]
     [TestCase("public static bool M(nuint x, nuint y) { Contract.Ensures(Contract.Result<bool>()); return x > y; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var x = 2.5; return (int)x; }")]
@@ -44,12 +61,18 @@ public sealed class ValueChangingConversionTests
         "public static int M(double x, bool c) { Contract.Ensures(Contract.Result<int>() == 1); return Get(x, c); } private static int Get(double x, bool c) { if (c) { return (int)x; } return 1; }"
     )]
     [TestCase("[DoesNotThrow] public static int M(double x) { return checked((int)x); }")]
+    [TestCase("[DoesNotThrow] public static nint M(nint x, int divisor) => x >> (32 / divisor);")]
+    [TestCase("public static bool M(nint x, nint y) { Contract.Ensures(Contract.Result<bool>()); return (x & y) == x; }")]
     [TestCase("[DoesNotThrow] public static int M(nint x) => checked((int)x);")]
+    [TestCase("[DoesNotThrow] public static E M(nuint x) => checked((E)x); public enum E : byte { None = 0 }")]
+    [TestCase("[DoesNotThrow] public static nuint M(E x) => checked((nuint)x); public enum E : long { None = 0 }")]
     [TestCase("[DoesNotThrow] public static nuint M(long x) => checked((nuint)x);")]
     [TestCase("[DoesNotThrow] public static long M(nuint x) => checked((long)x);")]
     [TestCase("public static long M(nint x) { Contract.Ensures(Contract.Result<long>() == 0); return (long)x; }")]
     [TestCase("[DoesNotThrow] public static int M(decimal x) { return unchecked((int)x); }")]
     [TestCase("[DoesNotThrow] public static decimal M(double x) { return (decimal)x; }")]
+    [TestCase("[DoesNotThrow] public static nint M(nint x) => checked(x++);")]
+    [TestCase("[DoesNotThrow] public static nuint M(nuint x) => checked(--x);")]
     public async Task ClaimsThatDependOnTheResultAreNotProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

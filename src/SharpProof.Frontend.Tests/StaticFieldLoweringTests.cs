@@ -17,6 +17,15 @@ public sealed class StaticFieldLoweringTests
         + "public static class EventHolder { public static event System.Action? OnTick; static EventHolder() { System.Console.WriteLine(); } } "
         + "public static class PlainStatic { public static string? Text; public static System.DateTime Stamp; }"
         + """
+          public static class Selector
+          {
+              public static readonly int First = System.Environment.TickCount;
+              public static readonly int Last = System.Environment.ProcessorCount;
+              public static int Get() => First;
+              public static int Choose(bool flag) { return !flag ? Last : First; }
+              public static int Sometimes(bool flag) => flag ? First : 0;
+              public static int AfterWrite() { System.Console.WriteLine(); return First; }
+          }
           public static class Cache<T>
           {
               public static int Direct = System.Environment.TickCount;
@@ -419,6 +428,9 @@ public sealed class StaticFieldLoweringTests
     }
 
     [TestCase("int Target() => BeforeFieldInit.Value;", 1)]
+    [TestCase("int Target() => Selector.Get();", 1)]
+    [TestCase("int Target(bool flag) => Selector.Choose(flag);", 2)]
+    [TestCase("int Target(bool flag) => flag ? Selector.Get() : Selector.Choose(flag);", 3)]
     [TestCase("int Target() => BeforeFieldInit.Value + BeforeFieldInit.Value;", 2)]
     [TestCase("int Target() { var first = BeforeFieldInit.Value; return first + BeforeFieldInit.Value; }", 2)]
     [TestCase("int Target() => Cache<int>.Value + Cache<int>.Repeated;", 2)]
@@ -448,7 +460,40 @@ public sealed class StaticFieldLoweringTests
         }
     }
 
+    [TestCase("readonly bool flag;", true)]
+    [TestCase("bool flag;", false)]
+    [TestCase("bool flag => System.Environment.UserInteractive;", false)]
+    public async Task OnlyStableReceiverInputsCanPrecedeStaticSelection(string member, bool admitted)
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(
+            ExtraTypes + "public class Holder { " + member + " public int Target() => flag ? Selector.Get() : Selector.Choose(flag); }",
+            cancellationToken: token
+        );
+        var compilation = CSharpCompilation.Create(
+            "StableInput", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = (await tree.GetRootAsync(token)).DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(static method => method.Identifier.ValueText == "Target");
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!) { AdmitsUnknownInitializerCalls = true };
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            ControlFlowGraph.Create(syntax, model, token)!, context, static _ => true, null, token, opaqueCalls: true
+        );
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
+        Assert.That(lowering.SourceInitializationEffectsComplete, Is.EqualTo(!admitted));
+    }
+
     [TestCase("int Target() { return BeforeFieldInit.Value; }", false)]
+    [TestCase("int Target(bool flag) => Selector.Choose(flag);", false)]
+    [TestCase("int Target(bool flag) => Selector.Sometimes(flag);", true)]
+    [TestCase("int Target() => Selector.AfterWrite();", true)]
+    [TestCase("int Target() { System.Console.WriteLine(); return Selector.Get(); }", true)]
+    [TestCase("bool flag; public static int Target() => Selector.Choose(flag);", true)]
+    [TestCase("int Target() => Selector.Choose(System.Environment.UserInteractive);", true)]
+    [TestCase("int Target(bool flag) => flag ? Selector.Get() : 0;", true)]
+    [TestCase("int Target() { try { return Selector.Get(); } catch { return 0; } }", true)]
     [TestCase("int Target() => Cache<int>.Value + Cache<bool>.Repeated;", true, false)]
     [TestCase("int Target() => Cache<int>.Value + Cache<int>.Attributed;", true, false)]
     [TestCase("int Target() => Cache<int>.Attributed;", true)]
