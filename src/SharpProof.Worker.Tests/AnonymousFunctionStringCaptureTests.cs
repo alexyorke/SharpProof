@@ -112,6 +112,19 @@ public sealed class AnonymousFunctionStringCaptureTests
     }
 
     [Test]
+    public async Task CallerCopiesOfAStringExposedByTheCalleeMayAlsoChange()
+    {
+        const string source =
+            "using SharpProof.Attributes; public static class C { public static string M(string n, System.Action<System.Action> hook) { "
+            + "Contract.Requires(n == \"aaaa\"); Contract.Ensures(Contract.Result<string>() == \"aaaa\"); string copy=n; "
+            + "Helper(n,hook); return copy; } static void Helper(string captured, System.Action<System.Action> hook) { "
+            + "hook(() => System.GC.KeepAlive(captured)); } }";
+        var result = await ResultForSourceAsync(source);
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [Test]
     public async Task StringConcatenationUsesTheValueAfterTheCallback()
     {
         const string body =
