@@ -21,6 +21,13 @@ public sealed class AsyncMethodTests
             public Box Value;
             public async Task Bump() { Value.F++; }
         }
+        public struct Cursor<T>
+        {
+            public T Item;
+            public Box Shared;
+            public async Task Advance() { Shared.F++; }
+            public async ValueTask<T> Read() { await Task.Yield(); return Item; }
+        }
         public static class Inner
         {
             public static int S;
@@ -345,6 +352,54 @@ public sealed class AsyncMethodTests
         var result = await ResultAsync(member, requireTotal: true, structReceiver: true);
 
         Assert.That(result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), result.Reason.ToString());
+    }
+
+    [TestCase("[EnforcePure] public static async Task M(Cursor<int> cursor) { await cursor.Advance(); }")]
+    [TestCase("[DoesNotThrow] public static async Task<int> M(Cursor<int> cursor) => await cursor.Read();")]
+    public async Task AwaitingAnOpaqueStructMemberKeepsItsUnknownEffects(string member)
+    {
+        var result = await ResultAsync(member, requireTotal: true);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [TestCase("[DoesNotThrow]", "return new Box { F = a[0] }.F;")]
+    [TestCase("[EnforcePure]", "a[0]++; return new Box { F = 1 }.F;")]
+    public async Task AwaitedLocalCallsDoNotHideFaultsOrWrites(string claim, string body)
+    {
+        var result = await ResultAsync(
+            claim + " public static async Task<int> M(int[] a) { return await Read().ConfigureAwait(false); "
+                + "async Task<int> Read() { await Task.Yield(); " + body + " } }",
+            requireTotal: true
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [TestCase("[DoesNotThrow]", "return new Box { F = items[0] }.F;")]
+    [TestCase("[EnforcePure]", "items[0]++; return new Box { F = 1 }.F;")]
+    public async Task StableCapturedLocalBindingsDoNotImplyStableHeapStorage(string claim, string body)
+    {
+        var result = await ResultAsync(
+            claim + " public static async Task<int> M(int[] input) { var items = input; return await Read(); "
+                + "async Task<int> Read() { await Task.Yield(); " + body + " } }",
+            requireTotal: true
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [TestCase("Task")]
+    [TestCase("ValueTask")]
+    public async Task AwaitedMethodsWithAnUnrelatedInitializerStillHaveUnknownEffects(string task)
+    {
+        var result = await ResultAsync(
+            "[EnforcePure] public static async Task<int> M(int[] a) => await Helper.Write(a); "
+                + "private static class Helper { private static readonly int N = System.Environment.TickCount; public static async "
+                + task + "<int> Write(int[] a) { await Task.Yield(); return ++a[0]; } }",
+            requireTotal: true
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member, bool requireTotal = false, bool structReceiver = false)

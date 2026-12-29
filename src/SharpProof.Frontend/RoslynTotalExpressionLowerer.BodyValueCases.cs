@@ -218,7 +218,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue LowerExplicitDelegateCreation(IOperation operation, IDelegateCreationOperation delegateCreation, IrBlockId block, int depth)
     {
         var erased = CSharpOperationSemantics.DelegateValueIsErased(delegateCreation, _context.Compilation);
-        if (((IMethodReferenceOperation)delegateCreation.Target).Instance is { } instance)
+        // A delegate-valued input binds its Invoke method without executing it.
+        var target = delegateCreation.Target as IMethodReferenceOperation;
+        if ((target == null ? delegateCreation.Target : target.Instance) is { } instance)
         {
             var receiver = LowerBodyValue(instance, block, depth + 1);
             if (!receiver.Classification.IsExact)
@@ -232,16 +234,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 _builder!.Havoc(receiver.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, choice);
                 mayCheckNull = _factory.Variable(choice);
             }
-            var target = (IMethodReferenceOperation)delegateCreation.Target;
-            var exception = CSharpOperationSemantics.NullDelegateReceiverException(target.Method);
+            var exception = target == null ? IrExceptionKind.Argument : CSharpOperationSemantics.NullDelegateReceiverException(target.Method);
             block = ApplyRule(operation, CSharpOperationSemantics.DelegateReceiver(_factory, receiver.Value, exception, mayCheckNull), receiver.Continuation).Continuation;
-            if (CSharpOperationSemantics.DelegateTargetMayAskReceiver(target, _context.SpecializeSourceType(instance.Type!)!))
+            if (target != null && CSharpOperationSemantics.DelegateTargetMayAskReceiver(target, _context.SpecializeSourceType(instance.Type!)!))
             {
                 if (!AllowOpaqueCalls)
                 { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
                 block = AskObject(operation, receiver.Value, block);
             }
-            if (DelegateBinding?.Invoke(target.Method) == true)
+            if (target == null || DelegateBinding?.Invoke(target.Method) == true)
             { return AllocateCapturedDelegate(operation, receiver.Value, block); }
         }
         return erased
@@ -276,17 +277,23 @@ internal sealed partial class RoslynTotalExpressionLowerer
         const string boundary = "expression-tree";
         var site = _context.OpaqueCallSite(tree, IrOpaqueCallEffects.All, boundary);
         var throws = _context.Temporary(_factory.BooleanType);
-        if (!ShadowCallSkeleton)
+        var type = _context.Type(tree.Type);
+        var value = _context.Temporary(type);
+        if (ShadowCallSkeleton)
+        {
+            // A skeleton has no call to identify a paired outcome.
+            _builder!.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, throws);
+            _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
+        }
+        else
         {
             var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
-                IrOpaqueCallSite.MemberName(boundary), _factory.BooleanType, true);
+                IrOpaqueCallSite.MemberName(boundary), type, true);
             _builder!.Call(block, site, null, member, null);
+            _builder.Havoc(block, _context.Site(tree), IrHavocKind.Variables, IrHavocOrigin.Approximation, throws, value);
         }
-        var value = _context.Temporary(_context.Type(tree.Type));
-        _builder!.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, throws);
-        _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
-        return ApplyRule(tree, new TotalScalarRule(_factory.Variable(value), [new(IrExceptionKind.Unknown, _factory.Variable(throws))],
-            FrontendSubsetClassification.Exact), block);
+        var normal = ApplyFaults(tree, [new(IrExceptionKind.Unknown, _factory.Variable(throws))], block);
+        return new(_factory.Variable(value), normal, FrontendSubsetClassification.Exact);
     }
 
     private bool IsOpaqueBoxing(IConversionOperation conversion)

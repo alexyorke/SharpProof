@@ -275,7 +275,7 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsTargetTypedCreation(IConversionOperation conversion)
     {
         conversion = RepositoryParameterGuard.NotNull(conversion, nameof(conversion));
-        return conversion.Operand is IObjectCreationOperation or IFlowCaptureReferenceOperation &&
+        return conversion.Operand is IObjectCreationOperation or IDelegateCreationOperation or IFlowCaptureReferenceOperation &&
             Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(conversion).IsObjectCreation &&
             SymbolEqualityComparer.Default.Equals(conversion.Type, conversion.Operand.Type);
     }

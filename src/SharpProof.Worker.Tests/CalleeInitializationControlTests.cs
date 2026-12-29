@@ -60,11 +60,14 @@ internal sealed class CalleeInitializationControlTests
 
     [TestCase("x", WorkerClaimOutcome.Proven)]
     [TestCase("x + 1", WorkerClaimOutcome.Refuted)]
+    [TestCase("Echo(x)", WorkerClaimOutcome.Proven)]
+    [TestCase("Echo(x + 1)", WorkerClaimOutcome.Refuted)]
     public async Task StaticFreeCalleeKeepsValueClaimsAndOpensEffectClaims(string result, WorkerClaimOutcome ensures)
     {
         var source =
             "using SharpProof.Attributes; public static class Other { private static readonly int State = Start(); "
-            + "private static int Start() { System.Console.WriteLine(); return 1; } public static int Helper(int x) { return "
+            + "private static int Start() { System.Console.WriteLine(); return 1; } private static int Echo(int x) => x; "
+            + "public static int Helper(int x) { return "
             + result
             + "; } } public static class C { [EnforcePure] public static int Target(int x) { Contract.Ensures(Contract.Result<int>() == x); return Other.Helper(x); } }";
         using var project = await ShadowTestProject.CreateAsync(source);
@@ -137,6 +140,12 @@ internal sealed class CalleeInitializationControlTests
     [TestCase("public static int State = 1;", "", "new Other(); return x", true)]
     [TestCase("[System.ThreadStatic] public static int State = 1;", "", "new Other(); return x", false)]
     [TestCase("public static readonly int State = 1;", "", "new Other(); return x", true)]
+    [TestCase(
+        "private static int State = Start(); private static int Start() { System.Console.WriteLine(); return 1; }",
+        "public int Value; public static Other Create(int x) => new Other { Value = x };",
+        "Other.Create(x).Value",
+        false
+    )]
     public async Task MemberAndImplicitConstructorInitializationIsPreserved(string field, string helper, string body, bool pure)
     {
         ArgumentNullException.ThrowIfNull(body);

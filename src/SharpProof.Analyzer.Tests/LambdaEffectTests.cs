@@ -37,6 +37,27 @@ public sealed class LambdaEffectTests
         new[] { "SP0002" }
     )]
     [TestCase(
+        "public struct Cell { public int Value; } public static class Subject { public static void Configure() { "
+            + "var f = [EnforcePure] static (ref Cell cell) => cell.Value; } }",
+        new string[0]
+    )]
+    [TestCase(
+        "public struct Cell { public int Value; } public static class Subject { public static void Configure() { "
+            + "var f = [EnforcePure] static (ref Cell cell, Cell replacement) => { cell = replacement; }; } }",
+        new[] { "SP0002" }
+    )]
+    [TestCase(
+        "public struct Cell { public int Value; } public static class Subject { public static void Configure() { "
+            + "var f = [EnforcePure] static (out Cell cell) => { cell = default; }; } }",
+        new[] { "SP0002" }
+    )]
+    [TestCase(
+        "public ref struct State { public int Count; } public interface ISink { void Write(ref State state); } "
+            + "public static class Subject { public static void Configure(ISink sink) { "
+            + "var f = [EnforcePure] (ref State state) => sink.Write(ref state); } }",
+        new[] { "SP0002" }
+    )]
+    [TestCase(
         "public static class Subject { public static void Configure() { var f = [ZeroAllocations] static () => new object(); } }",
         new[] { "SP0045" }
     )]
@@ -71,6 +92,26 @@ public sealed class LambdaEffectTests
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(Usings + source, "effects", Ids);
 
         AnalyzerTestHost.AssertIds(diagnostics, [.. expected]);
+    }
+
+    [TestCase("int F(int n) => amount + n + this.Offset;", true)]
+    [TestCase("string text = amount.ToString(); int F(int n) => text.Length + n;", true)]
+    [TestCase("int F(int n) => n + amount++;", false)]
+    [TestCase("int F(int n) => n + amount; System.Action edit = () => amount++;", false)]
+    public async Task AStandaloneLocalFunctionBindsOnlyStableEnclosingInputs(string body, bool supported)
+    {
+        var compilation = AnalyzerTestHost.CreateCompilation(
+            "public class C { public int Offset; public void M(int amount) { " + body + " } }", Ids);
+        CompilationAssert.NoErrors(compilation);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = compilation.SyntaxTrees.Single();
+        var local = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single();
+        var method = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(local, token)!;
+
+        var (lowered, gap) = AdvisoryLowering.Lower(compilation, method, local, token);
+
+        Assert.That(lowered != null, Is.EqualTo(supported), gap);
+        Assert.That(gap, Is.EqualTo(supported ? null : "UnsupportedCallable"));
     }
 
     [TestCase("System.Action f = [EnforcePure] static async () => { };", "SP0002")]

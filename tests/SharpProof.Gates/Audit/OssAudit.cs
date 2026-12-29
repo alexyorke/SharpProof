@@ -641,7 +641,7 @@ internal static class OssAudit
 
         metadata.Add(ContractAttributesReference());
         var frameworkTarget = IsFrameworkTarget(dump.TargetFramework);
-        if ((frameworkTarget || IsEarlyNetStandardTarget(dump.TargetFramework)) && !metadata.Any(IsNetStandardReference))
+        if ((frameworkTarget || IsRuntimeFacadeTarget(dump.TargetFramework)) && !metadata.Any(IsNetStandardReference))
         {
             var facade = frameworkTarget ? FrameworkFacade.Value : RuntimeFacade.Value;
             metadata.Add(facade.WithAliases([UnusedFrameworkFacadeAlias(treeBuilder, metadata)]));
@@ -728,9 +728,13 @@ internal static class OssAudit
         return true;
     }
 
-    internal static bool IsEarlyNetStandardTarget(string targetFramework)
+    internal static bool IsRuntimeFacadeTarget(string targetFramework)
     {
         ArgumentNullException.ThrowIfNull(targetFramework);
+        // Both 1.x reference packs expose the contract attribute types via System.Runtime.
+        if (targetFramework.Equals("netcoreapp1.0", StringComparison.OrdinalIgnoreCase) ||
+            targetFramework.Equals("netcoreapp1.1", StringComparison.OrdinalIgnoreCase))
+        { return true; }
         const string prefix = "netstandard1.";
         return targetFramework.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
             targetFramework.Length == prefix.Length + 1 && targetFramework[^1] is >= '0' and <= '6';
