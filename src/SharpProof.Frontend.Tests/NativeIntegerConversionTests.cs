@@ -20,6 +20,17 @@ public sealed class NativeIntegerConversionTests
     [TestCase("nint Target(long x) => checked((nint)x);", true)]
     [TestCase("nuint Target(int x) => checked((nuint)x);", true)]
     [TestCase("nint Target(nuint x) => unchecked((nint)x);", false)]
+    [TestCase("Flags Target(nuint x) => checked((Flags)x); public enum Flags : byte { None = 0 }", true)]
+    [TestCase("Flags Target(nuint x) => unchecked((Flags)x); public enum Flags : byte { None = 0 }", false)]
+    [TestCase("Flags Target(nint x) => checked((Flags)x); public enum Flags : ulong { None = 0 }", true)]
+    [TestCase(
+        "Flags Target(Data data) => (Flags)data.Value; public enum Flags : ulong { None = 0 } " +
+        "public readonly struct Data { public readonly System.IntPtr Value; }",
+        false
+    )]
+    [TestCase("Flags Target(nint x) => checked((Flags)x); public enum Flags : long { None = 0 }", false)]
+    [TestCase("nint Target(Flags x) => checked((nint)x); public enum Flags : uint { None = 0 }", true)]
+    [TestCase("nuint Target(Flags x) => checked((nuint)x); public enum Flags : ushort { None = 0 }", false)]
     public void NativeIntegerCastsKeepTheCheckedOverflowBoundary(string member, bool canOverflow)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -43,6 +54,8 @@ public sealed class NativeIntegerConversionTests
     [TestCase("nuint Target(ulong x) => checked((nuint)x);", (ulong)uint.MaxValue, false, false)]
     [TestCase("nuint Target(ulong x) => checked((nuint)x);", (ulong)uint.MaxValue + 1, true, false)]
     [TestCase("nuint Target(ulong x) => checked((nuint)x);", ulong.MaxValue, true, false)]
+    [TestCase("nuint Target(Flags x) => checked((nuint)x); public enum Flags : long { None = 0 }", -1L, true, true)]
+    [TestCase("nuint Target(Flags x) => checked((nuint)x); public enum Flags : long { None = 0 }", (long)uint.MaxValue + 1, true, false)]
     public void CheckedNativeTargetsReplayBothPointerWidths(string member, object input, bool overflow32, bool overflow64)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -73,6 +86,7 @@ public sealed class NativeIntegerConversionTests
     [TestCase("long Target(nint x) => (long)(x + 1);", true)]
     [TestCase("long Target(nint x) => (long)x;", false)]
     [TestCase("long Target(nint? x) => (long)(x + 1);", true)]
+    [TestCase("Flags Target(nint x) => (Flags)x; public enum Flags : long { None = 0 }", false)]
     public void ARejectedOperandOrAnExactValueRequirementPreventsTheApproximation(string member, bool opaque)
     {
         ArgumentNullException.ThrowIfNull(member);
