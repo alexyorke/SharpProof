@@ -448,6 +448,8 @@ public sealed class BlockerCensusTests
         "(lowers exactly)"
     )]
     [TestCase("public static void M(dynamic value) { }", "(lowers exactly)")]
+    [TestCase("public sealed class Box { public dynamic Value { get; set; } } public static Box M(string[] input) => new Box { Value = input };", "(lowers exactly)")]
+    [TestCase("public sealed class Box { public dynamic Value { get; init; } } public static Box M(object input) => new Box { Value = input };", "(lowers exactly)")]
     [TestCase("public static object M(dynamic value) => value;", "(lowers exactly)")]
     [TestCase("public static object M(string text) { dynamic x = text; return x; }", "(lowers exactly)")]
     [TestCase("public static object M(object item) { dynamic x = null; x = item; return (object)x; }", "(lowers exactly)")]
