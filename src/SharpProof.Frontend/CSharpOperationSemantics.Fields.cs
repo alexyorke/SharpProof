@@ -202,6 +202,25 @@ internal static partial class CSharpOperationSemantics
         }
     }
 
+    internal static IFieldSymbol? UnmodeledStructAutoPropertyField(IPropertySymbol property)
+    {
+        property = RepositoryParameterGuard.NotNull(property, nameof(property));
+        if (property.IsStatic || property.IsIndexer || property.IsAbstract || property.IsExtern ||
+            property.ContainingType.TypeKind != TypeKind.Struct || IsModeledStruct(property.ContainingType) ||
+            property.GetMethod is not { } getter || HasSynchronizedEntry(getter) ||
+            !IsCompilerAccessor(getter))
+        { return null; }
+        if (property.SetMethod is { } setter && (HasSynchronizedEntry(setter) || !IsCompilerAccessor(setter)))
+        { return null; }
+        return BackingField(property);
+
+        static bool IsCompilerAccessor(IMethodSymbol accessor)
+        {
+            return accessor.DeclaringSyntaxReferences.Length == 1 &&
+                accessor.DeclaringSyntaxReferences[0].GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax { Body: null, ExpressionBody: null };
+        }
+    }
+
     internal static IFieldSymbol? StaticGetOnlyAutoPropertyField(IPropertySymbol property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
@@ -357,7 +376,7 @@ internal static partial class CSharpOperationSemantics
             admits(field) ? field : null;
     }
 
-    internal static IOperation? UnmodeledStructReadReceiver(IOperation operation)
+    internal static IOperation? UnmodeledStructReadReceiver(IOperation operation, INamedTypeSymbol? initializedOwner = null)
     {
         return operation switch
         {
@@ -367,7 +386,8 @@ internal static partial class CSharpOperationSemantics
                 Instance: { } receiver, Arguments.Length: 0,
                 Property: { IsStatic: false, IsIndexer: false, IsAbstract: false, IsExtern: false, GetMethod: { } getter } property
             } when HasUnmodeledContents(property.ContainingType) && !HasSynchronizedEntry(getter) &&
-                property.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) &&
+                (property.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) ||
+                    initializedOwner != null && SymbolEqualityComparer.Default.Equals(property.ContainingType, initializedOwner)) &&
                 ReturnedField(property, getter, BackingField(property), IsUnmodeledStructField) != null => receiver,
             _ => null
         };

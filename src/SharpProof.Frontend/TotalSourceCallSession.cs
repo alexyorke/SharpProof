@@ -54,6 +54,16 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
              leadingConstruction && type.TypeKind == TypeKind.Class && !type.StaticConstructors.IsEmpty && HasNoExplicitStaticConstructor(type));
     }
 
+    internal bool MarkUncheckedBeforeFieldInit(INamedTypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        if (!OpaqueCalls || !UnknownInitializerCalls || !HasNoExplicitStaticConstructor(type))
+        { return false; }
+        HasUncheckedStaticInitializer = true;
+        SourceInitializationEffectsComplete = false;
+        return true;
+    }
+
     internal IMethodSymbol? TryTakeUnknownInitializer(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
@@ -778,8 +788,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var opaqueLocalCall = contractOnly && unexpanded && method.MethodKind == MethodKind.LocalFunction;
         var opaqueConstructor = contractOnly && method.MethodKind == MethodKind.Constructor &&
             (method.ContainingType.TypeKind == TypeKind.Class ||
-             chainedConstructor && method.ContainingType.TypeKind == TypeKind.Struct &&
-                 CSharpOperationSemantics.IsPrimaryConstructor(method, cancellationToken));
+                chainedConstructor && method.ContainingType.TypeKind == TypeKind.Struct);
         var opaqueCallable = opaqueMethod || opaqueLocalCall || opaqueConstructor || conversion ||
             contractOnly && unexpanded && method.MethodKind == MethodKind.UserDefinedOperator ||
             contractOnly && (unexpanded || unknownInitializer) &&
@@ -816,9 +825,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 ? instance != null || !CSharpOperationSemantics.IsDirectObjectConstructor(method, constructorInitializers,
                     cancellationToken, allowMetadataBase: OpaqueCalls && chainedConstructor) &&
                     !(contractOnly && (method.ContainingType.TypeKind == TypeKind.Class ||
-                        chainedConstructor && method.ContainingType.TypeKind == TypeKind.Struct &&
-                            CSharpOperationSemantics.IsPrimaryConstructor(method, cancellationToken) ||
                         CSharpOperationSemantics.IsUnmodeledSourceStruct(method.ContainingType) ||
+                        chainedConstructor && method.ContainingType.TypeKind == TypeKind.Struct ||
                         unknownInitializer && method.ContainingType.TypeKind == TypeKind.Struct))
                 : method.MethodKind == MethodKind.LocalFunction ? instance != null : method.IsStatic != (instance == null)) ||
             instance != null && !extension && (instance.Type?.IsReferenceType != true || !method.ContainingType.IsReferenceType) &&
@@ -1044,13 +1052,17 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             (!method.IsAsync || opaqueAwait || detached) && (!contractOnly || unexpanded) &&
             HasNoExplicitStaticConstructor(method.ContainingType) &&
             HasNoBeforeFieldInitStaticAccess(method, declaration);
+        var beforeFieldInitChainedConstructor = mayInitialize && !unknownInitializer && !coversInitializer &&
+            UnknownInitializerCalls && contractOnly && chainedConstructor && IsRoot(caller.Target) &&
+            method.MethodKind == MethodKind.Constructor && method.ContainingType.TypeKind == TypeKind.Class &&
+            HasNoExplicitStaticConstructor(method.ContainingType);
         if (unknownInitializer ? !mayInitialize :
-            mayInitialize && !coversInitializer && !beforeFieldInitInstance && !beforeFieldInitStatic)
+            mayInitialize && !coversInitializer && !beforeFieldInitInstance && !beforeFieldInitStatic && !beforeFieldInitChainedConstructor)
         { return false; }
         var initializes = unknownInitializer || coversInitializer && mayInitialize;
-        HasUncheckedStaticInitializer |= beforeFieldInitStatic ||
+        HasUncheckedStaticInitializer |= beforeFieldInitStatic || beforeFieldInitChainedConstructor ||
             unknownInitializer && HasNoExplicitStaticConstructor(method.ContainingType);
-        if (initializes || beforeFieldInitStatic)
+        if (initializes || beforeFieldInitStatic || beforeFieldInitChainedConstructor)
         { SourceInitializationEffectsComplete = false; }
         if (!Spend(method.Parameters.Length * 3 + 1))
         { return false; }
@@ -1193,7 +1205,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         frame.UsesCallSiteArguments = useCallSiteArguments;
         if (!represented || prepareCallee == null || !prepareCallee(frame))
         { frame = null; return false; }
-        if ((iterator || conversion || opaqueAsync || opaqueLocal || initializes || useCallSiteArguments ||
+        if ((iterator || conversion || opaqueAsync || opaqueLocal || initializes || beforeFieldInitChainedConstructor || useCallSiteArguments ||
             unexpanded && Root?.MethodKind == MethodKind.AnonymousFunction) && !frame.SourceCallPreconditions.IsEmpty)
         { frame = null; return false; }
         if (contractOnly)
