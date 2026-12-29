@@ -1,0 +1,366 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.FlowAnalysis;
+using NUnit.Framework;
+using SharpProof.Ir;
+
+namespace SharpProof.Frontend.Test;
+
+[TestFixture]
+public sealed class RefOutSourceCallLoweringTests
+{
+    private const string Declarations = """
+        public readonly struct ModeledReadOnly
+        {
+            public readonly int X;
+            public ModeledReadOnly(int x) { X = x; }
+            public static void Add(in ModeledReadOnly a, in ModeledReadOnly b, out ModeledReadOnly result)
+            {
+                int marker = 0;
+                var r = __makeref(marker);
+                result = new ModeledReadOnly(a.X + b.X);
+            }
+            public static int Combine(in ModeledReadOnly a, in ModeledReadOnly b)
+            {
+                int marker = 0;
+                var r = __makeref(marker);
+                return a.X + b.X;
+            }
+            public static void Step(ref int x)
+            {
+                var r = __makeref(x);
+                x++;
+            }
+            public static int Hash(System.ReadOnlySpan<byte> data, in ModeledReadOnly seed)
+            {
+                int marker = 0;
+                var r = __makeref(marker);
+                return data.Length + seed.X;
+            }
+            public ModeledReadOnly Plus(in ModeledReadOnly other)
+            {
+                Add(in this, in other, out var result);
+                return result;
+            }
+            public int SelfCombine() => Combine(in this, in this);
+        }
+
+        public struct ModeledMutable
+        {
+            public int X;
+            public ModeledMutable(int x) { Init(out this, x); }
+            public static void Init(out ModeledMutable value, int x)
+            {
+                int marker = 0;
+                var r = __makeref(marker);
+                value = new ModeledMutable { X = x };
+            }
+            public static void Normalize(ref ModeledMutable value)
+            {
+                var r = __makeref(value);
+                value.X = 1;
+            }
+            public static int Inspect(in ModeledMutable value)
+            {
+                int marker = 0;
+                var r = __makeref(marker);
+                return value.X;
+            }
+            public void Reset() => Normalize(ref this);
+            public int Peek() => Inspect(in this);
+        }
+
+        public struct UnmodeledVec
+        {
+            public double X;
+            public UnmodeledVec(double x) { Init(out this, x); }
+            public static void Init(out UnmodeledVec value, double x)
+            {
+                int marker = 0;
+                var r = __makeref(marker);
+                value = default;
+            }
+            public static void Add(in UnmodeledVec a, in UnmodeledVec b, out UnmodeledVec result)
+            {
+                int marker = 0;
+                var r = __makeref(marker);
+                result = default;
+            }
+            public static void Normalize(ref UnmodeledVec value)
+            {
+                var r = __makeref(value);
+            }
+            public UnmodeledVec Plus(in UnmodeledVec other)
+            {
+                Add(in this, in other, out var r);
+                return r;
+            }
+            public void Reset() => Normalize(ref this);
+        }
+
+        public ref struct RefParser
+        {
+            public int Position;
+            public static bool TryRead(System.ReadOnlySpan<char> input, out int value)
+            {
+                int marker = 0;
+                var r = __makeref(marker);
+                value = input.Length;
+                return true;
+            }
+        }
+
+        public sealed class Box
+        {
+            public int Count;
+            public string? Name;
+            public readonly string Label;
+            public ModeledReadOnly Item;
+            public Box(string text)
+            {
+                TryCopy(text, out Label);
+            }
+            private static bool TryCopy(string input, out string output)
+            {
+                int marker = 0;
+                var r = __makeref(marker);
+                output = input;
+                return true;
+            }
+        }
+
+        public static class BeforeFieldInitParser
+        {
+            private static readonly int s_seed = System.Environment.ProcessorCount;
+            public static bool TryParse(string text, out int value)
+            {
+                value = s_seed;
+                return text != null;
+            }
+            public static void Step(ref int value) { value += s_seed; }
+            public static int ReadIn(in int value) => value + s_seed;
+            public static bool Guarded(string text, out int value)
+            {
+                value = s_seed;
+                return text != null;
+            }
+        }
+
+        public struct BeforeFieldInitStructParser
+        {
+            private static readonly int s_seed = System.Environment.ProcessorCount;
+            public static bool TryParse(string text, out int value)
+            {
+                value = s_seed;
+                return text != null;
+            }
+        }
+
+        public class ExplicitEnclosing
+        {
+            static ExplicitEnclosing() { System.Console.WriteLine(); }
+            public static class Nested
+            {
+                private static readonly int s_seed = System.Environment.ProcessorCount;
+                public static bool TryParse(string text, out int value)
+                {
+                    value = s_seed;
+                    return text != null;
+                }
+            }
+        }
+        """;
+
+    [TestCase("int Target(int x) { ModeledReadOnly.Step(ref x); return x; }")]
+    [TestCase("ModeledReadOnly Target(in ModeledReadOnly a, in ModeledReadOnly b) { ModeledReadOnly.Add(in a, in b, out var r); return r; }")]
+    [TestCase("int Target(in ModeledReadOnly a) => ModeledReadOnly.Combine(in a, in a);")]
+    [TestCase("int Target(System.ReadOnlySpan<byte> data, in ModeledReadOnly seed) => ModeledReadOnly.Hash(data, in seed);")]
+    [TestCase("int Target(Box b) => ModeledReadOnly.Combine(in b.Item, in b.Item);")]
+    [TestCase("int Target(ModeledReadOnly[] items) => ModeledReadOnly.Combine(in items[0], in items[1]);")]
+    [TestCase("bool Target(System.ReadOnlySpan<char> input, out int value) => RefParser.TryRead(input, out value);")]
+    [TestCase("bool Target(Box b, string s) => TrySet(s, out b.Name); static bool TrySet(string s, out string? o) { int m = 0; var r = __makeref(m); o = s; return true; }")]
+    [TestCase("bool Target(string[] a, string s) => TrySet(s, out a[0]); static bool TrySet(string s, out string o) { int m = 0; var r = __makeref(m); o = s; return true; }")]
+    [TestCase("bool Target(ModeledReadOnly[] a, in ModeledReadOnly v) => TryCopy(in v, out a[0]); static bool TryCopy(in ModeledReadOnly v, out ModeledReadOnly o) { int m = 0; var r = __makeref(m); o = v; return true; }")]
+    [TestCase("int Target(int x) { static void Step(ref int n) { var r = __makeref(n); n++; } Step(ref x); return x; }")]
+    [TestCase("int Target(int x) { static void Fill(out int n) { int m = 0; var r = __makeref(m); n = 1; } Fill(out x); return x; }")]
+    [TestCase("int Target(int x) { static int Peek(in int n) { int m = 0; var r = __makeref(m); return n; } return Peek(in x); }")]
+    public void StaticStructLocalAndExtendedRefOutCallsLowerWithOpaqueFallback(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member, Declarations, admitsUnknownCalls: true);
+        subject.Context.AdmitsReferenceParameters = true;
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        Assert.That(calls, Has.Length.EqualTo(1));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, calls[0].Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
+    [TestCase("ModeledReadOnly", "Plus")]
+    [TestCase("ModeledReadOnly", "SelfCombine")]
+    [TestCase("ModeledMutable", "Reset")]
+    [TestCase("ModeledMutable", "Peek")]
+    [TestCase("UnmodeledVec", "Plus")]
+    [TestCase("UnmodeledVec", "Reset")]
+    public async Task StructInstanceMethodsPassingThisToStaticRefOutHelpersLowerExactly(string typeName, string methodName)
+    {
+        ArgumentNullException.ThrowIfNull(typeName);
+        ArgumentNullException.ThrowIfNull(methodName);
+
+        var lowered = await LowerDeclaredMemberAsync(
+            Declarations,
+            typeName,
+            methodName,
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("ModeledMutable")]
+    [TestCase("UnmodeledVec")]
+    [TestCase("Box")]
+    public async Task ConstructorsPassingThisOrOwnFieldToRefOutHelpersLowerExactly(string typeName)
+    {
+        ArgumentNullException.ThrowIfNull(typeName);
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(Declarations, new CSharpParseOptions(LanguageVersion.CSharp12), cancellationToken: token);
+        var compilation = CSharpCompilation.Create(
+            "RefOutCtorSubject",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var syntax = (await tree.GetRootAsync(token))
+            .DescendantNodes()
+            .OfType<ConstructorDeclarationSyntax>()
+            .Single(ctor => ctor.Identifier.ValueText == typeName);
+        var model = compilation.GetSemanticModel(tree);
+        var factory = new IrFactory();
+        var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(syntax, token)!)
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+        };
+        context.ModelReceiver();
+        var graph = ControlFlowGraph.Create(syntax, model, token)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("bool Target(string s, out int x) => BeforeFieldInitParser.TryParse(s, out x);", true)]
+    [TestCase("int Target(string s) => BeforeFieldInitParser.TryParse(s, out var x) ? x : -1;", true)]
+    [TestCase("int Target(string s) { if (!BeforeFieldInitParser.TryParse(s, out var x)) throw new System.FormatException(); return x; }", true)]
+    [TestCase("int Target() { int x = 0; BeforeFieldInitParser.Step(ref x); return x; }", true)]
+    [TestCase("int Target(int x) => BeforeFieldInitParser.ReadIn(in x);", true)]
+    [TestCase("bool Target(string s, out int x) => BeforeFieldInitStructParser.TryParse(s, out x);", true)]
+    [TestCase("int Target(Box b, string s) { int before = b.Count; return BeforeFieldInitParser.TryParse(s, out var x) ? before + x : before; }", false)]
+    [TestCase("bool Target(Box b, out int x) => BeforeFieldInitParser.TryParse(b.Name!, out x);", false)]
+    [TestCase("int Target(string s) { try { return BeforeFieldInitParser.TryParse(s, out var x) ? x : -1; } catch { return 0; } }", false)]
+    [TestCase("bool Target(string s, out int x) => ExplicitEnclosing.Nested.TryParse(s, out x);", false)]
+    [TestCase("bool Target(string s, out int x) => BeforeFieldInitParser.Guarded(s, out x);", false)]
+    public void LeadingBeforeFieldInitStaticRefOutCallsFollowSoundnessRules(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member, Declarations, admitsUnknownCalls: true);
+        subject.Context.AdmitsReferenceParameters = true;
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            subject.Context,
+            static frame =>
+            {
+                if (frame.Target.Name == "Guarded")
+                {
+                    frame.SourceCallPreconditions =
+                    [
+                        new(frame.Factory.Boolean(true), frame.Factory.Boolean(true), frame.Factory.CreateOperation("requires")),
+                    ];
+                }
+                return true;
+            },
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+                Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+            }
+        }
+    }
+
+    [TestCase("System.Func<int, int> Target() => x => { ModeledReadOnly.Step(ref x); return x; };")]
+    [TestCase("System.Func<int, int> Target() => x => { int local = x; ModeledReadOnly.Step(ref local); return local; };")]
+    [TestCase("System.Func<int, int> Target() => _ => { Fill(out var n); return n; }; static void Fill(out int n) { int m = 0; var r = __makeref(m); n = 1; }")]
+    public async Task LambdasCanCallStaticRefOutHelpersOnOwnLocalsAndParameters(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        var source = Declarations + " public sealed class Holder { " + member + " }";
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), cancellationToken: token);
+        var compilation = CSharpCompilation.Create(
+            "LambdaRefOutSubject",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var lambda = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var model = compilation.GetSemanticModel(tree);
+        var symbol = (IMethodSymbol)model.GetSymbolInfo(lambda, token).Symbol!;
+        var factory = new IrFactory();
+        var context = new TotalLoweringContext(factory, symbol) { AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(lambda, symbol, model, token, checkExpressionTree: false, standaloneContext: context)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    private static async Task<FrontendProgramLoweringResult> LowerDeclaredMemberAsync(
+        string source,
+        string typeName,
+        string methodName,
+        CancellationToken cancellationToken
+    )
+    {
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), cancellationToken: cancellationToken);
+        var compilation = CSharpCompilation.Create(
+            "RefOutStructSubject",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var syntax = (await tree.GetRootAsync(cancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single(method =>
+                method.Identifier.ValueText == methodName
+                && method.Parent is TypeDeclarationSyntax parent
+                && parent.Identifier.ValueText == typeName
+            );
+        var model = compilation.GetSemanticModel(tree);
+        var factory = new IrFactory();
+        var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(syntax, cancellationToken)!)
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+        };
+        context.ModelReceiver();
+        var graph = ControlFlowGraph.Create(syntax, model, cancellationToken)!;
+        return RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, cancellationToken, opaqueCalls: true);
+    }
+}
