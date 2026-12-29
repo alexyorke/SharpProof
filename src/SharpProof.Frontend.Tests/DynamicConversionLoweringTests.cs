@@ -53,7 +53,7 @@ public sealed class DynamicConversionLoweringTests
     }
 
     [TestCase("int Target(dynamic value) => (int)value;", false)]
-    [TestCase("int Target(dynamic value) => (int)value.Get();", true)]
+    [TestCase("int Target(dynamic value) => (int)value.Member;", true)]
     public void ConversionRequiresOpaqueCallsAndASupportedInput(string member, bool opaque)
     {
         ArgumentNullException.ThrowIfNull(member);

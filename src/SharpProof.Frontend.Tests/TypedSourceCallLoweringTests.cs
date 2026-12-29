@@ -1939,7 +1939,8 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("System.Guid Target(System.Guid? x) => x ?? Read(); static System.Guid Read() => default;", true)]
     [TestCase("System.Guid Target(B b) => b?.Read() ?? default; public class B { public System.Guid Read() => default; }", true)]
     [TestCase("System.Guid? Target(System.Guid x) => x;", true)]
-    [TestCase("System.Guid? Target(dynamic x) => x.Read();", false)]
+    [TestCase("System.Guid? Target(dynamic x) => x.Read();", true)]
+    [TestCase("System.Guid? Target(dynamic x) => x.Value;", false)]
     [TestCase("System.Guid? Target(int i) => Read(i++); static System.Guid Read(int i) => default;", true)]
     [TestCase("System.Guid? Target(int[] a) => Read(ref a[0]); static System.Guid Read(ref int n) => default;", false)]
     public void WrappingAnOpaqueStructStillEvaluatesTheOperand(string member, bool admitted)
