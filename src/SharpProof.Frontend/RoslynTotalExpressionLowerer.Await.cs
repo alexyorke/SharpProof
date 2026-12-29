@@ -129,13 +129,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private TotalBodyValue EmitUnknownRuntimeCall(IOperation operation, IrTerm argument, ITypeSymbol? result, IrBlockId block, string boundary, IrTerm? receiver = null)
     {
+        return EmitUnknownRuntimeCall(operation, receiver == null ? [argument] : [receiver, argument], result, block, boundary);
+    }
+
+    private TotalBodyValue EmitUnknownRuntimeCall(IOperation operation, ImmutableArray<IrTerm> arguments, ITypeSymbol? result, IrBlockId block, string boundary)
+    {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var site = _context.Site(operation);
         var resultType = result != null ? _context.Type(result) : _factory.BooleanType;
         var member = _factory.GetOrCreateMemberSnapshot(_factory.CreateIdentity(), _factory.ObjectType,
-            IrOpaqueCallSite.MemberName(boundary), resultType, true, receiver == null ? [argument.Type] : [receiver.Type, argument.Type]);
-        _builder!.CallSnapshot(block, _context.OpaqueCallSite(operation, IrOpaqueCallEffects.All, boundary), null, member, null,
-            receiver == null ? [argument] : [receiver, argument]);
+            IrOpaqueCallSite.MemberName(boundary), resultType, true, [.. arguments.Select(static argument => argument.Type)]);
+        _builder!.CallSnapshot(block, _context.OpaqueCallSite(operation, IrOpaqueCallEffects.All, boundary), null, member, null, arguments);
         var throws = _context.Temporary(_factory.BooleanType);
         _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, throws);
         IrTerm value = _factory.Boolean(false);
