@@ -61,6 +61,28 @@ public sealed class InterpolatedStringLoweringTests
     }
 
     [Test]
+    public void AShortRightSideSharesTheHandlerWhenBothOperandsBranch()
+    {
+        using var subject = TypedProgramSubject.Create(
+            """string Target(string a, string b, bool f, bool g) => $"first {(f ? "yes" : "no")} = {a}." + $"second {(g ? "yes" : "no")} = {b}";""");
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: false);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var checks = lowered.Program.Blocks.Count(block => block.Name is { } name && subject.Factory.GetString(name) == "interpolation:prefix");
+        Assert.That(checks, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void ABranchInThePrefixKeepsItsOwnLengthCheck()
+    {
+        using var subject = TypedProgramSubject.Create(
+            """string Target(string a, string b, bool f, bool g) => $"{a} + {(f ? a : b)} = {b}" + $"{b} + {(g ? a : b)} = {a}";""");
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: false);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var checks = lowered.Program.Blocks.Count(block => block.Name is { } name && subject.Factory.GetString(name) == "interpolation:prefix");
+        Assert.That(checks, Is.EqualTo(3));
+    }
+
+    [Test]
     public void ASplicedInterpolationCannotReuseStandalonePrefixChecks()
     {
         using var subject = TypedProgramSubject.Create("""string Target(string a, string b, bool f) => a + $"{a}:{(f ? a : b)}:{b}";""");
