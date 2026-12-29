@@ -26,7 +26,7 @@ internal static class RoslynProgramLowering
         ArgumentNullGuard.NotNull(context, nameof(context));
         ArgumentNullGuard.NotNull(declaration, nameof(declaration));
         if (declaration.Body != null || declaration.ExpressionBody != null || !context.HasScalarSignature ||
-            CSharpOperationSemantics.HasSynchronizedEntry(context.Target) ||
+            CSharpOperationSemantics.HasSynchronizedEntry(context.Target) && !context.Target.IsStatic && context.Target.ContainingType.IsValueType ||
             context.Target.AssociatedSymbol is not IPropertySymbol property ||
             !property.ContainingType.GetMembers().OfType<IFieldSymbol>().Any(field =>
                 SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property)))
@@ -44,6 +44,13 @@ internal static class RoslynProgramLowering
         {
             builder.Assign(block, structural, binding.Current, factory.Variable(binding.Entry));
             builder.Assign(block, structural, binding.PreState, factory.Variable(binding.Entry));
+        }
+        if (CSharpOperationSemantics.HasSynchronizedEntry(context.Target))
+        {
+            IrTerm receiver = !context.Target.IsStatic && context.Receiver is { } instance
+                ? factory.Variable(instance.Current)
+                : factory.Null(factory.ObjectType);
+            builder.Lock(block, site, receiver);
         }
         if (getter)
         {

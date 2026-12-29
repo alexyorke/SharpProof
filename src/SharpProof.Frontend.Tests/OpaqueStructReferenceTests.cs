@@ -248,6 +248,9 @@ public sealed class OpaqueStructReferenceTests
     [TestCase("int Target(int[] a, int i) { ref int r = ref a[i]; r++; r += 2; r = r * 2; return r; }")]
     [TestCase("int Target(int[] a) { ref readonly var r = ref a[0]; return r + Other(r); } static int Other(int v) => v;")]
     [TestCase("int Target(int[] a) { try { ref int r = ref a[0]; r = 1; return r; } finally { a = null; } }")]
+    [TestCase("int Target(int[] a, bool b) { ref int r = ref a[0]; r = b ? 1 : 2; return r; }")]
+    [TestCase("string Target(string[] a) { ref string r = ref a[0]; return r; }")]
+    [TestCase("int Target(int x) { ref int r = ref x; return r; }")]
     public void ARefLocalBoundToAScalarElementLowersExactly(string member)
     {
         using var subject = TypedProgramSubject.Create(member, "");
@@ -261,9 +264,6 @@ public sealed class OpaqueStructReferenceTests
     [TestCase("int Target(int[] a) { ref int r = ref a[0]; return Read(in r); } static int Read(in int v) => v;")]
     [TestCase("int Target(int[] a) { ref int r = ref a[0]; return Read(r); } static int Read(in int v) => v;")]
     [TestCase("int Target(int[] a) { ref int r = ref a[0]; ref int s = ref r; return s; }")]
-    [TestCase("int Target(int[] a, bool b) { ref int r = ref a[0]; r = b ? 1 : 2; return r; }")]
-    [TestCase("string Target(string[] a) { ref string r = ref a[0]; return r; }")]
-    [TestCase("int Target(int x) { ref int r = ref x; return r; }")]
     public void OtherRefLocalsStayClosed(string member)
     {
         using var subject = TypedProgramSubject.Create(member, "");

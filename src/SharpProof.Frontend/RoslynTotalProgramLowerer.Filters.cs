@@ -78,12 +78,12 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 SpendRegion();
                 var caught = handler.Kind == ControlFlowRegionKind.FilterAndHandler
-                    ? handler.NestedRegions.Single(child => child.Kind == ControlFlowRegionKind.Catch) : handler;
+                    ? FindSingleNestedRegion(handler, ControlFlowRegionKind.Catch) ?? throw new RegionIncompleteException() : handler;
                 var catches = caught.Kind == ControlFlowRegionKind.Catch ? Catches(caught, token) : false;
                 if (catches == false)
                 { continue; }
                 RegionFilter? filter = handler.Kind == ControlFlowRegionKind.FilterAndHandler
-                    ? _regionFilters![handler.NestedRegions.Single(child => child.Kind == ControlFlowRegionKind.Filter)] : null;
+                    ? _regionFilters![FindSingleNestedRegion(handler, ControlFlowRegionKind.Filter) ?? throw new RegionIncompleteException()] : null;
                 foreach (var _ in unwind)
                 { SpendRegion(); }
                 candidates.Add((caught, filter, unwind.ToImmutable(), catches == null));

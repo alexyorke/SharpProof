@@ -219,9 +219,6 @@ public sealed class MutableStructValueTests
         "public static int M(Counter[] a) { Contract.Requires(a != null && a.Length > 0); Contract.Ensures(Contract.Result<int>() == 3); a[0].Count = 3; return a[0].Count; }"
     )]
     [TestCase(
-        "public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var a = new Counter(0); ref var r = ref a; r.Count = 3; return a.Count; }"
-    )]
-    [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var p = new Pair(); p.Left.Count = 3; return p.Left.Count; }"
     )]
     [TestCase(
@@ -262,6 +259,7 @@ public sealed class MutableStructValueTests
     [TestCase(
         "public static long M(Counter p) { Contract.Ensures(Contract.Result<long>() == Contract.Old(p.Total)); p.Count = 7; return p.Total; }"
     )]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var a = new Counter(0); ref var r = ref a; r.Count = 3; return a.Count; }")]
     public async Task ParameterCopiesAreProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

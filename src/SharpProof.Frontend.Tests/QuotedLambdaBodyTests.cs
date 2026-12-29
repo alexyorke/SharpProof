@@ -204,6 +204,73 @@ public sealed class QuotedLambdaBodyTests
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, getter.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
+    [Test]
+    public async Task QuotedVoidActionRetainsDeferredMetadataCallEffects()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "System.Linq.Expressions.Expression<System.Action<System.Collections.Generic.List<int>>> Target() => values => values.Clear();"
+        );
+        var owner = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(owner.IsExact, Is.True);
+        var construction = owner.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOperationSites.Describe(subject.Factory, construction.Operation),
+            Is.EqualTo(IrOpaqueCallSite.Describe(IrOpaqueCallEffects.All, "expression-tree")));
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var lambda = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var method = SourceBodyGraphs.BodySymbol(lambda, model, token)!;
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, checkExpressionTree: false);
+        Assert.That(graph, Is.Not.Null);
+        var context = new TotalLoweringContext(subject.Factory, method) { Compilation = subject.Compilation, AdmitsAnonymousFunction = true };
+        var projection = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(projection.IsExact, Is.True);
+        var call = projection.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
+    [TestCase("System.Func<Row, bool>", "row => row.Kind == Kind.Active")]
+    [TestCase("System.Func<Row, bool>", "row => row.Name == string.Empty")]
+    [TestCase("System.Func<Row, bool>", "row => row.Tag == System.Guid.Empty")]
+    [TestCase("System.Func<Row, bool>", "row => row.Created < System.DateTime.UtcNow")]
+    [TestCase("System.Func<Row, string>", "row => row.Name ?? \"fallback\"")]
+    [TestCase("System.Func<Row, bool>", "row => row.NullableCount == null")]
+    [TestCase("System.Func<Row, bool>", "row => row.NullableCount != 5")]
+    [TestCase("System.Func<Row, System.Collections.Generic.KeyValuePair<string, int>>", "row => new System.Collections.Generic.KeyValuePair<string, int>(row.Name, row.Number)")]
+    [TestCase("System.Func<Row, int>", "row => row.Items[0]")]
+    [TestCase("System.Func<Row, int>", "row => row.Scores[0]")]
+    [TestCase("System.Func<Row, int[]>", "row => new[] { row.Number, 1 }")]
+    [TestCase("System.Func<Row, bool>", "row => row.Tag == default")]
+    [TestCase("System.Func<Row, System.Type>", "row => typeof(Row)")]
+    [TestCase("System.Func<object, bool>", "item => item is Row")]
+    [TestCase("System.Func<Row, bool>", "row => row.Name == nameof(Row)")]
+    [TestCase("System.Func<Row, decimal>", "row => -(decimal)row.Number")]
+    public async Task CommonQuotedProjectionsAndPredicatesLowerExactly(string delegateType, string body)
+    {
+        ArgumentNullException.ThrowIfNull(delegateType);
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create(
+            $"System.Linq.Expressions.Expression<{delegateType}> Target() => {body};",
+            "public enum Kind { None, Active } " +
+            "public sealed class Row { public string Name; public int Number; public int? NullableCount; public System.Guid Tag; " +
+            "public System.DateTime Created; public Kind Kind; public System.Collections.Generic.List<int> Items; public int[] Scores; }"
+        );
+        var owner = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(owner.IsExact, Is.True, owner.Classification.Abstention.ToString());
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var lambda = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var method = SourceBodyGraphs.BodySymbol(lambda, model, token)!;
+        var context = new TotalLoweringContext(subject.Factory, method) { Compilation = subject.Compilation, AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, checkExpressionTree: false, standaloneContext: context);
+        Assert.That(graph, Is.Not.Null);
+        var projection = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(projection.IsExact, Is.True, projection.Classification.Abstention.ToString());
+    }
+
     [TestCase("row => row.Change")]
     [TestCase("row => row.Number + captured")]
     [TestCase("row => row.Refresh()")]

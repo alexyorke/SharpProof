@@ -175,6 +175,10 @@ public sealed class AsyncLoweringTests
         "async System.Threading.Tasks.Task<byte[][]> Target() => await Read(); static async System.Threading.Tasks.Task<byte[][]> Read() => null;",
         true
     )]
+    [TestCase(
+        "async System.Threading.Tasks.Task<byte[][]> Target(System.Threading.Tasks.Task<byte[][]> task) { var rows = await task; rows[0][0] = 1; return rows; }",
+        true
+    )]
     public void AsyncJaggedResultsCarryTheOuterReference(string member, bool awaitsUnknown)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -209,9 +213,6 @@ public sealed class AsyncLoweringTests
         }
     }
 
-    [TestCase(
-        "async System.Threading.Tasks.Task<byte[][]> Target(System.Threading.Tasks.Task<byte[][]> task) { var rows = await task; rows[0][0] = 1; return rows; }"
-    )]
     [TestCase("async System.Threading.Tasks.Task<byte> Target(System.Threading.Tasks.Task<byte[][]> task) => (await task)[0][0];")]
     [TestCase("async System.Threading.Tasks.Task<int> Target(System.Threading.Tasks.Task<byte[][]> task) { var rows = await task; return rows.Length; }")]
     [TestCase("async System.Threading.Tasks.Task<byte[][][]> Target() => null;")]

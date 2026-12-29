@@ -5,13 +5,63 @@ internal static partial class CSharpOperationSemantics
     private static readonly ImmutableArray<IrExceptionKind> RuntimeExceptionKinds =
         Enum.GetValues(typeof(IrExceptionKind)).Cast<IrExceptionKind>().ToImmutableArray();
 
+    private static INamedTypeSymbol? CoreType(IAssemblySymbol core, string metadataName)
+    {
+        return core.GetTypeByMetadataName(metadataName) ?? core.ResolveForwardedType(metadataName);
+    }
+
+    internal static INamedTypeSymbol? EffectiveExceptionConstraint(ITypeParameterSymbol parameter, INamedTypeSymbol? systemException)
+    {
+        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
+        if (systemException == null)
+        { return null; }
+        INamedTypeSymbol? resolved = null;
+        var visited = new HashSet<ITypeParameterSymbol>(SymbolEqualityComparer.Default);
+        var pending = new Stack<ITypeParameterSymbol>();
+        if (visited.Add(parameter))
+        { pending.Push(parameter); }
+        var steps = 0;
+        while (pending.Count != 0)
+        {
+            if (++steps > 64)
+            { return null; }
+            var current = pending.Pop();
+            foreach (var constraint in current.ConstraintTypes)
+            {
+                if (constraint is INamedTypeSymbol { TypeKind: TypeKind.Class } named)
+                {
+                    if (!DerivesFrom(named, systemException))
+                    { return null; }
+                    if (resolved == null || DerivesFrom(named, resolved))
+                    { resolved = named; }
+                    else if (!DerivesFrom(resolved, named))
+                    { return null; }
+                }
+                else if (constraint is ITypeParameterSymbol next && visited.Add(next))
+                { pending.Push(next); }
+            }
+        }
+        return resolved;
+    }
+
     internal static bool TryCatchKinds(Compilation compilation, ITypeSymbol? catchType,
         out ImmutableArray<IrExceptionKind> kinds)
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         var core = compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly;
-        if (catchType != null && catchType.SpecialType != SpecialType.System_Object &&
-            !DerivesFrom(catchType, core.GetTypeByMetadataName("System.Exception")))
+        var systemException = CoreType(core, "System.Exception");
+        ITypeSymbol? effective = catchType;
+        if (catchType is ITypeParameterSymbol parameter)
+        {
+            if (EffectiveExceptionConstraint(parameter, systemException) is not { } constraint)
+            {
+                kinds = default;
+                return false;
+            }
+            effective = constraint;
+        }
+        else if (catchType != null && catchType.SpecialType != SpecialType.System_Object &&
+            !DerivesFrom(catchType, systemException))
         {
             kinds = default;
             return false;
@@ -19,7 +69,7 @@ internal static partial class CSharpOperationSemantics
         var matched = ImmutableArray.CreateBuilder<IrExceptionKind>();
         foreach (var kind in RuntimeExceptionKinds)
         {
-            var runtime = core.GetTypeByMetadataName(IrExceptionKindFacts.MetadataName(kind));
+            var runtime = CoreType(core, IrExceptionKindFacts.MetadataName(kind));
             if (runtime == null)
             {
                 kinds = default;
@@ -27,7 +77,7 @@ internal static partial class CSharpOperationSemantics
             }
             for (var ancestor = runtime; ancestor != null; ancestor = ancestor.BaseType)
             {
-                if (catchType == null || SymbolEqualityComparer.Default.Equals(ancestor, catchType))
+                if (effective == null || SymbolEqualityComparer.Default.Equals(ancestor, effective))
                 {
                     matched.Add(kind);
                     break;
