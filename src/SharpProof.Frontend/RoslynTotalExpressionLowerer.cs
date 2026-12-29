@@ -1546,9 +1546,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         var dispatched = method.IsVirtual || method.IsAbstract || method.IsOverride || method.ContainingType.TypeKind == TypeKind.Interface;
         var recordClone = IsRecordClone(method);
+        var byRefPropertyRead = (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
+            assigned == null && method.DeclaringSyntaxReferences.IsEmpty &&
+            operation is IPropertyReferenceOperation propertyReference &&
+            SymbolEqualityComparer.Default.Equals(propertyReference.Property.GetMethod, method) &&
+            !IsAdmittedSpanElement(propertyReference) && !IsAdmittedSpanEnumeratorCurrent(propertyReference) &&
+            IsByRefPropertyValueUse(propertyReference, method.ReturnsByRefReadonly);
         if (!AllowOpaqueCalls || !method.DeclaringSyntaxReferences.IsEmpty && !dispatched && !sourceAccessor && !recordClone ||
             IsSharpProofApi(method.ContainingNamespace) ||
-            method.ReturnsByRef || method.ReturnsByRefReadonly || method.IsStatic != (instance == null) ||
+            (method.ReturnsByRef || method.ReturnsByRefReadonly) && !byRefPropertyRead || method.IsStatic != (instance == null) ||
             instance != null && !CSharpOperationSemantics.IsValueDomain(instance.Type) ||
             !method.ReturnsVoid && method.ReturnType.TypeKind != TypeKind.Dynamic && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
                 !(operation is IInvocationOperation && _context.SupportsNestedVector(operation)) ||
