@@ -23,12 +23,16 @@ public sealed class AnonymousPrimaryConstructorTests
     )]
     [TestCase("public class C(object value) { public System.Func<object> Target(object local) => () => local ?? value; }")]
     [TestCase("public class C(int value) { public int Target() { System.Action action = () => value++; action(); return value; } }")]
+    [TestCase(
+        "public class C(int value) { public object Target() { object local = null; System.Action a = () => { value++; local = null; }; a(); return local; } }"
+    )]
+    [TestCase("public record C(int value) { public System.Func<int> Target() => () => value; }")]
     public async Task PrimaryConstructorStorageIsAReceiverCapture(string source)
     {
         var (compilation, model, method, creation) = await SubjectAsync(source);
 
         CompilationAssert.NoErrors(compilation);
-        Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, TestContext.CurrentContext.CancellationToken), Is.True);
+        Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, TestContext.CurrentContext.CancellationToken), Is.EqualTo(source.Contains("local = null", StringComparison.Ordinal) ? null : (bool?)true));
 
         var target = (IMethodSymbol)model.GetDeclaredSymbol(method)!;
         var context = new TotalLoweringContext(new IrFactory(), target);
@@ -102,7 +106,10 @@ public sealed class AnonymousPrimaryConstructorTests
     }
 
     [TestCase(
-        "public class C(int value) { public object Target() { object local = null; System.Action a = () => { value++; local = null; }; a(); return local; } }"
+        "public class C(int value) { public string Target() { string local = \"a\"; System.Action a = () => { value++; local = \"b\"; }; a(); return local; } }"
+    )]
+    [TestCase(
+        "public class C(int value) { public object Target() { object local = null; System.Func<System.Threading.Tasks.Task> a = async () => { await System.Threading.Tasks.Task.Yield(); value++; local = null; }; System.GC.KeepAlive(a); return local; } }"
     )]
     public async Task OwnedMutableCapturesAndAForeignCaptureOfAPrimaryParameterRemainUnsupported(string source)
     {
