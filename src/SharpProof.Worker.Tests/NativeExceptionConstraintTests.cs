@@ -142,6 +142,8 @@ internal sealed class NativeExceptionConstraintTests
         Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
 
+    [TestCase("public static class C { [DoesNotThrow] public static dynamic Target(dynamic x) => +x; }")]
+    [TestCase("public static class C { [DoesNotThrow] public static dynamic Target(dynamic x) => !x; }")]
     [TestCase("public static class C { [DoesNotThrow] public static object Target(dynamic node) => node.Read(); }")]
     [TestCase("public static class C<T> { [DoesNotThrow] public static int Target(int x) => System.Environment.TickCount; }")]
     public async Task UnsupportedGenericDomainsAndOperationsRemainUnknown(string declaration)

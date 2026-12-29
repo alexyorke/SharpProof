@@ -447,6 +447,8 @@ public sealed class BlockerCensusTests
         "public struct Buffer { public System.DateTime Created; public int[] Data; public readonly System.ReadOnlySpan<int> View => Data; } static void Read(System.ReadOnlySpan<int> data, ref int n) { n = data[0]; } public static void M(Buffer b, ref int n) => Read(b.View, ref n);",
         "(lowers exactly)"
     )]
+    [TestCase("public static dynamic M(dynamic value) => !value;", "(lowers exactly)")]
+    [TestCase("public static dynamic M(dynamic value) => checked(-value);", "(lowers exactly)")]
     [TestCase("public static void M(dynamic value) { }", "(lowers exactly)")]
     [TestCase("public static object M(dynamic value) => value;", "(lowers exactly)")]
     [TestCase("static int Read(int n, dynamic state = null) => n; public static int M() => Read(1);", "(lowers exactly)")]
