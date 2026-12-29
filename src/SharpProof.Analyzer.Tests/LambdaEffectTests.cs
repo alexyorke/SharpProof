@@ -73,6 +73,26 @@ public sealed class LambdaEffectTests
         AnalyzerTestHost.AssertIds(diagnostics, [.. expected]);
     }
 
+    [TestCase("int F(int n) => amount + n + this.Offset;", true)]
+    [TestCase("string text = amount.ToString(); int F(int n) => text.Length + n;", true)]
+    [TestCase("int F(int n) => n + amount++;", false)]
+    [TestCase("int F(int n) => n + amount; System.Action edit = () => amount++;", false)]
+    public async Task AStandaloneLocalFunctionBindsOnlyStableEnclosingInputs(string body, bool supported)
+    {
+        var compilation = AnalyzerTestHost.CreateCompilation(
+            "public class C { public int Offset; public void M(int amount) { " + body + " } }", Ids);
+        CompilationAssert.NoErrors(compilation);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = compilation.SyntaxTrees.Single();
+        var local = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single();
+        var method = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(local, token)!;
+
+        var (lowered, gap) = AdvisoryLowering.Lower(compilation, method, local, token);
+
+        Assert.That(lowered != null, Is.EqualTo(supported), gap);
+        Assert.That(gap, Is.EqualTo(supported ? null : "UnsupportedCallable"));
+    }
+
     [TestCase("System.Action f = [EnforcePure] static async () => { };", "SP0002")]
     [TestCase("var f = [ZeroAllocations] static async () => 1;", "SP0045")]
     [TestCase("var f = [EnforcePure] static async () => { await System.Threading.Tasks.Task.CompletedTask; State = 1; };", "SP0002")]

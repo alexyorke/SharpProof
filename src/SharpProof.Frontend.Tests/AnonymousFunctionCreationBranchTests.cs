@@ -64,7 +64,7 @@ public sealed class AnonymousFunctionCreationBranchTests
         Assert.That(SourceBodyGraphs.CreateGraph(syntax, owner, model, Token), Is.Null);
 
         var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
-        var graph = SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, anonymousContext: context);
+        var graph = SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, standaloneContext: context);
 
         Assert.That(graph, Is.Not.Null);
         Assert.That(context.Inputs, Has.Length.EqualTo(2));
@@ -88,7 +88,7 @@ public sealed class AnonymousFunctionCreationBranchTests
         var syntax = (await tree.GetRootAsync(Token)).DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().Single();
         var owner = SourceBodyGraphs.BodySymbol(syntax, model, Token)!;
         var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
-        var graph = SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, anonymousContext: context);
+        var graph = SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, standaloneContext: context);
 
         Assert.That(graph, Is.Not.Null);
         Assert.That(context.Inputs, Has.Length.EqualTo(3));
@@ -117,9 +117,9 @@ public sealed class AnonymousFunctionCreationBranchTests
         var owner = SourceBodyGraphs.BodySymbol(syntax, model, Token)!;
         var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
 
-        Assert.That(SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, anonymousContext: context), Is.Null);
+        Assert.That(SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, standaloneContext: context), Is.Null);
         Assert.That(
-            SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, checkExpressionTree: false, anonymousContext: context),
+            SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, checkExpressionTree: false, standaloneContext: context),
             Is.Null
         );
         Assert.That(context.Receiver, Is.Null);
@@ -142,7 +142,7 @@ public sealed class AnonymousFunctionCreationBranchTests
             .First();
         var owner = SourceBodyGraphs.BodySymbol(outer, model, Token)!;
         var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
-        var graph = SourceBodyGraphs.CreateGraph(outer, owner, model, Token, anonymousContext: context);
+        var graph = SourceBodyGraphs.CreateGraph(outer, owner, model, Token, standaloneContext: context);
 
         Assert.That(graph, Is.Not.Null);
         Assert.That(context.Receiver, Is.Null);

@@ -893,8 +893,8 @@ public sealed class BlockerCensusTests
         "int y = n; int F() { y++; return y; } System.Func<int> f = F; return f();",
         "UnsupportedCallable: captures state or nests a function"
     )]
-    [TestCase("int F() => n; System.Func<int> f = () => n; return F();", "UnsupportedCallable: captures state or nests a function")]
-    [TestCase("string y = \"a\"; int F() => y.Length; return F();", "UnsupportedCallable: captures state or nests a function")]
+    [TestCase("int F() => n; System.Func<int> f = () => n; return F();", "(lowers exactly)")]
+    [TestCase("string y = \"a\"; int F() => y.Length; return F();", "(lowers exactly)")]
     [TestCase("int F(ref int z) => z + n; return F(ref n);", "UnsupportedCallable: captures state or nests a function")]
     [TestCase(
         "int F() { void Inner() { n++; } Inner(); return n; } return F();",
@@ -908,7 +908,14 @@ public sealed class BlockerCensusTests
         "System.Collections.Generic.IEnumerable<int> F() { yield return n; } return 0;",
         "UnsupportedCallable: captures state or nests a function"
     )]
-    public void AuditUsesScalarOwnerStorageOnlyForDirectLocalFunctions(string body, string expected)
+    [TestCase("int F() => n; System.Action mutate = () => n++; return F();", "UnsupportedCallable: captures state or nests a function")]
+    [TestCase("int[] data = new int[2]; int F() => data[n]; return F();", "(lowers exactly)")]
+    [TestCase("int F() => n; System.Func<int> f = F; return f();", "(lowers exactly)")]
+    [TestCase(
+        "var values = new System.Collections.Generic.List<byte>(); void F(int v) { values.AddRange(System.BitConverter.GetBytes((ushort)System.Net.IPAddress.HostToNetworkOrder((short)v))); } F(n); return values.Count;",
+        "(lowers exactly)"
+    )]
+    public void AuditBindsStableLocalFunctionInputsAndDirectScalarStorage(string body, string expected)
     {
         ArgumentNullException.ThrowIfNull(body);
 
