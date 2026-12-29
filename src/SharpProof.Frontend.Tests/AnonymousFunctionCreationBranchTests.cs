@@ -555,7 +555,7 @@ public sealed class AnonymousFunctionCreationBranchTests
             .Single();
         var owner = SourceBodyGraphs.BodySymbol(syntax, model, Token)!;
         var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
-        var graph = SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, anonymousContext: context);
+        var graph = SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, standaloneContext: context);
         Assert.That(graph, Is.Not.Null);
         var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, Token, opaqueCalls: true);
         return (context, lowered);
