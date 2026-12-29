@@ -370,6 +370,44 @@ internal sealed class TypeInitializerAdmissionTests
         "private static readonly IoEmptyRec<int> Default = IoEmptyRec<int>.Default; private abstract record IoBase<A>; private abstract record InvokeBase<A> : IoBase<A>; private sealed record IoEmptyRec<A> : InvokeBase<A> { internal static readonly IoEmptyRec<A> Default = new IoEmptyRec<A>(); }",
         InitializationEffect.FreshValues
     )]
+    [TestCase("private static readonly int Length = \"dieci\".Length;", InitializationEffect.None)]
+    [TestCase("private static readonly System.DateTime MaxDate = System.DateTime.MaxValue.Date;", InitializationEffect.None)]
+    [TestCase(
+        "private static readonly System.Threading.Tasks.ValueTask Done = System.Threading.Tasks.ValueTask.CompletedTask;",
+        InitializationEffect.None
+    )]
+    [TestCase(
+        "private static readonly System.Threading.Tasks.TaskScheduler DefaultScheduler = System.Threading.Tasks.TaskScheduler.Default;",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "private static readonly System.TimeSpan Infinite = System.Threading.Timeout.InfiniteTimeSpan;",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "private static readonly System.TimeSpan InfiniteRegex = System.Text.RegularExpressions.Regex.InfiniteMatchTimeout;",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "private static readonly System.Net.Http.HttpMethod Verb = System.Net.Http.HttpMethod.Get;",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "private static readonly System.Net.IPAddress Loopback = System.Net.IPAddress.Loopback;",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "private static readonly System.Guid Id = new System.Guid(\"01234567-89ab-cdef-0123-456789abcdef\");",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "private static readonly System.Guid Id = new System.Guid(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11);",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "private static readonly System.Collections.Generic.Dictionary<char, System.Func<int, int>> Handlers = new() { { 'a', MakeHandler(x => x + 1) } }; private static System.Func<int, int> MakeHandler(System.Func<int, int> f) { return n => f(n); }",
+        InitializationEffect.FreshValues
+    )]
     public void AdmittedShapes(string members, InitializationEffect expected)
     {
         ArgumentNullException.ThrowIfNull(members);
@@ -556,6 +594,12 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly Box Cycle = new(); private sealed class Box { public static readonly Box Back = C.Cycle; }")]
     [TestCase(
         "private static readonly Sub Bad = new(null); private record Base(int X); private sealed record Sub : Base { public Sub(Base other) : base(other) { } }"
+    )]
+    [TestCase("private static readonly System.Guid BadId = new System.Guid(\"not-a-guid\");")]
+    [TestCase("private static readonly System.Guid NullId = new System.Guid((string)null);")]
+    [TestCase("private static readonly int DynamicLen = Ambient.Name.Length;")]
+    [TestCase(
+        "private static readonly System.Func<int, int> BadHandler = MakeHandler(); private static System.Func<int, int> MakeHandler() { _ = Ambient.Name; return n => n; }"
     )]
     [TestCase("private static readonly Derived Bad = new(1); private record Base(int X); private sealed record Derived(int X) : Base(X);")]
     public void NearMissesStayEffectful(string members)

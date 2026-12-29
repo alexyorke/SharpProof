@@ -341,9 +341,9 @@
       },
       "System.Composition.AttributedModel": {
         "type": "CentralTransitive",
-        "requested": "[9.0.0, )",
-        "resolved": "9.0.0",
-        "contentHash": "iri00l/zIX9g4lHMY+Nz0qV1n40+jFYAmgsaiNn16xvt2RDwlqByNG4wgblagnDYxm3YSQQ0jLlC/7Xlk9CzyA=="
+        "requested": "[11.0.1, )",
+        "resolved": "11.0.1",
+        "contentHash": "K4u6lsMLaGIBdKUXvnq9F53lwmtW4rEGYbIaZCaCN48iXEowyAmls4V6RrdLVkfJ5x2+7fE0Ck9hcq5CcI9F5w=="
       },
       "System.Security.Cryptography.Pkcs": {
         "type": "CentralTransitive",

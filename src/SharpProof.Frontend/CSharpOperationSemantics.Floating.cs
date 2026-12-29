@@ -7,6 +7,11 @@ internal static partial class CSharpOperationSemantics
         return type?.SpecialType is SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal;
     }
 
+    internal static bool IsNativeInteger(ITypeSymbol? type)
+    {
+        return type?.SpecialType is SpecialType.System_IntPtr or SpecialType.System_UIntPtr;
+    }
+
     internal static bool IsOpaqueFloatingConversion(IConversionOperation conversion)
     {
         conversion = RepositoryParameterGuard.NotNull(conversion, nameof(conversion));
@@ -33,6 +38,32 @@ internal static partial class CSharpOperationSemantics
     {
         source = RepositoryParameterGuard.NotNull(source, nameof(source));
         target = RepositoryParameterGuard.NotNull(target, nameof(target));
+        if (IsNativeInteger(source) || IsNativeInteger(target))
+        {
+            if (IsFloatingPoint(target))
+            { return false; }
+            if (source.SpecialType == SpecialType.System_Decimal)
+            { return true; }
+            if (!isChecked)
+            { return false; }
+            if (IsFloatingPoint(source))
+            { return true; }
+            if (IsNativeInteger(source) && IsNativeInteger(target))
+            { return source.SpecialType != target.SpecialType; }
+            if (IsNativeInteger(source))
+            {
+                var targetSpecial = ScalarSpecialType(target);
+                return source.SpecialType == SpecialType.System_IntPtr
+                    ? targetSpecial != SpecialType.System_Int64
+                    : targetSpecial != SpecialType.System_UInt64;
+            }
+            var sourceSpecial = ScalarSpecialType(source);
+            return target.SpecialType == SpecialType.System_IntPtr
+                ? sourceSpecial is not (SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or
+                    SpecialType.System_UInt16 or SpecialType.System_Char or SpecialType.System_Int32)
+                : sourceSpecial is not (SpecialType.System_Byte or SpecialType.System_UInt16 or
+                    SpecialType.System_Char or SpecialType.System_UInt32);
+        }
         return target.SpecialType == SpecialType.System_Decimal
             ? source.SpecialType is SpecialType.System_Single or SpecialType.System_Double
             : !IsFloatingPoint(target) && (isChecked || source.SpecialType == SpecialType.System_Decimal);
