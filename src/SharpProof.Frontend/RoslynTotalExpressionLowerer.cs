@@ -2017,14 +2017,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (!exposedOutputs.IsDefault)
         { ForgetOutputs(operation, block, exposedOutputs); }
         ImmutableArray<TotalThrow> faults = [];
-        // A chained receiver's fresh result and throw flag are independent choices
-        // at one site. Share one havoc and pass the fresh variable to the next call.
-        var chaining = !method.ReturnsVoid && exposedOutputs.IsDefaultOrEmpty && IsChainReceiver(operation);
+        // The result and throw flag are independent choices at the same site.
+        // Chained receivers and discarded results need no separate result copy.
+        var freshResult = !method.ReturnsVoid && exposedOutputs.IsDefaultOrEmpty &&
+            (IsChainReceiver(operation) || operation is IInvocationOperation { Parent: IExpressionStatementOperation });
         IrVarId? throws = (effects & IrOpaqueCallEffects.Throws) != 0 ? _context.Temporary(_factory.BooleanType) : null;
         if (throws is { } flag)
         {
             faults = [new(IrExceptionKind.Unknown, _factory.Variable(flag))];
-            if (!chaining)
+            if (!freshResult)
             { _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, flag); }
         }
         IrTerm result = assigned ?? _factory.Boolean(false);
@@ -2032,12 +2033,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             var target = _context.Temporary(resultType);
             _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation,
-                chaining && throws is { } choice ? [choice, target] : [target]);
+                freshResult && throws is { } choice ? [choice, target] : [target]);
             result = _factory.Variable(target);
         }
         if (CSharpOperationSemantics.IsNonnegativeCollectionCount(method))
         { result = _factory.Binary(IrBinaryOperator.BitwiseAnd, result, _factory.Integer(int.MaxValue)); }
-        if (chaining)
+        if (freshResult)
         { return new(result, ApplyFaults(operation, faults, block), FrontendSubsetClassification.Exact); }
         return ApplyRule(operation, new TotalScalarRule(result, faults, FrontendSubsetClassification.Exact), block);
     }
