@@ -27,7 +27,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     internal Func<IInvocationOperation, IrBlockId, int, TotalBodyValue?>? SourceCall { get; init; }
     internal Func<INamedTypeSymbol, bool>? TypeInitializationFree { get; init; }
     internal Func<INamedTypeSymbol, IMethodSymbol?>? UnknownStaticInitializer { get; init; }
-    internal IMemberReferenceOperation? LeadingStaticMember { get; set; }
+    internal IOperation? LeadingInitialization { get; set; }
     private INamedTypeSymbol? _initializedAtEntry;
     internal bool AdmitsArrayWidening { get; init; } = true;
 
@@ -2519,7 +2519,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (SymbolEqualityComparer.Default.Equals(owner, _initializedAtEntry))
         { return FieldRead(operation, field, null, block, depth); }
         var initializer = operation is IFieldReferenceOperation ? UnknownStaticInitializer?.Invoke(owner) : null;
-        if (initializer == null && operation == LeadingStaticMember)
+        if (initializer == null && operation == LeadingInitialization)
         {
             initializer = Calls?.TryTakeLeadingInitializer(owner);
             if (initializer != null)
