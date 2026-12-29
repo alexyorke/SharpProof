@@ -1,0 +1,82 @@
+using NUnit.Framework;
+using SharpProof.Ir;
+
+namespace SharpProof.Frontend.Test;
+
+[TestFixture]
+public sealed class NativeIntegerConversionTests
+{
+    [TestCase("long Target(nint x) => x;", false)]
+    [TestCase("ulong Target(nuint x) => checked((ulong)x);", false)]
+    [TestCase("int Target(System.IntPtr x) => (int)(((ulong)x / 64) & 31);", false)]
+    [TestCase("ulong Target(System.UIntPtr x) => System.UIntPtr.Size == 4 ? (uint)x : (ulong)x;", false)]
+    [TestCase("ulong Target(nint x) => checked((ulong)x);", true)]
+    [TestCase("long Target(nuint x) => checked((long)x);", true)]
+    [TestCase("int Target(nint x) => checked((int)x);", true)]
+    [TestCase("uint Target(nuint x) => checked((uint)x);", true)]
+    [TestCase("byte Target(nint x) => unchecked((byte)x);", false)]
+    [TestCase("nint Target(int x) => checked((nint)x);", false)]
+    [TestCase("nuint Target(ulong x) => checked((nuint)x);", true)]
+    [TestCase("nint Target(long x) => checked((nint)x);", true)]
+    [TestCase("nuint Target(int x) => checked((nuint)x);", true)]
+    [TestCase("nint Target(nuint x) => unchecked((nint)x);", false)]
+    public void NativeIntegerCastsKeepTheCheckedOverflowBoundary(string member, bool canOverflow)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var result = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var instructions = result.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrThrowInstruction>().Any(static t => t.ExceptionKind == IrExceptionKind.Overflow), Is.EqualTo(canOverflow));
+        Assert.That(instructions.OfType<IrReturnInstruction>().Select(static ret => ret.Value?.Type),
+            Does.Contain(subject.Context.Type(subject.Context.Target.ReturnType)));
+    }
+
+    [TestCase("nint Target(ulong x) => checked((nint)x);", (ulong)int.MaxValue, false, false)]
+    [TestCase("nint Target(ulong x) => checked((nint)x);", (ulong)int.MaxValue + 1, true, false)]
+    [TestCase("nint Target(ulong x) => checked((nint)x);", (ulong)long.MaxValue, true, false)]
+    [TestCase("nint Target(ulong x) => checked((nint)x);", (ulong)long.MaxValue + 1, true, true)]
+    [TestCase("nint Target(long x) => checked((nint)x);", (long)int.MinValue, false, false)]
+    [TestCase("nint Target(long x) => checked((nint)x);", (long)int.MinValue - 1, true, false)]
+    [TestCase("nuint Target(long x) => checked((nuint)x);", -1L, true, true)]
+    [TestCase("nuint Target(long x) => checked((nuint)x);", 0L, false, false)]
+    [TestCase("nuint Target(ulong x) => checked((nuint)x);", (ulong)uint.MaxValue, false, false)]
+    [TestCase("nuint Target(ulong x) => checked((nuint)x);", (ulong)uint.MaxValue + 1, true, false)]
+    [TestCase("nuint Target(ulong x) => checked((nuint)x);", ulong.MaxValue, true, false)]
+    public void CheckedNativeTargetsReplayBothPointerWidths(string member, object input, bool overflow32, bool overflow64)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(input);
+        using var subject = TypedProgramSubject.Create(member);
+        var result = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var inputs = ImmutableDictionaryCapture.Create(
+            subject.Context.Parameters,
+            binding => binding.Entry,
+            binding => subject.Value(binding.Entry, input)
+        );
+        var factory = subject.Factory;
+        foreach (var (is32, overflow) in new[] { (true, overflow32), (false, overflow64) })
+        {
+            var options = new IrProgramReplayOptions(request =>
+            {
+                var type = factory.GetVariableInfo(request.Variable).Type;
+                return type == factory.BooleanType ? factory.CreateBooleanValue(is32) : factory.CreateReferenceValue(type, new object());
+            });
+            var replay = new IrProgramInterpreter(factory).Execute(
+                result.Program, inputs, 1000, options, TestContext.CurrentContext.CancellationToken
+            );
+            Assert.That(replay.Status, Is.EqualTo(overflow ? IrProgramExecutionStatus.Exception : IrProgramExecutionStatus.Returned));
+        }
+    }
+
+    [TestCase("long Target(nint x) => (long)(x + 1);", true)]
+    [TestCase("long Target(nint x) => (long)x;", false)]
+    [TestCase("long Target(nint? x) => (long)(x + 1);", true)]
+    public void ARejectedOperandOrAnExactValueRequirementPreventsTheApproximation(string member, bool opaque)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: opaque).IsExact, Is.False);
+    }
+}
