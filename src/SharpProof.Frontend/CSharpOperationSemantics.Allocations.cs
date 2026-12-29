@@ -371,9 +371,14 @@ internal static partial class CSharpOperationSemantics
             (sourceBase || type is { IsRecord: true, TypeKind: TypeKind.Class }) && !HasBaseChain(type, cancellationToken, allowMetadataBase) ||
             type.IsRecord && constructor.IsImplicitlyDeclared && !constructor.Parameters.IsEmpty)
         { return false; }
+        var positional = includeInitializers && type is { IsRecord: true, IsGenericType: false } &&
+            (type.TypeKind == TypeKind.Class || type.IsReadOnly) && !sourceBase && type.DeclaringSyntaxReferences.Length == 1;
         foreach (var reference in constructor.DeclaringSyntaxReferences)
         {
-            if (reference.GetSyntax(cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax syntax ||
+            var node = reference.GetSyntax(cancellationToken);
+            if (positional && node is Microsoft.CodeAnalysis.CSharp.Syntax.RecordDeclarationSyntax { ParameterList: not null })
+            { continue; }
+            if (node is not Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax syntax ||
                 syntax.Initializer is { } initializer &&
                 !initializer.ThisOrBaseKeyword.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.ThisKeyword) &&
                 initializer.ArgumentList.Arguments.Count != 0 && !sourceBase)
@@ -383,8 +388,8 @@ internal static partial class CSharpOperationSemantics
         foreach (var reference in type.DeclaringSyntaxReferences)
         {
             if (reference.GetSyntax(cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration ||
-                declaration.ParameterList != null && !recordCopy ||
-                !includeInitializers && HasInstanceMemberInitializer(declaration.Members))
+                declaration.ParameterList != null && !positional && !recordCopy ||
+                (!includeInitializers || declaration.ParameterList != null && !recordCopy) && HasInstanceMemberInitializer(declaration.Members))
             { return false; }
         }
         return true;
@@ -637,9 +642,20 @@ internal static partial class CSharpOperationSemantics
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         return creation is { Type: { } type, Constructor: { } constructor } &&
-            !constructor.DeclaringSyntaxReferences.IsEmpty && constructor.Parameters.All(static parameter => parameter.RefKind == RefKind.None) &&
-            creation.Arguments.All(static argument => argument.ArgumentKind != ArgumentKind.ParamArray) &&
-            IsUnmodeledSourceStruct(type);
+            IsUnmodeledSourceStruct(type) && IsByValueSourceConstructor(constructor, creation.Arguments);
+    }
+
+    internal static bool IsByValueSourceConstructor(IMethodSymbol constructor, ImmutableArray<IArgumentOperation> arguments)
+    {
+        return constructor is { MethodKind: MethodKind.Constructor, DeclaringSyntaxReferences.IsEmpty: false } &&
+            constructor.Parameters.All(static parameter => parameter.RefKind == RefKind.None) &&
+            !arguments.IsDefault && arguments.All(static argument => argument.ArgumentKind != ArgumentKind.ParamArray);
+    }
+
+    internal static bool IsDelegatingOpaqueStructConstructor(IMethodSymbol constructor, CancellationToken cancellationToken)
+    {
+        return constructor is { MethodKind: MethodKind.Constructor, IsStatic: false, IsImplicitlyDeclared: false } &&
+            IsUnmodeledSourceStruct(constructor.ContainingType) && ChainsToThis(constructor, cancellationToken);
     }
 
     internal static bool IsUnmodeledSourceStruct(ITypeSymbol type)

@@ -156,7 +156,9 @@ internal static class SourceBodyGraphs
                             !StaticInitializerClauses(method.ContainingType, cancellationToken).IsDefault
                             ? ControlFlowGraph.Create(constructor, model, cancellationToken) : null;
                     }
-                    return CSharpOperationSemantics.IsDirectObjectConstructor(method, true, cancellationToken, allowMetadataBase: true)
+                    return CSharpOperationSemantics.IsDirectObjectConstructor(method, true, cancellationToken, allowMetadataBase: true) ||
+                        constructor.Initializer == null && CSharpOperationSemantics.CanLowerOpenStructConstructor(method) ||
+                        CSharpOperationSemantics.IsDelegatingOpaqueStructConstructor(method, cancellationToken)
                         ? ControlFlowGraph.Create(constructor, model, cancellationToken) : null;
                 case LocalFunctionStatementSyntax local:
                     if (model.GetOperation(local, cancellationToken) is not { } operation ||

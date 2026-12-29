@@ -31,4 +31,19 @@
     <PackageVersion Include="System.Text.Json" Version="10.0.16" />
   </ItemGroup>
 
+  <!-- The prototype CLI loads projects through MSBuild. Its versions stay out of
+       other projects, whose shipped build tasks target an older MSBuild. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'SharpProof.HmInference'">
+    <PackageVersion Include="Microsoft.Build" Version="17.14.28" />
+    <PackageVersion Update="Microsoft.Build.Framework" Version="17.14.28" />
+    <PackageVersion Include="Microsoft.Build.Locator" Version="1.11.2" />
+    <PackageVersion Include="Microsoft.Build.Tasks.Core" Version="17.14.28" />
+    <PackageVersion Update="Microsoft.Build.Utilities.Core" Version="17.14.28" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.VisualBasic.Workspaces" Version="$(RoslynVersion)" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" Version="$(RoslynVersion)" />
+    <PackageVersion Include="Microsoft.NET.StringTools" Version="17.14.28" />
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="9.0.21" />
+    <PackageVersion Include="System.Security.Cryptography.Xml" Version="9.0.21" />
+  </ItemGroup>
+
 </Project>
