@@ -168,13 +168,16 @@ public sealed class BaseConstructorChainAdmissionTests
     [TestCase("System.EventArgs", "", 0)]
     [TestCase("System.Collections.Generic.List<int>", ": base(3)", 1)]
     [TestCase("System.Exception", ": base(\"message\")", 1)]
-    public void MetadataBasesKeepAnEffectfulCallBetweenInitializersAndBody(string baseType, string initializer, int argumentCount)
+    [TestCase("Parent", ": base(3)", 1,
+        "public class Parent { string item = Registry.Value; public Parent(int n) { Registry.Last = this; } } " +
+        "static class Registry { public static readonly string Value = System.Environment.MachineName; public static object Last; }")]
+    public void OpaqueBasesKeepAnEffectfulCallBetweenInitializersAndBody(string baseType, string initializer, int argumentCount, string support = "")
     {
         ArgumentNullException.ThrowIfNull(baseType);
         ArgumentNullException.ThrowIfNull(initializer);
         using var subject = TypedProgramSubject.Create(
             "int Target() => 0;",
-            $"public sealed class C : {baseType} {{ int value = 1; public C() {initializer} {{ value = 2; }} }}"
+            support + $"public sealed class C : {baseType} {{ int value = 1; public C() {initializer} {{ value = 2; }} }}"
         );
         var token = TestContext.CurrentContext.CancellationToken;
         var constructor = subject.Compilation.GetTypeByMetadataName("C")!.InstanceConstructors.Single();
@@ -381,9 +384,10 @@ public sealed class BaseConstructorChainAdmissionTests
         Assert.That(CSharpOperationSemantics.IsSourceBaseConstructorCall(exception, Type("OverException")), Is.False);
     }
 
-    [TestCase("", true)]
-    [TestCase("static Split() { System.Console.WriteLine(1); }", false)]
-    public void PartialDerivedConstructionKeepsItsOpaqueCallBoundary(string typeInitializer, bool hasOpaqueCall)
+    [TestCase("", true, 0)]
+    [TestCase("int first = 2;", true, 1)]
+    [TestCase("static Split() { System.Console.WriteLine(1); }", false, 0)]
+    public void PartialDerivedConstructionRequiresOneInitializerPart(string typeInitializer, bool admitted, int opaqueCalls)
     {
         ArgumentNullException.ThrowIfNull(typeInitializer);
 
@@ -396,12 +400,12 @@ public sealed class BaseConstructorChainAdmissionTests
         );
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
 
-        Assert.That(lowering.IsExact, Is.EqualTo(hasOpaqueCall));
-        if (hasOpaqueCall)
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted));
+        if (admitted)
         {
             Assert.That(
                 lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(),
-                Has.Exactly(1).Items
+                Has.Exactly(opaqueCalls).Items
             );
         }
     }
