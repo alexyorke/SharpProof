@@ -14,6 +14,7 @@ public sealed class DynamicInvocationLoweringTests
     [TestCase("object Target(dynamic d) => d.Run(3, 4);", 3)]
     [TestCase("object Target(dynamic d) => d(4);", 2)]
     [TestCase("void Target(dynamic d) { d.Write(1, 2); }", 3)]
+    [TestCase("void Target(dynamic d) { d.Write(d.Value); }", 2)]
     [TestCase("void Target(Holder h) { h.Service.Write(1); } public class Holder { public readonly dynamic Service; }", 2)]
     [TestCase("object Target(Host host, dynamic d) => host.Ok(d); public class Host { public object Ok(object x) => x; }", 2)]
     public void AByValueInvocationKeepsItsInputsAndRuntimeEffects(string member, int inputCount)
@@ -93,7 +94,7 @@ public sealed class DynamicInvocationLoweringTests
     [TestCase("int Target(dynamic d) => (int)d.Get();", false)]
     [TestCase("void Target(dynamic d, int x) { d.Write(ref x); }", true)]
     [TestCase("void Target(dynamic d) { int x; d.Write(out x); }", true)]
-    [TestCase("void Target(dynamic d) { d.Write(d.Value); }", true)]
+    [TestCase("void Target(dynamic d, int i) { d.Write(d.Read(ref i)); }", true)]
     public void DynamicCallsRequireOpaqueCallsByValueAndSupportedArguments(string member, bool opaque)
     {
         ArgumentNullException.ThrowIfNull(member);
