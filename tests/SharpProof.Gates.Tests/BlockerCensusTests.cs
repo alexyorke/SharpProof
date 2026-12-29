@@ -2012,22 +2012,23 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
-    [Test]
-    public void OtherTypeReadOfAnEffectfulStaticPropertyStaysRefused()
+    [TestCase("return Count;", true)]
+    [TestCase("System.Console.WriteLine(); return Count;", false)]
+    public void AStaticPropertyWithAnEffectfulInitializerNeedsALeadingRead(string body, bool admitted)
     {
         var (compilation, declaration) = Compile(
-            """
+            $$"""
             public static class C
             {
                 public static int Count { get; } = Bump();
                 private static int Bump() { System.Console.WriteLine(); return 1; }
-                public sealed class Reader { public static int M() => Count; }
+                public sealed class Reader { public static int M() { {{body}} } }
             }
             """
         );
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
 
-        Assert.That(labels, Is.EqualTo(StaticPropertyRow), string.Join(" ; ", labels));
+        Assert.That(labels, Is.EqualTo(admitted ? ExactRow : StaticPropertyRow), string.Join(" ; ", labels));
     }
 
     [TestCase("return D.Seed;", true)]

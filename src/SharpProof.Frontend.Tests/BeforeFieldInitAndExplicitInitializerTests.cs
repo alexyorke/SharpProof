@@ -422,7 +422,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target() => StaticHelpers.WritesField();", false)]
     [TestCase("int Target() => StaticHelpers.ReadsAuto();", false)]
     [TestCase("int Target(int x) => StaticHelpers.CallsSameType(x);", false)]
-    [TestCase("int Target() => StaticHelpers.Auto;", false)]
+    [TestCase("int Target() => StaticHelpers.Auto;", true)]
     [TestCase("int Target() => StaticHelpers.ReadsProperty;", false)]
     [TestCase("int Target(int x) => Enclosing.Nested.Plain(x);", false)]
     public void BeforeFieldInitStaticMethodsLowerWhenTheyReachNoStaticState(string member, bool admitted)

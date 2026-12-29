@@ -15,7 +15,17 @@ public sealed class StaticFieldLoweringTests
         "public static class ExplicitInit { public static readonly int Value; static ExplicitInit() { Value = System.Environment.ProcessorCount; System.Console.WriteLine(); } } "
         + "public static class BeforeFieldInit { public static readonly int Value = Create(); private static int Create() { System.Console.WriteLine(); return 1; } } "
         + "public static class EventHolder { public static event System.Action? OnTick; static EventHolder() { System.Console.WriteLine(); } } "
-        + "public static class PlainStatic { public static string? Text; public static System.DateTime Stamp; }";
+        + "public static class PlainStatic { public static string? Text; public static System.DateTime Stamp; }"
+        + """
+          public static class Cache<T>
+          {
+              public static int Direct = System.Environment.TickCount;
+              public static int Value { get; set; }
+              public static int Repeated => Direct;
+              [System.Obsolete] public static int Attributed { get; set; }
+              public static int Computed { get { System.Console.WriteLine(); return Direct; } }
+          }
+          """;
 
     [TestCase("public class Holder { private static readonly object Value; static Holder() { Value = new object(); } }")]
     [TestCase("public class Holder { public static readonly System.IDisposable Value; static Holder() { Value = null; } }")]
@@ -364,6 +374,10 @@ public sealed class StaticFieldLoweringTests
     [TestCase("int Target() => BeforeFieldInit.Value;", 1)]
     [TestCase("int Target() => BeforeFieldInit.Value + BeforeFieldInit.Value;", 2)]
     [TestCase("int Target() { var first = BeforeFieldInit.Value; return first + BeforeFieldInit.Value; }", 2)]
+    [TestCase("int Target() => Cache<int>.Value + Cache<int>.Repeated;", 2)]
+    [TestCase("int Target() => Cache<int>.Repeated + Cache<int>.Value;", 2)]
+    [TestCase("int Target() => Cache<int>.Direct + Cache<int>.Repeated;", 2)]
+    [TestCase("int Target() => Cache<int>.Repeated + Cache<int>.Direct;", 2)]
     public void LeadingReadOfImplicitlyInitializedTypeHasAnUnknownInitializer(string members, int count)
     {
         using var subject = TypedProgramSubject.Create(members, ExtraTypes);
@@ -388,12 +402,17 @@ public sealed class StaticFieldLoweringTests
     }
 
     [TestCase("int Target() { return BeforeFieldInit.Value; }", false)]
+    [TestCase("int Target() => Cache<int>.Value + Cache<bool>.Repeated;", true, false)]
+    [TestCase("int Target() => Cache<int>.Value + Cache<int>.Attributed;", true, false)]
+    [TestCase("int Target() => Cache<int>.Attributed;", true)]
+    [TestCase("int Target() => Cache<int>.Computed;", true)]
+    [TestCase("int Target() => System.Environment.TickCount + Cache<int>.Value;", true)]
     [TestCase("int Target() { System.Console.WriteLine(); return BeforeFieldInit.Value; }", true)]
     [TestCase("int Target(bool flag) => flag ? BeforeFieldInit.Value : 0;", true)]
     [TestCase("int Target() => System.Environment.ProcessorCount + BeforeFieldInit.Value;", true)]
     [TestCase("int Target() { return ExplicitInit.Value; }", false)]
     [TestCase("int Target() { try { return BeforeFieldInit.Value; } catch { return -1; } }", true)]
-    public void BeforeFieldInitAndDisallowedUnknownInitializerCrossTypeReadsStayRefused(string members, bool admitUnknownInitializers)
+    public void BeforeFieldInitAndDisallowedUnknownInitializerCrossTypeReadsStayRefused(string members, bool admitUnknownInitializers, bool effectsComplete = true)
     {
         ArgumentNullException.ThrowIfNull(members);
 
@@ -412,6 +431,6 @@ public sealed class StaticFieldLoweringTests
         );
 
         Assert.That(lowering.IsExact, Is.False);
-        Assert.That(lowering.SourceInitializationEffectsComplete, Is.True);
+        Assert.That(lowering.SourceInitializationEffectsComplete, Is.EqualTo(effectsComplete));
     }
 }

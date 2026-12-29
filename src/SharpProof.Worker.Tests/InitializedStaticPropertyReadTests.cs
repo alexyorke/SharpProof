@@ -48,6 +48,7 @@ public sealed class InitializedStaticPropertyReadTests
     [TestCase(
         "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Loud.Count >= 0 ? x + 1 : x + 1; }"
     )]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var ignored = Eager.Count; return 3; }")]
     public async Task AdmittedInitializerStaticPropertiesAreRead(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -73,6 +74,10 @@ public sealed class InitializedStaticPropertyReadTests
     [TestCase(
         "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Eager.Count >= 0 ? x + 1 : x + 1; }"
     )]
+    [TestCase("[DoesNotThrow] public static int M() => Eager.Count;")]
+    [TestCase("[EnforcePure] public static int M() => Eager.Count;")]
+    [TestCase("[ZeroAllocations] public static int M() => Eager.Count;")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); return Eager.Count; }")]
     public async Task TheReadStaysConservative(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
