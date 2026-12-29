@@ -393,13 +393,29 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
         }
         """;
 
+    [TestCase("TypePair Target(System.Type a, System.Type b) => new TypePair(a, b);", 2)]
+    [TestCase("TypePair Target(System.Type a, System.Type b) => new(a, b);", 2)]
+    [TestCase("TypePair Target() => new TypePair();", 0)]
+    public void PositionalStructConstructionStoresTheArgumentsWithoutAnOpaqueCall(string member, int initializedFields)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, SourceStructs, languageVersion: LanguageVersion.CSharp13);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: false);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        var stores = instructions.OfType<IrWriteInstruction>().Where(static write => write.IsFieldStore).ToArray();
+        Assert.That(stores.Select(static store => store.Field).Distinct().Count(), Is.EqualTo(initializedFields));
+        Assert.That(stores.Count(static store => store.Value is not IrNullTerm), Is.EqualTo(initializedFields));
+    }
+
     [TestCase("MutableDouble Target() => new MutableDouble();", true)]
     [TestCase("MutableDouble Target() => new();", true)]
     [TestCase("MutableGeneric<string> Target() => new MutableGeneric<string>();", true)]
     [TestCase("MutableGeneric<string> Target() => new();", true)]
     [TestCase("System.Span<int> Target() => new System.Span<int>();", true)]
     [TestCase("System.ReadOnlySpan<byte> Target() => new();", true)]
-    [TestCase("TypePair Target() => new TypePair();", true)]
     public void ImplicitParameterlessStructCreationsEmitOnlyApproximationHavoc(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -464,8 +480,6 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
         Assert.That(lowered.IsExact, Is.False);
     }
 
-    [TestCase("TypePair Target(System.Type a, System.Type b) => new TypePair(a, b);", true)]
-    [TestCase("TypePair Target(System.Type a, System.Type b) => new(a, b);", true)]
     [TestCase("MutableRecord Target(int id, double w) => new MutableRecord(id, w);", true)]
     [TestCase("PrimaryStruct Target(int x, double y) => new PrimaryStruct(x, y);", true)]
     [TestCase("PrimaryStruct Target(int x, double y) => new(x, y);", true)]

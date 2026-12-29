@@ -316,7 +316,9 @@ internal sealed partial class TotalLoweringContext
     internal void ModelReceiver()
     {
         if (Receiver != null || Target.IsStatic || Target.ContainingType.IsExtension ||
-            !Target.ContainingType.IsReferenceType && !CSharpOperationSemantics.IsModeledStruct(Target.ContainingType))
+            !Target.ContainingType.IsReferenceType && !CSharpOperationSemantics.IsModeledStruct(Target.ContainingType) &&
+            !CSharpOperationSemantics.IsOpenStructConstructor(Target) &&
+            !CSharpOperationSemantics.IsDelegatingOpaqueStructConstructor(Target, default))
         { return; }
         var ordinal = Parameters.Length;
         var type = Type(Target.ContainingType);
