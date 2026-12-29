@@ -15,11 +15,33 @@ public sealed class StaticFieldLoweringTests
         "public static class ExplicitInit { public static readonly int Value; static ExplicitInit() { Value = System.Environment.ProcessorCount; System.Console.WriteLine(); } } "
         + "public static class BeforeFieldInit { public static readonly int Value = Create(); private static int Create() { System.Console.WriteLine(); return 1; } } "
         + "public static class EventHolder { public static event System.Action? OnTick; static EventHolder() { System.Console.WriteLine(); } } "
-        + "public static class PlainStatic { public static string? Text; public static System.DateTime Stamp; }";
+        + "public static class PlainStatic { public static string? Text; public static System.DateTime Stamp; }"
+        + """
+          public static class Selector
+          {
+              public static readonly int First = System.Environment.TickCount;
+              public static readonly int Last = System.Environment.ProcessorCount;
+              public static int Get() => First;
+              public static int Choose(bool flag) { return !flag ? Last : First; }
+              public static int Sometimes(bool flag) => flag ? First : 0;
+              public static int AfterWrite() { System.Console.WriteLine(); return First; }
+          }
+          public static class Cache<T>
+          {
+              public static int Direct = System.Environment.TickCount;
+              public static int Value { get; set; }
+              public static int Repeated => Direct;
+              [System.Obsolete] public static int Attributed { get; set; }
+              public static int Computed { get { System.Console.WriteLine(); return Direct; } }
+          }
+          """;
 
     [TestCase("public class Holder { private static readonly object Value; static Holder() { Value = new object(); } }")]
     [TestCase("public class Holder { public static readonly System.IDisposable Value; static Holder() { Value = null; } }")]
     [TestCase("public class Holder { internal static readonly int[] Value; static Holder() { Value = new int[2]; } }")]
+    [TestCase(
+        "public class Holder { internal static readonly System.Func<int,int> Value; static Holder() { Value = number => number + 1; } }"
+    )]
     [TestCase(
         "public class Holder { private static readonly string Value; private static bool Flag; static Holder() { Value = Flag ? \"yes\" : \"no\"; } }"
     )]
@@ -47,6 +69,16 @@ public sealed class StaticFieldLoweringTests
     }
 
     [Test]
+    public async Task StaticConstructorRejectsADelegateThatCapturesMutableStorage()
+    {
+        var lowering = await LowerStaticConstructorAsync(
+            "public class Holder { internal static readonly System.Func<int> Value; "
+                + "static Holder() { int count = 0; Value = () => ++count; } }"
+        );
+        Assert.That(lowering.IsExact, Is.False);
+    }
+
+    [Test]
     public async Task StaticConstructorEvaluatesCallsBeforePublishingTheReference()
     {
         var lowering = await LowerStaticConstructorAsync(
@@ -64,6 +96,40 @@ public sealed class StaticFieldLoweringTests
         Assert.That(effects, Has.Length.EqualTo(2));
         Assert.That(effects[0], Is.TypeOf<IrCallInstruction>());
         Assert.That(effects[1], Is.TypeOf<IrWriteInstruction>());
+    }
+
+    [Test]
+    public async Task StaticMemberInitializersRunInOrderBeforeTheConstructorBody()
+    {
+        var lowering = await LowerStaticConstructorAsync(
+            """
+            public class Holder
+            {
+                private static readonly int First = 1, Second = 2;
+                private static string Label { get; } = System.Environment.GetEnvironmentVariable("KEY");
+                private string Ignored = "instance";
+                private const int Skipped = 5;
+                private static int Result;
+                static Holder() { Result = Skipped; }
+            }
+            """
+        );
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var effects = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+            .Where(static instruction => instruction is IrCallInstruction or IrWriteInstruction)
+            .OrderBy(static instruction => instruction.Id.Value).ToArray();
+        Assert.That(effects, Has.Length.EqualTo(5));
+        Assert.That(effects[2], Is.TypeOf<IrCallInstruction>());
+        Assert.That(effects.OfType<IrWriteInstruction>().Select(static write => write.Region), Is.All.EqualTo(IrWriteRegion.Static));
+    }
+
+    [TestCase("private static volatile int Slot = 5;")]
+    [TestCase("[System.ThreadStatic] private static int Slot = 5;")]
+    [TestCase("public static event System.Action Tick = delegate { };")]
+    public async Task UnsupportedStaticStorageIsNeverSkipped(string member)
+    {
+        var lowering = await LowerStaticConstructorAsync("public class Holder { " + member + " static Holder() { } }");
+        Assert.That(lowering.IsExact, Is.False);
     }
 
     [Test]
@@ -362,8 +428,15 @@ public sealed class StaticFieldLoweringTests
     }
 
     [TestCase("int Target() => BeforeFieldInit.Value;", 1)]
+    [TestCase("int Target() => Selector.Get();", 1)]
+    [TestCase("int Target(bool flag) => Selector.Choose(flag);", 2)]
+    [TestCase("int Target(bool flag) => flag ? Selector.Get() : Selector.Choose(flag);", 3)]
     [TestCase("int Target() => BeforeFieldInit.Value + BeforeFieldInit.Value;", 2)]
     [TestCase("int Target() { var first = BeforeFieldInit.Value; return first + BeforeFieldInit.Value; }", 2)]
+    [TestCase("int Target() => Cache<int>.Value + Cache<int>.Repeated;", 2)]
+    [TestCase("int Target() => Cache<int>.Repeated + Cache<int>.Value;", 2)]
+    [TestCase("int Target() => Cache<int>.Direct + Cache<int>.Repeated;", 2)]
+    [TestCase("int Target() => Cache<int>.Repeated + Cache<int>.Direct;", 2)]
     public void LeadingReadOfImplicitlyInitializedTypeHasAnUnknownInitializer(string members, int count)
     {
         using var subject = TypedProgramSubject.Create(members, ExtraTypes);
@@ -387,13 +460,51 @@ public sealed class StaticFieldLoweringTests
         }
     }
 
+    [TestCase("readonly bool flag;", true)]
+    [TestCase("bool flag;", false)]
+    [TestCase("bool flag => System.Environment.UserInteractive;", false)]
+    public async Task OnlyStableReceiverInputsCanPrecedeStaticSelection(string member, bool admitted)
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(
+            ExtraTypes + "public class Holder { " + member + " public int Target() => flag ? Selector.Get() : Selector.Choose(flag); }",
+            cancellationToken: token
+        );
+        var compilation = CSharpCompilation.Create(
+            "StableInput", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = (await tree.GetRootAsync(token)).DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(static method => method.Identifier.ValueText == "Target");
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!) { AdmitsUnknownInitializerCalls = true };
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            ControlFlowGraph.Create(syntax, model, token)!, context, static _ => true, null, token, opaqueCalls: true
+        );
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
+        Assert.That(lowering.SourceInitializationEffectsComplete, Is.EqualTo(!admitted));
+    }
+
     [TestCase("int Target() { return BeforeFieldInit.Value; }", false)]
+    [TestCase("int Target(bool flag) => Selector.Choose(flag);", false)]
+    [TestCase("int Target(bool flag) => Selector.Sometimes(flag);", true)]
+    [TestCase("int Target() => Selector.AfterWrite();", true)]
+    [TestCase("int Target() { System.Console.WriteLine(); return Selector.Get(); }", true)]
+    [TestCase("bool flag; public static int Target() => Selector.Choose(flag);", true)]
+    [TestCase("int Target() => Selector.Choose(System.Environment.UserInteractive);", true)]
+    [TestCase("int Target(bool flag) => flag ? Selector.Get() : 0;", true)]
+    [TestCase("int Target() { try { return Selector.Get(); } catch { return 0; } }", true)]
+    [TestCase("int Target() => Cache<int>.Value + Cache<bool>.Repeated;", true, false)]
+    [TestCase("int Target() => Cache<int>.Value + Cache<int>.Attributed;", true, false)]
+    [TestCase("int Target() => Cache<int>.Attributed;", true)]
+    [TestCase("int Target() => Cache<int>.Computed;", true)]
+    [TestCase("int Target() => System.Environment.TickCount + Cache<int>.Value;", true)]
     [TestCase("int Target() { System.Console.WriteLine(); return BeforeFieldInit.Value; }", true)]
     [TestCase("int Target(bool flag) => flag ? BeforeFieldInit.Value : 0;", true)]
     [TestCase("int Target() => System.Environment.ProcessorCount + BeforeFieldInit.Value;", true)]
     [TestCase("int Target() { return ExplicitInit.Value; }", false)]
     [TestCase("int Target() { try { return BeforeFieldInit.Value; } catch { return -1; } }", true)]
-    public void BeforeFieldInitAndDisallowedUnknownInitializerCrossTypeReadsStayRefused(string members, bool admitUnknownInitializers)
+    public void BeforeFieldInitAndDisallowedUnknownInitializerCrossTypeReadsStayRefused(string members, bool admitUnknownInitializers, bool effectsComplete = true)
     {
         ArgumentNullException.ThrowIfNull(members);
 
@@ -412,6 +523,6 @@ public sealed class StaticFieldLoweringTests
         );
 
         Assert.That(lowering.IsExact, Is.False);
-        Assert.That(lowering.SourceInitializationEffectsComplete, Is.True);
+        Assert.That(lowering.SourceInitializationEffectsComplete, Is.EqualTo(effectsComplete));
     }
 }

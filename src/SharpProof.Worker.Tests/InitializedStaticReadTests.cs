@@ -21,6 +21,8 @@ public sealed class InitializedStaticReadTests
         public static class LoudFieldsOnly
         {
             public static int Count = Create();
+            public static int Other = Create();
+            public static int Pick(bool first) => first ? Count : Other;
             private static int Create() { System.Console.WriteLine(); return 1; }
         }
         public sealed class Box { public int Value; }
@@ -84,6 +86,9 @@ public sealed class InitializedStaticReadTests
     )]
     [TestCase("[DoesNotThrow] public static int M() => LoudFieldsOnly.Count;")]
     [TestCase("[EnforcePure] public static int M() => LoudFieldsOnly.Count;")]
+    [TestCase("[DoesNotThrow] public static int M(bool first) => LoudFieldsOnly.Pick(first);")]
+    [TestCase("[EnforcePure] public static int M(bool first) => LoudFieldsOnly.Pick(first);")]
+    [TestCase("[ZeroAllocations] public static int M(bool first) => LoudFieldsOnly.Pick(first);")]
     [TestCase("[ZeroAllocations] public static int M() => LoudFieldsOnly.Count;")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); return LoudFieldsOnly.Count; }")]
     public async Task TheReadStaysConservative(string member)

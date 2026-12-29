@@ -105,6 +105,8 @@ public sealed class UnmodeledStructReadTests
     }
 
     [TestCase("public struct Subject { public int X; [EnforcePure] public void Target() { var before = X; } }")]
+    [TestCase("public readonly record struct Subject(int Value) { [EnforcePure] public Subject Target() => this; }")]
+    [TestCase("public struct Subject { public double X; [DoesNotThrow] public Subject Target() { var copy = this; return copy; } }")]
     [TestCase(
         "public struct S { public int X; } public static class Subject { [DoesNotThrow] public static void Target(S p) { var x = p.X; } }"
     )]
@@ -118,6 +120,19 @@ public sealed class UnmodeledStructReadTests
         var result = response.ClaimResults.Single();
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task CopyingTheReceiverDoesNotEraseWritesToItsStorage()
+    {
+        using var project = await ShadowTestProject.CreateAsync(
+            "using SharpProof.Attributes; public record struct Counter(int Value) { " +
+            "[EnforcePure] public Counter Reset() { var before = this; this = default; return before; } }"
+        );
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        Assert.That(response.ClaimResults.Single().Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     [TestCase("Positive(p.Y);")]
