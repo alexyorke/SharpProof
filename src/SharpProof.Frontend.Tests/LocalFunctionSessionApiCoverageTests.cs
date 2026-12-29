@@ -63,6 +63,35 @@ public sealed class LocalFunctionSessionApiCoverageTests
         Assert.That(subject.Invoke([3]), Is.EqualTo(234));
     }
 
+    [TestCase("int value", "value")]
+    [TestCase("string value", "value.Length")]
+    [TestCase("int[] value", "value.Length")]
+    public async Task ACallbackMayReplaceAnEnclosingCellBetweenReads(string declaration, string read)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(" + declaration + ") { System.Func<System.Action, int> f = hook => { int before = " +
+            read + "; hook(); return before - " + read + "; }; return 0; }"
+        );
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var lambda = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var method = SourceBodyGraphs.BodySymbol(lambda, model, token)!;
+        var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAnonymousFunction = true, Compilation = subject.Compilation };
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, anonymousContext: context);
+        Assert.That(graph, Is.Not.Null);
+
+        var lowering = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var callback = instructions.OfType<IrCallInstruction>().Single();
+        var capture = context.Inputs[1];
+        var updates = instructions.OfType<IrAssignInstruction>().Where(item => item.Operation == callback.Operation).ToArray();
+        Assert.That(updates.Any(item => item.Target == capture.Current && item.Value is IrVariableTerm variable &&
+            instructions.OfType<IrHavocInstruction>().Any(havoc => havoc.Variables.Contains(variable.Variable))), Is.True);
+        Assert.That(updates.Any(item => item.Target == capture.Entry || item.Target == capture.PreState), Is.False);
+    }
+
     [Test]
     public async Task StandaloneAuditKeepsDistinctInputsForTheArgumentAndBothCapturedCells()
     {
