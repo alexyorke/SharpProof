@@ -90,6 +90,9 @@ public sealed class CapturedStorageLoweringTests
     }
 
     [TestCase("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); return a.Length;", "a")]
+    [TestCase("var a = new int[1]; int Read() => a[0]; sink(Read); return a.Length;", "a")]
+    [TestCase("var a = new int[1]; int Read() => a[0] + n; sink(Read); return a.Length + n;", "a,n")]
+    [TestCase("var a = new int[1]; int Read() => a[0]; if (n > 0) sink(Read); else return Read(); return a.Length;", "a")]
     [TestCase("object o = n; System.Func<int> f = () => o.GetHashCode(); sink(f); return o.GetHashCode();", "o")]
     [TestCase("int x = n; object o = n; System.Func<int> f = () => x++ + o.GetHashCode(); sink(f); return x + o.GetHashCode();", "o,x")]
     [TestCase(
@@ -109,6 +112,7 @@ public sealed class CapturedStorageLoweringTests
     )]
     [TestCase("int x = n; string s = n.ToString(); System.Func<int> f = () => x++ + s.Length; sink(f); return x + s.Length;", "s,x")]
     [TestCase("var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); return s.Length;", "s")]
+    [TestCase("var s = n.ToString(); int Read() => s.Length; sink(Read); return s.Length;", "s")]
     [TestCase("var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); if (s.Length > 0) { return 1; } else { return 0; }", "s")]
     [TestCase("var s = n.ToString(); for (var i = 0; i < 2; i++) { if (s.Length > 0) { sink(() => s.Length); } } return 0;", "s")]
     public async Task AnEscapedDelegateForgetsCapturedReferences(string body, string expected)
@@ -122,6 +126,8 @@ public sealed class CapturedStorageLoweringTests
         Assert.That(forgotten, Is.EquivalentTo(expected.Split(',')));
     }
 
+    [TestCase("var a = new int[1]; int Read() => a[0]; sink(Read); System.Array.Resize(ref a, 2); return a.Length;")]
+    [TestCase("var a = new int[1]; int Read() { a = null; return 0; } sink(Read); return a.Length;")]
     [TestCase("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); System.Array.Resize(ref a, 2); return a.Length;")]
     [TestCase("var a = new int[1]; System.Func<int> f = () => { a = null; return 0; }; sink(f); return a.Length;")]
     [TestCase("object o = n; int One() => 1; System.Func<int> f = () => o.GetHashCode(); sink(f); return o.GetHashCode() + One();")]
