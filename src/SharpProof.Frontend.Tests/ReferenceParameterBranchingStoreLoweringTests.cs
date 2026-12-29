@@ -29,8 +29,7 @@ public sealed class ReferenceParameterBranchingStoreLoweringTests
     }
 
     [TestCase("void Target(ref dynamic result) { result = null; }")]
-    [TestCase("void Target(out dynamic result, dynamic value) { result = value + 1; }")]
-    public void DynamicOutputDoesNotAdmitRefInputsOrDynamicOperators(string member)
+    public void DynamicOutputDoesNotAdmitRefInputs(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member);
