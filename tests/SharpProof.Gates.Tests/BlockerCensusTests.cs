@@ -1243,6 +1243,21 @@ public sealed class BlockerCensusTests
         "public struct S { public int N; public async void Fire() { await System.Threading.Tasks.Task.CompletedTask; ++N; } }",
         "(lowers exactly)"
     )]
+    [TestCase(
+        """
+        using System;
+        using System.Threading.Tasks;
+        public readonly record struct Result<T>(T Value)
+        {
+            public async Task<Result<T>> Inspect(Func<T, Task> inspect)
+            {
+                await inspect(Value).ConfigureAwait(false);
+                return this;
+            }
+        }
+        """,
+        "(lowers exactly)"
+    )]
     public void AsyncStructMembersUseTheirStateMachineReceiver(string source, string label)
     {
         ArgumentNullException.ThrowIfNull(source);

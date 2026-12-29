@@ -826,6 +826,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return utf8; }
         if (depth < 256 && AllowOpaqueCalls && CSharpOperationSemantics.UnmodeledStructReadReceiver(operation) is { } structValue)
         { return UnmodeledStructRead(operation, structValue, block, depth); }
+        // Reading this by value copies the struct. When its layout is opaque,
+        // keep the value unknown without inventing receiver storage or a call.
+        if (depth < 256 && AllowOpaqueCalls &&
+            operation is IInstanceReferenceOperation { IsImplicit: false, ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type: { } selfType } &&
+            !_context.Target.IsStatic && _context.Target.MethodKind != MethodKind.Constructor &&
+            SymbolEqualityComparer.Default.Equals(selfType, _context.Target.ContainingType) && CSharpOperationSemantics.IsUnmodeledStruct(selfType))
+        { return UnknownStructValue(operation, block); }
         if (depth < 256 && operation is IPropertyReferenceOperation sourceProperty &&
             BodyGetterField(sourceProperty) == null &&
             SourceGetter?.Invoke(sourceProperty, block, depth) is { } gotten)
@@ -2371,6 +2378,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
             block = lowered.Continuation;
         }
+        return UnknownStructValue(operation, block);
+    }
+
+    private TotalBodyValue UnknownStructValue(IOperation operation, IrBlockId block)
+    {
         var value = _context.Temporary(_context.Type(operation.Type));
         _builder!.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
         return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
