@@ -10,6 +10,28 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class LocalFunctionSessionApiCoverageTests
 {
+    [Test]
+    public async Task ALocalFunctionCanReadItsOwnArgumentsAndStableEnclosingReferences()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int value) { string name = \"a\"; int Read(int step) => name.Length + value * 10 + step; return Read(2); }"
+        );
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var function = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single();
+        var method = SourceBodyGraphs.BodySymbol(function, model, token)!;
+        var context = new TotalLoweringContext(subject.Factory, method);
+
+        Assert.That(SourceBodyGraphs.CreateGraph(function, method, model, token), Is.Null);
+        var graph = SourceBodyGraphs.CreateGraph(function, method, model, token, standaloneContext: context);
+        Assert.That(graph, Is.Not.Null);
+        Assert.That(context.EntryVariables.Distinct().Count(), Is.EqualTo(3));
+        var lowering = RoslynProgramLowering.LowerCandidate(graph!, context);
+        Assert.That(lowering.IsExact, Is.True);
+        Assert.That(subject.Invoke([3]), Is.EqualTo(33));
+    }
+
     [TestCase("step => step * 100 + value * 10 + y")]
     [TestCase("delegate(int step) { return step * 100 + value * 10 + y; }")]
     public async Task StandaloneDelegateDistinguishesArgumentAndEnclosingInputs(string expression)
@@ -23,7 +45,7 @@ public sealed class LocalFunctionSessionApiCoverageTests
         var lambda = (await tree.GetRootAsync(token)).DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().Single();
         var method = SourceBodyGraphs.BodySymbol(lambda, model, token)!;
         var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAnonymousFunction = true };
-        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, anonymousContext: context);
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, standaloneContext: context);
 
         Assert.That(graph, Is.Not.Null);
         var lowering = RoslynProgramLowering.LowerCandidate(graph!, context);
