@@ -208,12 +208,7 @@ internal static partial class AnonymousFunctionCreation
             spend?.Invoke();
             if (--remaining < 0)
             { return false; }
-            var variable = operation switch
-            {
-                ILocalReferenceOperation local => (ISymbol)local.Local,
-                IParameterReferenceOperation parameter => parameter.Parameter,
-                _ => null
-            };
+            var variable = ReferencedStorage(operation);
             if (variable == null || !target.Contains(variable) || WithinFunction(operation, root))
             { continue; }
             if (operation.Syntax.Span.End > exposure ||
@@ -443,12 +438,7 @@ internal static partial class AnonymousFunctionCreation
             if (body == null || body.Descendants().Any(operation =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var variable = operation switch
-                {
-                    ILocalReferenceOperation local => (ISymbol)local.Local,
-                    IParameterReferenceOperation parameter => parameter.Parameter,
-                    _ => null
-                };
+                var variable = ReferencedStorage(operation);
                 if (--remaining < 0)
                 { return true; }
                 if (variable == null || !captured.Contains(variable) || !WithinFunction(operation, body) || !MayChange(operation, 0))
@@ -670,7 +660,14 @@ internal static partial class AnonymousFunctionCreation
         return false;
     }
 
-    internal static bool HasStableLocalBindings(IOperation body, ImmutableArray<ISymbol> captures, Func<bool> spend,
+    private static ISymbol? ReferencedStorage(IOperation operation) => operation switch
+    {
+        ILocalReferenceOperation local => local.Local,
+        IParameterReferenceOperation parameter => parameter.Parameter,
+        _ => null
+    };
+
+    internal static bool HasStableNestedCaptures(IOperation body, ImmutableArray<ISymbol> captures, Func<bool> spend,
         CancellationToken cancellationToken)
     {
         body = RepositoryParameterGuard.NotNull(body, nameof(body));
@@ -680,8 +677,12 @@ internal static partial class AnonymousFunctionCreation
         foreach (var operation in body.Descendants())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!spend() || operation is ILocalReferenceOperation reference && watched.Contains(reference.Local) &&
-                (reference.Local.RefKind != RefKind.None || !reference.Local.Type.IsReferenceType || MayChange(reference, 0)))
+            if (!spend())
+            { return false; }
+            var variable = ReferencedStorage(operation);
+            // Owner updates execute in the caller's graph. Only a nested callable can
+            // overwrite a shared binding after it escapes the directly awaited call.
+            if (variable != null && watched.Contains(variable) && WithinFunction(operation, body) && MayChange(operation, 0))
             { return false; }
         }
         return true;
