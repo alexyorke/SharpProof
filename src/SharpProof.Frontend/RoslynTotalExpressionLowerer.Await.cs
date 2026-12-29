@@ -23,7 +23,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
         if (LowerCompletedAwait(operation, awaited, block, depth) is { } completed)
         { return completed; }
-        if (awaited is IInvocationOperation call && call.TargetMethod.IsAsync && !call.TargetMethod.DeclaringSyntaxReferences.IsEmpty)
+        if (awaited is IInvocationOperation call && (call.TargetMethod.PartialImplementationPart ?? call.TargetMethod) is { IsAsync: true } target &&
+            !target.DeclaringSyntaxReferences.IsEmpty)
         {
             var inlined = AwaitedSourceCall?.Invoke(call, block, depth);
             if (inlined != null || !(call.TargetMethod.IsVirtual || call.TargetMethod.IsOverride))
@@ -163,6 +164,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             case IPropertyReferenceOperation { Property: { Name: "CompletedTask", IsStatic: true } property, Instance: null }
                 when TotalLoweringContext.IsTaskType(property.ContainingType) && operation.Type?.SpecialType == SpecialType.System_Void:
+                return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact);
+            case IDefaultValueOperation { Type: INamedTypeSymbol { Name: "ValueTask", Arity: 0 } defaultValueTask }
+                when TotalLoweringContext.IsTaskType(defaultValueTask) && operation.Type?.SpecialType == SpecialType.System_Void:
+                return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact);
+            case IObjectCreationOperation { Constructor: { Parameters.Length: 0, ContainingType: { Name: "ValueTask", Arity: 0 } emptyValueTask }, Arguments.Length: 0, Initializer: null }
+                when TotalLoweringContext.IsTaskType(emptyValueTask) && operation.Type?.SpecialType == SpecialType.System_Void:
                 return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact);
             case IInvocationOperation { TargetMethod: { Name: "FromResult", IsStatic: true, Parameters.Length: 1 } method, Arguments.Length: 1 } call
                 when TotalLoweringContext.IsTaskType(method.ContainingType) && method.ContainingType.Arity == 0 &&

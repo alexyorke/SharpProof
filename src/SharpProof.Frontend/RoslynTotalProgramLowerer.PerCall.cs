@@ -37,7 +37,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         bound = BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
             constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true,
             projectReferenceReturn: projectReferenceReturn, leadingStatic: leadingStatic);
-        if (bound == null && awaited && !ranOut)
+        if (bound == null && (awaited || (method.PartialImplementationPart ?? method).IsAsync) && !ranOut)
         {
             _calls.DiscardExpansion(poolMark);
             bound = BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
