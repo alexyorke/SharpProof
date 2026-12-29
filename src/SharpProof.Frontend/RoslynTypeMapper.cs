@@ -57,6 +57,11 @@ internal sealed class RoslynTypeMapper(IrFactory factory, RoslynTypeMapper? call
                 "error:" + CompilerIdentityBridge.CreateTypeDisplay(type));
         }
 
+        if (type.TypeKind == TypeKind.Dynamic)
+        {
+            return _factory.ObjectType;
+        }
+
         if (CSharpOperationSemantics.MapType(_factory, CSharpOperationSemantics.ScalarSpecialType(type)) is { } scalar)
         {
             return scalar;

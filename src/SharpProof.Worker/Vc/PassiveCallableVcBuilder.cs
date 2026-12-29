@@ -1085,7 +1085,7 @@ internal sealed class PassiveCallableVcBuilder
                     _factory.TryGetClosedClassReferenceBase(type, out _)));
     }
 
-    private bool Scalar(IrTypeId type, int arrayDepth = 2)
+    private bool Scalar(IrTypeId type, int arrayDepth = IrTypeInfo.MaximumSequenceDepth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
         var info = _factory.GetTypeInfo(type);

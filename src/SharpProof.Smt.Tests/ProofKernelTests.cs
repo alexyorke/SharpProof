@@ -13,9 +13,12 @@ internal sealed class ProofKernelTests
     public async Task JaggedArrayWitnessesRespectTheSupportedArrayDepth(bool extraLevel)
     {
         var factory = new IrFactory();
-        var row = factory.GetOrCreateSequenceType(factory.IntegerType);
-        var outer = factory.GetOrCreateSequenceType(row);
-        var type = extraLevel ? factory.GetOrCreateSequenceType(outer) : outer;
+        var type = factory.IntegerType;
+        var levels = IrTypeInfo.MaximumSequenceDepth + (extraLevel ? 1 : 0);
+        for (var level = 0; level < levels; level++)
+        {
+            type = factory.GetOrCreateSequenceType(type);
+        }
         var variable = factory.CreateVariable("rows", type);
         var predicate = factory.Binary(IrBinaryOperator.NotEqual, factory.Variable(variable), factory.Null(type));
         var query = new VerificationQuery(

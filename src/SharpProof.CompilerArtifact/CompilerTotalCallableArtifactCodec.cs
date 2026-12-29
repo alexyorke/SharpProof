@@ -299,7 +299,7 @@ internal static class CompilerTotalCallableArtifactCodec
                 "The Total graph contains unsupported term evidence.");
         }
         var identities = ImmutableHashSet.CreateBuilder<IrVarId>();
-        IrVarId Variable(int index, string name, int arrayDepth = 2)
+        IrVarId Variable(int index, string name, int arrayDepth = IrTypeInfo.MaximumSequenceDepth)
         {
             Require(index >= 0 && index < decoded.Variables.Length, "A Total canonical role has an invalid index.");
             var variable = decoded.Variables[index];
@@ -667,7 +667,7 @@ internal static class CompilerTotalCallableArtifactCodec
                 arrayDepth > 0 && info.ElementType is { } element && Scalar(factory, element, arrayDepth - 1);
     }
 
-    private static bool SupportedType(PortableIrGraph graph, int index, int arrayDepth = 2)
+    private static bool SupportedType(PortableIrGraph graph, int index, int arrayDepth = IrTypeInfo.MaximumSequenceDepth)
     {
         RepositoryParameterGuard.RequireInitialized(index < 0, nameof(index), "Value must be initialized.");
         var type = graph.Types[index];

@@ -38,15 +38,33 @@ internal static partial class CSharpOperationSemantics
             IsFrameworkCollectionMember(method);
     }
 
+    // Admits managed array types outside IsReferenceDomain: multi-level jagged
+    // arrays up to MaximumSequenceDepth, mixed rectangular/jagged arrays, and
+    // arrays whose leaf element is dynamic. Pointer/function-pointer arrays stay closed.
+    internal static bool IsAdmittedArray(ITypeSymbol? type)
+    {
+        if (type is not IArrayTypeSymbol array || IsReferenceDomain(array))
+        { return false; }
+        var depth = 0;
+        ITypeSymbol current = array;
+        while (current is IArrayTypeSymbol nested)
+        {
+            if (++depth > IrTypeInfo.MaximumSequenceDepth)
+            { return false; }
+            current = nested.ElementType;
+        }
+        return IsValueDomain(current) || current.TypeKind == TypeKind.Dynamic;
+    }
+
     internal static bool IsJaggedArrayInput(IParameterSymbol parameter)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        return parameter.RefKind == RefKind.None && IsJaggedVector(parameter.Type);
+        return parameter.RefKind == RefKind.None && IsAdmittedArray(parameter.Type);
     }
 
     internal static bool IsVectorValue(ITypeSymbol? type)
     {
-        return type is IArrayTypeSymbol { IsSZArray: true } && (IsReferenceDomain(type) || IsJaggedVector(type));
+        return type is IArrayTypeSymbol { IsSZArray: true } && (IsReferenceDomain(type) || IsAdmittedArray(type));
     }
 
     internal static bool IsJaggedVector(ITypeSymbol? type)
@@ -58,26 +76,30 @@ internal static partial class CSharpOperationSemantics
         } && IsReferenceDomain(row);
     }
 
-    // The mapper, artifact reader and verifier represent a vector of vectors
-    // as nested sequences. Passing one by value copies its outer reference.
+    // The mapper, artifact reader and verifier represent SZ jagged arrays
+    // as nested sequences and non-SZ arrays as opaque references. Passing
+    // one by value copies its outer reference.
     internal static bool HasJaggedReturn(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return !method.IsAsync && method.RefKind == RefKind.None && IsJaggedVector(method.ReturnType) &&
-            method.Parameters.All(static parameter => parameter.RefKind == RefKind.None);
+        return !method.IsAsync && method.RefKind == RefKind.None && IsAdmittedArray(method.ReturnType);
     }
 
     internal static bool IsJaggedResultLocal(ILocalSymbol local)
     {
         local = RepositoryParameterGuard.NotNull(local, nameof(local));
-        return local.RefKind == RefKind.None && IsJaggedVector(local.Type) &&
-            local.ContainingSymbol is IMethodSymbol owner && HasJaggedReturn(owner);
+        return local.RefKind == RefKind.None && IsAdmittedArray(local.Type) &&
+            local.ContainingSymbol is IMethodSymbol owner &&
+            (HasJaggedReturn(owner) && SymbolEqualityComparer.Default.Equals(local.Type, owner.ReturnType) ||
+                !owner.IsAsync && owner.Parameters.Any(parameter =>
+                    parameter.RefKind is RefKind.Ref or RefKind.Out &&
+                    SymbolEqualityComparer.Default.Equals(parameter.Type, local.Type)));
     }
 
     internal static bool IsJaggedResultExpression(IOperation? operation)
     {
         return operation is IInvocationOperation { TargetMethod.Name: ContractApiMetadata.ResultMethodName, Arguments.IsEmpty: true } &&
-            IsJaggedVector(operation.Type);
+            IsAdmittedArray(operation.Type);
     }
 
     internal static bool IsJaggedPatternLocal(ILocalSymbol local)
@@ -104,7 +126,7 @@ internal static partial class CSharpOperationSemantics
     {
         return operation switch
         {
-            IParameterReferenceOperation parameter => IsJaggedArrayInput(parameter.Parameter),
+            IParameterReferenceOperation parameter => IsAdmittedArray(parameter.Parameter.Type),
             ILocalReferenceOperation local => IsJaggedPatternLocal(local.Local) || IsJaggedResultLocal(local.Local),
             IConversionOperation conversion => IsJaggedObjectCast(conversion),
             IInvocationOperation invocation => IsJaggedResultExpression(invocation),

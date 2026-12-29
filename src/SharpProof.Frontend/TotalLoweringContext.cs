@@ -161,7 +161,7 @@ internal sealed partial class TotalLoweringContext
         }
         Result = ReturnedType(target) is { } returned
             ? factory.CreateVariable("result", returned.TypeKind == TypeKind.Dynamic ||
-                target.IsAsync && CSharpOperationSemantics.IsJaggedVector(returned) ? factory.ObjectType : _types.GetTypeId(returned))
+                target.IsAsync && CSharpOperationSemantics.IsAdmittedArray(returned) ? factory.ObjectType : _types.GetTypeId(returned))
             : null;
     }
 
@@ -435,7 +435,7 @@ internal sealed partial class TotalLoweringContext
                     Parameters.Count(other => other.Parameter.RefKind != RefKind.None) == 1 ||
                 IsCallerStorageReference(binding.Parameter)) &&
             (CSharpOperationSemantics.IsValueDomain(binding.Parameter.Type) || IsDynamicOutput(binding.Parameter) ||
-                CSharpOperationSemantics.IsJaggedArrayInput(binding.Parameter) ||
+                IsAdmittedArrayParameter(binding.Parameter) ||
                 // A by-value dynamic slot stores an object in every callable. Operations
                 // that need the runtime binder still require their own lowering.
                 binding.Parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } ||
@@ -451,8 +451,28 @@ internal sealed partial class TotalLoweringContext
 
     internal bool IsAsyncJaggedResult(ITypeSymbol? type)
     {
-        return AdmitsAsync && Target is { IsAsync: true, MethodKind: MethodKind.Ordinary } &&
-            CSharpOperationSemantics.IsJaggedVector(type) && SymbolEqualityComparer.Default.Equals(type, ReturnedType());
+        return AdmitsAsync && Target is { IsAsync: true, MethodKind: MethodKind.Ordinary or MethodKind.AnonymousFunction or MethodKind.LocalFunction } &&
+            CSharpOperationSemantics.IsAdmittedArray(type) && SymbolEqualityComparer.Default.Equals(type, ReturnedType());
+    }
+
+    internal bool IsWritableArrayReference(IParameterSymbol parameter)
+    {
+        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
+        return CSharpOperationSemantics.IsAdmittedArray(parameter.Type) && IsWritableRootReference(parameter);
+    }
+
+    internal bool IsAdmittedArrayParameter(IParameterSymbol parameter)
+    {
+        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
+        return CSharpOperationSemantics.IsAdmittedArray(parameter.Type) &&
+            (parameter.RefKind == RefKind.None || IsCallerStorageReference(parameter) || IsReadOnlyReference(parameter));
+    }
+
+    internal bool AcceptsAdmittedArray(ITypeSymbol? type)
+    {
+        return type != null && (IsJaggedResult(type) ||
+            Parameters.Any(binding => IsWritableArrayReference(binding.Parameter) &&
+                SymbolEqualityComparer.Default.Equals(binding.Parameter.Type, type)));
     }
 
     internal bool ReturnsDynamicReference => Target is
@@ -484,6 +504,7 @@ internal sealed partial class TotalLoweringContext
             !WritesBackReferences && parameter.RefKind is RefKind.Ref or RefKind.Out &&
             SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, Target) &&
             (CSharpOperationSemantics.IsScalar(parameter.Type) || CSharpOperationSemantics.IsReferenceDomain(parameter.Type) ||
+                CSharpOperationSemantics.IsAdmittedArray(parameter.Type) ||
                 IsRootStructOrTypeParameter(parameter.Type) ||
                 parameter is { RefKind: RefKind.Out, Type.TypeKind: TypeKind.Dynamic });
     }
@@ -537,7 +558,7 @@ internal sealed partial class TotalLoweringContext
             !WritesBackReferences && SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, Target);
         if (parameter.RefKind != RefKind.Ref && !readOnly || Target.DeclaringSyntaxReferences.Length != 1 ||
             !CSharpOperationSemantics.IsScalar(parameter.Type) && !CSharpOperationSemantics.IsReferenceDomain(parameter.Type) &&
-            !(root && readOnly && IsRootStructOrTypeParameter(parameter.Type)))
+            !(root && (CSharpOperationSemantics.IsAdmittedArray(parameter.Type) || readOnly && IsRootStructOrTypeParameter(parameter.Type))))
         { return false; }
         var name = parameter.Name;
         bool Names(Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax? expression)

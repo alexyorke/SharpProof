@@ -136,7 +136,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
                     block = AskObject(element, lowered.Value, block);
                 }
-                if (CSharpOperationSemantics.IsJaggedVector(operation.Type) &&
+                if (CSharpOperationSemantics.IsAdmittedArray(operation.Type) &&
                     _factory.GetTypeInfo(type).ElementType == lowered.Value.Type ||
                     operation is IArrayCreationOperation
                     {

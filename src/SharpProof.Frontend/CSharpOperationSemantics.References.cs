@@ -303,7 +303,7 @@ internal static partial class CSharpOperationSemantics
             (structConversion.Conversion.IsIdentity || IsTargetTypedCreation(structConversion)) &&
             operands[0].Type == new RoslynTypeMapper(factory).GetTypeId(operation.Type))
         { return Exact(operands[0]); }
-        if (operation is IConversionOperation conversion && IsReferenceDomain(operation.Type))
+        if (operation is IConversionOperation conversion && (IsReferenceDomain(operation.Type) || IsAdmittedArray(operation.Type)))
         {
             var target = new RoslynTypeMapper(factory).GetTypeId(operation.Type);
             if (conversion.OperatorMethod == null && (operands[0] is IrNullTerm &&

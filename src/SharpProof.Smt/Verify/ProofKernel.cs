@@ -223,7 +223,7 @@ internal sealed class ProofKernel(ISmtBackend backend)
                     IsReferenceDomain(type));
         }
 
-        bool IsReferenceDomain(IrTypeId type, int arrayDepth = 2)
+        bool IsReferenceDomain(IrTypeId type, int arrayDepth = IrTypeInfo.MaximumSequenceDepth)
         {
             RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
             var info = query.Factory.GetTypeInfo(type);

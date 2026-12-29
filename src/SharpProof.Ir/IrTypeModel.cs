@@ -55,6 +55,8 @@ internal sealed class IrNullableTypeShape : IrTypeShape
 
 internal sealed class IrTypeInfo
 {
+    internal const int MaximumSequenceDepth = 8;
+
     private readonly IrTypeShape _shape;
 
     internal IrValue CreateDefaultValue(IrFactory factory)
