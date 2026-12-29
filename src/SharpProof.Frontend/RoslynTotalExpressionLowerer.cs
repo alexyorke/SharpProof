@@ -564,7 +564,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IDelegateCreationOperation delegateCreation &&
             (CSharpOperationSemantics.IsExplicitDelegateCreation(delegateCreation) ||
                 CSharpOperationSemantics.IsInstanceMethodGroupConversion(delegateCreation) ||
-                CSharpOperationSemantics.IsDispatchedMethodGroupConversion(delegateCreation)))
+                CSharpOperationSemantics.IsDispatchedMethodGroupConversion(delegateCreation) ||
+                delegateCreation is { Type.TypeKind: TypeKind.Delegate, Syntax: Microsoft.CodeAnalysis.CSharp.Syntax.BaseObjectCreationExpressionSyntax } &&
+                    SymbolEqualityComparer.Default.Equals(delegateCreation.Type, delegateCreation.Target.Type)))
         { return LowerExplicitDelegateCreation(operation, delegateCreation, block, depth); }
         if (depth < 256 && operation is IDelegateCreationOperation methodGroup &&
             CSharpOperationSemantics.IsStaticMethodGroupConversion(methodGroup) &&

@@ -1456,6 +1456,18 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
+    [Test]
+    public void ExplicitDelegateCopiesCanWrapAnAsyncCallback()
+    {
+        var (compilation, declaration) = Compile(
+            "public static class C { public static void Pass(System.AsyncCallback input) { "
+                + "System.GC.KeepAlive(new System.AsyncCallback(input)); } }"
+        );
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
     [TestCase("class C { ~C() { } }", "(lowers exactly)")]
     [TestCase("class B { } class C : B { int value; ~C() => value = 1; }", "(lowers exactly)")]
     [TestCase("class C { ~C() { throw new System.Exception(); } }", "(lowers exactly)")]
