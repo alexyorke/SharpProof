@@ -3121,4 +3121,46 @@ public sealed class BlockerCensusTests
         Assert.That(BlockerCensus.Blockers(compilation, trees[0], token), Is.EqualTo(UnsupportedTreeRow));
         Assert.That(BlockerCensus.Blockers(compilation, trees[1], token), Is.EqualTo(ExactRow));
     }
+
+    [TestCase("public struct S<T> { public T X; public string M() => ToString(); }")]
+    [TestCase("public struct S { public double X; public string M() => base.ToString(); }")]
+    [TestCase("public struct S { public double X; public int M() => base.GetHashCode(); }")]
+    [TestCase("public struct S { public double X; public bool M(object? o) => base.Equals(o); }")]
+    [TestCase("public struct S { public double X; public System.Type M() => GetType(); }")]
+    [TestCase("public ref struct S { public int X; public S M() => this; }")]
+    [TestCase("public static class C { public static (int, int)? M(int a, int b) => (a, b); }")]
+    [TestCase("public static class C { public static bool M((int, int, int, int, int, int, int, int) t) => t is (1, 2, 3, 4, 5, 6, 7, 8); }")]
+    public void StructInstanceReferencesAndExtendedTuplesLowerExactlyInCensus(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        var (compilation, declaration) = Compile(source);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [TestCase("public sealed class C { int x = 1; public C() { Keep(this); x = 2; } static void Keep(C c) { } }")]
+    [TestCase("public sealed class C { System.Action a; public C() { a = H; } void H() { } }")]
+    [TestCase("public sealed class C { public C? Parent; public C(C other) { other.Parent = this; } }")]
+    [TestCase("public sealed class C { public bool Same; public C(C? other) { Same = this == other; } }")]
+    public void ClassConstructorsUsingThisLowerExactlyInCensus(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        var compilation = CSharpCompilation.Create(
+            "ctor-this",
+            [CSharpSyntaxTree.ParseText(source, cancellationToken: token)],
+            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
+        );
+        var constructors = BlockerCensus.NonMethodEntries(compilation, token).Where(static entry => entry.Kind == "constructor").ToArray();
+
+        Assert.That(constructors, Is.Not.Empty);
+        foreach (var constructor in constructors)
+        {
+            Assert.That(constructor.Labels, Is.EqualTo(ExactRow), string.Join(", ", constructor.Labels));
+        }
+    }
 }
