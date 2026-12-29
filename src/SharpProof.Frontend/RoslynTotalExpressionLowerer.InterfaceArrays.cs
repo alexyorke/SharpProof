@@ -64,7 +64,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             block = stored.Value.Continuation;
         }
         var guard = CSharpOperationSemantics.ArrayCollectionGuard(_factory, array.Value, index.Value);
-        block = ApplyRule(operation, new TotalScalarRule(_factory.Boolean(true), [guard.Throws[0]], guard.Classification), block).Continuation;
+        block = ApplyGuard(operation, new TotalScalarRule(_factory.Boolean(true), [guard.Throws[0]], guard.Classification), block);
         block = ArrayInterfaceBoundsEffects(property.Property, operation, index.Value, guard.Throws[1].Condition, block);
         if (stored is { } value)
         {

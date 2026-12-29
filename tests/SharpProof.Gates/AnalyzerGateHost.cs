@@ -261,9 +261,7 @@ internal static class AnalyzerGateHost
 
     private static ImmutableArray<MetadataReference> CreateFileReferences()
     {
-        var trustedPlatformAssemblies = TrustedPlatformAssemblyPaths.Get();
-        ImmutableArray<MetadataReference> references = [.. trustedPlatformAssemblies
-            .Select(static path => MetadataReference.CreateFromFile(path))
+        ImmutableArray<MetadataReference> references = [.. TrustedPlatformAssemblyPaths.References
             .Append(
                 MetadataReference.CreateFromFile(
                     typeof(Contract).Assembly.Location))

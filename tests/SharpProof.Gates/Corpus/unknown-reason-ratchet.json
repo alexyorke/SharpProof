@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
-  "minimumSupportedCases": 331,
-  "minimumSupportedOpenSourceMethods": 105,
-  "maximumTotalUnknown": 431,
+  "minimumSupportedCases": 332,
+  "minimumSupportedOpenSourceMethods": 106,
+  "maximumTotalUnknown": 430,
   "maximumByReason": {
     "SP0002": 320,
     "SP0016": 18,
