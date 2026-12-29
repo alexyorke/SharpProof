@@ -82,6 +82,11 @@ public sealed class ContractApiCatalogParityTests
                     Assert.That(usage.ValidOn.HasFlag(AttributeTargets.Method), Is.True);
                     Assert.That(descriptor.Selection, Is.EqualTo(ContractApiSelectionFeature.All));
                     break;
+                case ContractApiAttributeCategory.Equivalence:
+                    Assert.That(usage!.ValidOn, Is.EqualTo(AttributeTargets.Method));
+                    Assert.That(usage.AllowMultiple, Is.True);
+                    Assert.That(descriptor.Selection, Is.EqualTo(ContractApiSelectionFeature.Contracts));
+                    break;
                 default:
                     Assert.Fail("The catalog contains an unknown attribute category.");
                     break;
