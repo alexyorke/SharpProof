@@ -891,7 +891,7 @@ public sealed class BlockerCensusTests
     )]
     [TestCase(
         "public static int Use(System.Linq.Expressions.Expression<System.Func<int, bool>> e) => 0; public static int M(string s) { Use(x => x > s.Length); return s.Length; }",
-        "UnsupportedOperationKind: AnonymousFunction"
+        "(lowers exactly)"
     )]
     [TestCase(
         "public static void Use(System.Func<int> f) { } public static async System.Threading.Tasks.Task M(int[] a) { Use(() => a[0]); await System.Threading.Tasks.Task.Yield(); }",
