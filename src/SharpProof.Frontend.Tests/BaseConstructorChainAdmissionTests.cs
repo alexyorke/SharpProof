@@ -168,13 +168,16 @@ public sealed class BaseConstructorChainAdmissionTests
     [TestCase("System.EventArgs", "", 0)]
     [TestCase("System.Collections.Generic.List<int>", ": base(3)", 1)]
     [TestCase("System.Exception", ": base(\"message\")", 1)]
-    public void MetadataBasesKeepAnEffectfulCallBetweenInitializersAndBody(string baseType, string initializer, int argumentCount)
+    [TestCase("Parent", ": base(3)", 1,
+        "public class Parent { string item = Registry.Value; public Parent(int n) { Registry.Last = this; } } " +
+        "static class Registry { public static readonly string Value = System.Environment.MachineName; public static object Last; }")]
+    public void OpaqueBasesKeepAnEffectfulCallBetweenInitializersAndBody(string baseType, string initializer, int argumentCount, string support = "")
     {
         ArgumentNullException.ThrowIfNull(baseType);
         ArgumentNullException.ThrowIfNull(initializer);
         using var subject = TypedProgramSubject.Create(
             "int Target() => 0;",
-            $"public sealed class C : {baseType} {{ int value = 1; public C() {initializer} {{ value = 2; }} }}"
+            support + $"public sealed class C : {baseType} {{ int value = 1; public C() {initializer} {{ value = 2; }} }}"
         );
         var token = TestContext.CurrentContext.CancellationToken;
         var constructor = subject.Compilation.GetTypeByMetadataName("C")!.InstanceConstructors.Single();
