@@ -331,7 +331,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 Type: INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable,
                 Operand.Type: INamedTypeSymbol { TypeKind: TypeKind.Struct } source
             } wrap when AllowOpaqueCalls && CSharpOperationSemantics.ModeledNullableUnderlying(nullable) == null &&
-                SymbolEqualityComparer.Default.Equals(source, nullable.TypeArguments[0]):
+                SymbolEqualityComparer.Default.Equals(UnwrapTupleUnderlying(source), UnwrapTupleUnderlying(nullable.TypeArguments[0])):
                 return UnknownNullableResult(operation, wrap.Operand, block, depth);
             case IConversionOperation
             {
@@ -754,7 +754,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var targetNullable = CompilerIdentityBridge.GetNullableUnderlyingType(conversion.Type);
         var sourceBase = sourceNullable ?? conversion.Operand.Type!;
         var targetBase = targetNullable ?? conversion.Type!;
-        var sameBase = SymbolEqualityComparer.Default.Equals(sourceBase, targetBase);
+        var sameBase = SymbolEqualityComparer.Default.Equals(UnwrapTupleUnderlying(sourceBase), UnwrapTupleUnderlying(targetBase));
         var getter = targetNullable == null
             ? conversion.Operand.Type!.GetMembers("Value").OfType<IPropertySymbol>().FirstOrDefault()?.GetMethod
             : null;
