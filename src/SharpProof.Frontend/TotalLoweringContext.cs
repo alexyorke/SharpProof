@@ -571,10 +571,7 @@ internal sealed partial class TotalLoweringContext
     private static bool IsRootStructOrTypeParameter(ITypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        return type is ITypeParameterSymbol ||
-            type.TypeKind == TypeKind.Struct && CSharpOperationSemantics.IsOpaqueDomain(type) &&
-            (CSharpOperationSemantics.ModeledNullableUnderlying(type) is not { } underlying ||
-                CSharpOperationSemantics.IsScalar(underlying));
+        return type is ITypeParameterSymbol || type.TypeKind == TypeKind.Struct && CSharpOperationSemantics.IsOpaqueDomain(type);
     }
 
     private IOperation? _lastOwnedBody;
