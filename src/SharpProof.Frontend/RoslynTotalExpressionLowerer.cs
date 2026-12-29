@@ -329,6 +329,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         Spend?.Invoke();
         if (_context.PinnedOperand(operation) is { } pinnedOperand)
         { return new(pinnedOperand, block, FrontendSubsetClassification.Exact); }
+        if (operation is IFlowCaptureReferenceOperation { Type: null } branch &&
+            _handlerConditions?.TryGetValue(branch.Id, out var condition) == true)
+        { return new(_factory.Variable(condition), block, FrontendSubsetClassification.Exact); }
         if (RoslynVersionCompatibility.CheckDispatch(operation, _context.Compilation) == CompilerSupport.Unsupported)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
 
@@ -1301,14 +1304,22 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var checkedThrough = -1;
         if (handled && leaves.Skip(2).Any(HasHoistedValue))
         {
-            if (operation is not IInterpolatedStringOperation interpolation ||
+            var interpolation = operation as IInterpolatedStringOperation;
+            var offset = 0;
+            if (operation is IBinaryOperation { RightOperand: IInterpolatedStringOperation right } && JoinedPrefix(right) != null)
+            {
+                interpolation = right;
+                offset = 1;
+            }
+            if (interpolation == null ||
                 CSharpOperationSemantics.StringOnlyInterpolationOperands(interpolation) is not { IsDefault: false } parts ||
-                !leaves.SequenceEqual(parts))
+                !leaves.Skip(offset).SequenceEqual(parts))
             { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
             checkedThrough = LastHoistedPart(interpolation);
             if (!CanPlanStringPrefix(interpolation, checkedThrough) ||
                 !interpolation.Parts.Take(checkedThrough).OfType<IInterpolationOperation>().All(IsAppended))
             { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
+            checkedThrough += offset;
         }
         var operands = ImmutableArray.CreateBuilder<IrTerm>();
         var constant = ImmutableArray.CreateBuilder<string>();
@@ -1345,12 +1356,19 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             else
             {
                 FlushConstant();
-                operands.Add(value.Value);
+                operands.Add(deferred && handled ? Pin(leaf, value).Value : value.Value);
             }
         }
         FlushConstant();
-        if (operands.Count > MaximumConcatenationOperands || operands.Count == 0 || deferred && handled)
+        if (operands.Count > MaximumConcatenationOperands || operands.Count == 0)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+        if (deferred && handled)
+        {
+            if (operation.Parent is not IFlowCaptureOperation capture || _joinedHandlers?.TryGetValue(capture.Id, out var right) != true)
+            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+            var initial = right.Parts[0] is IInterpolatedStringTextOperation literal ? ((string)literal.Text.ConstantValue.Value!).Length : 0;
+            block = ExceedsMaximumStringLength(operation, operands.ToImmutable(), block, initial, "interpolation:prefix");
+        }
         var buffered = handled || operands.Count > 4;
         if (buffered && !deferred)
         { return BufferedConcatenation(operation, operands.ToImmutable(), block); }
@@ -1588,7 +1606,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var outputs = validatedReferences.IsDefault ? ImmutableArray<(int Ordinal, IrVarId? Local)>.Empty : validatedReferences;
         if (validatedReferences.IsDefault && hasOutParameter)
         {
-            if (OutArgumentStorage?.Invoke(arguments) is not { } storage)
+            // The compiler owns a handler passed by reference. Only user-visible
+            // outputs require address validation and invalidation by this call.
+            var outputsToCheck = arguments.RemoveAll(static argument =>
+                argument.Parameter is { RefKind: RefKind.Ref } parameter &&
+                argument.Value is IFlowCaptureReferenceOperation { Syntax: Microsoft.CodeAnalysis.CSharp.Syntax.InterpolatedStringExpressionSyntax } &&
+                CSharpOperationSemantics.IsInterpolatedStringHandler(parameter.Type));
+            if (OutArgumentStorage?.Invoke(outputsToCheck) is not { } storage)
             { return null; }
             outputs = storage;
         }
@@ -2067,6 +2091,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return done;
     }
 
+    private Dictionary<CaptureId, IrVarId>? _handlerConditions;
+
     internal TotalBodyValue? LowerOpaqueConstruction(IObjectCreationOperation creation, IrBlockId block, int depth,
         bool allowSource = false, ImmutableArray<(int Ordinal, IrVarId? Local)> readOnly = default)
     {
@@ -2077,13 +2103,20 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             : CSharpOperationSemantics.IsOpaqueStructCreation(creation);
         var stringValue = !allowSource && CSharpOperationSemantics.IsOpaqueStringCreation(creation);
         var opaqueResult = structValue || stringValue;
+        // The last parameter of a conditional handler constructor receives a
+        // compiler-created out bool. Its typeless capture guards the append calls.
+        var condition = !allowSource && structValue && creation.IsImplicit &&
+            CSharpOperationSemantics.IsInterpolatedStringHandler(creation.Type) &&
+            !creation.Arguments.IsEmpty && creation.Arguments[creation.Arguments.Length - 1] is
+                { Parameter: { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Boolean },
+                  Value: IFlowCaptureReferenceOperation { Type: null } } output ? output : null;
         if (!AllowOpaqueCalls || creation.Constructor is not { } constructor ||
             !allowSource && !constructor.DeclaringSyntaxReferences.IsEmpty ||
             creation.Initializer is { Initializers.IsEmpty: false } || creation.Type is not { } type ||
             !opaqueResult && (!type.IsReferenceType || !CSharpOperationSemantics.IsValueDomain(type) ||
                 _factory.GetTypeInfo(_context.Type(type)).Kind != IrTypeKind.Reference) ||
             IsSharpProofApi(constructor.ContainingNamespace) ||
-            constructor.Parameters.Any(parameter => parameter.RefKind != RefKind.None &&
+            constructor.Parameters.Any(parameter => parameter.RefKind != RefKind.None && parameter.Ordinal != condition?.Parameter?.Ordinal &&
                 (readOnly.IsDefaultOrEmpty || parameter.RefKind is not (RefKind.In or RefKind.RefReadOnlyParameter))))
         { return null; }
         var hasExpandedArray = false;
@@ -2105,6 +2138,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             var index = ordered == null ? step : ordered[step];
             var argument = creation.Arguments[index];
+            if (argument == condition)
+            {
+                values[index] = _factory.Boolean(false);
+                continue;
+            }
             if (!readOnly.IsDefaultOrEmpty &&
                 argument.Parameter!.RefKind is RefKind.In or RefKind.RefReadOnlyParameter &&
                 FindOutputLocal(readOnly, argument.Parameter.Ordinal) is { } variable)
@@ -2159,6 +2197,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             result = _factory.Variable(target);
         }
         var completion = ApplyRule(creation, new TotalScalarRule(result, faults, FrontendSubsetClassification.Exact), created.Continuation);
+        if (condition?.Value is IFlowCaptureReferenceOperation success)
+        {
+            var gate = _context.Capture(success.Id, condition.Parameter!.Type);
+            (_handlerConditions ??= [])[success.Id] = gate;
+            _builder.Havoc(completion.Continuation, _context.Site(creation), IrHavocKind.Variables, IrHavocOrigin.Approximation, gate);
+        }
         if (!readOnly.IsDefaultOrEmpty)
         { ForgetOutputs(creation, completion.Continuation, readOnly); }
         if (!deferAllocation)
