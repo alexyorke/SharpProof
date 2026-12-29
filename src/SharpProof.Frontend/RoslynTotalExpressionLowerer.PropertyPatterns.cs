@@ -86,18 +86,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
             (member is IPropertyReferenceOperation property ? !CSharpOperationSemantics.IsLength(property) : canMutate));
     }
 
-    private TotalBodyValue? RecursivePattern(IOperation operation, IIsPatternOperation pattern, IOperation input, IrBlockId block, int depth)
+    private TotalBodyValue? RecursivePattern(IOperation operation, IIsPatternOperation pattern, IOperation input, ITypeSymbol inputType, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var recursive = (IRecursivePatternOperation)(pattern.Pattern is INegatedPatternOperation negated ? negated.Pattern : pattern.Pattern);
         if (MayReuseMemberRead(pattern.Pattern, recursive))
         { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
-        if (!CanLowerRecursivePattern(input.Type!, recursive))
+        if (!CanLowerRecursivePattern(inputType, recursive))
         { return null; }
         var value = LowerBodyValue(input, block, depth + 1);
         if (!value.Classification.IsExact)
         { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
-        return CompleteRecursivePattern(operation, pattern, recursive, input, input.Type!, value.Value, value.Continuation, depth);
+        return CompleteRecursivePattern(operation, pattern, recursive, input, inputType, value.Value, value.Continuation, depth);
     }
 
     private TotalBodyValue CompleteRecursivePattern(IOperation operation, IIsPatternOperation pattern, IRecursivePatternOperation recursive,
