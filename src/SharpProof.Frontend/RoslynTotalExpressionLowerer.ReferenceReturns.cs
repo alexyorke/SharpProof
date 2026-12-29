@@ -69,7 +69,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 }
                 return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
             case ILocalReferenceOperation local:
-                return local.Local.RefKind != RefKind.None && _elementAliases != null && _elementAliases.ContainsKey(local.Local)
+                return local.Local.RefKind != RefKind.None && _boundAliases != null && _boundAliases.ContainsKey(local.Local)
                     ? new(_factory.Boolean(true), block, FrontendSubsetClassification.Exact)
                     : Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
             default:
