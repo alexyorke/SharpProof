@@ -88,7 +88,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private IMemberReferenceOperation? LeadingStaticRead(ControlFlowGraph graph)
     {
         if (_calls?.UnknownInitializerCalls != true || !IsRootBody() || _context.Target.IsAsync ||
-            _context.Target.MethodKind is MethodKind.Constructor or MethodKind.StaticConstructor ||
+            _context.Target.MethodKind == MethodKind.StaticConstructor ||
+            _context.Target.MethodKind == MethodKind.Constructor &&
+                !CSharpOperationSemantics.ChainsToThis(_context.Target, _cancellationToken) ||
             graph.Blocks[0].FallThroughSuccessor?.Destination is not { Predecessors.Length: 1 } first)
         { return null; }
         IOperation? current = first.BranchValue;
@@ -100,6 +102,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             current = expression;
             break;
         }
+        return LeadingStaticRead(current);
+    }
+
+    private static IMemberReferenceOperation? LeadingStaticRead(IOperation? current)
+    {
         while (current != null)
         {
             if (current is IMemberReferenceOperation { Member.IsStatic: true } reference)
@@ -126,6 +133,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         {
             foreach (var input in operation.ChildOperations)
             {
+                // A delegating constructor evaluates its arguments before any
+                // member initializer. Capturing this does not read a field.
+                if (operation is IInvocationOperation { TargetMethod.MethodKind: MethodKind.Constructor } &&
+                    input is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
+                { continue; }
                 var value = input is IArgumentOperation argument ? argument.Value : input;
                 if (!value.ConstantValue.HasValue && value is not IParameterReferenceOperation { Parameter.RefKind: RefKind.None })
                 { return value; }
