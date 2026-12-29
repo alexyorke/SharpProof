@@ -3,7 +3,7 @@ description: Package restore, compiler host, native loading, or repository tooli
 body:
   - type: markdown
     attributes:
-      value: "Check docs/preview-support.md and docs/support.md. Repository builds/tests/packing run in the canonical Linux container. Review all information before posting publicly."
+      value: "Review all information before posting publicly."
   - type: textarea
     id: environment
     attributes:

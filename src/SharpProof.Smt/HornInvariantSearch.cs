@@ -1,11 +1,5 @@
 namespace SharpProof.Smt;
 
-// Proposes loop invariants with Z3's Spacer engine. Each query is a Horn
-// clause: its assumptions imply its goal. An invariant relation in a goal is
-// a head and elsewhere a body atom. Spacer searches the clauses' unbounded
-// integer reading, where bitvector arithmetic does not wrap; only bitvector
-// and boolean clauses are searched. A proposal is a guess: callers keep only
-// what the proof kernel then proves over bitvectors.
 internal static class HornInvariantSearch
 {
     public static ImmutableDictionary<IrMemberId, IrTerm> Propose(IrFactory factory, ImmutableArray<VerificationQuery> clauses,
@@ -60,7 +54,6 @@ internal static class HornInvariantSearch
             using var fixedpoint = context.MkFixedpoint();
             using var parameters = context.MkParams();
             parameters.Add("engine", "spacer");
-            // The host owns SIGINT and forwards cancellation through Context.Interrupt().
             using var interruptParameter = context.MkSymbol("ctrl_c");
             parameters.Add(interruptParameter, false);
             fixedpoint.Parameters = parameters;
@@ -95,14 +88,11 @@ internal static class HornInvariantSearch
             return proposals.ToImmutable();
         }
 
-        // A rule whose uninterpreted applications became unknowns also
-        // requires equal unknowns for equal arguments (Ackermann's reduction).
         private BoolExpr Ackermann(BoolExpr rule)
         {
             var (constants, _) = CollectIntegerConstants(rule);
             var applied = constants.Keys.Where(_applied.ContainsKey).OrderBy(name => name, StringComparer.Ordinal).ToImmutableArray();
             var congruence = ImmutableArray.CreateBuilder<BoolExpr>();
-            // A bitvector unknown keeps its signed range.
             foreach (var name in applied)
             {
                 if (_applied[name].Width is var width and > 0)
@@ -131,11 +121,6 @@ internal static class HornInvariantSearch
             return Own(context.MkImplies(Own(context.MkAnd([.. congruence, (BoolExpr)rule.Args[0]])), (BoolExpr)rule.Args[1]));
         }
 
-        // The unbounded integer reading of a bitvector formula: arithmetic does
-        // not wrap, comparisons ignore signedness and references are integers;
-        // an uninterpreted application (a field read, a length) is an unknown
-        // per function and arguments, and any other operation with no integer
-        // reading is an unknown, the same one wherever it recurs.
         private Expr Integer(Expr expression)
         {
             if (_converted.TryGetValue(expression.Id, out var converted))
@@ -180,8 +165,6 @@ internal static class HornInvariantSearch
                 }
                 return integer;
             }
-            // Source rules contain only encoder-authored applications;
-            // quantification and native cover retrieval happen after conversion.
             var operands = expression.Args.Select(Integer).ToImmutableArray();
             if (expression.FuncDecl.DeclKind == Z3_decl_kind.Z3_OP_UNINTERPRETED)
             {
@@ -196,8 +179,6 @@ internal static class HornInvariantSearch
                 }
                 return application;
             }
-            // Completed recursive conversions have Bool/Int result sorts;
-            // equality therefore compares those converted values directly.
             var numbers = operands.OfType<ArithExpr>().ToImmutableArray();
             var arithmetic = numbers.Length == operands.Length && operands.Length != 0;
             Expr? result = expression.FuncDecl.DeclKind switch
@@ -214,7 +195,6 @@ internal static class HornInvariantSearch
                 Z3_decl_kind.Z3_OP_BMUL when arithmetic => context.MkMul(numbers),
                 Z3_decl_kind.Z3_OP_BNEG when arithmetic => context.MkUnaryMinus(numbers[0]),
                 Z3_decl_kind.Z3_OP_SIGN_EXT when arithmetic => operands[0],
-                // The signed reading of the extended value, read unsigned.
                 Z3_decl_kind.Z3_OP_ZERO_EXT when arithmetic && expression.Args[0].Sort is BitVecSort extended =>
                     context.MkITE(context.MkLt(numbers[0], context.MkInt(0)),
                         context.MkAdd(numbers[0], context.MkInt((System.Numerics.BigInteger.One << (int)extended.Size).ToString(CultureInfo.InvariantCulture))),
@@ -232,8 +212,6 @@ internal static class HornInvariantSearch
 
         private Expr Unknown(Expr expression)
         {
-            // Integer memoizes the completed conversion before any later use.
-            // This method therefore allocates once for each unknown expression.
             expression = RepositoryParameterGuard.NotNull(expression, nameof(expression));
             var name = "unknown" + _unknownCount.ToString(CultureInfo.InvariantCulture);
             Expr fresh = expression.Sort.Equals(context.BoolSort) ? Own(context.MkBoolConst(name)) : Own(context.MkIntConst(name));
@@ -259,8 +237,6 @@ internal static class HornInvariantSearch
             return IsRelation(expression) || expression.IsApp && expression.Args.Any(ContainsRelation);
         }
 
-        // A body fact. Each relation application in it is assumed outright,
-        // and holds true in the fact, which only weakens the clause.
         private BoolExpr Atom(BoolExpr fact)
         {
             if (!ContainsRelation(fact) || IsRelation(fact))
@@ -289,7 +265,6 @@ internal static class HornInvariantSearch
             return;
         }
 
-        // The heads a goal requires, each with the guards under which it must hold.
         private IEnumerable<(ImmutableArray<BoolExpr> Guards, BoolExpr Head)> Heads(BoolExpr goal)
         {
             if (!ContainsRelation(goal))
@@ -307,9 +282,6 @@ internal static class HornInvariantSearch
             throw new UnsupportedIrEncodingException();
         }
 
-        // Collect free constants from authored integerized rules. Every node is
-        // a Bool/Int application; nonrelation applications became fresh constants.
-        // Quantification is added only after this traversal.
         private (Dictionary<string, Expr> Values, List<string> Order) CollectIntegerConstants(Expr expression)
         {
             var constants = new Dictionary<string, Expr>(StringComparer.Ordinal);
@@ -334,7 +306,6 @@ internal static class HornInvariantSearch
             foreach (var argument in expression.Args)
             { CollectIntegerConstantsCore(argument, constants, order); }
         }
-        // The IR meaning of a cover over boolean and bitvector state.
         private IrTerm? Translate(Expr expression)
         {
             _meter.Consume();

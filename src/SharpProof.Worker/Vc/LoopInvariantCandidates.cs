@@ -1,15 +1,9 @@
 namespace SharpProof.Worker;
 
-// Candidate loop invariants. Candidates are untrusted guesses: the solver keeps
-// only those whose every checkpoint the kernel proves.
 internal static class LoopInvariantCandidates
 {
     internal const int MaximumPerLoop = 48;
 
-    // Each integer the loop carries (in a variable or a field it stores to) is
-    // compared with the integers it reads but does not write, the other
-    // integers it carries, zero and the constants of its conditions; each
-    // boolean it carries is guessed true and false.
     internal static ImmutableArray<PassiveLoopCutter.Invariant> Generate(PassiveCallableCandidate candidate,
         ImmutableArray<PassiveLoopCutter.Loop> loops, CancellationToken cancellationToken)
     {
@@ -48,10 +42,6 @@ internal static class LoopInvariantCandidates
         return invariants.ToImmutable();
     }
 
-    // The state a loop carries (its writes that are also set before it, and
-    // the fields it stores to) and its anchors (what it reads but does not
-    // write, those fields as the callable entered, and its conditions'
-    // constants).
     internal static (ImmutableArray<IrTerm> Tracked, ImmutableArray<IrTerm> Anchors) State(PassiveCallableCandidate candidate,
         PassiveLoopCutter.Loop loop, CancellationToken cancellationToken)
     {
@@ -78,8 +68,6 @@ internal static class LoopInvariantCandidates
                 };
                 if (instruction is IrAssignInstruction copy)
                 {
-                    // A variable the loop only ever sets to one unwritten
-                    // variable is that variable wherever the loop reads it.
                     var source = copy.Value is IrVariableTerm { Variable: var original } && !written.Contains(original) ? copy.Value : null;
                     copies[copy.Target] = copies.TryGetValue(copy.Target, out var previous) && previous?.Id != source?.Id ? null : source;
                 }
@@ -110,8 +98,6 @@ internal static class LoopInvariantCandidates
                 }
             }
         }
-        // Only state that enters the loop can be checked on its entry edges:
-        // a variable the loop writes must also be set before it.
         var entering = new HashSet<IrVarId>();
         foreach (var parameter in candidate.Parameters)
         {
@@ -129,7 +115,6 @@ internal static class LoopInvariantCandidates
                 { entering.Add(assign.Target); }
             }
         }
-        // A field read through an input's Old snapshot is its entry value.
         var snapshots = new Dictionary<IrVarId, IrTerm>(candidate.Parameters.Length * 2);
         foreach (var parameter in candidate.Parameters)
         {
@@ -138,7 +123,6 @@ internal static class LoopInvariantCandidates
             snapshots.Add(parameter.Current, old);
         }
         var entered = loop.Fields.Select(field => IrSubstitution.Substitute(factory, field, snapshots)).Where(field => !loop.Fields.Contains(field));
-        // The length of an array the loop does not replace is fixed.
         var resolved = new Dictionary<IrVarId, IrTerm>();
         foreach (var pair in copies)
         {

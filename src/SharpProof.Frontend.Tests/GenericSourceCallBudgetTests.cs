@@ -7,20 +7,34 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
+[TestFixture]
 public sealed class GenericSourceCallBudgetTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void ScalarTypeSpecializationRespectsTheSharedConstructionLimit(bool containingType)
+    public async Task ScalarTypeSpecializationRespectsTheSharedConstructionLimit(bool containingType)
     {
-        var helper = containingType ? "static class Reader<T> { public static T Reset() => default(T); }" : "static T Reset<T>() => default(T);";
-        var tree = CSharpSyntaxTree.ParseText("public static class Subject { public static int Target() => " +
-            (containingType ? "Reader<int>.Reset()" : "Reset<int>()") + "; " + helper + " }");
-        var compilation = CSharpCompilation.Create("GenericBudget", [tree], TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var helper = containingType
+            ? "static class Reader<T> { public static T Reset() => default(T); }"
+            : "static T Reset<T>() => default(T);";
+        var tree = CSharpSyntaxTree.ParseText(
+            "public static class Subject { public static int Target() => "
+                + (containingType ? "Reader<int>.Reset()" : "Reset<int>()")
+                + "; "
+                + helper
+                + " }"
+        );
+        var compilation = CSharpCompilation.Create(
+            "GenericBudget",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method =>
-            method.Identifier.ValueText == "Target");
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single(method => method.Identifier.ValueText == "Target");
         var invocation = (IInvocationOperation)model.GetOperation(syntax.ExpressionBody!.Expression)!;
         var successful = false;
         for (var available = 0; available <= 128; available++)
@@ -44,6 +58,7 @@ public sealed class GenericSourceCallBudgetTests
                 Assert.That(graph, Is.Null);
             }
         }
+
         Assert.That(successful, Is.True, "This small closed scalar helper must fit an ordinary construction allowance.");
     }
 }

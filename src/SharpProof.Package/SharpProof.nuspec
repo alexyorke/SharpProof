@@ -10,7 +10,7 @@
     <icon>icon.png</icon>
     <projectUrl>$projecturl$</projectUrl>
     <description>Checks C# contracts at build time with an SMT solver: postconditions, call preconditions, purity, effects, allocations, exceptions, capabilities and resource bounds. One PackageReference adds the contract API, analyzers and automatic MSBuild verification on Windows, macOS, Linux (glibc and Alpine/musl), and FreeBSD on x64/ARM64. Code it cannot prove is reported as incomplete, never as proven.</description>
-    <releaseNotes>Verification is enabled by default using .NET SDK 8.0.400+ or Visual Studio 2022 17.11+/2026 on Windows, macOS, Linux (glibc and Alpine/musl), and FreeBSD x64/ARM64. Explicit advisory or off profiles retain portable analyzer-only workflows.</releaseNotes>
+    <releaseNotes>Verification is enabled by default using .NET SDK 9.0.300+ or Visual Studio 2022 17.14+/2026 on Windows, macOS, Linux (glibc and Alpine/musl), and FreeBSD x64/ARM64. Explicit advisory or off profiles retain portable analyzer-only workflows.</releaseNotes>
     <copyright>$copyright$</copyright>
     <tags>SharpProof Roslyn Analyzer Purity StaticAnalysis MethodEffects Capabilities ZeroAllocations ExceptionContracts Preconditions Contracts</tags>
     <repository type="$repositorytype$" url="$repositoryurl$" commit="$repositorycommit$" />
@@ -22,7 +22,7 @@
   </metadata>
   <files>
     <file src="README.md" />
-    <file src="..\..\eng\branding\icon.png" target="" />
+    <file src="icon.png" target="" />
     <file src="..\..\LICENSE" />
     <file src="..\..\THIRD-PARTY-NOTICES.txt" />
   </files>

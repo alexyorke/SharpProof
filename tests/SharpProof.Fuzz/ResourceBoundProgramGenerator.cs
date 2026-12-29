@@ -3,10 +3,6 @@ using System.Globalization;
 
 namespace SharpProof.Fuzz;
 
-// Each shape is one bit of the coverage masks. The first four must keep proving.
-// The written and allocating shapes need not: a local written in an enclosing
-// loop and an allocation in an uncharged size are where the analysis can claim
-// less than the runtime spends, so they are generated to be Unknown or correct.
 internal enum ResourceBoundShape
 {
     NestedLoops,
@@ -29,9 +25,6 @@ internal sealed record ResourceBoundCase(int Ordinal, ResourceBoundShape Shape, 
     internal string Name => "Target" + Ordinal.ToString(CultureInfo.InvariantCulture);
 }
 
-// Every statement stays inside the analysis's closed proof rules, except the one
-// shape a hazardous case exists to test. A wider grammar would only make the
-// method Unknown, and an Unknown method has no bound to compare with the runtime.
 internal sealed class ResourceBoundProgramGenerator
 {
     private const int MaximumDepth = 3;
@@ -124,8 +117,6 @@ internal sealed class ResourceBoundProgramGenerator
             case 7:
                 return $"int {counter} = {Size()}; while ({counter} > {Literal(0, 2)}) {{ {Body(counter, depth, core)} {counter}--; }}";
             default:
-                // The write is sound here because the declaration above runs
-                // again on each enclosing iteration.
                 return $"int {counter} = {Size()}; while ({counter} > 0) {{ {Body(counter, depth, core)} {counter} -= {Literal(1, 2)}; }} {counter} = {Restored()};";
         }
     }

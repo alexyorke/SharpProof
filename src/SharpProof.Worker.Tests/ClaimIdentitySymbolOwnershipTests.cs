@@ -1,4 +1,3 @@
-using SharpProof.Ir;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -7,6 +6,7 @@ using Microsoft.CodeAnalysis.VisualBasic;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
 using SharpProof.CompilerCollector;
+using SharpProof.Ir;
 
 namespace SharpProof.Worker.Test;
 
@@ -79,8 +79,9 @@ public sealed class ClaimIdentitySymbolOwnershipTests
     [TestCase("VisualBasic", "constructed-original", true, 0)]
     public void TypeParameterOwnerDepthUsesSemanticDefinitions(string language, string relation, bool expected, int expectedDepth)
     {
-        System.ArgumentNullException.ThrowIfNull(relation);
-        System.ArgumentNullException.ThrowIfNull(language);
+        ArgumentNullException.ThrowIfNull(relation);
+        ArgumentNullException.ThrowIfNull(language);
+
         var compilation = CreateCompilation(language, language == "CSharp" ? CSharpTypes : VisualBasicTypes);
         var outer = TypeOwner(compilation.GetTypeByMetadataName("Outer`1")!);
         var middle = TypeOwner(compilation.GetTypeByMetadataName("Outer`1+Middle`1")!);
@@ -94,7 +95,7 @@ public sealed class ClaimIdentitySymbolOwnershipTests
             "outer" => outer,
             "sibling" => sibling,
             "unrelated" => unrelated,
-            _ => leaf
+            _ => leaf,
         };
         if (relation == "constructed-original")
         {
@@ -110,6 +111,7 @@ public sealed class ClaimIdentitySymbolOwnershipTests
         }
 
         var actual = ClaimIdentitySymbolOwnership.TryGetContainingTypeDepth(source, candidate, out var depth);
+
         Assert.That(actual, Is.EqualTo(expected));
         Assert.That(depth, Is.EqualTo(expectedDepth));
     }
@@ -120,28 +122,42 @@ public sealed class ClaimIdentitySymbolOwnershipTests
     [TestCase("partial-implementation", true, 2)]
     [TestCase("self", false, 3)]
     [TestCase("sibling", false, 3)]
-    public void LocalMethodOwnerDepthPreservesPartialAndGenericNormalization(string relation, bool expected, int expectedDepth)
+    public async Task LocalMethodOwnerDepthPreservesPartialAndGenericNormalization(string relation, bool expected, int expectedDepth)
     {
-        System.ArgumentNullException.ThrowIfNull(relation);
+        ArgumentNullException.ThrowIfNull(relation);
+
         var compilation = CreateCompilation("CSharp", CSharpMethods);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var locals = ImmutableDictionaryCapture.Create(tree.GetRoot().DescendantNodes().OfType<LocalFunctionStatementSyntax>(), syntax => syntax.Identifier.ValueText, syntax => MethodOwner((IMethodSymbol)model.GetDeclaredSymbol(syntax)!));
+        var locals = ImmutableDictionaryCapture.Create(
+            (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+                .DescendantNodes()
+                .OfType<LocalFunctionStatementSyntax>(),
+            syntax => syntax.Identifier.ValueText,
+            syntax => MethodOwner((IMethodSymbol)model.GetDeclaredSymbol(syntax)!)
+        );
         var source = locals["Leaf"];
         var parent = locals["Parent"];
-        var definition = MethodOwner(compilation.GetTypeByMetadataName("HostContainer")!.GetMembers("Host")
-            .OfType<IMethodSymbol>().Single(method => method.PartialImplementationPart != null));
+        var definition = MethodOwner(
+            compilation
+                .GetTypeByMetadataName("HostContainer")!
+                .GetMembers("Host")
+                .OfType<IMethodSymbol>()
+                .Single(method => method.PartialImplementationPart != null)
+        );
         var implementation = definition.PartialImplementationPart!;
+
         Assert.That(SymbolEqualityComparer.Default.Equals(source.ContainingSymbol, parent), Is.True);
         Assert.That(SymbolEqualityComparer.Default.Equals(parent.ContainingSymbol, implementation), Is.True);
         Assert.That(SymbolEqualityComparer.Default.Equals(definition, implementation), Is.False);
+
         var candidate = relation switch
         {
             "partial-definition" => definition,
             "partial-implementation" => MethodOwner(implementation),
             "self" => source,
             "sibling" => locals["Sibling"],
-            _ => parent
+            _ => parent,
         };
         if (relation == "parent-constructed")
         {
@@ -153,6 +169,7 @@ public sealed class ClaimIdentitySymbolOwnershipTests
         }
 
         var actual = ClaimIdentitySymbolOwnership.TryGetContainingMethodDepth(source, candidate, out var depth);
+
         Assert.That(actual, Is.EqualTo(expected));
         Assert.That(depth, Is.EqualTo(expectedDepth));
     }
@@ -161,11 +178,13 @@ public sealed class ClaimIdentitySymbolOwnershipTests
     [TestCase("unrelated")]
     public void VisualBasicOrdinaryMethodsHaveNoMethodAncestor(string relation)
     {
-        System.ArgumentNullException.ThrowIfNull(relation);
+        ArgumentNullException.ThrowIfNull(relation);
+
         var compilation = CreateCompilation("VisualBasic", VisualBasicMethods);
         var type = compilation.GetTypeByMetadataName("HostContainer")!;
         var source = MethodOwner(type.GetMembers("Host").OfType<IMethodSymbol>().Single());
         var candidate = relation == "self" ? source : MethodOwner(type.GetMembers("Other").OfType<IMethodSymbol>().Single());
+
         Assert.That(source.ContainingSymbol, Is.InstanceOf<INamedTypeSymbol>());
         Assert.That(ClaimIdentitySymbolOwnership.TryGetContainingMethodDepth(source, candidate, out var depth), Is.False);
         Assert.That(depth, Is.EqualTo(1));
@@ -173,7 +192,7 @@ public sealed class ClaimIdentitySymbolOwnershipTests
 
     private static INamedTypeSymbol TypeOwner(INamedTypeSymbol type)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
         var parameter = type.TypeParameters.Single();
         Assert.That(parameter.TypeParameterKind, Is.EqualTo(TypeParameterKind.Type));
         Assert.That(SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, type), Is.True);
@@ -182,7 +201,7 @@ public sealed class ClaimIdentitySymbolOwnershipTests
 
     private static IMethodSymbol MethodOwner(IMethodSymbol method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var parameter = method.TypeParameters.Single();
         Assert.That(parameter.TypeParameterKind, Is.EqualTo(TypeParameterKind.Method));
         Assert.That(SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, method), Is.True);
@@ -191,18 +210,26 @@ public sealed class ClaimIdentitySymbolOwnershipTests
 
     private static Compilation CreateCompilation(string language, string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
-        System.ArgumentNullException.ThrowIfNull(language);
-        Compilation compilation = language == "CSharp"
-            ? CSharpCompilation.Create("ClaimIdentityOwnership", [CSharpSyntaxTree.ParseText(source,
-                new CSharpParseOptions(Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp12))], TestMetadataReferences.Platform,
-                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release))
-            : VisualBasicCompilation.Create("ClaimIdentityOwnership", [VisualBasicSyntaxTree.ParseText(source)], TestMetadataReferences.Platform,
-                new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(language);
+        Compilation compilation =
+            language == "CSharp"
+                ? CSharpCompilation.Create(
+                    "ClaimIdentityOwnership",
+                    [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp12))],
+                    TestMetadataReferences.Platform,
+                    new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
+                )
+                : VisualBasicCompilation.Create(
+                    "ClaimIdentityOwnership",
+                    [VisualBasicSyntaxTree.ParseText(source)],
+                    TestMetadataReferences.Platform,
+                    new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
+                );
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         return compilation;
     }
 }

@@ -27,11 +27,6 @@ internal sealed record LibraryBuildReport(
     public ImmutableSortedDictionary<string, int> Diagnostics { get; init; } = Diagnostics ?? throw new ArgumentNullException(nameof(Diagnostics));
 }
 
-// Builds one pinned source as a user would: its whole pinned tree, with
-// [EnforcePure] on every method the importer could select, as a project that
-// references the SharpProof package from a local feed, verified in advisory
-// mode. The report records what such a build costs and finds. It is
-// advisory: only a build that crashes, or runs out of time, fails it.
 internal static partial class LibraryBuild
 {
     internal const long ManifestLimitBytes = 32L * 1024 * 1024;
@@ -62,8 +57,6 @@ internal static partial class LibraryBuild
             .Select(static match => match.Groups["version"].Value)
             .SingleOrDefault() ?? throw new InvalidDataException("The feed has no single SharpProof package: " + feed);
         Directory.CreateDirectory(output);
-        // Restored packages and build outputs stay in a private workspace;
-        // only reports and the worker result are exported.
         var work = Path.Combine(root, "artifacts", "tmp", "library-" + sourceId);
         if (Directory.Exists(work))
         {
@@ -71,20 +64,17 @@ internal static partial class LibraryBuild
         }
         var result = Path.Combine(output, "result.json");
         var manifest = Path.Combine(work, "compiler-manifest.json");
-        // A run that stops before verification must not report an earlier run's result.
         File.Delete(result);
         var project = Path.Combine(work, "project");
         Directory.CreateDirectory(project);
-        // Stand alone like a user's project: do not inherit the repository's
-        // build or central package configuration.
         foreach (var name in (string[])["Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props"])
         {
             await File.WriteAllTextAsync(Path.Combine(work, name), name == "Directory.Packages.props"
                 ? "<Project><PropertyGroup><ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally></PropertyGroup></Project>\n"
                 : "<Project />\n", new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
         }
-        var methods = WriteProject(root, sourceId, project, version, result, manifest, cancellationToken);
-        var config = WriteNuGetConfig(work, feed);
+        var methods = await WriteProjectAsync(root, sourceId, project, version, result, manifest, cancellationToken);
+        var config = await WriteNuGetConfigAsync(work, feed, cancellationToken).ConfigureAwait(false);
         var packages = Path.Combine(work, "packages");
         var projectFile = Path.Combine(project, "Library.csproj");
 
@@ -102,7 +92,7 @@ internal static partial class LibraryBuild
             if (exitCode == 0)
             {
                 exitCode = await DotNetAsync(work, log, timeout.Token, "build", projectFile, "--configuration", "Release",
-                    "--no-restore", "--nologo", "-p:UseSharedCompilation=false").ConfigureAwait(false);
+                    "--no-restore", "--nologo").ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -118,10 +108,6 @@ internal static partial class LibraryBuild
             .GroupBy(static key => key, StringComparer.Ordinal)
             .ToImmutableSortedDictionary(static group => group.Key, static group => group.Count(), StringComparer.Ordinal);
         var results = response?.ClaimResults ?? [];
-        // A build that fails only on refuted claims (SP0051) or on the
-        // compiler manifest size limit (SP0049 with that message) is a
-        // finding. Any other error, including an SP0049 for an unexpected
-        // collector exception, is a crash.
 
         var report = new LibraryBuildReport(
             sourceId,
@@ -162,10 +148,10 @@ internal static partial class LibraryBuild
             error.Groups["id"].Value == "SP0049" && error.Groups["message"].Value.Contains("byte limit", StringComparison.Ordinal));
     }
 
-    private static int WriteProject(string root, string sourceId, string project, string version, string result, string manifest,
+    private static async Task<int> WriteProjectAsync(string root, string sourceId, string project, string version, string result, string manifest,
         CancellationToken cancellationToken)
     {
-        var document = OpenSourceCorpusCatalog.Load(root);
+        var document = await OpenSourceCorpusCatalog.LoadAsync(root, cancellationToken).ConfigureAwait(false);
         var whole = NativeEffectOracleGate.ExpandToWholeSource(document, sourceId, cancellationToken);
         var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(whole, cancellationToken, purity: true);
         var ordinal = 0;
@@ -182,7 +168,8 @@ internal static partial class LibraryBuild
                 throw new InvalidDataException("A pinned source path leaves the project: " + tree.FilePath);
             }
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, tree.GetText(cancellationToken).ToString(), new UTF8Encoding(false));
+            var source = await tree.GetTextAsync(cancellationToken).ConfigureAwait(false);
+            await File.WriteAllTextAsync(path, source.ToString(), new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
         }
         var options = OpenSourceCorpusCatalog.GetCompilationOptions(document, sourceId);
         static string Escape(string value)
@@ -211,11 +198,11 @@ internal static partial class LibraryBuild
               </ItemGroup>
             </Project>
             """;
-        File.WriteAllText(Path.Combine(project, "Library.csproj"), text, new UTF8Encoding(false));
+        await File.WriteAllTextAsync(Path.Combine(project, "Library.csproj"), text, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
         return whole.Methods.Length;
     }
 
-    private static string WriteNuGetConfig(string work, string feed)
+    private static async Task<string> WriteNuGetConfigAsync(string work, string feed, CancellationToken cancellationToken)
     {
         var path = Path.Combine(work, "NuGet.config");
         var text = $"""
@@ -237,7 +224,7 @@ internal static partial class LibraryBuild
               </packageSourceMapping>
             </configuration>
             """;
-        File.WriteAllText(path, text, new UTF8Encoding(false));
+        await File.WriteAllTextAsync(path, text, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
         return path;
     }
 

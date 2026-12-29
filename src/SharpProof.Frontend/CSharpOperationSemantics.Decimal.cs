@@ -1,7 +1,5 @@
 namespace SharpProof.Frontend;
 
-// Built-in decimal operators run no user code, write nothing and allocate
-// nothing, but some throw. The values they compute are unknown to the IR.
 internal static partial class CSharpOperationSemantics
 {
     internal static bool IsDecimalBinary(IBinaryOperation binary)
@@ -32,8 +30,6 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsDecimalCompound(ICompoundAssignmentOperation compound, bool allowLifted)
     {
         compound = RepositoryParameterGuard.NotNull(compound, nameof(compound));
-        // Lifted decimal stores use direct variable storage, including the
-        // capture Roslyn uses for a branching right operand.
         var lifted = compound.IsLifted && allowLifted &&
             compound.Target is ILocalReferenceOperation or IParameterReferenceOperation or IFlowCaptureReferenceOperation;
         var result = lifted ? CompilerIdentityBridge.GetNullableUnderlyingType(compound.Type) : compound.Type;
@@ -44,9 +40,6 @@ internal static partial class CSharpOperationSemantics
                 BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder;
     }
 
-    // What a decimal arithmetic operator may throw. Decimal overflows in every
-    // context, checked or not. `/` and `%` also reject a zero divisor, which a
-    // nonzero constant is not. Comparisons and unary `+` and `-` never throw.
     internal static ImmutableArray<IrExceptionKind> DecimalFaults(BinaryOperatorKind kind, IOperation? divisor)
     {
         return kind switch

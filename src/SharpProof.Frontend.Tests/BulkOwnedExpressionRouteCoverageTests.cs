@@ -9,26 +9,37 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class BulkOwnedExpressionRouteCoverageTests
 {
-
     [Test]
-    public void RealOpaqueArgumentBoxingRetainsUnsupportedStructUnboxingChild()
+    public async Task RealOpaqueArgumentBoxingRetainsUnsupportedStructUnboxingChild()
     {
-        using var subject = TypedProgramSubject.Create("object Target(object value) => System.Runtime.CompilerServices.RuntimeHelpers.GetObjectValue(new System.DateTime(((long[][])value)[0][0]));");
+        using var subject = TypedProgramSubject.Create(
+            "object Target(object value) => System.Runtime.CompilerServices.RuntimeHelpers.GetObjectValue(new System.DateTime(((long[][])value)[0][0]));"
+        );
         var input = new DateTime(2020, 1, 2);
+
         Assert.That(subject.Invoke([new[] { new[] { input.Ticks } }]), Is.EqualTo(input));
         Assert.That(subject.Invoke(["word"]), Is.InstanceOf<InvalidCastException>());
+
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
+            .Single();
         var invocation = (IInvocationOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         var boxing = (IConversionOperation)invocation.Arguments.Single().Value;
+
         Assert.That(boxing.IsImplicit, Is.True);
         Assert.That(boxing.Parent, Is.InstanceOf<IArgumentOperation>());
         Assert.That(CSharpOperationSemantics.IsImplicitOpaqueBoxing(boxing, subject.Compilation), Is.True);
+
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.False);
         Assert.That(lowering.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedType));
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
+
         using var supported = TypedProgramSubject.Create("int Target(int value) => value;");
+
         Assert.That(supported.Invoke([17]), Is.EqualTo(17));
         ExactInteger(supported, [17], 17);
     }
@@ -36,8 +47,10 @@ public sealed class BulkOwnedExpressionRouteCoverageTests
     private static void ExactInteger(TypedProgramSubject subject, ImmutableArray<object> inputs, int expected)
     {
         if (inputs.IsDefault)
-        { throw new System.ArgumentNullException(nameof(inputs)); }
-        System.ArgumentNullException.ThrowIfNull(subject);
+        {
+            throw new System.ArgumentNullException(nameof(inputs));
+        }
+        ArgumentNullException.ThrowIfNull(subject);
         var lowering = subject.Lower();
         Assert.That(lowering.IsExact, Is.True);
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);

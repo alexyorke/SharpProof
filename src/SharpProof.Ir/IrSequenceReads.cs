@@ -2,8 +2,6 @@ using System.Collections;
 
 namespace SharpProof.Ir;
 
-// Reading an incoming object is observable until every path has replaced
-// the particular value with a local allocation or literal.
 internal static class IrSequenceReads
 {
     internal static ImmutableHashSet<IrInstructionId> Readers(IrProgram program, CancellationToken cancellationToken)
@@ -33,9 +31,6 @@ internal static class IrSequenceReads
                 }
             }
         }
-        // Start at the top of the must-analysis lattice and only remove
-        // facts. The entry's incoming values are never assumed fresh. A set is
-        // one bit per written variable: large bodies have thousands of both.
         var outgoing = ImmutableDictionary.CreateBuilder<IrBlockId, BitArray>();
         foreach (var block in program.Blocks)
         { outgoing.Add(block.Id, new BitArray(variables.Count, true)); }
@@ -118,7 +113,6 @@ internal static class IrSequenceReads
         ArgumentNullGuard.NotNull(instruction, nameof(instruction));
         ArgumentNullGuard.NotNull(variables, nameof(variables));
         ArgumentNullGuard.NotNull(fresh, nameof(fresh));
-        // Evaluate assignment provenance before removing the old target value.
         var local = instruction is IrAllocationInstruction ||
             instruction is IrAssignInstruction assign && IsLocal(assign.Value, variables, fresh);
         foreach (var variable in IrInstructionFacts.WrittenVariables(instruction))

@@ -5,8 +5,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.CompilerArtifact;
 
-// Optional candidate evidence. This graph is independent of the authoritative
-// legacy graph and is decoded once with its owning manifest callable.
 internal static class CompilerTotalCallableArtifactCodec
 {
     internal static CompilerTotalCallableArtifact? Encode(CompilerTotalCallablePreparation? preparation)
@@ -23,7 +21,6 @@ internal static class CompilerTotalCallableArtifactCodec
         { return null; }
         var artifact = EncodeCore(preparation.Program.Factory, preparation.Program, preparation.Parameters, preparation.Result,
             preparation.Clauses, preparation.IsBodyAbstraction, preparation.CallPreconditions, cancellationToken);
-        // A program with a term the worker cannot read has no artifact.
         return !artifact.Graph!.Terms.All(term => SupportedTermEvidence(artifact.Graph, term)) ? null : artifact with
         {
             EffectsCompleteAtEntry = preparation.EffectsCompleteAtEntry,
@@ -53,8 +50,6 @@ internal static class CompilerTotalCallableArtifactCodec
             ? null : artifact with { HasReceiver = preparation.HasReceiver };
     }
 
-    // Opaque values are owned instance field reads or immutable framework
-    // comparer caches. Neither case admits an arbitrary executable call.
     private static bool IsDefaultComparerValue(PortableIrGraph graph, PortableIrTerm term)
     {
         return term.A >= 0 && term.A < graph.Members.Length && graph.Members[term.A] is { IsStatic: true } member &&
@@ -77,9 +72,6 @@ internal static class CompilerTotalCallableArtifactCodec
                 IrTypeKind.Sequence;
     }
 
-    // The terms the worker encodes. The encoder applies the same test, so a
-    // callable whose graph has another term gets no Total program (its claims
-    // stay Unknown) instead of a manifest no worker can read.
     private static bool SupportedTermEvidence(PortableIrGraph graph, PortableIrTerm term)
     {
         return term.Kind is IrTermKind.Boolean or IrTermKind.Integer or IrTermKind.String or IrTermKind.Variable or IrTermKind.Null or IrTermKind.EmptyArray or IrTermKind.Length or IrTermKind.SequenceAccess or IrTermKind.Unary or
@@ -97,8 +89,6 @@ internal static class CompilerTotalCallableArtifactCodec
                         IrBinaryOperator.StringEquals);
     }
 
-    // The Requires another project exports: canonical parameters and Requires
-    // clauses only, with no receiver, assumption or claim binding.
     internal static CompilerTotalCallableArtifact EncodeExport(IrFactory factory, ImmutableArray<CompilerTotalParameter> parameters,
         ImmutableArray<CompilerTotalClause> clauses, CancellationToken cancellationToken)
     {
@@ -118,8 +108,6 @@ internal static class CompilerTotalCallableArtifactCodec
         public ImmutableArray<CompilerTotalClause> Clauses { get; init; } = Clauses.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(Clauses)) : Clauses;
     }
 
-    // Validates an exported payload as strictly as a manifest entry: closed
-    // predicates over entry parameters, and no opaque reads at all.
     internal static DecodedExport DecodeExport(CompilerTotalCallableArtifact artifact, CancellationToken cancellationToken)
     {
         artifact = RepositoryParameterGuard.NotNull(artifact, nameof(artifact));
@@ -278,7 +266,6 @@ internal static class CompilerTotalCallableArtifactCodec
         Require(artifact.Parameters.All(parameter => parameter != null) && artifact.Clauses.All(clause => clause != null) &&
             artifact.CallPreconditions.All(call => call != null),
             "The Total callable metadata contains a missing row.");
-        // Reject cheap Total bounds before portable materialization/re-encoding.
         var graph = artifact.Graph;
         if (graph.Roots.IsDefault || graph.Blocks.IsDefault)
         { throw new InvalidDataException("The Total graph is incomplete."); }
@@ -447,8 +434,6 @@ internal static class CompilerTotalCallableArtifactCodec
         var reads = artifact.Graph.Terms.Where(term => term.Kind == IrTermKind.Variable)
             .Select(term => decoded.Variables[term.A]).ToImmutableHashSet();
         var writers = ImmutableDictionary.CreateBuilder<IrVarId, int>();
-        // ValidateProgram has already rejected loads and calls with a target.
-        // Enumerate only the writes admitted by the Total source model.
         foreach (var instruction in decoded.Instructions)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -720,8 +705,6 @@ internal static class CompilerTotalCallableArtifactCodec
                 cancellationToken.ThrowIfCancellationRequested();
                 Require(IsSourceInstruction(instruction, result, parameters),
                     "The Total source program contains unsupported executable evidence.");
-                // CFG lowering retains disconnected empty exit blocks. A
-                // value-bearing return still must match the canonical result.
                 if (instruction is IrReturnInstruction { Value: not null } returned)
                 {
                     Require(returned.Value?.Type == resultType, "The Total return type disagrees with its canonical result.");
@@ -779,17 +762,13 @@ internal static class CompilerTotalCallableArtifactCodec
     {
         if (instruction is IrHavocInstruction havoc)
         {
-            // Forgetting all memory, which only makes facts unknown.
             if (havoc.HavocKind == IrHavocKind.Memory)
             { return havoc.Origin == IrHavocOrigin.Approximation && havoc.Variables.IsEmpty; }
-            // One approximated temporary: a delegate-emission choice or an
-            // unmodeled heap value. Parameters and result storage stay exact.
             return havoc.HavocKind == IrHavocKind.Variables && havoc.Origin == IrHavocOrigin.Approximation &&
                 havoc.Variables.Length == 1 &&
                 havoc.Variables[0] != result && !parameters.Any(parameter => havoc.Variables[0] == parameter.Entry ||
                     havoc.Variables[0] == parameter.Current || havoc.Variables[0] == parameter.Old);
         }
-        // An opaque call is an effect site only; its result is a separate havoc.
         if (instruction is IrCallInstruction call)
         { return call.Receiver == null && call.Target == null; }
         return instruction.Kind is IrInstructionKind.Allocate or IrInstructionKind.Write or IrInstructionKind.Lock or IrInstructionKind.Assign or
@@ -838,8 +817,6 @@ internal static class CompilerTotalCallableArtifactCodec
     private static void ValidateCyclicProgram(IrProgram program, IrVarId? result,
         IEnumerable<CompilerTotalParameter> parameters, int pointCount, CancellationToken cancellationToken)
     {
-        // Explore both pending-throw states. This is the finite fixed point of
-        // the existing AND join: any nonthrowing incoming path forbids an exit.
         var resultType = result is { } variable ? program.Factory.GetVariableInfo(variable).Type : (IrTypeId?)null;
         var pending = ImmutableQueue<(IrBlockId Block, bool Thrown, bool Body)>.Empty;
         var visited = ImmutableHashSet.CreateBuilder<(IrBlockId Block, bool Thrown, bool Body)>();
@@ -894,9 +871,6 @@ internal static class CompilerTotalCallableArtifactCodec
         }
         if (pointCount == 0)
         { return; }
-        // Before the first body instruction, only canonical initialization,
-        // point filters and unconditional links belong to a direct prologue.
-        // Its single path must be finite, and contain every declared point.
         var entry = program.GetBlock(program.Entry);
         var initializationCount = 0;
         foreach (var parameter in canonicalParameters)

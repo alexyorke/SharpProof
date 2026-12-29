@@ -15,7 +15,7 @@ public sealed class TotalContractInvocationMaterializationAdditionalMatrixTests
     [
         BoundContractKind.Requires,
         BoundContractKind.Assume,
-        BoundContractKind.Ensures
+        BoundContractKind.Ensures,
     ];
 
     private const string BoundedDiagnostic = "[condition exceeds the display limit]";
@@ -24,7 +24,7 @@ public sealed class TotalContractInvocationMaterializationAdditionalMatrixTests
     [
         BoundedDiagnostic,
         "second",
-        "Contract.Result<bool>() == Contract.Old(first)"
+        "Contract.Result<bool>() == Contract.Old(first)",
     ];
 
     private const string SourceText = """
@@ -95,39 +95,61 @@ public sealed class TotalContractInvocationMaterializationAdditionalMatrixTests
         var compilation = Compile(SourceText);
         var factory = new IrFactory();
         var target = Method(compilation, "DirectCases", "UnsupportedNonRequires");
-        var resolution = EffectiveContractSourceResolver.ForCompilation(compilation, TestContext.CurrentContext.CancellationToken).Resolve(target, implementationBody: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var resolution = EffectiveContractSourceResolver
+            .ForCompilation(compilation, TestContext.CurrentContext.CancellationToken)
+            .Resolve(target, implementationBody: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(resolution.Failure, Is.EqualTo(ContractBindingFailure.None));
+
         var candidates = Candidates(resolution);
+
         Assert.That(candidates.Select(static candidate => candidate.Kind), Is.EqualTo(ThreeClauseKinds));
+
         var api = ContractApiSymbols.TryCreate(compilation)!;
         var intrinsics = new ContractIntrinsicValidator(api);
 
         var unsupportedAssume = TotalContractInvocationMaterialization.Bind(
-            new TotalLoweringContext(factory, target), api, intrinsics, resolution,
-            OfKind(candidates, BoundContractKind.Assume), requiresOnly: false);
+            new TotalLoweringContext(factory, target),
+            api,
+            intrinsics,
+            resolution,
+            OfKind(candidates, BoundContractKind.Assume),
+            requiresOnly: false
+        );
+
         Assert.That(unsupportedAssume.Failure, Is.EqualTo(ContractBindingFailure.UnsupportedExpression));
         Assert.That(unsupportedAssume.Clauses, Is.Empty);
 
         var unsupportedEnsures = TotalContractInvocationMaterialization.Bind(
-            new TotalLoweringContext(factory, target), api, intrinsics, resolution,
-            OfKind(candidates, BoundContractKind.Ensures), requiresOnly: false);
+            new TotalLoweringContext(factory, target),
+            api,
+            intrinsics,
+            resolution,
+            OfKind(candidates, BoundContractKind.Ensures),
+            requiresOnly: false
+        );
+
         Assert.That(unsupportedEnsures.Failure, Is.EqualTo(ContractBindingFailure.UnsupportedExpression));
         Assert.That(unsupportedEnsures.Clauses, Is.Empty);
 
         var filtered = TotalContractInvocationMaterialization.Bind(
-            new TotalLoweringContext(factory, target), api, intrinsics, resolution,
-            candidates, requiresOnly: true);
+            new TotalLoweringContext(factory, target),
+            api,
+            intrinsics,
+            resolution,
+            candidates,
+            requiresOnly: true
+        );
+
         Assert.That(filtered.Failure, Is.EqualTo(ContractBindingFailure.None));
         Assert.That(filtered.Clauses, Has.Length.EqualTo(1));
         Assert.That(filtered.Clauses[0].Kind, Is.EqualTo(BoundContractKind.Requires));
-        Assert.That(filtered.Clauses[0].SourceSyntax!.Span,
-            Is.EqualTo(candidates[0].Invocation.Syntax.Span));
+        Assert.That(filtered.Clauses[0].SourceSyntax!.Span, Is.EqualTo(candidates[0].Invocation.Syntax.Span));
 
-        var publicRequires = new TotalContractBinder(compilation, factory).BindTotalRequires(
-            new TotalLoweringContext(factory, target));
+        var publicRequires = new TotalContractBinder(compilation, factory).BindTotalRequires(new TotalLoweringContext(factory, target));
+
         Assert.That(publicRequires.Failure, Is.EqualTo(ContractBindingFailure.None));
-        Assert.That(publicRequires.Clauses.Select(static clause => clause.Kind),
-            Is.EqualTo(RequiresOnlyKinds));
+        Assert.That(publicRequires.Clauses.Select(static clause => clause.Kind), Is.EqualTo(RequiresOnlyKinds));
     }
 
     [Test]
@@ -136,28 +158,41 @@ public sealed class TotalContractInvocationMaterializationAdditionalMatrixTests
         var compilation = Compile(SourceText);
         var factory = new IrFactory();
         var target = Method(compilation, "DirectCases", "AtomicPrefix");
-        var resolution = EffectiveContractSourceResolver.ForCompilation(compilation, TestContext.CurrentContext.CancellationToken).Resolve(target, implementationBody: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var resolution = EffectiveContractSourceResolver
+            .ForCompilation(compilation, TestContext.CurrentContext.CancellationToken)
+            .Resolve(target, implementationBody: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(resolution.Failure, Is.EqualTo(ContractBindingFailure.None));
+
         var candidates = Candidates(resolution);
+
         Assert.That(candidates.Select(static candidate => candidate.Kind), Is.EqualTo(ThreeClauseKinds));
+
         var rawInvocation = FindOrdinaryInvocation(resolution, "One");
+
         Assert.That(rawInvocation.Arguments, Has.Length.EqualTo(1));
         Assert.That(rawInvocation.Arguments[0].Value, Is.InstanceOf<ILocalReferenceOperation>());
-        Assert.That(rawInvocation.Arguments[0].Value.Type?.SpecialType,
-            Is.EqualTo(SpecialType.System_Boolean));
+        Assert.That(rawInvocation.Arguments[0].Value.Type?.SpecialType, Is.EqualTo(SpecialType.System_Boolean));
 
         var api = ContractApiSymbols.TryCreate(compilation)!;
+
         Assert.That(api.Clauses.GetClauseKind(rawInvocation.TargetMethod), Is.Null);
-        var publicResult = new TotalContractBinder(compilation, factory).BindTotal(
-            new TotalLoweringContext(factory, target));
+
+        var publicResult = new TotalContractBinder(compilation, factory).BindTotal(new TotalLoweringContext(factory, target));
+
         Assert.That(publicResult.Failure, Is.EqualTo(ContractBindingFailure.None));
         Assert.That(publicResult.Clauses.Select(static clause => clause.Kind), Is.EqualTo(ThreeClauseKinds));
 
-        var withRawLocal = candidates.Add(
-            new ContractInvocationCandidate(BoundContractKind.Requires, rawInvocation));
+        var withRawLocal = candidates.Add(new ContractInvocationCandidate(BoundContractKind.Requires, rawInvocation));
         var materialized = TotalContractInvocationMaterialization.Bind(
-            new TotalLoweringContext(factory, target), api, new ContractIntrinsicValidator(api),
-            resolution, withRawLocal, requiresOnly: false);
+            new TotalLoweringContext(factory, target),
+            api,
+            new ContractIntrinsicValidator(api),
+            resolution,
+            withRawLocal,
+            requiresOnly: false
+        );
+
         Assert.That(materialized.Failure, Is.EqualTo(ContractBindingFailure.UnsupportedExpression));
         Assert.That(materialized.Clauses, Is.Empty);
     }
@@ -169,45 +204,66 @@ public sealed class TotalContractInvocationMaterializationAdditionalMatrixTests
         var factory = new IrFactory();
         var staticTarget = Method(compilation, "StaticTarget", "Run");
         var instanceTarget = Method(compilation, "InstanceTarget", "Run");
+
         Assert.That(staticTarget.IsStatic, Is.True);
         Assert.That(instanceTarget.IsStatic, Is.False);
 
         var resolver = EffectiveContractSourceResolver.ForCompilation(compilation, TestContext.CurrentContext.CancellationToken);
-        var staticResolution = resolver.Resolve(staticTarget, implementationBody: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var instanceResolution = resolver.Resolve(instanceTarget, implementationBody: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var staticResolution = resolver.Resolve(
+            staticTarget,
+            implementationBody: null,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        var instanceResolution = resolver.Resolve(
+            instanceTarget,
+            implementationBody: null,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(staticResolution.Failure, Is.EqualTo(ContractBindingFailure.None));
         Assert.That(instanceResolution.Failure, Is.EqualTo(ContractBindingFailure.None));
         Assert.That(staticResolution.UsesCompanion, Is.True);
         Assert.That(instanceResolution.UsesCompanion, Is.True);
         Assert.That(instanceResolution.Source.Parameters.Length, Is.EqualTo(2));
-        Assert.That(SymbolEqualityComparer.Default.Equals(
-            instanceResolution.Source.Parameters[0].Type, instanceTarget.ContainingType), Is.True);
+        Assert.That(
+            SymbolEqualityComparer.Default.Equals(instanceResolution.Source.Parameters[0].Type, instanceTarget.ContainingType),
+            Is.True
+        );
 
         var api = ContractApiSymbols.TryCreate(compilation)!;
         var intrinsics = new ContractIntrinsicValidator(api);
         var staticCandidates = Candidates(staticResolution);
         var instanceCandidates = Candidates(instanceResolution);
-        var properStatic = new TotalContractBinder(compilation, factory).BindTotal(
-            new TotalLoweringContext(factory, staticTarget));
-        var properInstance = new TotalContractBinder(compilation, factory).BindTotal(
-            new TotalLoweringContext(factory, instanceTarget));
+        var properStatic = new TotalContractBinder(compilation, factory).BindTotal(new TotalLoweringContext(factory, staticTarget));
+        var properInstance = new TotalContractBinder(compilation, factory).BindTotal(new TotalLoweringContext(factory, instanceTarget));
+
         Assert.That(properStatic.Failure, Is.EqualTo(ContractBindingFailure.None));
         Assert.That(properInstance.Failure, Is.EqualTo(ContractBindingFailure.None));
         Assert.That(properStatic.Clauses, Has.Length.EqualTo(1));
         Assert.That(properInstance.Clauses, Has.Length.EqualTo(1));
 
         var staticSourceOnInstanceTarget = TotalContractInvocationMaterialization.Bind(
-            new TotalLoweringContext(factory, instanceTarget), api, intrinsics,
-            staticResolution, staticCandidates, requiresOnly: false);
-        Assert.That(staticSourceOnInstanceTarget.Failure,
-            Is.EqualTo(ContractBindingFailure.UnsupportedTarget));
+            new TotalLoweringContext(factory, instanceTarget),
+            api,
+            intrinsics,
+            staticResolution,
+            staticCandidates,
+            requiresOnly: false
+        );
+
+        Assert.That(staticSourceOnInstanceTarget.Failure, Is.EqualTo(ContractBindingFailure.UnsupportedTarget));
         Assert.That(staticSourceOnInstanceTarget.Clauses, Is.Empty);
 
         var instanceSourceOnStaticTarget = TotalContractInvocationMaterialization.Bind(
-            new TotalLoweringContext(factory, staticTarget), api, intrinsics,
-            instanceResolution, instanceCandidates, requiresOnly: false);
-        Assert.That(instanceSourceOnStaticTarget.Failure,
-            Is.EqualTo(ContractBindingFailure.UnsupportedTarget));
+            new TotalLoweringContext(factory, staticTarget),
+            api,
+            intrinsics,
+            instanceResolution,
+            instanceCandidates,
+            requiresOnly: false
+        );
+
+        Assert.That(instanceSourceOnStaticTarget.Failure, Is.EqualTo(ContractBindingFailure.UnsupportedTarget));
         Assert.That(instanceSourceOnStaticTarget.Clauses, Is.Empty);
     }
 
@@ -219,8 +275,17 @@ public sealed class TotalContractInvocationMaterializationAdditionalMatrixTests
         var sourceTarget = Method(compilation, "StaticTarget", "Run");
         var destinationTarget = Method(compilation, "TwoParameterTarget", "Run");
         var resolver = EffectiveContractSourceResolver.ForCompilation(compilation, TestContext.CurrentContext.CancellationToken);
-        var sourceResolution = resolver.Resolve(sourceTarget, implementationBody: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var destinationResolution = resolver.Resolve(destinationTarget, implementationBody: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var sourceResolution = resolver.Resolve(
+            sourceTarget,
+            implementationBody: null,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        var destinationResolution = resolver.Resolve(
+            destinationTarget,
+            implementationBody: null,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(sourceResolution.Failure, Is.EqualTo(ContractBindingFailure.None));
         Assert.That(destinationResolution.Failure, Is.EqualTo(ContractBindingFailure.None));
         Assert.That(sourceResolution.UsesCompanion, Is.True);
@@ -230,15 +295,22 @@ public sealed class TotalContractInvocationMaterializationAdditionalMatrixTests
         Assert.That(destinationTarget.Parameters.Length, Is.EqualTo(2));
 
         var properDestination = new TotalContractBinder(compilation, factory).BindTotal(
-            new TotalLoweringContext(factory, destinationTarget));
+            new TotalLoweringContext(factory, destinationTarget)
+        );
+
         Assert.That(properDestination.Failure, Is.EqualTo(ContractBindingFailure.None));
         Assert.That(properDestination.Clauses, Has.Length.EqualTo(1));
 
         var api = ContractApiSymbols.TryCreate(compilation)!;
         var mismatched = TotalContractInvocationMaterialization.Bind(
-            new TotalLoweringContext(factory, destinationTarget), api,
-            new ContractIntrinsicValidator(api), sourceResolution,
-            Candidates(sourceResolution), requiresOnly: false);
+            new TotalLoweringContext(factory, destinationTarget),
+            api,
+            new ContractIntrinsicValidator(api),
+            sourceResolution,
+            Candidates(sourceResolution),
+            requiresOnly: false
+        );
+
         Assert.That(mismatched.Failure, Is.EqualTo(ContractBindingFailure.UnsupportedTarget));
         Assert.That(mismatched.Clauses, Is.Empty);
     }
@@ -262,21 +334,30 @@ public sealed class TotalContractInvocationMaterializationAdditionalMatrixTests
         var factory = new IrFactory();
         var target = Method(compilation, "OrderedTarget", "Run");
         var context = new TotalLoweringContext(factory, target);
-        var resolution = EffectiveContractSourceResolver.ForCompilation(compilation, TestContext.CurrentContext.CancellationToken).Resolve(target, implementationBody: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var resolution = EffectiveContractSourceResolver
+            .ForCompilation(compilation, TestContext.CurrentContext.CancellationToken)
+            .Resolve(target, implementationBody: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(resolution.Failure, Is.EqualTo(ContractBindingFailure.None));
+
         var candidates = Candidates(resolution);
+
         Assert.That(candidates.Select(static candidate => candidate.Kind), Is.EqualTo(ThreeClauseKinds));
-        Assert.That(candidates[0].Invocation.Arguments[0].Value.Syntax.Span.Length,
-            Is.GreaterThan(2048));
+        Assert.That(candidates[0].Invocation.Arguments[0].Value.Syntax.Span.Length, Is.GreaterThan(2048));
 
         var api = ContractApiSymbols.TryCreate(compilation)!;
         var result = TotalContractInvocationMaterialization.Bind(
-            context, api, new ContractIntrinsicValidator(api), resolution, candidates,
-            requiresOnly: false);
+            context,
+            api,
+            new ContractIntrinsicValidator(api),
+            resolution,
+            candidates,
+            requiresOnly: false
+        );
+
         Assert.That(result.Failure, Is.EqualTo(ContractBindingFailure.None));
         Assert.That(result.Clauses.Select(static clause => clause.Kind), Is.EqualTo(ThreeClauseKinds));
-        Assert.That(result.Clauses.Select(static clause => clause.DiagnosticText),
-            Is.EqualTo(OrderedDiagnosticTexts));
+        Assert.That(result.Clauses.Select(static clause => clause.DiagnosticText), Is.EqualTo(OrderedDiagnosticTexts));
 
         for (var index = 0; index < result.Clauses.Length; index++)
         {
@@ -290,11 +371,12 @@ public sealed class TotalContractInvocationMaterializationAdditionalMatrixTests
             Assert.That(span.Length, Is.EqualTo(invocation.Syntax.Span.Length));
             Assert.That(span.Line, Is.EqualTo(location.Line + 1));
             Assert.That(span.Column, Is.EqualTo(location.Character + 1));
-            Assert.That(span.Document, Is.EqualTo(string.IsNullOrEmpty(invocation.Syntax.SyntaxTree.FilePath)
-                ? "source" : invocation.Syntax.SyntaxTree.FilePath));
+            Assert.That(
+                span.Document,
+                Is.EqualTo(string.IsNullOrEmpty(invocation.Syntax.SyntaxTree.FilePath) ? "source" : invocation.Syntax.SyntaxTree.FilePath)
+            );
             Assert.That(operation.Description.HasValue, Is.True);
-            Assert.That(factory.GetString(operation.Description!.Value),
-                Is.EqualTo(invocation.Kind + "@" + invocation.Syntax.SpanStart));
+            Assert.That(factory.GetString(operation.Description!.Value), Is.EqualTo(invocation.Kind + "@" + invocation.Syntax.SpanStart));
             Assert.That(clause.SourceSyntax, Is.Not.Null);
             Assert.That(clause.SourceSyntax!.SyntaxTree, Is.SameAs(invocation.Syntax.SyntaxTree));
             Assert.That(clause.SourceSyntax.Span, Is.EqualTo(invocation.Syntax.Span));
@@ -308,57 +390,66 @@ public sealed class TotalContractInvocationMaterializationAdditionalMatrixTests
         var compilation = Compile(SourceText);
         var factory = new IrFactory();
         var target = Method(compilation, "StaticTarget", "Run");
-        var resolution = EffectiveContractSourceResolver.ForCompilation(compilation, TestContext.CurrentContext.CancellationToken).Resolve(target, implementationBody: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var resolution = EffectiveContractSourceResolver
+            .ForCompilation(compilation, TestContext.CurrentContext.CancellationToken)
+            .Resolve(target, implementationBody: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(resolution.Failure, Is.EqualTo(ContractBindingFailure.None));
+
         var candidates = Candidates(resolution);
         var context = new TotalLoweringContext(factory, target);
         var api = ContractApiSymbols.TryCreate(compilation)!;
         var intrinsics = new ContractIntrinsicValidator(api);
 
-        var contextException = Assert.Throws<ArgumentNullException>(new Action(() =>
-        {
-            _ = TotalContractInvocationMaterialization.Bind(
-                null!, api, intrinsics, resolution, candidates, requiresOnly: false);
-        }));
+        var contextException = Assert.Throws<ArgumentNullException>(
+            new Action(() =>
+            {
+                _ = TotalContractInvocationMaterialization.Bind(null!, api, intrinsics, resolution, candidates, requiresOnly: false);
+            })
+        );
         Assert.That(contextException!.ParamName, Is.EqualTo("context"));
 
-        var apiException = Assert.Throws<ArgumentNullException>(new Action(() =>
-        {
-            _ = TotalContractInvocationMaterialization.Bind(
-                context, null!, intrinsics, resolution, candidates, requiresOnly: false);
-        }));
+        var apiException = Assert.Throws<ArgumentNullException>(
+            new Action(() =>
+            {
+                _ = TotalContractInvocationMaterialization.Bind(context, null!, intrinsics, resolution, candidates, requiresOnly: false);
+            })
+        );
         Assert.That(apiException!.ParamName, Is.EqualTo("api"));
 
-        var intrinsicException = Assert.Throws<ArgumentNullException>(new Action(() =>
-        {
-            _ = TotalContractInvocationMaterialization.Bind(
-                context, api, null!, resolution, candidates, requiresOnly: false);
-        }));
+        var intrinsicException = Assert.Throws<ArgumentNullException>(
+            new Action(() =>
+            {
+                _ = TotalContractInvocationMaterialization.Bind(context, api, null!, resolution, candidates, requiresOnly: false);
+            })
+        );
         Assert.That(intrinsicException!.ParamName, Is.EqualTo("intrinsics"));
 
-        var resolutionException = Assert.Throws<ArgumentNullException>(new Action(() =>
-        {
-            _ = TotalContractInvocationMaterialization.Bind(
-                context, api, intrinsics, null!, candidates, requiresOnly: false);
-        }));
+        var resolutionException = Assert.Throws<ArgumentNullException>(
+            new Action(() =>
+            {
+                _ = TotalContractInvocationMaterialization.Bind(context, api, intrinsics, null!, candidates, requiresOnly: false);
+            })
+        );
         Assert.That(resolutionException!.ParamName, Is.EqualTo("resolution"));
     }
 
-    private static ImmutableArray<ContractInvocationCandidate> Candidates(
-        EffectiveContractSourceResolution resolution)
+    private static ImmutableArray<ContractInvocationCandidate> Candidates(EffectiveContractSourceResolution resolution)
     {
-        System.ArgumentNullException.ThrowIfNull(resolution);
-        return [.. resolution.Inventory.Clauses
-            .Where(static occurrence => occurrence.IsValid)
-            .Select(static occurrence => new ContractInvocationCandidate(
-                occurrence.Kind, occurrence.Invocation))];
+        ArgumentNullException.ThrowIfNull(resolution);
+        return
+        [
+            .. resolution
+                .Inventory.Clauses.Where(static occurrence => occurrence.IsValid)
+                .Select(static occurrence => new ContractInvocationCandidate(occurrence.Kind, occurrence.Invocation)),
+        ];
     }
 
     private static ImmutableArray<ContractInvocationCandidate> OfKind(
         ImmutableArray<ContractInvocationCandidate> candidates,
-        BoundContractKind kind)
+        BoundContractKind kind
+    )
     {
-
         if (candidates.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(candidates));
@@ -366,45 +457,34 @@ public sealed class TotalContractInvocationMaterializationAdditionalMatrixTests
         return [.. candidates.Where(candidate => candidate.Kind == kind)];
     }
 
-    private static IInvocationOperation FindOrdinaryInvocation(
-        EffectiveContractSourceResolution resolution,
-        string methodName)
+    private static IInvocationOperation FindOrdinaryInvocation(EffectiveContractSourceResolution resolution, string methodName)
     {
-        System.ArgumentNullException.ThrowIfNull(methodName);
-        System.ArgumentNullException.ThrowIfNull(resolution);
-        return resolution.Inventory.ImplementationBody!
-            .DescendantsAndSelf()
+        ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(resolution);
+        return resolution
+            .Inventory.ImplementationBody!.DescendantsAndSelf()
             .OfType<IInvocationOperation>()
-            .Single(invocation => invocation.TargetMethod.ContainingType.Name == "Ordinary" &&
-                invocation.TargetMethod.Name == methodName);
+            .Single(invocation => invocation.TargetMethod.ContainingType.Name == "Ordinary" && invocation.TargetMethod.Name == methodName);
     }
 
-    private static IMethodSymbol Method(
-        CSharpCompilation compilation,
-        string typeName,
-        string methodName)
+    private static IMethodSymbol Method(CSharpCompilation compilation, string typeName, string methodName)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(methodName);
-        System.ArgumentNullException.ThrowIfNull(typeName);
-        var method = compilation.GetTypeByMetadataName(typeName)!
-            .GetMembers(methodName)
-            .OfType<IMethodSymbol>()
-            .Single();
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(typeName);
+        var method = compilation.GetTypeByMetadataName(typeName)!.GetMembers(methodName).OfType<IMethodSymbol>().Single();
         Assert.That(SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, compilation.Assembly), Is.True);
         return method;
     }
 
     private static CSharpCompilation Compile(string sourceText)
     {
-        System.ArgumentNullException.ThrowIfNull(sourceText);
-        var compilation = TestCompilation.Create(
-            "TotalContractInvocationMaterializationAdditionalMatrix",
-            sourceText);
-        TestCompilation.AssertNoErrors(compilation);
+        ArgumentNullException.ThrowIfNull(sourceText);
+        var compilation = TestCompilation.Create("TotalContractInvocationMaterializationAdditionalMatrix", sourceText);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         return compilation;
     }
 }

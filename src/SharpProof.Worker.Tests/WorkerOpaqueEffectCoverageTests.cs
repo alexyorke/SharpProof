@@ -12,13 +12,14 @@ internal sealed partial class WorkerTests
     [TestCase("UsesNondeterminism", "Randomness")]
     [TestCase("UsesNativeCode", "NativeInterop")]
     [TestCase("UsesReflection", "Reflection")]
-    public async Task CompleteEffectContractAllowsReviewedOpaqueCall(
-        string effect, string capability)
+    public async Task CompleteEffectContractAllowsReviewedOpaqueCall(string effect, string capability)
     {
-        System.ArgumentNullException.ThrowIfNull(capability);
-        System.ArgumentNullException.ThrowIfNull(effect);
+        ArgumentNullException.ThrowIfNull(capability);
+        ArgumentNullException.ThrowIfNull(effect);
+
         var deterministic = effect == "UsesNondeterminism" ? "false" : "true";
-        using var project = TestProject.Create($$"""
+        using var project = await TestProject.CreateAsync(
+            $$"""
             using SharpProof.Attributes;
             public class Subject {
                 [EffectContract(
@@ -33,8 +34,10 @@ internal sealed partial class WorkerTests
                     Capabilities = SharpProofCapability.{{capability}}, Complete = true)]
                 public void Caller(object argument) { ReviewedBoundary.Invoke(); }
             }
-            """);
-        project.AddImplementationReference($$"""
+            """
+        );
+        project.AddImplementationReference(
+            $$"""
             using SharpProof.Attributes;
             public static class ReviewedBoundary {
                 [SharpProofTrusted("Reviewed external boundary for this test.")]
@@ -43,19 +46,18 @@ internal sealed partial class WorkerTests
                     IsDeterministic = {{deterministic}}, PreconditionFree = true, Complete = true)]
                 public static extern void Invoke();
             }
-            """);
-        var request = project.CreateRequest(cacheEnabled: false);
+            """
+        );
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var result = response.ClaimResults.Single(claim =>
-            GetCallableId(response, claim).Contains(".Caller(", StringComparison.Ordinal));
+        var result = response.ClaimResults.Single(claim => GetCallableId(response, claim).Contains(".Caller(", StringComparison.Ordinal));
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-            Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven),
-                WorkerProtocolJson.SerializeResponse(response));
+            Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), WorkerProtocolJson.SerializeResponse(response));
             Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.None));
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
         }

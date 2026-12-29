@@ -7,23 +7,21 @@ internal static class FrontendTestHelpers
 {
     internal static string WrapSubjectMembers(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
         return """
-            #nullable enable
-            public static class Subject {
-            """ +
-            Environment.NewLine +
-            members +
-            Environment.NewLine +
-            "}";
+                #nullable enable
+                public static class Subject {
+                """
+            + Environment.NewLine
+            + members
+            + Environment.NewLine
+            + "}";
     }
 
-    internal static IOperation? TryGetExpressionOperation(
-        SemanticModel model,
-        ExpressionSyntax expression)
+    internal static IOperation? TryGetExpressionOperation(SemanticModel model, ExpressionSyntax expression)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
-        System.ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(model);
         var operation = model.GetOperation(expression);
         if (operation != null)
         {
@@ -32,11 +30,9 @@ internal static class FrontendTestHelpers
 
         return expression switch
         {
-            CheckedExpressionSyntax checkedExpression =>
-                TryGetExpressionOperation(model, checkedExpression.Expression),
-            ParenthesizedExpressionSyntax parenthesized =>
-                TryGetExpressionOperation(model, parenthesized.Expression),
-            _ => null
+            CheckedExpressionSyntax checkedExpression => TryGetExpressionOperation(model, checkedExpression.Expression),
+            ParenthesizedExpressionSyntax parenthesized => TryGetExpressionOperation(model, parenthesized.Expression),
+            _ => null,
         };
     }
 }

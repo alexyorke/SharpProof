@@ -4,8 +4,6 @@ internal static partial class WorkerProtocolJson
 {
     private static string CreateManifestPayload(WorkerClaimManifest manifest)
     {
-        // The identity excludes its own hash and runtime assumption usage. Use the
-        // same source-generated JSON contract as the protocol, with canonical arrays.
         manifest = RepositoryParameterGuard.NotNull(manifest, nameof(manifest));
         var payload = new WorkerClaimManifest
         {

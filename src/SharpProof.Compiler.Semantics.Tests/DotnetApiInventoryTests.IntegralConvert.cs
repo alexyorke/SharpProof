@@ -25,7 +25,7 @@ public sealed partial class DotnetApiInventoryTests
             "System.Int64" => ("long", "-9223372036854775808", "9223372036854775807"),
             "System.UInt64" => ("ulong", "0", "18446744073709551615"),
             "System.Boolean" => ("bool", "0", "1"),
-            _ => throw new ArgumentOutOfRangeException(nameof(api))
+            _ => throw new ArgumentOutOfRangeException(nameof(api)),
         };
         var edges = ImmutableArray.CreateBuilder<string>();
         edges.Add(minimum);
@@ -37,57 +37,93 @@ public sealed partial class DotnetApiInventoryTests
             edges.Add("9223372036854775808");
         }
         if (type == "char")
-        { edges.Add("55296"); }
+        {
+            edges.Add("55296");
+        }
         foreach (var edge in edges.ToImmutable())
         {
             var number = BigInteger.Parse(edge, System.Globalization.CultureInfo.InvariantCulture);
             var expression = type == "bool" ? (number.IsZero ? "false" : "true") : "(" + type + ")(" + edge + ")";
-            var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static long Check() { return System.Convert.ToInt64(value: " + expression + "); } }");
+            var tree = CSharpSyntaxTree.ParseText(
+                "public static class Probe { public static long Check() { return System.Convert.ToInt64(value: " + expression + "); } }"
+            );
             var compilation = references.AddSyntaxTrees(tree);
             if (compilation.GetDiagnostics().Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
-            { return false; }
+            {
+                return false;
+            }
             var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
             var model = compilation.GetSemanticModel(tree);
-            var invocation = (IInvocationOperation)model.GetOperation(syntax.Body!.Statements.OfType<ReturnStatementSyntax>().Single().Expression!)!;
+            var invocation = (IInvocationOperation)
+                model.GetOperation(syntax.Body!.Statements.OfType<ReturnStatementSyntax>().Single().Expression!)!;
             if (invocation.TargetMethod.GetDocumentationCommentId() != api)
-            { return false; }
+            {
+                return false;
+            }
             var factory = new IrFactory();
             var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
-            var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context,
-                static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+            var lowered = RoslynProgramLowering.LowerCandidate(
+                ControlFlowGraph.Create(syntax, model)!,
+                context,
+                static _ => true,
+                null,
+                TestContext.CurrentContext.CancellationToken,
+                opaqueCalls: true
+            );
             if (!lowered.IsExact)
-            { return false; }
+            {
+                return false;
+            }
             var primitive = invocation.TargetMethod.Parameters[0].Type.SpecialType.ToString();
-            // This inventory probe selects an initialized normal path for
-            // bounded semantic comparison. Only the native worker may grant
-            // concrete replay authority; this choice remains approximate here.
             var options = new IrProgramReplayOptions(request =>
             {
                 ArgumentNullException.ThrowIfNull(request);
                 var description = factory.GetOperationInfo(request.Site).Description is { } id ? factory.GetString(id) : "";
-                if (type == "ulong" && number > long.MaxValue && request.Origin == IrHavocOrigin.Approximation &&
-                    factory.GetVariableInfo(request.Variable).Type == factory.BooleanType && description == "framework-integral-convert-overflow-ancillary")
-                { return factory.CreateBooleanValue(false); }
-                if (request.Origin != IrHavocOrigin.Approximation || factory.GetVariableInfo(request.Variable).Type != factory.BooleanType ||
-                    description != "framework-integral-convert-ready:" + primitive)
-                { return null; }
+                if (
+                    type == "ulong"
+                    && number > long.MaxValue
+                    && request.Origin == IrHavocOrigin.Approximation
+                    && factory.GetVariableInfo(request.Variable).Type == factory.BooleanType
+                    && description == "framework-integral-convert-overflow-ancillary"
+                )
+                {
+                    return factory.CreateBooleanValue(false);
+                }
+                if (
+                    request.Origin != IrHavocOrigin.Approximation
+                    || factory.GetVariableInfo(request.Variable).Type != factory.BooleanType
+                    || description != "framework-integral-convert-ready:" + primitive
+                )
+                {
+                    return null;
+                }
                 System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(Convert).TypeHandle);
                 return RuntimeIntegralConvert(type, BigInteger.Zero) == 0 ? factory.CreateBooleanValue(false) : null;
             });
             var result = new IrProgramInterpreter(factory).Execute(lowered.Program, null, 5000, options);
             if (!result.ConsumedApproximation)
-            { return false; }
+            {
+                return false;
+            }
             try
             {
                 var expected = RuntimeIntegralConvert(type, number);
-                if (result.Status != IrProgramExecutionStatus.Returned || result.ReturnValue!.IntegerNumericValue != expected + (wrongClaim ? 1 : 0) ||
-                    factory.GetTypeInfo(result.ReturnValue.Type).Width != 64 || !factory.GetTypeInfo(result.ReturnValue.Type).Signed)
-                { return false; }
+                if (
+                    result.Status != IrProgramExecutionStatus.Returned
+                    || result.ReturnValue!.IntegerNumericValue != expected + (wrongClaim ? 1 : 0)
+                    || factory.GetTypeInfo(result.ReturnValue.Type).Width != 64
+                    || !factory.GetTypeInfo(result.ReturnValue.Type).Signed
+                )
+                {
+                    return false;
+                }
             }
             catch (OverflowException)
             {
                 if (result.Exception?.Kind != IrExceptionKind.Overflow)
-                { return false; }
+                {
+                    return false;
+                }
             }
         }
         return true;
@@ -108,7 +144,7 @@ public sealed partial class DotnetApiInventoryTests
             "uint" => Convert.ToInt64((uint)value),
             "long" => Convert.ToInt64((long)value),
             "ulong" => Convert.ToInt64((ulong)value),
-            _ => throw new ArgumentOutOfRangeException(nameof(type))
+            _ => throw new ArgumentOutOfRangeException(nameof(type)),
         };
     }
 }

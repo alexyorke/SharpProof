@@ -3,6 +3,7 @@ using SharpProof.Ir;
 
 namespace SharpProof.Worker.Test;
 
+[TestFixture]
 internal sealed class IntegralConvertInitializationReplayTests
 {
     [TestCase("System_Boolean")]
@@ -18,25 +19,33 @@ internal sealed class IntegralConvertInitializationReplayTests
     public void IntegralToInt64ReadinessRequiresAnActualSuccessfulFrameworkObservation(string primitive)
     {
         ArgumentNullException.ThrowIfNull(primitive);
+
         var (factory, request) = Request(primitive, IrHavocOrigin.Approximation, wrongType: false);
-        var result = PassiveCallableVcPlan.ObserveIntegralConvertInitialization(factory, request, PassiveCallableVcPlan.WarmIntegralConvert);
+        var result = PassiveCallableVcPlan.ObserveIntegralConvertInitialization(
+            factory,
+            request,
+            PassiveCallableVcPlan.WarmIntegralConvert
+        );
+
         Assert.That(result, Is.Not.Null);
         Assert.That(result!.Boolean, Is.False);
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2201", Justification = "Inject a failed observation without exhausting process memory.")]
     [TestCase(false)]
     [TestCase(true)]
     public void FailedInitializationNeverCertifiesNormalReplay(bool allocation)
     {
         var (factory, request) = Request("System_Int32", IrHavocOrigin.Approximation, wrongType: false);
+
         Assert.That(PassiveCallableVcPlan.ObserveIntegralConvertInitialization(factory, request, primitive =>
-        {
-            ArgumentNullException.ThrowIfNull(primitive);
-            if (allocation)
-            { throw new OutOfMemoryException(); }
-            throw new TypeInitializationException("FrameworkProbe", new InvalidOperationException());
-        }), Is.Null);
+            {
+                ArgumentNullException.ThrowIfNull(primitive);
+                if (allocation)
+                {
+                    throw new OutOfMemoryException();
+                }
+                throw new TypeInitializationException("FrameworkProbe", new InvalidOperationException());
+            }), Is.Null);
     }
 
     [TestCase(IrHavocOrigin.Input, false)]
@@ -46,12 +55,13 @@ internal sealed class IntegralConvertInitializationReplayTests
     {
         var (factory, request) = Request("System_Int32", origin, wrongType);
         var invoked = false;
+
         Assert.That(PassiveCallableVcPlan.ObserveIntegralConvertInitialization(factory, request, primitive =>
-        {
-            ArgumentNullException.ThrowIfNull(primitive);
-            invoked = true;
-            return true;
-        }), Is.Null);
+            {
+                ArgumentNullException.ThrowIfNull(primitive);
+                invoked = true;
+                return true;
+            }), Is.Null);
         Assert.That(invoked, Is.False);
     }
 
@@ -59,18 +69,19 @@ internal sealed class IntegralConvertInitializationReplayTests
     public void AnObservationThatDisagreesWithTheExpectedStateNeverCertifiesReplay()
     {
         var (factory, request) = Request("System_Int32", IrHavocOrigin.Approximation, wrongType: false);
+
         Assert.That(PassiveCallableVcPlan.ObserveIntegralConvertInitialization(factory, request, primitive =>
-        {
-            ArgumentNullException.ThrowIfNull(primitive);
-            return false;
-        }), Is.Null);
+            {
+                ArgumentNullException.ThrowIfNull(primitive);
+                return false;
+            }), Is.Null);
     }
 
     [Test]
     public void IntegralToInt64UnknownAndNonIntegralTypesCannotBeObserved()
     {
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => IrOpaqueCallSite.IntegralConvertInitialization("System_String")));
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => PassiveCallableVcPlan.WarmIntegralConvert("System_String")));
+        Assert.Throws<ArgumentOutOfRangeException>(() => IrOpaqueCallSite.IntegralConvertInitialization("System_String"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => PassiveCallableVcPlan.WarmIntegralConvert("System_String"));
     }
 
     [TestCase("framework-integral-convert-ready:System_Double")]
@@ -82,14 +93,16 @@ internal sealed class IntegralConvertInitializationReplayTests
     public void MalformedOrUnrelatedSitesNeverRunConvertObservation(string description)
     {
         ArgumentNullException.ThrowIfNull(description);
+
         var (factory, request) = Request("System_Int32", IrHavocOrigin.Approximation, wrongType: false, description);
         var invoked = false;
+
         Assert.That(PassiveCallableVcPlan.ObserveIntegralConvertInitialization(factory, request, primitive =>
-        {
-            ArgumentNullException.ThrowIfNull(primitive);
-            invoked = true;
-            return true;
-        }), Is.Null);
+            {
+                ArgumentNullException.ThrowIfNull(primitive);
+                invoked = true;
+                return true;
+            }), Is.Null);
         Assert.That(invoked, Is.False);
     }
 
@@ -112,20 +125,25 @@ internal sealed class IntegralConvertInitializationReplayTests
             ConcreteHavocValueProvider = request =>
             {
                 ArgumentNullException.ThrowIfNull(request);
-                return PassiveCallableVcPlan.ObserveIntegralConvertInitialization(factory, request,
-                    static primitive =>
-                    {
-                        ArgumentNullException.ThrowIfNull(primitive);
-                        return false;
-                    });
-            }
+                return PassiveCallableVcPlan.ObserveIntegralConvertInitialization(factory, request, static primitive =>
+                {
+                    ArgumentNullException.ThrowIfNull(primitive);
+                    return false;
+                });
+            },
         };
         var execution = new IrProgramInterpreter(factory).Execute(builder.Build(), null, 5000, options);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ConsumedApproximation, Is.True);
     }
 
-    private static (IrFactory Factory, IrHavocRequest Request) Request(string primitive, IrHavocOrigin origin, bool wrongType, string? description = null)
+    private static (IrFactory Factory, IrHavocRequest Request) Request(
+        string primitive,
+        IrHavocOrigin origin,
+        bool wrongType,
+        string? description = null
+    )
     {
         ArgumentNullException.ThrowIfNull(primitive);
         var factory = new IrFactory();

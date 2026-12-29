@@ -2,8 +2,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.CompilerArtifact;
 
-// This validates detached resource inputs. The manifest envelope establishes
-// external source ownership; a matching label alone is not authentication.
 internal static class ResourceProgramOwnership
 {
     internal static void Validate(ResourceProgram program, string callableId,

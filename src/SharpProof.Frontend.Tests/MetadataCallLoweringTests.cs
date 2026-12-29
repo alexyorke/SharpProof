@@ -8,13 +8,13 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// Calls into another assembly whose body is expanded: their arguments, and the obligations they record.
 [TestFixture]
 public sealed class MetadataCallLoweringTests
 {
-    private const string Library = "public static class Library { public static void Text(object value) { } " +
-        "public static void Items(object[] values) { } public static void Counted(int count, object[] values) { } } " +
-        "public sealed class Scale { public static int operator *(Scale scale, int value) => value; }";
+    private const string Library =
+        "public static class Library { public static void Text(object value) { } "
+        + "public static void Items(object[] values) { } public static void Counted(int count, object[] values) { } } "
+        + "public sealed class Scale { public static int operator *(Scale scale, int value) => value; }";
 
     [TestCase("metadata", true)]
     [TestCase("exported", true)]
@@ -22,11 +22,15 @@ public sealed class MetadataCallLoweringTests
     [TestCase("exported", false)]
     public void BinaryOperatorRetainsItsObligation(string kind, bool nameable)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
+
         var result = Lower("Scale scale = null; return scale * 1;", kind, nameable, opaqueCalls: true).Lowering;
+
         Assert.That(result.IsExact, Is.EqualTo(nameable), result.Classification.Abstention.ToString());
         if (nameable)
-        { Assert.That(result.CallPreconditions, Has.Count.EqualTo(1)); }
+        {
+            Assert.That(result.CallPreconditions, Has.Count.EqualTo(1));
+        }
     }
 
     [TestCase("source")]
@@ -34,20 +38,19 @@ public sealed class MetadataCallLoweringTests
     [TestCase("exported")]
     public void AnObligationThatCanBeNamedKeepsTheCallExact(string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var lowering = Lower("Library.Text(s)", kind, nameable: true);
 
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    // A clause without a source position, or evidence that is not a digest, cannot be named; the call is then not proved.
     [TestCase("source")]
     [TestCase("metadata")]
     [TestCase("exported")]
     public void AnObligationThatCannotBeNamedIsNotDropped(string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         Assert.That(Lower("Library.Text(s)", kind, nameable: false).IsExact, Is.False);
     }
@@ -56,56 +59,77 @@ public sealed class MetadataCallLoweringTests
     [TestCase("string[] items = null; Library.Text(items)", true)]
     [TestCase("Library.Text(new string[1])", true)]
     [TestCase("Library.Items(new object[1])", true)]
-    // A covariant array argument is not lowered for the expansion, and creating it closes the block.
     [TestCase("Library.Items(new string[1])", false)]
     public void AnArgumentLowersWithItsCall(string call, bool exact)
     {
-        System.ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(call);
 
         var lowering = Lower(call, "source", nameable: true);
 
         Assert.That(lowering.IsExact, Is.EqualTo(exact), lowering.Classification.Abstention.ToString());
     }
 
-    // A call that is not expanded is lowered as an unknown call, which lowers the arguments again. An argument
-    // that stores must not be lowered twice: the unknown call would count its effect a second time.
     [TestCase("int x = 0; string[] items = null; Library.Counted(x++, items); return x;", false)]
     [TestCase("int x = 0; Library.Counted(x++, new string[1]); return x;", false)]
     [TestCase("int x = 0; Library.Counted(0, new string[1]); return x;", false)]
     [TestCase("int x = 0; string[] items = null; Library.Counted(x, items); return x;", true)]
     public void AnArgumentEffectRunsOnce(string body, bool exact)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var lowering = Lower(body, "source", nameable: true, opaqueCalls: true).Lowering;
 
         Assert.That(lowering.IsExact, Is.EqualTo(exact), lowering.Classification.Abstention.ToString());
     }
 
-    [TestCase("public static bool Map(System.ReadOnlySpan<char> input, out int n) { n = 42; return true; }",
-        "bool Target(System.ReadOnlySpan<char> input, out int n) => External.Map(input, out n);", true)]
-    [TestCase("public static void Write<T>(System.Span<T> input, out int n) => n = 42;",
-        "void Target(System.Span<int> input, int[] counts) => External.Write(input, out counts[0]);", true)]
-    [TestCase("public static void Update(scoped ref int n) => n++;",
-        "void Target(ref int n) => External.Update(ref n);", true)]
-    [TestCase("public static void Update(ref int n) => n++;",
-        "void Target(ref int n) => External.Update(ref n);", false)]
-    [TestCase("public static void Assign(out System.Span<int> data) => data = default;",
-        "void Target(out System.Span<int> data) => External.Assign(out data);", false)]
-    [TestCase("public static void Assign(out string text) => text = null;",
-        "void Target(string[] items) => External.Assign(out items[0]);", false)]
-    [TestCase("public static ref int Expose(scoped ref int n) { n++; return ref field; } private static int field;",
-        "int Target(ref int n) => External.Expose(ref n);", false)]
+    [TestCase(
+        "public static bool Map(System.ReadOnlySpan<char> input, out int n) { n = 42; return true; }",
+        "bool Target(System.ReadOnlySpan<char> input, out int n) => External.Map(input, out n);",
+        true
+    )]
+    [TestCase(
+        "public static void Write<T>(System.Span<T> input, out int n) => n = 42;",
+        "void Target(System.Span<int> input, int[] counts) => External.Write(input, out counts[0]);",
+        true
+    )]
+    [TestCase("public static void Update(scoped ref int n) => n++;", "void Target(ref int n) => External.Update(ref n);", true)]
+    [TestCase("public static void Update(ref int n) => n++;", "void Target(ref int n) => External.Update(ref n);", false)]
+    [TestCase(
+        "public static void Assign(out System.Span<int> data) => data = default;",
+        "void Target(out System.Span<int> data) => External.Assign(out data);",
+        false
+    )]
+    [TestCase(
+        "public static void Assign(out string text) => text = null;",
+        "void Target(string[] items) => External.Assign(out items[0]);",
+        false
+    )]
+    [TestCase(
+        "public static ref int Expose(scoped ref int n) { n++; return ref field; } private static int field;",
+        "int Target(ref int n) => External.Expose(ref n);",
+        false
+    )]
     public void MetadataFallbackDependsOnSignatureAndStorage(string member, string target, bool admitted)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(target);
+
         var token = TestContext.CurrentContext.CancellationToken;
         var (syntax, model) = Subject("public static class External { " + member + " }", target);
         var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax, token)!)
-        { AdmitsReferenceParameters = true, AdmitsUnknownInitializerCalls = true };
-        var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model, token)!, context,
-            static _ => true, null, token, opaqueCalls: true);
+        {
+            AdmitsReferenceParameters = true,
+            AdmitsUnknownInitializerCalls = true,
+        };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            ControlFlowGraph.Create(syntax, model, token)!,
+            context,
+            static _ => true,
+            null,
+            token,
+            opaqueCalls: true
+        );
+
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
         {
@@ -117,19 +141,31 @@ public sealed class MetadataCallLoweringTests
     private static (MethodDeclarationSyntax Syntax, SemanticModel Model) Subject(string librarySource, string target)
     {
         var token = TestContext.CurrentContext.CancellationToken;
-        var library = CSharpCompilation.Create("Library", [CSharpSyntaxTree.ParseText(librarySource, cancellationToken: token)],
-            TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var library = CSharpCompilation.Create(
+            "Library",
+            [CSharpSyntaxTree.ParseText(librarySource, cancellationToken: token)],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         using var image = new System.IO.MemoryStream();
         Assert.That(library.Emit(image, cancellationToken: token).Success, Is.True);
         var tree = CSharpSyntaxTree.ParseText(
-            "public static class Subject { public static " + target + " }", path: "subject.cs",
-            cancellationToken: token);
-        var compilation = CSharpCompilation.Create("Subject", [tree],
+            "public static class Subject { public static " + target + " }",
+            path: "subject.cs",
+            cancellationToken: token
+        );
+        var compilation = CSharpCompilation.Create(
+            "Subject",
+            [tree],
             TestMetadataReferences.Platform.Append(MetadataReference.CreateFromImage(image.ToArray())),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         var syntax = tree.GetRoot(token).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
-        Assert.That(compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        Assert.That(
+            compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
+            Is.Empty
+        );
         return (syntax, model);
     }
 
@@ -138,33 +174,52 @@ public sealed class MetadataCallLoweringTests
         return Lower(call + "; return 0;", kind, nameable, opaqueCalls: false).Lowering;
     }
 
-    private static (FrontendProgramLoweringResult Lowering, IrFactory Factory) Lower(string body, string kind, bool nameable,
-        bool opaqueCalls)
+    private static (FrontendProgramLoweringResult Lowering, IrFactory Factory) Lower(
+        string body,
+        string kind,
+        bool nameable,
+        bool opaqueCalls
+    )
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var (syntax, model) = Subject(Library, "int Target(string s) { " + body + " }");
         var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax, token)!);
         var digest = nameable ? new string('a', 64) : "not-a-digest";
-        return (RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model, token)!, context, static _ => true,
-            static (method, _) => method.ContainingType.Name != "Library" ? null
-                : new TotalIlBody(method, new string('0', 64), "library", [], true, 0, [new(0, "Ret", 0)]),
-            token, opaqueCalls: opaqueCalls, prepareMetadataCallee: frame =>
-            {
-                var factory = frame.Factory;
-                var holds = factory.Boolean(true);
-                // Only the call's own site has a source position.
-                var site = kind == "source" && nameable ? context.Site(model.GetOperation(syntax, token)!) : factory.CreateOperation("clause");
-                if (kind == "source")
-                { frame.SourceCallPreconditions = [new(holds, holds, site)]; }
-                else if (kind == "exported")
-                { frame.ExportedCallPreconditions = [new(holds, holds, site, origin: digest, digest)]; }
-                else
+        return (
+            RoslynProgramLowering.LowerCandidate(
+                ControlFlowGraph.Create(syntax, model, token)!,
+                context,
+                static _ => true,
+                static (method, _) =>
+                    method.ContainingType.Name != "Library"
+                        ? null
+                        : new TotalIlBody(method, new string('0', 64), "library", [], true, 0, [new(0, "Ret", 0)]),
+                token,
+                opaqueCalls: opaqueCalls,
+                prepareMetadataCallee: frame =>
                 {
-                    var image = new TotalMetadataImage(frame.Target, new string('0', 64), "library", string.Empty, []);
-                    var evidence = new TotalIlClosedAttribute(1, 0, 1, 1, 1, 1, "attribute", "constructor", "kind", [], [], 0, 0);
-                    frame.MetadataCallPreconditions = [new(holds, holds, site, image, evidence, digest)];
+                    var factory = frame.Factory;
+                    var holds = factory.Boolean(true);
+                    var site =
+                        kind == "source" && nameable ? context.Site(model.GetOperation(syntax, token)!) : factory.CreateOperation("clause");
+                    if (kind == "source")
+                    {
+                        frame.SourceCallPreconditions = [new(holds, holds, site)];
+                    }
+                    else if (kind == "exported")
+                    {
+                        frame.ExportedCallPreconditions = [new(holds, holds, site, origin: digest, digest)];
+                    }
+                    else
+                    {
+                        var image = new TotalMetadataImage(frame.Target, new string('0', 64), "library", string.Empty, []);
+                        var evidence = new TotalIlClosedAttribute(1, 0, 1, 1, 1, 1, "attribute", "constructor", "kind", [], [], 0, 0);
+                        frame.MetadataCallPreconditions = [new(holds, holds, site, image, evidence, digest)];
+                    }
+                    return true;
                 }
-                return true;
-            }), context.Factory);
+            ),
+            context.Factory
+        );
     }
 }

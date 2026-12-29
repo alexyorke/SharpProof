@@ -17,8 +17,14 @@ public sealed class InstructionFactsCoverageTests
         var argument = factory.Integer(2);
         var value = factory.Integer(7);
         var target = factory.CreateVariable("target", factory.IntegerType);
-        var member = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType,
-            "Value", factory.IntegerType, isStatic, factory.IntegerType);
+        var member = factory.GetOrCreateMember(
+            factory.CreateIdentity(),
+            factory.ObjectType,
+            "Value",
+            factory.IntegerType,
+            isStatic,
+            factory.IntegerType
+        );
         var location = builder.MemberLocation(member, isStatic ? null : receiver, argument);
         var load = builder.Load(entry, factory.CreateOperation("load"), target, location);
         var store = builder.Store(entry, factory.CreateOperation("store"), location, value);
@@ -61,12 +67,16 @@ public sealed class InstructionFactsCoverageTests
         var receiver = factory.Variable(factory.CreateVariable("receiver", factory.ObjectType));
         var argument = factory.Integer(5);
         var target = factory.CreateVariable("target", factory.IntegerType);
-        var member = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType,
-            "Call", factory.IntegerType, isStatic, factory.IntegerType);
-        var withResult = builder.Call(entry, factory.CreateOperation("call result"), target,
-            member, isStatic ? null : receiver, argument);
-        var discarded = builder.Call(entry, factory.CreateOperation("discard result"), null,
-            member, isStatic ? null : receiver, argument);
+        var member = factory.GetOrCreateMember(
+            factory.CreateIdentity(),
+            factory.ObjectType,
+            "Call",
+            factory.IntegerType,
+            isStatic,
+            factory.IntegerType
+        );
+        var withResult = builder.Call(entry, factory.CreateOperation("call result"), target, member, isStatic ? null : receiver, argument);
+        var discarded = builder.Call(entry, factory.CreateOperation("discard result"), null, member, isStatic ? null : receiver, argument);
         ImmutableArray<IrTerm> expectedRead = isStatic ? [argument] : [receiver, argument];
 
         Assert.That(IrInstructionFacts.ReadTerms(withResult), Is.EqualTo(expectedRead));
@@ -86,8 +96,7 @@ public sealed class InstructionFactsCoverageTests
         var length = factory.Integer(2);
         var first = factory.Integer(3);
         var second = factory.Integer(4);
-        var allocation = builder.Allocate(entry, factory.CreateOperation("allocate"),
-            sequenceType, target, length, [first, second]);
+        var allocation = builder.Allocate(entry, factory.CreateOperation("allocate"), sequenceType, target, length, [first, second]);
         var objectAllocation = builder.Allocate(entry, factory.CreateOperation("object"), factory.ObjectType);
 
         Assert.That(IrInstructionFacts.ReadTerms(allocation), Is.EqualTo(ImmutableArray.Create(length, first, second)));

@@ -1,7 +1,5 @@
 namespace SharpProof.Ir;
 
-// A compiler-owned explicit static method binding captures no receiver. A
-// delegate type alone cannot establish this: instance bindings retain targets.
 internal static class IrStaticDelegateAllocationSite
 {
     internal const string Description = "StaticDelegateAllocation";

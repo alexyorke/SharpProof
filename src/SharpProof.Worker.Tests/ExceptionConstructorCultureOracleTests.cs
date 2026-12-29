@@ -4,6 +4,8 @@ using NUnit.Framework;
 
 namespace SharpProof.Worker.Test;
 
+[TestFixture]
+[NonParallelizable]
 public sealed class ExceptionConstructorCultureOracleTests
 {
     [TestCase("argument-null-default")]
@@ -22,6 +24,7 @@ public sealed class ExceptionConstructorCultureOracleTests
     public void ResourceMessageLookupCanMutateStateAndThrowThroughCulture(string scenario)
     {
         ArgumentNullException.ThrowIfNull(scenario);
+
         Func<Exception> create = scenario switch
         {
             "argument-null-default" => () => Activator.CreateInstance<ArgumentNullException>(),
@@ -37,7 +40,7 @@ public sealed class ExceptionConstructorCultureOracleTests
             "not-supported-default" => () => new NotSupportedException(),
             "not-implemented-default" => () => new NotImplementedException(),
             "object-disposed-name" => () => new ObjectDisposedException("object"),
-            _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario)),
         };
         Observe(create, true);
     }
@@ -53,6 +56,7 @@ public sealed class ExceptionConstructorCultureOracleTests
     public void ExplicitMessageConstructionDoesNotConsultAmbientCulture(string scenario)
     {
         ArgumentNullException.ThrowIfNull(scenario);
+
         Func<Exception> create = scenario switch
         {
             "exception-null" => () => (Exception)typeof(Exception).GetConstructor([typeof(string)])!.Invoke([null]),
@@ -63,7 +67,7 @@ public sealed class ExceptionConstructorCultureOracleTests
             "argument-message" => () => new ArgumentException((string?)null),
             "not-supported-message" => () => new NotSupportedException("message"),
             "not-implemented-message" => () => new NotImplementedException("message"),
-            _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario)),
         };
         Observe(create, false);
     }
@@ -79,9 +83,13 @@ public sealed class ExceptionConstructorCultureOracleTests
             culture.Armed = true;
             Exception? observed = null;
             try
-            { _ = create(); }
+            {
+                _ = create();
+            }
             catch (FormatException exception)
-            { observed = exception; }
+            {
+                observed = exception;
+            }
             finally
             {
                 culture.Armed = false;
@@ -104,7 +112,9 @@ public sealed class ExceptionConstructorCultureOracleTests
                 {
                     Reads++;
                     if (throws)
-                    { throw new FormatException("culture callback"); }
+                    {
+                        throw new FormatException("culture callback");
+                    }
                 }
                 return base.Name;
             }

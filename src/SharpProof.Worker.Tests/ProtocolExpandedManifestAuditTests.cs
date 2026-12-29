@@ -16,24 +16,34 @@ public sealed class ProtocolExpandedManifestAuditTests
     [TestCase("launcher")]
     public async Task CompactResponseWithOversizedCanonicalManifestIsRejected(string boundary)
     {
-        System.ArgumentNullException.ThrowIfNull(boundary);
+        ArgumentNullException.ThrowIfNull(boundary);
+
         var response = CreateResponse(new string('<', WorkerProtocolJson.MaximumJsonBytes / 6 + 1));
         var options = WorkerProtocolJson.Options;
         options.Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
         var json = JsonSerializer.Serialize(response, options);
+
         Assert.That(Encoding.UTF8.GetByteCount(json), Is.LessThan(WorkerProtocolJson.MaximumJsonBytes));
+
         var decoded = WorkerProtocolJson.DeserializeResponse(json)!;
-        Assert.That(decoded.Manifest.Callables.Single().Location.Path.Length,
-            Is.EqualTo(WorkerProtocolJson.MaximumJsonBytes / 6 + 1));
-        await TestContext.Out.WriteLineAsync($"compactBytes={Encoding.UTF8.GetByteCount(json)} sha256={WorkerProtocolJson.ComputeSha256((Encoding.UTF8.GetBytes(json)).ToImmutableArray())}");
+
+        Assert.That(decoded.Manifest.Callables.Single().Location.Path.Length, Is.EqualTo(WorkerProtocolJson.MaximumJsonBytes / 6 + 1));
+        await TestContext.Out.WriteLineAsync(
+            $"compactBytes={Encoding.UTF8.GetByteCount(json)} sha256={WorkerProtocolJson.ComputeSha256((Encoding.UTF8.GetBytes(json)).ToImmutableArray())}"
+        );
 
         if (boundary == "launcher")
         {
             using var directory = new TempDirectory("expanded-manifest-");
             var path = Path.Combine(directory.FullName, "response.json");
-            await File.WriteAllTextAsync(path, json);
-            var exitCode = LauncherProgram.ValidateAndReport(path, CreateRequest(), null, null, null,
-                out var accepted, out var validatedResponse);
+            await File.WriteAllTextAsync(path, json, TestContext.CurrentContext.CancellationToken);
+            var (exitCode, accepted, validatedResponse) = await LauncherProgram.ValidateAndReportAsync(
+                path,
+                CreateRequest(),
+                null,
+                null,
+                null
+, TestContext.CurrentContext.CancellationToken            );
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(exitCode, Is.EqualTo(3));
@@ -43,14 +53,12 @@ public sealed class ProtocolExpandedManifestAuditTests
         }
         else
         {
-            var validation = boundary == "manifest"
-                ? WorkerProtocolJson.ValidateManifest(decoded.Manifest)
-                : WorkerProtocolJson.Validate(decoded);
+            var validation =
+                boundary == "manifest" ? WorkerProtocolJson.ValidateManifest(decoded.Manifest) : WorkerProtocolJson.Validate(decoded);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(validation.IsValid, Is.False);
-                Assert.That(validation.Errors.Select(static error => error.Code),
-                    Does.Contain("manifest.hash_payload_size"));
+                Assert.That(validation.Errors.Select(static error => error.Code), Does.Contain("manifest.hash_payload_size"));
             }
         }
     }
@@ -68,6 +76,7 @@ public sealed class ProtocolExpandedManifestAuditTests
         var json = WorkerProtocolJson.SerializeResponse(response);
         var decoded = WorkerProtocolJson.DeserializeResponse(json)!;
         var validation = WorkerProtocolJson.Validate(decoded);
+
         Assert.That(validation.IsValid, Is.EqualTo(!invalidHash));
         if (invalidHash)
         {
@@ -75,9 +84,9 @@ public sealed class ProtocolExpandedManifestAuditTests
         }
         using var directory = new TempDirectory("small-expanded-manifest-");
         var path = Path.Combine(directory.FullName, "response.json");
-        await File.WriteAllTextAsync(path, json);
-        var exitCode = LauncherProgram.ValidateAndReport(path, CreateRequest(), null, null, null,
-            out var accepted, out var validatedResponse);
+        await File.WriteAllTextAsync(path, json, TestContext.CurrentContext.CancellationToken);
+        var (exitCode, accepted, validatedResponse) = await LauncherProgram.ValidateAndReportAsync(path, CreateRequest(), null, null, null, TestContext.CurrentContext.CancellationToken);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exitCode, Is.EqualTo(invalidHash ? 3 : 0));
@@ -90,18 +99,14 @@ public sealed class ProtocolExpandedManifestAuditTests
     {
         return new()
         {
-            CompilerManifest = new WorkerFileReference
-            {
-                Path = "compiler.manifest.json",
-                Sha256 = WorkerProtocolVersions.EmptySha256
-            },
-            Cache = new WorkerCacheOptions { Enabled = false }
+            CompilerManifest = new WorkerFileReference { Path = "compiler.manifest.json", Sha256 = WorkerProtocolVersions.EmptySha256 },
+            Cache = new WorkerCacheOptions { Enabled = false },
         };
     }
 
     private static WorkerVerifyResponse CreateResponse(string path)
     {
-        System.ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(path);
         const string callableId = "M:Subject.Target";
         return new WorkerVerifyResponse
         {
@@ -110,22 +115,35 @@ public sealed class ProtocolExpandedManifestAuditTests
             Manifest = new WorkerClaimManifest
             {
                 Hash = WorkerProtocolVersions.EmptySha256,
-                Callables = [new WorkerCallableManifestEntry
-                {
-                    CallableId = callableId,
-                    SelectedFeatures = [WorkerSelectedFeature.Contracts],
-                    SelectionReasons = [WorkerSelectionReason.ExplicitAnnotation],
-                    Location = new WorkerSourceLocation { Path = path, Start = 1, Length = 1, Line = 1, Column = 1 }
-                }]
+                Callables =
+                [
+                    new WorkerCallableManifestEntry
+                    {
+                        CallableId = callableId,
+                        SelectedFeatures = [WorkerSelectedFeature.Contracts],
+                        SelectionReasons = [WorkerSelectionReason.ExplicitAnnotation],
+                        Location = new WorkerSourceLocation
+                        {
+                            Path = path,
+                            Start = 1,
+                            Length = 1,
+                            Line = 1,
+                            Column = 1,
+                        },
+                    },
+                ],
             },
             RunStatus = WorkerRunStatus.Complete,
             FailureReason = WorkerRunFailureReason.None,
-            CallableResults = [new WorkerCallableResult
-            {
-                CallableId = callableId,
-                Coverage = WorkerCallableCoverage.Complete,
-                Reason = WorkerCallableCoverageReason.None
-            }],
+            CallableResults =
+            [
+                new WorkerCallableResult
+                {
+                    CallableId = callableId,
+                    Coverage = WorkerCallableCoverage.Complete,
+                    Reason = WorkerCallableCoverageReason.None,
+                },
+            ],
             Summary = new WorkerVerificationSummary
             {
                 CacheStatus = WorkerCacheStatus.Disabled,
@@ -134,9 +152,9 @@ public sealed class ProtocolExpandedManifestAuditTests
                     WorkerVersion = "test-worker",
                     ApiSpecVersion = "test-spec",
                     WorkerBinarySha256 = WorkerProtocolVersions.EmptySha256,
-                    ApiSpecContentSha256 = WorkerProtocolVersions.EmptySha256
-                }
-            }
+                    ApiSpecContentSha256 = WorkerProtocolVersions.EmptySha256,
+                },
+            },
         };
     }
 }

@@ -7,9 +7,8 @@ public sealed class DependencyBoundaryTests
     public void ProductionAssemblyHasNoRoslynRuntimeReference()
     {
         Assert.That(
-            typeof(IAbstractDomain<>).Assembly
-                .GetReferencedAssemblies()
-                .Select(static assembly => assembly.Name),
-            Has.None.StartsWith("Microsoft.CodeAnalysis"));
+            typeof(IAbstractDomain<>).Assembly.GetReferencedAssemblies().Select(static assembly => assembly.Name),
+            Has.None.StartsWith("Microsoft.CodeAnalysis")
+        );
     }
 }

@@ -44,14 +44,18 @@ public sealed class OssAuditFrameworkFacadeTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void EarlyNetStandardResolvesOnlyTheRealConditionalAttribute(bool shadowConditional)
+    public async Task EarlyNetStandardResolvesOnlyTheRealConditionalAttribute(bool shadowConditional)
     {
         using var directory = new TempDirectory("oss-standard-facade-");
         var corePath = Path.Combine(AppContext.BaseDirectory, "ReferencePacks", "netstandard1.3", "System.Runtime.dll");
         var core = MetadataReference.CreateFromFile(corePath);
         var contract = OssAudit.ContractAttributesReference();
-        var incomplete = CSharpCompilation.Create("StandardWithoutFacade", references: [core, contract],
-            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var incomplete = CSharpCompilation.Create(
+            "StandardWithoutFacade",
+            references: [core, contract],
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+
         Assert.That(ContractApiIdentityResolver.ForCompilation(incomplete).Contract, Is.Null);
 
         const string input = "/work/src/Legacy.cs";
@@ -59,8 +63,13 @@ public sealed class OssAuditFrameworkFacadeTests
         var source = shadowConditional
             ? "namespace System.Diagnostics { public sealed class ConditionalAttribute : System.Attribute { public ConditionalAttribute(string value) { } } }"
             : "public static class Legacy { public static bool Echo(bool value) => value; }";
-        WriteHashed(directory.FullName, "files", input, Encoding.UTF8.GetBytes(source));
-        WriteHashed(directory.FullName, "refs", reference, File.ReadAllBytes(corePath));
+        await WriteHashedAsync(directory.FullName, "files", input, Encoding.UTF8.GetBytes(source));
+        await WriteHashedAsync(
+            directory.FullName,
+            "refs",
+            reference,
+            await File.ReadAllBytesAsync(corePath, TestContext.CurrentContext.CancellationToken)
+        );
         var dump = new OssAudit.ProjectDump
         {
             AssemblyName = "StandardAudit",
@@ -68,21 +77,28 @@ public sealed class OssAuditFrameworkFacadeTests
             Compile = [input],
             References = [reference],
         };
-        var result = OssAudit.BuildCompilation(directory.FullName, dump, new Dictionary<string, MetadataReference>(StringComparer.Ordinal));
+        var result = await OssAudit.BuildCompilationAsync(directory.FullName, dump, new Dictionary<string, MetadataReference>(StringComparer.Ordinal), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(result.MissingReferences, Is.Zero);
         Assert.That(result.MissingInputs, Is.Zero);
         Assert.That(result.Compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         var facade = result.Compilation.References.Single(item => item.Properties.Aliases.Any(IsAuditFacadeAlias));
+
         Assert.That(facade.Properties.Aliases, Has.None.EqualTo("global"));
+
         var resolved = ContractApiIdentityResolver.ForCompilation(result.Compilation).Contract;
+
         Assert.That(resolved is not null, Is.EqualTo(!shadowConditional));
         if (!shadowConditional)
         {
             var conditional = result.Compilation.GetTypeByMetadataName("System.Diagnostics.ConditionalAttribute")!;
             Assert.That(conditional.ContainingAssembly.Name, Is.EqualTo("System.Runtime"));
-            var method = result.Compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract")!
-                .GetMembers("Requires").OfType<IMethodSymbol>().Single();
+            var method = result
+                .Compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract")!
+                .GetMembers("Requires")
+                .OfType<IMethodSymbol>()
+                .Single();
             var attribute = method.GetAttributes().Single(item => item.AttributeClass?.Name == "ConditionalAttribute");
             Assert.That(SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, conditional), Is.True);
             Assert.That(attribute.ConstructorArguments, Has.Length.EqualTo(1));
@@ -91,20 +107,34 @@ public sealed class OssAuditFrameworkFacadeTests
     }
 
     [Test]
-    public void FrameworkCompilationResolvesTheShippedContractUsingAnAliasOnlyFacade()
+    public async Task FrameworkCompilationResolvesTheShippedContractUsingAnAliasOnlyFacade()
     {
         using var directory = new TempDirectory("oss-framework-facade-");
         var corePath = Path.Combine(AppContext.BaseDirectory, "ReferencePacks", "net472", "mscorlib.dll");
         var core = MetadataReference.CreateFromFile(corePath);
         var contract = OssAudit.ContractAttributesReference();
-        var incomplete = CSharpCompilation.Create("FrameworkWithoutFacade", references: [core, contract],
-            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var incomplete = CSharpCompilation.Create(
+            "FrameworkWithoutFacade",
+            references: [core, contract],
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+
         Assert.That(ContractApiIdentityResolver.ForCompilation(incomplete).Contract, Is.Null);
 
         const string input = "/work/src/Legacy.cs";
         const string reference = "/framework/mscorlib.dll";
-        WriteHashed(directory.FullName, "files", input, Encoding.UTF8.GetBytes("public static class Legacy { public static bool Echo(bool value) => value; }"));
-        WriteHashed(directory.FullName, "refs", reference, File.ReadAllBytes(corePath));
+        await WriteHashedAsync(
+            directory.FullName,
+            "files",
+            input,
+            Encoding.UTF8.GetBytes("public static class Legacy { public static bool Echo(bool value) => value; }")
+        );
+        await WriteHashedAsync(
+            directory.FullName,
+            "refs",
+            reference,
+            await File.ReadAllBytesAsync(corePath, TestContext.CurrentContext.CancellationToken)
+        );
         var dump = new OssAudit.ProjectDump
         {
             AssemblyName = "LegacyAudit",
@@ -112,30 +142,43 @@ public sealed class OssAuditFrameworkFacadeTests
             Compile = [input],
             References = [reference],
         };
-        var result = OssAudit.BuildCompilation(directory.FullName, dump, new Dictionary<string, MetadataReference>(StringComparer.Ordinal));
+        var result = await OssAudit.BuildCompilationAsync(directory.FullName, dump, new Dictionary<string, MetadataReference>(StringComparer.Ordinal), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(result.MissingReferences, Is.Zero);
         Assert.That(result.MissingInputs, Is.Zero);
         Assert.That(result.Compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         Assert.That(ContractApiIdentityResolver.ForCompilation(result.Compilation).Contract, Is.Not.Null);
-        var facade = result.Compilation.References.Single(item => item.Properties.Aliases.Any(IsAuditFacadeAlias));
-        Assert.That(facade.Properties.Aliases, Has.None.EqualTo("global"));
-        Assert.That(result.Compilation.GetTypeByMetadataName("System.Diagnostics.ConditionalAttribute")!.ContainingAssembly.Name, Is.EqualTo("mscorlib"));
 
+        var facade = result.Compilation.References.Single(item => item.Properties.Aliases.Any(IsAuditFacadeAlias));
+
+        Assert.That(facade.Properties.Aliases, Has.None.EqualTo("global"));
+        Assert.That(
+            result.Compilation.GetTypeByMetadataName("System.Diagnostics.ConditionalAttribute")!.ContainingAssembly.Name,
+            Is.EqualTo("mscorlib")
+        );
     }
 
     [Test]
-    public void FrameworkCompilationRetargetsPortableValueTypeReferencesLikeCsc()
+    public async Task FrameworkCompilationRetargetsPortableValueTypeReferencesLikeCsc()
     {
         using var directory = new TempDirectory("oss-framework-retargeting-");
         const string input = "/work/src/Consumer.cs";
         const string framework = "/framework/mscorlib.dll";
         const string dependency = "/package/PortableFixture.dll";
         var corePath = Path.Combine(AppContext.BaseDirectory, "ReferencePacks", "net472", "mscorlib.dll");
-        WriteHashed(directory.FullName, "files", input, Encoding.UTF8.GetBytes(
-            "public static class Consumer { public static object Box(PortableValue value) => value; }"));
-        WriteHashed(directory.FullName, "refs", framework, File.ReadAllBytes(corePath));
-        WriteHashed(directory.FullName, "refs", dependency, PortableValueTypeAssembly());
+        await WriteHashedAsync(
+            directory.FullName,
+            "files",
+            input,
+            Encoding.UTF8.GetBytes("public static class Consumer { public static object Box(PortableValue value) => value; }")
+        );
+        await WriteHashedAsync(
+            directory.FullName,
+            "refs",
+            framework,
+            await File.ReadAllBytesAsync(corePath, TestContext.CurrentContext.CancellationToken)
+        );
+        await WriteHashedAsync(directory.FullName, "refs", dependency, PortableValueTypeAssembly());
         var dump = new OssAudit.ProjectDump
         {
             AssemblyName = "PortableConsumer",
@@ -143,12 +186,17 @@ public sealed class OssAuditFrameworkFacadeTests
             Compile = [input],
             References = [framework, dependency],
         };
-        var result = OssAudit.BuildCompilation(directory.FullName, dump, new Dictionary<string, MetadataReference>(StringComparer.Ordinal));
+        var result = await OssAudit.BuildCompilationAsync(directory.FullName, dump, new Dictionary<string, MetadataReference>(StringComparer.Ordinal), TestContext.CurrentContext.CancellationToken);
 
-        var strict = result.Compilation.WithOptions(result.Compilation.Options.WithAssemblyIdentityComparer(AssemblyIdentityComparer.Default));
+        var strict = result.Compilation.WithOptions(
+            result.Compilation.Options.WithAssemblyIdentityComparer(AssemblyIdentityComparer.Default)
+        );
+
         Assert.That(strict.GetDiagnostics().Any(diagnostic => diagnostic.Id == "CS0012"), Is.True);
         Assert.That(result.Compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
         var value = result.Compilation.GetTypeByMetadataName("PortableValue");
+
         Assert.That(value?.IsValueType, Is.True);
         Assert.That(value?.BaseType?.SpecialType, Is.EqualTo(SpecialType.System_ValueType));
     }
@@ -157,18 +205,47 @@ public sealed class OssAuditFrameworkFacadeTests
     {
         var metadata = new MetadataBuilder();
         metadata.AddModule(0, metadata.GetOrAddString("PortableFixture.dll"), metadata.GetOrAddGuid(Guid.NewGuid()), default, default);
-        metadata.AddAssembly(metadata.GetOrAddString("PortableFixture"), new Version(1, 0, 0, 0), default, default, (AssemblyFlags)0, AssemblyHashAlgorithm.None);
-        var portableCore = metadata.AddAssemblyReference(metadata.GetOrAddString("mscorlib"), new Version(2, 0, 5, 0), default,
-            metadata.GetOrAddBlob(Convert.FromHexString("7cec85d7bea7798e")), AssemblyFlags.Retargetable, default);
+        metadata.AddAssembly(
+            metadata.GetOrAddString("PortableFixture"),
+            new Version(1, 0, 0, 0),
+            default,
+            default,
+            (AssemblyFlags)0,
+            AssemblyHashAlgorithm.None
+        );
+        var portableCore = metadata.AddAssemblyReference(
+            metadata.GetOrAddString("mscorlib"),
+            new Version(2, 0, 5, 0),
+            default,
+            metadata.GetOrAddBlob(Convert.FromHexString("7cec85d7bea7798e")),
+            AssemblyFlags.Retargetable,
+            default
+        );
         var valueType = metadata.AddTypeReference(portableCore, metadata.GetOrAddString("System"), metadata.GetOrAddString("ValueType"));
         var firstField = MetadataTokens.FieldDefinitionHandle(1);
         var firstMethod = MetadataTokens.MethodDefinitionHandle(1);
-        metadata.AddTypeDefinition(TypeAttributes.NotPublic, default, metadata.GetOrAddString("<Module>"), default, firstField, firstMethod);
-        metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.SequentialLayout,
-            default, metadata.GetOrAddString("PortableValue"), valueType, firstField, firstMethod);
+        metadata.AddTypeDefinition(
+            TypeAttributes.NotPublic,
+            default,
+            metadata.GetOrAddString("<Module>"),
+            default,
+            firstField,
+            firstMethod
+        );
+        metadata.AddTypeDefinition(
+            TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.SequentialLayout,
+            default,
+            metadata.GetOrAddString("PortableValue"),
+            valueType,
+            firstField,
+            firstMethod
+        );
         var image = new BlobBuilder();
-        new ManagedPEBuilder(new PEHeaderBuilder(imageCharacteristics: Characteristics.Dll),
-            new MetadataRootBuilder(metadata), new BlobBuilder()).Serialize(image);
+        new ManagedPEBuilder(
+            new PEHeaderBuilder(imageCharacteristics: Characteristics.Dll),
+            new MetadataRootBuilder(metadata),
+            new BlobBuilder()
+        ).Serialize(image);
         return image.ToArray();
     }
 
@@ -178,62 +255,98 @@ public sealed class OssAuditFrameworkFacadeTests
     [TestCase("netstandard1.3", false, true)]
     [TestCase("netstandard2.0", false, false)]
     [TestCase("net8.0", false, false)]
-    public void ExistingAssemblyIdentityAndTargetControlFacadeInjection(string framework, bool existingFacade, bool expectInjectedFacade)
+    public async Task ExistingAssemblyIdentityAndTargetControlFacadeInjection(
+        string framework,
+        bool existingFacade,
+        bool expectInjectedFacade
+    )
     {
         using var directory = new TempDirectory("oss-framework-identity-");
         const string reference = "/framework/netstandard.dll";
         byte[] image;
         if (existingFacade)
         {
-            using var stream = typeof(OssAudit).Assembly.GetManifestResourceStream("SharpProof.Gates.Audit.NetStandardFacade") ??
-                throw new InvalidOperationException("The pinned facade is missing.");
+            using var stream = typeof(OssAudit).Assembly.GetManifestResourceStream("SharpProof.Gates.Audit.NetStandardFacade")
+                ?? throw new InvalidOperationException("The pinned facade is missing.");
             using var bytes = new MemoryStream();
-            stream.CopyTo(bytes);
+            await stream.CopyToAsync(bytes, TestContext.CurrentContext.CancellationToken);
             image = bytes.ToArray();
         }
         else
         {
-            // A matching filename is not proof that the assembly is netstandard.
-            image = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "ReferencePacks", "net472", "mscorlib.dll"));
+            image = await File.ReadAllBytesAsync(
+                Path.Combine(AppContext.BaseDirectory, "ReferencePacks", "net472", "mscorlib.dll"),
+                TestContext.CurrentContext.CancellationToken
+            );
         }
-        WriteHashed(directory.FullName, "refs", reference, image);
-        var dump = new OssAudit.ProjectDump { AssemblyName = "IdentityAudit", TargetFramework = framework, References = [reference] };
-        var result = OssAudit.BuildCompilation(directory.FullName, dump, new Dictionary<string, MetadataReference>(StringComparer.Ordinal));
+        await WriteHashedAsync(directory.FullName, "refs", reference, image);
+        var dump = new OssAudit.ProjectDump
+        {
+            AssemblyName = "IdentityAudit",
+            TargetFramework = framework,
+            References = [reference],
+        };
+        var result = await OssAudit.BuildCompilationAsync(directory.FullName, dump, new Dictionary<string, MetadataReference>(StringComparer.Ordinal), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(result.MissingReferences, Is.Zero);
-        Assert.That(result.Compilation.References.Any(item => item.Properties.Aliases.Any(IsAuditFacadeAlias)), Is.EqualTo(expectInjectedFacade));
+        Assert.That(
+            result.Compilation.References.Any(item => item.Properties.Aliases.Any(IsAuditFacadeAlias)),
+            Is.EqualTo(expectInjectedFacade)
+        );
         Assert.That(result.Compilation.References.Count(), Is.EqualTo(expectInjectedFacade ? 3 : 2));
     }
 
     [TestCase("net472")]
     [TestCase("netstandard1.3")]
-    public void FacadeAliasCannotSatisfyAnExternAliasInSource(string framework)
+    public async Task FacadeAliasCannotSatisfyAnExternAliasInSource(string framework)
     {
         using var directory = new TempDirectory("oss-framework-alias-collision-");
         const string input = "/work/src/Legacy.cs";
         const string reference = "/framework/mscorlib.dll";
-        WriteHashed(directory.FullName, "files", input, Encoding.UTF8.GetBytes(
-            "extern alias __SharpProofAuditFacade; namespace N { extern alias @__SharpProofAuditFacade1; class C { } }"));
-        var core = framework == "net472"
-            ? Path.Combine(AppContext.BaseDirectory, "ReferencePacks", "net472", "mscorlib.dll")
-            : Path.Combine(AppContext.BaseDirectory, "ReferencePacks", "netstandard1.3", "System.Runtime.dll");
-        WriteHashed(directory.FullName, "refs", reference, File.ReadAllBytes(core));
-        var dump = new OssAudit.ProjectDump { AssemblyName = "AliasAudit", TargetFramework = framework, Compile = [input], References = [reference] };
-        var result = OssAudit.BuildCompilation(directory.FullName, dump, new Dictionary<string, MetadataReference>(StringComparer.Ordinal));
+        await WriteHashedAsync(
+            directory.FullName,
+            "files",
+            input,
+            Encoding.UTF8.GetBytes(
+                "extern alias __SharpProofAuditFacade; namespace N { extern alias @__SharpProofAuditFacade1; class C { } }"
+            )
+        );
+        var core =
+            framework == "net472"
+                ? Path.Combine(AppContext.BaseDirectory, "ReferencePacks", "net472", "mscorlib.dll")
+                : Path.Combine(AppContext.BaseDirectory, "ReferencePacks", "netstandard1.3", "System.Runtime.dll");
+        await WriteHashedAsync(
+            directory.FullName,
+            "refs",
+            reference,
+            await File.ReadAllBytesAsync(core, TestContext.CurrentContext.CancellationToken)
+        );
+        var dump = new OssAudit.ProjectDump
+        {
+            AssemblyName = "AliasAudit",
+            TargetFramework = framework,
+            Compile = [input],
+            References = [reference],
+        };
+        var result = await OssAudit.BuildCompilationAsync(directory.FullName, dump, new Dictionary<string, MetadataReference>(StringComparer.Ordinal), TestContext.CurrentContext.CancellationToken);
 
-        Assert.That(result.Compilation.References.Single(item => item.Properties.Aliases.Any(IsAuditFacadeAlias)).Properties.Aliases.Single(),
-            Is.EqualTo("__SharpProofAuditFacade2"));
+        Assert.That(
+            result.Compilation.References.Single(item => item.Properties.Aliases.Any(IsAuditFacadeAlias)).Properties.Aliases.Single(),
+            Is.EqualTo("__SharpProofAuditFacade2")
+        );
         Assert.That(result.Compilation.GetDiagnostics().Count(diagnostic => diagnostic.Id == "CS0430"), Is.EqualTo(2));
     }
 
     private static bool IsAuditFacadeAlias(string alias)
-    { return alias.StartsWith("__SharpProofAuditFacade", StringComparison.Ordinal); }
+    {
+        return alias.StartsWith("__SharpProofAuditFacade", StringComparison.Ordinal);
+    }
 
-    private static void WriteHashed(string directory, string folder, string logicalPath, byte[] bytes)
+    private static async Task WriteHashedAsync(string directory, string folder, string logicalPath, byte[] bytes)
     {
         var target = Path.Combine(directory, folder);
         Directory.CreateDirectory(target);
         var name = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(logicalPath)));
-        File.WriteAllBytes(Path.Combine(target, name), bytes);
+        await File.WriteAllBytesAsync(Path.Combine(target, name), bytes, TestContext.CurrentContext.CancellationToken);
     }
 }

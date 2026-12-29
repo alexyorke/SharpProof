@@ -4,6 +4,7 @@ using SharpProof.Ir;
 
 namespace SharpProof.Worker.Test;
 
+[TestFixture]
 internal sealed class DefaultComparerValueReplayTests
 {
     [TestCase("System_SByte")]
@@ -18,9 +19,11 @@ internal sealed class DefaultComparerValueReplayTests
     public void ApprovedValuesObserveTheActualCachedInstance(string primitive)
     {
         ArgumentNullException.ThrowIfNull(primitive);
+
         var factory = new IrFactory();
         var term = Value(factory, primitive);
         var result = PassiveCallableVcPlan.ObserveDefaultComparerValue(factory, term, PassiveCallableVcPlan.ReadDefaultComparer);
+
         Assert.That(result, Is.Not.Null);
         Assert.That(result!.Reference, Is.SameAs(PassiveCallableVcPlan.ReadDefaultComparer(primitive)));
     }
@@ -36,15 +39,17 @@ internal sealed class DefaultComparerValueReplayTests
     public void UnapprovedValuesNeverExecuteTheObserver(string scenario)
     {
         ArgumentNullException.ThrowIfNull(scenario);
+
         var factory = new IrFactory();
         var term = Value(factory, scenario is "symbolic" or "System_Boolean" ? scenario : "System_Int32", scenario);
         var invoked = false;
+
         Assert.That(PassiveCallableVcPlan.ObserveDefaultComparerValue(factory, term, primitive =>
-        {
-            ArgumentNullException.ThrowIfNull(primitive);
-            invoked = true;
-            return new object();
-        }), Is.Null);
+            {
+                ArgumentNullException.ThrowIfNull(primitive);
+                invoked = true;
+                return new object();
+            }), Is.Null);
         Assert.That(invoked, Is.False);
     }
 
@@ -69,9 +74,11 @@ internal sealed class DefaultComparerValueReplayTests
         builder.Return(block, site, Value(factory, "System_Int32"));
         var options = new IrProgramReplayOptions(_ => factory.CreateBooleanValue(false))
         {
-            ConcreteOpaqueValueProvider = term => PassiveCallableVcPlan.ObserveDefaultComparerValue(factory, term, PassiveCallableVcPlan.ReadDefaultComparer)
+            ConcreteOpaqueValueProvider = term =>
+                PassiveCallableVcPlan.ObserveDefaultComparerValue(factory, term, PassiveCallableVcPlan.ReadDefaultComparer),
         };
         var result = new IrProgramInterpreter(factory).Execute(builder.Build(), null, 100, options);
+
         Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(result.ReturnValue!.Reference, Is.SameAs(Comparer<int>.Default));
         Assert.That(result.ConsumedApproximation, Is.EqualTo(approximate));
@@ -82,33 +89,43 @@ internal sealed class DefaultComparerValueReplayTests
     public void UnavailableOrInvalidObservationsCannotReturnAValue(string scenario)
     {
         ArgumentNullException.ThrowIfNull(scenario);
+
         var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var block = builder.CreateBlock();
         builder.Return(block, factory.CreateOperation("comparer-value-replay"), Value(factory, "System_Int32"));
         var options = new IrProgramReplayOptions(_ => null)
         {
-            ConcreteOpaqueValueProvider = scenario == "missing" ? null : _ => factory.CreateIntegerValue(0)
+            ConcreteOpaqueValueProvider = scenario == "missing" ? null : _ => factory.CreateIntegerValue(0),
         };
-        Assert.That(new IrProgramInterpreter(factory).Execute(builder.Build(), null, 100, options).Status,
-            Is.Not.EqualTo(IrProgramExecutionStatus.Returned));
+
+        Assert.That(
+            new IrProgramInterpreter(factory).Execute(builder.Build(), null, 100, options).Status,
+            Is.Not.EqualTo(IrProgramExecutionStatus.Returned)
+        );
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2201", Justification = "Inject failed observation without exhausting process memory.")]
     [TestCase("null")]
     [TestCase("initialization")]
     [TestCase("allocation")]
     public void FailedObservationsStayUnavailable(string failure)
     {
         ArgumentNullException.ThrowIfNull(failure);
+
         var factory = new IrFactory();
-        Assert.That(PassiveCallableVcPlan.ObserveDefaultComparerValue(factory, Value(factory, "System_Int32"), _ => failure switch
-        {
-            "null" => null,
-            "initialization" => throw new TypeInitializationException("probe", new InvalidOperationException()),
-            "allocation" => throw new OutOfMemoryException(),
-            _ => throw new ArgumentOutOfRangeException(nameof(failure))
-        }), Is.Null);
+
+        Assert.That(
+            PassiveCallableVcPlan.ObserveDefaultComparerValue(factory, Value(factory, "System_Int32"), _ =>
+                failure switch
+                {
+                    "null" => null,
+                    "initialization" => throw new TypeInitializationException("probe", new InvalidOperationException()),
+                    "allocation" => throw new OutOfMemoryException(),
+                    _ => throw new ArgumentOutOfRangeException(nameof(failure)),
+                }
+            ),
+            Is.Null
+        );
     }
 
     private static IrOpaqueTerm Value(IrFactory factory, string primitive, string? scenario = null)
@@ -117,12 +134,17 @@ internal sealed class DefaultComparerValueReplayTests
         ArgumentNullException.ThrowIfNull(primitive);
         var type = scenario == "wrong-type" ? factory.IntegerType : factory.ObjectType;
         ImmutableArray<IrTerm> arguments = scenario == "argument" ? [factory.Integer(0)] : [];
-        var member = factory.GetOrCreateMember(factory.CreateIdentity(),
+        var member = factory.GetOrCreateMember(
+            factory.CreateIdentity(),
             scenario == "declaring-type" ? factory.StringType : type,
             scenario == "unowned" ? "ordinary" : IrOpaqueCallSite.DefaultComparerValuePrefix + primitive,
-            type, scenario != "instance", [.. arguments.Select(argument => argument.Type)]);
+            type,
+            scenario != "instance",
+            [.. arguments.Select(argument => argument.Type)]
+        );
         var receiver = scenario == "instance" ? factory.Null(type) : null;
-        return scenario == "impure" ? factory.ImpureOpaque(factory.CreateOperation("ordinary"), member, receiver, arguments.ToArray()) :
-            factory.PureOpaque(member, receiver, arguments.ToArray());
+        return scenario == "impure"
+            ? factory.ImpureOpaque(factory.CreateOperation("ordinary"), member, receiver, arguments.ToArray())
+            : factory.PureOpaque(member, receiver, arguments.ToArray());
     }
 }

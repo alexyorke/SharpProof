@@ -3,7 +3,7 @@ description: Report a reproducible analyzer or verifier result using reviewed, n
 body:
   - type: markdown
     attributes:
-      value: "For vulnerabilities or sensitive soundness reports use the private security policy. Read docs/support.md before attaching evidence. Do not upload secrets, private source, or unreviewed binlogs."
+      value: "For vulnerabilities or sensitive soundness reports use the private security policy. Do not upload secrets, private source, or unreviewed binlogs."
   - type: input
     id: versions
     attributes:

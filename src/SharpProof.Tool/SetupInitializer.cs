@@ -47,10 +47,10 @@ internal static class SetupInitializer
         var directory = Path.GetDirectoryName(projectPath)!;
         var plan = new SetupInitializerFiles(cancellationToken);
         var version = PackageVersion;
-        SetupInitializerProject.Plan(plan, projectPath, verification, version);
-        SetupInitializerConfiguration.Plan(plan, directory, version, resolvedLocalFeed);
+        await SetupInitializerProject.PlanAsync(plan, projectPath, verification, version, cancellationToken).ConfigureAwait(false);
+        await SetupInitializerConfiguration.PlanAsync(plan, directory, version, cancellationToken, resolvedLocalFeed).ConfigureAwait(false);
         if (verification == "container")
-        { SetupInitializerContainer.Plan(plan, directory, consumerImage); }
+        { await SetupInitializerContainer.PlanAsync(plan, directory, consumerImage, cancellationToken).ConfigureAwait(false); }
         if (apply)
         { await plan.ApplyAsync(cancellationToken).ConfigureAwait(false); }
         var files = plan.Describe(apply);

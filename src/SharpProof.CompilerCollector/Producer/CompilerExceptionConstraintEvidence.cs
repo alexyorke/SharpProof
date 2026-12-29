@@ -1,6 +1,5 @@
 namespace SharpProof.CompilerCollector;
 
-// Projects eligible compiler effect evidence atomically against a runtime assembly.
 internal static class CompilerExceptionConstraintEvidence
 {
     private static readonly ImmutableArray<IrExceptionKind> ExceptionKinds =

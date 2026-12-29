@@ -195,15 +195,15 @@
       "sharpproof.buildtasks": {
         "type": "Project",
         "dependencies": {
-          "SharpProof.Host": "[1.0.0-preview.2, )",
-          "SharpProof.Worker.Protocol": "[1.0.0-preview.2, )"
+          "SharpProof.Host": "[1.0.0, )",
+          "SharpProof.Worker.Protocol": "[1.0.0, )"
         }
       },
       "sharpproof.compilerartifact": {
         "type": "Project",
         "dependencies": {
-          "SharpProof.Ir": "[1.0.0-preview.2, )",
-          "SharpProof.Worker.Protocol": "[1.0.0-preview.2, )"
+          "SharpProof.Ir": "[1.0.0, )",
+          "SharpProof.Worker.Protocol": "[1.0.0, )"
         }
       },
       "sharpproof.compilerprobe.testasset": {
@@ -222,22 +222,22 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.Z3": "[4.12.2, )",
-          "SharpProof.Ir": "[1.0.0-preview.2, )"
+          "SharpProof.Ir": "[1.0.0, )"
         }
       },
       "sharpproof.specs": {
         "type": "Project",
         "dependencies": {
-          "SharpProof.Ir": "[1.0.0-preview.2, )"
+          "SharpProof.Ir": "[1.0.0, )"
         }
       },
       "sharpproof.worker": {
         "type": "Project",
         "dependencies": {
-          "SharpProof.CompilerArtifact": "[1.0.0-preview.2, )",
-          "SharpProof.Host": "[1.0.0-preview.2, )",
-          "SharpProof.Smt": "[1.0.0-preview.2, )",
-          "SharpProof.Specs": "[1.0.0-preview.2, )"
+          "SharpProof.CompilerArtifact": "[1.0.0, )",
+          "SharpProof.Host": "[1.0.0, )",
+          "SharpProof.Smt": "[1.0.0, )",
+          "SharpProof.Specs": "[1.0.0, )"
         }
       },
       "sharpproof.worker.protocol": {
@@ -246,8 +246,8 @@
       "Microsoft.CodeAnalysis.Analyzers": {
         "type": "CentralTransitive",
         "requested": "[4.14.0, )",
-        "resolved": "4.14.0",
-        "contentHash": "fCj+MzjJxN/4iYAz7JPLONGKeTomaZNzx4UgGA0AerTrx4Ou6Rw2J5YF4V51vWW+aSQSCv1nnAkCZUw5Z9+3zw=="
+        "resolved": "3.11.0",
+        "contentHash": "v/EW3UE8/lbEYHoC2Qq7AR/DnmvpgdtAMndfQNmpuIMx/Mto8L5JnuCfdBYtgvalQOtfNCnxFejxuRrryvUTsg=="
       },
       "Microsoft.CodeAnalysis.Common": {
         "type": "CentralTransitive",

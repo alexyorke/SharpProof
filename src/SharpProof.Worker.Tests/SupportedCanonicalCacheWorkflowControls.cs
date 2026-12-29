@@ -16,6 +16,7 @@ public sealed class SupportedCanonicalCacheWorkflowControls
         ArgumentNullException.ThrowIfNull(getter);
         ArgumentNullException.ThrowIfNull(first);
         ArgumentNullException.ThrowIfNull(second);
+
         var source = $$"""
             #undef SHARPPROOF_CONTRACTS
             using SharpProof.Attributes;
@@ -49,7 +50,6 @@ public sealed class SupportedCanonicalCacheWorkflowControls
                 }
             }
             """;
-        // A replay cannot instantiate a user-defined comparer in the worker.
         await CheckRuntimeAndProofAsync(source, negate, symbolicComparer: true);
     }
 
@@ -59,6 +59,7 @@ public sealed class SupportedCanonicalCacheWorkflowControls
     {
         ArgumentNullException.ThrowIfNull(first);
         ArgumentNullException.ThrowIfNull(second);
+
         var source = $$"""
             #undef SHARPPROOF_CONTRACTS
             using SharpProof.Attributes;
@@ -81,6 +82,7 @@ public sealed class SupportedCanonicalCacheWorkflowControls
     public async Task TypedLocalRetainsClosedArrayIdentity(string initializer)
     {
         ArgumentNullException.ThrowIfNull(initializer);
+
         var source = $$"""
             #undef SHARPPROOF_CONTRACTS
             using SharpProof.Attributes;
@@ -168,6 +170,7 @@ public sealed class SupportedCanonicalCacheWorkflowControls
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(first);
         ArgumentNullException.ThrowIfNull(second);
+
         var source = $$"""
             #undef SHARPPROOF_CONTRACTS
             using SharpProof.Attributes;
@@ -208,9 +211,13 @@ public sealed class SupportedCanonicalCacheWorkflowControls
     [TestCase("System.Array.Empty<int>() != System.Array.Empty<int>()", false)]
     public async Task SameRuntimeElementTypeKeepsOneCacheIdentity(string expression, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
-        var source = "#undef SHARPPROOF_CONTRACTS\n#nullable enable\nusing Alias = System.Int32; using SharpProof.Attributes; public static class Subject { " +
-            "public static bool Target() { Contract.Ensures(Contract.Result<bool>()); return " + expression + "; } }";
+        ArgumentNullException.ThrowIfNull(expression);
+
+        var source =
+            "#undef SHARPPROOF_CONTRACTS\n#nullable enable\nusing Alias = System.Int32; using SharpProof.Attributes; public static class Subject { "
+            + "public static bool Target() { Contract.Ensures(Contract.Result<bool>()); return "
+            + expression
+            + "; } }";
         await CheckRuntimeAndProofAsync(source, expected);
     }
 
@@ -226,8 +233,11 @@ public sealed class SupportedCanonicalCacheWorkflowControls
             var target = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!.CreateDelegate<Func<bool>>();
             Assert.That(target(), Is.EqualTo(expected));
         }
-        finally { runtime.Unload(); }
-        using var project = new ShadowTestProject(source, cacheEnabled: false);
+        finally
+        {
+            runtime.Unload();
+        }
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

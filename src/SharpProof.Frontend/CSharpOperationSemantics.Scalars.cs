@@ -80,15 +80,13 @@ internal static partial class CSharpOperationSemantics
         new(SpecialType.System_UInt64, false, 64)
     ];
 
-    // The old advisory range domain uses signed long bounds. Total lowering
-    // consumes the full catalogue, including UInt64, through IntegerLookup.
     private static readonly ImmutableArray<CSharpIntegerSemantics> LegacyIntegers =
         [.. Integers.Where(static integer => integer.SpecialType != SpecialType.System_UInt64)];
 
     private static readonly ImmutableArray<CSharpIntegerConversionSemantics>
         IntegerConversions = [
-            .. LegacyIntegers.SelectMany(source /* SPINT001: all values valid - elements of this static catalog are non-null records */ =>
-                LegacyIntegers.Select(target /* SPINT001: all values valid - elements of this static catalog are non-null records */ => new CSharpIntegerConversionSemantics(
+            .. LegacyIntegers.SelectMany(source =>
+                LegacyIntegers.Select(target => new CSharpIntegerConversionSemantics(
                     source.SpecialType,
                     target.SpecialType,
                     source.Minimum >= target.Minimum &&
@@ -126,10 +124,10 @@ internal static partial class CSharpOperationSemantics
         IntegerLookup = Integers.ToImmutableDictionary(
             static value => value.SpecialType);
     private static readonly ImmutableDictionary<SpecialType, CSharpIntegerSemantics>
-        LegacyIntegerLookup = LegacyIntegers.ToImmutableDictionary(static value /* SPINT001: all values valid - elements of this static catalog are non-null records */ => value.SpecialType);
+        LegacyIntegerLookup = LegacyIntegers.ToImmutableDictionary(static value => value.SpecialType);
     private static readonly ImmutableDictionary<(SpecialType Source, SpecialType Target), bool>
         IntegerConversionLookup = IntegerConversions.ToImmutableDictionary(
-            static value /* SPINT001: all values valid - elements of this static catalog are non-null records */ => (value.Source, value.Target),
+            static value => (value.Source, value.Target),
             static value => value.IsValuePreserving);
     private static readonly ImmutableDictionary<BinaryOperatorKind, CSharpBinarySemantics>
         BinaryLookup = BinaryOperators.ToImmutableDictionary(

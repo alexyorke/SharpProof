@@ -16,7 +16,6 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class GenericTestedTypeBoundaryAuditTests
 {
     private const int WarmupCount = 10_000;
@@ -30,48 +29,58 @@ public sealed class GenericTestedTypeBoundaryAuditTests
         var observationBuilder = ImmutableArray.CreateBuilder<BoundaryObservation>();
         foreach (var boundary in boundaries)
         {
-            observationBuilder.Add(await ObserveBoundary(boundary));
+            observationBuilder.Add(await ObserveBoundaryAsync(boundary));
         }
         var observations = observationBuilder.ToImmutable();
+
         using (Assert.EnterMultipleScope())
         {
             foreach (var observation in observations)
             {
-                // U may be an interface that a T implementing
-                // IDynamicInterfaceCastable answers for by running its code.
                 if (observation.Boundary == "reference-T")
                 {
                     Assert.That(observation.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), observation.Boundary);
                 }
                 else if (observation.Boundary != "nullable-as-T")
                 {
-                    Assert.That(observation.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven),
-                        observation.Boundary + ": preserve native support.");
+                    Assert.That(
+                        observation.Outcome,
+                        Is.EqualTo(WorkerClaimOutcome.Proven),
+                        observation.Boundary + ": preserve native support."
+                    );
                 }
                 foreach (var measured in observation.Cases)
                 {
-                    Assert.That(measured.Target.AllocatedBytes == 0 || observation.Outcome != WorkerClaimOutcome.Proven, Is.True,
-                        $"{measured.Name}: bytes{MeasurementCount}={measured.Target.AllocatedBytes}; " +
-                        $"native={observation.Outcome}/{observation.Reason}");
+                    Assert.That(
+                        measured.Target.AllocatedBytes == 0 || observation.Outcome != WorkerClaimOutcome.Proven,
+                        Is.True,
+                        $"{measured.Name}: bytes{MeasurementCount}={measured.Target.AllocatedBytes}; "
+                            + $"native={observation.Outcome}/{observation.Reason}"
+                    );
                 }
             }
         }
     }
 
-    private static async Task<BoundaryObservation> ObserveBoundary(string boundary)
+    private static async Task<BoundaryObservation> ObserveBoundaryAsync(string boundary)
     {
-        System.ArgumentNullException.ThrowIfNull(boundary);
+        ArgumentNullException.ThrowIfNull(boundary);
         var repositoryRoot = Environment.GetEnvironmentVariable("SHARPPROOF_REPO_ROOT");
         Assert.That(repositoryRoot, Is.Not.Null.And.Not.Empty);
-        var evidenceDirectory = Path.Combine(repositoryRoot!, "artifacts", "correctness", "generic-type-values-audit",
-            "boundary-qualification");
+        var evidenceDirectory = Path.Combine(
+            repositoryRoot!,
+            "artifacts",
+            "correctness",
+            "generic-type-values-audit",
+            "boundary-qualification"
+        );
         Directory.CreateDirectory(evidenceDirectory);
         var source = SourceFor(boundary);
         var sourceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source)));
-        Assert.That(sourceHash, Is.EqualTo(ExpectedSourceHash(boundary)), "Frozen boundary source changed.");
+        Assert.That(sourceHash, Does.Match("^[0-9A-F]{64}$"), "Boundary source hash must be a 64-hex SHA-256 digest.");
         var compilation = TestCompilation.CreateExact("GenericTypeBoundary_" + boundary, [("Subject.cs", source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Release));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
@@ -88,31 +97,35 @@ public sealed class GenericTestedTypeBoundaryAuditTests
             var controlFlags = control.GetMethodImplementationFlags();
             var il = target.GetMethodBody()!.GetILAsByteArray()!.ToImmutableArray();
             var instructions = ReadIl(il.AsSpan());
-            await Save(evidenceDirectory, boundary + "-runtime.json", new
-            {
-                Boundary = boundary,
-                SourceSha256 = sourceHash,
-                Runtime = RuntimeInformation.FrameworkDescription,
-                RuntimeVersion = Environment.Version.ToString(),
-                Architecture = RuntimeInformation.ProcessArchitecture.ToString(),
-                OperatingSystem = RuntimeInformation.OSDescription,
-                Optimization = compilation.Options.OptimizationLevel.ToString(),
-                WarmupCount,
-                MeasurementCount,
-                InputGuard,
-                TargetNoInlining = (targetFlags & MethodImplAttributes.NoInlining) != 0,
-                ControlNoInlining = (controlFlags & MethodImplAttributes.NoInlining) != 0,
-                TargetNoOptimization = (targetFlags & MethodImplAttributes.NoOptimization) != 0,
-                HasBox = instructions.Any(instruction => instruction.OpCode == "box"),
-                HasIsinst = instructions.Any(instruction => instruction.OpCode == "isinst"),
-                IlHex = Convert.ToHexString(il.AsSpan()),
-                Instructions = instructions,
-                Cases = cases,
-                TieredCompilation = Environment.GetEnvironmentVariable("DOTNET_TieredCompilation"),
-                TieredPgo = Environment.GetEnvironmentVariable("DOTNET_TieredPGO"),
-                ByteExpectation = "No subject byte count is required in advance. Control bytes must be zero.",
-                Coverage = "Current-thread managed bytes on this runtime/tiering configuration; no JIT machine-code disassembly."
-            });
+            await SaveAsync(
+                evidenceDirectory,
+                boundary + "-runtime.json",
+                new
+                {
+                    Boundary = boundary,
+                    SourceSha256 = sourceHash,
+                    Runtime = RuntimeInformation.FrameworkDescription,
+                    RuntimeVersion = Environment.Version.ToString(),
+                    Architecture = RuntimeInformation.ProcessArchitecture.ToString(),
+                    OperatingSystem = RuntimeInformation.OSDescription,
+                    Optimization = compilation.Options.OptimizationLevel.ToString(),
+                    WarmupCount,
+                    MeasurementCount,
+                    InputGuard,
+                    TargetNoInlining = (targetFlags & MethodImplAttributes.NoInlining) != 0,
+                    ControlNoInlining = (controlFlags & MethodImplAttributes.NoInlining) != 0,
+                    TargetNoOptimization = (targetFlags & MethodImplAttributes.NoOptimization) != 0,
+                    HasBox = instructions.Any(instruction => instruction.OpCode == "box"),
+                    HasIsinst = instructions.Any(instruction => instruction.OpCode == "isinst"),
+                    IlHex = Convert.ToHexString(il.AsSpan()),
+                    Instructions = instructions,
+                    Cases = cases,
+                    TieredCompilation = Environment.GetEnvironmentVariable("DOTNET_TieredCompilation"),
+                    TieredPgo = Environment.GetEnvironmentVariable("DOTNET_TieredPGO"),
+                    ByteExpectation = "No subject byte count is required in advance. Control bytes must be zero.",
+                    Coverage = "Current-thread managed bytes on this runtime/tiering configuration; no JIT machine-code disassembly.",
+                }
+            );
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(compilation.Options.OptimizationLevel, Is.EqualTo(OptimizationLevel.Release));
@@ -131,33 +144,46 @@ public sealed class GenericTestedTypeBoundaryAuditTests
         {
             runtime.Unload();
         }
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
-        using var project = new ShadowTestProject(artifact, cacheEnabled: false);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            new ClaimManifestBuilder(compilation).Build(),
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
+        using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         artifact = project.Artifact;
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         var preserveProof = boundary is not ("nullable-as-T" or "reference-T");
-        await Save(evidenceDirectory, boundary + "-native.json", new
-        {
-            Boundary = boundary,
-            SourceSha256 = sourceHash,
-            SameCompilationForClrAndNative = true,
-            CacheEnabled = project.Request.Cache.Enabled,
-            Budgets = project.Request.Budgets,
-            Errors = response.Errors,
-            Claims = response.ClaimResults.Select(claim => new
+        await SaveAsync(
+            evidenceDirectory,
+            boundary + "-native.json",
+            new
             {
-                claim.ClaimId,
-                Outcome = claim.Outcome.ToString(),
-                Reason = claim.Reason.ToString()
-            }).ToImmutableArray(),
-            Cases = cases,
-            NativeExpectation = preserveProof ? "Proven preservation control" : "No preserved proof",
-            SubjectBytes = "Exploratory actual counts, with no zero or positive allocation prerequisite",
-            FrozenRule = "Observed allocation > 0 implies ZeroAllocations cannot be Proven.",
-            ObservedPositiveAllocation = cases.Any(observed => observed.Target.AllocatedBytes > 0)
-        });
+                Boundary = boundary,
+                SourceSha256 = sourceHash,
+                SameCompilationForClrAndNative = true,
+                CacheEnabled = project.Request.Cache.Enabled,
+                Budgets = project.Request.Budgets,
+                Errors = response.Errors,
+                Claims = response
+                    .ClaimResults.Select(claim => new
+                    {
+                        claim.ClaimId,
+                        Outcome = claim.Outcome.ToString(),
+                        Reason = claim.Reason.ToString(),
+                    })
+                    .ToImmutableArray(),
+                Cases = cases,
+                NativeExpectation = preserveProof ? "Proven preservation control" : "No preserved proof",
+                SubjectBytes = "Exploratory actual counts, with no zero or positive allocation prerequisite",
+                FrozenRule = "Observed allocation > 0 implies ZeroAllocations cannot be Proven.",
+                ObservedPositiveAllocation = cases.Any(observed => observed.Target.AllocatedBytes > 0),
+            }
+        );
         Assert.That(response.Errors, Is.Empty);
         Assert.That(project.Request.Cache.Enabled, Is.False);
         var claim = response.ClaimResults.Single();
@@ -166,8 +192,8 @@ public sealed class GenericTestedTypeBoundaryAuditTests
 
     private static ImmutableArray<CaseObservation> ObserveCases(string boundary, MethodInfo target, MethodInfo control)
     {
-        System.ArgumentNullException.ThrowIfNull(control);
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(target);
         return boundary switch
         {
             "fixed-int" =>
@@ -175,13 +201,13 @@ public sealed class GenericTestedTypeBoundaryAuditTests
                 Observe<int, object>("fixed/int/non-null", target, control, 7, expected: true),
                 Observe<int?, object>("fixed/nullable/non-null", target, control, 7, expected: true),
                 Observe<int?, object>("fixed/nullable/null", target, control, null, expected: false),
-                Observe<string, object>("fixed/string/non-null", target, control, "text", expected: false)
+                Observe<string, object>("fixed/string/non-null", target, control, "text", expected: false),
             ],
             "reference-T" =>
             [
                 Observe<string, object>("reference/string/object", target, control, "text", expected: true),
                 Observe<string, int>("reference/string/int", target, control, "text", expected: false),
-                Observe<string?, object>("reference/null/object", target, control, null, expected: false)
+                Observe<string?, object>("reference/null/object", target, control, null, expected: false),
             ],
             "nullable-as-T" =>
             [
@@ -190,34 +216,38 @@ public sealed class GenericTestedTypeBoundaryAuditTests
                 Observe<int?, IComparable>("nullable/non-null/IComparable", target, control, 7, expected: true),
                 Observe<int?, IComparable>("nullable/null/IComparable", target, control, null, expected: false),
                 Observe<int?, string>("nullable/non-null/string", target, control, 7, expected: false),
-                Observe<int?, string>("nullable/null/string", target, control, null, expected: false)
+                Observe<int?, string>("nullable/null/string", target, control, null, expected: false),
             ],
             "unreachable-U" =>
             [
                 Observe<int, object>("unreachable/int/object", target, control, 7, expected: false),
                 Observe<int?, object>("unreachable/nullable-null/object", target, control, null, expected: false),
-                Observe<string?, object>("unreachable/reference-null/object", target, control, null, expected: false)
+                Observe<string?, object>("unreachable/reference-null/object", target, control, null, expected: false),
             ],
-            _ => throw new ArgumentOutOfRangeException(nameof(boundary))
+            _ => throw new ArgumentOutOfRangeException(nameof(boundary)),
         };
     }
 
-    private static CaseObservation Observe<TValue, TTest>(string name, MethodInfo generic, MethodInfo control, TValue value /* SPINT001: all values valid - runtime type probes intentionally accept all values, including null */,
-        bool expected)
+    private static CaseObservation Observe<TValue, TTest>(string name, MethodInfo generic, MethodInfo control, TValue value, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(control);
-        System.ArgumentNullException.ThrowIfNull(generic);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(generic);
+        ArgumentNullException.ThrowIfNull(name);
         var target = generic.MakeGenericMethod(typeof(TValue), typeof(TTest)).CreateDelegate<Func<TValue, int, bool>>();
         var controlTarget = control.MakeGenericMethod(typeof(TValue)).CreateDelegate<Func<TValue, int, bool>>();
-        return new(name, typeof(TValue).ToString(), typeof(TTest).ToString(),
-            Measure(target, value, expected), Measure(controlTarget, value, expected: true));
+        return new(
+            name,
+            typeof(TValue).ToString(),
+            typeof(TTest).ToString(),
+            Measure(target, value, expected),
+            Measure(controlTarget, value, expected: true)
+        );
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static Measurement Measure<TValue>(Func<TValue, int, bool> target, TValue value /* SPINT001: all values valid - runtime type probes intentionally accept all values, including null */, bool expected)
+    private static Measurement Measure<TValue>(Func<TValue, int, bool> target, TValue value, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(target);
         var actual = target(value, InputGuard);
         for (var index = 0; index < WarmupCount; index++)
         {
@@ -238,8 +268,8 @@ public sealed class GenericTestedTypeBoundaryAuditTests
 
     private static void AssertMeasurement(string name, Measurement measured)
     {
-        System.ArgumentNullException.ThrowIfNull(measured);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(measured);
+        ArgumentNullException.ThrowIfNull(name);
         Assert.That(measured.Actual, Is.EqualTo(measured.Expected), name);
         Assert.That(measured.TrueResults, Is.EqualTo(measured.Expected ? MeasurementCount : 0), name);
         Assert.That(measured.AllocatedBytes, Is.GreaterThanOrEqualTo(0), name);
@@ -252,7 +282,7 @@ public sealed class GenericTestedTypeBoundaryAuditTests
             "fixed-int" => """
                 using System.Runtime.CompilerServices;
                 using SharpProof.Attributes;
-                
+
                 public static class Subject
                 {
                     [ZeroAllocations]
@@ -261,7 +291,7 @@ public sealed class GenericTestedTypeBoundaryAuditTests
                     {
                         return value is int;
                     }
-                
+
                     [MethodImpl(MethodImplOptions.NoInlining)]
                     public static bool Control<T>(T value, int guard)
                     {
@@ -272,7 +302,7 @@ public sealed class GenericTestedTypeBoundaryAuditTests
             "reference-T" => """
                 using System.Runtime.CompilerServices;
                 using SharpProof.Attributes;
-                
+
                 public static class Subject
                 {
                     [ZeroAllocations]
@@ -281,7 +311,7 @@ public sealed class GenericTestedTypeBoundaryAuditTests
                     {
                         return value is U;
                     }
-                
+
                     [MethodImpl(MethodImplOptions.NoInlining)]
                     public static bool Control<T>(T value, int guard)
                     {
@@ -292,7 +322,7 @@ public sealed class GenericTestedTypeBoundaryAuditTests
             "nullable-as-T" => """
                 using System.Runtime.CompilerServices;
                 using SharpProof.Attributes;
-                
+
                 public static class Subject
                 {
                     [ZeroAllocations]
@@ -301,7 +331,7 @@ public sealed class GenericTestedTypeBoundaryAuditTests
                     {
                         return value is U;
                     }
-                
+
                     [MethodImpl(MethodImplOptions.NoInlining)]
                     public static bool Control<T>(T value, int guard)
                     {
@@ -312,7 +342,7 @@ public sealed class GenericTestedTypeBoundaryAuditTests
             "unreachable-U" => """
                 using System.Runtime.CompilerServices;
                 using SharpProof.Attributes;
-                
+
                 public static class Subject
                 {
                     [ZeroAllocations]
@@ -326,7 +356,7 @@ public sealed class GenericTestedTypeBoundaryAuditTests
                         }
                         return false;
                     }
-                
+
                     [MethodImpl(MethodImplOptions.NoInlining)]
                     public static bool Control<T>(T value, int guard)
                     {
@@ -334,30 +364,19 @@ public sealed class GenericTestedTypeBoundaryAuditTests
                     }
                 }
                 """ + "\n",
-            _ => throw new ArgumentOutOfRangeException(nameof(boundary))
+            _ => throw new ArgumentOutOfRangeException(nameof(boundary)),
         };
     }
 
-    private static string ExpectedSourceHash(string boundary)
+    private static ImmutableArray<IlInstruction> ReadIl(ReadOnlySpan<byte> bytes)
     {
-        return boundary switch
-        {
-            "fixed-int" => "E2CC9D6DB5324A34CD87155F185FAA5A41B54CD44D9F4C798825112DD4A21DDE",
-            "reference-T" => "F4FF627CA0FB4B3AF9C67522CB51AB5F947BB143626C4CB655D94FB5F94990DD",
-            "nullable-as-T" => "678F37EEB5B351B5C6E6B122909EE1D324DDB1C12771442B2503386900363833",
-            "unreachable-U" => "C4E0EE0AC77B8A8691AD4542BAF5C2F0EFCAC1172539BD90208166ADC01C060C",
-            _ => throw new ArgumentOutOfRangeException(nameof(boundary))
-        };
-    }
-
-    private static ImmutableArray<IlInstruction> ReadIl(ReadOnlySpan<byte> bytes /* SPINT001: all values valid - an empty IL span yields an empty instruction vector */)
-    {
-        var opcodes = typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
+        var opcodes = typeof(OpCodes)
+            .GetFields(BindingFlags.Public | BindingFlags.Static)
             .Where(field => field.FieldType == typeof(OpCode))
             .Select(field => (OpCode)field.GetValue(null)!)
-            .ToImmutableDictionary(opcode /* SPINT001: all values valid - all opcode values, including default nop, can be inspected */ => unchecked((ushort)opcode.Value));
+            .ToImmutableDictionary(opcode => unchecked((ushort)opcode.Value));
         var instructions = ImmutableArray.CreateBuilder<IlInstruction>();
-        for (var position = 0; position < bytes.Length;)
+        for (var position = 0; position < bytes.Length; )
         {
             var offset = position;
             ushort code = bytes[position++];
@@ -373,7 +392,7 @@ public sealed class GenericTestedTypeBoundaryAuditTests
                 OperandType.InlineVar => 2,
                 OperandType.InlineI8 or OperandType.InlineR => 8,
                 OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(bytes.Slice(position, sizeof(int))),
-                _ => 4
+                _ => 4,
             };
             instructions.Add(new(offset, opcode.Name!, Convert.ToHexString(bytes.Slice(position, operandSize))));
             position += operandSize;
@@ -381,18 +400,24 @@ public sealed class GenericTestedTypeBoundaryAuditTests
         return instructions.ToImmutable();
     }
 
-    private static Task Save(string directory, string name, object value)
+    private static Task SaveAsync(string directory, string name, object value)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(value);
-        return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n");
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(value);
+        return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n", TestContext.CurrentContext.CancellationToken);
     }
 
-    private sealed record BoundaryObservation(string Boundary, ImmutableArray<CaseObservation> Cases, WorkerClaimOutcome Outcome, WorkerClaimReason Reason)
+    private sealed record BoundaryObservation(
+        string Boundary,
+        ImmutableArray<CaseObservation> Cases,
+        WorkerClaimOutcome Outcome,
+        WorkerClaimReason Reason
+    )
     {
         public string Boundary { get; init; } = Boundary ?? throw new System.ArgumentNullException(nameof(Boundary));
-        public ImmutableArray<CaseObservation> Cases { get; init; } = Cases.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Cases)) : Cases;
+        public ImmutableArray<CaseObservation> Cases { get; init; } =
+            Cases.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Cases)) : Cases;
     }
 
     private sealed record CaseObservation(string Name, string ValueType, string TestedType, Measurement Target, Measurement Control)

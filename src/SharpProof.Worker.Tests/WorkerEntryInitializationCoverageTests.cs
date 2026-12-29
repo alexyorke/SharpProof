@@ -11,10 +11,10 @@ internal sealed partial class WorkerTests
     [TestCase("[AllowedCapabilities(SharpProofCapability.None)]", true)]
     [TestCase("[EffectContract(SharpProofEffect.None, Complete = true)]", false)]
     [TestCase("[EffectContract(SharpProofEffect.None, Complete = true)]", true)]
-    public async Task EntryInitializationCompletenessDistinguishesMutableAndReadonlyScalarState(
-        string attribute, bool readonlyState)
+    public async Task EntryInitializationCompletenessDistinguishesMutableAndReadonlyScalarState(string attribute, bool readonlyState)
     {
-        System.ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(attribute);
+
         var modifier = readonlyState ? "readonly " : "";
         var source = $$"""
             using SharpProof.Attributes;
@@ -26,11 +26,12 @@ internal sealed partial class WorkerTests
             """;
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         var target = artifact.Callables.Single(callable => callable.EffectClaims.Length != 0);
+
         Assert.That(target.Total, Is.Not.Null);
         Assert.That(target.Total!.EffectsCompleteAtEntry, Is.EqualTo(readonlyState));
 
-        using var project = TestProject.Create(source);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(source);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -40,12 +41,12 @@ internal sealed partial class WorkerTests
         {
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
             Assert.That(response.Errors, Is.Empty);
-            // Storing into a mutable static is classed with fresh values:
-            // capability claims accept it, while allocation and complete
-            // effect contracts count it.
             var proven = readonlyState || attribute.StartsWith("[AllowedCapabilities", StringComparison.Ordinal);
-            Assert.That(result.Outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown),
-                WorkerProtocolJson.SerializeResponse(response));
+            Assert.That(
+                result.Outcome,
+                Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown),
+                WorkerProtocolJson.SerializeResponse(response)
+            );
             Assert.That(result.Reason, Is.EqualTo(proven ? WorkerClaimReason.None : WorkerClaimReason.UnsupportedBody));
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
         }

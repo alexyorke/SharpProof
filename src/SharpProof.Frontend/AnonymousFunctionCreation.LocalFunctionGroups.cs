@@ -5,12 +5,6 @@ namespace SharpProof.Frontend;
 
 internal static partial class AnonymousFunctionCreation
 {
-    // A conversion of a non-static local function to a delegate runs none of
-    // its body, like a lambda conversion. Admitted for a local function of
-    // this owner that writes nothing outside itself and references no other
-    // local function declared outside it, whose captures the compiler's data
-    // flow would not show. Null when the conversion is not admitted; otherwise
-    // whether it captures `this`, a local or a parameter.
     internal static bool? LocalFunctionGroupCaptures(IDelegateCreationOperation creation, IMethodSymbol owner,
         Compilation? compilation, Action spend, CancellationToken cancellationToken)
     {
@@ -47,16 +41,11 @@ internal static partial class AnonymousFunctionCreation
             usesThis |= operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance };
         }
         var flow = RegionDataFlow.Analyze(model, syntax)!;
-        // Variables from outside the function, apart from `this`.
         var outer = flow.CapturedInside.Where(capture => !DeclaredWithin(capture, function) &&
             capture is not IParameterSymbol { IsThis: true }).ToImmutableArray();
-        // A primary constructor parameter lives on the receiver, not in this
-        // owner's frame. Writes stay refused.
         var refused = !flow.Succeeded || outer.Any(capture => capture is not (ILocalSymbol or IParameterSymbol) ||
             !SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, declaring) ||
             flow.WrittenInside.Contains(capture, SymbolEqualityComparer.Default));
-        // A constructor's receiver is its own fresh object; a delegate over
-        // it would publish that object unseen.
         return refused || usesThis && declaring.MethodKind == MethodKind.Constructor ? null : usesThis || !outer.IsEmpty;
     }
 }

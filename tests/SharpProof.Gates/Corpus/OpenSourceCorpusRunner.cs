@@ -14,23 +14,15 @@ internal static class OpenSourceCorpusRunner
 {
     private const string AnnotationKind = "SharpProofOssCorpusMethod";
 
-    // Each source compiles and verifies as its own assembly. Observations
-    // follow the document's method order.
     internal static async Task<ImmutableArray<CorpusObservation>> ObserveAsync(
         OpenSourceCorpusDocument document,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(document);
         var bySource = ImmutableDictionary.CreateBuilder<string, CorpusObservation>(StringComparer.Ordinal);
-        // NativeCorpusVerifier already saturates WorkerBudgets.MaxParallelism
-        // solver threads per assembly; verify sources sequentially so nested
-        // solver threads do not oversubscribe CPU and trigger MethodTimeout.
         foreach (var source in SplitBySource(document))
         {
-            var batch = await CorpusObservationCache.GetOrComputeOpenSourceAsync(
-                    source,
-                    () => ObserveSourceAsync(source, document, cancellationToken),
-                    cancellationToken)
+            var batch = await ObserveSourceAsync(source, document, cancellationToken)
                 .ConfigureAwait(false);
             foreach (var observation in batch)
             {
@@ -41,8 +33,6 @@ internal static class OpenSourceCorpusRunner
         return [.. document.Methods.Select(method => bySource[$"{method.Id}.baseline"])];
     }
 
-    // One document per source with selected methods: its files and methods,
-    // in document order. Sources without a selected method are not compiled.
     internal static ImmutableArray<OpenSourceCorpusDocument> SplitBySource(
         OpenSourceCorpusDocument document)
     {
@@ -83,7 +73,6 @@ internal static class OpenSourceCorpusRunner
                 compilation,
                 new SharpProofAnalyzer(factory),
                 "effects",
-                concurrentAnalysis: true,
                 cancellationToken)
             .ConfigureAwait(false);
         var outcomes = factory.GetOutcomes();
@@ -191,7 +180,6 @@ internal static class OpenSourceCorpusRunner
                     item.Diagnostic.Location)));
     }
 
-    // A probe compilation for a single-source document.
     internal static CSharpCompilation PrepareExceptionProbe(OpenSourceCorpusDocument document, CancellationToken cancellationToken,
         bool allocations = false, bool purity = false, bool capabilities = false, bool summary = false)
     {
@@ -223,15 +211,12 @@ internal static class OpenSourceCorpusRunner
         return Prepare(sources[0], attribute, cancellationToken, includeExternalEffectsFixture: purity || capabilities || summary, loaded: loaded).Compilation;
     }
 
-    // The document's source compiled with no method instrumented, under the same
-    // fixtures as the purity probes, so non-method entries classify as the methods do.
     internal static CSharpCompilation PrepareUninstrumented(OpenSourceCorpusDocument document, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(document);
         return Prepare(document with { Methods = [] }, string.Empty, cancellationToken, includeExternalEffectsFixture: true).Compilation;
     }
 
-    // One probe compilation per source, with the corpus method IDs it declares.
     internal static ImmutableArray<(CSharpCompilation Compilation, ImmutableArray<string> MethodIds)> PrepareExceptionProbes(
         OpenSourceCorpusDocument document, CancellationToken cancellationToken,
         bool allocations = false, bool purity = false, bool capabilities = false, bool summary = false)
@@ -253,9 +238,6 @@ internal static class OpenSourceCorpusRunner
             ? "global::SharpProof.Attributes.ZeroAllocations" : "global::SharpProof.Attributes.DoesNotThrow";
     }
 
-    // A single-source compilation with no effect attribute: the selected
-    // methods are only annotated with their corpus IDs, and each companion
-    // source is added as its own syntax tree.
     internal static CSharpCompilation PrepareContracts(OpenSourceCorpusDocument document, ImmutableArray<string> companions,
         CancellationToken cancellationToken, OpenSourceCorpusDocument? loaded = null)
     {
@@ -279,7 +261,6 @@ internal static class OpenSourceCorpusRunner
         bool includeExternalEffectsFixture = true, OpenSourceCorpusDocument? loaded = null, ImmutableArray<string> companions = default)
     {
         System.ArgumentNullException.ThrowIfNull(effectAttribute);
-        // A per-source split reuses the parse caches of the catalog-loaded document.
         var parsedFiles = OpenSourceCorpusCatalog.GetParsedFiles(loaded ?? document);
         var declarationIndexes = OpenSourceCorpusCatalog.GetDeclarationIndexes(loaded ?? document);
         var sourceId = document.Files.Select(static file => file.SourceId)
@@ -351,9 +332,6 @@ internal static class OpenSourceCorpusRunner
                         rewritten,
                         selected[original].Id, effectAttribute)));
             }
-            // Pinned sources get source-qualified paths, which keep diagnostics
-            // from same-named files in different sources apart. Test fixtures
-            // without a source entry keep their bare paths.
             var tree = CSharpSyntaxTree.Create(
                 root,
                 parseOptions,
@@ -430,7 +408,6 @@ internal static class OpenSourceCorpusRunner
                 new SyntaxAnnotation(AnnotationKind, id));
     }
 
-    // "Name" or "Name(argument)".
     private static AttributeSyntax Attribute(string text)
     {
         System.ArgumentNullException.ThrowIfNull(text);
@@ -451,7 +428,7 @@ internal static class OpenSourceCorpusRunner
     private sealed record TargetInfo(
         OpenSourceCorpusMethod Method,
         SyntaxTree Tree,
-        TextSpan Span /* SPINT001: all values valid - all constructed spans, including an empty default span, are valid */,
+        TextSpan Span,
         MethodDeclarationSyntax Declaration)
     {
         public OpenSourceCorpusMethod Method { get; init; } = Method ?? throw new System.ArgumentNullException(nameof(Method));

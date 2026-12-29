@@ -3,11 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// An interpolated string converted to string. With only string holes it is
-// String.Concat over its parts, with exact content. With char, bool, integer
-// or reference holes it is a fresh string of unknown content: integers format
-// through the ambient culture (an ambient read that cannot throw), and a
-// reference's ToString is an unknown call.
 [TestFixture]
 public sealed class InterpolatedStringTests
 {
@@ -17,48 +12,65 @@ public sealed class InterpolatedStringTests
     [TestCase("[DoesNotThrow] public static string M(int x) { var text = $\"{x}\"; return text; }")]
     [TestCase("[DoesNotThrow] public static string M(long x, byte y, ulong z) { return $\"{x}:{y}:{z}\"; }")]
     [TestCase("[DoesNotThrow] public static int M(int x) { return $\"{x}\".Length; }")]
-    [TestCase("[DoesNotThrow] public static string M(string name, int start) { Contract.Requires(name == null || name.Length < 1000); return $\"{name}({start})\"; }")]
+    [TestCase(
+        "[DoesNotThrow] public static string M(string name, int start) { Contract.Requires(name == null || name.Length < 1000); return $\"{name}({start})\"; }"
+    )]
     [TestCase("[DoesNotThrow] public static string M(char c, bool flag) { return $\"{c}={flag}\"; }")]
     [TestCase("[DoesNotThrow] public static string M(string s) { Contract.Requires(s == null || s.Length < 1000); return $\"a{s}b\"; }")]
     [TestCase("[DoesNotThrow] public static string M(string s) { return $\"{s}\"; }")]
     [TestCase("[EnforcePure] public static string M(char c, bool flag) { return $\"{c}={flag}\"; }")]
-    [TestCase("[EnforcePure] public static string M(string s, char c) { Contract.Requires(s == null || s.Length < 1000); return $\"{s}{c}\"; }")]
+    [TestCase(
+        "[EnforcePure] public static string M(string s, char c) { Contract.Requires(s == null || s.Length < 1000); return $\"{s}{c}\"; }"
+    )]
     [TestCase("[EnforcePure] public static string M(string s) { Contract.Requires(s == null || s.Length < 1000); return $\"a{s}\"; }")]
     [TestCase("[EnforcePure] public static string M() { return $\"proof\"; }")]
     [TestCase("[DoesNotThrow] public static string M(bool c, int a, int b) { return $\"{(c ? a : b)}-{a}\"; }")]
     [TestCase("[DoesNotThrow] public static string M(bool c, string s, string t) { return $\"{(c ? s : t)}\"; }")]
-    [TestCase("public static string M(string s) { Contract.Requires(s == \"x\"); Contract.Ensures(Contract.Result<string>() == \"<x>\"); return $\"<{s}>\"; }")]
-    [TestCase("public static string M(string s) { Contract.Requires(s == \"x\"); Contract.Ensures(Contract.Result<string>() == \"{x}\"); return $\"{{{s}}}\"; }")]
+    [TestCase(
+        "public static string M(string s) { Contract.Requires(s == \"x\"); Contract.Ensures(Contract.Result<string>() == \"<x>\"); return $\"<{s}>\"; }"
+    )]
+    [TestCase(
+        "public static string M(string s) { Contract.Requires(s == \"x\"); Contract.Ensures(Contract.Result<string>() == \"{x}\"); return $\"{{{s}}}\"; }"
+    )]
     [TestCase("public static string M(string s) { Contract.Ensures(Contract.Result<string>() != null); return $\"{s}\"; }")]
     [TestCase("public static string M(int x) { Contract.Ensures(Contract.Result<string>() != null); return $\"{x}\"; }")]
     [TestCase("public static string M(object o) { Contract.Ensures(Contract.Result<string>() != null); return $\"{(dynamic)o}\"; }")]
-    // A string-only interpolation splices into a `+` chain and nests in holes;
-    // the length of each spliced operand is bounded by its precondition.
-    [TestCase("[DoesNotThrow] public static string M(string s) { Contract.Requires(s == null || s.Length < 1000); return \"a\" + $\"{s}\"; }")]
-    [TestCase("[DoesNotThrow] public static string M(string s, string t) { Contract.Requires(s == null || s.Length < 1000); Contract.Requires(t == null || t.Length < 1000); return \"q\" + $\"{s}{t}\"; }")]
-    [TestCase("[DoesNotThrow] public static string M(string s) { Contract.Requires(s == null || s.Length < 1000); return $\"{s}\" + \"b\"; }")]
-    [TestCase("[DoesNotThrow] public static string M(string s, string t) { Contract.Requires(s == null || s.Length < 1000); Contract.Requires(t == null || t.Length < 1000); return $\"{$\"{s}\"}{t}\"; }")]
-    // A nullable, a format or alignment clause, a struct and a type parameter lower to
-    // an effect site and an unknown text: what does not depend on them is proven.
+    [TestCase(
+        "[DoesNotThrow] public static string M(string s) { Contract.Requires(s == null || s.Length < 1000); return \"a\" + $\"{s}\"; }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static string M(string s, string t) { Contract.Requires(s == null || s.Length < 1000); Contract.Requires(t == null || t.Length < 1000); return \"q\" + $\"{s}{t}\"; }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static string M(string s) { Contract.Requires(s == null || s.Length < 1000); return $\"{s}\" + \"b\"; }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static string M(string s, string t) { Contract.Requires(s == null || s.Length < 1000); Contract.Requires(t == null || t.Length < 1000); return $\"{$\"{s}\"}{t}\"; }"
+    )]
     [TestCase("public static string M(int? n) { Contract.Ensures(Contract.Result<string>() != null); return $\"{n}\"; }")]
     [TestCase("public static string M(int x) { Contract.Ensures(Contract.Result<string>() != null); return $\"{x:D4}\"; }")]
     [TestCase("public static string M(double d) { Contract.Ensures(Contract.Result<string>() != null); return $\"{d,8:N2}\"; }")]
-    [TestCase("public struct P { public override string ToString() => \"p\"; } public static string M(P p) { Contract.Ensures(Contract.Result<string>() != null); return $\"{p}\"; }")]
+    [TestCase(
+        "public struct P { public override string ToString() => \"p\"; } public static string M(P p) { Contract.Ensures(Contract.Result<string>() != null); return $\"{p}\"; }"
+    )]
     [TestCase("public static string M<T>(T t) { Contract.Ensures(Contract.Result<string>() != null); return $\"{t}\"; }")]
-    [TestCase("public static int Count; public struct P { public override string ToString() { Count++; return \"p\"; } } public static int M(P p) { Contract.Ensures(Contract.Result<int>() == 7); var text = $\"{p}\"; return 7; }")]
+    [TestCase(
+        "public static int Count; public struct P { public override string ToString() { Count++; return \"p\"; } } public static int M(P p) { Contract.Ensures(Contract.Result<int>() == 7); var text = $\"{p}\"; return 7; }"
+    )]
     [TestCase("public static int M(int? n, int x) { Contract.Ensures(Contract.Result<int>() == x); var text = $\"{n:D2}\"; return x; }")]
     [TestCase("[DoesNotThrow] public static string M(int x, bool b) { return $\"{x}{(b ? \"a\" : \"b\")}\"; }")]
-    [TestCase("public static int M(object o, bool b, int x) { Contract.Ensures(Contract.Result<int>() == x); var text = $\"{o}{(b ? 1 : 2)}\"; return x; }")]
+    [TestCase(
+        "public static int M(object o, bool b, int x) { Contract.Ensures(Contract.Result<int>() == x); var text = $\"{o}{(b ? 1 : 2)}\"; return x; }"
+    )]
     public async Task AdmittedInterpolationsAreProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // An integer reads the ambient culture; a reference runs unknown code;
-    // the formatted text is unknown; a string hole may reach the runtime's
-    // maximum string length; alignment and format clauses are not modeled.
     [TestCase("[EnforcePure] public static string M(int x) { return $\"{x}\"; }")]
     [TestCase("[EnforcePure] public static string M(uint x) { return $\"n={x}\"; }")]
     [TestCase("[DoesNotThrow] public static string M(object o) { return $\"[{o}]\"; }")]
@@ -71,72 +83,113 @@ public sealed class InterpolatedStringTests
     [TestCase("[DoesNotThrow] public static System.FormattableString M(int x) { return $\"{x}\"; }")]
     [TestCase("[DoesNotThrow] public static string M(int x) { return \"a\" + $\"{x}\"; }")]
     [TestCase("[DoesNotThrow] public static string M(int x) { var s = \"a\"; s += $\"{x}\"; return s; }")]
-    // The compiler splices a concatenation call in a hole of a string-only
-    // interpolation; that call is not modeled, so the body is not admitted.
-    [TestCase("[DoesNotThrow] public static string M(string s, string t) { Contract.Requires(s == null || s.Length < 1000); Contract.Requires(t == null || t.Length < 1000); return $\"{string.Concat(s, t)}\"; }")]
-    [TestCase("[DoesNotThrow] public static string M(string s, string t) { Contract.Requires(s == null || s.Length < 1000); Contract.Requires(t == null || t.Length < 1000); return \"q\" + $\"{string.Concat(s, t)}\"; }")]
-    [TestCase("public static string M(int x) { Contract.Requires(x == 1); Contract.Ensures(Contract.Result<string>() == \"1\"); return $\"{x}\"; }")]
-    [TestCase("public static string M(bool flag) { Contract.Ensures(Contract.Result<string>() == \"True\" || Contract.Result<string>() == \"False\"); return $\"{flag}\"; }")]
+    [TestCase(
+        "[DoesNotThrow] public static string M(string s, string t) { Contract.Requires(s == null || s.Length < 1000); Contract.Requires(t == null || t.Length < 1000); return $\"{string.Concat(s, t)}\"; }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static string M(string s, string t) { Contract.Requires(s == null || s.Length < 1000); Contract.Requires(t == null || t.Length < 1000); return \"q\" + $\"{string.Concat(s, t)}\"; }"
+    )]
+    [TestCase(
+        "public static string M(int x) { Contract.Requires(x == 1); Contract.Ensures(Contract.Result<string>() == \"1\"); return $\"{x}\"; }"
+    )]
+    [TestCase(
+        "public static string M(bool flag) { Contract.Ensures(Contract.Result<string>() == \"True\" || Contract.Result<string>() == \"False\"); return $\"{flag}\"; }"
+    )]
     [TestCase("public static int M(char c) { Contract.Ensures(Contract.Result<int>() == 1); return $\"{c}\".Length; }")]
-    // A hole with control flow is evaluated before an earlier hole is
-    // formatted in the model, but after it on the runtime: o.ToString() runs
-    // before the division that always throws.
     [TestCase("[EnforcePure] public static string M(object o, bool b) { var z = 0; return $\"{o}{(b ? 1 / z : 2 / z)}\"; }")]
     [TestCase("[EnforcePure] public static string M(object o) { return $\"{(dynamic)o}\"; }")]
     public async Task UnmodeledFormattingStaysUnknown(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
-    // A struct or type-parameter hole formats a boxed copy through user code, a
-    // nullable without a value formats as no text, and an alignment or format
-    // clause may fault or give no text: none of that is proven away.
-    [TestCase("public static int Count; public struct P { public override string ToString() { Count++; return \"p\"; } } public static int M(P p) { Contract.Ensures(Contract.Result<int>() == 0); var before = Count; var text = $\"{p}\"; return Count - before; }")]
-    [TestCase("public static int Count; public struct P { public int F; public override string ToString() { Count++; return \"p\"; } } public static int M(P p) { Contract.Ensures(Contract.Result<int>() == 0); var before = Count; var text = $\"{p,4}\"; return Count - before; }")]
-    [TestCase("public static int Count; public struct P : System.IFormattable { public string ToString(string f, System.IFormatProvider p) { Count++; return \"p\"; } } public static int M(P p) { Contract.Ensures(Contract.Result<int>() == 0); var before = Count; var text = $\"{p:X}\"; return Count - before; }")]
-    [TestCase("public static int Count; public class V { public override string ToString() { Count++; return \"v\"; } } public static int M<T>(T t) where T : V { Contract.Ensures(Contract.Result<int>() == 0); var before = Count; var text = $\"{t}\"; return Count - before; }")]
-    [TestCase("public static int Count; public struct P { public override string ToString() { Count++; return \"p\"; } } public static int M<T>(T t) where T : struct { Contract.Ensures(Contract.Result<int>() == 0); var before = Count; var text = $\"{t}\"; return Count - before; }")]
-    [TestCase("public struct P { public override string ToString() => \"p\"; } [DoesNotThrow] public static string M(P p) { return $\"{p}\"; }")]
-    [TestCase("public struct P { public override string ToString() => \"p\"; } [EnforcePure] public static string M(P p) { return $\"{p}\"; }")]
+    [TestCase(
+        "public static int Count; public struct P { public override string ToString() { Count++; return \"p\"; } } public static int M(P p) { Contract.Ensures(Contract.Result<int>() == 0); var before = Count; var text = $\"{p}\"; return Count - before; }"
+    )]
+    [TestCase(
+        "public static int Count; public struct P { public int F; public override string ToString() { Count++; return \"p\"; } } public static int M(P p) { Contract.Ensures(Contract.Result<int>() == 0); var before = Count; var text = $\"{p,4}\"; return Count - before; }"
+    )]
+    [TestCase(
+        "public static int Count; public struct P : System.IFormattable { public string ToString(string f, System.IFormatProvider p) { Count++; return \"p\"; } } public static int M(P p) { Contract.Ensures(Contract.Result<int>() == 0); var before = Count; var text = $\"{p:X}\"; return Count - before; }"
+    )]
+    [TestCase(
+        "public static int Count; public class V { public override string ToString() { Count++; return \"v\"; } } public static int M<T>(T t) where T : V { Contract.Ensures(Contract.Result<int>() == 0); var before = Count; var text = $\"{t}\"; return Count - before; }"
+    )]
+    [TestCase(
+        "public static int Count; public struct P { public override string ToString() { Count++; return \"p\"; } } public static int M<T>(T t) where T : struct { Contract.Ensures(Contract.Result<int>() == 0); var before = Count; var text = $\"{t}\"; return Count - before; }"
+    )]
+    [TestCase(
+        "public struct P { public override string ToString() => \"p\"; } [DoesNotThrow] public static string M(P p) { return $\"{p}\"; }"
+    )]
+    [TestCase(
+        "public struct P { public override string ToString() => \"p\"; } [EnforcePure] public static string M(P p) { return $\"{p}\"; }"
+    )]
     [TestCase("[DoesNotThrow] public static string M(int? n) { return $\"{n}\"; }")]
     [TestCase("[DoesNotThrow] public static string M(System.DateTime t) { return $\"{t:yyyy}\"; }")]
     [TestCase("[EnforcePure] public static string M(int? n) { return $\"{n}\"; }")]
-    [TestCase("public static bool M(int? n) { Contract.Ensures(Contract.Result<bool>() == false); var text = $\"{n}\"; return ReferenceEquals(text, string.Empty); }")]
-    [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>() == false); var text = $\"{x:;;}\"; return ReferenceEquals(text, string.Empty); }")]
+    [TestCase(
+        "public static bool M(int? n) { Contract.Ensures(Contract.Result<bool>() == false); var text = $\"{n}\"; return ReferenceEquals(text, string.Empty); }"
+    )]
+    [TestCase(
+        "public static bool M(int x) { Contract.Ensures(Contract.Result<bool>() == false); var text = $\"{x:;;}\"; return ReferenceEquals(text, string.Empty); }"
+    )]
     public async Task ValueHolesAreNotProvenAway(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // Formatting allocates the result; a fault after an interpolation is not
-    // hidden. The formatted value is an approximation, so a counterexample
-    // that reads it is not replayed and the claim may stay Unknown.
     [TestCase("[ZeroAllocations] public static string M(char c) { return $\"{c}\"; }")]
     [TestCase("[ZeroAllocations] public static string M(int x) { return $\"{x}\"; }")]
     [TestCase("[ZeroAllocations] public static string M(object o) { return $\"{o}\"; }")]
     [TestCase("[DoesNotThrow] public static int M(int x, string s) { var text = $\"{x}\"; return s.Length; }")]
     [TestCase("[DoesNotThrow] public static int M(bool flag, int d) { var text = $\"{flag}\"; return 10 / d; }")]
-    [TestCase("[DoesNotThrow] public static string M(int n) { int z = 0; try { return $\"{n:Q}{1 / z}\"; } catch (System.DivideByZeroException) { return \"\"; } }")]
-    [TestCase("[DoesNotThrow] public static string M(string s) { int z = 0; try { return $\"{s}{s}{s}{1 / z}\"; } catch (System.DivideByZeroException) { return \"\"; } }")]
-    [TestCase("[DoesNotThrow] public static string M(string s, bool b) { int z = 0; try { return $\"{s}{s}{s}{(b ? 1 / z : 2 / z)}\"; } catch (System.DivideByZeroException) { return \"\"; } }")]
-    [TestCase("[DoesNotThrow] public static string M(string s) { int z = 0; try { return $\"{s}{s}{s}{s}{(1 / z == 0 ? s : \"\")}\"; } catch (System.DivideByZeroException) { return \"\"; } }")]
-    [TestCase("[DoesNotThrow] public static string M(string s) { int z = 0; var values = new string[1]; try { return $\"{s}{s}{s}{s}{values[1 / z]}\"; } catch (System.DivideByZeroException) { return \"\"; } }")]
-    [TestCase("[DoesNotThrow] public static string M(int n, bool b) { int z = 0; var a = new int[1]; try { return $\"{n:Q}{a[b ? 1 / z : 2 / z]}\"; } catch (System.DivideByZeroException) { return \"\"; } }")]
-    [TestCase("[DoesNotThrow] public static string M(string s, bool b) { int z = 0; var a = new string[1]; try { return $\"{s}{s}{a[b ? 1 / z : 2 / z]}{s}{s}\"; } catch (System.DivideByZeroException) { return \"\"; } }")]
-    [TestCase("[DoesNotThrow] public static string M(int n, bool b) { int z = 0; try { return $\"{n:Q}{(b ? 1 / z : 2 / z)}\"; } catch (System.DivideByZeroException) { return \"\"; } }")]
-    [TestCase("[DoesNotThrow] public static string M(string s, bool b) { int z = 0; try { return $\"{s}{s}{s,1}{(b ? 1 / z : 2 / z)}\"; } catch (System.DivideByZeroException) { return \"\"; } }")]
-    // A struct hole runs its ToString before a later hoisted hole throws.
-    [TestCase("public static int Count; public struct P { public override string ToString() { Count++; return \"p\"; } } public static int M(P p, bool b) { Contract.Ensures(Contract.Result<int>() == 0); var z = 0; var before = Count; try { var text = $\"{p}{(b ? 1 / z : 2 / z)}\"; } catch (System.DivideByZeroException) { } return Count - before; }")]
-    // A later hoisted hole reads what an earlier hole's ToString wrote.
-    [TestCase("public static int Count; public class V { public override string ToString() { Count = 1; return \"v\"; } } public static int M(V v, bool b) { Contract.Ensures(Contract.Result<int>() == 0); Count = 0; var seen = 0; var text = $\"{v}{(b ? seen = Count : seen = Count)}\"; return seen; }")]
+    [TestCase(
+        "[DoesNotThrow] public static string M(int n) { int z = 0; try { return $\"{n:Q}{1 / z}\"; } catch (System.DivideByZeroException) { return \"\"; } }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static string M(string s) { int z = 0; try { return $\"{s}{s}{s}{1 / z}\"; } catch (System.DivideByZeroException) { return \"\"; } }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static string M(string s, bool b) { int z = 0; try { return $\"{s}{s}{s}{(b ? 1 / z : 2 / z)}\"; } catch (System.DivideByZeroException) { return \"\"; } }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static string M(string s) { int z = 0; try { return $\"{s}{s}{s}{s}{(1 / z == 0 ? s : \"\")}\"; } catch (System.DivideByZeroException) { return \"\"; } }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static string M(string s) { int z = 0; var values = new string[1]; try { return $\"{s}{s}{s}{s}{values[1 / z]}\"; } catch (System.DivideByZeroException) { return \"\"; } }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static string M(int n, bool b) { int z = 0; var a = new int[1]; try { return $\"{n:Q}{a[b ? 1 / z : 2 / z]}\"; } catch (System.DivideByZeroException) { return \"\"; } }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static string M(string s, bool b) { int z = 0; var a = new string[1]; try { return $\"{s}{s}{a[b ? 1 / z : 2 / z]}{s}{s}\"; } catch (System.DivideByZeroException) { return \"\"; } }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static string M(int n, bool b) { int z = 0; try { return $\"{n:Q}{(b ? 1 / z : 2 / z)}\"; } catch (System.DivideByZeroException) { return \"\"; } }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static string M(string s, bool b) { int z = 0; try { return $\"{s}{s}{s,1}{(b ? 1 / z : 2 / z)}\"; } catch (System.DivideByZeroException) { return \"\"; } }"
+    )]
+    [TestCase(
+        "public static int Count; public struct P { public override string ToString() { Count++; return \"p\"; } } public static int M(P p, bool b) { Contract.Ensures(Contract.Result<int>() == 0); var z = 0; var before = Count; try { var text = $\"{p}{(b ? 1 / z : 2 / z)}\"; } catch (System.DivideByZeroException) { } return Count - before; }"
+    )]
+    [TestCase(
+        "public static int Count; public class V { public override string ToString() { Count = 1; return \"v\"; } } public static int M(V v, bool b) { Contract.Ensures(Contract.Result<int>() == 0); Count = 0; var seen = 0; var text = $\"{v}{(b ? seen = Count : seen = Count)}\"; return seen; }"
+    )]
     public async Task AllocationsAndLaterFaultsAreNotProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -160,7 +213,11 @@ public sealed class InterpolatedStringTests
             ? "[DoesNotThrow] public static string M(string s) { Contract.Requires(s != null && s.Length == 1); return $\"{s}{s}{s}{s}{s}\"; }"
             : "[DoesNotThrow] public static string M(int value) => $\"{value}\";";
         using var image = new MemoryStream();
-        var compilation = TestCompilation.Create("CustomDefaultHandler", Types + "public static class C { " + member + " }\n" + declarations);
+        var compilation = TestCompilation.Create(
+            "CustomDefaultHandler",
+            Types + "public static class C { " + member + " }\n" + declarations
+        );
+
         Assert.That(compilation.Emit(image).Success, Is.True);
         image.Position = 0;
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("CustomDefaultHandler", isCollectible: true);
@@ -168,12 +225,20 @@ public sealed class InterpolatedStringTests
         {
             var method = runtime.LoadFromStream(image).GetType("C")!.GetMethod("M")!;
             if (strings)
-            { Assert.Throws<InvalidOperationException>((Action)(() => method.CreateDelegate<Func<string, string>>()("x"))); }
+            {
+                Assert.Throws<InvalidOperationException>(() => method.CreateDelegate<Func<string, string>>()("x"));
+            }
             else
-            { Assert.Throws<InvalidOperationException>((Action)(() => method.CreateDelegate<Func<int, string>>()(1))); }
+            {
+                Assert.Throws<InvalidOperationException>(() => method.CreateDelegate<Func<int, string>>()(1));
+            }
         }
-        finally { runtime.Unload(); }
+        finally
+        {
+            runtime.Unload();
+        }
         var result = await ResultAsync(member, declarations);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -183,6 +248,7 @@ public sealed class InterpolatedStringTests
     {
         ArgumentNullException.ThrowIfNull(claim);
         ArgumentNullException.ThrowIfNull(expression);
+
         const string declarations = """
             namespace System
             {
@@ -198,20 +264,24 @@ public sealed class InterpolatedStringTests
             """;
         var result = await ResultAsync(
             "public static int Count; " + claim + " public static string M(System.Guid<int> value) => " + expression + ";",
-            declarations);
+            declarations
+        );
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member, string declarations = "")
     {
-        System.ArgumentNullException.ThrowIfNull(member);
-        System.ArgumentNullException.ThrowIfNull(declarations);
-        using var project = new ShadowTestProject(Types + "public static class C { " + member + " }\n" + declarations);
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(declarations);
+        using var project = await ShadowTestProject.CreateAsync(Types + "public static class C { " + member + " }\n" + declarations);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
-            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

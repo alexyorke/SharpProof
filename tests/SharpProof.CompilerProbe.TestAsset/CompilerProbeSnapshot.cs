@@ -245,10 +245,6 @@ internal static class CompilerProbeSnapshot
             GetDeclaredSymbols(compilation, tree, cancellationToken));
         json.String(
 "generatedKind",
-            // A Compilation exposes no trustworthy pipeline-origin metadata for
-            // a SyntaxTree. File names and comments are conventions that
-            // handwritten source can freely imitate, so do not assert source
-            // provenance from those heuristics.
             "Unknown");
         json.Integer(
 "ordinal",
@@ -609,10 +605,6 @@ internal static class CompilerProbeSnapshot
         AdditionalText file,
         CancellationToken cancellationToken)
     {
-        // The command-line compiler's AdditionalTextFile caches one
-        // Lazy<SourceText> for both generators and analyzers. A custom provider
-        // has no equivalent consistency guarantee, so it cannot back this
-        // final-compilation authority.
         file = RepositoryParameterGuard.NotNull(file, nameof(file));
         return CompilerAdditionalTextStability.GetStableAdditionalText(
             file,

@@ -12,10 +12,16 @@ public sealed class SourceCalleeSyntaxBudgetCoverageTests
     {
         var steps = string.Concat(Enumerable.Repeat("value++; ", increments));
         using var subject = TypedProgramSubject.Create(
-            "int Target(int input) { int value = Step(input); value++; return value; } static int Step(int value) { " + steps + "return value; }");
+            "int Target(int input) { int value = Step(input); value++; return value; } static int Step(int value) { "
+                + steps
+                + "return value; }"
+        );
         var expected = 4 + increments + 1;
+
         Assert.That(subject.Invoke([4]), Is.EqualTo(expected));
+
         var lowering = subject.LowerSourceCalls();
+
         Assert.That(lowering.ConstructionLimitExceeded, Is.EqualTo(expectedLimit));
         Assert.That(lowering.IsExact, Is.EqualTo(!expectedLimit));
         if (!expectedLimit)

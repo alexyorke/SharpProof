@@ -14,34 +14,60 @@ internal sealed partial class NativeResourceContractTests
     [TestCase("LoopBodyEntries", 0, 0, 0, 0)]
     [TestCase("ArrayAllocations", 1, 1, 1, 1)]
     [TestCase("AllocatedElements", 1, 3, 2, 3)]
-    public async Task BooleanCasesPreserveMetadataDependenciesThroughConditionalCostDerivation(string metric,
-        int falseUpper, int trueUpper, int expectedUpper, int worstUpper)
+    public async Task BooleanCasesPreserveMetadataDependenciesThroughConditionalCostDerivation(
+        string metric,
+        int falseUpper,
+        int trueUpper,
+        int expectedUpper,
+        int worstUpper
+    )
     {
         ArgumentNullException.ThrowIfNull(metric);
-        var source = "using SharpProof.Attributes; public static class C { " +
-            $"[ResourceUpperBound(ResourceMetric.{metric},{worstUpper})] public static void Target(int n," +
-            "[ResourceBooleanInput(1,3)] bool selected) {if(selected) {int value=System.Math.Max(n,0); var a=new long[3];} " +
-            "else {int value=System.Math.Min(n,0); var a=new byte[1];}} }";
+
+        var source =
+            "using SharpProof.Attributes; public static class C { "
+            + $"[ResourceUpperBound(ResourceMetric.{metric},{worstUpper})] public static void Target(int n,"
+            + "[ResourceBooleanInput(1,3)] bool selected) {if(selected) {int value=System.Math.Max(n,0); var a=new long[3];} "
+            + "else {int value=System.Math.Min(n,0); var a=new byte[1];}} }";
         var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
         var token = TestContext.CurrentContext.CancellationToken;
-        var unbound = NativeResourceExpectedVerifier.Verify(target.ResourceProgram!,
-            (ResourceCostMetric)Enum.Parse<WorkerResourceMetric>(metric), target.Entry.CallableId, target.Total!, null, token);
+        var unbound = NativeResourceExpectedVerifier.Verify(
+            target.ResourceProgram!,
+            (ResourceCostMetric)Enum.Parse<WorkerResourceMetric>(metric),
+            target.Entry.CallableId,
+            target.Total!,
+            null,
+            token
+        );
+
         Assert.That(unbound.UnknownReason, Is.EqualTo("ResourceMetadataAssumptionsNotBound"));
         Assert.That(unbound.ExpectedUpper, Is.Null);
-        var unboundBytes = NativeResourceAllocationVerifier.Verify(target.ResourceProgram!, target.Entry.CallableId,
-            target.Total!, new("CoreCLR", "8.0.32", "x64", 8), token);
+
+        var unboundBytes = NativeResourceAllocationVerifier.Verify(
+            target.ResourceProgram!,
+            target.Entry.CallableId,
+            target.Total!,
+            new("CoreCLR", "8.0.32", "x64", 8),
+            token
+        );
+
         Assert.That(unboundBytes.UnknownReason, Is.EqualTo("ResourceMetadataAssumptionsNotBound"));
         Assert.That(unboundBytes.ConditionalUpperBound, Is.Null);
-        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible,
-            new WorkerBudgets(), token)).Single();
+
+        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), token)).Single();
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
+
         var expected = result.ResourceBound!.Expected!;
+
         Assert.That(expected.UnknownReason, Is.Null);
         Assert.That(expected.FalseUpperBound, Is.EqualTo(falseUpper.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         Assert.That(expected.TrueUpperBound, Is.EqualTo(trueUpper.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         Assert.That(expected.UpperBound, Is.EqualTo(expectedUpper.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         Assert.That(result.ProofCore, Does.Contain("resource-input-model:" + WorkerResourceModels.Expected));
+
         var dependencies = result.ResourceBound!.MetadataAssumptions;
+
         Assert.That(dependencies, Has.Length.EqualTo(2));
         Assert.That(dependencies.Select(static dependency => dependency.WitnessIdentifier), Is.EquivalentTo(BooleanCaseMetadataWitnesses));
         foreach (var dependency in dependencies)
@@ -53,23 +79,42 @@ internal sealed partial class NativeResourceContractTests
     [Test]
     public async Task CountMetadataCannotAuthorizeByteCostsOrProbabilityEvidence()
     {
-        const string source = "using SharpProof.Attributes; public static class C { " +
-            "[ResourceUpperBound(ResourceMetric.AllocatedBytes,48)] public static void Target(int n," +
-            "[ResourceBooleanInput(1,3)] bool selected) {if(selected) {int value=System.Math.Max(n,0); var a=new long[3];} " +
-            "else {int value=System.Math.Min(n,0); var a=new byte[1];}} }";
+        const string source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[ResourceUpperBound(ResourceMetric.AllocatedBytes,48)] public static void Target(int n,"
+            + "[ResourceBooleanInput(1,3)] bool selected) {if(selected) {int value=System.Math.Max(n,0); var a=new long[3];} "
+            + "else {int value=System.Math.Min(n,0); var a=new byte[1];}} }";
         var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
         var token = TestContext.CurrentContext.CancellationToken;
         var metadata = new NativeResourceMetadataBinding(target);
-        var counts = NativeResourceProgramVerifier.Verify(target.ResourceProgram!, target.Entry.CallableId, target.Total!, metadata.Bind, token);
+        var counts = NativeResourceProgramVerifier.Verify(
+            target.ResourceProgram!,
+            target.Entry.CallableId,
+            target.Total!,
+            metadata.Bind,
+            token
+        );
+
         Assert.That(counts.Verified, Is.True, counts.UnknownReason);
-        var expected = NativeResourceExpectedVerifier.Verify(target.ResourceProgram!, ResourceCostMetric.AllocatedBytes,
-            target.Entry.CallableId, target.Total!, new("CoreCLR", "8.0.32", "x64", 8), metadata.Bind, token);
+
+        var expected = NativeResourceExpectedVerifier.Verify(
+            target.ResourceProgram!,
+            ResourceCostMetric.AllocatedBytes,
+            target.Entry.CallableId,
+            target.Total!,
+            new("CoreCLR", "8.0.32", "x64", 8),
+            metadata.Bind,
+            token
+        );
+
         Assert.That(expected.UnknownReason, Is.EqualTo("ResourceExpectedConditionalCostUnproved"));
         Assert.That(expected.Distribution, Is.Null);
         Assert.That(expected.FalseUpper, Is.Null);
         Assert.That(expected.TrueUpper, Is.Null);
         Assert.That(expected.ExpectedUpper, Is.Null);
+
         var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), token)).Single();
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
         Assert.That(result.ResourceBound!.UnknownReason, Is.EqualTo("ResourceMetadataAssumptionsNotBound"));
         Assert.That(result.ResourceBound.InferredUpperBound, Is.Null);
@@ -85,10 +130,12 @@ internal sealed partial class NativeResourceContractTests
     public async Task ConditionalCostsRequireOwnedMetadataDeclarationsAndReferenceEvidence(string metric, bool invalidReference)
     {
         ArgumentNullException.ThrowIfNull(metric);
-        var source = "using SharpProof.Attributes; public static class C { " +
-            $"[ResourceUpperBound(ResourceMetric.{metric},48)] public static void Target(int n," +
-            "[ResourceBooleanInput(1,3)] bool selected) {if(selected) {int value=System.Math.Max(n,0); var a=new long[3];} " +
-            "else {int value=System.Math.Min(n,0); var a=new byte[1];}} }";
+
+        var source =
+            "using SharpProof.Attributes; public static class C { "
+            + $"[ResourceUpperBound(ResourceMetric.{metric},48)] public static void Target(int n,"
+            + "[ResourceBooleanInput(1,3)] bool selected) {if(selected) {int value=System.Math.Max(n,0); var a=new long[3];} "
+            + "else {int value=System.Math.Min(n,0); var a=new byte[1];}} }";
         var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
         if (invalidReference)
         {
@@ -97,19 +144,29 @@ internal sealed partial class NativeResourceContractTests
             {
                 Compilation = target.Compilation with
                 {
-                    ResourceMetadataReferences =
-                target.Compilation.ResourceMetadataReferences.SetItem(0, reference with
-                {
-                    Modules =
-                    reference.Modules.SetItem(0, reference.Modules[0] with { Sha256 = "invalid" })
-                })
-                }
+                    ResourceMetadataReferences = target.Compilation.ResourceMetadataReferences.SetItem(
+                        0,
+                        reference with
+                        {
+                            Modules = reference.Modules.SetItem(0, reference.Modules[0] with { Sha256 = "invalid" }),
+                        }
+                    ),
+                },
             };
         }
         else
-        { target = target with { Entry = target.Entry with { Assumptions = [] } }; }
-        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible,
-            new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+        {
+            target = target with { Entry = target.Entry with { Assumptions = [] } };
+        }
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
         Assert.That(result.ResourceBound!.UnknownReason, Is.EqualTo("ResourceMetadataAssumptionsNotBound"));
         Assert.That(result.ResourceBound.InferredUpperBound, Is.Null);
@@ -123,18 +180,32 @@ internal sealed partial class NativeResourceContractTests
     [TestCase("true", 7, 7, 7)]
     [TestCase("false", 2, 2, 2)]
     [TestCase("other", 7, 7, 7)]
-    public async Task BooleanInputModelsPreserveBranchMeaningWithoutModelingOtherFlags(string condition,
-        int falseUpper, int trueUpper, int expectedUpper)
+    public async Task BooleanInputModelsPreserveBranchMeaningWithoutModelingOtherFlags(
+        string condition,
+        int falseUpper,
+        int trueUpper,
+        int expectedUpper
+    )
     {
         ArgumentNullException.ThrowIfNull(condition);
-        var source = "using SharpProof.Attributes; public static class C { " +
-            "[ResourceUpperBound(ResourceMetric.AllocatedElements,7)] public static void Target(" +
-            "[ResourceBooleanInput(1,3)] bool selected,bool other) {if(" + condition +
-            ") {var a=new int[7];} else {var b=new int[2];}} }";
+
+        var source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[ResourceUpperBound(ResourceMetric.AllocatedElements,7)] public static void Target("
+            + "[ResourceBooleanInput(1,3)] bool selected,bool other) {if("
+            + condition
+            + ") {var a=new int[7];} else {var b=new int[2];}} }";
         var target = Read(CreateArtifact(source));
         var token = TestContext.CurrentContext.CancellationToken;
-        var check = NativeResourceExpectedVerifier.Verify(target.ResourceProgram!, ResourceCostMetric.AllocatedElements,
-            target.Entry.CallableId, target.Total!, null, token);
+        var check = NativeResourceExpectedVerifier.Verify(
+            target.ResourceProgram!,
+            ResourceCostMetric.AllocatedElements,
+            target.Entry.CallableId,
+            target.Total!,
+            null,
+            token
+        );
+
         Assert.That(check.UnknownReason, Is.Null, target.ResourceUnknownReason);
         Assert.That(check.FalseUpper!.Constant, Is.EqualTo(new BigInteger(falseUpper)));
         Assert.That(check.TrueUpper!.Constant, Is.EqualTo(new BigInteger(trueUpper)));
@@ -145,6 +216,7 @@ internal sealed partial class NativeResourceContractTests
             Assert.That(new BigInteger(expectedUpper * 4), Is.GreaterThanOrEqualTo(new BigInteger(observedWeighted)));
         }
         var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), token)).Single();
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
         Assert.That(result.ResourceBound!.Expected!.UnknownReason, Is.Null);
         Assert.That(result.ResourceBound.Expected.UpperBound, Is.EqualTo(check.ExpectedUpper.ToDisplayString()));
@@ -158,7 +230,7 @@ internal sealed partial class NativeResourceContractTests
                 "true" => true,
                 "false" => false,
                 "other" => other,
-                _ => throw new ArgumentOutOfRangeException(nameof(condition))
+                _ => throw new ArgumentOutOfRangeException(nameof(condition)),
             };
             return takeLarge ? new int[7].Length : new int[2].Length;
         }
@@ -169,12 +241,17 @@ internal sealed partial class NativeResourceContractTests
     public async Task InputRestrictionsDoNotSilentlyConditionTheDeclaredDistribution(string restriction)
     {
         ArgumentNullException.ThrowIfNull(restriction);
-        var source = "using SharpProof.Attributes; public static class C { " +
-            "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,0,nameof(n),1)] public static void Target(int n,[ResourceBooleanInput(1,3)] bool selected) { " +
-            "Contract.Requires(" + restriction + "); if(selected) { for(int i=0;i<n;i++) {} } } }";
+
+        var source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,0,nameof(n),1)] public static void Target(int n,[ResourceBooleanInput(1,3)] bool selected) { "
+            + "Contract.Requires("
+            + restriction
+            + "); if(selected) { for(int i=0;i<n;i++) {} } } }";
         var target = Read(CreateArtifact(source));
         var token = TestContext.CurrentContext.CancellationToken;
         var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), token)).Single();
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
         Assert.That(result.ResourceBound!.Expected!.UnknownReason, Is.EqualTo("ResourceInputModelSupportUnproved"));
         Assert.That(result.ResourceBound.Expected.UpperBound, Is.Null);
@@ -186,11 +263,19 @@ internal sealed partial class NativeResourceContractTests
     [TestCase((int)ResourceCostMetric.SourceStackBytes)]
     public void UnsupportedExpectedMetricsHaveNoPartialProbabilityEvidence(int metric)
     {
-        const string source = "using SharpProof.Attributes; public static class C { " +
-            "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,0)] public static void Target([ResourceBooleanInput(1,1)] bool selected) {} }";
+        const string source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,0)] public static void Target([ResourceBooleanInput(1,1)] bool selected) {} }";
         var target = Read(CreateArtifact(source));
-        var check = NativeResourceExpectedVerifier.Verify(target.ResourceProgram!, (ResourceCostMetric)metric, target.Entry.CallableId,
-            target.Total!, null, TestContext.CurrentContext.CancellationToken);
+        var check = NativeResourceExpectedVerifier.Verify(
+            target.ResourceProgram!,
+            (ResourceCostMetric)metric,
+            target.Entry.CallableId,
+            target.Total!,
+            null,
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(check.UnknownReason, Is.EqualTo("ResourceExpectedMetricUnsupported"));
         Assert.That(check.Distribution, Is.Null);
         Assert.That(check.ExpectedUpper, Is.Null);
@@ -200,19 +285,28 @@ internal sealed partial class NativeResourceContractTests
     [TestCase(true)]
     public void ExpectedBytesRequireACompatibleLayoutWithoutPartialProbabilityEvidence(bool incompatible)
     {
-        const string source = "using SharpProof.Attributes; public static class C { " +
-            "[ResourceUpperBound(ResourceMetric.AllocatedBytes,48)] public static void Target(" +
-            "[ResourceBooleanInput(1,3)] bool selected) {if(selected) {var a=new long[3];} else {var a=new byte[1];}} }";
+        const string source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[ResourceUpperBound(ResourceMetric.AllocatedBytes,48)] public static void Target("
+            + "[ResourceBooleanInput(1,3)] bool selected) {if(selected) {var a=new long[3];} else {var a=new byte[1];}} }";
         var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
-        var check = NativeResourceExpectedVerifier.Verify(target.ResourceProgram!, ResourceCostMetric.AllocatedBytes,
-            target.Entry.CallableId, target.Total!, incompatible ? new("CoreCLR", "8.0.32", "arm64", 8) : null,
-            TestContext.CurrentContext.CancellationToken);
+        var check = NativeResourceExpectedVerifier.Verify(
+            target.ResourceProgram!,
+            ResourceCostMetric.AllocatedBytes,
+            target.Entry.CallableId,
+            target.Total!,
+            incompatible ? new("CoreCLR", "8.0.32", "arm64", 8) : null,
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(check.UnknownReason, Is.EqualTo("ResourceExpectedConditionalCostUnproved"));
         Assert.That(check.Distribution, Is.Null);
         Assert.That(check.FalseUpper, Is.Null);
         Assert.That(check.TrueUpper, Is.Null);
         Assert.That(check.ExpectedUpper, Is.Null);
+
         var projected = NativeResourceExpectedVerifier.Project(check);
+
         Assert.That(projected.UnknownReason, Is.EqualTo(check.UnknownReason));
         Assert.That(projected.UpperBound, Is.Null);
         Assert.That(projected.InputOrdinal, Is.Null);
@@ -224,9 +318,10 @@ internal sealed partial class NativeResourceContractTests
     [TestCase(true)]
     public void ExpectedCompositionBudgetPreservesWorstCaseCostsWithoutPartialProbabilityEvidence(bool exhausted)
     {
-        const string source = "using SharpProof.Attributes; public static class C { " +
-            "[ResourceUpperBound(ResourceMetric.AllocatedElements,0)] public static void Target(int n," +
-            "[ResourceBooleanInput(1,3)] bool selected) {} }";
+        const string source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[ResourceUpperBound(ResourceMetric.AllocatedElements,0)] public static void Target(int n,"
+            + "[ResourceBooleanInput(1,3)] bool selected) {} }";
         var target = Read(CreateArtifact(source));
         var no = ResourceExpression.InputSize(new ResourceInput(0, ResourceInputKind.NonNegativeScalar, "n", int.MaxValue));
         var yes = no;
@@ -236,15 +331,26 @@ internal sealed partial class NativeResourceContractTests
             no = ResourceExpression.Difference(no, 1);
             yes = ResourceExpression.Difference(yes, 2);
         }
-        var program = ResourceProgram.WithDistribution(target.ResourceProgram!.Distribution!,
-            ResourceProgram.Array(no), ResourceProgram.Array(yes));
+        var program = ResourceProgram.WithDistribution(
+            target.ResourceProgram!.Distribution!,
+            ResourceProgram.Array(no),
+            ResourceProgram.Array(yes)
+        );
         var token = TestContext.CurrentContext.CancellationToken;
         program = ResourceProgramCodec.Decode(ResourceProgramCodec.Encode(program, token), token);
         var worst = NativeResourceProgramVerifier.Verify(program, target.Entry.CallableId, target.Total!, token);
+
         Assert.That(worst.Verified, Is.True, worst.UnknownReason);
         Assert.That(worst.Cost!.Elements.Evaluate(_ => 300, token), Is.EqualTo(new BigInteger(300 - reductions)));
-        var check = NativeResourceExpectedVerifier.Verify(program, ResourceCostMetric.AllocatedElements,
-            target.Entry.CallableId, target.Total!, null, token);
+
+        var check = NativeResourceExpectedVerifier.Verify(
+            program,
+            ResourceCostMetric.AllocatedElements,
+            target.Entry.CallableId,
+            target.Total!,
+            null,
+            token
+        );
         if (exhausted)
         {
             Assert.That(check.UnknownReason, Is.EqualTo("ResourceExpectedProofBudgetExceeded"));
@@ -269,9 +375,12 @@ internal sealed partial class NativeResourceContractTests
     {
         var attribute = new SharpProof.Attributes.ResourceBooleanInputAttribute(yes, no);
         var model = new ResourceBooleanDistribution(0, "selected", attribute.TrueWeight, attribute.FalseWeight);
+
         Assert.That(model.TotalWeight, Is.EqualTo(yes + no));
-        Assert.That(model.ExpectedUpper(ResourceExpression.Literal(2), ResourceExpression.Literal(7)).Constant,
-            Is.EqualTo(new BigInteger((2L * no + 7L * yes + yes + no - 1) / (yes + no))));
+        Assert.That(
+            model.ExpectedUpper(ResourceExpression.Literal(2), ResourceExpression.Literal(7)).Constant,
+            Is.EqualTo(new BigInteger((2L * no + 7L * yes + yes + no - 1) / (yes + no)))
+        );
     }
 
     [TestCase(-1, 1)]
@@ -281,8 +390,15 @@ internal sealed partial class NativeResourceContractTests
     [TestCase(0, 0)]
     public void InvalidProbabilityWeightsAreRejectedByBothPublicAndNativeModels(int yes, int no)
     {
-        Action attribute = () => { _ = new SharpProof.Attributes.ResourceBooleanInputAttribute(yes, no); };
-        Action model = () => { _ = new ResourceBooleanDistribution(0, "selected", yes, no); };
+        Action attribute = () =>
+        {
+            _ = new SharpProof.Attributes.ResourceBooleanInputAttribute(yes, no);
+        };
+        Action model = () =>
+        {
+            _ = new ResourceBooleanDistribution(0, "selected", yes, no);
+        };
+
         Assert.Throws<ArgumentOutOfRangeException>(attribute);
         Assert.Throws<ArgumentOutOfRangeException>(model);
     }
@@ -290,10 +406,24 @@ internal sealed partial class NativeResourceContractTests
     [Test]
     public async Task MissingInputModelsAreExplicitlyUnknownWithoutAnExpectedNumber()
     {
-        var target = Read(CreateArtifact("using SharpProof.Attributes; public static class C { [ResourceUpperBound(ResourceMetric.LoopBodyEntries,0)] public static void Target() {} }"));
-        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+        var target = Read(
+            CreateArtifact(
+                "using SharpProof.Attributes; public static class C { [ResourceUpperBound(ResourceMetric.LoopBodyEntries,0)] public static void Target() {} }"
+            )
+        );
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+
         var expected = result.ResourceBound!.Expected!;
+
         Assert.That(expected.UnknownReason, Is.EqualTo("ResourceInputModelNotDeclared"));
         Assert.That(expected.UpperBound, Is.Null);
         Assert.That(expected.InputOrdinal, Is.Null);
@@ -304,13 +434,21 @@ internal sealed partial class NativeResourceContractTests
     [Test]
     public async Task ZeroProbabilityDoesNotTurnAnExpectedLinearBoundIntoWorstCaseLinearTightness()
     {
-        const string source = "using SharpProof.Attributes; public static class C { " +
-            "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,long.MaxValue)] public static void Target(int n,[ResourceBooleanInput(0,1)] bool selected) { " +
-            "if(selected) { for(int i=0;i<n;i++) { for(int j=0;j<n;j++) {} } } else { for(int k=0;k<n;k++) {} } } }";
+        const string source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,long.MaxValue)] public static void Target(int n,[ResourceBooleanInput(0,1)] bool selected) { "
+            + "if(selected) { for(int i=0;i<n;i++) { for(int j=0;j<n;j++) {} } } else { for(int k=0;k<n;k++) {} } } }";
         var target = Read(CreateArtifact(source));
         var token = TestContext.CurrentContext.CancellationToken;
-        var check = NativeResourceExpectedVerifier.Verify(target.ResourceProgram!, ResourceCostMetric.LoopBodyEntries,
-            target.Entry.CallableId, target.Total!, null, token);
+        var check = NativeResourceExpectedVerifier.Verify(
+            target.ResourceProgram!,
+            ResourceCostMetric.LoopBodyEntries,
+            target.Entry.CallableId,
+            target.Total!,
+            null,
+            token
+        );
+
         Assert.That(check.UnknownReason, Is.Null, target.ResourceUnknownReason);
         for (var n = 0; n < 32; n++)
         {
@@ -318,6 +456,7 @@ internal sealed partial class NativeResourceContractTests
             Assert.That(check.TrueUpper!.Evaluate(_ => n, token), Is.EqualTo(new BigInteger(n * n + n)));
         }
         var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), token)).Single();
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
         Assert.That(result.ResourceBound!.Asymptotic!.UpperBound, Is.EqualTo("O(n^2)"));
         Assert.That(result.ResourceBound.Asymptotic.Lower!.TightBound, Is.Null);
@@ -327,11 +466,20 @@ internal sealed partial class NativeResourceContractTests
     [Test]
     public async Task ZeroWeightDoesNotHideAnUnsupportedCostArm()
     {
-        const string source = "using SharpProof.Attributes; public static class C { " +
-            "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,0)] public static void Target([ResourceBooleanInput(0,1)] bool selected) { " +
-            "if(selected) System.Console.WriteLine(); } }";
+        const string source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,0)] public static void Target([ResourceBooleanInput(0,1)] bool selected) { "
+            + "if(selected) System.Console.WriteLine(); } }";
         var target = Read(CreateArtifact(source));
-        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
         Assert.That(result.ResourceBound!.Expected, Is.Null);
     }
@@ -340,13 +488,25 @@ internal sealed partial class NativeResourceContractTests
     [TestCase(true)]
     public void ProbabilityInputMustBeOwnedAndBoolean(bool foreign)
     {
-        const string source = "using SharpProof.Attributes; public static class C { " +
-            "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,0)] public static void Target(int n,[ResourceBooleanInput(1,1)] bool selected) {} }";
+        const string source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,0)] public static void Target(int n,[ResourceBooleanInput(1,1)] bool selected) {} }";
         var target = Read(CreateArtifact(source));
         var sourceProgram = target.ResourceProgram!;
-        var invalid = ResourceProgram.WithDistribution(new(foreign ? 2 : 0, "selected", 1, 1), sourceProgram.Children[0], sourceProgram.Children[1]);
-        var check = NativeResourceExpectedVerifier.Verify(invalid, ResourceCostMetric.LoopBodyEntries, target.Entry.CallableId,
-            target.Total!, null, TestContext.CurrentContext.CancellationToken);
+        var invalid = ResourceProgram.WithDistribution(
+            new(foreign ? 2 : 0, "selected", 1, 1),
+            sourceProgram.Children[0],
+            sourceProgram.Children[1]
+        );
+        var check = NativeResourceExpectedVerifier.Verify(
+            invalid,
+            ResourceCostMetric.LoopBodyEntries,
+            target.Entry.CallableId,
+            target.Total!,
+            null,
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(check.UnknownReason, Is.EqualTo("ResourceInputModelOwnershipInvalid"));
         Assert.That(check.ExpectedUpper, Is.Null);
         Assert.That(check.Distribution, Is.Null);
@@ -359,13 +519,22 @@ internal sealed partial class NativeResourceContractTests
     public async Task DeclaredBooleanModelsKeepWorstCaseSeparateFromExpectedUpper(string metric, int unit)
     {
         ArgumentNullException.ThrowIfNull(metric);
-        var source = "using SharpProof.Attributes; public static class C { " +
-            $"[ResourceUpperBound(ResourceMetric.{metric},0,nameof(n),{unit})] public static void Target(int n,[ResourceBooleanInput(1,3)] bool selected) {{ " +
-            "if(selected) { for(int i=0;i<n;i++) { var a=new int[2]; } } } }";
+
+        var source =
+            "using SharpProof.Attributes; public static class C { "
+            + $"[ResourceUpperBound(ResourceMetric.{metric},0,nameof(n),{unit})] public static void Target(int n,[ResourceBooleanInput(1,3)] bool selected) {{ "
+            + "if(selected) { for(int i=0;i<n;i++) { var a=new int[2]; } } } }";
         var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
         var token = TestContext.CurrentContext.CancellationToken;
-        var check = NativeResourceExpectedVerifier.Verify(target.ResourceProgram!, (ResourceCostMetric)Enum.Parse<WorkerResourceMetric>(metric),
-            target.Entry.CallableId, target.Total!, new("CoreCLR", "8.0.32", "x64", 8), token);
+        var check = NativeResourceExpectedVerifier.Verify(
+            target.ResourceProgram!,
+            (ResourceCostMetric)Enum.Parse<WorkerResourceMetric>(metric),
+            target.Entry.CallableId,
+            target.Total!,
+            new("CoreCLR", "8.0.32", "x64", 8),
+            token
+        );
+
         Assert.That(check.UnknownReason, Is.Null, target.ResourceUnknownReason);
         Assert.That(check.Distribution!.Name, Is.EqualTo("selected"));
         Assert.That(check.FalseUpper!.Constant, Is.EqualTo(BigInteger.Zero));
@@ -375,6 +544,7 @@ internal sealed partial class NativeResourceContractTests
             Assert.That(check.ExpectedUpper!.Evaluate(_ => n, token), Is.EqualTo(new BigInteger((unit * n + 3) / 4)));
         }
         var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), token)).Single();
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
         Assert.That(result.ResourceBound!.Expected!.UnknownReason, Is.Null);
         Assert.That(result.ResourceBound.Expected.UpperBound, Is.EqualTo(check.ExpectedUpper!.ToDisplayString()));
@@ -388,13 +558,21 @@ internal sealed partial class NativeResourceContractTests
     [TestCase(999999, 1)]
     public void ConditionalExpectationsAgreeWithIndependentWeightedExecutions(int yes, int no)
     {
-        var source = "using SharpProof.Attributes; public static class C { " +
-            "[ResourceUpperBound(ResourceMetric.AllocatedElements,0,nameof(n),7)] public static void Target(int n," +
-            $"[ResourceBooleanInput({yes},{no})] bool selected) {{ for(int i=0;i<n;i++) {{ if(selected) {{ var a=new int[7]; }} else {{ var b=new int[2]; }} }} }} }}";
+        var source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[ResourceUpperBound(ResourceMetric.AllocatedElements,0,nameof(n),7)] public static void Target(int n,"
+            + $"[ResourceBooleanInput({yes},{no})] bool selected) {{ for(int i=0;i<n;i++) {{ if(selected) {{ var a=new int[7]; }} else {{ var b=new int[2]; }} }} }} }}";
         var target = Read(CreateArtifact(source));
         var token = TestContext.CurrentContext.CancellationToken;
-        var check = NativeResourceExpectedVerifier.Verify(target.ResourceProgram!, ResourceCostMetric.AllocatedElements,
-            target.Entry.CallableId, target.Total!, null, token);
+        var check = NativeResourceExpectedVerifier.Verify(
+            target.ResourceProgram!,
+            ResourceCostMetric.AllocatedElements,
+            target.Entry.CallableId,
+            target.Total!,
+            null,
+            token
+        );
+
         Assert.That(check.UnknownReason, Is.Null, target.ResourceUnknownReason);
         for (var n = -3; n <= 64; n++)
         {
@@ -409,7 +587,9 @@ internal sealed partial class NativeResourceContractTests
         {
             var elements = 0;
             for (var i = 0; i < n; i++)
-            { elements += selected ? new int[7].Length : new int[2].Length; }
+            {
+                elements += selected ? new int[7].Length : new int[2].Length;
+            }
             return elements;
         }
     }
@@ -424,10 +604,24 @@ internal sealed partial class NativeResourceContractTests
     {
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(body);
-        var source = "using SharpProof.Attributes; public static class C { [ResourceUpperBound(ResourceMetric.LoopBodyEntries,0)] " +
-            "public static void Target(" + parameters + ") { " + body + " } }";
+
+        var source =
+            "using SharpProof.Attributes; public static class C { [ResourceUpperBound(ResourceMetric.LoopBodyEntries,0)] "
+            + "public static void Target("
+            + parameters
+            + ") { "
+            + body
+            + " } }";
         var target = Read(CreateArtifact(source));
-        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
         Assert.That(result.ResourceBound!.InferredUpperBound, Is.Null);
     }
@@ -464,6 +658,7 @@ internal sealed partial class NativeResourceContractTests
                 break;
         }
         Action decode = () => ResourceProgramCodec.Decode(System.Text.Encoding.UTF8.GetBytes(json.ToJsonString()), token);
+
         Assert.Throws<InvalidDataException>(decode);
     }
 }

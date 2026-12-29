@@ -1,8 +1,5 @@
 namespace SharpProof.Smt;
 
-// A query owns every Expr wrapper returned while constructing its assertions.
-// Z3 keeps a native reference for each managed wrapper, so relying on the
-// finalizer would make a long-lived backend's native footprint nondeterministic.
 internal sealed class Z3ExpressionOwner : IDisposable
 {
     private readonly List<Expr> _expressions = [];

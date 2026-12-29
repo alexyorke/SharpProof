@@ -1,11 +1,5 @@
-// This step runs only in the build-time compiler collector.
 namespace SharpProof.CompilerCollector;
 
-// Call-precondition claims join the manifest after lowering, because only a
-// lowered body says which calls are modeled. A call inside an inlined callee
-// that is verified on its own belongs to that callee: the callee's Requires is
-// not assumed in the inlined body, so checking the call again in its caller
-// would repeat the failure the caller already reports at its own call.
 internal static class CompilerCallPreconditionClaims
 {
     internal sealed record LoweredCallable(ManifestCallableTarget Target, CompilerCallablePreparation Preparation)
@@ -77,8 +71,6 @@ internal static class CompilerCallPreconditionClaims
             .ToImmutableHashSet(StringComparer.Ordinal);
     }
 
-    // Removes whole callers. Their calls are no longer checked, so their sites
-    // join the unchecked count.
     internal static WorkerClaimManifest Drop(WorkerClaimManifest manifest, ImmutableHashSet<string> callers,
         ImmutableArray<WorkerSourceLocation> callSites)
     {
@@ -98,8 +90,6 @@ internal static class CompilerCallPreconditionClaims
         return result;
     }
 
-    // A callable's rows are checked only where its own body can be trusted to
-    // carry them all.
     private static bool IsVerified(LoweredCallable callable)
     {
         return callable.Target.IsVerifierSupported && callable.Preparation.IsSuccess &&
@@ -146,7 +136,6 @@ internal static class CompilerCallPreconditionClaims
                 {
                     Callee = row.CalleeIdentity,
                     ClauseOrdinal = row.ClauseOrdinal,
-                    // An exported clause is declared in the exporting project.
                     ClauseLocation = row.ExportedClause is { } exported ? exported.Location
                         : row.MetadataClause == null ? Project(documents, factory.GetOperationInfo(row.ClauseSite).SourceSpan!) : null,
                     MetadataClause = row.MetadataClause is { } origin ? MetadataClause(row.CalleeIdentity, origin) : null,
@@ -160,16 +149,12 @@ internal static class CompilerCallPreconditionClaims
         return claims.Count == 0 ? default : (rows.MoveToImmutable(), claims.ToImmutable());
     }
 
-    // The last hop is the contract callee; the hops before it are the frames
-    // the call was inlined through.
     private static bool IsOwned(CompilerTotalCallPrecondition row, ImmutableHashSet<string> verified)
     {
         return !row.Ancestry.Take(row.Ancestry.Length - 1)
             .Any(hop => verified.Contains(hop.CalleeIdentity));
     }
 
-    // A closed attribute from another assembly's metadata has no source span.
-    // The claim names it by assembly, member, parameter and attribute.
     internal static WorkerMetadataClauseLocation MetadataClause(string calleeIdentity, CompilerMetadataClauseOrigin origin)
     {
         calleeIdentity = RepositoryParameterGuard.NotNull(calleeIdentity, nameof(calleeIdentity));

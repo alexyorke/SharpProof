@@ -6,8 +6,6 @@ using System.Reflection.PortableExecutable;
 
 namespace SharpProof.CompilerCollector;
 
-// Import private generated fields from a real emission. This metadata is source
-// evidence; it supplies neither a physical layout nor an allocation verdict.
 internal sealed class CompilerTaskCarrierCollector
 {
     internal const int MaximumImageBytes = 16 * 1024 * 1024;
@@ -50,9 +48,6 @@ internal sealed class CompilerTaskCarrierCollector
             ? throw new ArgumentException("Source bodies must be initialized.", nameof(Bodies)) : Bodies;
     }
 
-    // Keep the bytes and lexical admission together. Both public captures use
-    // this context, so fault-body capture cannot reread or rescan a different
-    // body after the source inventory has already admitted it.
     private (ValidatedSourceBodies? Context, string? UnknownReason) CaptureValidatedSourceBodies(
         IMethodSymbol method, string callableId, CancellationToken cancellation)
     {
@@ -65,14 +60,12 @@ internal sealed class CompilerTaskCarrierCollector
         var callbacks = CaptureCallbackActivations(method, callableId, shapes, cancellation);
         if (callbacks.Activations is not { } activations)
         { return (null, callbacks.UnknownReason); }
-        // Capture admitted this plan against the same immutable compilation.
         var plan = ResourceForkJoinPlan.TryCreate(method, _compilation, cancellation)!;
         return ReadSourceBodies(_image!, activations, shapes,
             plan.Join.TargetMethod.ContainingAssembly.Identity.ToString(),
             _compilation.GetSpecialType(SpecialType.System_Int32).ContainingAssembly.Identity, cancellation);
     }
 
-    // Bind the admitted callback targets to their actual emitted PE bodies.
     internal static (ValidatedSourceBodies? Context, string? UnknownReason) ReadSourceBodies(byte[] image,
         CompilerTaskCallbackActivation activations, CompilerTaskCarrierShapes shapes,
         string runtimeFrameworkIdentity, AssemblyIdentity framework, CancellationToken cancellation)
@@ -133,9 +126,6 @@ internal sealed class CompilerTaskCarrierCollector
             context.RuntimeFrameworkIdentity, bodies.ToImmutable()), null);
     }
 
-    // No source calls, constructors, fields, casts, unboxing or handlers. This
-    // emitted-body fact still needs a reviewed runtime helper/unwind model.
-    // The shared lexical scan is not an independent IL verifier.
     internal static string? ValidateSourceBody(MetadataReader metadata, MethodBodyBlock body,
         AssemblyIdentity framework, CancellationToken cancellation)
     {
@@ -246,15 +236,12 @@ internal sealed class CompilerTaskCarrierCollector
                     forwarders.Add(new(callback.MetadataToken, target));
                 }
             }
-            // Capture already bounded the same immutable metadata traversal.
             if (forwarders.Count != shapes.MatchedCallbacks)
             { return new(null, "TaskCallbackForwarderCoverageIncomplete"); }
             return new(new(callableId, shapes.ModuleSha256, forwarders.ToImmutable()), null);
         }, static () => new(null, "TaskCallbackForwarderEmissionInvalid"));
     }
 
-    // Counts compiler-owned wrapper activations only. CLR helpers, source-child
-    // activations and exception trace frame enumeration are separate obligations.
     internal static (int? Target, string? UnknownReason) ValidateCallbackForwarder(MethodBodyBlock body,
         ImmutableHashSet<int> targets, CancellationToken cancellation)
     {
@@ -393,8 +380,6 @@ internal sealed class CompilerTaskCarrierCollector
         { return invalid(); }
     }
 
-    // Recognize only a direct owned receiver and simple emitted bookkeeping.
-    // Incoming branches cannot bypass any part of the receiver/value prefix.
     private static bool OwnedBoundaryField(MetadataReader metadata, MethodDefinitionHandle method,
         List<CompilerIlToken> instructions, int index, HashSet<int> entries, CancellationToken cancellation)
     {
@@ -474,8 +459,6 @@ internal sealed class CompilerTaskCarrierCollector
         return values[0] ? reference : type == 0x08;
     }
 
-    // No permissive prefix or default case: newly decoded operations remain
-    // unsupported outside the protected region until explicitly reviewed.
     private static bool ReviewedBoundaryBookkeeping(string raw)
     {
         raw = ArgumentNullGuard.NotNull(raw, nameof(raw));
@@ -530,8 +513,6 @@ internal sealed class CompilerTaskCarrierCollector
         var count = signature.ReadCompressedInteger();
         if (slot < 0 || slot >= count)
         { return false; }
-        // The checked slot is reached before this counter can overflow. Every
-        // signature kind returns when local equals slot, or rejects sooner.
         for (var local = 0; ; local++)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -559,8 +540,6 @@ internal sealed class CompilerTaskCarrierCollector
         }
     }
 
-    // Body facts only. The caller separately binds the emitted module, owning
-    // state-machine method and callable before constructing a boundary record.
     internal static string? ValidateExceptionBoundary(PEReader image, MethodDefinitionHandle method,
         AssemblyIdentity framework, int children, CancellationToken cancellation)
     {
@@ -611,14 +590,9 @@ internal sealed class CompilerTaskCarrierCollector
                 { return "TaskRootExceptionBoundaryCallUnsupported"; }
                 if (instruction.RawCode is "Newobj" or "Newarr" or "Throw" or "Rethrow" && !inside)
                 { return "TaskRootExceptionBoundarySourceEscape"; }
-                // Arithmetic faults also escape when emitted in the handler or
-                // continuation. Checked conversions share the overflow suffix.
                 if (!inside && (instruction.RawCode is "Div" or "Div_un" or "Rem" or "Rem_un" ||
                     instruction.RawCode.IndexOf("_ovf", StringComparison.Ordinal) >= 0))
                 { return "TaskRootExceptionBoundarySourceEscape"; }
-                // These storage/type operations can fault or materialize managed
-                // storage without a call instruction. Static access can also run
-                // a type initializer. Placement does not prove fault containment.
                 if (!inside && (instruction.RawCode is "Castclass" or "Unbox" or "Unbox_any" or "Box" or
                     "Ldstr" or "Ldlen" or "Ldsfld" or "Ldsflda" or "Stsfld" ||
                     instruction.RawCode.StartsWith("Ldelem", StringComparison.Ordinal) ||
@@ -651,9 +625,6 @@ internal sealed class CompilerTaskCarrierCollector
                     instruction.Offset < region.HandlerOffset + region.HandlerLength;
                 var taskBuilder = FrameworkType(metadata, member.Parent, "System.Runtime.CompilerServices", "AsyncTaskMethodBuilder", framework);
                 var record = name == "SetException" && taskBuilder && inHandler;
-                // Only the generated builder completion calls have an admitted
-                // role outside the protected source region. This records their
-                // placement, not a no-throw guarantee for the runtime methods.
                 if (!inside && !record && !(name == "SetResult" && taskBuilder && !inHandler))
                 { return "TaskRootExceptionBoundarySourceEscape"; }
                 if (record)
@@ -765,8 +736,6 @@ internal sealed class CompilerTaskCarrierCollector
                 }
             }
         }
-        // Overloads with the same metadata name may contribute extra generated
-        // callbacks. Keeping them gives an upper envelope, never fewer sites.
         var fieldBudget = ResourceExpression.MaximumNodes - (stateMachine == null ? 0 : stateMachine.Fields.Length + 1);
         foreach (var frame in frames)
         {
@@ -795,13 +764,10 @@ internal sealed class CompilerTaskCarrierCollector
             { _emissionFailure = "TaskCarrierEmissionBudgetExceeded"; return false; }
         }
         using var stream = new CarrierImageStream();
-        // Pinned Roslyn wraps PE write failures in an unsuccessful EmitResult.
-        // CarrierImageStream remains the serialized-size enforcement boundary.
         var emission = _compilation.Emit(stream, cancellationToken: cancellation);
         cancellation.ThrowIfCancellationRequested();
         if (!emission.Success)
         { _emissionFailure = "TaskCarrierEmissionFailed"; return false; }
-        // CarrierImageStream rejects growth at every write/SetLength boundary.
         var image = stream.ToArray();
         _image = image;
         var reference = MetadataReference.CreateFromImage(image);

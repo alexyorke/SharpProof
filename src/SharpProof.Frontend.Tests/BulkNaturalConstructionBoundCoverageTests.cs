@@ -12,14 +12,18 @@ public sealed class BulkNaturalConstructionBoundCoverageTests
         for (var ordinal = 0; ordinal < 2; ordinal++)
         {
             var increments = ordinal == 0 ? 8 : 1400;
-            using var subject = TypedProgramSubject.Create("int Target(int value) { " + string.Concat(Enumerable.Repeat("value++; ", increments)) + "return value; }");
+            using var subject = TypedProgramSubject.Create(
+                "int Target(int value) { " + string.Concat(Enumerable.Repeat("value++; ", increments)) + "return value; }"
+            );
             Assert.That(subject.Invoke([1]), Is.EqualTo(1 + increments));
             Assert.That(subject.Graph.Blocks.Length, Is.LessThan(RoslynTotalProgramLowerer.MaximumRegionSteps));
             var lowering = subject.Lower();
             Assert.That(lowering.ConstructionLimitExceeded, Is.EqualTo(ordinal != 0));
             Assert.That(lowering.IsExact, Is.EqualTo(ordinal == 0));
             if (ordinal != 0)
-            { Assert.That(lowering.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedControlFlow)); }
+            {
+                Assert.That(lowering.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedControlFlow));
+            }
             else
             {
                 var replay = subject.Execute(lowering, [1]);
@@ -29,5 +33,4 @@ public sealed class BulkNaturalConstructionBoundCoverageTests
             }
         }
     }
-
 }

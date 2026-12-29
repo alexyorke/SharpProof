@@ -1,7 +1,5 @@
-#pragma warning disable RS1035 // This build-only analyzer emits the selected seal.
 namespace SharpProof.CompilerCollector;
 
-// Compiler artifact emission is isolated from the live analyzer entry point.
 internal static class FinalCompilationCollector
 {
     private const string OutputOption = "build_property._SharpProofCompilerManifestPath",
@@ -44,8 +42,6 @@ internal static class FinalCompilationCollector
                 throw new InvalidOperationException(
                     "analyzer configuration is invalid");
             }
-            // The stable request path is a compiler option; its per-build token
-            // is not an incremental compiler input or part of the artifact.
             var captureRequest = Get(options, CaptureRequestOption);
             var invocation = string.IsNullOrWhiteSpace(captureRequest)
                 ? null : System.IO.File.ReadAllText(captureRequest).Trim();
@@ -57,8 +53,6 @@ internal static class FinalCompilationCollector
             var serialized = Create(context, options, configuration);
             context.CancellationToken.ThrowIfCancellationRequested();
             AtomicFile.WriteUtf8(path, serialized);
-            // This project's own export is written before the capture is
-            // marked complete: the stamp step trusts only a completed capture.
             var exportPath = Get(options, ContractsExportOption);
             if (!string.IsNullOrWhiteSpace(exportPath) && context.Compilation is CSharpCompilation exporting)
             {
@@ -81,11 +75,9 @@ internal static class FinalCompilationCollector
         {
             throw;
         }
-#pragma warning disable CA1031
         catch (Exception exception)
             when (!context.CancellationToken.IsCancellationRequested)
         {
-#pragma warning restore CA1031
             exception = exception.GetBaseException();
             context.ReportDiagnostic(Diagnostic.Create(
                 CompilerCollectorDiagnosticDescriptors.CompilerManifestFailureRule,
@@ -103,8 +95,6 @@ internal static class FinalCompilationCollector
         var targetFramework = Get(options, TargetFrameworkOption);
         var features = configuration.Features == SharpProofFeatures.Effects ? WorkerFeatureSet.Effects :
             configuration.Features == SharpProofFeatures.Contracts ? WorkerFeatureSet.Contracts : WorkerFeatureSet.All;
-        // Exports of referenced projects arrive as additional files that the
-        // MSBuild targets mark with dedicated item metadata.
         ImmutableArray<AdditionalText> exportFiles = [.. context.Options.AdditionalFiles.Where(file =>
             context.Options.AnalyzerConfigOptionsProvider.GetOptions(file).TryGetValue(ContractsExportMetadata, out var marked) &&
             string.Equals(marked, "true", StringComparison.OrdinalIgnoreCase))];
@@ -177,4 +167,3 @@ internal static class FinalCompilationCollector
         return options.TryGetValue(key, out var value) ? value : string.Empty;
     }
 }
-#pragma warning restore RS1035

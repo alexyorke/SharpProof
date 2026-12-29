@@ -741,10 +741,6 @@ internal static class ContractForSymbolMatcher
                 right.RefCustomModifiers);
         }
 
-        // Roslyn adds a required InAttribute modifier to virtual/abstract `in`
-        // parameters but omits it from the equivalent static companion. RefKind
-        // already captures that source-level contract, so compare the remaining
-        // modifiers exactly.
         return CustomModifiersMatchWithoutCompilerInAttribute(
             left.RefCustomModifiers,
             right.RefCustomModifiers);
@@ -855,9 +851,6 @@ internal static class ContractForSymbolMatcher
         if (left is ITypeParameterSymbol leftParameter &&
             right is ITypeParameterSymbol rightParameter)
         {
-            // Constructed target and companion signatures can both contain a
-            // caller's type parameter. Its identity already agrees, even though
-            // its owner is outside either signature's declaration scope.
             return SymbolEqualityComparer.Default.Equals(leftParameter, rightParameter) ||
                    (leftParameter.TypeParameterKind, leftParameter.Ordinal) ==
                    (rightParameter.TypeParameterKind, rightParameter.Ordinal) &&
@@ -911,8 +904,6 @@ internal static class ContractForSymbolMatcher
             return false;
         }
 
-        // Compare the logical tuple shape before recursing into the nested
-        // ValueTuple representation used for tuples with more than seven items.
         if (leftNamed.IsTupleType &&
             leftNamed.TupleElements.Length != rightNamed.TupleElements.Length)
         {

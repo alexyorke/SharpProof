@@ -41,8 +41,6 @@ internal sealed partial class IrProgram
             nameof(id))];
     }
 
-    // A nested result needs a direct allocation on every value-returning
-    // path. A disconnected CFG exit may contain a void return.
     internal bool HasFreshArrayResult(IrVarId result)
     {
         RepositoryParameterGuard.ThrowIfInvalid(result.IsDefault, nameof(result));
@@ -65,8 +63,6 @@ internal sealed partial class IrProgram
     {
         RepositoryParameterGuard.ThrowIfInvalid(variable.IsDefault, nameof(variable));
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
-        // Lowering can copy the allocation into a local and then capture the
-        // value read from that local. No other copy or reassignment is allowed.
         for (var copy = 0; copy <= 2; copy++)
         {
             var definitions = Blocks.SelectMany(block => block.Instructions)

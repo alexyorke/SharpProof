@@ -57,15 +57,11 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         RepositoryParameterGuard.RequireInitialized(token.Site.IsDefault, nameof(token), "Value must be initialized.");
 
-        // Search all matching filters before leaving any try. Each selected
-        // handler owns the precise prefix of finally regions being left.
         source = RepositoryParameterGuard.NotNull(source, nameof(source));
         var unwind = ImmutableArray.CreateBuilder<ControlFlowRegion>();
         var candidates = ImmutableArray.CreateBuilder<(ControlFlowRegion Catch, RegionFilter? Filter, ImmutableArray<ControlFlowRegion> Unwind, bool Uncertain)>();
         var preserveResult = HasEnclosingRegionFinally(source);
         var complete = false;
-        // Declaration ancestors beyond a nested CFG root are not caller frames.
-        // Escaping faults continue through _frame.Search after this local search.
         for (var region = source; region != null && region != _regionGraph.Root && !complete; region = region.EnclosingRegion)
         {
             SpendRegion();
@@ -96,9 +92,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             }
         }
 
-        // Frame search precedes all pending inner unwinds. Own selected
-        // handlers stop the outward search; escaping faults continue at the
-        // caller's captured lexical point with this immutable unwind prefix.
         foreach (var _ in unwind)
         { SpendRegion(); }
         var escapingUnwind = unwind.ToImmutable();
@@ -120,8 +113,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             }
             if (!candidate.Uncertain)
             { next = matched; continue; }
-            // Whether the handler's type matches is unknown: an approximation
-            // choice, so no refutation depends on it.
             var choice = RegionBlock("catch:uncertain");
             var chosen = _context.Temporary(_context.Factory.BooleanType);
             _builder.Havoc(choice, token.Site, IrHavocKind.Variables, IrHavocOrigin.Approximation, chosen);
@@ -140,8 +131,6 @@ internal sealed partial class RoslynTotalProgramLowerer
 
         IrBlockId Resume(IrBlockId target)
         {
-            // A fault inside a filter is false, not a replacement exception.
-            // Re-establish original kind/site after the complete search.
             RepositoryParameterGuard.ThrowIfInvalid(target.IsDefault, nameof(target));
             var resumed = RegionBlock("exception:searched");
             _builder.Throw(resumed, token.Site, token.Kind, target);
@@ -149,10 +138,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
     }
 
-    // A filter runs before the finally blocks of the frames being left, and
-    // the handler after them. An expanded body runs its blocks in that order,
-    // but an unknown call's are unseen, so what the filter learned about
-    // anything such a call can write does not hold after it.
     private void ForgetAfterSearch(IrBlockId block, OperationId structural)
     {
         if (!_builder.HasCall)

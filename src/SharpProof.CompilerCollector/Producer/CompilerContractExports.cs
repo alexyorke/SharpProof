@@ -1,11 +1,8 @@
-// Contract exports run only in the build-time compiler collector.
 using System.Security.Cryptography;
 using System.Text;
 
 namespace SharpProof.CompilerCollector;
 
-// The producer side of cross-project Requires: the public and internal
-// callables of this compilation whose source Requires read only parameters.
 internal static class CompilerContractsExportProducer
 {
     internal static CompilerContractsExport Create(CSharpCompilation compilation, string targetFramework,
@@ -15,8 +12,6 @@ internal static class CompilerContractsExportProducer
         targetFramework = RepositoryParameterGuard.NotNull(targetFramework, nameof(targetFramework));
         var session = new CompilerSemanticSession(compilation, cancellationToken);
         var trees = compilation.SyntaxTrees.ToImmutableDictionary(static tree => tree, static tree => tree.FilePath);
-        // A clause span names its document by path; a path two trees share
-        // cannot be projected, and its clauses are not exported.
         var documents = trees.GroupBy(static pair => pair.Value, StringComparer.Ordinal)
             .Where(static group => group.Count() == 1)
             .ToImmutableDictionary(static group => group.Key, static group => group.Single().Key, StringComparer.Ordinal);
@@ -46,7 +41,6 @@ internal static class CompilerContractsExportProducer
         return string.Concat(identity.PublicKeyToken.Select(static value => value.ToString("x2", CultureInfo.InvariantCulture)));
     }
 
-    // Methods, binary operators, constructors and accessors another assembly can name.
     private static IEnumerable<IMethodSymbol> Callables(INamespaceSymbol root, CancellationToken cancellationToken)
     {
         var pending = new Stack<INamespaceOrTypeSymbol>();
@@ -87,7 +81,6 @@ internal static class CompilerContractsExportProducer
         var context = new TotalLoweringContext(new IrFactory(), method, tree => trees[tree]);
         context.ModelReceiver();
         var binding = new TotalContractBinder(compilation, context.Factory).BindTotalSourceRequires(context, cancellationToken);
-        // A clause bound from source carries the span it was written at.
         var spans = binding.Clauses.Select(clause => context.Factory.GetOperationInfo(clause.SourceOperation).SourceSpan).ToImmutableArray();
         if (!binding.IsSuccess || binding.Clauses.Length != requires.Length ||
             binding.Clauses.Any(static clause => clause.Kind != BoundContractKind.Requires) ||
@@ -95,8 +88,6 @@ internal static class CompilerContractsExportProducer
         { return incomplete; }
         var locations = spans.Select(span => CompilerSourceLocationProjection.Create(Location.Create(documents[span!.Document],
             new Microsoft.CodeAnalysis.Text.TextSpan(span.Start, span.Length)))).ToImmutableArray();
-        // The receiver is not exported: a clause that reads it, or reads any
-        // state but the parameters, fails the export codec's own validation.
         try
         {
             var artifact = CompilerTotalCallableArtifactCodec.EncodeExport(context.Factory,
@@ -130,16 +121,12 @@ internal static class CompilerContractsExportProducer
     }
 }
 
-// The consumer side: the stamped exports of referenced projects that this
-// compilation can trust, and the clauses they carry for a callee.
 internal sealed class CompilerContractExports
 {
     internal static CompilerContractExports Empty { get; } = new([], [], ImmutableDictionary<string, ImmutableHashSet<string>>.Empty);
 
     private readonly ImmutableArray<Accepted> _accepted;
     private readonly ImmutableDictionary<string, Accepted> _byAssembly;
-    // Callees of readable exports that were not accepted (stale, forged or
-    // ambiguous). They are never checked; their calls are counted unchecked.
     private readonly ImmutableDictionary<string, ImmutableHashSet<string>> _rejected;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Assembly, string DocumentationId), CompilerTotalCallableArtifactCodec.DecodedExport?> _decoded = new();
 
@@ -162,13 +149,8 @@ internal sealed class CompilerContractExports
         _byAssembly = accepted.ToImmutableDictionary(static item => item.Snapshot.AssemblyIdentity, StringComparer.Ordinal);
     }
 
-    // The accepted exports, as the manifest records them for the worker.
     internal ImmutableArray<CompilerContractExportSnapshot> Snapshots { get; }
 
-    // An export is accepted only when its stamp names the exact image this
-    // compilation resolved for that assembly. A stale, forged or ambiguous
-    // export is never checked: its callees' calls are counted unchecked. An
-    // export that cannot be read, or names no referenced assembly, is ignored.
     internal static CompilerContractExports Load(CSharpCompilation compilation, ImmutableArray<AdditionalText> files,
         string projectDirectory, CancellationToken cancellationToken)
     {
@@ -217,7 +199,6 @@ internal sealed class CompilerContractExports
             }, image, stamped.Export.Callables.ToImmutableDictionary(static callable => callable.DocumentationId,
                 StringComparer.Ordinal)));
         }
-        // Two exports for one assembly are ambiguous: neither is trusted.
         foreach (var group in candidates.GroupBy(static item => item.Snapshot.AssemblyIdentity, StringComparer.Ordinal).Where(static group => group.Count() > 1))
         { Reject(group.Key, group.SelectMany(static item => item.Callables.Keys)); }
         ImmutableArray<Accepted> accepted = [.. candidates.GroupBy(static item => item.Snapshot.AssemblyIdentity, StringComparer.Ordinal)
@@ -236,9 +217,6 @@ internal sealed class CompilerContractExports
             method.GetDocumentationCommentId() is { } id && accepted.Callables.TryGetValue(id, out callable!);
     }
 
-    // A callee another project exported Requires for, checkable or not. A
-    // call to it is a precondition call site, so one that does not attach a
-    // claim is counted as unchecked.
     internal bool Covers(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -253,7 +231,6 @@ internal sealed class CompilerContractExports
             method.GetDocumentationCommentId() is { } id && callables.Contains(id);
     }
 
-    // The exported callees, for the census of call names.
     internal IEnumerable<IMethodSymbol> Callees(CSharpCompilation compilation, CancellationToken cancellationToken)
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
@@ -278,16 +255,11 @@ internal sealed class CompilerContractExports
         }
     }
 
-    // The exported clauses of a callee, rebuilt in the caller's frame over its
-    // parameter entries. False when the callee is exported but any of its
-    // clauses cannot be imported: then none is checked at its calls.
     internal bool TryPrepare(TotalLoweringContext frame, CancellationToken cancellationToken,
         out ImmutableArray<TotalExportedPrecondition> clauses)
     {
         frame = RepositoryParameterGuard.NotNull(frame, nameof(frame));
         clauses = [];
-        // A callee of a rejected export has clauses that cannot be checked, so
-        // none of its call's clauses is: the call stays unchecked and counted.
         if (!TryFind(frame.Target, out var accepted, out var callable))
         { return !IsRejected(frame.Target); }
         if (!callable.Complete || callable.Requires is not { } requires)
@@ -323,7 +295,6 @@ internal sealed class CompilerContractExports
                 ClauseOrdinal = ordinal,
                 Location = callable.ClauseLocations[ordinal]
             };
-            // A clause that does not import whole is left out, which leaves the call unchecked.
             if (importer!.TryImport(clause.Value, out var value) && importer.TryImport(clause.Safe, out var safe) &&
                 value.Type == frame.Factory.BooleanType && safe.Type == frame.Factory.BooleanType &&
                 CompilerContractsExportJson.TryGetOriginDigest(origin, out var digest))
@@ -334,9 +305,6 @@ internal sealed class CompilerContractExports
         return imported;
     }
 
-    // Rebuilds a decoded export term in another factory. Only parameter
-    // entries, literals and the operators the export codec admits cross over;
-    // a type is the parameter type it came from or a primitive one.
     internal sealed class ExportedClauseImporter(IrFactory sourceFactory, IrFactory targetFactory)
     {
         private readonly IrFactory source = sourceFactory ?? throw new ArgumentNullException(nameof(sourceFactory));

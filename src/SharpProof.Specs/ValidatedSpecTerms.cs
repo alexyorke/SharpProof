@@ -2,8 +2,6 @@ namespace SharpProof.Specs;
 
 internal static partial class ApiSpecTermValidator
 {
-    // Only the nested validation context can construct these nodes. A friend
-    // assembly can neither derive a new kind nor wrap an unknown declaration.
     internal sealed partial class ValidatedSpecTerm
     {
         private ValidatedSpecTerm(

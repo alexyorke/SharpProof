@@ -8,9 +8,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Built-in shifts use only the low five (32-bit) or six (64-bit) count bits,
-// >> is arithmetic for signed values, >>> is logical, and byte/short storage
-// is promoted to int. Every expectation is checked against CLR execution.
 [TestFixture]
 public sealed class ShiftOperatorSemanticsTests
 {
@@ -36,8 +33,10 @@ public sealed class ShiftOperatorSemanticsTests
     [TestCase("byte x = e; checked { x <<= 1; } return e <= 127;")]
     public async Task ClrShiftFactsAreProven(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
+
         var (falses, claim) = await ObserveAndVerifyAsync(body);
+
         Assert.That(falses, Is.Zero, "The CLR must satisfy this shift fact.");
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
@@ -53,27 +52,30 @@ public sealed class ShiftOperatorSemanticsTests
     [TestCase("sbyte x = i; x >>>= 1; return x >= 0;")]
     public async Task FalseShiftFactsAreRefuted(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
+
         var (falses, claim) = await ObserveAndVerifyAsync(body);
+
         Assert.That(falses, Is.Positive, "The CLR must falsify this shift fact.");
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), claim.Reason.ToString());
     }
 
     private static async Task<(int ClrFalses, WorkerClaimResult Claim)> ObserveAndVerifyAsync(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        var source = """
-            #undef SHARPPROOF_CONTRACTS
-            using SharpProof.Attributes;
-            public static class Subject {
-                public static bool Target(int a, int b, long c, uint d, byte e, ulong h, sbyte i) {
-                    Contract.Ensures(Contract.Result<bool>());
-                    __BODY__
+        ArgumentNullException.ThrowIfNull(body);
+        var source =
+            """
+                #undef SHARPPROOF_CONTRACTS
+                using SharpProof.Attributes;
+                public static class Subject {
+                    public static bool Target(int a, int b, long c, uint d, byte e, ulong h, sbyte i) {
+                        Contract.Ensures(Contract.Result<bool>());
+                        __BODY__
+                    }
                 }
-            }
-            """.Replace("__BODY__", body, StringComparison.Ordinal) + "\n";
+                """.Replace("__BODY__", body, StringComparison.Ordinal) + "\n";
         var compilation = TestCompilation.CreateExact("ShiftOperatorSemantics", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
@@ -88,45 +90,93 @@ public sealed class ShiftOperatorSemanticsTests
                 try
                 {
                     if (!(bool)method.Invoke(null, input)!)
-                    { falses++; }
+                    {
+                        falses++;
+                    }
                 }
                 catch (System.Reflection.TargetInvocationException exception) when (exception.InnerException is OverflowException)
                 {
-                    // A checked narrowing fault is an exceptional exit, not a false postcondition.
                 }
             }
         }
-        finally { context.Unload(); }
+        finally
+        {
+            context.Unload();
+        }
 
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         Assert.That(artifact.Manifest.Claims, Has.Length.EqualTo(1));
         Assert.That(artifact.Callables.Single().Total, Is.Not.Null, "Expected admitted compiler-captured total body.");
-        using var project = new ShadowTestProject(artifact, cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         artifact = project.Artifact;
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
         var claim = response.ClaimResults.Single();
-        TestContext.WriteLine($"CLR falses={falses}; native={claim.Outcome}; reason={claim.Reason}");
+        TestContext.Out.WriteLine($"CLR falses={falses}; native={claim.Outcome}; reason={claim.Reason}");
         Assert.That(claim.Vacuity, Is.EqualTo(WorkerVacuityKind.None));
         return (falses, claim);
     }
 
     private static IEnumerable<object[]> Inputs()
     {
-        ImmutableArray<long> edges = [0, 1, -1, 2, 7, 8, 31, 32, 33, 63, 64, 65, 127, 128, 200, 255, -31, -32, -33, -64,
-            int.MaxValue, int.MinValue, uint.MaxValue, long.MaxValue, long.MinValue, 0x40000000];
+        ImmutableArray<long> edges =
+        [
+            0,
+            1,
+            -1,
+            2,
+            7,
+            8,
+            31,
+            32,
+            33,
+            63,
+            64,
+            65,
+            127,
+            128,
+            200,
+            255,
+            -31,
+            -32,
+            -33,
+            -64,
+            int.MaxValue,
+            int.MinValue,
+            uint.MaxValue,
+            long.MaxValue,
+            long.MinValue,
+            0x40000000,
+        ];
         var random = new Random(20261010);
         long Pick()
         {
-            return random.Next(3) == 0 ? random.NextInt64(long.MinValue, long.MaxValue) >> random.Next(64) : edges[random.Next(edges.Length)];
+            return random.Next(3) == 0
+                ? random.NextInt64(long.MinValue, long.MaxValue) >> random.Next(64)
+                : edges[random.Next(edges.Length)];
         }
         for (var index = 0; index < 4000; index++)
         {
-            yield return [unchecked((int)Pick()), unchecked((int)Pick()), Pick(), unchecked((uint)Pick()), unchecked((byte)Pick()),
-                unchecked((ulong)Pick()), unchecked((sbyte)Pick())];
+            yield return
+            [
+                unchecked((int)Pick()),
+                unchecked((int)Pick()),
+                Pick(),
+                unchecked((uint)Pick()),
+                unchecked((byte)Pick()),
+                unchecked((ulong)Pick()),
+                unchecked((sbyte)Pick()),
+            ];
         }
     }
 }

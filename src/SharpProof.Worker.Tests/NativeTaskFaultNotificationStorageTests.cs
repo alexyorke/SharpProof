@@ -14,8 +14,12 @@ public sealed class NativeTaskFaultNotificationStorageTests
     [TestCase(32, 464)]
     public void ConstructionIncludesInheritedExceptionSlotsArrayAndEventArguments(int faults, int expected)
     {
-        var check = NativeTaskFaultNotificationStorageVerifier.Check(faults, new("CoreCLR", "8.0.32", "x64", 8),
-            TestContext.CurrentContext.CancellationToken);
+        var check = NativeTaskFaultNotificationStorageVerifier.Check(
+            faults,
+            new("CoreCLR", "8.0.32", "x64", 8),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(check.UnknownReason, Is.Null);
         Assert.That(check.ConstructionUpper!.Constant, Is.EqualTo(new System.Numerics.BigInteger(expected)));
     }
@@ -24,23 +28,35 @@ public sealed class NativeTaskFaultNotificationStorageTests
     [TestCase(33)]
     public void UnsupportedDispatchCountsHaveNoNumericComponent(int faults)
     {
-        var check = NativeTaskFaultNotificationStorageVerifier.Check(faults, new("CoreCLR", "8.0.32", "x64", 8),
-            TestContext.CurrentContext.CancellationToken);
+        var check = NativeTaskFaultNotificationStorageVerifier.Check(
+            faults,
+            new("CoreCLR", "8.0.32", "x64", 8),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(check.ConstructionUpper, Is.Null);
         Assert.That(check.UnknownReason, Is.EqualTo("TaskFaultNotificationCountUnsupported"));
     }
 
     [Test]
-    public void IncompatibleLayoutsAndCancellationDoNotPublishPartialConstructionBounds()
+    public async Task IncompatibleLayoutsAndCancellationDoNotPublishPartialConstructionBounds()
     {
-        var check = NativeTaskFaultNotificationStorageVerifier.Check(2, new("CoreCLR", "8.0.32", "x86", 4),
-            TestContext.CurrentContext.CancellationToken);
+        var check = NativeTaskFaultNotificationStorageVerifier.Check(
+            2,
+            new("CoreCLR", "8.0.32", "x86", 4),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(check.ConstructionUpper, Is.Null);
         Assert.That(check.UnknownReason, Is.EqualTo("IncompatibleResourceRuntimeLayout"));
+
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action canceled = () =>
-        { _ = NativeTaskFaultNotificationStorageVerifier.Check(2, new("CoreCLR", "8.0.32", "x64", 8), cancellation.Token); };
+        {
+            _ = NativeTaskFaultNotificationStorageVerifier.Check(2, new("CoreCLR", "8.0.32", "x64", 8), cancellation.Token);
+        };
+
         Assert.Throws<OperationCanceledException>(canceled);
     }
 }

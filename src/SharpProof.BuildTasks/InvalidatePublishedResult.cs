@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Diagnostics.CodeAnalysis;
 using Microsoft.Build.Framework;
 using SharpProof.Host;
 
@@ -40,17 +39,14 @@ public sealed class InvalidatePublishedResult : CancelableBuildTask
 
     public string? CachePath { get; set; }
 
-    [SuppressMessage(
-        "Performance",
-        "CA1819:Properties should not return arrays",
-        Justification = "MSBuild task item parameters use ITaskItem arrays.")]
     public ITaskItem[] CompilerOutputPaths { get; set; } = [];
 
-    [SuppressMessage("Performance", "CA1819:Properties should not return arrays",
-        Justification = "MSBuild task item parameters use ITaskItem arrays.")]
     public ITaskItem[] CompilerInputPaths { get; set; } = [];
 
-    protected override bool ExecuteCore(CancellationToken cancellationToken)
+    protected override bool ExecuteCore(CancellationToken cancellationToken) =>
+        ExecuteAsync(cancellationToken).GetAwaiter().GetResult();
+
+    internal async Task<bool> ExecuteAsync(CancellationToken cancellationToken)
     {
         string ResolvePath(string path)
         {
@@ -62,8 +58,6 @@ public sealed class InvalidatePublishedResult : CancelableBuildTask
             var member = ResolvePath(path);
             var input = new FileInfo(member);
             var target = input.LinkTarget == null ? null : input.ResolveLinkTarget(returnFinalTarget: true);
-            // Reads follow the final link, while atomic publication replaces
-            // its directory entry. Protect both names of a compiler input.
             return target == null ? [member] : [member, PublicationLease.CanonicalMember(target.FullName)];
         }
 
@@ -148,7 +142,7 @@ public sealed class InvalidatePublishedResult : CancelableBuildTask
             return false;
         }
 
-        using var lease = PublicationLease.Acquire(publicationPaths, cancellationToken);
+        await using var lease = await PublicationLease.AcquireAsync(publicationPaths, cancellationToken).ConfigureAwait(false);
         foreach (var path in outputPaths)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -162,9 +156,7 @@ public sealed class InvalidatePublishedResult : CancelableBuildTask
             cancellationToken.ThrowIfCancellationRequested();
             var capturePath = ResolvePath(CompilerCaptureRequestPath);
             Directory.CreateDirectory(Path.GetDirectoryName(capturePath)!);
-            // Token contents stay outside compiler inputs so skipped compilations
-            // can reuse their capture. Write only after ownership checks succeed.
-            PublicationFile.WriteUtf8(capturePath, CompilerCaptureNonce!, cancellationToken);
+            await PublicationFile.WriteUtf8Async(capturePath, CompilerCaptureNonce!, cancellationToken).ConfigureAwait(false);
         }
         return true;
     }

@@ -23,14 +23,20 @@ public sealed class AnalyzerCoreNestedSyntaxDomainTests
                     return Local();
                 }
             }
-            """, ["SP0002", "SP0024", "SP0047"]);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            """,
+            ["SP0002", "SP0024", "SP0047"]
+        );
+
+        CompilationAssert.NoErrors(compilation);
+
         var factory = new RecordingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "effects", analyzer: new SharpProofAnalyzer(factory));
+
         Assert.That(diagnostics, Is.Empty);
         Assert.That(factory.CreateCount, Is.EqualTo(1));
         Assert.That(factory.Session, Is.Not.Null);
         Assert.That(factory.GetNamedOutcome("Target"), Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
+
         var session = factory.Session!;
         var actual = session.Compilation;
         var tree = actual.SyntaxTrees.Single();
@@ -40,25 +46,43 @@ public sealed class AnalyzerCoreNestedSyntaxDomainTests
             : root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(node => node.Identifier.ValueText == "Ordinary");
         var model = actual.GetSemanticModel(tree);
         var method = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;
+
         Assert.That(method.MethodKind, Is.EqualTo(localDeclaration ? MethodKind.LocalFunction : MethodKind.Ordinary));
         Assert.That(method.DeclaringSyntaxReferences, Has.Length.EqualTo(1));
         Assert.That(SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, actual.Assembly), Is.True);
+
         var attribute = declaration.DescendantNodes().OfType<AttributeSyntax>().Single();
         var constructor = model.GetSymbolInfo(attribute).Symbol as IMethodSymbol;
+
         Assert.That(constructor, Is.Not.Null);
         Assert.That(constructor!.ContainingType.Name, Is.EqualTo("SharpProofSuppressAttribute"));
+
         var reason = model.GetConstantValue(attribute.ArgumentList!.Arguments.Single().Expression);
+
         Assert.That(reason.HasValue, Is.True);
         Assert.That(reason.Value, Is.EqualTo("reviewed"));
 
         var reportedBuilder = ImmutableArray.CreateBuilder<Diagnostic>();
         SharpProofControlAttributePolicy.ValidateNestedCallableDeclaration(
-            declaration, model, session, reportedBuilder.Add, TestContext.CurrentContext.CancellationToken);
+            declaration,
+            model,
+            session,
+            reportedBuilder.Add,
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(reportedBuilder.Count, Is.Zero);
+
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
-        Action validateCancelled = () => SharpProofControlAttributePolicy.ValidateNestedCallableDeclaration(
-            declaration, model, session, reportedBuilder.Add, cancellation.Token);
+        Action validateCancelled = () =>
+            SharpProofControlAttributePolicy.ValidateNestedCallableDeclaration(
+                declaration,
+                model,
+                session,
+                reportedBuilder.Add,
+                cancellation.Token
+            );
         if (localDeclaration)
         {
             var cancelled = Assert.Throws<OperationCanceledException>(validateCancelled);
@@ -69,6 +93,7 @@ public sealed class AnalyzerCoreNestedSyntaxDomainTests
             Assert.DoesNotThrow(validateCancelled);
         }
         var reported = reportedBuilder.ToImmutable();
+
         Assert.That(reported, Is.Empty);
         Assert.That(factory.GetNamedOutcome("Target"), Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
     }

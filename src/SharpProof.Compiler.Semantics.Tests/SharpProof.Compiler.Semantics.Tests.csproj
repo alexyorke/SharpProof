@@ -1,29 +1,34 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
   <PropertyGroup>
-    <RootNamespace>SharpProof.Compiler.Semantics.Test</RootNamespace>
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
   </ItemGroup>
-  <ItemGroup>
-    <Compile Include="..\..\eng\testing\ApiTestEvidence.cs" Link="ApiTestEvidence.cs" />
-    <Compile Include="..\..\eng\testing\ContractIntrinsicValidationFixtures.cs"
-             Link="ContractIntrinsicValidationFixtures.cs" />
-  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\SharpProof.Attributes\SharpProof.Attributes.csproj" />
     <ProjectReference Include="..\SharpProof.Compiler.Semantics\SharpProof.Compiler.Semantics.csproj" />
     <ProjectReference Include="..\SharpProof.Dataflow\SharpProof.Dataflow.csproj" />
     <ProjectReference Include="..\SharpProof.Smt\SharpProof.Smt.csproj" />
   </ItemGroup>
+
   <ItemGroup>
-    <!-- Shared test helpers from eng/testing. -->
-    <Compile Include="../../eng/testing/ApiSpecTestFacets.cs" Link="ApiSpecTestFacets.cs" />
-    <Compile Include="../../eng/testing/RepositoryRoot.cs" Link="RepositoryRoot.cs" />
-    <Compile Include="../../eng/testing/RuntimeAssemblyTestHost.cs" Link="RuntimeAssemblyTestHost.cs" />
-    <Compile Include="../../eng/testing/TestCompilation.cs" Link="TestCompilation.cs" />
-    <Compile Include="../../eng/testing/TestMetadataReferences.cs" Link="TestMetadataReferences.cs" />
-    <Compile Include="../../eng/testing/TestRepository.cs" Link="TestRepository.cs" />
+    <Compile Include="..\..\tests\Shared\CompilationAssert.cs" />
+    <Compile Include="..\..\tests\Shared\ApiSpecTestFacets.cs" />
+    <Compile Include="..\..\tests\Shared\ContractIntrinsicValidationFixtures.cs" />
+    <Compile Include="..\..\tests\Shared\ParameterGuardContractTests.cs" />
+    <Compile Include="..\..\tests\Shared\RepositoryRoot.cs" />
+    <Compile Include="..\..\tests\Shared\RuntimeAssemblyTestHost.cs" />
+    <Compile Include="..\..\tests\Shared\TestCompilation.cs" />
+    <Compile Include="..\..\tests\Shared\TestMetadataReferences.cs" />
+    <Compile Include="..\..\tests\Shared\TestRepository.cs" />
+    <Compile Include="..\SharpProof.Ir\IrIdentifierAliases.cs" />
   </ItemGroup>
+
 </Project>

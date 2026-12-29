@@ -1,8 +1,5 @@
 namespace SharpProof.Frontend;
 
-// The work one lowering may spend (docs/design/lowering-core.md). The body
-// being lowered and the callees expanded in it draw on separate pools, so no
-// callee can leave the body without the work it needs.
 internal sealed class LoweringWorkBudget(CancellationToken cancellationToken)
 {
     private int _remaining = RoslynTotalProgramLowerer.MaximumRegionSteps;
@@ -10,13 +7,10 @@ internal sealed class LoweringWorkBudget(CancellationToken cancellationToken)
     private int _scale = 1;
     private int _total;
     private bool _chargingCallee;
-    // The least that was left since the current recording began.
     private int _lowest = int.MaxValue;
 
-    // How many requests for work were refused.
     internal int Refusals { get; private set; }
 
-    // How many times the usual budget each pool starts with.
     internal int Scale
     {
         get { return _scale; }
@@ -25,7 +19,6 @@ internal sealed class LoweringWorkBudget(CancellationToken cancellationToken)
 
     internal bool Exceeded { get; private set; }
 
-    // Whether work charged to the callees has run out since this was cleared.
     internal bool CalleeRanOut { get; set; }
 
     internal int TotalSpent => _total;
@@ -50,14 +43,12 @@ internal sealed class LoweringWorkBudget(CancellationToken cancellationToken)
     {
         if (!_chargingCallee)
         { return true; }
-        // All callee work, given back or not, is bounded, and so is its time.
         if (amount > 4 * Scale * RoslynTotalProgramLowerer.MaximumRegionSteps - _total)
         { return false; }
         _total += amount;
         return true;
     }
 
-    // Starts measuring the work one callee translation takes.
     internal Recording Record()
     {
         var recording = new Recording(_remaining, _lowest, _total);
@@ -65,16 +56,14 @@ internal sealed class LoweringWorkBudget(CancellationToken cancellationToken)
         return recording;
     }
 
-    internal Cost Measure(Recording recording /* SPINT001: all values valid - any snapshot can be measured against */)
+    internal Cost Measure(Recording recording)
     {
         var cost = new Cost(recording.Remaining - _remaining, recording.Remaining - _lowest, _total - recording.Total);
         _lowest = Math.Min(recording.Lowest, _lowest);
         return cost;
     }
 
-    // Charges what a recorded translation took, when doing it again could not
-    // run out of work anywhere on the way.
-    internal bool TryCharge(Cost cost /* SPINT001: all values valid - a cost is only compared and subtracted */)
+    internal bool TryCharge(Cost cost)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (cost.Peak > _remaining || _chargingCallee && cost.Total > 4 * Scale * RoslynTotalProgramLowerer.MaximumRegionSteps - _total)
@@ -97,7 +86,6 @@ internal sealed class LoweringWorkBudget(CancellationToken cancellationToken)
         Exceeded = mark.Exceeded;
     }
 
-    // Until disposed, work is charged to the callees' pool.
     internal CalleeCharge ChargeCallee(bool atBody)
     {
         if (!atBody || _chargingCallee)
@@ -125,7 +113,6 @@ internal sealed class LoweringWorkBudget(CancellationToken cancellationToken)
 
     internal readonly record struct Recording(int Remaining, int Lowest, int Total);
 
-    // Spent is what stayed spent; Peak is the most that was spent at once.
     internal readonly record struct Cost(int Spent, int Peak, int Total);
 
     internal readonly struct Snapshot(int remaining, bool exceeded)

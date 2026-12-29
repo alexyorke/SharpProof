@@ -117,10 +117,12 @@ internal static class AnalyzerGateHost
             .OrderBy(static id => id, StringComparer.Ordinal)];
 
     private static readonly ImmutableDictionary<string, ReportDiagnostic>
-        DiagnosticOptions = GeneratedDiagnosticDescriptors.SupportedDiagnostics.ToImmutableDictionary(
-            static descriptor => descriptor.Id,
-            static descriptor => descriptor.IsEnabledByDefault ? ReportDiagnostic.Warn : ReportDiagnostic.Suppress,
-            StringComparer.Ordinal);
+        DiagnosticOptions = GeneratedDiagnosticDescriptors.SupportedDiagnostics
+            .Where(static descriptor => descriptor.IsEnabledByDefault)
+            .ToImmutableDictionary(
+                static descriptor => descriptor.Id,
+                static _ => ReportDiagnostic.Warn,
+                StringComparer.Ordinal);
     private static readonly AnalyzerOptions EmptyAnalyzerOptions =
         new(
             [],
@@ -178,7 +180,6 @@ internal static class AnalyzerGateHost
         return await AnalyzeWithSemanticOutcomesAsync(
                 compilation,
                 mode,
-                concurrentAnalysis: true,
                 cancellationToken)
             .ConfigureAwait(false);
     }
@@ -187,7 +188,6 @@ internal static class AnalyzerGateHost
         AnalyzeWithSemanticOutcomesAsync(
             Compilation compilation,
             string? mode,
-            bool concurrentAnalysis,
             CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(compilation);
@@ -196,7 +196,6 @@ internal static class AnalyzerGateHost
                 compilation,
                 new SharpProofAnalyzer(factory),
                 mode,
-                concurrentAnalysis,
                 cancellationToken)
             .ConfigureAwait(false);
         return new AnalyzerGateAnalysis(
@@ -209,7 +208,6 @@ internal static class AnalyzerGateHost
         Compilation compilation,
         DiagnosticAnalyzer analyzer,
         string? mode,
-        bool concurrentAnalysis,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(compilation);
@@ -231,7 +229,7 @@ internal static class AnalyzerGateHost
             new CompilationWithAnalyzersOptions(
                 options,
                 onAnalyzerException: null,
-                concurrentAnalysis,
+                concurrentAnalysis: false,
                 logAnalyzerExecutionTime: false,
                 reportSuppressedDiagnostics: false));
         return [.. (await withAnalyzers
@@ -278,8 +276,6 @@ internal static class AnalyzerGateHost
         return CreateReferences(FileReferences.Value);
     }
 
-    // Build the fixed corpus library against the caller's reference set.
-    // The normal cached host uses the current runtime and contract assemblies.
     internal static ImmutableArray<MetadataReference> CreateReferences(
         ImmutableArray<MetadataReference> references)
     {
@@ -320,8 +316,6 @@ internal static class AnalyzerGateHost
                         diagnostic.ToString())));
         }
 
-        // The production artifact capture requires a file-backed reference.
-        // Keep the generated image alive for this process's compilation cache.
         var directory = Directory.CreateTempSubdirectory("sharpproof-gates-reference-");
         var path = Path.Combine(directory.FullName, "SharpProof.Gates.ExternalEffects.dll");
         File.WriteAllBytes(path, stream.GetBuffer().AsSpan(0, checked((int)stream.Length)));

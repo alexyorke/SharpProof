@@ -78,8 +78,6 @@ internal sealed record CorpusObservation(
     AnalyzerSemanticOutcome SemanticOutcome,
     ImmutableArray<string> Diagnostics)
 {
-    // The worker's verdict, folded into Verdict; replays reuse it so they
-    // compare only the analyzer.
     internal SharpProof.Worker.Protocol.WorkerClaimOutcome? NativeOutcome { get; init; }
 
     public string ToCanonicalLine()
@@ -116,9 +114,9 @@ internal sealed record ProvenToUnknownAllowance(
 
 internal sealed record OpenSourceCorpusDocument(
     int SchemaVersion,
-    ImmutableArray<OpenSourceCorpusSource> /* SPINT001: all values valid - raw corpus collections are validated by preflight */ Sources,
-    ImmutableArray<OpenSourceCorpusFile> /* SPINT001: all values valid - raw corpus collections are validated by preflight */ Files,
-    ImmutableArray<OpenSourceCorpusMethod> /* SPINT001: all values valid - raw corpus collections are validated by preflight */ Methods);
+    ImmutableArray<OpenSourceCorpusSource> Sources,
+    ImmutableArray<OpenSourceCorpusFile> Files,
+    ImmutableArray<OpenSourceCorpusMethod> Methods);
 
 internal sealed record OpenSourceCorpusSource(
     string Id,
@@ -135,11 +133,9 @@ internal sealed record OpenSourceCorpusSource(
     public string LicenseFile { get; init; } = LicenseFile ?? throw new System.ArgumentNullException(nameof(LicenseFile));
     public string LicenseSha256 { get; init; } = LicenseSha256 ?? throw new System.ArgumentNullException(nameof(LicenseSha256));
 
-    // Further upstream notices that travel with the license, such as an
-    // Apache NOTICE file or a vendored component's own license.
-    public ImmutableArray<OpenSourceCorpusNoticeFile> /* SPINT001: all values valid - raw corpus collections are validated by preflight */ NoticeFiles { get; init; } = [];
+    public ImmutableArray<OpenSourceCorpusNoticeFile> NoticeFiles { get; init; } = [];
 
-    public OpenSourceCorpusCompilationOptions /* SPINT001: all values valid - raw corpus options are validated by preflight */ Compilation { get; init; } =
+    public OpenSourceCorpusCompilationOptions Compilation { get; init; } =
         OpenSourceCorpusCompilationOptions.Default;
 }
 
@@ -149,13 +145,11 @@ internal sealed record OpenSourceCorpusNoticeFile(string File, string Sha256)
     public string Sha256 { get; init; } = Sha256 ?? throw new System.ArgumentNullException(nameof(Sha256));
 }
 
-// How one source's pinned files compile as their own assembly against the
-// runtime's BCL. Mirrors the upstream project's settings that change meaning.
 internal sealed record OpenSourceCorpusCompilationOptions(
     bool Nullable,
     bool CheckOverflow,
-    ImmutableArray<string> /* SPINT001: all values valid - raw corpus collections are validated by preflight */ GlobalUsings,
-    ImmutableArray<string> /* SPINT001: all values valid - raw corpus collections are validated by preflight */ PreprocessorSymbols)
+    ImmutableArray<string> GlobalUsings,
+    ImmutableArray<string> PreprocessorSymbols)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool AllowUnsafe { get; init; }
@@ -167,16 +161,15 @@ internal sealed record OpenSourceCorpusCompilationOptions(
         []);
 }
 
-// Importer input: one reviewed upstream source in Corpus/sources.json.
 internal sealed record OpenSourceCorpusSourceConfig(
     string Id,
     string Repository,
     string Commit,
     string LicenseSpdx,
     OpenSourceCorpusUpstreamFile License,
-    ImmutableArray<OpenSourceCorpusUpstreamFile> /* SPINT001: all values valid - raw config collections are validated on load */ Notices,
-    ImmutableArray<string> /* SPINT001: all values valid - raw config collections are validated on load */ Roots,
-    ImmutableArray<string> /* SPINT001: all values valid - raw config collections are validated on load */ Excludes,
+    ImmutableArray<OpenSourceCorpusUpstreamFile> Notices,
+    ImmutableArray<string> Roots,
+    ImmutableArray<string> Excludes,
     int MethodQuota,
     OpenSourceCorpusCompilationOptions Compilation)
 {
@@ -190,8 +183,6 @@ internal sealed record OpenSourceCorpusSourceConfig(
     public OpenSourceCorpusCompilationOptions Compilation { get; init; } = Compilation ?? throw new System.ArgumentNullException(nameof(Compilation));
 }
 
-// An upstream file at the pinned commit and the SHA-256 of its reviewed,
-// LF-normalized text (with a final newline).
 internal sealed record OpenSourceCorpusUpstreamFile(string Path, string Sha256)
 {
     public string Path { get; init; } = Path ?? throw new System.ArgumentNullException(nameof(Path));
@@ -200,9 +191,8 @@ internal sealed record OpenSourceCorpusUpstreamFile(string Path, string Sha256)
 
 internal sealed record OpenSourceCorpusSourcesDocument(
     int SchemaVersion,
-    ImmutableArray<OpenSourceCorpusSourceConfig> /* SPINT001: all values valid - raw config collections are validated on load */ Sources);
+    ImmutableArray<OpenSourceCorpusSourceConfig> Sources);
 
-// Per-source coverage reported by the corpus gate.
 internal sealed record CorpusSourceCoverage(
     string SourceId,
     int Methods,
@@ -218,7 +208,7 @@ internal sealed record OpenSourceCorpusFile(
     string SourceId,
     string Path,
     string ContentSha256,
-    string /* SPINT001: all values valid - raw corpus content is checked during preflight */ Content)
+    string Content)
 {
     public string SourceId { get; init; } = SourceId ?? throw new System.ArgumentNullException(nameof(SourceId));
     public string Path { get; init; } = Path ?? throw new System.ArgumentNullException(nameof(Path));
@@ -226,7 +216,6 @@ internal sealed record OpenSourceCorpusFile(
     public string Content { get; init; } = Content;
 }
 
-// Property order keeps the checked-in manifest in reading order.
 internal sealed record OpenSourceCorpusMethod(
     string Id,
     string SourceId,

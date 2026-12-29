@@ -1,6 +1,5 @@
 namespace SharpProof.Worker;
 
-// Native allocation, purity and capability evidence; NativeEffectClaims publishes it.
 internal static class NativeEffectSiteVerifier
 {
     internal static Task<PassiveCallableCheckResult> VerifyAsync(CompilerCallablePreparation preparation,
@@ -11,8 +10,6 @@ internal static class NativeEffectSiteVerifier
         WorkerBudgets budgets, CancellationToken cancellationToken, MethodResourceBudget? resourceBudget = null)
     { System.ArgumentNullException.ThrowIfNull(budgets, nameof(budgets)); System.ArgumentNullException.ThrowIfNull(preparation, nameof(preparation)); return VerifySitesAsync(preparation, budgets, WorkerEffectContractKind.EnforcePure, resourceBudget, cancellationToken); }
 
-    // An AllowedCapabilities claim holds when no reachable lock or opaque call
-    // uses a capability outside the allowed set.
     internal static async Task<PassiveCallableCheckResult> VerifyCapabilitiesAsync(CompilerCallablePreparation preparation,
         WorkerBudgets budgets, CancellationToken cancellationToken, MethodResourceBudget? resourceBudget = null)
     {
@@ -34,7 +31,6 @@ internal static class NativeEffectSiteVerifier
             preparation.Total == null || !preparation.Total.ValidEffectClaimIds.Contains(claimId))
         { return Unknown(WorkerClaimReason.UnsupportedContract); }
         CompilerEffectClaimArtifactCodec.Validate(claims[0]);
-        // Constructing fresh values uses no capability.
         if (!preparation.Total.EffectsCompleteAtEntry && !preparation.Total.EntryConstructsFreshValues)
         { return Unknown(WorkerClaimReason.UnsupportedBody); }
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation, effectClaim: true)!;
@@ -53,7 +49,7 @@ internal static class NativeEffectSiteVerifier
         { return Unknown(WorkerClaimReason.UnsupportedExpression); }
         if (!PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken))
         { return Unknown(failure); }
-        using var solver = new PassiveCallableSolver(plan!, budgets.QueryRlimit, budgets.MethodRlimit, resourceBudget);
+        await using var solver = new PassiveCallableSolver(plan!, budgets.QueryRlimit, budgets.MethodRlimit, resourceBudget);
         var entry = await solver.VerifyEntryAsync(cancellationToken).ConfigureAwait(false);
         if (entry.Outcome is not RefutedOutcome)
         { return entry; }
@@ -61,9 +57,6 @@ internal static class NativeEffectSiteVerifier
             effects => (Capabilities(effects) & ~allowed) != 0, cancellationToken).ConfigureAwait(false);
     }
 
-    // A trusted contract declares a call's capabilities; an unspecified call
-    // may use any. Specified effects map as the compiler maps them:
-    // input/output to IO and nondeterminism to Randomness.
     internal static WorkerEffectCapabilitySet Capabilities(IrOpaqueCallEffects effects)
     {
         if (IrOpaqueCallSite.Capabilities(effects) is { } declared)
@@ -84,12 +77,6 @@ internal static class NativeEffectSiteVerifier
         return capabilities;
     }
 
-    // An EffectContract summary bounds every effect of the body: exceptions
-    // must be declared and listed, allocation needs Allocates, and writes,
-    // reads, locks and opaque calls need their effects and capabilities. The
-    // The IR does not track arbitrary object ownership, so unknown field
-    // and element sites need every state flag of their kind. A modeled store
-    // to the entry receiver or a parameter has a known owner.
     internal static async Task<PassiveCallableCheckResult> VerifyEffectContractAsync(CompilerCallablePreparation preparation,
         WorkerBudgets budgets, CancellationToken cancellationToken, MethodResourceBudget? resourceBudget = null)
     {
@@ -106,8 +93,6 @@ internal static class NativeEffectSiteVerifier
             budgets, cancellationToken, resourceBudget).ConfigureAwait(false);
     }
 
-    // The enrolled module algorithm has no claim publication authority. The
-    // compiler-facing entry above retains its complete admission checks.
     internal static async Task<PassiveCallableCheckResult> VerifyEffectContractProjectionAsync(
         PassiveCallableCandidate candidate, CompilerEffectConstraintArtifact constraint,
         ImmutableArray<IrExceptionKind> allowedKinds, WorkerBudgets budgets, CancellationToken cancellationToken,
@@ -143,7 +128,7 @@ internal static class NativeEffectSiteVerifier
         var factory = candidate.Program.Factory;
         var allowedTypes = constraint.AllowedExceptionTypes.ToImmutableHashSet(StringComparer.Ordinal);
         var throwsDeclared = (effects & WorkerEffectSet.Throws) != 0;
-        using var solver = new PassiveCallableSolver(plan!, budgets.QueryRlimit, budgets.MethodRlimit, resourceBudget);
+        await using var solver = new PassiveCallableSolver(plan!, budgets.QueryRlimit, budgets.MethodRlimit, resourceBudget);
         var entry = await solver.VerifyEntryAsync(cancellationToken).ConfigureAwait(false);
         if (entry.Outcome is not RefutedOutcome)
         { return entry; }
@@ -152,8 +137,6 @@ internal static class NativeEffectSiteVerifier
             site => site.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(site)) : (ExplicitThrowSites.IsExact(factory, site))).ConfigureAwait(false);
         if (thrown.Outcome is not ProvenOutcome)
         {
-            // An inconclusive exception component cannot hide an independently
-            // replayed violation of this conjunctive effect summary.
             if (thrown.Reason == WorkerClaimReason.CounterexampleNotReplayable)
             {
                 var forbidden = await solver.VerifyEffectSitesAsync(WriteViolates, !Allows(AnyStateReads),
@@ -191,7 +174,6 @@ internal static class NativeEffectSiteVerifier
     private const WorkerEffectSet AnyStateReads = WorkerEffectSet.ReadsReceiverState | WorkerEffectSet.ReadsArgumentState |
         WorkerEffectSet.ReadsCapturedState | WorkerEffectSet.ReadsStaticState | WorkerEffectSet.ReadsAmbientState;
 
-    // An unspecified call may have every effect.
     private static WorkerEffectSet CallEffects(IrOpaqueCallEffects call)
     {
         if (call == IrOpaqueCallEffects.All)
@@ -218,7 +200,6 @@ internal static class NativeEffectSiteVerifier
         return effects;
     }
 
-    // Synchronization-only masks, as measured by the synchronization shadow.
     internal static async Task<PassiveCallableCheckResult> VerifySynchronizationShadowAsync(
         CompilerCallablePreparation preparation, string claimId, WorkerEffectCapabilitySet expectedMask,
         WorkerBudgets budgets, CancellationToken cancellationToken)
@@ -240,7 +221,6 @@ internal static class NativeEffectSiteVerifier
         return await VerifyCapabilityClaimAsync(preparation, claimId, budgets, cancellationToken).ConfigureAwait(false);
     }
 
-    // Testable projection, without claim publication authority.
     internal static async Task<PassiveCallableCheckResult> VerifySynchronizationProjectionAsync(
         PassiveCallableCandidate candidate, WorkerEffectCapabilitySet allowed, WorkerBudgets budgets,
         CancellationToken cancellationToken)
@@ -265,8 +245,6 @@ internal static class NativeEffectSiteVerifier
         { return Unknown(WorkerClaimReason.UnsupportedBody); }
         if (!preparation.Total.ValidEffectClaimIds.Contains(claims[0].ClaimId))
         { return Unknown(WorkerClaimReason.UnsupportedContract); }
-        // Purity ignores allocation, so it also accepts initialization that
-        // constructs fresh values; an allocation claim does not.
         if (!preparation.Total.EffectsCompleteAtEntry &&
             !(contract == WorkerEffectContractKind.EnforcePure && preparation.Total.EntryConstructsFreshValues))
         { return Unknown(WorkerClaimReason.UnsupportedBody); }
@@ -276,7 +254,7 @@ internal static class NativeEffectSiteVerifier
         { return Unknown(WorkerClaimReason.UnsupportedExpression); }
         if (!PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken))
         { return Unknown(failure); }
-        using var solver = new PassiveCallableSolver(plan!, budgets.QueryRlimit, budgets.MethodRlimit, resourceBudget);
+        await using var solver = new PassiveCallableSolver(plan!, budgets.QueryRlimit, budgets.MethodRlimit, resourceBudget);
         var entry = await solver.VerifyEntryAsync(cancellationToken).ConfigureAwait(false);
         if (entry.Outcome is not RefutedOutcome)
         { return entry; }

@@ -13,12 +13,14 @@ internal sealed class EffectAliasSoundnessAuditTests
     [Test]
     public async Task InlinedParameterStoreToCallerReceiverCannotUseArgumentOnlySummary()
     {
-        const string source = "using SharpProof.Attributes; public sealed class C { " +
-            "public int Stored; private static void Set(C target, int value) { target.Stored = value; } " +
-            "[EffectContract(SharpProofEffect.WritesArgumentState)] " +
-            "public int Target(int value) { Set(this, value); return value; } }";
+        const string source =
+            "using SharpProof.Attributes; public sealed class C { "
+            + "public int Stored; private static void Set(C target, int value) { target.Stored = value; } "
+            + "[EffectContract(SharpProofEffect.WritesArgumentState)] "
+            + "public int Target(int value) { Set(this, value); return value; } }";
 
         using var image = new MemoryStream();
+
         Assert.That(TestCompilation.Create("EffectAliasOracle", source).Emit(image).Success, Is.True);
         image.Position = 0;
         var context = new AssemblyLoadContext("effect-alias-oracle", isCollectible: true);
@@ -29,16 +31,37 @@ internal sealed class EffectAliasSoundnessAuditTests
             Assert.That(type.GetMethod("Target")!.Invoke(receiver, [7]), Is.EqualTo(7));
             Assert.That(type.GetField("Stored")!.GetValue(receiver), Is.EqualTo(7));
         }
-        finally { context.Unload(); }
+        finally
+        {
+            context.Unload();
+        }
 
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var preparation = preparations.Single(item => item.EffectClaims.Length != 0);
-        Assert.That(preparation.Total!.Program.Blocks.SelectMany(block => block.Instructions)
-            .OfType<IrWriteInstruction>().Any(write => write.Region == IrWriteRegion.Parameter && write.Field != null),
-            Is.True, "The source callee must be inlined as a modeled parameter-region field store.");
-        var verified = await NativeEffectSiteVerifier.VerifyEffectContractAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(
+            preparation
+                .Total!.Program.Blocks.SelectMany(block => block.Instructions)
+                .OfType<IrWriteInstruction>()
+                .Any(write => write.Region == IrWriteRegion.Parameter && write.Field != null),
+            Is.True,
+            "The source callee must be inlined as a modeled parameter-region field store."
+        );
+
+        var verified = await NativeEffectSiteVerifier.VerifyEffectContractAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(verified.Outcome, Is.TypeOf<RefutedOutcome>(), verified.Reason.ToString());
         Assert.That(verified.WriteWitness, Is.Not.Null);
     }
@@ -49,14 +72,20 @@ internal sealed class EffectAliasSoundnessAuditTests
     [TestCase("SharpProofEffect.None", true, typeof(RefutedOutcome))]
     public async Task InlinedStoreFollowsCallerOwner(string effects, bool writeReceiver, Type expected)
     {
-        System.ArgumentNullException.ThrowIfNull(effects);
-        System.ArgumentNullException.ThrowIfNull(expected);
-        var source = "using SharpProof.Attributes; public sealed class C { " +
-            "public int Stored; private static void Set(C target, int value) { target.Stored = value; } " +
-            "[EffectContract(" + effects + ")] " +
-            "public int Target([NonNull] C other, int value) { Set(" +
-            (writeReceiver ? "this" : "other") + ", value); return value; } }";
+        ArgumentNullException.ThrowIfNull(effects);
+        ArgumentNullException.ThrowIfNull(expected);
+
+        var source =
+            "using SharpProof.Attributes; public sealed class C { "
+            + "public int Stored; private static void Set(C target, int value) { target.Stored = value; } "
+            + "[EffectContract("
+            + effects
+            + ")] "
+            + "public int Target([NonNull] C other, int value) { Set("
+            + (writeReceiver ? "this" : "other")
+            + ", value); return value; } }";
         using var image = new MemoryStream();
+
         Assert.That(TestCompilation.Create("EffectAliasControlOracle", source).Emit(image).Success, Is.True);
         image.Position = 0;
         var context = new AssemblyLoadContext("effect-alias-control-oracle", isCollectible: true);
@@ -78,34 +107,80 @@ internal sealed class EffectAliasSoundnessAuditTests
                 Assert.That(type.GetField("Stored")!.GetValue(other), Is.EqualTo(7));
             }
         }
-        finally { context.Unload(); }
+        finally
+        {
+            context.Unload();
+        }
 
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var preparation = preparations.Single(item => item.EffectClaims.Length != 0);
-        var verified = await NativeEffectSiteVerifier.VerifyEffectContractAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var verified = await NativeEffectSiteVerifier.VerifyEffectContractAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(verified.Outcome, Is.TypeOf(expected), verified.Reason.ToString());
         if (expected == typeof(RefutedOutcome))
-        { Assert.That(verified.WriteWitness, Is.Not.Null); }
+        {
+            Assert.That(verified.WriteWitness, Is.Not.Null);
+        }
     }
 
     [TestCase("int", "public int Target(int x) { Set(this); return x; }", "1", WorkerEffectSet.WritesReceiverState)]
-    [TestCase("int", "public static int Target([NonNull] C other) { var local = other; local.Stored = 1; return 0; }", "1", WorkerEffectSet.WritesArgumentState)]
-    [TestCase("int?", "public static int Target([NonNull] C other) { other.Stored = null; return 0; }", "null", WorkerEffectSet.WritesArgumentState)]
+    [TestCase(
+        "int",
+        "public static int Target([NonNull] C other) { var local = other; local.Stored = 1; return 0; }",
+        "1",
+        WorkerEffectSet.WritesArgumentState
+    )]
+    [TestCase(
+        "int?",
+        "public static int Target([NonNull] C other) { other.Stored = null; return 0; }",
+        "null",
+        WorkerEffectSet.WritesArgumentState
+    )]
     public async Task PurityWitnessUsesTheReplayedOwner(string type, string target, string value, WorkerEffectSet expected)
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(value);
-        var source = "using SharpProof.Attributes; public sealed class C { public " + type + " Stored; " +
-            "private static void Set(C p) { p.Stored = " + value + "; } [EnforcePure] " + target + " }";
+
+        var source =
+            "using SharpProof.Attributes; public sealed class C { public "
+            + type
+            + " Stored; "
+            + "private static void Set(C p) { p.Stored = "
+            + value
+            + "; } [EnforcePure] "
+            + target
+            + " }";
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken),
-            out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var claim = (await NativeEffectClaims.VerifyAsync(preparations.Single(item => item.EffectClaims.Length != 0),
-            CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        var claim = (
+            await NativeEffectClaims.VerifyAsync(
+                preparations.Single(item => item.EffectClaims.Length != 0),
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), claim.Reason.ToString());
         Assert.That(claim.EffectWitness!.Effects, Is.EqualTo(expected));
     }
@@ -113,14 +188,27 @@ internal sealed class EffectAliasSoundnessAuditTests
     [Test]
     public async Task PurityDoesNotAttributeANestedFieldToTheRootReceiver()
     {
-        const string source = "using SharpProof.Attributes; public sealed class C { public int Stored; public C Next; " +
-            "[EnforcePure] public static int Target([NonNull] C other) { var n = other.Next; if (n != null) n.Stored = 1; return 0; } }";
+        const string source =
+            "using SharpProof.Attributes; public sealed class C { public int Stored; public C Next; "
+            + "[EnforcePure] public static int Target([NonNull] C other) { var n = other.Next; if (n != null) n.Stored = 1; return 0; } }";
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
-        CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact,
-            cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations,
-            cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var claim = (await NativeEffectClaims.VerifyAsync(preparations.Single(item => item.EffectClaims.Length != 0),
-            CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        var claim = (
+            await NativeEffectClaims.VerifyAsync(
+                preparations.Single(item => item.EffectClaims.Length != 0),
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
         Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
         Assert.That(claim.EffectWitness, Is.Null);
@@ -129,17 +217,29 @@ internal sealed class EffectAliasSoundnessAuditTests
     [Test]
     public async Task InlinedReceiverStoreWitnessNamesReceiverEffect()
     {
-        const string source = "using SharpProof.Attributes; public sealed class C { " +
-            "public int Stored; private static void Set(C target, int value) { target.Stored = value; } " +
-            "[EffectContract(SharpProofEffect.WritesArgumentState)] " +
-            "public int Target(int value) { Set(this, value); return value; } }";
+        const string source =
+            "using SharpProof.Attributes; public sealed class C { "
+            + "public int Stored; private static void Set(C target, int value) { target.Stored = value; } "
+            + "[EffectContract(SharpProofEffect.WritesArgumentState)] "
+            + "public int Target(int value) { Set(this, value); return value; } }";
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var preparation = preparations.Single(item => item.EffectClaims.Length != 0);
         var results = await NativeEffectClaims.VerifyAsync(
-            preparation, CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken);
+            preparation,
+            CallableEntryFeasibility.Feasible,
+            new WorkerBudgets(),
+            TestContext.CurrentContext.CancellationToken
+        );
         var claim = results.Single();
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
         Assert.That(claim.EffectWitness, Is.Not.Null);
         Assert.That(claim.EffectWitness!.Kind, Is.EqualTo("nonlocal-write"));
@@ -153,10 +253,12 @@ internal sealed class EffectAliasSoundnessAuditTests
     public async Task AConditionalReceiverCannotHideAFaultOrStore(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         var source = "using SharpProof.Attributes; public sealed class C { public int Stored; " + member + " }";
-        using var project = new ShadowTestProject(source);
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
         Assert.That(response.ClaimResults.Single().Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
@@ -167,16 +269,33 @@ internal sealed class EffectAliasSoundnessAuditTests
     public async Task DirectConditionalStoreReportsTheSelectedOwner(string effect, WorkerClaimOutcome outcome, WorkerEffectSet violation)
     {
         ArgumentNullException.ThrowIfNull(effect);
-        var source = "using SharpProof.Attributes; public sealed class C { public int Stored; " +
-            "[EffectContract(SharpProofEffect." + effect + ")] " +
-            "public int Target([NonNull] C other, bool flag) " +
-            "{ (flag ? this : other).Stored = 1; return 0; } }";
+
+        var source =
+            "using SharpProof.Attributes; public sealed class C { public int Stored; "
+            + "[EffectContract(SharpProofEffect."
+            + effect
+            + ")] "
+            + "public int Target([NonNull] C other, bool flag) "
+            + "{ (flag ? this : other).Stored = 1; return 0; } }";
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var preparation = preparations.Single(item => item.EffectClaims.Length != 0);
-        var claim = (await NativeEffectClaims.VerifyAsync(preparation, CallableEntryFeasibility.Feasible, new WorkerBudgets(),
-            TestContext.CurrentContext.CancellationToken)).Single();
+        var claim = (
+            await NativeEffectClaims.VerifyAsync(
+                preparation,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
         Assert.That(claim.Outcome, Is.EqualTo(outcome), claim.Reason.ToString());
         Assert.That(claim.EffectWitness?.Effects ?? WorkerEffectSet.None, Is.EqualTo(violation));
     }
@@ -190,6 +309,7 @@ internal sealed class EffectAliasSoundnessAuditTests
         ArgumentNullException.ThrowIfNull(expected);
         ArgumentNullException.ThrowIfNull(allowed);
         ArgumentNullException.ThrowIfNull(body);
+
         var source = $$"""
             using SharpProof.Attributes;
             public sealed class C {
@@ -200,6 +320,7 @@ internal sealed class EffectAliasSoundnessAuditTests
             }
             """;
         using var image = new MemoryStream();
+
         Assert.That(TestCompilation.Create("NullableClear", source).Emit(image).Success, Is.True);
         image.Position = 0;
         var context = new AssemblyLoadContext("nullable-clear", isCollectible: true);
@@ -212,31 +333,51 @@ internal sealed class EffectAliasSoundnessAuditTests
             type.GetMethod("Target")!.Invoke(receiver, [Activator.CreateInstance(type)]);
             Assert.That(field.GetValue(receiver), Is.Null);
         }
-        finally { context.Unload(); }
+        finally
+        {
+            context.Unload();
+        }
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken),
-            out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var result = await NativeEffectSiteVerifier.VerifyEffectContractAsync(
-            preparations.Single(item => item.EffectClaims.Length != 0), new WorkerBudgets(),
-            cancellationToken: TestContext.CurrentContext.CancellationToken);
+            preparations.Single(item => item.EffectClaims.Length != 0),
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Outcome, Is.TypeOf(expected), result.Reason.ToString());
     }
 
     [Test]
     public async Task InlinedNullableStoreToThisIsNotAnArgumentWrite()
     {
-        const string source = "using SharpProof.Attributes; public sealed class C { public int? Stored; " +
-            "static void Set(C x, int value) { x.Stored = value; } " +
-            "[EffectContract(SharpProofEffect.WritesArgumentState)] " +
-            "public int Target(int value) { Set(this, value); return value; } }";
+        const string source =
+            "using SharpProof.Attributes; public sealed class C { public int? Stored; "
+            + "static void Set(C x, int value) { x.Stored = value; } "
+            + "[EffectContract(SharpProofEffect.WritesArgumentState)] "
+            + "public int Target(int value) { Set(this, value); return value; } }";
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken),
-            out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var result = await NativeEffectSiteVerifier.VerifyEffectContractAsync(
-            preparations.Single(item => item.EffectClaims.Length != 0), new WorkerBudgets(),
-            cancellationToken: TestContext.CurrentContext.CancellationToken);
+            preparations.Single(item => item.EffectClaims.Length != 0),
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedContract));
         Assert.That(result.Outcome, Is.Not.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
@@ -247,6 +388,7 @@ internal sealed class EffectAliasSoundnessAuditTests
     {
         ArgumentNullException.ThrowIfNull(fieldType);
         ArgumentNullException.ThrowIfNull(body);
+
         var source = $$"""
             using SharpProof.Attributes;
             public sealed class C {
@@ -261,14 +403,28 @@ internal sealed class EffectAliasSoundnessAuditTests
             """;
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken),
-            out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var claim = (await NativeEffectClaims.VerifyAsync(preparations.Single(item => item.EffectClaims.Length != 0),
-            CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        var claim = (
+            await NativeEffectClaims.VerifyAsync(
+                preparations.Single(item => item.EffectClaims.Length != 0),
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
         Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedContract));
         Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
         if (claim.Outcome == WorkerClaimOutcome.Refuted)
-        { Assert.That(claim.EffectWitness!.Effects, Is.EqualTo(WorkerEffectSet.WritesReceiverState)); }
+        {
+            Assert.That(claim.EffectWitness!.Effects, Is.EqualTo(WorkerEffectSet.WritesReceiverState));
+        }
     }
 
     [TestCase("this", true)]
@@ -276,11 +432,16 @@ internal sealed class EffectAliasSoundnessAuditTests
     public async Task NonNullAsCastPreservesWriteOwnership(string input, bool writesReceiver)
     {
         ArgumentNullException.ThrowIfNull(input);
-        var source = "using SharpProof.Attributes; public sealed class C { public int Stored; " +
-            "static void Set(C target) { target.Stored = 1; } " +
-            "[EffectContract(SharpProofEffect.WritesArgumentState)] public int Target([NonNull] C other) " +
-            "{ object o = " + input + "; var self = o as C; if (self != null) Set(self); return 0; } }";
+
+        var source =
+            "using SharpProof.Attributes; public sealed class C { public int Stored; "
+            + "static void Set(C target) { target.Stored = 1; } "
+            + "[EffectContract(SharpProofEffect.WritesArgumentState)] public int Target([NonNull] C other) "
+            + "{ object o = "
+            + input
+            + "; var self = o as C; if (self != null) Set(self); return 0; } }";
         using var image = new MemoryStream();
+
         Assert.That(TestCompilation.Create("CastOwner", source).Emit(image).Success, Is.True);
         image.Position = 0;
         var runtime = new AssemblyLoadContext("cast-owner", isCollectible: true);
@@ -293,19 +454,35 @@ internal sealed class EffectAliasSoundnessAuditTests
             Assert.That(type.GetField("Stored")!.GetValue(receiver), Is.EqualTo(writesReceiver ? 1 : 0));
             Assert.That(type.GetField("Stored")!.GetValue(other), Is.EqualTo(writesReceiver ? 0 : 1));
         }
-        finally { runtime.Unload(); }
+        finally
+        {
+            runtime.Unload();
+        }
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken),
-            out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var claim = (await NativeEffectClaims.VerifyAsync(preparations.Single(item => item.EffectClaims.Length != 0),
-            CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
-        // Replay cannot certify an "as" test on an input without a concrete
-        // runtime type tag. Such a model must never justify a proof.
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        var claim = (
+            await NativeEffectClaims.VerifyAsync(
+                preparations.Single(item => item.EffectClaims.Length != 0),
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
         if (!writesReceiver)
-        { Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString()); }
+        {
+            Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
+        }
         else if (claim.Outcome == WorkerClaimOutcome.Refuted)
-        { Assert.That(claim.EffectWitness!.Effects, Is.EqualTo(WorkerEffectSet.WritesReceiverState)); }
+        {
+            Assert.That(claim.EffectWitness!.Effects, Is.EqualTo(WorkerEffectSet.WritesReceiverState));
+        }
         else
         {
             Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
@@ -316,14 +493,26 @@ internal sealed class EffectAliasSoundnessAuditTests
     [Test]
     public async Task WideningTheReceiverPreservesTheWriteOwner()
     {
-        const string source = "using SharpProof.Attributes; public class Base { public int Stored; } public sealed class C : Base { " +
-            "[EffectContract(SharpProofEffect.WritesReceiverState)] " +
-            "public int Target(int value) { Base self = this; self.Stored = value; return value; } }";
+        const string source =
+            "using SharpProof.Attributes; public class Base { public int Stored; } public sealed class C : Base { "
+            + "[EffectContract(SharpProofEffect.WritesReceiverState)] "
+            + "public int Target(int value) { Base self = this; self.Stored = value; return value; } }";
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var preparation = preparations.Single(item => item.EffectClaims.Length != 0);
-        var verified = await NativeEffectSiteVerifier.VerifyEffectContractAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var verified = await NativeEffectSiteVerifier.VerifyEffectContractAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(verified.Outcome, Is.TypeOf<ProvenOutcome>(), verified.Reason.ToString());
     }
 
@@ -333,16 +522,33 @@ internal sealed class EffectAliasSoundnessAuditTests
     {
         ArgumentNullException.ThrowIfNull(effect);
         ArgumentNullException.ThrowIfNull(condition);
-        var source = "using SharpProof.Attributes; public sealed class C { " +
-            "public int Stored; private static void Set(C target) { target.Stored = 1; } " +
-            "[EffectContract(SharpProofEffect." + effect + ")] " +
-            "public int Target([NonNull] C other, bool flag) " +
-            "{ Contract.Requires(" + condition + "); Set(flag ? this : other); return 0; } }";
+
+        var source =
+            "using SharpProof.Attributes; public sealed class C { "
+            + "public int Stored; private static void Set(C target) { target.Stored = 1; } "
+            + "[EffectContract(SharpProofEffect."
+            + effect
+            + ")] "
+            + "public int Target([NonNull] C other, bool flag) "
+            + "{ Contract.Requires("
+            + condition
+            + "); Set(flag ? this : other); return 0; } }";
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var preparation = preparations.Single(item => item.EffectClaims.Length != 0);
-        var verified = await NativeEffectSiteVerifier.VerifyEffectContractAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var verified = await NativeEffectSiteVerifier.VerifyEffectContractAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(verified.Outcome, Is.TypeOf<ProvenOutcome>(), verified.Reason.ToString());
     }
 
@@ -351,12 +557,17 @@ internal sealed class EffectAliasSoundnessAuditTests
     public async Task ConditionalInlinedParameterOwnerCanWriteEitherObject(string effect)
     {
         ArgumentNullException.ThrowIfNull(effect);
-        var source = "using SharpProof.Attributes; public sealed class C { " +
-            "public int Stored; private static void Set(C target, int value) { target.Stored = value; } " +
-            "[EffectContract(SharpProofEffect." + effect + ")] " +
-            "public int Target([NonNull] C other, bool flag, int value) " +
-            "{ Set(flag ? this : other, value); return value; } }";
+
+        var source =
+            "using SharpProof.Attributes; public sealed class C { "
+            + "public int Stored; private static void Set(C target, int value) { target.Stored = value; } "
+            + "[EffectContract(SharpProofEffect."
+            + effect
+            + ")] "
+            + "public int Target([NonNull] C other, bool flag, int value) "
+            + "{ Set(flag ? this : other, value); return value; } }";
         using var image = new MemoryStream();
+
         Assert.That(TestCompilation.Create("ConditionalEffectAliasOracle", source).Emit(image).Success, Is.True);
         image.Position = 0;
         var context = new AssemblyLoadContext("conditional-effect-alias-oracle", isCollectible: true);
@@ -367,24 +578,45 @@ internal sealed class EffectAliasSoundnessAuditTests
             var other = Activator.CreateInstance(type)!;
             Assert.That(type.GetMethod("Target")!.Invoke(receiver, [other, true, 7]), Is.EqualTo(7));
             Assert.That(type.GetField("Stored")!.GetValue(receiver), Is.EqualTo(7));
-            Assert.That(type.GetField("Stored")!.GetValue(other), Is.EqualTo(0));
+            Assert.That(type.GetField("Stored")!.GetValue(other), Is.Zero);
             var secondReceiver = Activator.CreateInstance(type)!;
             Assert.That(type.GetMethod("Target")!.Invoke(secondReceiver, [other, false, 9]), Is.EqualTo(9));
-            Assert.That(type.GetField("Stored")!.GetValue(secondReceiver), Is.EqualTo(0));
+            Assert.That(type.GetField("Stored")!.GetValue(secondReceiver), Is.Zero);
             Assert.That(type.GetField("Stored")!.GetValue(other), Is.EqualTo(9));
         }
-        finally { context.Unload(); }
+        finally
+        {
+            context.Unload();
+        }
 
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var preparation = preparations.Single(item => item.EffectClaims.Length != 0);
+
         Assert.That(preparation.Total, Is.Not.Null);
         Assert.That(preparation.Total!.EffectsCompleteAtEntry, Is.True);
-        Assert.That(preparation.Total.Program.Blocks.SelectMany(block => block.Instructions)
-            .OfType<IrWriteInstruction>().Any(write => write.Region == IrWriteRegion.Parameter && write.Field != null),
-            Is.True, "The helper write must stay a modeled field store.");
-        var verified = await NativeEffectSiteVerifier.VerifyEffectContractAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        Assert.That(
+            preparation
+                .Total.Program.Blocks.SelectMany(block => block.Instructions)
+                .OfType<IrWriteInstruction>()
+                .Any(write => write.Region == IrWriteRegion.Parameter && write.Field != null),
+            Is.True,
+            "The helper write must stay a modeled field store."
+        );
+
+        var verified = await NativeEffectSiteVerifier.VerifyEffectContractAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(verified.Outcome, Is.TypeOf<RefutedOutcome>(), verified.Reason.ToString());
         Assert.That(verified.WriteWitness, Is.Not.Null);
         Assert.That(verified.ReceiverWriteWitness, Is.EqualTo(effect == "WritesArgumentState"));

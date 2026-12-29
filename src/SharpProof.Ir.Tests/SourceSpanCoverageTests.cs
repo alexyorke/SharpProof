@@ -10,8 +10,7 @@ public sealed class SourceSpanCoverageTests
     [TestCase(" ")]
     public void ASourceSpanRequiresADocument(string? document)
     {
-        var exception = Assert.Throws<ArgumentException>((Action)(() =>
-            _ = new IrSourceSpan(document!, 0, 1)));
+        var exception = Assert.Throws<ArgumentException>((Action)(() => _ = new IrSourceSpan(document!, 0, 1)));
         Assert.That(exception!.ParamName, Is.EqualTo("document"));
     }
 
@@ -20,8 +19,7 @@ public sealed class SourceSpanCoverageTests
     [TestCase(int.MaxValue, 1)]
     public void InvalidOffsetsCannotDescribeASourceSpan(int start, int length)
     {
-        var exception = Assert.Throws<ArgumentOutOfRangeException>((Action)(() =>
-            _ = new IrSourceSpan("Subject.cs", start, length)));
+        var exception = Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = new IrSourceSpan("Subject.cs", start, length)));
         Assert.That(exception!.ParamName, Is.EqualTo("start"));
     }
 
@@ -31,8 +29,7 @@ public sealed class SourceSpanCoverageTests
     [TestCase(1, 0)]
     public void DisplayPositionsMustBeUnknownOrBothOneBased(int line, int column)
     {
-        var exception = Assert.Throws<ArgumentOutOfRangeException>((Action)(() =>
-            _ = new IrSourceSpan("Subject.cs", 2, 3, line, column)));
+        var exception = Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = new IrSourceSpan("Subject.cs", 2, 3, line, column)));
         Assert.That(exception!.ParamName, Is.EqualTo("line"));
     }
 
@@ -41,6 +38,7 @@ public sealed class SourceSpanCoverageTests
     public void ValidCoordinatesArePreserved(int line, int column)
     {
         var span = new IrSourceSpan("Subject.cs", 2, 3, line, column);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(span.Document, Is.EqualTo("Subject.cs"));

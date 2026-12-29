@@ -10,6 +10,4 @@ using SharpProof.Ir;
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
-public sealed class CompilerErrorCoalesceNullApiCoverageTests
-{
-}
+public sealed class CompilerErrorCoalesceNullApiCoverageTests { }

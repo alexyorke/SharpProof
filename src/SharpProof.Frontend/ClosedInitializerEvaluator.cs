@@ -4,47 +4,14 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace SharpProof.Frontend;
 
-// Runs a type's static initialization at analysis time, when it is a closed
-// computation: its static field and property initializers, in declaration
-// order, then its static constructor, reading only constants, the statics it
-// is setting, and the readonly statics of other types that are themselves
-// closed. Such an initializer computes the same values on every run, so
-// running it here decides whether it ever throws. When it finishes, it has no
-// effect a body can observe, and its classification is None, or FreshValues
-// when it allocated.
-//
-// Each operation is run with the exact C# semantics of its operand types, or
-// the evaluation gives up and the type stays Effectful. Integer arithmetic is
-// exact, including checked overflow, division by zero and the overflow of
-// MinValue / -1. BigInteger arithmetic runs on the host's BigInteger. Floating
-// point, decimal and 128-bit values are only stored: a conversion into one
-// that cannot throw makes an opaque value, and any use of an opaque value
-// other than storing it gives up, so no branch ever depends on rounding. The
-// exceptions are floating-point arithmetic, conversions between floating
-// types, unchecked conversions to integral types and a few Math functions of
-// a double: none of them throws, and each yields another opaque value.
-//
-// Effects are bounded the same way the structural rules bound them: a store
-// must go to a local, to the initializing type's own initialized-only static,
-// or into a struct, object or array the current initialization made. Reading
-// an array element or a mutable field of an object another initialization
-// made gives up, because other code may have changed it since. Exception
-// regions, throws, virtual and interface calls, generic code, boxing, strings
-// other than constants, and every library call other than the BigInteger
-// operators named below give up.
-// A static's value as a closed initialization leaves it: a Boolean, an
-// integral or enum value, or null as Scalar, or a struct's fields.
 internal sealed class InitializedValue(ITypeSymbol type, object? scalar,
     ImmutableArray<(IFieldSymbol Field, InitializedValue Value)>? fields)
 {
     internal ITypeSymbol Type { get; } = RepositoryParameterGuard.NotNull(type, nameof(type));
     internal object? Scalar { get; } = scalar;
-    // Null for a scalar or null value.
     internal ImmutableArray<(IFieldSymbol Field, InitializedValue Value)>? Fields { get; } = fields;
 }
 
-// Every method the initialization ran may observe the static before it is
-// set, so only code outside Runs may read it as Value.
 internal sealed class InitializedStatic(InitializedValue value, ImmutableHashSet<IMethodSymbol> runs)
 {
     internal InitializedValue Value { get; } = RepositoryParameterGuard.NotNull(value, nameof(value));
@@ -69,8 +36,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     private int _structWrites;
     private int _runs;
 
-    // A value no operation may inspect: a floating-point, decimal or
-    // 128-bit number. Equality is by reference, as storage only needs it.
     private sealed class Opaque(ITypeSymbol type)
     {
         internal ITypeSymbol Type { get; } = RepositoryParameterGuard.NotNull(type, nameof(type));
@@ -90,8 +55,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         }
     }
 
-    // A class instance or array, made by the run with the given id. Only that
-    // run may change it.
     private sealed class ObjectValue(INamedTypeSymbol type, int run)
     {
         internal INamedTypeSymbol Type { get; } = RepositoryParameterGuard.NotNull(type, nameof(type));
@@ -112,8 +75,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         internal int Id { get; } = id;
         internal Dictionary<IFieldSymbol, object?> Statics { get; } = new(SymbolEqualityComparer.Default);
         internal bool Allocates { get; set; }
-        // Every source method and constructor the initialization ran,
-        // including those of the initializations it started.
         internal HashSet<IMethodSymbol> Runs { get; } = new(SymbolEqualityComparer.Default);
     }
 
@@ -134,9 +95,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             : InitializationEffect.Effectful;
     }
 
-    // The value a finished initialization leaves in one of its type's
-    // statics, when it is a Boolean, an integral or enum value, null, or a
-    // struct made of such values; and every method the initialization ran.
     internal InitializedStatic? ReadInitializedStatic(IFieldSymbol field)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field)).OriginalDefinition;
@@ -182,14 +140,11 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
 
     private Run Current => _active[_active.Count - 1];
 
-    // The finished initialization of a type, running it first if needed. A
-    // type reached while its own initialization is running lies on a cycle.
     private Run? Initialize(INamedTypeSymbol type)
     {
         type = type.OriginalDefinition;
         if (_types.TryGetValue(type, out var known))
         {
-            // The type's initializer may run as part of the current one.
             if (known != null && _active.Count != 0)
             {
                 Current.Allocates |= known.Allocates;
@@ -254,13 +209,10 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
                 var clause = syntax is VariableDeclaratorSyntax variable
                     ? (SyntaxNode?)variable.Initializer
                     : (syntax as PropertyDeclarationSyntax)?.Initializer;
-                // A backing field and its property share a declaration.
                 if (clause != null && !initializers.Contains(clause))
                 { initializers.Add(clause); }
             }
         }
-        // Initializers run in textual order, which is undefined across the
-        // files of a partial type.
         if (initializers.Select(static clause => clause.SyntaxTree).Distinct().Count() > 1)
         { return false; }
         foreach (var clause in initializers.OrderBy(static clause => clause.SpanStart))
@@ -279,13 +231,11 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     private ControlFlowGraph? Graph(SyntaxNode node)
     {
         var model = Host.CompilationModelProvider.GetSemanticModel(_compilation, node.SyntaxTree);
-        // Only a root operation has its own graph; Create refuses any other.
         return model.GetOperation(node, cancellationToken) is { Parent: null }
             ? ControlFlowGraph.Create(node, model, cancellationToken)
             : null;
     }
 
-    // Runs a graph to its exit. Any exception region, throw or rethrow gives up.
     private bool Execute(ControlFlowGraph graph, Frame frame, out object? result)
     {
         result = null;
@@ -306,8 +256,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             ControlFlowBranch? branch;
             if (block.ConditionalSuccessor is { } conditional && block.BranchValue != null)
             {
-                // Roslyn can split the arguments of an omitted conditional call
-                // across blocks. Running even its branch test can mutate locals.
                 if (_emission.IsElided(block.BranchValue) ||
                     !Evaluate(block.BranchValue, frame, out var condition) || condition is not bool taken)
                 { return false; }
@@ -337,9 +285,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
 
     private bool Statement(IOperation operation, Frame frame)
     {
-        // A collection initializer has no invocation syntax linking an
-        // implicit Add to arguments already evaluated in preceding blocks.
-        // Do not retain their effects when the compiler can omit the call.
         var expression = operation is IExpressionStatementOperation wrapper ? wrapper.Operation : operation;
         if (expression is IInvocationOperation { IsImplicit: true, TargetMethod.Name: "Add" } add &&
             _emission.IsInvocationElided(add))
@@ -358,8 +303,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
                 { return false; }
                 frame.Captures[capture.Id] = captured;
                 return true;
-            // A block lists each statement's operation, sometimes wrapped. A
-            // call the compiler omits, with its arguments, never runs.
             case IExpressionStatementOperation statement:
                 return _emission.IsElided(statement) || Evaluate(statement.Operation, frame, out _);
             default:
@@ -389,7 +332,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             case IIsNullOperation test:
                 var known = Evaluate(test.Operand, frame, out var tested);
                 value = tested == null;
-                // A value type is never null here; refuse rather than guess.
                 return known && tested is not (StructValue or Opaque) && test.Operand.Type is not { IsValueType: true };
             case ILocalReferenceOperation { Local.RefKind: RefKind.None } local:
                 return frame.Variables.TryGetValue(local.Local, out value);
@@ -423,7 +365,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
                 value = Copy(items.Items[index]);
                 return true;
             case ISimpleAssignmentOperation { IsRef: false } assignment:
-                // C# resolves the target's array and index before the value.
                 return Target(assignment.Target, frame, out var assigned, out var position) &&
                     Evaluate(assignment.Value, frame, out value) && StoreAt(assignment.Target, assigned, position, Copy(value), frame);
             case ICompoundAssignmentOperation compound:
@@ -438,7 +379,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     private static object? Copy(object? value)
     { return value is StructValue structure ? structure.Copy() : value; }
 
-    // ---- Values ----
 
     private static bool Constant(ITypeSymbol? type, object? constant, out object? value)
     {
@@ -502,13 +442,10 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             uint v => v,
             long v => v,
             char v => v,
-            // Only ulong is left.
             _ => (ulong)value
         };
     }
 
-    // The integral value of a type from an exact result: wrapped when
-    // unchecked, or no value when checked and out of range.
     private static bool FromBig(BigInteger exact, ITypeSymbol type, bool isChecked, out object? value)
     {
         value = null;
@@ -572,8 +509,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
                 {
                     if (field.IsStatic || field.IsConst)
                     { continue; }
-                    // Overlapping fields share storage that named slots
-                    // cannot model.
                     if (field.IsFixedSizeBuffer || !CSharpOperationSemantics.HasIndependentFieldStorage(field))
                     { ok = false; return null; }
                     fields[field] = DefaultOf(field.Type, out ok);
@@ -609,7 +544,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         } && IsLibrary(type);
     }
 
-    // ---- Conversions ----
 
     private bool Convert(IConversionOperation conversion, Frame frame, out object? value)
     {
@@ -627,7 +561,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             value = operand;
             return true;
         }
-        // `default` typed by its target.
         if (kind.IsDefaultLiteral)
         {
             value = DefaultOf(target, out var ok);
@@ -642,17 +575,12 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         { return false; }
         if (IsIntegral(target) && operand != null && IsIntegralValue(operand))
         { return FromBig(ToBig(operand), target, isChecked, out value); }
-        // Integral to floating point or decimal never throws.
         if (target.SpecialType is SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal &&
             operand != null && IsIntegralValue(operand))
         {
             value = new Opaque(target);
             return true;
         }
-        // A floating-point value converts to another floating-point type by
-        // rounding, and to an integral type, unchecked, to an unspecified
-        // value; neither throws. Only a checked conversion to an integral
-        // type, and any conversion to decimal, can throw.
         if (kind.IsNumeric && operand is Opaque && IsFloating(source) &&
             (IsFloating(target) || IsIntegral(target) && !isChecked && target.TypeKind != TypeKind.Enum))
         {
@@ -672,8 +600,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         { return Call(method, null, [operand], out value); }
         if (operand == null)
         { return false; }
-        // Only the checked conversion to UInt128 can overflow for these
-        // integral operands. Its unchecked counterpart wraps negative values.
         if (IsIntegralValue(operand) && (IsBigInteger(target) || IsWideInteger(target) || target.SpecialType == SpecialType.System_Decimal))
         {
             if (target.Name == "UInt128" && method.Name == WellKnownMemberNames.CheckedExplicitConversionName && ToBig(operand).Sign < 0)
@@ -688,7 +614,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         { return FromBig(big, target, isChecked: true, out value); }
         switch (target.SpecialType)
         {
-            // Out of range rounds to an infinity; it never throws.
             case SpecialType.System_Single or SpecialType.System_Double:
                 value = new Opaque(target);
                 return true;
@@ -706,7 +631,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         return false;
     }
 
-    // ---- Operators ----
 
     private bool Binary(IBinaryOperation binary, Frame frame, out object? value)
     {
@@ -732,13 +656,10 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             }
             if (left is not BigInteger l || right is not BigInteger r || !BigBinary(binary.OperatorKind, l, r, out value))
             { return false; }
-            // A BigInteger result past the inline range is heap-backed.
             Current.Allocates |= value is BigInteger;
             return true;
         }
         var type = binary.Type!;
-        // Floating-point arithmetic never throws: it rounds, overflows to an
-        // infinity or yields NaN. Its result can only be stored.
         if (IsFloating(type) && left is Opaque && right is Opaque && binary.LeftOperand.Type is { } leftType && IsFloating(leftType) &&
             binary.RightOperand.Type is { } rightType && IsFloating(rightType) &&
             binary.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or
@@ -796,13 +717,9 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         return FromBig(exact, type, binary.IsChecked && CanOverflow(binary.OperatorKind), out value);
     }
 
-    // Only these operators throw OverflowException in a checked context;
-    // the others wrap, and division's one overflow always throws.
     private static bool CanOverflow(BinaryOperatorKind kind)
     { return kind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply; }
 
-    // The exact result of an integral operator on values of the given type,
-    // or none when the runtime would throw.
     private static bool Arithmetic(BinaryOperatorKind kind, BigInteger x, BigInteger y, ITypeSymbol type, out BigInteger result)
     {
         result = BigInteger.Zero;
@@ -819,7 +736,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
                 result = x * y;
                 return true;
             case BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder:
-                // MinValue / -1 and MinValue % -1 throw whatever the context.
                 if (y.IsZero || signed && y == BigInteger.MinusOne && x == -(BigInteger.One << (bits - 1)))
                 { return false; }
                 result = kind == BinaryOperatorKind.Divide ? BigInteger.Divide(x, y) : BigInteger.Remainder(x, y);
@@ -833,10 +749,8 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             case BinaryOperatorKind.ExclusiveOr:
                 result = x ^ y;
                 return true;
-            // Only the shifts are left; anything else is refused at the end.
             default:
                 var count = (int)(y & (bits - 1));
-                // A shift never overflows; the caller wraps the result.
                 if (kind == BinaryOperatorKind.LeftShift)
                 {
                     result = x << count;
@@ -849,8 +763,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         }
     }
 
-    // Operands past this many bytes give up before the host arithmetic runs:
-    // repeated squaring would otherwise exhaust memory within a few steps.
     private const int MaximumBigIntegerBytes = 1 << 10;
 
     private static bool BigBinary(BinaryOperatorKind kind, BigInteger x, BigInteger y, out object? value)
@@ -943,12 +855,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         return true;
     }
 
-    // ---- Storage ----
 
-    // The run whose statics hold a field's value, initializing its type first.
-    // Only a static its type initializer alone writes holds nothing but what
-    // that initializer stored; any other static is ambient state, even the
-    // initializing type's own.
     private Run? StaticOwner(IFieldSymbol field)
     {
         if (!IsInitializedOnly(field))
@@ -957,7 +864,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         return SymbolEqualityComparer.Default.Equals(Current.Type, type) ? Current : Initialize(type);
     }
 
-    // A static not yet stored holds its type's default value.
     private bool ReadStatic(IFieldSymbol field, out object? value)
     {
         value = null;
@@ -982,7 +888,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             value = string.Empty;
             return true;
         }
-        // A constant's read has a constant value, so it never gets here.
         if (field.HasConstantValue || field.IsVolatile || field.IsFixedSizeBuffer)
         { return false; }
         if (field.IsStatic)
@@ -994,8 +899,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             case StructValue structure when structure.Fields.TryGetValue(field, out value):
                 value = Copy(value);
                 return true;
-            // A readonly field of any object is fixed once its constructor
-            // returns; another field is fixed only while its maker runs.
             case ObjectValue target when (field.IsReadOnly || target.Run == Current.Id) && target.Fields.TryGetValue(field, out value):
                 value = Copy(value);
                 return true;
@@ -1025,7 +928,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         { return false; }
         if (IsLibrary(property.ContainingType))
         {
-            // A string's length is fixed once constructed.
             if (property is { IsStatic: false, Name: "Length", ContainingType.SpecialType: SpecialType.System_String })
             {
                 if (reference.Instance == null || !Evaluate(reference.Instance, frame, out var text) || text is not string str)
@@ -1033,7 +935,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
                 value = str.Length;
                 return true;
             }
-            // An array's length is fixed when it is made.
             if (property is { IsStatic: false, Name: "Length", ContainingType.SpecialType: SpecialType.System_Array })
             {
                 if (reference.Instance == null || !Evaluate(reference.Instance, frame, out var array) || array is not ArrayValue items)
@@ -1055,9 +956,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             { return ReadStatic(backing, out value); }
             if (reference.Instance == null || !Evaluate(reference.Instance, frame, out var instance))
             { return false; }
-            // Reading a struct's property calls its getter, which runs the
-            // struct's type initializer. A mutable property of an object
-            // another run made may have changed since.
             if (instance is StructValue structure && Initialized(structure.Type) && structure.Fields.TryGetValue(backing, out value) ||
                 instance is ObjectValue target && (backing.IsReadOnly || target.Run == Current.Id) && target.Fields.TryGetValue(backing, out value))
             {
@@ -1074,8 +972,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         return Call(getter, receiver, [], out value);
     }
 
-    // The backing field of an auto-property, whose accessors only read and
-    // write it.
     private IFieldSymbol? BackingField(IPropertySymbol property)
     {
         if (property.IsAbstract || property.IsVirtual || property.IsOverride || property.IsExtern || property.IsIndexer ||
@@ -1085,7 +981,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
                 ExpressionBody: null, AccessorList: { } accessors
             } declaration || declaration.Modifiers.Any(SyntaxKind.PartialKeyword) ||
             accessors.Accessors.Any(static accessor => accessor.Body != null || accessor.ExpressionBody != null) ||
-            // A synchronized accessor also takes a lock.
             property.GetMethod is { } getter && CSharpOperationSemantics.HasSynchronizedEntry(getter) ||
             property.SetMethod is { } setter && CSharpOperationSemantics.HasSynchronizedEntry(setter))
         { return null; }
@@ -1093,7 +988,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property))?.OriginalDefinition;
     }
 
-    // A static only its type initializer writes, shared by all threads.
     private static bool IsInitializedOnly(IFieldSymbol field)
     {
         return field is { IsStatic: true, IsConst: false, IsReadOnly: true, IsVolatile: false } &&
@@ -1126,8 +1020,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         }
     }
 
-    // An assignment's array element, resolved once, before the value is
-    // evaluated; null for any other target, whose operands have no effects.
     private bool Target(IOperation target, Frame frame, out ArrayValue? array, out int index)
     {
         array = null;
@@ -1158,8 +1050,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         if (array == null)
         { return Store(target, value, frame); }
         if (array.Run != Current.Id ||
-            // A covariant array store checks the element's runtime type: a
-            // sealed element type takes null or exactly that type.
             array.ElementType.IsReferenceType &&
             !(array.ElementType is INamedTypeSymbol { IsSealed: true } sealedType && (value is null ||
                 value is string && sealedType.SpecialType == SpecialType.System_String ||
@@ -1175,8 +1065,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         { return false; }
         if (field.IsStatic)
         {
-            // Only the initialization of the field's own type may store it,
-            // and only into a static nothing else writes.
             if (!SymbolEqualityComparer.Default.Equals(field.ContainingType.OriginalDefinition, Current.Type) ||
                 !(IsInitializedOnly(field) || field.AssociatedSymbol is IPropertySymbol { SetMethod: null }))
             { return false; }
@@ -1187,8 +1075,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         { return false; }
         switch (frame.Instance)
         {
-            // A struct's `this` is the frame's own copy: a constructor fills
-            // in the value it returns.
             case StructValue structure when frame.Method is { MethodKind: MethodKind.Constructor }:
                 structure.Fields[field] = value;
                 return true;
@@ -1216,7 +1102,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         return true;
     }
 
-    // ---- Calls and construction ----
 
     private bool Invoke(IInvocationOperation invocation, Frame frame, out object? value)
     {
@@ -1225,8 +1110,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         object? receiver = null;
         if (invocation.Instance != null)
         {
-            // A constructor initializer runs the chained constructor on the
-            // value under construction.
             if (method.MethodKind == MethodKind.Constructor &&
                 invocation.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
             {
@@ -1242,15 +1125,10 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             if (!Evaluate(invocation.Instance, frame, out receiver))
             { return false; }
         }
-        // A struct variable is passed by address. A later argument can
-        // replace that storage before the call reads it. The interpreter
-        // holds a copy, so decline when that copy may have become stale.
         var writes = _structWrites;
         if (!Arguments(invocation.Arguments, frame, out var arguments) ||
             receiver is StructValue && _structWrites != writes)
         { return false; }
-        // Rounding, the absolute value, the square root and ScaleB of a double
-        // never throw and read no state; the result can only be stored.
         if (IsFloatingMath(method) &&
             (arguments.Length == 1 && arguments[0] is Opaque ||
                 arguments.Length == 2 && arguments[0] is Opaque && arguments[1] is int))
@@ -1261,9 +1139,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         return Call(method, receiver, arguments, out value);
     }
 
-    // System.Math of the core library, bound by identity: the type the
-    // compilation resolves for that name, which is none when another
-    // reference declares one too, declared in the assembly of System.Object.
     private bool IsFloatingMath(IMethodSymbol method)
     {
         var signature = method is
@@ -1297,7 +1172,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         return true;
     }
 
-    // Runs a nonvirtual source method of a closed, nongeneric type.
     private bool Call(IMethodSymbol method, object? receiver, object?[] arguments, out object? value)
     {
         value = null;
@@ -1311,18 +1185,11 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             method.DeclaringSyntaxReferences.Length != 1 ||
             CSharpOperationSemantics.HasSynchronizedEntry(method))
         { return false; }
-        // A call into another type may run its initializer first.
         if (method.IsStatic && !SymbolEqualityComparer.Default.Equals(method.ContainingType.OriginalDefinition, Current.Type) &&
             Initialize(method.ContainingType) == null)
         { return false; }
-        // An instance method of a struct gets a copy of its receiver; a
-        // mutating one could change the caller's variable, which this does
-        // not model.
         if (receiver is StructValue structure)
         {
-            // Calling a value type's instance method runs its type
-            // initializer (ECMA-335 II.10.5.3.1); its instances may exist
-            // before that, as default values.
             if (!(structure.Type.IsReadOnly || method.IsReadOnly) || !Initialized(structure.Type))
             { return false; }
             receiver = structure.Copy();
@@ -1344,7 +1211,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         { _depth--; }
     }
 
-    // A type whose initializer has finished, or is running.
     private bool Initialized(INamedTypeSymbol type)
     {
         return _active.Any(run => SymbolEqualityComparer.Default.Equals(run.Type, type.OriginalDefinition)) ||
@@ -1367,7 +1233,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             type.IsGenericType || !IsSource(type) || type.IsAbstract || type.IsRecord ||
             type.TypeKind == TypeKind.Class && type.BaseType?.SpecialType != SpecialType.System_Object &&
                 !CSharpOperationSemantics.HasSourceBaseChain(type, cancellationToken) ||
-            // The finalizer of every constructed instance runs later.
             type.GetMembers().Any(static member => member is IMethodSymbol { MethodKind: MethodKind.Destructor }) ||
             !SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, Current.Type) && Initialize(type) == null)
         { return false; }
@@ -1377,8 +1242,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             instance = DefaultOf(type, out var ok);
             if (!ok)
             { return false; }
-            // `new S()` without a declared parameterless constructor is
-            // default(S).
             if (constructor.IsImplicitlyDeclared)
             {
                 value = instance;
@@ -1415,9 +1278,6 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
                 PropertyDeclarationSyntax { Initializer: not null }));
     }
 
-    // Runs an instance constructor on a value under construction: the type's
-    // instance initializers, unless it chains to another of its own
-    // constructors, then its body, which begins with the chained call.
     private bool Construct(IMethodSymbol constructor, object? instance, object?[] arguments)
     {
         constructor = constructor.OriginalDefinition;

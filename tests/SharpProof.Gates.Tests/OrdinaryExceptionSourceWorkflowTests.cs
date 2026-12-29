@@ -26,8 +26,9 @@ public sealed class OrdinaryExceptionSourceWorkflowTests
     [TestCase("int", "System.Exception exception = new System.DivideByZeroException(); throw exception;")]
     public async Task RealSourceRefutationsReplayWithTheDeclaredParameterType(string parameterType, string body, bool concrete = true)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(parameterType);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(parameterType);
+
         var source = $"public static class C {{ public static int Target({parameterType} value) {{ {body} }} }}";
         var report = await ObserveSourceAsync(source);
 
@@ -42,17 +43,35 @@ public sealed class OrdinaryExceptionSourceWorkflowTests
         }
     }
 
-    [TestCase("public static class C { public static int Target(object value) { if (value != null) throw new System.DivideByZeroException(); return 1; } }", "NonConcreteInput")]
+    [TestCase(
+        "public static class C { public static int Target(object value) { if (value != null) throw new System.DivideByZeroException(); return 1; } }",
+        "NonConcreteInput"
+    )]
     [TestCase("public class C { public int Target(int value) => 10 / value; }", "UnsupportedInvocationShape")]
     [TestCase("public static class C { public static int Target<T>(int value) => 10 / value; }", "UnsupportedInvocationShape")]
     [TestCase("public static class C<T> { public static int Target(int value) => 10 / value; }", "UnboundGenericOwner")]
-    [TestCase("public static class C { static C() { } public static int Target(int value) => 10 / value; }", "StaticInitializationNotModeled")]
-    [TestCase("public static class C { public static int Target(int[,] value) { if (value == null) throw new System.NullReferenceException(); return 1; } }", "NotRun", false)]
-    [TestCase("public static class C { public static int Target(int[,] value) { if (value == null) throw new System.NullReferenceException(\"message\"); return 1; } }", "NonConcreteInput")]
-    public async Task RealSourceRefutationsKeepUnsupportedRuntimeInvocationShapesExplicit(string source, string expected, bool concrete = true)
+    [TestCase(
+        "public static class C { static C() { } public static int Target(int value) => 10 / value; }",
+        "StaticInitializationNotModeled"
+    )]
+    [TestCase(
+        "public static class C { public static int Target(int[,] value) { if (value == null) throw new System.NullReferenceException(); return 1; } }",
+        "NotRun",
+        false
+    )]
+    [TestCase(
+        "public static class C { public static int Target(int[,] value) { if (value == null) throw new System.NullReferenceException(\"message\"); return 1; } }",
+        "NonConcreteInput"
+    )]
+    public async Task RealSourceRefutationsKeepUnsupportedRuntimeInvocationShapesExplicit(
+        string source,
+        string expected,
+        bool concrete = true
+    )
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(source);
+
         var report = await ObserveSourceAsync(source);
 
         using (Assert.EnterMultipleScope())
@@ -68,20 +87,38 @@ public sealed class OrdinaryExceptionSourceWorkflowTests
 
     private static async Task<NativeEffectOracleReport> ObserveSourceAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var root = CSharpSyntaxTree.ParseText(source).GetCompilationUnitRoot();
         var declaration = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var span = declaration.GetLocation().GetLineSpan();
-        var file = new OpenSourceCorpusFile("fixture", "ordinary-exception.cs",
-            OpenSourceCorpusCatalog.ComputeNormalizedSha256(source), source);
-        var method = new OpenSourceCorpusMethod("sample", "fixture", file.Path,
-            span.StartLinePosition.Line + 1, span.EndLinePosition.Line + 1,
+        var file = new OpenSourceCorpusFile(
+            "fixture",
+            "ordinary-exception.cs",
+            OpenSourceCorpusCatalog.ComputeNormalizedSha256(source),
+            source
+        );
+        var method = new OpenSourceCorpusMethod(
+            "sample",
+            "fixture",
+            file.Path,
+            span.StartLinePosition.Line + 1,
+            span.EndLinePosition.Line + 1,
             OpenSourceCorpusCatalog.ComputeNormalizedSha256(OpenSourceCorpusCatalog.GetDeclaration(declaration)),
-            "Target", "effects", CorpusVerdict.Refuted, CorpusSupport.Supported);
+            "Target",
+            "effects",
+            CorpusVerdict.Refuted,
+            CorpusSupport.Supported
+        );
         var document = new OpenSourceCorpusDocument(2, [], [file], [method]);
         var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(document, TestContext.CurrentContext.CancellationToken);
 
         return await NativeEffectOracleGate.ObserveAsync(
-            compilation, ["sample"], RepositoryLayout.FindRoot(), "ordinary-source", 1, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            compilation,
+            ["sample"],
+            RepositoryLayout.FindRoot(),
+            "ordinary-source",
+            1,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
     }
 }

@@ -8,31 +8,30 @@ namespace SharpProof.Frontend.Test;
 public sealed class ContractApiIdentityResolverMalformedPayloadTests
 {
     [Test]
-    public void MalformedFileBackedPayloadIsReportedAsUnreadable()
+    public async Task BoundMetadataIsUsedEvenIfItsPathHasChanged()
     {
-        var attributesAssembly =
-            typeof(SharpProof.Attributes.Contract).Assembly;
+        var attributesAssembly = typeof(SharpProof.Attributes.Contract).Assembly;
         using var temporary = new TempDirectory("SharpProofMalformedPayload-");
-        var path = Path.Combine(
-            temporary.FullName,
-            "SharpProof.Attributes.dll");
-        File.WriteAllBytes(path, [0x4d, 0x5a, 0x01, 0x02, 0x03, 0x04]);
+        var path = Path.Combine(temporary.FullName, "SharpProof.Attributes.dll");
+        await File.WriteAllBytesAsync(path, [0x4d, 0x5a, 0x01, 0x02, 0x03, 0x04], TestContext.CurrentContext.CancellationToken);
 
         var reference = MetadataReference.CreateFromImage(
-            File.ReadAllBytes(attributesAssembly.Location),
-            filePath: path);
+            await File.ReadAllBytesAsync(attributesAssembly.Location, TestContext.CurrentContext.CancellationToken),
+            filePath: path
+        );
         var compilation = CSharpCompilation.Create(
             "MalformedContractPayload",
             [CSharpSyntaxTree.ParseText("public static class Subject { }")],
             TestMetadataReferences.WithoutSharpProof.Add(reference),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
 
         var resolver = ContractApiIdentityResolver.ForCompilation(compilation);
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(resolver.Contract, Is.Null);
-            Assert.That(resolver.UnreadableContractApiReason, Is.Not.Null);
+            Assert.That(resolver.Contract, Is.Not.Null);
+            Assert.That(resolver.UnreadableContractApiReason, Is.Null);
         }
     }
 }

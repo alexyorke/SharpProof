@@ -50,7 +50,7 @@ public sealed class StackTypeCalculusCoverageTests
         [null, null, "long", null, null, null],
         [null, null, null, "object", null, "object"],
         [null, null, null, null, "string", "string"],
-        [null, null, null, "object", "string", "null"]
+        [null, null, null, "object", "string", "null"],
     ];
     private static readonly ImmutableArray<ImmutableArray<bool>> ReferenceTable =
     [
@@ -59,9 +59,9 @@ public sealed class StackTypeCalculusCoverageTests
         [false, false, false, false, false, false],
         [false, false, false, true, false, true],
         [false, false, false, false, true, true],
-        [false, false, false, true, true, true]
+        [false, false, false, true, true, true],
     ];
-    // Target columns: Boolean, I4, I8, object, string, unsupported.
+
     private static readonly ImmutableArray<ImmutableArray<bool>> AcceptanceTable =
     [
         [true, true, false, false, false, false],
@@ -69,32 +69,50 @@ public sealed class StackTypeCalculusCoverageTests
         [false, false, true, false, false, false],
         [false, false, false, true, false, false],
         [false, false, false, false, true, false],
-        [false, false, false, true, true, false]
+        [false, false, false, true, true, false],
     ];
-    private static readonly ImmutableArray<string> Targets = ["bool", "int", "long", "object", "string", "byte", "char", "uint", "ulong", "decimal", "array", "nullable", "float", "double", "void"];
+    private static readonly ImmutableArray<string> Targets =
+    [
+        "bool",
+        "int",
+        "long",
+        "object",
+        "string",
+        "byte",
+        "char",
+        "uint",
+        "ulong",
+        "decimal",
+        "array",
+        "nullable",
+        "float",
+        "double",
+        "void",
+    ];
     private static readonly ImmutableArray<int> TargetColumns = [0, 1, 2, 3, 4, 1, 1, 1, 2, 5, 5, 5, 5, 5, 5];
-    private static readonly ImmutableDictionary<string, string> Methods =
-        ImmutableDictionary.CreateRange<string, string>(StringComparer.Ordinal,
+    private static readonly ImmutableDictionary<string, string> Methods = ImmutableDictionary.CreateRange<string, string>(
+        StringComparer.Ordinal,
         [
-        new("bool", "Bool"),
-        new("int", "I4"),
-        new("long", "I8"),
-        new("object", "Object"),
-        new("string", "Text"),
-        new("sbyte", "I1"),
-        new("byte", "U1"),
-        new("short", "I2"),
-        new("ushort", "U2"),
-        new("char", "Character"),
-        new("uint", "U4"),
-        new("ulong", "U8"),
-        new("decimal", "Unsupported"),
-        new("array", "UnsupportedArray"),
-        new("nullable", "NullableNull"),
-        new("float", "Single"),
-        new("double", "Double"),
-        new("void", "NoValue")
-            ]);
+            new("bool", "Bool"),
+            new("int", "I4"),
+            new("long", "I8"),
+            new("object", "Object"),
+            new("string", "Text"),
+            new("sbyte", "I1"),
+            new("byte", "U1"),
+            new("short", "I2"),
+            new("ushort", "U2"),
+            new("char", "Character"),
+            new("uint", "U4"),
+            new("ulong", "U8"),
+            new("decimal", "Unsupported"),
+            new("array", "UnsupportedArray"),
+            new("nullable", "NullableNull"),
+            new("float", "Single"),
+            new("double", "Double"),
+            new("void", "NoValue"),
+        ]
+    );
 
     private CSharpCompilation _compilation = null!;
     private SemanticModel _model = null!;
@@ -105,13 +123,17 @@ public sealed class StackTypeCalculusCoverageTests
     public void CompileAndEmitActualInputSource()
     {
         var tree = CSharpSyntaxTree.ParseText(Source, new CSharpParseOptions(LanguageVersion.CSharp12), "stack-shape.cs");
-        _compilation = CSharpCompilation.Create("StackShapeOracle", [tree], TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
-        Assert.That(_compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        _compilation = CSharpCompilation.Create(
+            "StackShapeOracle",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
+        );
+        CompilationAssert.NoErrors(_compilation);
         _model = _compilation.GetSemanticModel(tree);
         using var image = new MemoryStream();
         var emitted = _compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         image.Position = 0;
         _loadContext = new AssemblyLoadContext("StackShapeOracle", isCollectible: true);
         _assembly = _loadContext.LoadFromStream(image);
@@ -119,18 +141,24 @@ public sealed class StackTypeCalculusCoverageTests
 
     [OneTimeTearDown]
     public void ReleaseEmittedAssembly()
-    { _loadContext?.Unload(); }
+    {
+        _loadContext?.Unload();
+    }
 
     [Test]
     public void ExactInputSourceHasIndependentClrControls()
     {
-        Assert.That(Invoke("Bool", [true]), Is.EqualTo(true));
-        Assert.That(Invoke("Bool", [false]), Is.EqualTo(false));
+        Assert.That(Invoke("Bool", [true]), Is.True);
+        Assert.That(Invoke("Bool", [false]), Is.False);
         Assert.That(Invoke("I4", [17]), Is.EqualTo(17));
         Assert.That(Invoke("I8", [-19L]), Is.EqualTo(-19L));
+
         var instance = new object();
+
         Assert.That(Invoke("Object", [instance]), Is.SameAs(instance));
+
         const string text = "owned";
+
         Assert.That(Invoke("Text", [text]), Is.SameAs(text));
         Assert.That(Invoke("Object", [(object?)null]), Is.Null);
         Assert.That(Invoke("Text", [(object?)null]), Is.Null);
@@ -138,7 +166,9 @@ public sealed class StackTypeCalculusCoverageTests
         Assert.That(Invoke("NullText", []), Is.Null);
         Assert.That(Invoke("NullableNull", []), Is.Null);
         Assert.That(Invoke("Unsupported", [1.25m]), Is.EqualTo(1.25m));
+
         int[] array = [0, 17, -19];
+
         Assert.That(Invoke("UnsupportedArray", [array]), Is.SameAs(array));
         Assert.That(Invoke("I1", [(sbyte)-17]), Is.EqualTo((sbyte)-17));
         Assert.That(Invoke("U1", [byte.MaxValue]), Is.EqualTo(byte.MaxValue));
@@ -157,21 +187,29 @@ public sealed class StackTypeCalculusCoverageTests
         for (var row = 0; row < Categories.Length; row++)
         {
             for (var column = 0; column < Categories.Length; column++)
-            { yield return new(Categories[row], Categories[column], JoinTable[row][column]); }
+            {
+                yield return new(Categories[row], Categories[column], JoinTable[row][column]);
+            }
         }
     }
 
     [TestCaseSource(nameof(Joins))]
-    public void WholeJoinTable(string left, string right, string? expected)
+    public async Task WholeJoinTable(string left, string right, string? expected)
     {
-        System.ArgumentNullException.ThrowIfNull(left);
-        System.ArgumentNullException.ThrowIfNull(right);
-        var joined = Shape(left).TryJoin(Shape(right), out var value);
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+
+        var joined = (await ShapeAsync(left)).TryJoin(await ShapeAsync(right), out var value);
+
         Assert.That(joined, Is.EqualTo(expected != null));
         if (expected == null)
-        { Assert.That(value.IsValid, Is.False); }
+        {
+            Assert.That(value.IsValid, Is.False);
+        }
         else
-        { Assert.That(value.Equals((object)Shape(expected)), Is.True); }
+        {
+            Assert.That(value.Equals((object)await ShapeAsync(expected)), Is.True);
+        }
     }
 
     private static IEnumerable<TestCaseData> ReferencePairs()
@@ -179,26 +217,38 @@ public sealed class StackTypeCalculusCoverageTests
         for (var row = 0; row < Categories.Length; row++)
         {
             for (var column = 0; column < Categories.Length; column++)
-            { yield return new(Categories[row], Categories[column], ReferenceTable[row][column]); }
+            {
+                yield return new(Categories[row], Categories[column], ReferenceTable[row][column]);
+            }
         }
     }
 
     [TestCaseSource(nameof(ReferencePairs))]
-    public void WholeReferenceCompatibilityTable(string left, string right, bool expected)
-    { System.ArgumentNullException.ThrowIfNull(left, nameof(left)); System.ArgumentNullException.ThrowIfNull(right, nameof(right)); Assert.That(TotalIlStackType.CompatibleReferences(Shape(left), Shape(right)), Is.EqualTo(expected)); }
+    public async Task WholeReferenceCompatibilityTable(string left, string right, bool expected)
+    {
+        ArgumentNullException.ThrowIfNull(left, nameof(left));
+        ArgumentNullException.ThrowIfNull(right, nameof(right));
+        Assert.That(TotalIlStackType.CompatibleReferences(await ShapeAsync(left), await ShapeAsync(right)), Is.EqualTo(expected));
+    }
 
     private static IEnumerable<TestCaseData> Stores()
     {
         for (var row = 0; row < Categories.Length; row++)
         {
             for (var column = 0; column < Targets.Length; column++)
-            { yield return new(Categories[row], Targets[column], AcceptanceTable[row][TargetColumns[column]]); }
+            {
+                yield return new(Categories[row], Targets[column], AcceptanceTable[row][TargetColumns[column]]);
+            }
         }
     }
 
     [TestCaseSource(nameof(Stores))]
-    public void WholeStoreAcceptanceTable(string value, string target, bool expected)
-    { System.ArgumentNullException.ThrowIfNull(target, nameof(target)); System.ArgumentNullException.ThrowIfNull(value, nameof(value)); Assert.That(Shape(value).Accepts(Type(target)), Is.EqualTo(expected)); }
+    public async Task WholeStoreAcceptanceTable(string value, string target, bool expected)
+    {
+        ArgumentNullException.ThrowIfNull(target, nameof(target));
+        ArgumentNullException.ThrowIfNull(value, nameof(value));
+        Assert.That((await ShapeAsync(value)).Accepts(Type(target)), Is.EqualTo(expected));
+    }
 
     [TestCase("bool", 32, false, true)]
     [TestCase("int", 32, false, false)]
@@ -214,8 +264,10 @@ public sealed class StackTypeCalculusCoverageTests
     [TestCase("string", 0, true, false)]
     public void OwnedSymbolMappingAndStorage(string type, int width, bool reference, bool booleanCompatible)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
+
         var symbol = Type(type);
+
         Assert.That(TotalIlStackType.TryFromTypeSymbol(symbol, out var shape), Is.True);
         Assert.That(shape.IsValid, Is.True);
         Assert.That(shape.NumericWidth, Is.EqualTo(width));
@@ -223,12 +275,17 @@ public sealed class StackTypeCalculusCoverageTests
         Assert.That(shape.IsReference, Is.EqualTo(reference));
         Assert.That(shape.IsBooleanCompatibleI4, Is.EqualTo(booleanCompatible));
         Assert.That(shape.IsNullReference, Is.False);
+
         var factory = new IrFactory();
         var storage = shape.StorageType(factory);
         if (type == "object")
-        { Assert.That(storage, Is.EqualTo(factory.ObjectType)); }
+        {
+            Assert.That(storage, Is.EqualTo(factory.ObjectType));
+        }
         else if (type == "string")
-        { Assert.That(storage, Is.EqualTo(factory.StringType)); }
+        {
+            Assert.That(storage, Is.EqualTo(factory.StringType));
+        }
         else
         {
             var info = factory.GetTypeInfo(storage);
@@ -246,11 +303,14 @@ public sealed class StackTypeCalculusCoverageTests
     [TestCase("void")]
     public void ActualUnsupportedTypeHasNoStackValue(string type)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
+
         Assert.That(TotalIlStackType.TryFromTypeSymbol(Type(type), out var shape), Is.False);
         Assert.That(shape.IsValid, Is.False);
         Assert.That(TotalIlStackType.NumericWidthFor(Type(type).SpecialType), Is.Zero);
+
         var factory = new IrFactory();
+
         var exception = Assert.Throws<ArgumentOutOfRangeException>(new Action(() => shape.StorageType(factory)));
         Assert.That(exception!.ParamName, Is.EqualTo("width"));
     }
@@ -259,77 +319,97 @@ public sealed class StackTypeCalculusCoverageTests
     public void AbsentCompilerTypeLookupHasNoStackValue()
     {
         var missing = _compilation.GetTypeByMetadataName("StackShapeOracle.AbsentType");
+
         Assert.That(missing, Is.Null);
         Assert.That(TotalIlStackType.TryFromTypeSymbol(missing, out var shape), Is.False);
         Assert.That(shape.IsValid, Is.False);
+
         var factory = new IrFactory();
+
         var exception = Assert.Throws<ArgumentOutOfRangeException>(new Action(() => shape.StorageType(factory)));
         Assert.That(exception!.ParamName, Is.EqualTo("width"));
     }
 
     [TestCase("NullObject")]
     [TestCase("NullText")]
-    public void ActualNullReferenceConstantsHaveObjectStorage(string method)
+    public async Task ActualNullReferenceConstantsHaveObjectStorage(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
-        var shape = NullShape(Expression(method));
+        ArgumentNullException.ThrowIfNull(method);
+
+        var shape = NullShape(await ExpressionAsync(method));
+
         Assert.That(shape.IsNullReference, Is.True);
         Assert.That(shape.IsReference, Is.True);
         Assert.That(shape.NumericWidth, Is.Zero);
+
         var factory = new IrFactory();
+
         Assert.That(shape.StorageType(factory), Is.EqualTo(factory.ObjectType));
     }
 
     [TestCase("Zero", "bool", 0)]
     [TestCase("One", "bool", 1)]
     [TestCase("Other", "int", 17)]
-    public void ActualI4ConstantsRetainTheirBooleanSubset(string method, string expected, int constant)
+    public async Task ActualI4ConstantsRetainTheirBooleanSubset(string method, string expected, int constant)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(method);
-        var operation = Expression(method);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(method);
+
+        var operation = await ExpressionAsync(method);
+
         Assert.That(operation.ConstantValue.HasValue, Is.True);
         Assert.That(operation.ConstantValue.Value, Is.EqualTo(constant));
         Assert.That(Invoke(method, []), Is.EqualTo(constant));
+
         var shape = TotalIlStackType.FromInt32Constant((int)operation.ConstantValue.Value!);
-        Assert.That(shape.Equals(Shape(expected)), Is.True);
-        Assert.That(shape.WidenBooleanCompatibleI4().Equals(Shape("int")), Is.True);
+
+        Assert.That(shape.Equals(await ShapeAsync(expected)), Is.True);
+        Assert.That(shape.WidenBooleanCompatibleI4().Equals(await ShapeAsync("int")), Is.True);
     }
 
     [Test]
-    public void ActualTypeFactoriesHaveTheirDeclaredValueEquivalenceClasses()
+    public async Task ActualTypeFactoriesHaveTheirDeclaredValueEquivalenceClasses()
     {
         var values = ImmutableHashSet.CreateBuilder<TotalIlStackType>();
         foreach (var type in Methods.Keys)
         {
             if (TotalIlStackType.TryFromTypeSymbol(Type(type), out var shape))
-            { values.Add(shape); }
+            {
+                values.Add(shape);
+            }
         }
-        values.Add(Shape("null"));
+        values.Add(await ShapeAsync("null"));
+
         Assert.That(values.Count, Is.EqualTo(6));
         foreach (var category in Categories)
-        { Assert.That(values.Contains(Shape(category)), Is.True); }
+        {
+            Assert.That(values.Contains(await ShapeAsync(category)), Is.True);
+        }
     }
 
     private ITypeSymbol Type(string key)
     {
-        System.ArgumentNullException.ThrowIfNull(key);
-        return _compilation.GetTypeByMetadataName("StackShapeOracle")!
-            .GetMembers(Methods[key]).OfType<IMethodSymbol>().Single().ReturnType;
+        ArgumentNullException.ThrowIfNull(key);
+        return _compilation.GetTypeByMetadataName("StackShapeOracle")!.GetMembers(Methods[key]).OfType<IMethodSymbol>().Single().ReturnType;
     }
 
-    private IOperation Expression(string method)
+    private async Task<IOperation> ExpressionAsync(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
-        var syntax = _model.SyntaxTree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(candidate => candidate.Identifier.ValueText == method).ExpressionBody!.Expression;
+        ArgumentNullException.ThrowIfNull(method);
+        var syntax = (await _model.SyntaxTree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single(candidate => candidate.Identifier.ValueText == method)
+            .ExpressionBody!.Expression;
         return _model.GetOperation(syntax)!;
     }
 
-    private TotalIlStackType Shape(string key)
+    private async Task<TotalIlStackType> ShapeAsync(string key)
     {
         if (key == "null")
-        { return NullShape(Expression("NullObject")); }
+        {
+            return NullShape(await ExpressionAsync("NullObject"));
+        }
         var created = TotalIlStackType.TryFromTypeSymbol(Type(key), out var shape);
         Assert.That(created, Is.True);
         return shape;
@@ -337,7 +417,7 @@ public sealed class StackTypeCalculusCoverageTests
 
     private static TotalIlStackType NullShape(IOperation operation)
     {
-        System.ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(operation);
         Assert.That(operation.ConstantValue.HasValue, Is.True);
         Assert.That(operation.ConstantValue.Value, Is.Null);
         var type = operation.Type ?? operation.SemanticModel?.GetTypeInfo(operation.Syntax).ConvertedType;
@@ -346,5 +426,12 @@ public sealed class StackTypeCalculusCoverageTests
     }
 
     private object? Invoke(string method, ImmutableArray<object?> arguments)
-    { if (arguments.IsDefault) { throw new System.ArgumentNullException(nameof(arguments)); } System.ArgumentNullException.ThrowIfNull(method, nameof(method)); return _assembly.GetType("StackShapeOracle")!.GetMethod(method)!.Invoke(null, arguments.ToArray()); }
+    {
+        if (arguments.IsDefault)
+        {
+            throw new System.ArgumentNullException(nameof(arguments));
+        }
+        ArgumentNullException.ThrowIfNull(method, nameof(method));
+        return _assembly.GetType("StackShapeOracle")!.GetMethod(method)!.Invoke(null, arguments.ToArray());
+    }
 }

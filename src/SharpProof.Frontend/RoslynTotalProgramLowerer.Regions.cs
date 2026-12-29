@@ -3,8 +3,6 @@ namespace SharpProof.Frontend;
 internal sealed partial class RoslynTotalProgramLowerer
 {
     internal const int MaximumRegionSteps = 4096;
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1032", Justification = "Private bounded lowering control flow.")]
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1064", Justification = "Private bounded lowering control flow never escapes the lowering session.")]
     internal sealed class RegionIncompleteException(
         FrontendAbstention reason = FrontendAbstention.UnsupportedControlFlow,
         string? detail = null,
@@ -12,8 +10,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         : Exception
     {
         internal FrontendAbstention Reason { get; } = reason;
-        // Where the lowering gave up, so a census can tell the throw sites apart: what the site says, else the member that threw.
-        // A line number would tell sites in one member apart, but it would also change a golden with every edit above it.
         internal string Site { get; } = detail ?? ArgumentNullGuard.NotNull(member, nameof(member));
     }
     private readonly struct RegionExceptionToken(IrExceptionKind kind, OperationId site, int ordinal)
@@ -173,7 +169,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         };
         _expressions.PlanCapturedHoles(graph);
         EmitClosureFrame(entry, graph.OriginalOperation);
-        // An initializer is outside the constructor body's try regions.
         _regionSource = graph.Blocks[0];
         var continuation = LowerRootConstructionInitializers(entry, graph.OriginalOperation);
         _builder.Goto(continuation, structural, _blocks[graph.Blocks[0]]);
@@ -184,10 +179,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             SpendRegion();
             _regionSource = source;
             var block = _blocks[source];
-            // A block Roslyn finds unreachable (after a throw expression) has
-            // an invalid placeholder for the thrown value; it never runs. A
-            // constant loop's false edge can still reach it in the IR graph,
-            // so its structural return keeps the result type.
             if (!source.IsReachable && !_compilerElision.IsRestored(source))
             { Return(block, structural, ImpossibleResult(source)); continue; }
             for (var ordinal = 0; ordinal < source.Operations.Length; ordinal++)
@@ -209,8 +200,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         { FinishRegionFinally(state, structural); }
     }
 
-    // Charges the region budget for one ordering pass over the program. It
-    // does not reject a program: the order itself is not used.
     private void SpendRegionOrderBudget(IrProgram program)
     {
         _ = IrBlockOrder.TryCreateAcyclicOrder(program, _ =>
@@ -222,7 +211,6 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private static bool IsSynchronizationLocal(ControlFlowGraph graph, ILocalSymbol local)
     {
-        // Admit only the compiler's lockTaken flag used by implicit Monitor.Enter.
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
         return local.IsImplicitlyDeclared && local.Type.SpecialType == SpecialType.System_Boolean &&
             graph.Blocks.Any(block => block.Operations.Any(operation =>
@@ -234,8 +222,6 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private (BasicBlock? Block, int Operation) RegionLocalInitialization()
     {
-        // Follow the same elided prologue edges as RegionTerminator. Initialize
-        // only after all point filters and before the first runtime body action.
         var source = _regionGraph.Blocks[0];
         var visited = ImmutableHashSet.CreateBuilder<BasicBlock>();
         while (visited.Add(source))
@@ -268,9 +254,6 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private void InitializeRegionLocals(IrBlockId block, OperationId structural)
     {
-        // Valid C# definite assignment makes these initial storage values
-        // unobservable. They retain normal-only assignments across a shared
-        // finally's exceptional predecessor without changing any source write.
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.ThrowIfInvalid(structural.IsDefault, nameof(structural));
         foreach (var local in _regionLocals)
@@ -286,7 +269,6 @@ internal sealed partial class RoslynTotalProgramLowerer
     private FrontendProgramLoweringResult IncompleteRegion(OperationId structural,
         FrontendAbstention reason = FrontendAbstention.UnsupportedControlFlow, string? site = null)
     {
-        // Partial construction can leave unfinished dispatch blocks.
         RepositoryParameterGuard.ThrowIfInvalid(structural.IsDefault, nameof(structural));
         if (site != null)
         { structural = _context.Factory.CreateOperation(IrOperationSites.Incomplete(site)); }
@@ -327,9 +309,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         else if (source.ConditionKind != ControlFlowConditionKind.None && source.BranchValue is { } condition &&
                  branch != null && source.ConditionalSuccessor is { } conditionalBranch)
         {
-            // Roslyn may fold a rethrow/finally completion into one edge of a
-            // conditional block. Its guard (and mutations) must execute before
-            // selecting that terminal edge; it is not an unconditional leave.
             var value = Condition(condition, block);
             var fall = RegionConditionalTarget(source, branch, site);
             var conditional = RegionConditionalTarget(source, conditionalBranch, site);
@@ -341,8 +320,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             if (source.BranchValue is { } expression && _context.Result is { } result)
             {
-                // As on the ordinary path, a generic or widened value bridges
-                // to the result's declared type.
                 var value = Value(expression, block);
                 _builder.Assign(value.Continuation, site, result, Bridge(value.Value, _context.Factory.GetVariableInfo(result).Type));
                 block = value.Continuation;
@@ -391,8 +368,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         { throw new RegionIncompleteException(); }
     }
 
-    // Nonvoid C# cannot fall through to the exit. A typed default return
-    // only closes an infeasible edge that a reachable block still lowers.
     private IrTerm? ImpossibleResult(BasicBlock source)
     {
         return _context.Result is { } result && source.Predecessors.Any(predecessor =>
@@ -421,8 +396,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             _regionRethrows.Add((rethrown, source.EnclosingRegion, caught, site));
             return rethrown;
         }
-        // A conditional CFG edge has no separate thrown operand here. Do not
-        // infer throw-null or a captured return value from the Boolean guard.
         throw new RegionIncompleteException();
     }
 
@@ -444,8 +417,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return RegionExceptionSearch(source, token); }
         var throughFinally = ImmutableArray.CreateBuilder<ControlFlowRegion>();
         var target = _regionExceptionalExit;
-        // A nested CFG root can link to declaration regions in another graph.
-        // Only this graph's handlers and finally regions belong to this search.
         for (var region = source; region != null && region != _regionGraph.Root; region = region.EnclosingRegion)
         {
             SpendRegion();
@@ -478,8 +449,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             preserveResult: HasEnclosingRegionFinally(source));
     }
 
-    // `throw e`: a null `e` throws NullReferenceException instead. The thrown
-    // exception's static type selects handlers.
     private void ExplicitThrow(IOperation thrown, IrBlockId block, Func<RegionExceptionToken, IrBlockId> target)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -487,7 +456,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         thrown = CSharpOperationSemantics.ThrownOperand(thrown);
         if (CSharpOperationSemantics.ThrownType(compilation, thrown) is not { } type)
         { throw new RegionIncompleteException(); }
-        // A thrown `new X(...)` has exact runtime type X and is never null.
         var exact = thrown is IObjectCreationOperation;
         var value = Value(thrown, block);
         block = value.Continuation;
@@ -505,13 +473,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         _builder.Throw(block, site, IrExceptionKind.Explicit, target(Token(IrExceptionKind.Explicit, site)));
     }
 
-    // An Unknown exception is caught by Exception/Object handlers; whether a
-    // narrower handler catches it is not known (null), and the search then
-    // chooses either way. An explicit exception of static type S is caught by
-    // a handler for T when S derives from T. A narrower T may match only
-    // when the runtime type is not known exactly (for example, `throw e`).
-    // Declaration symbols compare open types as written: E<U> looks unrelated
-    // to E<int> yet is that type when U is int, so only closed types exclude.
     private bool? Catches(ControlFlowRegion handler, RegionExceptionToken token)
     {
         var kinds = _regionCatchKinds[handler];
@@ -521,7 +482,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             var caught = handler.ExceptionType;
             if (caught == null || caught.SpecialType == SpecialType.System_Object)
             { return true; }
-            // Runtime identity: E<(int a, int b)> is E<(int, int)> on the CLR.
             var derives = CompilerIdentityBridge.DerivesAtRuntime(thrown, caught);
             if (derives == true)
             { return true; }
@@ -562,9 +522,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         entry = RegionBlock("finally:entry");
         if (!preserveResult && _context.Result is { } result)
         {
-            // All incoming edges define the hidden return storage for SSA.
-            // Only a return continuation observes it, and that edge captured
-            // the actual value before entering finally.
             var type = _context.Factory.GetVariableInfo(result).Type;
             IrTerm filler = CSharpOperationSemantics.DefaultValue(_context.Factory, type);
             _builder.Assign(entry, site, result, filler);
@@ -629,8 +586,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             var continued = RegionBlock("finally:continue");
             if (transfer.Exception is { } exception)
             {
-                // A mixed normal/exceptional join has no unconditional pending
-                // exception. Resume the captured original kind AND operation.
                 _builder.Throw(continued, exception.Site, exception.Kind, transfer.Target);
             }
             else
@@ -673,7 +628,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         for (var ordinal = regions.Length - 1; ordinal >= 0; ordinal--)
         {
             SpendRegion();
-            // Every chain uses this graph's finally regions, registered before body lowering.
             target = EnterRegionFinally(_regionFinallys[regions[ordinal]], target, site, exception, preserveResult);
         }
         return target;
@@ -681,7 +635,6 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private RegionFinally EnclosingRegionFinally(ControlFlowRegion source)
     {
-        // After filter dispatch, SEH callers are inside a registered finally.
         for (var region = source; ; region = region.EnclosingRegion!)
         {
             SpendRegion();
@@ -692,9 +645,6 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private bool HasEnclosingRegionFinally(ControlFlowRegion source)
     {
-        // Every executing finally entry defined hidden Result by return
-        // capture or the typed filler. Nested leaves must retain that value,
-        // including an inner fault caught before the outer finally completes.
         source = RepositoryParameterGuard.NotNull(source, nameof(source));
         for (var region = source; region != null; region = region.EnclosingRegion)
         {

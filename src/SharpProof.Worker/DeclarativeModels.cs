@@ -4,7 +4,8 @@ internal sealed partial record WorkerInputSnapshot(
     CompilerManifestArtifact CompilerManifest,
     ImmutableArray<CompilerCallablePreparation> Callables,
     string ArtifactDigest,
-    string InputHash)
+    string InputHash,
+    WorkerCacheIdentity Identity)
 {
     public CompilerManifestArtifact CompilerManifest { get; init; } = CompilerManifest ?? throw new ArgumentNullException(nameof(CompilerManifest));
     public ImmutableArray<CompilerCallablePreparation> Callables { get; init; } = Callables.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(Callables)) : Callables;

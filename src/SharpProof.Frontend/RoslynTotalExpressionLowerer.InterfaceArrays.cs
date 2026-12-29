@@ -63,8 +63,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { return Approximate(operation, stored.Value.Continuation, stored.Value.Classification.Abstention); }
             block = stored.Value.Continuation;
         }
-        // Like a method call, the setter evaluates its value before dereferencing
-        // the receiver. Bounds faults follow the null check.
         var guard = CSharpOperationSemantics.ArrayCollectionGuard(_factory, array.Value, index.Value);
         block = ApplyRule(operation, new TotalScalarRule(_factory.Boolean(true), [guard.Throws[0]], guard.Classification), block).Continuation;
         block = ArrayInterfaceBoundsEffects(property.Property, operation, index.Value, guard.Throws[1].Condition, block);
@@ -84,8 +82,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { read = new(_factory.SequenceAccess(array.Value, index.Value), block, FrontendSubsetClassification.Exact); }
         if (operation is IIncrementOrDecrementOperation or ICompoundAssignmentOperation)
         {
-            // A compound setter reads before its RHS. Capture that value even
-            // when the RHS writes the same cell or rebinds the receiver/index.
             read = Pin(operation, read);
             TotalBodyValue next;
             if (operation is IIncrementOrDecrementOperation increment)
@@ -104,8 +100,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             }
             if (next.Classification.IsExact)
             {
-                // Both accessor calls use the captured receiver/index. Scalar
-                // SZ-array length and bounds cannot change between the calls.
                 _builder!.ElementStore(next.Continuation, _context.Site(operation), array.Value, index.Value, next.Value);
                 if (operation is IIncrementOrDecrementOperation { IsPostfix: true })
                 { return new(read.Value, next.Continuation, next.Classification); }
@@ -123,8 +117,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var invalid = _builder!.CreateBlock("interface-array:invalid-index");
         var continuation = _builder.CreateBlock("interface-array:checked-index");
         _builder.Branch(block, site, outside, invalid, continuation);
-        // Resource lookup can invoke user CultureInfo callbacks. Those callbacks
-        // may mutate reachable state or throw before the intended bounds fault.
         var effects = IrOpaqueCallSite.WithCapabilities(IrOpaqueCallEffects.All | IrOpaqueCallEffects.ReadsAmbient, int.MaxValue);
         if (ShadowCallSkeleton)
         {
@@ -141,8 +133,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         _builder.Havoc(invalid, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, mayThrow);
         invalid = ApplyRule(operation, new TotalScalarRule(_factory.Boolean(true),
             [new(IrExceptionKind.Unknown, _factory.Variable(mayThrow))], FrontendSubsetClassification.Exact), invalid).Continuation;
-        // Cache initialization is possible, not a guaranteed observable write.
-        // An approximation guards it so replay cannot invent an exact impurity.
         var mayWrite = _context.Temporary(_factory.BooleanType);
         _builder.Havoc(invalid, _context.OpaqueCallSite(operation, IrOpaqueCallEffects.Writes, "interface-array:cache"),
             IrHavocKind.Variables, IrHavocOrigin.Approximation, mayWrite);

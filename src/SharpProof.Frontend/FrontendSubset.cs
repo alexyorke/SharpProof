@@ -172,7 +172,7 @@ internal sealed partial class FrontendProgramLoweringResult
         ImmutableDictionary<IrCallInstruction, IMethodSymbol>.Empty;
     internal object? TotalOrigin { get; }
     internal FrontendProgramLoweringResult(
-        IrProgram program, FrontendSubsetClassification classification /* SPINT001: all values valid - every classification, including default Exact, is valid */,
+        IrProgram program, FrontendSubsetClassification classification,
         ImmutableArray<FrontendVariableBinding> variables, ImmutableArray<IrVarId> captures,
         ImmutableArray<FrontendProgramAbstention> abstentions, object totalOrigin)
         : this(program, classification, variables, captures, abstentions)
@@ -186,7 +186,7 @@ internal sealed partial class FrontendProgramLoweringResult
 
     internal FrontendProgramLoweringResult(
         IrProgram program,
-        FrontendSubsetClassification classification /* SPINT001: all values valid - every classification, including default Exact, is valid */,
+        FrontendSubsetClassification classification,
         ImmutableArray<FrontendVariableBinding> variables,
         ImmutableArray<IrVarId> captures,
         ImmutableArray<FrontendProgramAbstention> abstentions)

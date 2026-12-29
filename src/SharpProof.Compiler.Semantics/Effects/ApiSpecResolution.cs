@@ -140,7 +140,6 @@ internal sealed class ApiSpecResolver(ApiSpecTable table)
                      static candidate => candidate.Symbol, SymbolEqualityComparer.Default))
         {
             using var candidates = group.GetEnumerator();
-            // GroupBy emits a group only after encountering its first element.
             candidates.MoveNext();
             var first = candidates.Current;
             if (!candidates.MoveNext())
@@ -311,8 +310,6 @@ internal sealed class ApiSpecResolver(ApiSpecTable table)
             return (false, false, ApiSpecReferenceFamily.Unspecified, string.Empty);
         }
 
-        // Many templates share a containing assembly; its reference family
-        // depends only on the assembly, so classify it once per table.
         if (!referenceFamilies.TryGetValue(assembly, out var classified))
         {
             var reference = compilation.GetMetadataReference(assembly) as PortableExecutableReference;

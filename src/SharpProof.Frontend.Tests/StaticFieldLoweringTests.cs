@@ -8,53 +8,59 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// Static field accesses whose type has an effectful initializer:
-// - Own-type reads, writes, compound mutations, flow-captured stores, volatile
-//   reads, and static field-like events are covered by the root's entry
-//   classification.
-// - Cross-type reads on a type with an explicit static constructor (no
-//   beforefieldinit) run that constructor as an opaque call at the read site
-//   when unknown initializer calls are admitted, marking initialization effects
-//   incomplete.
-// - Cross-type reads on beforefieldinit types remain refused.
 [TestFixture]
 public sealed class StaticFieldLoweringTests
 {
     private const string ExtraTypes =
-        "public static class ExplicitInit { public static readonly int Value; static ExplicitInit() { Value = System.Environment.ProcessorCount; System.Console.WriteLine(); } } " +
-        "public static class BeforeFieldInit { public static readonly int Value = Create(); private static int Create() { System.Console.WriteLine(); return 1; } } " +
-        "public static class EventHolder { public static event System.Action? OnTick; static EventHolder() { System.Console.WriteLine(); } } " +
-        "public static class PlainStatic { public static string? Text; public static System.DateTime Stamp; }";
+        "public static class ExplicitInit { public static readonly int Value; static ExplicitInit() { Value = System.Environment.ProcessorCount; System.Console.WriteLine(); } } "
+        + "public static class BeforeFieldInit { public static readonly int Value = Create(); private static int Create() { System.Console.WriteLine(); return 1; } } "
+        + "public static class EventHolder { public static event System.Action? OnTick; static EventHolder() { System.Console.WriteLine(); } } "
+        + "public static class PlainStatic { public static string? Text; public static System.DateTime Stamp; }";
 
     [TestCase("public class Holder { private static readonly object Value; static Holder() { Value = new object(); } }")]
     [TestCase("public class Holder { public static readonly System.IDisposable Value; static Holder() { Value = null; } }")]
     [TestCase("public class Holder { internal static readonly int[] Value; static Holder() { Value = new int[2]; } }")]
-    [TestCase("public class Holder { private static readonly string Value; private static bool Flag; static Holder() { Value = Flag ? \"yes\" : \"no\"; } }")]
-    [TestCase("""
-            public class Holder<T>
-            {
-                internal static readonly System.Collections.Generic.IEnumerable<T> Value;
-                static Holder() { Value = Lookup.Get(typeof(T)) as System.Collections.Generic.IEnumerable<T>; }
-            }
-            public static class Lookup { public static object Get(System.Type type) => null; }
-            """)]
-    public void StaticConstructorStoresAreStaticEffects(string source)
+    [TestCase(
+        "public class Holder { private static readonly string Value; private static bool Flag; static Holder() { Value = Flag ? \"yes\" : \"no\"; } }"
+    )]
+    [TestCase(
+        """
+        public class Holder<T>
+        {
+            internal static readonly System.Collections.Generic.IEnumerable<T> Value;
+            static Holder() { Value = Lookup.Get(typeof(T)) as System.Collections.Generic.IEnumerable<T>; }
+        }
+        public static class Lookup { public static object Get(System.Type type) => null; }
+        """
+    )]
+    public async Task StaticConstructorStoresAreStaticEffects(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        var lowering = LowerStaticConstructor(source);
+
+        var lowering = await LowerStaticConstructorAsync(source);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var writes = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>();
+
         Assert.That(writes.Single().Region, Is.EqualTo(IrWriteRegion.Static));
     }
 
     [Test]
-    public void StaticConstructorEvaluatesCallsBeforePublishingTheReference()
+    public async Task StaticConstructorEvaluatesCallsBeforePublishingTheReference()
     {
-        var lowering = LowerStaticConstructor("public class Holder { private static readonly string Value; " +
-            "static Holder() { Value = System.Environment.GetEnvironmentVariable(\"KEY\"); } }");
+        var lowering = await LowerStaticConstructorAsync(
+            "public class Holder { private static readonly string Value; "
+                + "static Holder() { Value = System.Environment.GetEnvironmentVariable(\"KEY\"); } }"
+        );
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
-        var effects = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
-            .Where(static instruction => instruction is IrCallInstruction or IrWriteInstruction).ToArray();
+
+        var effects = lowering
+            .Program.Blocks.SelectMany(static block => block.Instructions)
+            .Where(static instruction => instruction is IrCallInstruction or IrWriteInstruction)
+            .ToArray();
+
         Assert.That(effects, Has.Length.EqualTo(2));
         Assert.That(effects[0], Is.TypeOf<IrCallInstruction>());
         Assert.That(effects[1], Is.TypeOf<IrWriteInstruction>());
@@ -75,124 +81,196 @@ public sealed class StaticFieldLoweringTests
             public class Foreign { public static readonly object Value; }
             public class Cache<T> { public static readonly object Value; static Cache() { } }
             """;
-        var compilation = CSharpCompilation.Create("Holder", [CSharpSyntaxTree.ParseText(source)],
-            TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var compilation = CSharpCompilation.Create(
+            "Holder",
+            [CSharpSyntaxTree.ParseText(source)],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         var owner = compilation.GetTypeByMetadataName("Holder")!;
         var value = owner.GetMembers("Value").OfType<IFieldSymbol>().Single();
         var constructor = new RoslynTotalExpressionLowerer(new TotalLoweringContext(new IrFactory(), owner.StaticConstructors.Single()));
-        var other = new RoslynTotalExpressionLowerer(new TotalLoweringContext(new IrFactory(), owner.GetMembers("Other").OfType<IMethodSymbol>().Single()));
+        var other = new RoslynTotalExpressionLowerer(
+            new TotalLoweringContext(new IrFactory(), owner.GetMembers("Other").OfType<IMethodSymbol>().Single())
+        );
+
         Assert.That(constructor.IsInitializedStaticWrite(value, simpleAssignment: true), Is.True);
         Assert.That(constructor.IsInitializedStaticWrite(value), Is.False);
         Assert.That(other.IsInitializedStaticWrite(value, simpleAssignment: true), Is.False);
-        Assert.That(constructor.IsInitializedStaticWrite(owner.GetMembers("PerThread").OfType<IFieldSymbol>().Single(), simpleAssignment: true), Is.False);
-        Assert.That(constructor.IsInitializedStaticWrite(owner.GetMembers("Number").OfType<IFieldSymbol>().Single(), simpleAssignment: true), Is.False);
+        Assert.That(
+            constructor.IsInitializedStaticWrite(owner.GetMembers("PerThread").OfType<IFieldSymbol>().Single(), simpleAssignment: true),
+            Is.False
+        );
+        Assert.That(
+            constructor.IsInitializedStaticWrite(owner.GetMembers("Number").OfType<IFieldSymbol>().Single(), simpleAssignment: true),
+            Is.False
+        );
+
         var foreign = compilation.GetTypeByMetadataName("Foreign")!.GetMembers("Value").OfType<IFieldSymbol>().Single();
+
         Assert.That(constructor.IsInitializedStaticWrite(foreign, simpleAssignment: true), Is.False);
+
         var cache = compilation.GetTypeByMetadataName("Cache`1")!;
         var generic = new RoslynTotalExpressionLowerer(new TotalLoweringContext(new IrFactory(), cache.StaticConstructors.Single()));
-        var closed = cache.Construct(compilation.GetSpecialType(SpecialType.System_Int32)).GetMembers("Value").OfType<IFieldSymbol>().Single();
+        var closed = cache
+            .Construct(compilation.GetSpecialType(SpecialType.System_Int32))
+            .GetMembers("Value")
+            .OfType<IFieldSymbol>()
+            .Single();
+
         Assert.That(generic.IsInitializedStaticWrite(closed, simpleAssignment: true), Is.False);
     }
 
-    private static FrontendProgramLoweringResult LowerStaticConstructor(string source)
+    private static async Task<FrontendProgramLoweringResult> LowerStaticConstructorAsync(string source)
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
-        var compilation = CSharpCompilation.Create("Holder", [tree], TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var syntax = tree.GetRoot(token).DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single();
+        var compilation = CSharpCompilation.Create(
+            "Holder",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        Assert.That(
+            compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
+            Is.Empty
+        );
+        var syntax = (await tree.GetRootAsync(token)).DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(syntax, token)!);
         var graph = ControlFlowGraph.Create(syntax, model, token)!;
         return RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
     }
 
-    [TestCase("int Target() { return S; } private static readonly int S = Init(); private static int Init() { System.Console.WriteLine(); return 1; }")]
-    [TestCase("string Target() { return Name; } private static readonly string Name; static Subject() { Name = \"ok\"; System.Console.WriteLine(); }")]
+    [TestCase(
+        "int Target() { return S; } private static readonly int S = Init(); private static int Init() { System.Console.WriteLine(); return 1; }"
+    )]
+    [TestCase(
+        "string Target() { return Name; } private static readonly string Name; static Subject() { Name = \"ok\"; System.Console.WriteLine(); }"
+    )]
     public void OwnTypeStaticFieldReadLowersEvenWithEffectfulInitializer(string members)
     {
         ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members, ExtraTypes);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
-        var staticReads = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+
+        var staticReads = lowering
+            .Program.Blocks.SelectMany(static block => block.Instructions)
             .OfType<IrHavocInstruction>()
             .Where(havoc => IrOperationSites.ReadsStaticField(subject.Factory, havoc.Operation))
             .ToImmutableArray();
+
         Assert.That(staticReads, Is.Not.Empty);
     }
 
     [Test]
-    public void OwnTypeInstanceMethodStaticFieldReadLowersEvenWithEffectfulInitializer()
+    public async Task OwnTypeInstanceMethodStaticFieldReadLowersEvenWithEffectfulInitializer()
     {
-        const string source = "public class OwnInstance { private static readonly int S = Init(); private static int Init() { System.Console.WriteLine(); return 1; } public int Target() { return S; } }";
+        const string source =
+            "public class OwnInstance { private static readonly int S = Init(); private static int Init() { System.Console.WriteLine(); return 1; } public int Target() { return S; } }";
         var token = TestContext.CurrentContext.CancellationToken;
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "own.cs", cancellationToken: token);
-        var compilation = CSharpCompilation.Create("OwnInstanceSubject", [tree], TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var compilation = CSharpCompilation.Create(
+            "OwnInstanceSubject",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+
         Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var syntax = tree.GetRoot(token).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static m => m.Identifier.ValueText == "Target");
+
+        var syntax = (await tree.GetRootAsync(token))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single(static m => m.Identifier.ValueText == "Target");
         var model = compilation.GetSemanticModel(tree);
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(syntax, token)!);
         var graph = ControlFlowGraph.Create(syntax, model, token)!;
         var lowering = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
-        var staticReads = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+
+        var staticReads = lowering
+            .Program.Blocks.SelectMany(static block => block.Instructions)
             .OfType<IrHavocInstruction>()
             .Where(havoc => IrOperationSites.ReadsStaticField(factory, havoc.Operation))
             .ToImmutableArray();
+
         Assert.That(staticReads, Is.Not.Empty);
     }
 
     [TestCase("void Target(int x) { Counter = x; } private static int Counter; static Subject() { System.Console.WriteLine(); }")]
     [TestCase("int Target() { return ++Counter; } private static int Counter; static Subject() { System.Console.WriteLine(); }")]
     [TestCase("void Target() { Counter++; } private static int Counter; static Subject() { System.Console.WriteLine(); }")]
-    [TestCase("int Target(int x) { Counter += x; return Counter; } private static int Counter; static Subject() { System.Console.WriteLine(); }")]
-    [TestCase("void Target(System.DateTime d) { Stamp = d; } private static System.DateTime Stamp; static Subject() { System.Console.WriteLine(); }")]
-    [TestCase("void Target(System.DateTime d) { Stamp = d; } private static System.DateTime Stamp { get; set; } static Subject() { System.Console.WriteLine(); }")]
-    [TestCase("string Target(string fallback) { return Cached ??= fallback; } private static string? Cached; static Subject() { System.Console.WriteLine(); }")]
-    [TestCase("void Target(bool flag, string a, string b) { Cached = flag ? a : b; } private static string? Cached; static Subject() { System.Console.WriteLine(); }")]
+    [TestCase(
+        "int Target(int x) { Counter += x; return Counter; } private static int Counter; static Subject() { System.Console.WriteLine(); }"
+    )]
+    [TestCase(
+        "void Target(System.DateTime d) { Stamp = d; } private static System.DateTime Stamp; static Subject() { System.Console.WriteLine(); }"
+    )]
+    [TestCase(
+        "void Target(System.DateTime d) { Stamp = d; } private static System.DateTime Stamp { get; set; } static Subject() { System.Console.WriteLine(); }"
+    )]
+    [TestCase(
+        "string Target(string fallback) { return Cached ??= fallback; } private static string? Cached; static Subject() { System.Console.WriteLine(); }"
+    )]
+    [TestCase(
+        "void Target(bool flag, string a, string b) { Cached = flag ? a : b; } private static string? Cached; static Subject() { System.Console.WriteLine(); }"
+    )]
     [TestCase("void Target(bool flag, string a, string b) { PlainStatic.Text = flag ? a : b; }")]
     [TestCase("string Target(string fallback) { return PlainStatic.Text ??= fallback; }")]
     public void StaticFieldWriteAndCapturedStoreEmitStaticWrite(string members)
     {
         ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members, ExtraTypes);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
-        var staticWrites = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+
+        var staticWrites = lowering
+            .Program.Blocks.SelectMany(static block => block.Instructions)
             .OfType<IrWriteInstruction>()
             .Where(static write => write.Region == IrWriteRegion.Static)
             .ToImmutableArray();
+
         Assert.That(staticWrites, Is.Not.Empty);
     }
 
     [Test]
     public void OwnTypeStaticValueCaptureIsNotTreatedAsStoreTarget()
     {
-        const string members = "string Target(bool flag) { return flag ? A : B; } " +
-            "private static readonly string A = Init(); private static readonly string B = Init(); " +
-            "private static string Init() { System.Console.WriteLine(); return \"x\"; }";
+        const string members =
+            "string Target(bool flag) { return flag ? A : B; } "
+            + "private static readonly string A = Init(); private static readonly string B = Init(); "
+            + "private static string Init() { System.Console.WriteLine(); return \"x\"; }";
         using var subject = TypedProgramSubject.Create(members, ExtraTypes);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
     [Test]
     public void OwnTypeVolatileStaticReadLowersWithSynchronization()
     {
-        const string members = "int Target() { return Flag; } private static volatile int Flag; static Subject() { System.Console.WriteLine(); }";
+        const string members =
+            "int Target() { return Flag; } private static volatile int Flag; static Subject() { System.Console.WriteLine(); }";
         using var subject = TypedProgramSubject.Create(members, ExtraTypes);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
-        var calls = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
-            .OfType<IrCallInstruction>().ToImmutableArray();
-        var staticReads = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+
+        var calls = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToImmutableArray();
+        var staticReads = lowering
+            .Program.Blocks.SelectMany(static block => block.Instructions)
             .OfType<IrHavocInstruction>()
             .Where(havoc => IrOperationSites.ReadsStaticField(subject.Factory, havoc.Operation))
             .ToImmutableArray();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(calls, Has.Length.EqualTo(1));
@@ -204,8 +282,9 @@ public sealed class StaticFieldLoweringTests
     [Test]
     public void OwnTypeStaticFieldLikeEventLowersWhileCrossTypeEffectfulStaysRefused()
     {
-        const string ownMembers = "System.Action? Target(System.Action h) { Tick += h; return Tick; } " +
-            "private static event System.Action? Tick; static Subject() { System.Console.WriteLine(); }";
+        const string ownMembers =
+            "System.Action? Target(System.Action h) { Tick += h; return Tick; } "
+            + "private static event System.Action? Tick; static Subject() { System.Console.WriteLine(); }";
         using (var own = TypedProgramSubject.Create(ownMembers, ExtraTypes))
         {
             var lowering = own.LowerSourceCalls(false, opaqueCalls: true);
@@ -228,11 +307,17 @@ public sealed class StaticFieldLoweringTests
     public void InstanceStoresDoNotTriggerAnExplicitStaticConstructor(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
-        using var subject = TypedProgramSubject.Create(member,
-            "public sealed class Box { public int Value; public object Reference; static Box() { System.Console.WriteLine(); } }");
+
+        using var subject = TypedProgramSubject.Create(
+            member,
+            "public sealed class Box { public int Value; public object Reference; static Box() { System.Console.WriteLine(); } }"
+        );
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
         var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+
         Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
         Assert.That(instructions.OfType<IrWriteInstruction>().Single(write => write.IsStore).Region, Is.EqualTo(IrWriteRegion.Parameter));
         Assert.That(lowered.SourceInitializationEffectsComplete, Is.True);
@@ -243,20 +328,28 @@ public sealed class StaticFieldLoweringTests
     public void CrossTypeExplicitStaticConstructorFieldReadEmitsAllEffectsOpaqueCallAndMarksIncomplete(string members)
     {
         ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members, ExtraTypes);
-        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
-        { AdmitsUnknownInitializerCalls = true };
-        var lowering = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsUnknownInitializerCalls = true };
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
-        var calls = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
-            .OfType<IrCallInstruction>().ToImmutableArray();
-        var throws = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
-            .OfType<IrThrowInstruction>().ToImmutableArray();
-        var staticReads = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+
+        var calls = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToImmutableArray();
+        var throws = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrThrowInstruction>().ToImmutableArray();
+        var staticReads = lowering
+            .Program.Blocks.SelectMany(static block => block.Instructions)
             .OfType<IrHavocInstruction>()
             .Where(havoc => IrOperationSites.ReadsStaticField(subject.Factory, havoc.Operation))
             .ToImmutableArray();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(lowering.SourceInitializationEffectsComplete, Is.False);
@@ -274,11 +367,21 @@ public sealed class StaticFieldLoweringTests
     public void BeforeFieldInitAndDisallowedUnknownInitializerCrossTypeReadsStayRefused(string members, bool admitUnknownInitializers)
     {
         ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members, ExtraTypes);
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
-        { AdmitsUnknownInitializerCalls = admitUnknownInitializers };
-        var lowering = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        {
+            AdmitsUnknownInitializerCalls = admitUnknownInitializers,
+        };
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+
         Assert.That(lowering.IsExact, Is.False);
         Assert.That(lowering.SourceInitializationEffectsComplete, Is.True);
     }

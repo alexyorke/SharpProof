@@ -32,10 +32,10 @@ internal sealed class MacOsHostContract
         this.loadLibrary = loadLibrary ?? NativeLibrary.Load;
     }
 
-    internal ContainerContractInfo ValidateRequired()
+    internal async Task<ContainerContractInfo> ValidateRequiredAsync(CancellationToken cancellationToken)
     {
         var rid = RequireRuntimeIdentifier();
-        using var catalog = ReadToolchain();
+        using var catalog = await ReadToolchainAsync(cancellationToken).ConfigureAwait(false);
         var root = catalog.RootElement;
         var z3 = root.GetProperty("z3");
         var mac = root.GetProperty("macos").GetProperty(rid == "osx-arm64" ? "arm64" : "x64");
@@ -49,63 +49,63 @@ internal sealed class MacOsHostContract
             root.GetProperty("support").GetProperty("verifierPackageId").GetString()!);
     }
 
-    internal string ResolveZ3LibraryRequired()
+    internal async Task<string> ResolveZ3LibraryRequiredAsync(CancellationToken cancellationToken)
     {
-        var contract = ValidateRequired();
+        var contract = await ValidateRequiredAsync(cancellationToken).ConfigureAwait(false);
         var (tools, runtimeFolder) = GetPackageToolsDirectory();
         var library = Path.GetFullPath(Path.Combine(tools, "native", contract.Platform, "libz3.dylib"));
-        using var verifiedNative = NativePayloadCache.OpenVerifiedNativeLibrary(
+        await using var verifiedNative = await NativePayloadCache.OpenVerifiedNativeLibraryAsync(
             library,
             contract.Z3LibraryBytes,
             contract.Z3LibrarySha256,
             missingMessage: "The SharpProof macOS Z3 native payload is missing.",
-            digestMismatchMessage: "The SharpProof macOS Z3 native payload does not match its pinned digest.");
-        using var catalog = ReadToolchain();
+            digestMismatchMessage: "The SharpProof macOS Z3 native payload does not match its pinned digest.",
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+        using var catalog = await ReadToolchainAsync(cancellationToken).ConfigureAwait(false);
         var managed = catalog.RootElement.GetProperty("z3");
-        ValidatePayload(
+        await ValidatePayloadAsync(
             PackageAssemblyResolver.ResolveManagedZ3Path(tools, runtimeFolder),
             managed.GetProperty("managedAssemblyBytes").GetInt64(),
             managed.GetProperty("managedAssemblySha256").GetString()!,
-            "managed");
+            "managed",
+            cancellationToken).ConfigureAwait(false);
         return verifiedNative.Name;
     }
 
-    internal string GetZ3LibrarySha256Required()
+    internal async Task<string> GetZ3LibrarySha256RequiredAsync(CancellationToken cancellationToken)
     {
-        _ = ResolveZ3LibraryRequired();
-        return ValidateRequired().Z3LibrarySha256;
+        _ = await ResolveZ3LibraryRequiredAsync(cancellationToken).ConfigureAwait(false);
+        return (await ValidateRequiredAsync(cancellationToken).ConfigureAwait(false)).Z3LibrarySha256;
     }
 
-    internal IntPtr LoadZ3LibraryRequired()
+    internal async Task<IntPtr> LoadZ3LibraryRequiredAsync(CancellationToken cancellationToken)
     {
-        var library = ResolveZ3LibraryRequired();
-        var contract = ValidateRequired();
-        // Load a private snapshot, not the package pathname that another restore
-        // may replace after validation. Revalidate the copied bytes before dyld
-        // sees them, then remove the name once the image has been mapped.
+        var library = await ResolveZ3LibraryRequiredAsync(cancellationToken).ConfigureAwait(false);
+        var contract = await ValidateRequiredAsync(cancellationToken).ConfigureAwait(false);
         var directory = NativeStagingDirectory.CreateSubdirectory();
         var snapshot = Path.Combine(directory.FullName, "libz3.dylib");
         try
         {
-            using (var source = new FileStream(library, FileMode.Open, FileAccess.Read, FileShare.Read))
-            using (var destination = new FileStream(snapshot, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            await using (var source = new FileStream(library, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            await using (var destination = new FileStream(snapshot, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous))
             {
                 _ = source.Length == contract.Z3LibraryBytes
                     ? true : throw new InvalidDataException("The SharpProof macOS Z3 native payload does not match its pinned length.");
                 var remaining = contract.Z3LibraryBytes;
                 var buffer = new byte[81920];
                 int count;
-                while (remaining > 0 && (count = source.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining))) != 0)
+                while (remaining > 0 && (count = await source.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, remaining)), cancellationToken).ConfigureAwait(false)) != 0)
                 {
-                    destination.Write(buffer, 0, count);
+                    await destination.WriteAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
                     remaining -= count;
                 }
-                // Neither shorter nor longer than the pinned length.
-                _ = remaining == 0 && source.ReadByte() == -1
+                var trailing = new byte[1];
+                _ = remaining == 0 && await source.ReadAsync(trailing, cancellationToken).ConfigureAwait(false) == 0
                     ? true : throw new InvalidDataException("The SharpProof macOS Z3 native payload changed during capture.");
+                await destination.FlushAsync(cancellationToken).ConfigureAwait(false);
                 destination.Flush(flushToDisk: true);
             }
-            ValidatePayload(snapshot, contract.Z3LibraryBytes, contract.Z3LibrarySha256, "native");
+            await ValidatePayloadAsync(snapshot, contract.Z3LibraryBytes, contract.Z3LibrarySha256, "native", cancellationToken).ConfigureAwait(false);
 #if NET7_0_OR_GREATER
             if (!OperatingSystem.IsWindows())
             { File.SetUnixFileMode(snapshot, UnixFileMode.UserRead | UnixFileMode.UserExecute); }
@@ -148,14 +148,14 @@ internal sealed class MacOsHostContract
         return (Path.GetDirectoryName(assemblyDirectory)!, runtimeFolder);
     }
 
-    private static void ValidatePayload(string path, long bytes, string sha256, string kind)
+    private static async Task ValidatePayloadAsync(string path, long bytes, string sha256, string kind, CancellationToken cancellationToken)
     {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            using var sha = SHA256.Create();
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            var digest = await NativePayloadCache.ComputeSha256HexAsync(stream, cancellationToken).ConfigureAwait(false);
             if (stream.Length != bytes ||
-                !string.Equals(Convert.ToHexString(sha.ComputeHash(stream)), sha256,
+                !string.Equals(digest, sha256,
                     StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidDataException("The SharpProof macOS Z3 " + kind + " payload does not match its pinned digest.");
@@ -167,11 +167,11 @@ internal sealed class MacOsHostContract
         }
     }
 
-    private JsonDocument ReadToolchain()
+    private async Task<JsonDocument> ReadToolchainAsync(CancellationToken cancellationToken)
     {
-        using var stream = openToolchain() ??
+        await using var stream = openToolchain() ??
             throw new InvalidDataException("The SharpProof host assembly has no embedded toolchain contract.");
-        return JsonDocument.Parse(stream);
+        return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     private static Stream? OpenEmbeddedToolchain()

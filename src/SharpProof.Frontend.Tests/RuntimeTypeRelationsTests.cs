@@ -4,8 +4,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// Whether an object of one runtime type converts to a tested type, as the CLR decides it, where C# says the same.
-// A pair the two could disagree on is unknown, which the encoder and replay treat as unregistered.
 [TestFixture]
 public sealed class RuntimeTypeRelationsTests
 {
@@ -42,27 +40,40 @@ public sealed class RuntimeTypeRelationsTests
 
     private static readonly Lazy<(CSharpCompilation Compilation, Dictionary<string, ITypeSymbol> Types)> Subject = new(static () =>
     {
-        var compilation = CSharpCompilation.Create("Relations", [CSharpSyntaxTree.ParseText(Source)],
-            [MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+        var compilation = CSharpCompilation.Create(
+            "Relations",
+            [CSharpSyntaxTree.ParseText(Source)],
+            [
+                MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
                 MetadataReference.CreateFromFile(typeof(System.Collections.Generic.IList<>).Assembly.Location),
                 MetadataReference.CreateFromFile(typeof(System.Collections.IEnumerable).Assembly.Location),
-                MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("System.Runtime").Location)],
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
-        var fields = compilation.GetTypeByMetadataName("Fields`1")!.GetMembers().OfType<IFieldSymbol>()
+                MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("System.Runtime").Location),
+            ],
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true)
+        );
+        var fields = compilation
+            .GetTypeByMetadataName("Fields`1")!
+            .GetMembers()
+            .OfType<IFieldSymbol>()
             .ToDictionary(static field => field.Name, static field => field.Type, StringComparer.Ordinal);
         return (compilation, fields);
     });
 
-    // The kind: R reference test, B box test, U unbox test.
     private static bool? Converts(string runtime, bool box, string target, char kind)
     {
         var (compilation, types) = Subject.Value;
-        return RuntimeTypeRelations.Converts(compilation, types[runtime], box, types[target], kind switch
-        {
-            'R' => RuntimeTypeRelations.TestKind.Reference,
-            'B' => RuntimeTypeRelations.TestKind.Box,
-            _ => RuntimeTypeRelations.TestKind.Unbox
-        });
+        return RuntimeTypeRelations.Converts(
+            compilation,
+            types[runtime],
+            box,
+            types[target],
+            kind switch
+            {
+                'R' => RuntimeTypeRelations.TestKind.Reference,
+                'B' => RuntimeTypeRelations.TestKind.Box,
+                _ => RuntimeTypeRelations.TestKind.Unbox,
+            }
+        );
     }
 
     [TestCase("StringArray", false, "O", 'R', true)]
@@ -98,7 +109,6 @@ public sealed class RuntimeTypeRelationsTests
     [TestCase("BaseValue", false, "DerivedValue", 'R', false)]
     [TestCase("ThingValue", false, "ThingInterface", 'R', true)]
     [TestCase("OtherValue", false, "ThingInterface", 'R', false)]
-    // The object's own code says which other interfaces it has; the runtime ignores the interface on a box.
     [TestCase("CastableValue", false, "ThingInterface", 'R', null)]
     [TestCase("CastableValue", true, "ThingInterface", 'R', false)]
     [TestCase("CastableValue", false, "BaseValue", 'R', false)]
@@ -124,18 +134,28 @@ public sealed class RuntimeTypeRelationsTests
     [TestCase("DerivedValue", true, "BaseValue", 'U', false)]
     [TestCase("I", true, "Str", 'U', false)]
     [TestCase("DateArray", true, "DateArray", 'U', true)]
-    public void AnObjectConvertsToATestedTypeAsTheClrDecidesWhereCSharpAgrees(string runtime, bool box, string target, char kind, object? expected)
+    public void AnObjectConvertsToATestedTypeAsTheClrDecidesWhereCSharpAgrees(
+        string runtime,
+        bool box,
+        string target,
+        char kind,
+        object? expected
+    )
     {
-        System.ArgumentNullException.ThrowIfNull(runtime);
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(runtime);
+        ArgumentNullException.ThrowIfNull(target);
+
         Assert.That(Converts(runtime, box, target, kind), Is.EqualTo((bool?)expected));
     }
 
-    // Without a C# compilation a reference test cannot be classified.
     [Test]
     public void AReferenceTestWithoutACompilationIsUnknown()
     {
         var types = Subject.Value.Types;
-        Assert.That(RuntimeTypeRelations.Converts(null, types["DerivedValue"], false, types["BaseValue"], RuntimeTypeRelations.TestKind.Reference), Is.Null);
+
+        Assert.That(
+            RuntimeTypeRelations.Converts(null, types["DerivedValue"], false, types["BaseValue"], RuntimeTypeRelations.TestKind.Reference),
+            Is.Null
+        );
     }
 }

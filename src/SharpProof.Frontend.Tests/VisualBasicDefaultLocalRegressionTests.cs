@@ -11,24 +11,40 @@ namespace SharpProof.Frontend.Test;
 public sealed class VisualBasicDefaultLocalRegressionTests
 {
     [Test]
-    public void ExactWholeCfgPreservesTheCompiledDefaultIntegerLocal()
+    public async Task ExactWholeCfgPreservesTheCompiledDefaultIntegerLocal()
     {
-        const string source = "Public Class Subject\nPublic Shared Function Target() As Integer\nDim value As Integer\nReturn value\nEnd Function\nEnd Class";
+        const string source =
+            "Public Class Subject\nPublic Shared Function Target() As Integer\nDim value As Integer\nReturn value\nEnd Function\nEnd Class";
         var tree = VisualBasicSyntaxTree.ParseText(source, path: "uninitialized-local.vb");
-        var compilation = VisualBasicCompilation.Create("DefaultLocalSubject", [tree], TestMetadataReferences.Platform,
-            new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optionStrict: OptionStrict.On, optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var compilation = VisualBasicCompilation.Create(
+            "DefaultLocalSubject",
+            [tree],
+            TestMetadataReferences.Platform,
+            new VisualBasicCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                optionStrict: OptionStrict.On,
+                optimizationLevel: OptimizationLevel.Release
+            )
+        );
+
+        CompilationAssert.NoErrors(compilation);
+
         using var image = new MemoryStream();
+
         Assert.That(compilation.Emit(image).Success, Is.True);
+
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("DefaultLocalSubject", isCollectible: true);
         try
         {
             image.Position = 0;
             var method = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
             var actual = method.Invoke(null, null);
-            Assert.That(actual, Is.EqualTo(0));
+            Assert.That(actual, Is.Zero);
             var model = compilation.GetSemanticModel(tree);
-            var syntax = tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().Single();
+            var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+                .DescendantNodes()
+                .OfType<MethodBlockSyntax>()
+                .Single();
             var graph = ControlFlowGraph.Create(syntax, model)!;
             var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
             var factory = new IrFactory();
@@ -42,6 +58,9 @@ public sealed class VisualBasicDefaultLocalRegressionTests
             Assert.That(replay.ConsumedApproximation, Is.False);
             Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(System.Numerics.BigInteger.Zero));
         }
-        finally { runtime.Unload(); }
+        finally
+        {
+            runtime.Unload();
+        }
     }
 }

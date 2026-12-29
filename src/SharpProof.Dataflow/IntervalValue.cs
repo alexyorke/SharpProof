@@ -135,10 +135,6 @@ internal readonly struct IntervalValue : IEquatable<IntervalValue>
             return "bottom";
         }
 
-        // Invariant throughout: under sv-SE or fi-FI the negative sign becomes
-        // U+2212, so a current-culture rendering would vary by machine. The
-        // interpolated Modulus and Remainder need the same treatment as the
-        // bounds, not just the bounds themselves.
         var lower = LowerBound?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "-inf";
         var upper = UpperBound?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "+inf";
         return Modulus switch

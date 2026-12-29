@@ -34,7 +34,6 @@ internal sealed partial class LauncherArguments
                 "method-rlimit",
                 "method-wall-ms",
                 "project-wall-ms",
-                "max-parallelism",
                 "max-expression-depth",
                 "cache-enabled",
                 "cache-directory",
@@ -73,7 +72,6 @@ internal sealed partial class LauncherArguments
             MethodRlimit = Number("method-rlimit", WorkerBudgets.DefaultMethodRlimit),
             MethodWallTimeMilliseconds = Number("method-wall-ms", WorkerBudgets.DefaultMethodWallTimeMilliseconds),
             ProjectWallTimeMilliseconds = Number("project-wall-ms", WorkerBudgets.DefaultProjectWallTimeMilliseconds),
-            MaxParallelism = Number("max-parallelism", WorkerBudgets.MaximumParallelism),
             MaximumExpressionDepth = Number("max-expression-depth", WorkerBudgets.DefaultMaximumExpressionDepth)
         };
     }

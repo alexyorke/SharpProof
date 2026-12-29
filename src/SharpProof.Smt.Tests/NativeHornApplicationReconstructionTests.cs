@@ -25,7 +25,11 @@ public sealed class NativeHornApplicationReconstructionTests
     [TestCase("uge", Z3_decl_kind.Z3_OP_UGEQ, 2, true)]
     [TestCase("ugt", Z3_decl_kind.Z3_OP_UGT, 2, true)]
     public void RealNativeBooleanApplicationsHaveIndependentlyExpectedTruthValues(
-        string operation, Z3_decl_kind expectedKind, int expectedArity, bool expected)
+        string operation,
+        Z3_decl_kind expectedKind,
+        int expectedArity,
+        bool expected
+    )
     {
         var factory = new IrFactory();
         using var context = new Context();
@@ -36,28 +40,30 @@ public sealed class NativeHornApplicationReconstructionTests
         var five = owner.Own(context.MkInt(5));
         var minusOne = owner.Own(context.MkBV(255UL, 8));
         var one = owner.Own(context.MkBV(1UL, 8));
-        var root = owner.Own(operation switch
-        {
-            "and" => context.MkAnd(yes, no, yes),
-            "or" => context.MkOr(no, yes, no),
-            "not" => context.MkNot(yes),
-            "implies" => context.MkImplies(yes, no),
-            "equal" => context.MkEq(two, five),
-            "distinct" => context.MkDistinct(two, five),
-            "le" => context.MkLe(five, two),
-            "lt" => context.MkLt(five, two),
-            "ge" => context.MkGe(five, two),
-            "gt" => context.MkGt(five, two),
-            "sle" => context.MkBVSLE(minusOne, one),
-            "slt" => context.MkBVSLT(minusOne, one),
-            "sge" => context.MkBVSGE(minusOne, one),
-            "sgt" => context.MkBVSGT(minusOne, one),
-            "ule" => context.MkBVULE(minusOne, one),
-            "ult" => context.MkBVULT(minusOne, one),
-            "uge" => context.MkBVUGE(minusOne, one),
-            "ugt" => context.MkBVUGT(minusOne, one),
-            _ => throw new ArgumentOutOfRangeException(nameof(operation))
-        });
+        var root = owner.Own(
+            operation switch
+            {
+                "and" => context.MkAnd(yes, no, yes),
+                "or" => context.MkOr(no, yes, no),
+                "not" => context.MkNot(yes),
+                "implies" => context.MkImplies(yes, no),
+                "equal" => context.MkEq(two, five),
+                "distinct" => context.MkDistinct(two, five),
+                "le" => context.MkLe(five, two),
+                "lt" => context.MkLt(five, two),
+                "ge" => context.MkGe(five, two),
+                "gt" => context.MkGt(five, two),
+                "sle" => context.MkBVSLE(minusOne, one),
+                "slt" => context.MkBVSLT(minusOne, one),
+                "sge" => context.MkBVSGE(minusOne, one),
+                "sgt" => context.MkBVSGT(minusOne, one),
+                "ule" => context.MkBVULE(minusOne, one),
+                "ult" => context.MkBVULT(minusOne, one),
+                "uge" => context.MkBVUGE(minusOne, one),
+                "ugt" => context.MkBVUGT(minusOne, one),
+                _ => throw new ArgumentOutOfRangeException(nameof(operation)),
+            }
+        );
         ImmutableArray<Expr> expectedArguments = operation switch
         {
             "and" => [yes, no, yes],
@@ -66,7 +72,7 @@ public sealed class NativeHornApplicationReconstructionTests
             "implies" => [yes, no],
             "equal" or "distinct" => [two, five],
             "le" or "lt" or "ge" or "gt" => [five, two],
-            _ => [minusOne, one]
+            _ => [minusOne, one],
         };
         AssertApplication(root, expectedKind, expectedArity, expectedArguments);
 
@@ -85,7 +91,12 @@ public sealed class NativeHornApplicationReconstructionTests
     [TestCase("wideadd", Z3_decl_kind.Z3_OP_ADD, 2, 32, 2147483649UL)]
     [TestCase("nested", Z3_decl_kind.Z3_OP_MUL, 2, 32, 21UL)]
     public void RealNativeArithmeticApplicationsPreserveExpectedBitsAndTypes(
-        string operation, Z3_decl_kind expectedKind, int expectedArity, int expectedWidth, ulong expectedBits)
+        string operation,
+        Z3_decl_kind expectedKind,
+        int expectedArity,
+        int expectedWidth,
+        ulong expectedBits
+    )
     {
         var factory = new IrFactory();
         using var context = new Context();
@@ -100,21 +111,23 @@ public sealed class NativeHornApplicationReconstructionTests
         var bvTwo = owner.Own(context.MkBV(2UL, 8));
         var yes = owner.Own(context.MkTrue());
         var sum = owner.Own(context.MkAdd(two, five));
-        Expr root = owner.Own<Expr>(operation switch
-        {
-            "add" => context.MkAdd(two, three, five),
-            "multiply" => context.MkMul(two, three, five),
-            "subtract" => context.MkSub(five, two),
-            "negate" => context.MkUnaryMinus(five),
-            "bvadd" => context.MkBVAdd(minusOne, bvOne),
-            "bvmultiply" => context.MkBVMul(minusOne, bvTwo),
-            "bvsubtract" => context.MkBVSub(minusOne, bvOne),
-            "bvnegate" => context.MkBVNeg(minusOne),
-            "ite" => context.MkITE(yes, wide, one),
-            "wideadd" => context.MkAdd(one, wide),
-            "nested" => context.MkMul(sum, three),
-            _ => throw new ArgumentOutOfRangeException(nameof(operation))
-        });
+        Expr root = owner.Own<Expr>(
+            operation switch
+            {
+                "add" => context.MkAdd(two, three, five),
+                "multiply" => context.MkMul(two, three, five),
+                "subtract" => context.MkSub(five, two),
+                "negate" => context.MkUnaryMinus(five),
+                "bvadd" => context.MkBVAdd(minusOne, bvOne),
+                "bvmultiply" => context.MkBVMul(minusOne, bvTwo),
+                "bvsubtract" => context.MkBVSub(minusOne, bvOne),
+                "bvnegate" => context.MkBVNeg(minusOne),
+                "ite" => context.MkITE(yes, wide, one),
+                "wideadd" => context.MkAdd(one, wide),
+                "nested" => context.MkMul(sum, three),
+                _ => throw new ArgumentOutOfRangeException(nameof(operation)),
+            }
+        );
         ImmutableArray<Expr> expectedArguments = operation switch
         {
             "add" or "multiply" => [two, three, five],
@@ -126,12 +139,15 @@ public sealed class NativeHornApplicationReconstructionTests
             "ite" => [yes, wide, one],
             "wideadd" => [one, wide],
             "nested" => [sum, three],
-            _ => throw new ArgumentOutOfRangeException(nameof(operation))
+            _ => throw new ArgumentOutOfRangeException(nameof(operation)),
         };
         AssertApplication(root, expectedKind, expectedArity, expectedArguments);
         var actual = DecodeGround(factory, root);
+
         Assert.That(actual, Is.TypeOf<IrIntegerTerm>());
+
         var integer = (IrIntegerTerm)actual!;
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(integer.Width, Is.EqualTo(expectedWidth));
@@ -149,22 +165,27 @@ public sealed class NativeHornApplicationReconstructionTests
         var factory = new IrFactory();
         using var context = new Context();
         using var owner = new Z3ExpressionOwner();
-        Expr child = owner.Own<Expr>(childKind switch
-        {
-            "oversized-int" => context.MkInt("9223372036854775808"),
-            "unsupported-bv-width" => context.MkBV(1UL, 128),
-            "real" => context.MkReal("1/2"),
-            _ => throw new ArgumentOutOfRangeException(nameof(childKind))
-        });
-        Expr other = owner.Own<Expr>(childKind switch
-        {
-            "oversized-int" => context.MkInt(0),
-            "unsupported-bv-width" => context.MkBV(0UL, 128),
-            "real" => context.MkReal("0"),
-            _ => throw new ArgumentOutOfRangeException(nameof(childKind))
-        });
+        Expr child = owner.Own<Expr>(
+            childKind switch
+            {
+                "oversized-int" => context.MkInt("9223372036854775808"),
+                "unsupported-bv-width" => context.MkBV(1UL, 128),
+                "real" => context.MkReal("1/2"),
+                _ => throw new ArgumentOutOfRangeException(nameof(childKind)),
+            }
+        );
+        Expr other = owner.Own<Expr>(
+            childKind switch
+            {
+                "oversized-int" => context.MkInt(0),
+                "unsupported-bv-width" => context.MkBV(0UL, 128),
+                "real" => context.MkReal("0"),
+                _ => throw new ArgumentOutOfRangeException(nameof(childKind)),
+            }
+        );
         var root = owner.Own(context.MkEq(child, other));
         AssertApplication(root, Z3_decl_kind.Z3_OP_EQ, 2, [child, other]);
+
         Assert.That(SmtNativeUtilities.DecodeIntegerLiteral(factory, child, out _), Is.Null);
         Assert.That(DecodeGround(factory, root), Is.Null);
     }
@@ -179,22 +200,27 @@ public sealed class NativeHornApplicationReconstructionTests
         var no = owner.Own(context.MkFalse());
         var root = owner.Own(context.MkXor(yes, no));
         AssertApplication(root, Z3_decl_kind.Z3_OP_XOR, 2, [yes, no]);
+
         Assert.That(DecodeGround(factory, root), Is.Null);
     }
 
-    // The only supplied operands are recursively decoded from this very AST's Args.
-    // This closed-term component traversal has no state names or caller substitutes.
     private static IrTerm? DecodeGround(IrFactory factory, Expr expression)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
-        System.ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(factory);
         var literal = SmtNativeUtilities.DecodeIntegerLiteral(factory, expression, out var kind);
         if (kind == Z3_decl_kind.Z3_OP_TRUE)
-        { return factory.Boolean(true); }
+        {
+            return factory.Boolean(true);
+        }
         if (kind == Z3_decl_kind.Z3_OP_FALSE)
-        { return factory.Boolean(false); }
+        {
+            return factory.Boolean(false);
+        }
         if (literal is not null || kind is Z3_decl_kind.Z3_OP_ANUM or Z3_decl_kind.Z3_OP_BNUM)
-        { return literal; }
+        {
+            return literal;
+        }
         var arguments = expression.IsApp ? expression.Args.ToImmutableArray() : ImmutableArray<Expr>.Empty;
         try
         {
@@ -204,16 +230,24 @@ public sealed class NativeHornApplicationReconstructionTests
         finally
         {
             foreach (var argument in arguments)
-            { argument.Dispose(); }
+            {
+                argument.Dispose();
+            }
         }
     }
 
-    private static void AssertApplication(Expr expression, Z3_decl_kind expectedKind, int expectedArity,
-        ImmutableArray<Expr> expectedArguments)
+    private static void AssertApplication(
+        Expr expression,
+        Z3_decl_kind expectedKind,
+        int expectedArity,
+        ImmutableArray<Expr> expectedArguments
+    )
     {
         if (expectedArguments.IsDefault)
-        { throw new ArgumentNullException(nameof(expectedArguments)); }
-        System.ArgumentNullException.ThrowIfNull(expression);
+        {
+            throw new ArgumentNullException(nameof(expectedArguments));
+        }
+        ArgumentNullException.ThrowIfNull(expression);
         using var declaration = expression.FuncDecl;
         var arguments = expression.Args.ToImmutableArray();
         try
@@ -226,12 +260,16 @@ public sealed class NativeHornApplicationReconstructionTests
                 Assert.That(arguments.Length, Is.EqualTo(expectedArguments.Length));
             }
             for (var index = 0; index < arguments.Length; index++)
-            { Assert.That(arguments[index].Equals(expectedArguments[index]), Is.True, $"native child {index}"); }
+            {
+                Assert.That(arguments[index].Equals(expectedArguments[index]), Is.True, $"native child {index}");
+            }
         }
         finally
         {
             foreach (var argument in arguments)
-            { argument.Dispose(); }
+            {
+                argument.Dispose();
+            }
         }
     }
 }

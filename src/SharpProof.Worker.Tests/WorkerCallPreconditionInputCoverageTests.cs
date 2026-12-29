@@ -12,17 +12,24 @@ public sealed class WorkerCallPreconditionInputCoverageTests
     public void OwnedCallPreconditionQueriesRejectOutOfRangeOrdinals(int ordinal)
     {
         var candidate = EnrollSourceControl();
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True,
-            failure.ToString());
-        var exception = Assert.Throws<ArgumentOutOfRangeException>(new Action(() =>
-            plan!.CallPreconditionQueries(ordinal)));
+
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate,
+                out var plan,
+                out var failure,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            failure.ToString()
+        );
+        var exception = Assert.Throws<ArgumentOutOfRangeException>(new Action(() => plan!.CallPreconditionQueries(ordinal)));
 
         Assert.That(exception!.ParamName, Is.EqualTo("ordinal"));
 
-        // The ordinal is rejected before replay inputs are read. No model or
-        // witness is constructed or accepted by this invalid-input call.
-        var replayException = Assert.Throws<ArgumentOutOfRangeException>(new Action(() =>
-            plan!.ReplayCallPrecondition(ordinal, null!, TestContext.CurrentContext.CancellationToken)));
+        var replayException = Assert.Throws<ArgumentOutOfRangeException>(
+            new Action(() => plan!.ReplayCallPrecondition(ordinal, null!, TestContext.CurrentContext.CancellationToken))
+        );
         Assert.That(replayException!.ParamName, Is.EqualTo("ordinal"));
     }
 
@@ -30,8 +37,17 @@ public sealed class WorkerCallPreconditionInputCoverageTests
     public void ValidOrdinalsPreserveTheActualOwnedCallQueries()
     {
         var candidate = EnrollSourceControl();
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True,
-            failure.ToString());
+
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate,
+                out var plan,
+                out var failure,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            failure.ToString()
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -47,10 +63,20 @@ public sealed class WorkerCallPreconditionInputCoverageTests
     public void EveryOriginalCallMarkerRequiresItsOwnedObligationRow()
     {
         var original = EnrollSourceControl();
-        var exception = Assert.Throws<ArgumentException>(new Action(() =>
-            new PassiveCallableCandidate(original.CallableId, original.Program, original.Parameters, original.Result,
-                original.Requires, original.Ensures,
-                callPreconditions: original.CallPreconditions.RemoveAt(1))));
+
+        var exception = Assert.Throws<ArgumentException>(
+            new Action(() =>
+                new PassiveCallableCandidate(
+                    original.CallableId,
+                    original.Program,
+                    original.Parameters,
+                    original.Result,
+                    original.Requires,
+                    original.Ensures,
+                    callPreconditions: original.CallPreconditions.RemoveAt(1)
+                )
+            )
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -61,7 +87,8 @@ public sealed class WorkerCallPreconditionInputCoverageTests
 
     private static PassiveCallableCandidate EnrollSourceControl()
     {
-        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact("""
+        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
+            """
             using SharpProof.Attributes;
             public static class Subject {
                 public static int Target(int value) {
@@ -75,9 +102,16 @@ public sealed class WorkerCallPreconditionInputCoverageTests
                     return value;
                 }
             }
-            """);
+            """
+        );
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var target = preparations.Single(preparation => preparation.Total is { CallPreconditions.Length: 2 });
         var candidate = PassiveCallableArtifactAdapter.Enroll(target);
         using (Assert.EnterMultipleScope())

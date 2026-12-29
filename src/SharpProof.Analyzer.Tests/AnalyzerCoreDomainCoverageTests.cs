@@ -28,15 +28,19 @@ public sealed class AnalyzerCoreDomainCoverageTests
         builder.Assign(reachable, factory.CreateOperation(), value, factory.Integer(0));
         builder.Return(reachable, factory.CreateOperation(), factory.Variable(value));
         var program = builder.Build();
-        var facts = new CoreIrAdvisoryInterpreter(program, [flag, value, text])
-            .Run(ImmutableDictionary<IrVarId, IntervalValue>.Empty);
+        var facts = new CoreIrAdvisoryInterpreter(program, [flag, value, text]).Run(ImmutableDictionary<IrVarId, IntervalValue>.Empty);
+
         Assert.That(facts.Accepted, Is.True);
         Assert.That(facts.Gaps, Is.Empty);
+
         var bottom = facts.RequireOutput(1);
         var normal = facts.RequireOutput(2);
+
         Assert.That(bottom.Reachable, Is.False);
         Assert.That(normal.Reachable, Is.True);
+
         var domain = new CoreIrAdvisoryDomain(factory, [flag, value, text]);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(domain.AreEquivalent(domain.Havoc(bottom), bottom), Is.True);
@@ -45,10 +49,14 @@ public sealed class AnalyzerCoreDomainCoverageTests
             Assert.That(domain.AreEquivalent(domain.Widen(normal, bottom), normal), Is.True);
             Assert.That(domain.AreEquivalent(domain.Join(bottom, normal), normal), Is.True);
             Assert.That(domain.Set(normal, value, IntervalDomain.Instance.Bottom).Reachable, Is.False);
-            Assert.That(domain.SetReference(normal, text, NullnessDomain.Instance.Bottom,
-                SequenceCardinalityDomain.Instance.Empty).Reachable, Is.False);
-            Assert.That(domain.SetReference(normal, text, NullnessDomain.Instance.Top,
-                SequenceCardinalityDomain.Instance.Bottom).Reachable, Is.False);
+            Assert.That(
+                domain.SetReference(normal, text, NullnessDomain.Instance.Bottom, SequenceCardinalityDomain.Instance.Empty).Reachable,
+                Is.False
+            );
+            Assert.That(
+                domain.SetReference(normal, text, NullnessDomain.Instance.Top, SequenceCardinalityDomain.Instance.Bottom).Reachable,
+                Is.False
+            );
         }
         Assert.That(new IrProgramInterpreter(factory).Execute(program).ReturnValue!.Integer, Is.Zero);
     }

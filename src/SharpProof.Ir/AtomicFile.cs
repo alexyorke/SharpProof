@@ -67,9 +67,6 @@ internal static class AtomicFile
         {
             try
             {
-                // The existence check is only a hint.  Either operation can
-                // race with another publisher, so retry the other operation
-                // after a transient IOException.
                 if (File.Exists(destination))
                 {
                     File.Replace(temporary, destination, null);
@@ -83,9 +80,6 @@ internal static class AtomicFile
             }
             catch (IOException) when (attempt + 1 < MaxPublicationAttempts)
             {
-                // A destination can appear between the check and Move, or
-                // disappear between the check and Replace.  Re-evaluate the
-                // destination on the next attempt.
             }
         }
     }
@@ -123,10 +117,6 @@ internal static class AtomicFile
         return WriteBytesAsync(path, (Utf8.GetBytes(content)).ToImmutableArray(), cancellationToken);
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage(
-        "Performance",
-        "CA1849",
-        Justification = "Flush(true) is required before publishing staged output.")]
     internal static async Task WriteBytesAsync(
         string path, ImmutableArray<byte> content, CancellationToken cancellationToken)
     {
@@ -138,6 +128,7 @@ internal static class AtomicFile
         {
             await stream.WriteAsync(content.ToArray(), 0, content.Length, cancellationToken)
                 .ConfigureAwait(false);
+            await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
             stream.Flush(true);
         }
 

@@ -4,8 +4,6 @@ using System.Text.Json;
 
 namespace SharpProof.Worker.Protocol;
 
-// Formats counterexample model values into readable C#-style literals without
-// altering the canonical wire representation in result.json.
 internal static class WorkerModelValueFormatter
 {
     internal static string Format(WorkerModelValue modelValue)

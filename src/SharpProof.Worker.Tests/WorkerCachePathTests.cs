@@ -10,8 +10,6 @@ public sealed class WorkerCachePathTests
     [Test]
     public void ResolveRejectsNullProjectDirectory()
     {
-        Assert.That(
-            (Action)(() => WorkerCachePath.Resolve(null, null!)),
-            Throws.ArgumentNullException);
+        Assert.That((Action)(() => WorkerCachePath.Resolve(null, null!)), Throws.TypeOf<ArgumentNullException>());
     }
 }

@@ -10,8 +10,6 @@ internal sealed record NativeResourceStackBound(ResourceExpression Depth, Resour
 
 internal sealed record NativeResourceStackCheck(NativeResourceStackBound? Bounds, string? UnknownReason);
 
-// Logical source activation records, not JIT frame sizes or process stack usage.
-// This kernel has no publication authority; compiler ownership is checked by callers.
 internal static class NativeResourceStackVerifier
 {
     internal const string ModelId = WorkerResourceModels.StackCostModel;
@@ -71,8 +69,6 @@ internal static class NativeResourceStackVerifier
                 { return body; }
                 if (active is null)
                 { throw new InvalidDataException("ResourceStackRecursiveFrameMissing"); }
-                // Prefix calls finish before the next recursive activation. Adding
-                // their maximum to the retained recursive chain is conservative.
                 return new(ResourceExpression.Add(count, body.Depth),
                     ResourceExpression.Add(ResourceExpression.Multiply(count, FrameBytes(active)), body.StorageBytes));
             default:

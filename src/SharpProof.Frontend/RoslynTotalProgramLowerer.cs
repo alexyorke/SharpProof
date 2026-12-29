@@ -1,7 +1,5 @@
 namespace SharpProof.Frontend;
 
-// Candidate scalar CFG. The bounded region route is separate from the
-// unchanged ordinary CFG path; unsupported forms remain incomplete.
 internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext context, CancellationToken cancellationToken,
     TotalSourceCallSession? calls = null, bool externalFilterSearch = false,
     Func<IMethodSymbol, bool>? preserveSourceCall = null, ImmutableArray<TotalShadowCallHop> shadowAncestry = default, bool? captureShadowCallAncestry = null)
@@ -56,9 +54,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private CompilerElisionContinuationPlanner _compilerElision = null!;
     private readonly TotalRegionWork _regionWork = new(cancellationToken, calls);
 
-    // Set for a caller that only asks whether the body lowers exactly. An
-    // abstention is never withdrawn, so once one is recorded the result is
-    // inexact whatever the rest of the body lowers to; stop there.
     internal bool StopAtFirstAbstention { get; init; }
 
     private static bool IsCoalescingArrayElement(ITypeSymbol? type)
@@ -86,8 +81,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         return _calls?.IsRoot(_context.Target) != false;
     }
 
-    // Zero outside the initializers of a class a body constructs: they are that
-    // class's code, run under the body being lowered, not the body itself.
     private int _constructionInitializers;
 
     private bool InConstructionInitializer()
@@ -95,11 +88,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         return _constructionInitializers != 0;
     }
 
-    // Whether the first abstention came before any limit was reached.
     internal bool FirstAbstentionWithinBudget { get; private set; }
 
-    // A retry changes which calls expand and how much room their copies get.
-    // If neither decision preceded the first failure, the retry will repeat it.
     internal bool AbstainedBeforeExpansion { get; private set; }
 
     private void Abstain(FrontendProgramAbstention abstention)
@@ -163,20 +153,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         ReserveOwnInstructions(graph);
         var freshReceiver = _context.Target.MethodKind == MethodKind.Constructor &&
             KeepsConstructedReceiver(graph.OriginalOperation, _context.Compilation, 0, _cancellationToken);
-        // Roslyn captures a local or parameter that a branching right-hand
-        // side assigns; every capture of that id names the same variable. A
-        // ref or out parameter of a frame that models it as a variable is
-        // such a variable too: a store through the capture is the store to the
-        // parameter, which the final pass reports as a write the caller sees.
         Dictionary<CaptureId, (ISymbol? Symbol, bool Conflict)>? storageCaptures = null;
         foreach (var block in graph.Blocks)
         {
             foreach (var operation in block.Operations)
             {
-                // In Items = { ... }, Roslyn can spill the Items getter before
-                // branching on an Add argument. The same receiver syntax may
-                // serve emitted and omitted elements, so it cannot identify
-                // which getter evaluations to skip.
                 var expression = operation is IExpressionStatementOperation statement ? statement.Operation : operation;
                 if (expression is IInvocationOperation { IsImplicit: true, TargetMethod.Name: "Add" } add &&
                     add.Syntax.Parent?.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax &&
@@ -202,8 +183,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 }
                 else
                 {
-                    // A value from one arm alone cannot identify a merged
-                    // capture as the receiver or as one of its fields.
                     (_mergedCaptures ??= []).Add(capture.Id);
                     if (!existing.Conflict && (symbol == null || !SymbolEqualityComparer.Default.Equals(existing.Symbol, symbol)))
                     { storageCaptures[capture.Id] = (null, true); }
@@ -340,9 +319,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             var block = _blocks[source];
             if (!source.IsReachable && !_captureShadowCallAncestry && _preserveSourceCall == null)
             {
-                // Roslyn retains constant-folded dead arms in the CFG. Keep
-                // their IR blocks typed, but never lower their side effects.
-                // Shadow call skeletons retain dead precondition markers.
                 Return(block, structural, ImpossibleResult(source));
                 continue;
             }
@@ -383,9 +359,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             }
             else if (source.Kind == BasicBlockKind.Exit)
             {
-                // Nonvoid C# fallthrough is rejected by the compiler. A
-                // constant loop can still expose its impossible exit in CFG;
-                // keep that structural return typed, behind its false edge.
                 IrTerm? filler = _context.Result is { } exitResult && source.Predecessors.Any(predecessor => predecessor.Semantics == ControlFlowBranchSemantics.Regular)
                     ? CSharpOperationSemantics.DefaultValue(_context.Factory, _context.Factory.GetVariableInfo(exitResult).Type)
                     : null;
@@ -412,9 +385,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         }
     }
 
-    // The compiler allocates a closure frame where the scope of a captured
-    // variable begins, also on paths that never create the delegate. A frame
-    // the root closure plan does not place is a possible allocation at entry.
     private void EmitClosureFrame(IrBlockId entry, IOperation body, bool includeAnonymous = true)
     {
         RepositoryParameterGuard.ThrowIfInvalid(entry.IsDefault, nameof(entry));
@@ -429,10 +399,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
     private void InitializeVisualBasicLocalStorage(ControlFlowGraph graph, IrBlockId entry, OperationId structural)
     {
-        // Only storage actually referenced during lowering needs an initial
-        // value. Unused, unreachable and compiler-elided declarations keep
-        // their existing admission. VB initializes ordinary local storage
-        // once per invocation, including locals declared inside loops.
         RepositoryParameterGuard.ThrowIfInvalid(entry.IsDefault, nameof(entry));
         RepositoryParameterGuard.ThrowIfInvalid(structural.IsDefault, nameof(structural));
         var bindings = _context.Variables.Where(binding => binding.Symbol is ILocalSymbol).ToImmutableArray();
@@ -467,14 +433,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         }
     }
 
-    // Calling an iterator runs none of its body: the call only creates the
-    // compiler's enumerator object, which captures the receiver and the
-    // arguments, and returns it. The body, argument checks included, runs
-    // as the result is enumerated, which is a later call on that object
-    // (C# specification, iterators). So the call is a fresh allocation of
-    // an object whose runtime type is left unknown, and its result. An
-    // async iterator is excluded by the signature, and one with contract
-    // clauses is not modeled: those clauses would describe the enumeration.
     private void LowerIteratorCall(IOperation root, Func<IrBlockId, SourceCallFrame>? createFrame)
     {
         root = RepositoryParameterGuard.NotNull(root, nameof(root));
@@ -584,8 +542,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         SpendRegion();
         if (_context.TryGetSpecificationAssumption(operation, out var assumption, out var site))
         {
-            // Elided arguments have no runtime evaluation. This is the owning
-            // static filter, including the clause's definedness domain.
             _builder.Assume(block, site, assumption);
             return block;
         }
@@ -619,8 +575,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     Initializer: null
                 } creation
             }:
-                // The core Object constructor has no managed body effects.
-                // The discarded identity never enters the value domain.
                 _builder.Allocate(block, _context.Site(creation), _context.Factory.ObjectType);
                 return block;
             case IExpressionStatementOperation { Operation: IInvocationOperation invocation } when _context.IsSpecificationOperation(invocation):
@@ -629,21 +583,14 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 return Value(expression.Operation, block).Continuation;
             case IInvocationOperation invocation when CSharpOperationSemantics.IsMonitorAttempt(invocation):
                 return Value(invocation, block).Continuation;
-            // A compiler-generated call statement, such as the Dispose a
-            // foreach or using runs in its finally, is a value discarded.
             case IInvocationOperation { IsImplicit: true } implicitCall:
                 return Value(implicitCall, block).Continuation;
-            // So is the `await` of the DisposeAsync that an `await foreach` or
-            // `await using` runs there.
             case IAwaitOperation { IsImplicit: true } implicitAwait:
                 return Value(implicitAwait, block).Continuation;
-            // And the assignment a deconstructing foreach makes to its variables.
             case IDeconstructionAssignmentOperation { IsImplicit: true } implicitDeconstruction:
                 return Value(implicitDeconstruction, block).Continuation;
             case ISimpleAssignmentOperation or IIncrementOrDecrementOperation or ICompoundAssignmentOperation:
                 return Value(operation, block).Continuation;
-            // The location of a conditional ref store depends on the selected
-            // path. Recording one field or property would redirect every arm.
             case IFlowCaptureOperation merged when _mergedCaptures?.Contains(merged.Id) == true &&
                 _context.IsStoreTargetCapture(merged.Id) && (merged.Value is IFieldReferenceOperation or IPropertyReferenceOperation ||
                     merged.Value is IArrayElementReferenceOperation arrayElement && IsCoalescingArrayElement(arrayElement.Type)):
@@ -653,8 +600,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 when _expressions.IsImplicitThis(thisCapture.Value) && _mergedCaptures?.Contains(thisCapture.Id) != true:
                 _context.RecordThisCapture(thisCapture.Id);
                 return block;
-            // Hold the original array and all indices across branches. Compound
-            // and coalescing stores read the location before the right-hand side.
             case IFlowCaptureOperation { Value: IArrayElementReferenceOperation element } arrayCapture
                 when _expressions.AllowOpaqueCalls && IsRootBody() &&
                 (element.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true } && element.Indices.Length == 1 &&
@@ -673,8 +618,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     _context.RecordArrayElementCapture(arrayCapture.Id, element);
                     return location.Continuation;
                 }
-            // A span element captured only as the target of an assignment: the
-            // getter and its bounds check run here, before the right-hand side.
             case IFlowCaptureOperation { Value: IPropertyReferenceOperation element } spanCapture
                 when _context.IsStoreTargetCapture(spanCapture.Id) && _expressions.IsAdmittedSpanElement(element):
                 {
@@ -684,15 +627,10 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     _context.RecordPropertyCapture(spanCapture.Id, element);
                     return target.Continuation;
                 }
-            // A property of `this` captured only as the target of an assignment
-            // is named, not read: the getter does not run.
             case IFlowCaptureOperation { Value: IPropertyReferenceOperation { Arguments.Length: 0, Property.IsStatic: false } property } propertyCapture
                 when _context.IsStoreTargetCapture(propertyCapture.Id) && _expressions.IsImplicitThis(property.Instance):
                 _context.RecordPropertyCapture(propertyCapture.Id, property);
                 return block;
-            // The same for a property or field of another object: its receiver
-            // is evaluated here, before the right-hand side runs, and the
-            // store reads that value.
             case IFlowCaptureOperation
             {
                 Value: IPropertyReferenceOperation { Arguments.Length: 0, Property.IsStatic: false, Instance: { } propertyReceiver } otherProperty
@@ -705,9 +643,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     _context.RecordPropertyCapture(otherPropertyCapture.Id, otherProperty);
                     return pinned.Continuation;
                 }
-            // An indexer of an object: its receiver and indices are evaluated
-            // here. Only the body being verified is admitted, so a callee that
-            // holds one stays an unknown call.
             case IFlowCaptureOperation { Value: IPropertyReferenceOperation { Arguments.Length: > 0 } indexer } indexerCapture
                 when IsRootBody() && _context.IsStoreTargetCapture(indexerCapture.Id) &&
                     _expressions.PinIndexerStoreTarget(indexer, block) is { } held:
@@ -758,9 +693,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         }
     }
 
-    // A value of a reference type, other than `this` or `base`, that the store
-    // can hold. A struct receiver is a place, and holding its value would
-    // store into a copy.
     private bool IsPinnableStoreReceiver(IOperation receiver)
     {
         return receiver is not IInstanceReferenceOperation && !_expressions.IsImplicitThis(receiver) &&
@@ -771,8 +703,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var value = Value(operation, block);
-        // Unsupported handler success captures can be untyped; their
-        // approximation is not a Boolean branch condition.
         if (value.Value.Type != _context.Factory.BooleanType)
         { throw new RegionIncompleteException(); }
         return value;
@@ -816,8 +746,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         };
     }
 
-    // An element alias writes like an element store, so it needs the same
-    // lowering that admits those.
     private ImmutableHashSet<ILocalSymbol> ElementAliasLocals(ControlFlowGraph graph)
     {
         return _preserveSourceCall == null && _calls?.OpaqueCalls == true

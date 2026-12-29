@@ -5,9 +5,6 @@ using NUnit.Framework;
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
-// Static initializers that run through the closed-initializer evaluator, one per operation it has a rule for and one per
-// place it gives up. Each is classified as the evaluator decides: None or FreshValues when the initialization is closed,
-// Effectful when the evaluator stops.
 internal sealed class ClosedInitializerEvaluatorCoverageTests
 {
     private const string Shared = """
@@ -44,16 +41,25 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
 
     private static IEnumerable<(string Name, string Members)> Snippets()
     {
-        const string trace = "static void Trace(int n) { } static readonly int R; static C() { int x = 0; Trace(++x > 0 ? 1 : 2); R = 1 / x; }";
+        const string trace =
+            "static void Trace(int n) { } static readonly int R; static C() { int x = 0; Trace(++x > 0 ? 1 : 2); R = 1 / x; }";
         yield return ("conditional-call-omitted", "[System.Diagnostics.Conditional(\"NEVER\")] " + trace);
         yield return ("conditional-call-present", trace);
-        const string bag = "sealed class Bag : System.Collections.IEnumerable { ATTR public void Add(int x) { } public System.Collections.IEnumerator GetEnumerator() => null; } static readonly int R; static C() { int x = 0; var b = new Bag { ++x > 0 ? 1 : 2 }; R = 1 / x; }";
-        yield return ("conditional-add-omitted", bag.Replace("ATTR", "[System.Diagnostics.Conditional(\"NEVER\")]", StringComparison.Ordinal));
-        // No branching argument here. The implicit Add itself is the first
-        // operation at which the evaluator can detect the omitted increment.
-        yield return ("conditional-add-omitted-direct", bag.Replace("ATTR", "[System.Diagnostics.Conditional(\"NEVER\")]", StringComparison.Ordinal)
-            .Replace("++x > 0 ? 1 : 2", "++x", StringComparison.Ordinal));
-        yield return ("conditional-add-defined", bag.Replace("ATTR", "[System.Diagnostics.Conditional(\"LIVE\")]", StringComparison.Ordinal));
+        const string bag =
+            "sealed class Bag : System.Collections.IEnumerable { ATTR public void Add(int x) { } public System.Collections.IEnumerator GetEnumerator() => null; } static readonly int R; static C() { int x = 0; var b = new Bag { ++x > 0 ? 1 : 2 }; R = 1 / x; }";
+        yield return (
+            "conditional-add-omitted",
+            bag.Replace("ATTR", "[System.Diagnostics.Conditional(\"NEVER\")]", StringComparison.Ordinal)
+        );
+        yield return (
+            "conditional-add-omitted-direct",
+            bag.Replace("ATTR", "[System.Diagnostics.Conditional(\"NEVER\")]", StringComparison.Ordinal)
+                .Replace("++x > 0 ? 1 : 2", "++x", StringComparison.Ordinal)
+        );
+        yield return (
+            "conditional-add-defined",
+            bag.Replace("ATTR", "[System.Diagnostics.Conditional(\"LIVE\")]", StringComparison.Ordinal)
+        );
         yield return ("conditional-add-present", bag.Replace("ATTR", "", StringComparison.Ordinal));
         foreach (var item in MoreSnippets())
         {
@@ -66,25 +72,70 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
                 return t == "char" ? $"(char){n}" : n.ToString(System.Globalization.CultureInfo.InvariantCulture);
             }
             var negate = t == "ulong" ? "" : $"R3 = unchecked(({t})(-x)); ";
-            yield return ("integral-" + t, $"static readonly {t} R1, R2, R3, R4, R5, R6, R7; static C() {{ {t} x = {L(5)}; x += {L(3)}; x++; --x; x ^= {L(1)}; x |= {L(2)}; x &= {L(7)}; x <<= 1; x >>= 1; unchecked {{ x = ({t})(x * 100); x = ({t})(x + x); }} R1 = x; R2 = unchecked(({t})(~x)); {negate}R4 = unchecked(({t})(+x)); R5 = unchecked(({t})(x ^ x)); R6 = unchecked(({t})(x & x)); R7 = unchecked(({t})(x | x)); }}");
-            yield return ("integral-compare-" + t, $"static readonly bool A, B, D, E, F, G; static C() {{ {t} x = {L(5)}; {t} y = {L(7)}; A = x != y; B = x >= y; bool c = x == y; D = x < y; E = x <= y; F = x > y; G = c; }}");
-            yield return ("integral-overflow-" + t, $"static readonly {t} R; static C() {{ {t} x = {t}.MaxValue; x += {L(1)}; x++; R = x; }}");
-            yield return ("integral-checked-" + t, $"static readonly {t} R; static C() {{ {t} x = {t}.MaxValue; checked {{ x++; }} R = x; }}");
-            yield return ("integral-checked-add-" + t, $"static readonly {t} R; static C() {{ {t} x = {t}.MaxValue; checked {{ x += {L(1)}; }} R = x; }}");
+            yield return (
+                "integral-" + t,
+                $"static readonly {t} R1, R2, R3, R4, R5, R6, R7; static C() {{ {t} x = {L(5)}; x += {L(3)}; x++; --x; x ^= {L(1)}; x |= {L(2)}; x &= {L(7)}; x <<= 1; x >>= 1; unchecked {{ x = ({t})(x * 100); x = ({t})(x + x); }} R1 = x; R2 = unchecked(({t})(~x)); {negate}R4 = unchecked(({t})(+x)); R5 = unchecked(({t})(x ^ x)); R6 = unchecked(({t})(x & x)); R7 = unchecked(({t})(x | x)); }}"
+            );
+            yield return (
+                "integral-compare-" + t,
+                $"static readonly bool A, B, D, E, F, G; static C() {{ {t} x = {L(5)}; {t} y = {L(7)}; A = x != y; B = x >= y; bool c = x == y; D = x < y; E = x <= y; F = x > y; G = c; }}"
+            );
+            yield return (
+                "integral-overflow-" + t,
+                $"static readonly {t} R; static C() {{ {t} x = {t}.MaxValue; x += {L(1)}; x++; R = x; }}"
+            );
+            yield return (
+                "integral-checked-" + t,
+                $"static readonly {t} R; static C() {{ {t} x = {t}.MaxValue; checked {{ x++; }} R = x; }}"
+            );
+            yield return (
+                "integral-checked-add-" + t,
+                $"static readonly {t} R; static C() {{ {t} x = {t}.MaxValue; checked {{ x += {L(1)}; }} R = x; }}"
+            );
             if (t != "ulong")
             {
-                yield return ("integral-checked-neg-" + t, $"static readonly {t} R; static C() {{ {t} x = {t}.MinValue; checked {{ R = ({t})(-x); }} }}");
+                yield return (
+                    "integral-checked-neg-" + t,
+                    $"static readonly {t} R; static C() {{ {t} x = {t}.MinValue; checked {{ R = ({t})(-x); }} }}"
+                );
             }
         }
-        yield return ("bool", "static readonly bool R; static C() { bool b = true; bool c = b & false; bool d = b | c; bool e = b ^ c; bool f = b == c; bool g = b != c; bool h = !b; R = d && e || f && !g || h; }");
-        yield return ("int-shifts", "static readonly int R; static C() { int n = -8; int s = n >>> 1; int t = n >> 1; int u = n << 1; uint v = (uint)n >>> 3; long w = (long)n >>> 2; int z = -n; int p = +n; int q = ~n; R = s + t + u + z + p + q + (int)v + (int)w; }");
-        yield return ("biginteger", "static readonly System.Numerics.BigInteger R; static C() { var p = System.Numerics.BigInteger.One; var z = System.Numerics.BigInteger.Zero; var m = System.Numerics.BigInteger.MinusOne; var a = p / p; var b = p % p; var c = -p; var d = +p; bool e = p == z; bool f = p != z; bool g = p < z; bool h = p <= z; bool i = p > z; bool j = p >= z; var k = p + m; var l = p - m; var n = p * m; R = a + b + c + d + k + l + n; }");
-        yield return ("biginteger-bits", "static readonly System.Numerics.BigInteger R; static C() { var p = System.Numerics.BigInteger.One; var a = p ^ p; var b = p << 3; var c = p >> 1; var d = p >>> 1; var e = p & p; var f = p | p; var g = ~p; R = a + b + c + d + e + f + g; }");
-        yield return ("biginteger-conv", "static readonly decimal R; static C() { var p = System.Numerics.BigInteger.One; int a = (int)p; long b = (long)p; decimal c = (decimal)p; byte d = (byte)p; System.Numerics.BigInteger e = 5; var f = (System.Numerics.BigInteger)3L; R = c + a + b + d; }");
-        yield return ("biginteger-div-zero", "static readonly System.Numerics.BigInteger R; static C() { var z = System.Numerics.BigInteger.Zero; R = System.Numerics.BigInteger.One / z; }");
-        yield return ("biginteger-rem-zero", "static readonly System.Numerics.BigInteger R; static C() { var z = System.Numerics.BigInteger.Zero; R = System.Numerics.BigInteger.One % z; }");
-        yield return ("reference-equality", "static readonly bool R; static C() { int[] a = new int[1]; int[] b = a; bool same = a == b; bool diff = a != b; object o = null; bool isNull = o == null; bool notNull = a != null; R = same || diff || isNull || notNull || o is null; }");
-        yield return ("reference-equality-objects", "static readonly bool R; static C() { var a = new Plain(); var b = new Plain(); bool same = a == b; bool diff = a != b; object o = a; R = same || diff || o == (object)b; }");
+        yield return (
+            "bool",
+            "static readonly bool R; static C() { bool b = true; bool c = b & false; bool d = b | c; bool e = b ^ c; bool f = b == c; bool g = b != c; bool h = !b; R = d && e || f && !g || h; }"
+        );
+        yield return (
+            "int-shifts",
+            "static readonly int R; static C() { int n = -8; int s = n >>> 1; int t = n >> 1; int u = n << 1; uint v = (uint)n >>> 3; long w = (long)n >>> 2; int z = -n; int p = +n; int q = ~n; R = s + t + u + z + p + q + (int)v + (int)w; }"
+        );
+        yield return (
+            "biginteger",
+            "static readonly System.Numerics.BigInteger R; static C() { var p = System.Numerics.BigInteger.One; var z = System.Numerics.BigInteger.Zero; var m = System.Numerics.BigInteger.MinusOne; var a = p / p; var b = p % p; var c = -p; var d = +p; bool e = p == z; bool f = p != z; bool g = p < z; bool h = p <= z; bool i = p > z; bool j = p >= z; var k = p + m; var l = p - m; var n = p * m; R = a + b + c + d + k + l + n; }"
+        );
+        yield return (
+            "biginteger-bits",
+            "static readonly System.Numerics.BigInteger R; static C() { var p = System.Numerics.BigInteger.One; var a = p ^ p; var b = p << 3; var c = p >> 1; var d = p >>> 1; var e = p & p; var f = p | p; var g = ~p; R = a + b + c + d + e + f + g; }"
+        );
+        yield return (
+            "biginteger-conv",
+            "static readonly decimal R; static C() { var p = System.Numerics.BigInteger.One; int a = (int)p; long b = (long)p; decimal c = (decimal)p; byte d = (byte)p; System.Numerics.BigInteger e = 5; var f = (System.Numerics.BigInteger)3L; R = c + a + b + d; }"
+        );
+        yield return (
+            "biginteger-div-zero",
+            "static readonly System.Numerics.BigInteger R; static C() { var z = System.Numerics.BigInteger.Zero; R = System.Numerics.BigInteger.One / z; }"
+        );
+        yield return (
+            "biginteger-rem-zero",
+            "static readonly System.Numerics.BigInteger R; static C() { var z = System.Numerics.BigInteger.Zero; R = System.Numerics.BigInteger.One % z; }"
+        );
+        yield return (
+            "reference-equality",
+            "static readonly bool R; static C() { int[] a = new int[1]; int[] b = a; bool same = a == b; bool diff = a != b; object o = null; bool isNull = o == null; bool notNull = a != null; R = same || diff || isNull || notNull || o is null; }"
+        );
+        yield return (
+            "reference-equality-objects",
+            "static readonly bool R; static C() { var a = new Plain(); var b = new Plain(); bool same = a == b; bool diff = a != b; object o = a; R = same || diff || o == (object)b; }"
+        );
         yield return ("user-operators", "static readonly Pair R; static C() { Pair p = default; Pair n = -p; R = p + n; }");
         yield return ("static-order", "static readonly int a = b; static readonly int b = 5;");
         yield return ("static-order-ref", "static readonly string a = b; static readonly string b = \"x\";");
@@ -92,28 +143,43 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         yield return ("static-order-decimal", "static readonly decimal a = b; static readonly decimal b = 1m;");
         yield return ("static-order-int128", "static readonly System.Int128 c = d; static readonly System.Int128 d = 1;");
         yield return ("static-order-struct", "static readonly Pair a = b; static readonly Pair b = default;");
-        yield return ("static-order-bigint", "static readonly System.Numerics.BigInteger a = b; static readonly System.Numerics.BigInteger b = System.Numerics.BigInteger.One;");
+        yield return (
+            "static-order-bigint",
+            "static readonly System.Numerics.BigInteger a = b; static readonly System.Numerics.BigInteger b = System.Numerics.BigInteger.One;"
+        );
         yield return ("other-null", "static readonly string t = Other.S;");
         yield return ("other-late", "static readonly int u = Other.Late; static readonly int[] t = Other.Table;");
         yield return ("other-table-length", "static readonly int n = Other.Table.Length;");
-        yield return ("array-element", "static readonly int X; static C() { int[] a = new int[3]; int x = a[1]; a[0] = 4; a[1]++; a[2] += 5; a[x] = 1; X = a[2]; }");
+        yield return (
+            "array-element",
+            "static readonly int X; static C() { int[] a = new int[3]; int x = a[1]; a[0] = 4; a[1]++; a[2] += 5; a[x] = 1; X = a[2]; }"
+        );
         yield return ("array-bad-index", "static readonly int X; static C() { int[] a = new int[3]; X = a[3]; }");
         yield return ("array-negative-index", "static readonly int X; static C() { int[] a = new int[3]; int n = -1; X = a[n]; }");
         yield return ("array-copy", "static readonly int X; static C() { int[] a = Other.Table; X = a[0]; }");
         yield return ("array-copy-store", "static C() { int[] a = Other.Table; a[0] = 1; }");
-        yield return ("array-string-store-object", "static readonly int Done; static C() { object[] a = new string[1]; a[0] = new object(); Done = 1; }");
+        yield return (
+            "array-string-store-object",
+            "static readonly int Done; static C() { object[] a = new string[1]; a[0] = new object(); Done = 1; }"
+        );
         yield return ("array-string-store-string", "static C() { object[] a = new string[1]; a[0] = \"ok\"; }");
         yield return ("array-string-store-null", "static C() { object[] a = new string[1]; a[0] = null; }");
         yield return ("array-sealed-store-exact", "sealed class Item { } static C() { object[] a = new Item[1]; a[0] = new Item(); }");
         yield return ("array-sealed-store-string", "sealed class Item { } static C() { object[] a = new Item[1]; a[0] = \"ok\"; }");
         yield return ("array-large", "static readonly int[] a = new int[1 << 20];");
         yield return ("array-negative", "static readonly int[] a; static C() { int n = -1; a = new int[n]; }");
-        yield return ("array-initializer", "static readonly int[] a = new int[] { 1, 2, 3 }; static readonly int[,] b = new int[2, 2]; static readonly int[][] c = new int[2][];");
+        yield return (
+            "array-initializer",
+            "static readonly int[] a = new int[] { 1, 2, 3 }; static readonly int[,] b = new int[2, 2]; static readonly int[][] c = new int[2][];"
+        );
         yield return ("array-struct-elements", "static readonly Pair[] a = new Pair[2]; static readonly Pair P; static C() { P = a[1]; }");
         yield return ("array-length", "static readonly int n; static C() { int[] a = new int[3]; n = a.Length; }");
         yield return ("array-length-null", "static readonly int n; static C() { int[] b = null; n = b.Length; }");
         yield return ("object-fields", "static readonly int V; static C() { var p = new Plain(); p.V = 4; p.V++; p.V += 2; V = p.V; }");
-        yield return ("object-fields-other-run", "static readonly Plain P = new Plain(); static readonly int V; static C() { V = P.V; P.V = 9; }");
+        yield return (
+            "object-fields-other-run",
+            "static readonly Plain P = new Plain(); static readonly int V; static C() { V = P.V; P.V = 9; }"
+        );
         yield return ("object-chained", "static readonly int V; static C() { var c = new Chained(); V = c.V; }");
         yield return ("object-event", "static readonly WithEvent e = new WithEvent();");
         yield return ("object-ctor-args", "static readonly int V; static C() { var b = new Boxed(4); V = b.V; }");
@@ -121,19 +187,43 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         yield return ("param-store", "static int F(int x) { x = 3; x++; return x; } static readonly int v = F(1);");
         yield return ("param-array-store", "static int F(int[] x) { x[0] = 3; return x[0]; } static readonly int v = F(new int[1]);");
         yield return ("param-compound", "static int F(int x) { x += 3; return x; } static readonly int v = F(1);");
-        yield return ("loop-steps", "static readonly int v = Spin(); static int Spin() { var n = 0; for (var i = 0; i < 1000000; i++) { n += i; } return n; }");
+        yield return (
+            "loop-steps",
+            "static readonly int v = Spin(); static int Spin() { var n = 0; for (var i = 0; i < 1000000; i++) { n += i; } return n; }"
+        );
         yield return ("recursion-depth", "static readonly int v = Down(100); static int Down(int n) { return n == 0 ? 0 : Down(n - 1); }");
-        yield return ("yield-method", "static readonly int v = First(); static int First() { foreach (var i in Gen()) { return i; } return 0; } static System.Collections.Generic.IEnumerable<int> Gen() { yield return 1; }");
-        yield return ("isnull-test", "static readonly bool R; static C() { object o = null; int? n = null; R = o is null || n is null || n == null || n.HasValue; }");
+        yield return (
+            "yield-method",
+            "static readonly int v = First(); static int First() { foreach (var i in Gen()) { return i; } return 0; } static System.Collections.Generic.IEnumerable<int> Gen() { yield return 1; }"
+        );
+        yield return (
+            "isnull-test",
+            "static readonly bool R; static C() { object o = null; int? n = null; R = o is null || n is null || n == null || n.HasValue; }"
+        );
         yield return ("property-struct", "static readonly int R; static C() { Pair p = default; p.A = 3; p.B += 1; R = p.A; }");
-        yield return ("property-getter-static", "static int V { get { return 3; } } static readonly int a = V; static int W => 4; static readonly int b = W; static int Y { get; set; } static readonly int c = Y;");
+        yield return (
+            "property-getter-static",
+            "static int V { get { return 3; } } static readonly int a = V; static int W => 4; static readonly int b = W; static int Y { get; set; } static readonly int c = Y;"
+        );
         yield return ("property-setter", "static int X { set { } } static C() { X = 1; }");
-        yield return ("property-index", "static readonly System.Collections.Generic.List<int> L = new System.Collections.Generic.List<int>(); static readonly int c = L.Count;");
+        yield return (
+            "property-index",
+            "static readonly System.Collections.Generic.List<int> L = new System.Collections.Generic.List<int>(); static readonly int c = L.Count;"
+        );
         yield return ("const", "const int K = 3; static readonly int a = K; static readonly int b = K + 1;");
         yield return ("volatile", "static volatile int v = 1; static readonly int a = v;");
-        yield return ("conversions", "static readonly int back; static C() { int i = 7; long l = i; byte b = unchecked((byte)i); double d = i; float f = i; decimal m = i; char c = (char)i; System.Int128 w = i; System.UInt128 u = (System.UInt128)i; back = (int)d; }");
-        yield return ("conversions-floating", "static readonly double R; static C() { double d = 1.5; float f = (float)d; double e = f * d + 2; R = System.Math.Sqrt(e); }");
-        yield return ("checked-uint128-negative", "static readonly int Done; static C() { int x = -1; var u = checked((System.UInt128)x); Done = 1; }");
+        yield return (
+            "conversions",
+            "static readonly int back; static C() { int i = 7; long l = i; byte b = unchecked((byte)i); double d = i; float f = i; decimal m = i; char c = (char)i; System.Int128 w = i; System.UInt128 u = (System.UInt128)i; back = (int)d; }"
+        );
+        yield return (
+            "conversions-floating",
+            "static readonly double R; static C() { double d = 1.5; float f = (float)d; double e = f * d + 2; R = System.Math.Sqrt(e); }"
+        );
+        yield return (
+            "checked-uint128-negative",
+            "static readonly int Done; static C() { int x = -1; var u = checked((System.UInt128)x); Done = 1; }"
+        );
         yield return ("checked-uint128-zero", "static C() { long x = 0; var u = checked((System.UInt128)x); }");
         yield return ("unchecked-uint128-negative", "static C() { long x = long.MinValue; var u = unchecked((System.UInt128)x); }");
         yield return ("checked-int128-negative", "static C() { long x = long.MinValue; var i = checked((System.Int128)x); }");
@@ -142,7 +232,10 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         yield return ("local-capture", "static readonly int R; static C() { int x = 1; System.Func<int> f = () => x; R = f(); }");
         yield return ("switch-expression", "static readonly int R; static C() { int x = 2; R = x switch { 1 => 10, 2 => 20, _ => 0 }; }");
         yield return ("conditional", "static readonly int R; static C() { int x = 2; R = x > 1 ? 10 : 20; int? n = x; R += n ?? 3; }");
-        yield return ("while-loop", "static readonly int R; static C() { int x = 0; while (x < 10) { x++; if (x == 5) continue; if (x == 8) break; } do { x--; } while (x > 0); R = x; }");
+        yield return (
+            "while-loop",
+            "static readonly int R; static C() { int x = 0; while (x < 10) { x++; if (x == 5) continue; if (x == 8) break; } do { x--; } while (x > 0); R = x; }"
+        );
         yield return ("try-catch", "static readonly int R; static C() { try { R = 1; } catch { R = 2; } }");
         yield return ("throw", "static readonly int R; static C() { int x = 0; if (x == 1) throw new System.Exception(); R = x; }");
         yield return ("string-concat", "static readonly string R; static C() { string a = \"x\"; R = a + \"y\"; }");
@@ -154,43 +247,97 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         {
             var ops = new[]
             {
-                "x += L3;", "x++;", "--x;", "x ^= L1;", "x |= L2;", "x &= L7;", "x <<= 1;", "x >>= 1;", "unchecked { x = (T)(x * 100); }",
-                "R = unchecked((T)(~x));", "R = unchecked((T)(-x));", "R = unchecked((T)(+x));", "R = unchecked((T)(x ^ x));", "R = unchecked((T)(x - 9));", "R = (T)(x + 1);",
-                "unchecked { x = (T)(x + 250); } R = x;", "R = x; x = unchecked((T)(x - 250)); R = x;"
+                "x += L3;",
+                "x++;",
+                "--x;",
+                "x ^= L1;",
+                "x |= L2;",
+                "x &= L7;",
+                "x <<= 1;",
+                "x >>= 1;",
+                "unchecked { x = (T)(x * 100); }",
+                "R = unchecked((T)(~x));",
+                "R = unchecked((T)(-x));",
+                "R = unchecked((T)(+x));",
+                "R = unchecked((T)(x ^ x));",
+                "R = unchecked((T)(x - 9));",
+                "R = (T)(x + 1);",
+                "unchecked { x = (T)(x + 250); } R = x;",
+                "R = x; x = unchecked((T)(x - 250)); R = x;",
             };
             var index = 0;
             foreach (var op in ops)
             {
-                yield return ($"fine-{t}-{index++}", $"static readonly {t} R; static C() {{ {t} x = {(t == "char" ? "(char)5" : "5")}; {op.Replace("T", t, StringComparison.Ordinal).Replace("L1", t == "char" ? "(char)1" : "1", StringComparison.Ordinal).Replace("L2", t == "char" ? "(char)2" : "2", StringComparison.Ordinal).Replace("L3", t == "char" ? "(char)3" : "3", StringComparison.Ordinal).Replace("L7", t == "char" ? "(char)7" : "7", StringComparison.Ordinal)} R = x; }}");
+                yield return (
+                    $"fine-{t}-{index++}",
+                    $"static readonly {t} R; static C() {{ {t} x = {(t == "char" ? "(char)5" : "5")}; {op.Replace("T", t, StringComparison.Ordinal).Replace("L1", t == "char" ? "(char)1" : "1", StringComparison.Ordinal).Replace("L2", t == "char" ? "(char)2" : "2", StringComparison.Ordinal).Replace("L3", t == "char" ? "(char)3" : "3", StringComparison.Ordinal).Replace("L7", t == "char" ? "(char)7" : "7", StringComparison.Ordinal)} R = x; }}"
+                );
             }
         }
-        yield return ("isnull-coalesce", "static readonly string R; static readonly int Q; static C() { string s = null; R = s ?? \"x\"; int? n = 3; Q = n ?? 4; }");
+        yield return (
+            "isnull-coalesce",
+            "static readonly string R; static readonly int Q; static C() { string s = null; R = s ?? \"x\"; int? n = 3; Q = n ?? 4; }"
+        );
         yield return ("isnull-conditional", "static readonly int? R; static C() { string s = null; R = s?.Length; }");
         yield return ("isnull-conditional-value", "static readonly int? R; static C() { int? n = 3; R = n?.GetHashCode(); }");
         yield return ("isnull-object-coalesce", "static readonly object R; static C() { object o = null; R = o ?? new object(); }");
         yield return ("isnull-struct-coalesce", "static readonly Pair R; static C() { Pair? p = null; R = p ?? default; }");
-        yield return ("api-statics", "public static readonly string S = null; public static readonly int Z; public static readonly System.DateTime D; public static readonly WithOpaque W = default; public static readonly Pair P = default; public static readonly bool B = true; public static readonly int[] Arr = new int[2]; public static readonly object O = new object(); public static readonly Plain Pl = new Plain(); public static readonly Pair Late = Later; public static readonly Pair Later = default;");
+        yield return (
+            "api-statics",
+            "public static readonly string S = null; public static readonly int Z; public static readonly System.DateTime D; public static readonly WithOpaque W = default; public static readonly Pair P = default; public static readonly bool B = true; public static readonly int[] Arr = new int[2]; public static readonly object O = new object(); public static readonly Plain Pl = new Plain(); public static readonly Pair Late = Later; public static readonly Pair Later = default;"
+        );
         yield return ("struct-nonok-field", "static readonly WithDate R = default; static readonly WithDate Q; static C() { Q = R; }");
-        yield return ("array-budget", "static readonly int[] A = new int[60000]; static readonly int[] B = new int[60000]; static readonly int[] C2 = new int[60000];");
+        yield return (
+            "array-budget",
+            "static readonly int[] A = new int[60000]; static readonly int[] B = new int[60000]; static readonly int[] C2 = new int[60000];"
+        );
         yield return ("nint-constant", "static readonly nint N = 5; static readonly nuint M = 6;");
-        yield return ("enum-values", "enum E { A, B } static readonly E R = E.B; static readonly int Q = (int)R; static readonly bool X; static C() { E e = E.A; X = e == E.B; e++; }");
+        yield return (
+            "enum-values",
+            "enum E { A, B } static readonly E R = E.B; static readonly int Q = (int)R; static readonly bool X; static C() { E e = E.A; X = e == E.B; e++; }"
+        );
         yield return ("user-conversion", "static readonly Conv R; static C() { Conv c = 5; R = c; }");
-        yield return ("biginteger-from-char", "static readonly System.Numerics.BigInteger R; static C() { char c = 'a'; R = c; byte b = 3; R += b; ulong u = 5; R += u; }");
-        yield return ("static-property-reads", "static int V { get { return 3; } } static readonly int a = V; static readonly int b; static C() { b = V + a; }");
+        yield return (
+            "biginteger-from-char",
+            "static readonly System.Numerics.BigInteger R; static C() { char c = 'a'; R = c; byte b = 3; R += b; ulong u = 5; R += u; }"
+        );
+        yield return (
+            "static-property-reads",
+            "static int V { get { return 3; } } static readonly int a = V; static readonly int b; static C() { b = V + a; }"
+        );
         yield return ("virtual-call", "static readonly int R; static C() { object o = new Plain(); R = o.GetHashCode(); }");
         yield return ("boxing", "static readonly object R; static C() { int x = 1; R = x; }");
-        yield return ("string-switch", "static readonly int R; static C() { string s = \"a\"; switch (s) { case \"a\": R = 1; break; default: R = 2; break; } }");
+        yield return (
+            "string-switch",
+            "static readonly int R; static C() { string s = \"a\"; switch (s) { case \"a\": R = 1; break; default: R = 2; break; } }"
+        );
         yield return ("conditional-and", "static readonly bool R; static C() { bool a = true; bool b = false; R = a && b || a; }");
-        yield return ("constants-misc", "static readonly double R = 1.5; static readonly float F = 2f; static readonly decimal M = 3m; static readonly char Ch = 'x'; static readonly string S = \"s\"; static readonly long L = 5L; static readonly bool B = true;");
+        yield return (
+            "constants-misc",
+            "static readonly double R = 1.5; static readonly float F = 2f; static readonly decimal M = 3m; static readonly char Ch = 'x'; static readonly string S = \"s\"; static readonly long L = 5L; static readonly bool B = true;"
+        );
         yield return ("nested-struct", "static readonly Outer R; static C() { Outer o = default; o.Inner.A = 3; R = o; }");
         yield return ("struct-ctor", "static readonly Sc R = new Sc(3);");
-        const string receiver = "readonly struct S { public readonly int X; public S(int x) { X = x; } public int Get(S ignored) { return X; } } static readonly int Done; ";
+        const string receiver =
+            "readonly struct S { public readonly int X; public S(int x) { X = x; } public int Get(S ignored) { return X; } } static readonly int Done; ";
         yield return ("struct-receiver-reassigned", receiver + "static C() { S s = new S(1); Done = 1 / s.Get(s = default(S)); }");
-        yield return ("struct-array-reassigned", receiver + "static C() { S[] a = new S[] { new S(1) }; Done = 1 / a[0].Get(a[0] = default(S)); }");
-        yield return ("partial-initializer-throws", "sealed partial class P { public partial int X { get; set; } public partial int X { get => field; set => field = value; } = Fail(); static int Fail() => throw new System.Exception(); } static readonly P R = new P(); static readonly int Done = 1;");
+        yield return (
+            "struct-array-reassigned",
+            receiver + "static C() { S[] a = new S[] { new S(1) }; Done = 1 / a[0].Get(a[0] = default(S)); }"
+        );
+        yield return (
+            "partial-initializer-throws",
+            "sealed partial class P { public partial int X { get; set; } public partial int X { get => field; set => field = value; } = Fail(); static int Fail() => throw new System.Exception(); } static readonly P R = new P(); static readonly int Done = 1;"
+        );
         yield return ("struct-receiver-unchanged", receiver + "static C() { S s = new S(1); Done = 1 / s.Get(default(S)); }");
-        yield return ("partial-setter-throws", "sealed partial class P { public partial int X { get; set; } public partial int X { get => field; set { field = value; throw new System.Exception(); } } public P() { X = 1; } } static readonly P R = new P(); static readonly int Done = 1;");
-        yield return ("auto-setter", "sealed class P { public int X { get; set; } public P() { X = 1; } } static readonly P R = new P(); static readonly int Done = 1;");
+        yield return (
+            "partial-setter-throws",
+            "sealed partial class P { public partial int X { get; set; } public partial int X { get => field; set { field = value; throw new System.Exception(); } } public P() { X = 1; } } static readonly P R = new P(); static readonly int Done = 1;"
+        );
+        yield return (
+            "auto-setter",
+            "sealed class P { public int X { get; set; } public P() { X = 1; } } static readonly P R = new P(); static readonly int Done = 1;"
+        );
         yield return ("struct-ctor-default", "static readonly Sc R = new Sc();");
         yield return ("struct-readonly-field", "static readonly int R; static C() { var s = new Sc(4); R = s.V; }");
         yield return ("object-readonly-field-read", "static readonly int R; static C() { var b = new Boxed(2); R = b.V; b.V = 3; }");
@@ -198,7 +345,10 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         yield return ("object-initializers", "static readonly int R; static C() { var b = new WithInit(); R = b.V; }");
         yield return ("object-initializers-event", "static readonly object R = new WithInitEvent();");
         yield return ("object-generic", "static readonly object R = new System.Collections.Generic.List<int>();");
-        yield return ("target-typed-new-struct", "public struct Step { public readonly int V; public Step(int a) { V = a + 1; } } public static readonly Step One = new(2);");
+        yield return (
+            "target-typed-new-struct",
+            "public struct Step { public readonly int V; public Step(int a) { V = a + 1; } } public static readonly Step One = new(2);"
+        );
     }
 
     private static readonly Dictionary<string, InitializationEffect> Expected = new()
@@ -450,7 +600,7 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["virtual-call"] = InitializationEffect.Effectful,
         ["volatile"] = InitializationEffect.Effectful,
         ["while-loop"] = InitializationEffect.None,
-        ["yield-method"] = InitializationEffect.Effectful
+        ["yield-method"] = InitializationEffect.Effectful,
     };
 
     public static IEnumerable<TestCaseData> Cases()
@@ -465,10 +615,17 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
     public void InitializerClassifiesAsTheEvaluatorDecides(string members, InitializationEffect expected)
     {
         var (compilation, type) = Compile(members);
-        Assert.That(compilation.GetDiagnostics(TestContext.CurrentContext.CancellationToken).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        Assert.That(
+            compilation
+                .GetDiagnostics(TestContext.CurrentContext.CancellationToken)
+                .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
+            Is.Empty
+        );
+
         var token = TestContext.CurrentContext.CancellationToken;
+
         Assert.That(TypeInitialization.Classify(compilation, type, token), Is.EqualTo(expected));
-        // An initialization the evaluator gave up on leaves no static with a value.
         foreach (var field in type.GetMembers().OfType<IFieldSymbol>().Where(static field => field.IsStatic && !field.IsConst))
         {
             var finished = TypeInitialization.InitializedStatic(compilation, field, token);
@@ -476,7 +633,6 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         }
     }
 
-    // The value a finished initialization leaves in each static, and whether a read of it is an immutable object.
     [TestCase("S", true, true)]
     [TestCase("Z", true, false)]
     [TestCase("D", false, false)]
@@ -494,12 +650,11 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         var (compilation, type) = Compile(members);
         var field = type.GetMembers(name).OfType<IFieldSymbol>().Single();
         var token = TestContext.CurrentContext.CancellationToken;
+
         Assert.That(TypeInitialization.InitializedStatic(compilation, field, token) is not null, Is.EqualTo(hasValue));
         Assert.That(TypeInitialization.HoldsImmutableValue(compilation, field, token), Is.EqualTo(immutable));
     }
 
-    // One static constructor per place the evaluator stops that the classification table does not reach. A constructor
-    // it finishes leaves a value in Done; one it gives up on leaves none.
     [TestCase("int? x = 1; var y = x ?? 2;")]
     [TestCase("string s = null; System.Xml.Linq.XName name = s;")]
     [TestCase("double d = 1.5; var m = (decimal)d;")]
@@ -544,22 +699,35 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
     }
 
     [TestCase("static readonly int Done = 1; static extern C();")]
-    [TestCase("static readonly int Done = 1; static readonly object R = Gen(); static System.Collections.Generic.IEnumerable<int> Gen() { yield return 1; }")]
+    [TestCase(
+        "static readonly int Done = 1; static readonly object R = Gen(); static System.Collections.Generic.IEnumerable<int> Gen() { yield return 1; }"
+    )]
     public void TheEvaluatorGivesUpOnDeclarations(string members)
     {
         Assert.That(Finishes(members), Is.False);
     }
 
-    [TestCase("public static partial class C { static readonly int Done = 1; }", "public static partial class C { static readonly int b = 2; }")]
-    [TestCase("public partial class Split { public int A = 1; } public static class C { static readonly int Done; static C() { var s = new Split(); Done = 1; } }",
-        "public partial class Split { public int B = 2; }")]
+    [TestCase(
+        "public static partial class C { static readonly int Done = 1; }",
+        "public static partial class C { static readonly int b = 2; }"
+    )]
+    [TestCase(
+        "public partial class Split { public int A = 1; } public static class C { static readonly int Done; static C() { var s = new Split(); Done = 1; } }",
+        "public partial class Split { public int B = 2; }"
+    )]
     public void InitializersSplitAcrossFilesHaveNoDefinedOrder(string first, string second)
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var parse = new CSharpParseOptions(LanguageVersion.Preview);
-        var compilation = CSharpCompilation.Create("Split",
-            [CSharpSyntaxTree.ParseText(first, parse, cancellationToken: token), CSharpSyntaxTree.ParseText(second, parse, cancellationToken: token)],
-            TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var compilation = CSharpCompilation.Create(
+            "Split",
+            [
+                CSharpSyntaxTree.ParseText(first, parse, cancellationToken: token),
+                CSharpSyntaxTree.ParseText(second, parse, cancellationToken: token),
+            ],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         var done = compilation.GetTypeByMetadataName("C")!.GetMembers("Done").OfType<IFieldSymbol>().Single();
 
         Assert.That(TypeInitialization.InitializedStatic(compilation, done, token), Is.Null);
@@ -577,9 +745,14 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
     [TestCase(70, false)]
     public void InstanceInitializersRespectConstructorDepth(int count, bool expected)
     {
-        var nested = string.Concat(Enumerable.Range(0, count).Select(static i =>
-            $"class N{i} {{ public N{i + 1} Next = new N{i + 1}(); }}"));
-        Assert.That(Finishes(nested + $"class N{count} {{ }} static readonly int Done; static C() {{ var n = new N0(); Done = 1; }}"), Is.EqualTo(expected));
+        var nested = string.Concat(
+            Enumerable.Range(0, count).Select(static i => $"class N{i} {{ public N{i + 1} Next = new N{i + 1}(); }}")
+        );
+
+        Assert.That(
+            Finishes(nested + $"class N{count} {{ }} static readonly int Done; static C() {{ var n = new N0(); Done = 1; }}"),
+            Is.EqualTo(expected)
+        );
     }
 
     private static bool Finishes(string members)
@@ -592,9 +765,17 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
     private static (CSharpCompilation Compilation, INamedTypeSymbol Type) Compile(string members)
     {
         var token = TestContext.CurrentContext.CancellationToken;
-        var tree = CSharpSyntaxTree.ParseText(Shared + "\npublic static class C { " + members + " }",
-            new CSharpParseOptions(LanguageVersion.Preview, preprocessorSymbols: ["LIVE"]), cancellationToken: token);
-        var compilation = CSharpCompilation.Create("ClosedInitializer", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var tree = CSharpSyntaxTree.ParseText(
+            Shared + "\npublic static class C { " + members + " }",
+            new CSharpParseOptions(LanguageVersion.Preview, preprocessorSymbols: ["LIVE"]),
+            cancellationToken: token
+        );
+        var compilation = CSharpCompilation.Create(
+            "ClosedInitializer",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         return (compilation, compilation.GetTypeByMetadataName("C")!);
     }
 }

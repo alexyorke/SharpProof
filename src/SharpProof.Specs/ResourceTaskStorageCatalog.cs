@@ -3,8 +3,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Specs;
 
-// Conditional .NET 8.0.32 normal-completion carrier storage, not deployment
-// detection, scheduler storage or an exceptional-prefix allocation summary.
 internal static class ResourceTaskStorageCatalog
 {
     internal const string Model = "task-join-normal-owned-storage-v1";
@@ -14,8 +12,6 @@ internal static class ResourceTaskStorageCatalog
     internal const string FutureSource = "https://github.com/dotnet/runtime/blob/b9a49e4a6d3a444a3685e318c74a7892d01873f7/src/libraries/System.Private.CoreLib/src/System/Threading/Tasks/Future.cs";
     internal const string BuilderSource = "https://github.com/dotnet/runtime/blob/b9a49e4a6d3a444a3685e318c74a7892d01873f7/src/libraries/System.Private.CoreLib/src/System/Runtime/CompilerServices/AsyncTaskMethodBuilderT.cs";
 
-    // Task's instance fields in the reviewed source: id, action, state,
-    // scheduler, flags, continuation, contingent properties.
     internal static ImmutableArray<ResourceStorageKind> TaskFields { get; } =
         [ResourceStorageKind.Word32, ResourceStorageKind.Reference, ResourceStorageKind.Reference,
          ResourceStorageKind.Reference, ResourceStorageKind.Word32, ResourceStorageKind.Reference, ResourceStorageKind.Reference];

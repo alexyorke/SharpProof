@@ -12,25 +12,41 @@ namespace SharpProof.Worker.Test;
 public sealed class CompilerOrdinaryParameterAttributeSelectionTests
 {
     [Test]
-    public void RealBclAllowNullAnnotationDoesNotBecomeAClosedContractOrDiscardTheBody()
+    public async Task RealBclAllowNullAnnotationDoesNotBecomeAClosedContractOrDiscardTheBody()
     {
-        using var subject = new MetadataTestSubject(
-            "using System.Diagnostics.CodeAnalysis; public static class Library { " +
-            "public static int Target([AllowNull] int value) => value; }",
-            "public static class Subject { public static int Target(int value) => Library.Target(value); }");
+        using var subject = await MetadataTestSubject.CreateAsync(
+            "using System.Diagnostics.CodeAnalysis; public static class Library { "
+                + "public static int Target([AllowNull] int value) => value; }",
+            "public static class Subject { public static int Target(int value) => Library.Target(value); }"
+        );
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var invocation = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var invocation = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
+            .Single();
         var operation = (IInvocationOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(invocation)!;
         var method = operation.TargetMethod;
-        Assert.That(method.Parameters.Single().GetAttributes().Any(attribute =>
-            attribute.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis.AllowNullAttribute"), Is.True);
+
+        Assert.That(
+            method
+                .Parameters.Single()
+                .GetAttributes()
+                .Any(attribute => attribute.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis.AllowNullAttribute"),
+            Is.True
+        );
         Assert.That(SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, subject.Compilation.Assembly), Is.False);
-        var references = CompilerCompilationCapture.CaptureReferences(subject.Compilation.References,
-            CompilerCompilationCapture.ReferenceCaptureLimits.Default, TestContext.CurrentContext.CancellationToken);
+
+        var references = CompilerCompilationCapture.CaptureReferences(
+            subject.Compilation.References,
+            CompilerCompilationCapture.ReferenceCaptureLimits.Default,
+            TestContext.CurrentContext.CancellationToken
+        );
         var provider = new CompilerTotalIlBodyProvider(subject.Compilation, references);
-        Assert.Throws<OperationCanceledException>((Action)(() =>
-            provider.Resolve(method, new CancellationToken(true))));
+
+        Assert.Throws<OperationCanceledException>(() => provider.Resolve(method, new CancellationToken(true)));
+
         var decoded = provider.Resolve(method, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(decoded, Is.Not.Null);
         Assert.That(SymbolEqualityComparer.Default.Equals(decoded!.Method, method), Is.True);
         Assert.That(decoded.ParameterAttributes, Is.Empty);

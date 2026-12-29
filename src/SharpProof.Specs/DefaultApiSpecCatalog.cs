@@ -340,9 +340,7 @@ internal sealed partial class ApiSpecTable
                     "System.Collections.Generic.List`1", SpecTargetMemberKind.Method, "get_Item",
                     false, 0, IrTypeKind.Reference, [IrTypeKind.Integer], IrTypeKind.Reference, assemblySetFramework),
                 new ApiSpecFacets(
-                    // Exceptional paths can initialize ambient resource caches.
                     new SpecEffectFacet(SpecEffect.Unknown, evidenceDocumented),
-                    // ThrowHelper allocates the exception for an invalid index.
                     new SpecAllocationFacet(SpecAllocationBehavior.MayAllocate, evidenceObserved),
                     new SpecThrowFacet(SpecThrowBehavior.MayThrow, ["System.ArgumentOutOfRangeException"], evidenceDocumented),
                     new SpecNullnessFacet(SpecNullness.Unknown, evidenceDocumented),
@@ -616,8 +614,6 @@ internal sealed partial class ApiSpecTable
                     true, 0, null, [IrTypeKind.String, IrTypeKind.String], IrTypeKind.Integer,
                     assemblySetFramework),
                 new ApiSpecFacets(
-                    // Ordinal comparison reads only the two immutable strings:
-                    // no culture, comparer or callback.
                     new SpecEffectFacet(SpecEffect.None, evidenceObserved),
                     new SpecAllocationFacet(SpecAllocationBehavior.None, evidenceObserved),
                     new SpecThrowFacet(SpecThrowBehavior.DoesNotThrow, [], evidenceDocumented),
@@ -760,10 +756,6 @@ internal sealed partial class ApiSpecTable
         ];
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage(
-        "Globalization",
-        "CA1308:Normalize strings to uppercase",
-        Justification = "Specification witness identifiers are lowercase by convention.")]
     private static ApiSpecDeclaration ImmutablePairGetterDeclaration(string property,
         ImmutableArray<ApiSpecAssemblyIdentity> assemblies, SpecEvidence documented, SpecEvidence observed)
     {
@@ -782,13 +774,6 @@ internal sealed partial class ApiSpecTable
             []);
     }
 
-    // Calendar and clock values. Each getter projects a component of the
-    // stored ticks (or, for DateTimeOffset, the UTC instant), and each
-    // comparison operator compares the stored ticks (DateOnly: the day
-    // number). The .NET documentation lists no exception for any of them, and
-    // none consults the culture, the time zone or the clock. Constructors that
-    // validate their arguments, Now/UtcNow/Today, arithmetic that can
-    // overflow, and formatting stay unspecified.
     private static ImmutableArray<ApiSpecDeclaration> CalendarValueDeclarations(
         ImmutableArray<ApiSpecAssemblyIdentity> assemblies, SpecEvidence documented, SpecEvidence observed)
     {
@@ -836,12 +821,6 @@ internal sealed partial class ApiSpecTable
         return declarations.MoveToImmutable();
     }
 
-    // DateTime.DayOfYear becomes bcl.date-time.day-of-year and
-    // DateTime.op_GreaterThan becomes bcl.date-time.op-greater-than.
-    [System.Diagnostics.CodeAnalysis.SuppressMessage(
-        "Globalization",
-        "CA1308:Normalize strings to uppercase",
-        Justification = "Specification witness identifiers are lowercase by convention.")]
     internal static string CalendarWitness(string type, string member)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
@@ -891,9 +870,6 @@ internal sealed partial class ApiSpecTable
             []);
     }
 
-    // List.Clear and Dictionary.Clear reset the receiver's own storage. They
-    // call no comparer, element or key member, read no static state and list
-    // no exception.
     private static ApiSpecDeclaration CollectionClearDeclaration(string identifier, string type,
         ImmutableArray<ApiSpecAssemblyIdentity> assemblies, SpecEvidence documented, SpecEvidence observed)
     {

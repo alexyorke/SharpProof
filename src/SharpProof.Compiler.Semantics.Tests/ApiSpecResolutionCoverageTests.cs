@@ -10,9 +10,8 @@ public sealed class ApiSpecResolutionCoverageTests
     {
         Assert.That(
             EffectContractMappingCatalog.ReferenceFamilyMarkers,
-            Does.Contain((
-                "/MICROSOFT.NETCORE.APP.REF/",
-                ApiSpecReferenceFamily.MicrosoftNetCoreReferencePack)));
+            Does.Contain(("/MICROSOFT.NETCORE.APP.REF/", ApiSpecReferenceFamily.MicrosoftNetCoreReferencePack))
+        );
     }
 
     [Test]
@@ -22,31 +21,20 @@ public sealed class ApiSpecResolutionCoverageTests
 
         using (Assert.EnterMultipleScope())
         {
+            Assert.That(markers, Does.Contain(("/REFERENCEPACKS/NETSTANDARD/", ApiSpecReferenceFamily.NetStandardReferencePack)));
             Assert.That(
                 markers,
-                Does.Contain((
-                    "/REFERENCEPACKS/NETSTANDARD/",
-                    ApiSpecReferenceFamily.NetStandardReferencePack)));
-            Assert.That(
-                markers,
-                Does.Contain((
-                    "/PACKAGES/MICROSOFT.NETFRAMEWORK.REFERENCEASSEMBLIES/",
-                    ApiSpecReferenceFamily.NetFrameworkReferenceAssemblies)));
-            Assert.That(
-                markers,
-                Does.Contain((
-                    "/REFERENCEPACKS/NET47/",
-                    ApiSpecReferenceFamily.NetFrameworkReferenceAssemblies)));
+                Does.Contain(
+                    ("/PACKAGES/MICROSOFT.NETFRAMEWORK.REFERENCEASSEMBLIES/", ApiSpecReferenceFamily.NetFrameworkReferenceAssemblies)
+                )
+            );
+            Assert.That(markers, Does.Contain(("/REFERENCEPACKS/NET47/", ApiSpecReferenceFamily.NetFrameworkReferenceAssemblies)));
         }
     }
 
     [Test]
     public void ReferenceFamilyWithoutAssemblyMetadataFailsClosed()
     {
-        Assert.That(
-            ApiSpecResolver.HasExpectedReferenceMetadata(
-                null,
-                ApiSpecReferenceFamily.MicrosoftNetCoreReferencePack),
-            Is.False);
+        Assert.That(ApiSpecResolver.HasExpectedReferenceMetadata(null, ApiSpecReferenceFamily.MicrosoftNetCoreReferencePack), Is.False);
     }
 }

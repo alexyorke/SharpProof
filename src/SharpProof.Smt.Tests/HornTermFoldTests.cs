@@ -7,6 +7,7 @@ internal sealed class HornTermFoldTests
     public void EmptyTermSequenceHasNoFoldResult()
     {
         var factory = new IrFactory();
+
         Assert.That(SmtNativeUtilities.Fold(factory, IrBinaryOperator.Add, []), Is.Null);
     }
 
@@ -18,9 +19,9 @@ internal sealed class HornTermFoldTests
     public void AValidSingletonSequenceRetainsTheExactFactoryTerm(IrBinaryOperator operation)
     {
         var factory = new IrFactory();
-        var type = operation is IrBinaryOperator.AndAlso or IrBinaryOperator.OrElse
-            ? factory.BooleanType : factory.IntegerType;
+        var type = operation is IrBinaryOperator.AndAlso or IrBinaryOperator.OrElse ? factory.BooleanType : factory.IntegerType;
         var term = factory.Variable(factory.CreateVariable("singleton", type));
+
         Assert.That(SmtNativeUtilities.Fold(factory, operation, [term]), Is.SameAs(term));
     }
 
@@ -28,13 +29,18 @@ internal sealed class HornTermFoldTests
     [TestCase(IrBinaryOperator.Multiply, 2UL, 3UL, 6UL)]
     [TestCase(IrBinaryOperator.Subtract, 5UL, 7UL, 254UL)]
     public void TwoIntegerTermsHaveIndependentlyExpectedEightBitResults(
-        IrBinaryOperator operation, ulong leftBits, ulong rightBits, ulong expectedBits)
+        IrBinaryOperator operation,
+        ulong leftBits,
+        ulong rightBits,
+        ulong expectedBits
+    )
     {
         var factory = new IrFactory();
         var type = factory.GetOrCreateIntegerType(8, true);
         var left = factory.IntegerBits(type, leftBits);
         var right = factory.IntegerBits(type, rightBits);
         var result = SmtNativeUtilities.Fold(factory, operation, [left, right]);
+
         Assert.That(result, Is.SameAs(factory.IntegerBits(type, expectedBits)));
     }
 
@@ -44,6 +50,7 @@ internal sealed class HornTermFoldTests
     {
         var factory = new IrFactory();
         var result = SmtNativeUtilities.Fold(factory, operation, [factory.Boolean(true), factory.Boolean(false)]);
+
         Assert.That(result, Is.SameAs(factory.Boolean(expected)));
     }
 
@@ -51,8 +58,12 @@ internal sealed class HornTermFoldTests
     public void SubtractionAccumulatesInSourceSequenceOrder()
     {
         var factory = new IrFactory();
-        var result = SmtNativeUtilities.Fold(factory, IrBinaryOperator.Subtract,
-            [factory.Integer(20), factory.Integer(5), factory.Integer(3)]);
+        var result = SmtNativeUtilities.Fold(
+            factory,
+            IrBinaryOperator.Subtract,
+            [factory.Integer(20), factory.Integer(5), factory.Integer(3)]
+        );
+
         Assert.That(result, Is.SameAs(factory.Integer(12)));
     }
 }

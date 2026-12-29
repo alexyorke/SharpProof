@@ -19,34 +19,49 @@ public sealed class ContractClaimUnaryMinCompileRegressionTests
             Assert.That(source, Does.Contain("(-int.MinValue)"));
         }
 
-        var tree = CSharpSyntaxTree.ParseText(source,
+        var tree = CSharpSyntaxTree.ParseText(
+            source,
             new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: []),
-            "/project/Subject.cs", Encoding.UTF8);
-        var compilation = CSharpCompilation.Create("UnaryMinCompile" + seed, [tree],
+            "/project/Subject.cs",
+            Encoding.UTF8
+        );
+        var compilation = CSharpCompilation.Create(
+            "UnaryMinCompile" + seed,
+            [tree],
             TestMetadataReferences.WithSharpProof,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
                 optimizationLevel: OptimizationLevel.Release,
-                nullableContextOptions: NullableContextOptions.Enable));
-        var errors = compilation.GetDiagnostics()
-            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
-        Assert.That(errors, Is.Empty,
-            $"seed {seed}: {string.Join(" | ", errors.Select(diagnostic => diagnostic.ToString()))}\n{source}");
+                nullableContextOptions: NullableContextOptions.Enable
+            )
+        );
+        var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+
+        Assert.That(errors, Is.Empty, $"seed {seed}: {string.Join(" | ", errors.Select(diagnostic => diagnostic.ToString()))}\n{source}");
     }
 
     [Test]
     public void ExplicitCheckedConstantOverflowRemainsInvalid()
     {
         const string source = "public static class Subject { public static int M() => checked(int.MaxValue + 1); }";
-        var tree = CSharpSyntaxTree.ParseText(source,
+        var tree = CSharpSyntaxTree.ParseText(
+            source,
             new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: []),
-            "/project/Subject.cs", Encoding.UTF8);
-        var compilation = CSharpCompilation.Create("CheckedOverflowControl", [tree],
+            "/project/Subject.cs",
+            Encoding.UTF8
+        );
+        var compilation = CSharpCompilation.Create(
+            "CheckedOverflowControl",
+            [tree],
             TestMetadataReferences.WithSharpProof,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
                 optimizationLevel: OptimizationLevel.Release,
-                nullableContextOptions: NullableContextOptions.Enable));
-        var errors = compilation.GetDiagnostics()
-            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+                nullableContextOptions: NullableContextOptions.Enable
+            )
+        );
+        var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+
         Assert.That(errors.Select(diagnostic => diagnostic.Id), Does.Contain("CS0220"));
     }
 }

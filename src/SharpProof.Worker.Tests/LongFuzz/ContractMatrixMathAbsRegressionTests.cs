@@ -6,8 +6,7 @@ namespace SharpProof.Worker.Test.LongFuzz;
 [TestFixture]
 public sealed class ContractMatrixMathAbsRegressionTests
 {
-    private static IEnumerable<int> AbsSeeds =>
-        Enumerable.Range(56, 8).Concat(Enumerable.Range(120, 8));
+    private static IEnumerable<int> AbsSeeds => Enumerable.Range(56, 8).Concat(Enumerable.Range(120, 8));
 
     [TestCaseSource(nameof(AbsSeeds))]
     public async Task SupplementalAbsCaseAgreesWithClrAndWorker(int seed)
@@ -27,9 +26,7 @@ public sealed class ContractMatrixMathAbsRegressionTests
             Assert.That(result.Return, Is.EqualTo(expectedReturn));
             Assert.That(result.State, Is.EqualTo(expectedState));
             Assert.That(result.FalseClaim, Is.EqualTo(falseClaim));
-            Assert.That(result.Outcome, Is.EqualTo(falseClaim
-                ? WorkerClaimOutcome.Refuted
-                : WorkerClaimOutcome.Proven));
+            Assert.That(result.Outcome, Is.EqualTo(falseClaim ? WorkerClaimOutcome.Refuted : WorkerClaimOutcome.Proven));
             Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.None));
         }
     }

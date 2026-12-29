@@ -14,16 +14,14 @@ public sealed class HashEncodingRepresentationTests
     {
         RecordBinding(nameof(ImmutableDigestInputsDistinguishDefaultFromInitializedEmpty));
         ImmutableArray<byte> bytes = default;
-        var exception = Assert.Throws<ArgumentNullException>((Action)(() =>
-            IrHashEncoding.ComputeSha256Hex(bytes)));
+
+        var exception = Assert.Throws<ArgumentNullException>((Action)(() => IrHashEncoding.ComputeSha256Hex(bytes)));
         Assert.That(exception!.ParamName, Is.EqualTo(nameof(bytes)));
         Assert.That(IrHashEncoding.ComputeSha256Hex(ImmutableArray<byte>.Empty), Is.EqualTo(EmptyDigest));
     }
 
-    private const string AbcDigest =
-        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-    private const string EmptyDigest =
-        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    private const string AbcDigest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    private const string EmptyDigest = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
     [Test]
     public void StreamDigestUsesOnlyTheRemainingBytesAndKeepsTheStreamOpen()
@@ -64,16 +62,21 @@ public sealed class HashEncodingRepresentationTests
 
     private static void RecordBinding(string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
         var assembly = typeof(IrHashEncoding).Assembly;
         Assert.That(assembly.GetName().Name, Is.EqualTo("SharpProof.Ir"));
         Assert.That(assembly, Is.Not.SameAs(typeof(HashEncodingRepresentationTests).Assembly));
-        TestContext.WriteLine("SP_IR_HASH_REPRESENTATION_V1 " + JsonSerializer.Serialize(new
-        {
-            Scenario = scenario,
-            ImplementationType = typeof(IrHashEncoding).FullName,
-            AssemblyName = assembly.GetName().Name,
-            ModuleMvid = assembly.ManifestModule.ModuleVersionId
-        }));
+        TestContext.Out.WriteLine(
+            "SP_IR_HASH_REPRESENTATION_V1 "
+                + JsonSerializer.Serialize(
+                    new
+                    {
+                        Scenario = scenario,
+                        ImplementationType = typeof(IrHashEncoding).FullName,
+                        AssemblyName = assembly.GetName().Name,
+                        ModuleMvid = assembly.ManifestModule.ModuleVersionId,
+                    }
+                )
+        );
     }
 }

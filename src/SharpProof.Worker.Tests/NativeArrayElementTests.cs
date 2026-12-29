@@ -7,8 +7,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Element stores fault on a null array and an index outside it, and write
-// Element state. Once a body writes elements, element reads are approximations.
 [TestFixture]
 internal sealed class NativeArrayElementTests
 {
@@ -21,9 +19,14 @@ internal sealed class NativeArrayElementTests
     [TestCase("Contract.Requires(values != null); values[^1] += 1;", IrExceptionKind.IndexOutOfRange)]
     public async Task StoresFaultOnNullAndBounds(string body, IrExceptionKind kind)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        var result = await NativeExceptionEffectVerifier.VerifyAsync(Prepare("[DoesNotThrow] public static void Target(int[] values) { " +
-            body + " }"), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        ArgumentNullException.ThrowIfNull(body);
+
+        var result = await NativeExceptionEffectVerifier.VerifyAsync(
+            Prepare("[DoesNotThrow] public static void Target(int[] values) { " + body + " }"),
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
         Assert.That(result.ExceptionWitness!.Kind, Is.EqualTo(kind));
     }
@@ -31,10 +34,22 @@ internal sealed class NativeArrayElementTests
     [Test]
     public async Task GuardedStoresNeitherThrowNorAllocate()
     {
-        var preparation = Prepare("[DoesNotThrow, ZeroAllocations] public static void Target(int[] values) { " + Guarded +
-            "values[1] = 5; values[2]++; values[0] += values[1]; values[^1] += 1; }");
-        var exceptions = await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var allocations = await NativeEffectSiteVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var preparation = Prepare(
+            "[DoesNotThrow, ZeroAllocations] public static void Target(int[] values) { "
+                + Guarded
+                + "values[1] = 5; values[2]++; values[0] += values[1]; values[^1] += 1; }"
+        );
+        var exceptions = await NativeExceptionEffectVerifier.VerifyAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        var allocations = await NativeEffectSiteVerifier.VerifyAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exceptions.Outcome, Is.TypeOf<ProvenOutcome>(), exceptions.Reason.ToString());
@@ -45,8 +60,12 @@ internal sealed class NativeArrayElementTests
     [Test]
     public async Task StoresAreImpure()
     {
-        var result = await NativeEffectSiteVerifier.VerifyPurityAsync(Prepare("[EnforcePure] public static void Target(int[] values) { " +
-            Guarded + "values[0] = 1; }"), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var result = await NativeEffectSiteVerifier.VerifyPurityAsync(
+            Prepare("[EnforcePure] public static void Target(int[] values) { " + Guarded + "values[0] = 1; }"),
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
         Assert.That(result.WriteWitness, Is.Not.Null);
     }
@@ -54,9 +73,15 @@ internal sealed class NativeArrayElementTests
     [Test]
     public async Task GuardedUnsignedStoresDoNotThrow()
     {
-        var result = await NativeExceptionEffectVerifier.VerifyAsync(Prepare(
-            "[DoesNotThrow] public static void Target(int[] values, uint index) { " +
-            "Contract.Requires(values != null && index < (uint)values.Length); values[index] = 1; values[index] &= 5; }"), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var result = await NativeExceptionEffectVerifier.VerifyAsync(
+            Prepare(
+                "[DoesNotThrow] public static void Target(int[] values, uint index) { "
+                    + "Contract.Requires(values != null && index < (uint)values.Length); values[index] = 1; values[index] &= 5; }"
+            ),
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
 
@@ -64,10 +89,19 @@ internal sealed class NativeArrayElementTests
     [TestCase("values[index] = new object(); return null;", false)]
     public async Task UnsignedReferenceElementsKeepBoundsAndCovariance(string body, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        var result = await NativeExceptionEffectVerifier.VerifyAsync(Prepare(
-            "[DoesNotThrow] public static object Target(object[] values, uint index) { " +
-            "Contract.Requires(values != null && index < (uint)values.Length); " + body + " }"), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        ArgumentNullException.ThrowIfNull(body);
+
+        var result = await NativeExceptionEffectVerifier.VerifyAsync(
+            Prepare(
+                "[DoesNotThrow] public static object Target(object[] values, uint index) { "
+                    + "Contract.Requires(values != null && index < (uint)values.Length); "
+                    + body
+                    + " }"
+            ),
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Outcome is ProvenOutcome, Is.EqualTo(proven), result.Reason.ToString());
         Assert.That(result.Outcome, Is.Not.TypeOf<RefutedOutcome>());
     }
@@ -77,10 +111,18 @@ internal sealed class NativeArrayElementTests
     [TestCase(uint.MaxValue)]
     public async Task UnsignedBoundsCounterexampleKeepsOriginalIndex(uint index)
     {
-        var preparation = Prepare("[DoesNotThrow] public static void Target(int[] values, uint index) { " +
-            "Contract.Requires(values != null && values.Length == 1 && index == " +
-            index.ToString(System.Globalization.CultureInfo.InvariantCulture) + "U); values[index] = 1; }");
-        var result = await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var preparation = Prepare(
+            "[DoesNotThrow] public static void Target(int[] values, uint index) { "
+                + "Contract.Requires(values != null && values.Length == 1 && index == "
+                + index.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + "U); values[index] = 1; }"
+        );
+        var result = await NativeExceptionEffectVerifier.VerifyAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
         Assert.That(result.ExceptionWitness!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange));
         Assert.That(result.EntryModel![preparation.Total!.Parameters[1].Entry].IntegerBits, Is.EqualTo((ulong)index));
@@ -90,33 +132,55 @@ internal sealed class NativeArrayElementTests
     [TestCase("Contract.Ensures(values[0] == 2); values[0] = 1; return 0;")]
     public async Task ReadsAfterStoresAreNeverStale(string body)
     {
-        // The entry value is 2; a pure read model would prove the stale value.
-        System.ArgumentNullException.ThrowIfNull(body);
-        var preparation = Prepare("public static int Target(int[] values) { " +
-            "Contract.Requires(values != null && values.Length == 1 && values[0] == 2); " + body + " }", effects: false);
+        ArgumentNullException.ThrowIfNull(body);
+
+        var preparation = Prepare(
+            "public static int Target(int[] values) { "
+                + "Contract.Requires(values != null && values.Length == 1 && values[0] == 2); "
+                + body
+                + " }",
+            effects: false
+        );
+
         Assert.That(await PostconditionAsync(preparation), Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // Non-scalar elements are approximations, but bounds stay exact.
     [TestCase("string")]
     [TestCase("object")]
     [TestCase("T")]
     public async Task NonScalarElementReadsKeepExactBounds(string element)
     {
-        System.ArgumentNullException.ThrowIfNull(element);
-        var result = await NativeExceptionEffectVerifier.VerifyAsync(Prepare("[DoesNotThrow] public static " + element +
-            " Target<T>(" + element + "[] values) { Contract.Requires(values != null && values.Length > 0); return values[0]; }"),
-            new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        ArgumentNullException.ThrowIfNull(element);
+
+        var result = await NativeExceptionEffectVerifier.VerifyAsync(
+            Prepare(
+                "[DoesNotThrow] public static "
+                    + element
+                    + " Target<T>("
+                    + element
+                    + "[] values) { Contract.Requires(values != null && values.Length > 0); return values[0]; }"
+            ),
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
 
     [Test]
     public async Task MultidimensionalReadsAreApproximations()
     {
-        var exceptions = await NativeExceptionEffectVerifier.VerifyAsync(Prepare(
-            "[DoesNotThrow] public static long Target(long[,] grid) { Contract.Requires(grid != null); return grid[0, 1]; }"), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var capabilities = await NativeEffectSiteVerifier.VerifyCapabilitiesAsync(Prepare(
-            "[AllowedCapabilities(SharpProofCapability.None)] public static long Target(long[,] grid) { return grid[0, 1]; }"), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var exceptions = await NativeExceptionEffectVerifier.VerifyAsync(
+            Prepare("[DoesNotThrow] public static long Target(long[,] grid) { Contract.Requires(grid != null); return grid[0, 1]; }"),
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        var capabilities = await NativeEffectSiteVerifier.VerifyCapabilitiesAsync(
+            Prepare("[AllowedCapabilities(SharpProofCapability.None)] public static long Target(long[,] grid) { return grid[0, 1]; }"),
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exceptions.Outcome, Is.Not.TypeOf<ProvenOutcome>());
@@ -127,21 +191,39 @@ internal sealed class NativeArrayElementTests
 
     private static async Task<WorkerClaimOutcome> PostconditionAsync(CompilerCallablePreparation preparation)
     {
-        System.ArgumentNullException.ThrowIfNull(preparation);
+        ArgumentNullException.ThrowIfNull(preparation);
         var resultBuilder = ImmutableArray.CreateBuilder<WorkerClaimResult>();
-        await TotalCallableVerifier.VerifyAsync(preparation, new WorkerBudgets(),
-            check => { System.ArgumentNullException.ThrowIfNull(check); resultBuilder.Add(CallableClaimResultAssembler.FromTotal(preparation, check)); }, null, TestContext.CurrentContext.CancellationToken);
+        await TotalCallableVerifier.VerifyAsync(
+            preparation,
+            new WorkerBudgets(),
+            check =>
+            {
+                ArgumentNullException.ThrowIfNull(check);
+                resultBuilder.Add(CallableClaimResultAssembler.FromTotal(preparation, check));
+            },
+            null,
+            TestContext.CurrentContext.CancellationToken
+        );
         var results = resultBuilder.ToImmutable();
         return results.Length == 0 ? WorkerClaimOutcome.Unknown : results[^1].Outcome;
     }
 
     private static CompilerCallablePreparation Prepare(string method, bool effects = true)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
-            "using SharpProof.Attributes; public static class C { " + method + " }");
-        CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        return preparations.Single(preparation => effects ? preparation.EffectClaims.Length != 0
-            : preparation.Entry.CallableId.Contains("C.Target", StringComparison.Ordinal));
+            "using SharpProof.Attributes; public static class C { " + method + " }"
+        );
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        return preparations.Single(preparation =>
+            effects ? preparation.EffectClaims.Length != 0 : preparation.Entry.CallableId.Contains("C.Target", StringComparison.Ordinal)
+        );
     }
 }

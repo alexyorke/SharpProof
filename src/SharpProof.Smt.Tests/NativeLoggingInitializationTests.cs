@@ -4,7 +4,6 @@ using Microsoft.Z3;
 namespace SharpProof.Smt.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class NativeLoggingInitializationTests
 {
     [Test]
@@ -13,6 +12,7 @@ public sealed class NativeLoggingInitializationTests
         const string parameter = "solver.smtlib2_log";
         var previous = Global.GetParameter(parameter) ?? string.Empty;
         var missingDirectory = Path.Combine(Path.GetTempPath(), "sharpproof-smt-missing-" + Guid.NewGuid().ToString("N"));
+
         Assert.That(Directory.Exists(missingDirectory), Is.False);
         try
         {
@@ -23,14 +23,14 @@ public sealed class NativeLoggingInitializationTests
             Assert.That(nativeHandle!.GetValue(context), Is.Not.EqualTo(IntPtr.Zero));
             var factory = new IrFactory();
 
-            var error = Assert.Throws<Z3Exception>((Action)(() =>
-            {
-                using var session = new CallableSolverSession(factory, new IrSmtBackendOptions(), () => context);
-            }));
+            var error = Assert.Throws<Z3Exception>(
+                () =>
+                    {
+                        using var session = new CallableSolverSession(factory, new IrSmtBackendOptions(), () => context);
+                    }
+            );
 
             Assert.That(error!.Message, Does.Contain("open"));
-            // Read the actual managed ownership marker; never invoke native code
-            // through a context after its disposal, or fabricate a handle.
             Assert.That(nativeHandle.GetValue(context), Is.EqualTo(IntPtr.Zero));
         }
         finally

@@ -15,17 +15,24 @@ public sealed class ContractClaimGeneratorEnsuresEqualityRegressionTests
     public void GeneratedProgramCompilesAtEqualitySeedAndNeighbors(int seed)
     {
         var (source, _, _) = new ContractClaimProgramGenerator(new Random(seed)).Program();
-        var tree = CSharpSyntaxTree.ParseText(source,
+        var tree = CSharpSyntaxTree.ParseText(
+            source,
             new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: []),
-            "/project/Subject.cs", Encoding.UTF8);
-        var compilation = CSharpCompilation.Create("LongFuzzCompile" + seed, [tree],
+            "/project/Subject.cs",
+            Encoding.UTF8
+        );
+        var compilation = CSharpCompilation.Create(
+            "LongFuzzCompile" + seed,
+            [tree],
             TestMetadataReferences.WithSharpProof,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
                 optimizationLevel: OptimizationLevel.Release,
-                nullableContextOptions: NullableContextOptions.Enable));
-        var errors = compilation.GetDiagnostics()
-            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
-        Assert.That(errors, Is.Empty,
-            $"seed {seed}: {string.Join(" | ", errors.Select(diagnostic => diagnostic.ToString()))}\n{source}");
+                nullableContextOptions: NullableContextOptions.Enable
+            )
+        );
+        var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+
+        Assert.That(errors, Is.Empty, $"seed {seed}: {string.Join(" | ", errors.Select(diagnostic => diagnostic.ToString()))}\n{source}");
     }
 }

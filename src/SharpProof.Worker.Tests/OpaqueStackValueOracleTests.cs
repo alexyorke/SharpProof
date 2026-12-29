@@ -9,6 +9,7 @@ using SharpProof.Ir;
 
 namespace SharpProof.Worker.Test;
 
+[TestFixture]
 public sealed class OpaqueStackValueOracleTests
 {
     [TestCase("decimal")]
@@ -25,15 +26,22 @@ public sealed class OpaqueStackValueOracleTests
     [TestCase("reference")]
     [TestCase("callbacks")]
     [TestCase("reference-null")]
-    public void OpaqueValuesSurviveGenericStackPushPop(string domain)
+    public async Task OpaqueValuesSurviveGenericStackPushPop(string domain)
     {
         ArgumentNullException.ThrowIfNull(domain);
+
         var (type, first, second) = Inputs(domain);
-        const string source = "using System.Collections.Generic; using SharpProof.Attributes; public static class Probe { public static T Target<T>(T first, T second) { Contract.Ensures(true); var data = new Stack<T>(2); data.Push(first); Store<T>(data, second); var result = Read<T>(data); data.Pop(); return result; } static void Store<U>(Stack<U> data, U value) => data.Push(value); static U Read<U>(Stack<U> data) => data.Pop(); }";
+        const string source =
+            "using System.Collections.Generic; using SharpProof.Attributes; public static class Probe { public static T Target<T>(T first, T second) { Contract.Ensures(true); var data = new Stack<T>(2); data.Push(first); Store<T>(data, second); var result = Read<T>(data); data.Pop(); return result; } static void Store<U>(Stack<U> data, U value) => data.Push(value); static U Read<U>(Stack<U> data) => data.Pop(); }";
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
-        CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact,
-            cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations,
-            cancellationToken: TestContext.CurrentContext.CancellationToken);
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var total = preparations.Single().Total!;
         var factory = total.Program.Factory;
         var inputBuilder = ImmutableDictionary.CreateBuilder<ScopedIrId<IrVariableTag>, IrValue>();
@@ -42,10 +50,10 @@ public sealed class OpaqueStackValueOracleTests
             var parameter = total.Parameters[ordinal].Entry;
             var parameterType = factory.GetVariableInfo(parameter).Type;
             var value = ordinal == 0 ? first : second;
-            // Each opaque value is an abstract atom. Struct payloads are never
-            // interpreted as fields or numbers by this differential execution.
-            inputBuilder[parameter] = !type.IsValueType && value == null ? factory.CreateNullValue(parameterType)
-                : factory.CreateReferenceValue(parameterType, new IrObjectState());
+            inputBuilder[parameter] =
+                !type.IsValueType && value == null
+                    ? factory.CreateNullValue(parameterType)
+                    : factory.CreateReferenceValue(parameterType, new IrObjectState());
         }
         var inputs = inputBuilder.ToImmutable();
         var choices = new IrProgramReplayOptions(request =>
@@ -54,20 +62,37 @@ public sealed class OpaqueStackValueOracleTests
             return factory.GetVariableInfo(request.Variable).Type == factory.BooleanType ? factory.CreateBooleanValue(false) : null;
         });
         var interpreted = new IrProgramInterpreter(factory).Execute(total.Program, inputs, 10000, choices);
+
         Assert.That(interpreted.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), interpreted.Unsupported?.Detail);
         Assert.That(interpreted.ConsumedApproximation, Is.True, "Selected normal growth paths do not grant native replay authority.");
+
         var expected = inputs[total.Parameters[1].Entry];
         if (expected.Kind == IrValueKind.Null)
-        { Assert.That(interpreted.ReturnValue!.Kind, Is.EqualTo(IrValueKind.Null)); }
+        {
+            Assert.That(interpreted.ReturnValue!.Kind, Is.EqualTo(IrValueKind.Null));
+        }
         else
-        { Assert.That(interpreted.ReturnValue!.Reference, Is.SameAs(expected.Reference)); }
+        {
+            Assert.That(interpreted.ReturnValue!.Reference, Is.SameAs(expected.Reference));
+        }
 
-        var compilation = TestCompilation.CreateExact("OpaqueStackValueOracle", Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary, ImmutableArray.Create(("Probe.cs", source)));
+        var compilation = TestCompilation.CreateExact(
+            "OpaqueStackValueOracle",
+            Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary,
+            ImmutableArray.Create(("Probe.cs", source))
+        );
         var syntax = compilation.SyntaxTrees.Single();
-        compilation = compilation.ReplaceSyntaxTree(syntax,
-            syntax.WithRootAndOptions(syntax.GetRoot(), ((CSharpParseOptions)syntax.Options).WithPreprocessorSymbols(ImmutableArray<string>.Empty)));
+        compilation = compilation.ReplaceSyntaxTree(
+            syntax,
+            syntax.WithRootAndOptions(
+                await syntax.GetRootAsync(TestContext.CurrentContext.CancellationToken),
+                ((CSharpParseOptions)syntax.Options).WithPreprocessorSymbols(ImmutableArray<string>.Empty)
+            )
+        );
         using var image = new MemoryStream();
+
         Assert.That(compilation.Emit(image).Success, Is.True);
+
         var runtime = new AssemblyLoadContext("OpaqueStackValueOracle", isCollectible: true);
         try
         {
@@ -75,30 +100,46 @@ public sealed class OpaqueStackValueOracleTests
             var target = runtime.LoadFromStream(image).GetType("Probe")!.GetMethod("Target")!.MakeGenericMethod(type);
             var actual = target.Invoke(null, [first, second]);
             if (first is ObservedCallbacks firstObserved && second is ObservedCallbacks secondObserved)
-            { Assert.That(firstObserved.Calls + secondObserved.Calls, Is.Zero); }
+            {
+                Assert.That(firstObserved.Calls + secondObserved.Calls, Is.Zero);
+            }
             if (!type.IsValueType)
-            { Assert.That(actual, Is.SameAs(second)); }
+            {
+                Assert.That(actual, Is.SameAs(second));
+            }
             else if (actual is double wide && second is double expectedWide)
-            { Assert.That(BitConverter.DoubleToInt64Bits(wide), Is.EqualTo(BitConverter.DoubleToInt64Bits(expectedWide))); }
+            {
+                Assert.That(BitConverter.DoubleToInt64Bits(wide), Is.EqualTo(BitConverter.DoubleToInt64Bits(expectedWide)));
+            }
             else if (actual is float narrow && second is float expectedNarrow)
-            { Assert.That(BitConverter.SingleToInt32Bits(narrow), Is.EqualTo(BitConverter.SingleToInt32Bits(expectedNarrow))); }
+            {
+                Assert.That(BitConverter.SingleToInt32Bits(narrow), Is.EqualTo(BitConverter.SingleToInt32Bits(expectedNarrow)));
+            }
             else if (actual is decimal precise && second is decimal expectedPrecise)
-            { Assert.That(decimal.GetBits(precise), Is.EqualTo(decimal.GetBits(expectedPrecise))); }
+            {
+                Assert.That(decimal.GetBits(precise), Is.EqualTo(decimal.GetBits(expectedPrecise)));
+            }
             else
-            { Assert.That(actual, Is.EqualTo(second)); }
+            {
+                Assert.That(actual, Is.EqualTo(second));
+            }
         }
         finally
-        { runtime.Unload(); }
+        {
+            runtime.Unload();
+        }
     }
 
     private sealed class ObservedCallbacks
     {
         public int Calls { get; private set; }
+
         public override bool Equals(object? obj)
         {
             Calls++;
             return ReferenceEquals(this, obj);
         }
+
         public override int GetHashCode()
         {
             Calls++;
@@ -116,16 +157,24 @@ public sealed class OpaqueStackValueOracleTests
             "float" => (typeof(float), float.PositiveInfinity, BitConverter.Int32BitsToSingle(unchecked((int)0xFFC00123U))),
             "guid" => (typeof(Guid), Guid.Empty, new Guid("01234567-89ab-cdef-0123-456789abcdef")),
             "enum" => (typeof(DayOfWeek), DayOfWeek.Monday, DayOfWeek.Sunday),
-            "enum-flags" => (typeof(System.Reflection.BindingFlags), System.Reflection.BindingFlags.Public, unchecked((System.Reflection.BindingFlags)(-1))),
+            "enum-flags" => (
+                typeof(System.Reflection.BindingFlags),
+                System.Reflection.BindingFlags.Public,
+                unchecked((System.Reflection.BindingFlags)(-1))
+            ),
             "date" => (typeof(DateTime), DateTime.MinValue, new DateTime(638000000000000000L, DateTimeKind.Utc)),
             "nullable-empty" => (typeof(int?), 17, null),
             "nullable-full" => (typeof(int?), null, int.MaxValue),
-            "big-integer" => (typeof(System.Numerics.BigInteger), System.Numerics.BigInteger.MinusOne, System.Numerics.BigInteger.One << 256),
+            "big-integer" => (
+                typeof(System.Numerics.BigInteger),
+                System.Numerics.BigInteger.MinusOne,
+                System.Numerics.BigInteger.One << 256
+            ),
             "managed-struct" => (typeof((int, object)), (17, new object()), (31, new object())),
             "reference" => (typeof(object), new object(), new object()),
             "callbacks" => (typeof(object), new ObservedCallbacks(), new ObservedCallbacks()),
             "reference-null" => (typeof(object), new object(), null),
-            _ => throw new ArgumentOutOfRangeException(nameof(domain))
+            _ => throw new ArgumentOutOfRangeException(nameof(domain)),
         };
     }
 }

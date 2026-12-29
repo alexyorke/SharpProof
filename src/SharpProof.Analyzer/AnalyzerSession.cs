@@ -86,7 +86,6 @@ internal sealed class AnalyzerSession
             (diagnostic.Location, diagnostic.Id, diagnostic.GetMessage(CultureInfo.InvariantCulture)), 0);
     }
 
-    // One identity for a callable however it is referenced.
     internal static IMethodSymbol NormalizeMethod(IMethodSymbol method)
     {
         method = ArgumentNullGuard.NotNull(method, nameof(method));
@@ -118,8 +117,6 @@ internal sealed class AnalyzerSession
         return Semantics.BindRequires(method);
     }
 
-    // Whether a call to the method may have to establish a precondition: a
-    // Requires clause, a closed parameter contract, or one that cannot bind.
     internal bool HasPotentialCallPreconditions(
         IMethodSymbol method)
     {
@@ -131,7 +128,7 @@ internal sealed class AnalyzerSession
         IMethodSymbol method,
         SyntaxNode declaration,
         CancellationToken cancellationToken,
-        ImmutableArray<IOperation> /* SPINT001: all values valid - default falls back to SemanticModel.GetOperation */ operationBlocks = default)
+        ImmutableArray<IOperation> operationBlocks = default)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));

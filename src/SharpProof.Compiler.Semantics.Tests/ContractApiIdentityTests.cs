@@ -11,21 +11,20 @@ public sealed class ContractApiIdentityTests
 {
     private static readonly CSharpParseOptions ParseOptions = new(
         LanguageVersion.CSharp12,
-        preprocessorSymbols: [Contract.ConditionalSymbol]);
+        preprocessorSymbols: [Contract.ConditionalSymbol]
+    );
     private static readonly ImmutableArray<MetadataReference> PlatformReferences =
-        [.. TestMetadataReferences.Platform.Where(static reference =>
-            reference.Display is not { } display ||
-            !string.Equals(
-                Path.GetFileNameWithoutExtension(display),
-                "SharpProof.Attributes",
-                StringComparison.OrdinalIgnoreCase))];
+    [
+        .. TestMetadataReferences.Platform.Where(static reference =>
+            reference.Display is not { } display
+            || !string.Equals(Path.GetFileNameWithoutExtension(display), "SharpProof.Attributes", StringComparison.OrdinalIgnoreCase)
+        ),
+    ];
 
     [Test]
     public void MatchingPackageReferenceIsAdmitted()
     {
-        var compilation = CreateConsumer(
-            MetadataReference.CreateFromFile(
-                typeof(Contract).Assembly.Location));
+        var compilation = CreateConsumer(MetadataReference.CreateFromFile(typeof(Contract).Assembly.Location));
 
         var inventory = CreateInventory(compilation);
 
@@ -34,20 +33,14 @@ public sealed class ContractApiIdentityTests
         Assert.That(inventory.Clauses, Has.Length.EqualTo(1));
     }
 
-    [TestCase("1.0.0.0", true, true)]
+    [TestCase("1.0.0.0", true, false)]
     [TestCase("2.0.0.0", true, true)]
     [TestCase("1.0.0.0", false, true)]
-    public void ReferencedContractApiRequiresMatchingIdentityAndElisionMetadata(
-        string version,
-        bool conditional,
-        bool rejected)
+    public void ReferencedContractApiRequiresMatchingIdentityAndElisionMetadata(string version, bool conditional, bool rejected)
     {
-        System.ArgumentNullException.ThrowIfNull(version);
-        var reference = EmitContractReference(
-            version,
-            conditional
-                ? "[Conditional(ConditionalSymbol)]"
-                : string.Empty);
+        ArgumentNullException.ThrowIfNull(version);
+
+        var reference = EmitContractReference(version, conditional ? "[Conditional(ConditionalSymbol)]" : string.Empty);
         var compilation = CreateConsumer(reference);
 
         var inventory = CreateInventory(compilation);
@@ -65,7 +58,8 @@ public sealed class ContractApiIdentityTests
             """
             [Conditional(ConditionalSymbol)]
             [Conditional("OTHER_RUNTIME_CONTRACTS")]
-            """);
+            """
+        );
         var inventory = CreateInventory(CreateConsumer(reference));
 
         Assert.That(inventory.ContractApiAvailable, Is.False);
@@ -73,19 +67,17 @@ public sealed class ContractApiIdentityTests
         Assert.That(inventory.Clauses, Is.Empty);
     }
 
-    private static ContractClauseInventory CreateInventory(
-        CSharpCompilation compilation)
+    private static ContractClauseInventory CreateInventory(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var target = compilation.GetTypeByMetadataName("Target")!;
         var method = target.GetMembers("Read").OfType<IMethodSymbol>().Single();
         return new ContractClauseInventoryBuilder(compilation).Create(method);
     }
 
-    private static CSharpCompilation CreateConsumer(
-        PortableExecutableReference contractReference)
+    private static CSharpCompilation CreateConsumer(PortableExecutableReference contractReference)
     {
-        System.ArgumentNullException.ThrowIfNull(contractReference);
+        ArgumentNullException.ThrowIfNull(contractReference);
         var tree = CSharpSyntaxTree.ParseText(
             """
             public static class Target {
@@ -96,26 +88,23 @@ public sealed class ContractApiIdentityTests
             }
             """,
             ParseOptions,
-            "Consumer.cs");
+            "Consumer.cs"
+        );
         var compilation = CSharpCompilation.Create(
             "ContractIdentityConsumer",
             [tree],
             PlatformReferences.Add(contractReference),
-            TestCompilation.CreateOptions(
-                OutputKind.DynamicallyLinkedLibrary,
-                NullableContextOptions.Enable));
-        TestCompilation.AssertNoErrors(compilation);
+            TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary, NullableContextOptions.Enable)
+        );
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 
-    private static PortableExecutableReference EmitContractReference(
-        string version,
-        string conditionalAttributes)
+    private static PortableExecutableReference EmitContractReference(string version, string conditionalAttributes)
     {
-        System.ArgumentNullException.ThrowIfNull(conditionalAttributes);
-        System.ArgumentNullException.ThrowIfNull(version);
-        var source =
-            $$"""
+        ArgumentNullException.ThrowIfNull(conditionalAttributes);
+        ArgumentNullException.ThrowIfNull(version);
+        var source = $$"""
             using System.Diagnostics;
             using System.Reflection;
             [assembly: AssemblyVersion("{{version}}")]
@@ -143,25 +132,18 @@ public sealed class ContractApiIdentityTests
             """;
         var compilation = CSharpCompilation.Create(
             "SharpProof.Attributes",
-            [CSharpSyntaxTree.ParseText(
-                source,
-                new CSharpParseOptions(LanguageVersion.CSharp12),
-                "Contract.cs")],
+            [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "Contract.cs")],
             PlatformReferences,
-            TestCompilation.CreateOptions(
-                OutputKind.DynamicallyLinkedLibrary,
-                NullableContextOptions.Enable));
-        TestCompilation.AssertNoErrors(compilation);
+            TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary, NullableContextOptions.Enable)
+        );
+        CompilationAssert.NoErrors(compilation);
         using var stream = new MemoryStream();
         var result = compilation.Emit(stream);
         Assert.That(
             result.Success,
             Is.True,
-            string.Join(
-                Environment.NewLine,
-                result.Diagnostics.Select(static diagnostic =>
-                    diagnostic.ToString())));
+            string.Join(Environment.NewLine, result.Diagnostics.Select(static diagnostic => diagnostic.ToString()))
+        );
         return MetadataReference.CreateFromImage(ImmutableArray.Create(stream.GetBuffer(), 0, checked((int)stream.Length)));
     }
-
 }

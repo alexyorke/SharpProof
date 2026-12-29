@@ -7,8 +7,7 @@ namespace SharpProof.Worker.Test.LongFuzz;
 public sealed class ContractMatrixClaimSelectionRegressionTests
 {
     [Test]
-    public async Task TargetPostconditionAgreesWithClrAdmission(
-        [Range(0, 47)] int slot, [Range(0, 3)] int rewrite)
+    public async Task TargetPostconditionAgreesWithClrAdmission([Range(0, 47)] int slot, [Range(0, 3)] int rewrite)
     {
         var result = await ContractMatrixLongFuzzTests.ProbeContractCase(slot, rewrite);
         if (result.Claim.Outcome == WorkerClaimOutcome.Unknown)
@@ -20,8 +19,7 @@ public sealed class ContractMatrixClaimSelectionRegressionTests
             }
             return;
         }
-        Assert.That(result.Claim.Outcome, Is.EqualTo(result.HasWitness
-            ? WorkerClaimOutcome.Refuted
-            : WorkerClaimOutcome.Proven));
+
+        Assert.That(result.Claim.Outcome, Is.EqualTo(result.HasWitness ? WorkerClaimOutcome.Refuted : WorkerClaimOutcome.Proven));
     }
 }

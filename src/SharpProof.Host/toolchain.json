@@ -1,0 +1,209 @@
+{
+  "schemaVersion": 2,
+  "containerContractVersion": 2,
+  "platform": "linux/amd64",
+  "dotnet": {
+    "sdkVersion": "10.0.405",
+    "baseImage": "mcr.microsoft.com/dotnet/sdk:10.0.405-noble",
+    "baseImageDigest": "sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd",
+    "minimumSdkVersion": "9.0.321",
+    "minimumSdkImage": "mcr.microsoft.com/dotnet/sdk:9.0.321-bookworm-slim",
+    "minimumSdkImageDigest": "sha256:1dfdb27e9c2c345cb598925ccf6b13719ecfebea8467bd4745c23a3c108cdf84",
+    "minimumSdkFrameworkVersion": "8.0.34",
+    "minimumSdkFrameworkImage": "mcr.microsoft.com/dotnet/sdk:8.0.428-bookworm-slim",
+    "minimumSdkFrameworkImageDigest": "sha256:1b955f179b02df4f0eb5fadedaa898cbe44d620a64aab52eec72c8e91d1355b5",
+    "apiInventoryPackVersion": "9.0.18",
+    "apiInventoryPackUrl": "https://api.nuget.org/v3-flatcontainer/microsoft.netcore.app.ref/9.0.18/microsoft.netcore.app.ref.9.0.18.nupkg",
+    "apiInventoryPackSha256": "645538957cff063262a94e2cca4644611e63e5eef8e4a31fe193e8d061e789c5",
+    "testRuntimeVersion": "8.0.34"
+  },
+  "powershell": {
+    "versionLine": "7.5",
+    "version": "7.5.12",
+    "archiveUrl": "https://github.com/PowerShell/PowerShell/releases/download/v7.5.12/powershell-7.5.12-linux-x64.tar.gz",
+    "archiveSha256": "db85ae1f45005ffd20e456890585167257151fa99406ccd7ab344f7cf3a766fd"
+  },
+  "z3": {
+    "version": "4.12.2",
+    "archiveUrl": "https://github.com/Z3Prover/z3/releases/download/z3-4.12.2/z3-4.12.2-x64-glibc-2.31.zip",
+    "archiveSha256": "a198851a7403d8b25bab920bd4a4792efe1af5c28a5a932d840af0472d3a83eb",
+    "libraryBytes": 30481648,
+    "librarySha256": "5ba701bbb32fc0923ee98b4adb1b246f7ef60c30fa62065514d8099955678101",
+    "linuxX64Wheel": {
+      "archiveUrl": "https://files.pythonhosted.org/packages/e7/88/d3c19c563acc7ed815b12ac6f9f0861498d0a42a38e458489eb9c81896d9/z3_solver-4.12.2.0-py2.py3-none-manylinux2014_x86_64.whl",
+      "sourceMetadataUrl": "https://pypi.org/pypi/z3-solver/4.12.2.0/json",
+      "archiveSha256": "03921d3021cb6e5dbeaeb94634132a5fbf5403748aa21774efac4047e633af1e",
+      "archiveLibraryPath": "z3/lib/libz3.so"
+    },
+    "archiveManagedAssemblyPath": "z3-4.12.2-x64-glibc-2.31/bin/Microsoft.Z3.dll",
+    "managedAssemblyBytes": 247808,
+    "managedAssemblySha256": "8b3621ad5e57edb52302ff75d2cdc894a8e5a2e71a1d48d9f3ffbd8d49a7ebb3",
+    "linuxArm64": {
+      "archiveUrl": "https://files.pythonhosted.org/packages/e2/04/d09c0ad40ea552237e7693e92c188443a90b3503854c325d85775a31474e/z3_solver-4.12.2.0-py2.py3-none-manylinux2014_aarch64.whl",
+      "sourceMetadataUrl": "https://pypi.org/pypi/z3-solver/4.12.2.0/json",
+      "archiveSha256": "4d252abdeab222f241d273df012f96fb8e5754a60734508c85c791ac5096bdf5",
+      "archiveLibraryPath": "z3/lib/libz3.so",
+      "libraryBytes": 18632888,
+      "librarySha256": "2813d0a498cfd56115f6104123454fd0953cefe90fa662aea5c2bf445c7e58ed"
+    },
+    "linuxMuslX64": {
+      "libraryBytes": 20469832,
+      "librarySha256": "6608094736580eedd331a8c5c3bcfe9b9d9753153d098a9604916466c318be90"
+    },
+    "linuxMuslArm64": {
+      "libraryBytes": 19057728,
+      "librarySha256": "85f9ad8fdb5353ec9672ce990f588be822061c5e857a9eadf5f1b1f6e2e63b2b"
+    },
+    "muslCrossBuild": {
+      "sourceUrl": "https://github.com/Z3Prover/z3/archive/z3-4.12.2.tar.gz",
+      "sourceArchiveSha256": "9f58f3710bd2094085951a75791550f547903d75fe7e2fcb373c5f03fc761b8f",
+      "sourceCommit": "e417f7d78509b2d0c9ebc911fee7632e6ef546b6",
+      "compilerUrl": "https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz",
+      "compilerArchiveSha256": "d45312e61ebcc48032b77bc4cf7fd6915c11fa16e4aad116b66c9468211230ea",
+      "compilerRelease": "0.13.0",
+      "llvmVersion": "18.1.6",
+      "sourceDateEpoch": 1683907200,
+      "sourceModified": false,
+      "cxxCompatibilityFlags": [
+        "-fdelayed-template-parsing",
+        "-include",
+        "vector",
+        "-include",
+        "malloc.h",
+        "-DHAS_MALLOC_USABLE_SIZE"
+      ],
+      "linkerFlags": [
+        "-Wl,--build-id=none",
+        "-Wl,--strip-all"
+      ],
+      "buildRoot": "/opt/sharpproof-musl-cross",
+      "runtimeDependency": "Host musl libc.so only; LLVM libc++, libc++abi, libunwind and compiler-rt are statically linked"
+    },
+    "windows": {
+      "libraryBytes": 27948544,
+      "librarySha256": "726da4e2d504e28b38a2182511535a874b5810dd9cf739ec061cbe620b06c143",
+      "managedAssemblyBytes": 247808,
+      "managedAssemblySha256": "8b3621ad5e57edb52302ff75d2cdc894a8e5a2e71a1d48d9f3ffbd8d49a7ebb3"
+    },
+    "windowsArm64": {
+      "libraryBytes": 26415616,
+      "librarySha256": "5bb22c138161b7ab743a72af809ade13153e0478b799bfedf148f5684cac0013"
+    },
+    "windowsX86": {
+      "libraryBytes": 30907904,
+      "librarySha256": "270ea3bb4f0ff2995ce08bb35ee993acf05033ce4cdc2abb385da5b3d2c52280"
+    },
+    "freebsdX64": {
+      "libraryBytes": 22121272,
+      "librarySha256": "c818329092bcbcff9c98bfe3067c17802f60ac725d94a994d25fba0a068c0fde"
+    },
+    "freebsdArm64": {
+      "libraryBytes": 21787864,
+      "librarySha256": "4283a83df4c5fcac6879182d8b94eda271a044929719de21ec41df04cd851942"
+    },
+    "freebsdCrossBuild": {
+      "sourceUrl": "https://github.com/Z3Prover/z3/archive/z3-4.12.2.tar.gz",
+      "sourceArchiveSha256": "9f58f3710bd2094085951a75791550f547903d75fe7e2fcb373c5f03fc761b8f",
+      "sourceCommit": "e417f7d78509b2d0c9ebc911fee7632e6ef546b6",
+      "compilerUrl": "https://github.com/mstorsjo/llvm-mingw/releases/download/20261006/llvm-mingw-20261006-ucrt-ubuntu-22.04-x86_64.tar.xz",
+      "compilerArchiveSha256": "5f9c6ed95b2d4bdb2869a488c5fd5857fbdabcf288a0aa3eb1da43f6a08d8ab4",
+      "compilerRelease": "20261006",
+      "llvmVersion": "23.1.3",
+      "freebsdRelease": "14.4-RELEASE",
+      "amd64SysrootUrl": "https://download.freebsd.org/releases/amd64/14.4-RELEASE/base.txz",
+      "amd64SysrootSha256": "769f60a6eea2938ad6b7943cfbcc17dfaf7d1f7ba59a32b869a00349302df853",
+      "arm64SysrootUrl": "https://download.freebsd.org/releases/arm64/14.4-RELEASE/base.txz",
+      "arm64SysrootSha256": "c456bf75ee3d0b4da0b0b527402b0a9e61497f02756b2cc5801b51e80b3f90c4",
+      "sourceDateEpoch": 1683907200,
+      "sourceModified": false,
+      "cxxCompatibilityFlags": [
+        "-fdelayed-template-parsing",
+        "-include",
+        "vector"
+      ],
+      "linkerFlags": [
+        "-Wl,--build-id=none",
+        "-Wl,--strip-all"
+      ],
+      "buildRoot": "/opt/sharpproof-freebsd-cross",
+      "runtimeDependency": "FreeBSD 14+ base system libraries only (libc.so.7, libm.so.5, libthr.so.3, libc++.so.1, libcxxrt.so.1, libgcc_s.so.1)"
+    },
+    "windowsCrossBuild": {
+      "sourceUrl": "https://github.com/Z3Prover/z3/archive/z3-4.12.2.tar.gz",
+      "sourceArchiveSha256": "9f58f3710bd2094085951a75791550f547903d75fe7e2fcb373c5f03fc761b8f",
+      "sourceCommit": "e417f7d78509b2d0c9ebc911fee7632e6ef546b6",
+      "compilerUrl": "https://github.com/mstorsjo/llvm-mingw/releases/download/20261006/llvm-mingw-20261006-ucrt-ubuntu-22.04-x86_64.tar.xz",
+      "compilerArchiveSha256": "5f9c6ed95b2d4bdb2869a488c5fd5857fbdabcf288a0aa3eb1da43f6a08d8ab4",
+      "compilerRelease": "20261006",
+      "llvmVersion": "23.1.3",
+      "mingwVersion": "15.0.0",
+      "mingwSourceCommit": "a3d93999ef0521681d45e445c39964a7af0f593f",
+      "sourceDateEpoch": 1683907200,
+      "sourceModified": false,
+      "cxxCompatibilityFlags": [
+        "-fdelayed-template-parsing",
+        "-include",
+        "vector"
+      ],
+      "linkerFlags": [
+        "-static",
+        "-Wl,--no-insert-timestamp"
+      ],
+      "buildRoot": "/opt/sharpproof-windows-cross",
+      "minimumWindowsVersion": "10",
+      "runtimeDependency": "Windows OS UCRT and KERNEL32 only; no separate VC redistributable",
+      "licenseSources": [
+        {
+          "path": "src/SharpProof.Host/licenses/compiler-rt-LICENSE.TXT",
+          "sha256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d",
+          "sourceUrl": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-23.1.3/compiler-rt/LICENSE.TXT"
+        },
+        {
+          "path": "src/SharpProof.Host/licenses/libcxx-LICENSE.TXT",
+          "sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b",
+          "sourceUrl": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-23.1.3/libcxx/LICENSE.TXT"
+        },
+        {
+          "path": "src/SharpProof.Host/licenses/libcxxabi-LICENSE.TXT",
+          "sha256": "e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c",
+          "sourceUrl": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-23.1.3/libcxxabi/LICENSE.TXT"
+        },
+        {
+          "path": "src/SharpProof.Host/licenses/libunwind-LICENSE.TXT",
+          "sha256": "b5efebcaca80879234098e52d1725e6d9eb8fb96a19fce625d39184b705f7b6d",
+          "sourceUrl": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-23.1.3/libunwind/LICENSE.TXT"
+        },
+        {
+          "path": "src/SharpProof.Host/licenses/llvm-mingw-LICENSE.txt",
+          "sha256": "8e5db0129069005be2a07be3297e198888fd72fad62a13a611504660c6b7e3c7",
+          "sourceUrl": "https://raw.githubusercontent.com/mstorsjo/llvm-mingw/20261006/LICENSE.txt"
+        }
+      ]
+    }
+  },
+  "macos": {
+    "arm64": {
+      "archiveUrl": "https://github.com/Z3Prover/z3/releases/download/z3-4.12.2/z3-4.12.2-arm64-osx-11.0.zip",
+      "archiveSha256": "2509f1a5250c70679347b3878b980a42640cd0b603bc87716f991d078b5a5959",
+      "archiveLibraryPath": "z3-4.12.2-arm64-osx-11.0/bin/libz3.dylib",
+      "libraryBytes": 22602280,
+      "librarySha256": "805397314d7308c52fbbefd16175e905f79771f20cc23dfd2eee9d5e90c63473",
+      "archiveManagedAssemblyPath": "z3-4.12.2-arm64-osx-11.0/bin/Microsoft.Z3.dll",
+      "managedAssemblyBytes": 247808,
+      "managedAssemblySha256": "0da030a5c995cb19738bef19c7d210bcc3b069c33f3922b22a05696d515f9c7b"
+    },
+    "x64": {
+      "archiveUrl": "https://github.com/Z3Prover/z3/releases/download/z3-4.12.2/z3-4.12.2-x64-osx-10.16.zip",
+      "archiveSha256": "7f5ed527c022683d663108cdd00a2c89f43ae231b26fe7baf8b0b89bbf7d2aa7",
+      "archiveLibraryPath": "z3-4.12.2-x64-osx-10.16/bin/libz3.dylib",
+      "libraryBytes": 23976800,
+      "librarySha256": "76f238b9c4ddac577bc349c18d397dec1ac616933936a834172f453a98fc3ab8",
+      "archiveManagedAssemblyPath": "z3-4.12.2-x64-osx-10.16/bin/Microsoft.Z3.dll",
+      "managedAssemblyBytes": 247808,
+      "managedAssemblySha256": "0da030a5c995cb19738bef19c7d210bcc3b069c33f3922b22a05696d515f9c7b"
+    }
+  },
+  "support": {
+    "verifierPackageId": "SharpProof.Verifier"
+  }
+}

@@ -18,16 +18,30 @@ public sealed class TotalClaimResultTests
     [TestCase("\ud83d\ude00", "\"\\ud83d\\ude00\"")]
     public void StringDisplayPreservesEveryValueThroughTheWire(string value, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(value);
+
         var factory = new IrFactory();
         var formatted = WorkerProjections.FormatTotalValue(factory.CreateStringValue(value));
+
         Assert.That(formatted.Kind, Is.EqualTo("String"));
         Assert.That(formatted.Value, Is.EqualTo(expected));
         Assert.That(JsonSerializer.Deserialize<string>(formatted.Value), Is.EqualTo(value));
-        var model = new WorkerModelValue { Variable = "parameter:0", Kind = formatted.Kind, Value = formatted.Value };
+
+        var model = new WorkerModelValue
+        {
+            Variable = "parameter:0",
+            Kind = formatted.Kind,
+            Value = formatted.Value,
+        };
+
         Assert.That(WorkerProtocolJson.AreValidModel([model]), Is.True);
-        var roundTrip = JsonSerializer.Deserialize<WorkerModelValue>(JsonSerializer.Serialize(model, WorkerProtocolJson.Options), WorkerProtocolJson.Options)!;
+
+        var roundTrip = JsonSerializer.Deserialize<WorkerModelValue>(
+            JsonSerializer.Serialize(model, WorkerProtocolJson.Options),
+            WorkerProtocolJson.Options
+        )!;
+
         Assert.That(roundTrip.Value, Is.EqualTo(expected));
         if (value == "\n\t\0")
         {
@@ -43,7 +57,8 @@ public sealed class TotalClaimResultTests
     [TestCase("bounded-search")]
     public async Task KernelEvidenceProjectsIntoAValidatedWorkerResponse(string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
+
         var source = scenario switch
         {
             "full-ulong" => """
@@ -70,11 +85,15 @@ public sealed class TotalClaimResultTests
                     Contract.Ensures(false); throw null!;
                 } }
                 """,
-            "bounded-search" => WorkerVcLoopTests.BeyondSearchSource.Replace("Contract.Ensures(Contract.Result<int>() == x);", "", StringComparison.Ordinal),
-            _ => WorkerVcCheckedArithmeticTests.UnsafeClauseSource
+            "bounded-search" => WorkerVcLoopTests.BeyondSearchSource.Replace(
+                "Contract.Ensures(Contract.Result<int>() == x);",
+                "",
+                StringComparison.Ordinal
+            ),
+            _ => WorkerVcCheckedArithmeticTests.UnsafeClauseSource,
         };
-        using var project = new ShadowTestProject(source);
-        var checks = await Checks(project);
+        using var project = await ShadowTestProject.CreateAsync(source);
+        var checks = await ChecksAsync(project);
         var result = CallableClaimResultAssembler.FromTotal(project.Snapshot.Callables.Single(), checks.Values.Single());
         if (scenario is "full-ulong" or "empty-string")
         {
@@ -85,31 +104,51 @@ public sealed class TotalClaimResultTests
         else if (scenario is "unsafe-clause" or "bounded-search")
         {
             Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
-            Assert.That(result.Reason, Is.EqualTo(scenario == "unsafe-clause"
-                ? WorkerClaimReason.PostconditionMayBeUndefined : WorkerClaimReason.SolverIncomplete));
+            Assert.That(
+                result.Reason,
+                Is.EqualTo(scenario == "unsafe-clause" ? WorkerClaimReason.PostconditionMayBeUndefined : WorkerClaimReason.SolverIncomplete)
+            );
         }
         else
         {
             Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
-            Assert.That(result.Vacuity, Is.EqualTo(scenario == "contradictory"
-                ? WorkerVacuityKind.ContradictoryPreconditions : WorkerVacuityKind.NoModeledNormalReturn));
+            Assert.That(
+                result.Vacuity,
+                Is.EqualTo(
+                    scenario == "contradictory" ? WorkerVacuityKind.ContradictoryPreconditions : WorkerVacuityKind.NoModeledNormalReturn
+                )
+            );
         }
         var preparation = project.Snapshot.Callables.Single();
         var coverageReason = WorkerResultAssembler.ProjectCallableReason([result]);
         var callable = new WorkerCallableResult
         {
             CallableId = preparation.Entry.CallableId,
-            Coverage = coverageReason == WorkerCallableCoverageReason.None ? WorkerCallableCoverage.Complete : WorkerCallableCoverage.Incomplete,
+            Coverage =
+                coverageReason == WorkerCallableCoverageReason.None ? WorkerCallableCoverage.Complete : WorkerCallableCoverage.Incomplete,
             Reason = coverageReason,
-            Assumptions = preparation.Entry.Assumptions
+            Assumptions = preparation.Entry.Assumptions,
         };
+
         Assert.That(WorkerResultAssembler.TryProjectRunState([callable], [result], [], out var runStatus, out var failureReason), Is.True);
-        var response = WorkerResultAssembler.Create(project.Bind().InputHash, project.Snapshot.CompilerManifest.Manifest,
-            runStatus, failureReason, [callable],
-            [result], project.Request.Budgets, WorkerCacheStatus.Disabled, 0);
+
+        var response = WorkerResultAssembler.Create(
+            project.Bind().InputHash,
+            project.Snapshot.CompilerManifest.Manifest,
+            runStatus,
+            failureReason,
+            [callable],
+            [result],
+            project.Request.Budgets,
+            WorkerCacheStatus.Disabled,
+            0
+        );
         var validation = WorkerProtocolJson.Validate(response, response.InputHash, response.Manifest);
+
         Assert.That(validation.IsValid, Is.True, string.Join(", ", validation.Errors.Select(error => error.Code)));
+
         var json = WorkerProtocolJson.SerializeResponse(response);
+
         Assert.That(json, Is.Not.Empty);
     }
 
@@ -118,18 +157,32 @@ public sealed class TotalClaimResultTests
     [TestCase("wrong-type")]
     public async Task MalformedProjectionCannotPublishRefutation(string fault)
     {
-        System.ArgumentNullException.ThrowIfNull(fault);
-        using var project = new ShadowTestProject(CompilerTotalCallableArtifactTests.DiamondSource);
-        var checks = await Checks(project);
+        ArgumentNullException.ThrowIfNull(fault);
+
+        using var project = await ShadowTestProject.CreateAsync(CompilerTotalCallableArtifactTests.DiamondSource);
+        var checks = await ChecksAsync(project);
         var check = checks.Values.Single(item => !item.Evidence.EntryModel.IsEmpty);
         var total = project.Snapshot.Callables.Single().Total!;
         var malformed = fault switch
         {
-            "foreign-assumption" => check with { Assumptions = [new WorkerAssumptionEvidence { Id = "foreign", Kind = WorkerAssumptionKind.Precondition }] },
-            "wrong-type" => check with { Evidence = check.Evidence with { EntryModel = check.Evidence.EntryModel.SetItem(total.Parameters[0].Entry, total.Program.Factory.CreateBooleanValue(false)) } },
-            _ => check with { Evidence = check.Evidence with { EntryModel = ImmutableDictionary<IrVarId, IrValue>.Empty } }
+            "foreign-assumption" => check with
+            {
+                Assumptions = [new WorkerAssumptionEvidence { Id = "foreign", Kind = WorkerAssumptionKind.Precondition }],
+            },
+            "wrong-type" => check with
+            {
+                Evidence = check.Evidence with
+                {
+                    EntryModel = check.Evidence.EntryModel.SetItem(
+                        total.Parameters[0].Entry,
+                        total.Program.Factory.CreateBooleanValue(false)
+                    ),
+                },
+            },
+            _ => check with { Evidence = check.Evidence with { EntryModel = ImmutableDictionary<IrVarId, IrValue>.Empty } },
         };
         var result = CallableClaimResultAssembler.FromTotal(project.Snapshot.Callables.Single(), malformed);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.MalformedBackendResult));
         Assert.That(result.Model, Is.Empty);
@@ -140,16 +193,18 @@ public sealed class TotalClaimResultTests
     [TestCase("bad-reason")]
     public async Task IncompletePublicationCannotPublishAProof(string fault)
     {
-        System.ArgumentNullException.ThrowIfNull(fault);
-        using var project = new ShadowTestProject(ShadowTestProject.IdentitySource);
-        var check = (await Checks(project)).Values.Single();
+        ArgumentNullException.ThrowIfNull(fault);
+
+        using var project = await ShadowTestProject.CreateAsync(ShadowTestProject.IdentitySource);
+        var check = (await ChecksAsync(project)).Values.Single();
         var malformed = fault switch
         {
             "unenrolled" => check with { Enrolled = false },
             "bad-reason" => check with { Evidence = check.Evidence with { Reason = WorkerClaimReason.ResourceLimit } },
-            _ => check with { Checked = false }
+            _ => check with { Checked = false },
         };
         var result = CallableClaimResultAssembler.FromTotal(project.Snapshot.Callables.Single(), malformed);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
         Assert.That(result.Assumptions.Any(assumption => assumption.Used), Is.False);
     }
@@ -157,18 +212,30 @@ public sealed class TotalClaimResultTests
     [Test]
     public async Task ForeignClaimCannotBeProjectedIntoAnotherCallable()
     {
-        using var project = new ShadowTestProject(ShadowTestProject.IdentitySource);
-        var check = (await Checks(project)).Values.Single();
-        Assert.Throws<ArgumentException>(new Action(() => CallableClaimResultAssembler.FromTotal(
-            project.Snapshot.Callables.Single(), check with { ClaimId = "foreign" })));
+        using var project = await ShadowTestProject.CreateAsync(ShadowTestProject.IdentitySource);
+        var check = (await ChecksAsync(project)).Values.Single();
+
+        Assert.Throws<ArgumentException>(
+            new Action(() =>
+                CallableClaimResultAssembler.FromTotal(project.Snapshot.Callables.Single(), check with { ClaimId = "foreign" })
+            )
+        );
     }
 
-    private static async Task<ImmutableDictionary<string, TotalCallableClaimCheck>> Checks(ShadowTestProject project)
+    private static async Task<ImmutableDictionary<string, TotalCallableClaimCheck>> ChecksAsync(ShadowTestProject project)
     {
-        System.ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(project);
         var checks = ImmutableDictionary.CreateBuilder<string, TotalCallableClaimCheck>(StringComparer.Ordinal);
-        await TotalCallableVerifier.VerifyAsync(project.Snapshot.Callables.Single(), project.Request.Budgets,
-            check => { System.ArgumentNullException.ThrowIfNull(check); checks[check.ClaimId] = check; }, TestContext.CurrentContext.CancellationToken);
+        await TotalCallableVerifier.VerifyAsync(
+            project.Snapshot.Callables.Single(),
+            project.Request.Budgets,
+            check =>
+            {
+                ArgumentNullException.ThrowIfNull(check);
+                checks[check.ClaimId] = check;
+            },
+            TestContext.CurrentContext.CancellationToken
+        );
         return checks.ToImmutable();
     }
 }

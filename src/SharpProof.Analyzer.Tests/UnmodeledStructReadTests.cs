@@ -2,8 +2,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// A read of a field of a struct the heap model does not hold is unknown, so the
-// analyzer reports only what is wrong whatever it reads.
 [TestFixture]
 public sealed class UnmodeledStructReadTests
 {
@@ -28,7 +26,8 @@ public sealed class UnmodeledStructReadTests
             }
             """,
             "contracts",
-            ["SP0027"]);
+            ["SP0027"]
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0027"]);
     }

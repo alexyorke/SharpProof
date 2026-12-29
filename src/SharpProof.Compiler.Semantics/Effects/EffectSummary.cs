@@ -12,11 +12,11 @@ internal sealed record EffectSummary
     }
 
     internal EffectSummary(
-        EffectRegionSet reads /* SPINT001: all values valid - Empty, Unknown, and every region set are valid */,
-        EffectRegionSet writes /* SPINT001: all values valid - Empty, Unknown, and every region set are valid */,
+        EffectRegionSet reads,
+        EffectRegionSet writes,
         EffectAllocationKind allocation,
-        EffectCapabilitySet capabilities /* SPINT001: all values valid - Empty, Unknown, and every constructed capability set are valid */,
-        EffectThrowSet throws /* SPINT001: all values valid - Empty, Unknown, and every exception set are valid */,
+        EffectCapabilitySet capabilities,
+        EffectThrowSet throws,
         EffectTermination termination,
         EffectCompleteness completeness,
         EffectUncertainty uncertainty = EffectUncertainty.None,

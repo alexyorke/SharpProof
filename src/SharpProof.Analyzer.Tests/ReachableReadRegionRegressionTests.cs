@@ -64,11 +64,10 @@ public sealed class ReachableReadRegionRegressionTests
             }
             """,
             "effects",
-            ["SP0002"]);
+            ["SP0002"]
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0002"]);
-        AnalyzerTestHost.AssertMessageContains(
-            diagnostics.Single(),
-            "StaticControl");
+        AnalyzerTestHost.AssertMessageContains(diagnostics.Single(), "StaticControl");
     }
 }

@@ -31,6 +31,7 @@ public sealed class IrRuntimeTypeBoundaryTests
 
         factory.RegisterRuntimeType(type);
         factory.RegisterRuntimeConversion(type, factory.ObjectType, true);
+
         Assert.DoesNotThrow((Action)(() => factory.RegisterRuntimeConversion(type, factory.ObjectType, true)));
         Assert.Throws<ArgumentException>((Action)(() => factory.RegisterRuntimeConversion(type, factory.ObjectType, false)));
     }
@@ -57,6 +58,7 @@ public sealed class IrRuntimeTypeBoundaryTests
 
         Assert.That(heap.TryGetRuntimeType(array, out _), Is.False);
         heap.RecordRuntimeType(array, arrayType);
+
         Assert.That(heap.TryGetRuntimeType(array, out var found), Is.True);
         Assert.That(found, Is.EqualTo(arrayType));
         Assert.That(heap.TryGetRuntimeType(factory.CreateIntegerValue(1), out _), Is.False);

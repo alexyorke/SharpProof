@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
-using System.Text.Json;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using NUnit.Framework;
 using SharpProof.BuildTasks;
 using SharpProof.CompilerArtifact;
@@ -13,6 +13,7 @@ using Program = SharpProof.Worker.Launcher.Program;
 namespace SharpProof.Package.Test;
 
 [TestFixture]
+[NonParallelizable]
 internal sealed class LauncherArgumentTests
 {
     private const string SarifProjectDirectory = "/source";
@@ -21,61 +22,46 @@ internal sealed class LauncherArgumentTests
     [Test]
     public void UnknownOptionIsRejected()
     {
-        ImmutableArray<string> arguments = [
-            .. ValidArguments(),
-            "--project-wall-milliseconds",
-            "100"
-        ];
+        ImmutableArray<string> arguments = [.. ValidArguments(), "--project-wall-milliseconds", "100"];
 
-        Assert.That(
-            LauncherArguments.TryParse(arguments, out _),
-            Is.False);
+        Assert.That(LauncherArguments.TryParse(arguments, out _), Is.False);
     }
 
     [Test]
     public void SarifRequiresTheAtomicPublicationTriple()
     {
-        ImmutableArray<string> arguments = [
-            .. ValidArguments(),
-            "--publish-sarif", "result.sarif"
-        ];
+        ImmutableArray<string> arguments = [.. ValidArguments(), "--publish-sarif", "result.sarif"];
 
-        Assert.That(
-            LauncherArguments.TryParse(arguments, out _),
-            Is.False);
+        Assert.That(LauncherArguments.TryParse(arguments, out _), Is.False);
     }
 
     [Test]
     [Platform("Linux")]
     public void CompletePublicationAcceptsSarif()
     {
-        ImmutableArray<string> arguments = [
+        ImmutableArray<string> arguments =
+        [
             .. ValidArguments(),
-            "--publish-request", "published-request.json",
-            "--publish-result", "published-result.json",
-            "--publish-compiler-manifest", "published-manifest.json",
-            "--publish-sarif", "result.sarif"
+            "--publish-request",
+            "published-request.json",
+            "--publish-result",
+            "published-result.json",
+            "--publish-compiler-manifest",
+            "published-manifest.json",
+            "--publish-sarif",
+            "result.sarif",
         ];
 
-        Assert.That(
-            LauncherArguments.TryParse(arguments, out var parsed),
-            Is.True);
-        Assert.That(
-            parsed.PublishSarifPath,
-            Is.EqualTo(Path.GetFullPath("result.sarif")));
+        Assert.That(LauncherArguments.TryParse(arguments, out var parsed), Is.True);
+        Assert.That(parsed.PublishSarifPath, Is.EqualTo(Path.GetFullPath("result.sarif")));
     }
 
     [Test]
     public void MinimalArgumentsProjectEveryRequestDefault()
     {
-        Assert.That(
-            LauncherArguments.TryParse(ValidArguments(), out var parsed),
-            Is.True);
-        var compilerManifest = new WorkerFileReference
-        {
-            Path = "compiler-manifest.json",
-            Sha256 = new('a', 64)
-        };
+        Assert.That(LauncherArguments.TryParse(ValidArguments(), out var parsed), Is.True);
+
+        var compilerManifest = new WorkerFileReference { Path = "compiler-manifest.json", Sha256 = new('a', 64) };
 
         var request = parsed.ProjectRequest(compilerManifest);
 
@@ -86,38 +72,40 @@ internal sealed class LauncherArgumentTests
             Assert.That(request.AssumptionPolicy, Is.EqualTo(WorkerAssumptionPolicy.Allow));
             Assert.That(request.Budgets.QueryRlimit, Is.EqualTo(WorkerBudgets.DefaultQueryRlimit));
             Assert.That(request.Budgets.MethodRlimit, Is.EqualTo(WorkerBudgets.DefaultMethodRlimit));
-            Assert.That(request.Budgets.MethodWallTimeMilliseconds,
-                Is.EqualTo(WorkerBudgets.DefaultMethodWallTimeMilliseconds));
-            Assert.That(request.Budgets.ProjectWallTimeMilliseconds,
-                Is.EqualTo(WorkerBudgets.DefaultProjectWallTimeMilliseconds));
-            Assert.That(request.Budgets.MaxParallelism, Is.EqualTo(WorkerBudgets.MaximumParallelism));
-            Assert.That(request.Budgets.MaximumExpressionDepth,
-                Is.EqualTo(WorkerBudgets.DefaultMaximumExpressionDepth));
+            Assert.That(request.Budgets.MethodWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultMethodWallTimeMilliseconds));
+            Assert.That(request.Budgets.ProjectWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultProjectWallTimeMilliseconds));
+            Assert.That(request.Budgets.MaximumExpressionDepth, Is.EqualTo(WorkerBudgets.DefaultMaximumExpressionDepth));
             Assert.That(request.Cache.Enabled, Is.True);
             Assert.That(request.Cache.Directory, Is.Null);
-            Assert.That(request.Cache.MaximumBytes,
-                Is.EqualTo(WorkerCacheOptions.DefaultMaximumBytes));
+            Assert.That(request.Cache.MaximumBytes, Is.EqualTo(WorkerCacheOptions.DefaultMaximumBytes));
         }
     }
 
     [Test]
     public void CustomArgumentsProjectEveryRequestValueExactly()
     {
-        ImmutableArray<string> arguments = [
+        ImmutableArray<string> arguments =
+        [
             .. ValidArguments(),
-            "--query-rlimit", "101",
-            "--method-rlimit", "102",
-            "--method-wall-ms", "103",
-            "--project-wall-ms", "104",
-            "--max-parallelism", "2",
-            "--max-expression-depth", "105",
-            "--cache-enabled", "false",
-            "--cache-directory", "relative-cache",
-            "--cache-maximum-bytes", "107"
+            "--query-rlimit",
+            "101",
+            "--method-rlimit",
+            "102",
+            "--method-wall-ms",
+            "103",
+            "--project-wall-ms",
+            "104",
+            "--max-expression-depth",
+            "105",
+            "--cache-enabled",
+            "false",
+            "--cache-directory",
+            "relative-cache",
+            "--cache-maximum-bytes",
+            "107",
         ];
-        Assert.That(
-            LauncherArguments.TryParse(arguments, out var parsed),
-            Is.True);
+
+        Assert.That(LauncherArguments.TryParse(arguments, out var parsed), Is.True);
 
         var request = parsed.ProjectRequest(new WorkerFileReference());
 
@@ -127,7 +115,6 @@ internal sealed class LauncherArgumentTests
             Assert.That(request.Budgets.MethodRlimit, Is.EqualTo(102));
             Assert.That(request.Budgets.MethodWallTimeMilliseconds, Is.EqualTo(103));
             Assert.That(request.Budgets.ProjectWallTimeMilliseconds, Is.EqualTo(104));
-            Assert.That(request.Budgets.MaxParallelism, Is.EqualTo(2));
             Assert.That(request.Budgets.MaximumExpressionDepth, Is.EqualTo(105));
             Assert.That(request.Cache.Enabled, Is.False);
             Assert.That(request.Cache.Directory, Is.EqualTo("relative-cache"));
@@ -138,40 +125,26 @@ internal sealed class LauncherArgumentTests
     [Test]
     public void CachePathResolutionUsesTheManifestProjectDirectory()
     {
-        var projectDirectory = Path.Combine(
-            TestContext.CurrentContext.WorkDirectory,
-            "cache-project");
-        var defaultPath = Path.Combine(
-            projectDirectory,
-            "obj",
-            "SharpProof",
-            "cache");
+        var projectDirectory = Path.Combine(TestContext.CurrentContext.WorkDirectory, "cache-project");
+        var defaultPath = Path.Combine(projectDirectory, "obj", "SharpProof", "cache");
         var relativePath = Path.Combine("nested", "cache");
-        var absolutePath = Path.Combine(
-            TestContext.CurrentContext.WorkDirectory,
-            "absolute-cache");
+        var absolutePath = Path.Combine(TestContext.CurrentContext.WorkDirectory, "absolute-cache");
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(
-                WorkerCachePath.Resolve(null, projectDirectory),
-                Is.EqualTo(Path.GetFullPath(defaultPath)));
-            Assert.That(
-                WorkerCachePath.Resolve(" ", projectDirectory),
-                Is.EqualTo(Path.GetFullPath(defaultPath)));
+            Assert.That(WorkerCachePath.Resolve(null, projectDirectory), Is.EqualTo(Path.GetFullPath(defaultPath)));
+            Assert.That(WorkerCachePath.Resolve(" ", projectDirectory), Is.EqualTo(Path.GetFullPath(defaultPath)));
             Assert.That(
                 WorkerCachePath.Resolve(relativePath, projectDirectory),
-                Is.EqualTo(Path.GetFullPath(
-                    Path.Combine(projectDirectory, relativePath))));
-            Assert.That(
-                WorkerCachePath.Resolve(absolutePath, projectDirectory),
-                Is.EqualTo(Path.GetFullPath(absolutePath)));
+                Is.EqualTo(Path.GetFullPath(Path.Combine(projectDirectory, relativePath)))
+            );
+            Assert.That(WorkerCachePath.Resolve(absolutePath, projectDirectory), Is.EqualTo(Path.GetFullPath(absolutePath)));
         }
     }
 
     [Test]
     [Platform("Linux")]
-    public void RequestProjectionRejectsDirectoryResultBeforeManifestRead()
+    public async Task RequestProjectionRejectsDirectoryResultBeforeManifestRead()
     {
         using var root = new TempDirectory("sharpproof-directory-result-");
         var workerDirectory = Path.Combine(root.FullName, "worker");
@@ -184,90 +157,75 @@ internal sealed class LauncherArgumentTests
             worker: Path.Combine(workerDirectory, "worker.dll"),
             request: Path.Combine(ioDirectory, "request.json"),
             result: resultDirectory,
-            compilerManifest: Path.Combine(
-                ioDirectory,
-                "missing-compiler-manifest.json"));
-        AssertRequestProjectionRejects(arguments);
+            compilerManifest: Path.Combine(ioDirectory, "missing-compiler-manifest.json")
+        );
+        await AssertRequestProjectionRejectsAsync(arguments);
     }
 
     [Test]
     [Platform("Linux")]
-    public void RequestProjectionRejectsCollidingIoPathsBeforeManifestRead()
+    public async Task RequestProjectionRejectsCollidingIoPathsBeforeManifestRead()
     {
-        var arguments = ProjectionArguments(
-            result: Path.Combine(".", "request.json"));
-        AssertRequestProjectionRejects(arguments);
+        var arguments = ProjectionArguments(result: Path.Combine(".", "request.json"));
+        await AssertRequestProjectionRejectsAsync(arguments);
     }
 
     [Test]
     [Platform("Linux")]
-    public void RequestProjectionRejectsCachePathCollisionBeforeManifestRead()
+    public async Task RequestProjectionRejectsCachePathCollisionBeforeManifestRead()
     {
-        var requestPath = Path.Combine(
-            TestContext.CurrentContext.WorkDirectory,
-            "request.json");
+        var requestPath = Path.Combine(TestContext.CurrentContext.WorkDirectory, "request.json");
         var arguments = ProjectionArguments(
             request: requestPath,
-            result: Path.Combine(
-                TestContext.CurrentContext.WorkDirectory,
-                "result.json"),
-            cacheDirectory: requestPath);
-        AssertRequestProjectionRejects(arguments);
+            result: Path.Combine(TestContext.CurrentContext.WorkDirectory, "result.json"),
+            cacheDirectory: requestPath
+        );
+        await AssertRequestProjectionRejectsAsync(arguments);
     }
 
     [Test]
     [Platform("Linux")]
-    public void DisabledCachePathDoesNotParticipateInIoTopology()
+    public async Task DisabledCachePathDoesNotParticipateInIoTopology()
     {
         using var outputRoot = new TempDirectory("sharpproof-disabled-cache-");
-        var requestPath = Path.Combine(
-            outputRoot.FullName,
-            "disabled-cache-request.json");
+        var requestPath = Path.Combine(outputRoot.FullName, "disabled-cache-request.json");
         var arguments = ProjectionArguments(
             request: requestPath,
-            result: Path.Combine(
-                outputRoot.FullName,
-                "disabled-cache-result.json"),
-            compilerManifest: Path.Combine(
-                outputRoot.FullName,
-                "missing-compiler-manifest.json"),
+            result: Path.Combine(outputRoot.FullName, "disabled-cache-result.json"),
+            compilerManifest: Path.Combine(outputRoot.FullName, "missing-compiler-manifest.json"),
             cacheDirectory: requestPath,
-            cacheEnabled: false);
-        Assert.That(
-            LauncherArguments.TryParse(arguments, out var parsed),
-            Is.True);
+            cacheEnabled: false
+        );
 
-        Assert.That(
-            (Action)(() => parsed.CreateRequest(out _, out _, TestContext.CurrentContext.CancellationToken)),
-            Throws.TypeOf<FileNotFoundException>());
+        Assert.That(LauncherArguments.TryParse(arguments, out var parsed), Is.True);
+
+        await Assert.ThatAsync(
+            async () => await parsed.CreateRequestAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<FileNotFoundException>()
+        );
     }
 
     [TestCase(0)]
     [TestCase(300_001)]
     public void TerminationGraceIsBoundedBeforeWorkerStarts(int graceMilliseconds)
     {
-        ImmutableArray<string> arguments = [
+        ImmutableArray<string> arguments =
+        [
             .. ValidArguments(),
             "--termination-grace-ms",
-            graceMilliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            graceMilliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
         ];
-        Assert.That(
-            LauncherArguments.TryParse(arguments, out var parsed),
-            Is.True);
 
-        Assert.That(
-            (Action)parsed.ValidatePreflight,
-            Throws.TypeOf<ArgumentOutOfRangeException>());
+        Assert.That(LauncherArguments.TryParse(arguments, out var parsed), Is.True);
+
+        Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await parsed.ValidatePreflightAsync(TestContext.CurrentContext.CancellationToken));
     }
 
     [Test]
-    [NonParallelizable]
     [Platform("Linux")]
     public async Task MalformedManifestLeavesRequestAndResultSentinels()
     {
-        using var temporary = new TempDirectory(
-            "sharpproof-malformed-manifest-",
-            TestContext.CurrentContext.WorkDirectory);
+        using var temporary = new TempDirectory("sharpproof-malformed-manifest-", TestContext.CurrentContext.WorkDirectory);
         var directory = temporary.FullName;
         var worker = Path.Combine(directory, "worker.dll");
         var request = Path.Combine(directory, "request.json");
@@ -275,19 +233,22 @@ internal sealed class LauncherArgumentTests
         var manifest = Path.Combine(directory, "compiler-manifest.json");
         const string requestSentinel = "request sentinel";
         const string resultSentinel = "result sentinel";
-        await File.WriteAllTextAsync(request, requestSentinel);
-        await File.WriteAllTextAsync(result, resultSentinel);
-        await File.WriteAllTextAsync(manifest, "{ malformed manifest");
+        await File.WriteAllTextAsync(request, requestSentinel, TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(result, resultSentinel, TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(manifest, "{ malformed manifest", TestContext.CurrentContext.CancellationToken);
 
         var exitCode = await Program.RunMain(
-            ProjectionArguments(worker, request, result, manifest), verify: null, validatePreflight: null,
-            cancellationToken: TestContext.CurrentContext.CancellationToken);
+            ProjectionArguments(worker, request, result, manifest),
+            verify: null,
+            validatePreflight: null,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exitCode, Is.EqualTo(2));
-            Assert.That(await File.ReadAllTextAsync(request), Is.EqualTo(requestSentinel));
-            Assert.That(await File.ReadAllTextAsync(result), Is.EqualTo(resultSentinel));
+            Assert.That(await File.ReadAllTextAsync(request, TestContext.CurrentContext.CancellationToken), Is.EqualTo(requestSentinel));
+            Assert.That(await File.ReadAllTextAsync(result, TestContext.CurrentContext.CancellationToken), Is.EqualTo(resultSentinel));
         }
     }
 
@@ -295,77 +256,67 @@ internal sealed class LauncherArgumentTests
     public void MaximumProjectTimeoutAndAllowedGraceUseLongPublicationTimeout()
     {
         const int graceMilliseconds = WorkerLauncherDefaults.MaximumTerminationGraceMilliseconds;
-        const long expectedMilliseconds = (long)int.MaxValue +
-            graceMilliseconds +
-            PublicationLease.TimeoutMilliseconds;
+        const long expectedMilliseconds = (long)int.MaxValue + graceMilliseconds + PublicationLease.TimeoutMilliseconds;
 
         Assert.That(
             Program.GetPublicationTimeout(int.MaxValue, graceMilliseconds),
-            Is.EqualTo(TimeSpan.FromMilliseconds(expectedMilliseconds)));
+            Is.EqualTo(TimeSpan.FromMilliseconds(expectedMilliseconds))
+        );
     }
 
     [Test]
-    public void CompilerManifestByteLimitIsEnforcedBeforeAllocation()
+    public async Task CompilerManifestByteLimitIsEnforcedBeforeAllocation()
     {
         const int expectedLimit = 32 * 1024 * 1024;
-        using var temporary = new TempDirectory(
-            "sharpproof-compiler-manifest-limit-",
-            TestContext.CurrentContext.WorkDirectory);
-        var path = Path.Combine(
-            temporary.FullName,
-            "manifest.json");
-        Assert.That(
-            LauncherArguments.MaximumCompilerManifestBytes,
-            Is.EqualTo(expectedLimit));
+        using var temporary = new TempDirectory("sharpproof-compiler-manifest-limit-", TestContext.CurrentContext.WorkDirectory);
+        var path = Path.Combine(temporary.FullName, "manifest.json");
+
+        Assert.That(LauncherArguments.MaximumCompilerManifestBytes, Is.EqualTo(expectedLimit));
         using (var stream = File.Create(path))
         {
             stream.SetLength(expectedLimit + 1L);
         }
 
-        Assert.That(
-            (Action)(() => LauncherArguments.ReadCompilerManifest(path, TestContext.CurrentContext.CancellationToken)),
-            Throws.TypeOf<InvalidDataException>());
+        await Assert.ThatAsync(
+            async () => await LauncherArguments.ReadCompilerManifestAsync(path, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>()
+        );
     }
 
     [Test]
     [Platform("Linux")]
-    public void CompilerManifestFifoIsRejectedBeforeBlockingOpen()
+    public async Task CompilerManifestFifoIsRejectedBeforeBlockingOpen()
     {
-        using var temporary = new TempDirectory(
-            "sharpproof-compiler-manifest-fifo-",
-            TestContext.CurrentContext.WorkDirectory);
-        var path = Path.Combine(
-            temporary.FullName,
-            "manifest.fifo");
+        using var temporary = new TempDirectory("sharpproof-compiler-manifest-fifo-", TestContext.CurrentContext.WorkDirectory);
+        var path = Path.Combine(temporary.FullName, "manifest.fifo");
         using var process = System.Diagnostics.Process.Start(
             new System.Diagnostics.ProcessStartInfo
             {
                 FileName = "mkfifo",
                 UseShellExecute = false,
-                ArgumentList = { path }
-            })!;
-        process.WaitForExit();
+                ArgumentList = { path },
+            }
+        )!;
+        await process.WaitForExitAsync(TestContext.CurrentContext.CancellationToken);
+
         Assert.That(process.ExitCode, Is.Zero);
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        Assert.That(
-            (Action)(() => LauncherArguments.ReadCompilerManifest(path, TestContext.CurrentContext.CancellationToken)),
-            Throws.TypeOf<InvalidDataException>());
+
+        await Assert.ThatAsync(
+            async () => await LauncherArguments.ReadCompilerManifestAsync(path, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<InvalidDataException>()
+        );
         stopwatch.Stop();
-        Assert.That(
-            stopwatch.Elapsed,
-            Is.LessThan(TimeSpan.FromSeconds(1)));
+
+        Assert.That(stopwatch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(1)));
     }
 
     [Test]
-    public void WorkerResultByteLimitIsEnforcedBeforeDeserialization()
+    public async Task WorkerResultByteLimitIsEnforcedBeforeDeserialization()
     {
-        using var temporary = new TempDirectory(
-            "sharpproof-worker-result-limit-",
-            TestContext.CurrentContext.WorkDirectory);
-        var path = Path.Combine(
-            temporary.FullName,
-            "result.json");
+        using var temporary = new TempDirectory("sharpproof-worker-result-limit-", TestContext.CurrentContext.WorkDirectory);
+        var path = Path.Combine(temporary.FullName, "result.json");
         var originalError = Console.Error;
         using var error = new StringWriter();
         try
@@ -376,14 +327,13 @@ internal sealed class LauncherArgumentTests
             }
 
             Console.SetError(error);
-            var exitCode = Program.ValidateAndReport(
+            var (exitCode, validResponse, validatedResponse) = await Program.ValidateAndReportAsync(
                 path,
                 new WorkerVerifyRequest(),
                 null,
                 null,
-                null,
-                out var validResponse,
-                out var validatedResponse);
+                null
+, TestContext.CurrentContext.CancellationToken            );
 
             using (Assert.EnterMultipleScope())
             {
@@ -400,49 +350,39 @@ internal sealed class LauncherArgumentTests
     }
 
     [Test]
-    public void MalformedProtocolErrorsCannotInjectLauncherLogLines()
+    public async Task MalformedProtocolErrorsCannotInjectLauncherLogLines()
     {
-        using var temporary = new TempDirectory(
-            "sharpproof-malformed-protocol-",
-            TestContext.CurrentContext.WorkDirectory);
-        var path = Path.Combine(
-            temporary.FullName,
-            "result.json");
+        using var temporary = new TempDirectory("sharpproof-malformed-protocol-", TestContext.CurrentContext.WorkDirectory);
+        var path = Path.Combine(temporary.FullName, "result.json");
         var originalError = Console.Error;
         using var error = new StringWriter();
         try
         {
             var response = new WorkerVerifyResponse
             {
-                Errors = [new WorkerProtocolError {
-                    Code = "worker.infrastructure",
-                    Message = "failure\nSharpProof forged: false status"
-                }]
+                Errors = [new WorkerProtocolError { Code = "worker.infrastructure", Message = "failure\nSharpProof forged: false status" }],
             };
-            File.WriteAllText(
+            await File.WriteAllTextAsync(
                 path,
-                WorkerProtocolJson.SerializeResponse(response));
+                WorkerProtocolJson.SerializeResponse(response),
+                TestContext.CurrentContext.CancellationToken
+            );
 
             Console.SetError(error);
-            var exitCode = Program.ValidateAndReport(
+            var (exitCode, validResponse, validatedResponse) = await Program.ValidateAndReportAsync(
                 path,
                 new WorkerVerifyRequest(),
                 null,
                 null,
-                null,
-                out var validResponse,
-                out var validatedResponse);
+                null
+, TestContext.CurrentContext.CancellationToken            );
 
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(exitCode, Is.EqualTo(3));
                 Assert.That(validResponse, Is.False);
                 Assert.That(validatedResponse, Is.Null);
-                Assert.That(
-                    error.ToString(),
-                    Does.Not.Contain(
-                        Environment.NewLine +
-                        "SharpProof forged: false status"));
+                Assert.That(error.ToString(), Does.Not.Contain(Environment.NewLine + "SharpProof forged: false status"));
             }
         }
         finally
@@ -455,89 +395,71 @@ internal sealed class LauncherArgumentTests
     [Platform("Linux")]
     public async Task WorkerResultFifoIsRejectedBeforeBlockingOpen()
     {
-        using var temporary = new TempDirectory(
-            "sharpproof-worker-result-fifo-",
-            TestContext.CurrentContext.WorkDirectory);
-        var path = Path.Combine(
-            temporary.FullName,
-            "result.fifo");
-        using (var process = System.Diagnostics.Process.Start(
-            new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = "mkfifo",
-                UseShellExecute = false,
-                ArgumentList = { path }
-            })!)
+        using var temporary = new TempDirectory("sharpproof-worker-result-fifo-", TestContext.CurrentContext.WorkDirectory);
+        var path = Path.Combine(temporary.FullName, "result.fifo");
+        using (
+            var process = System.Diagnostics.Process.Start(
+                new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "mkfifo",
+                    UseShellExecute = false,
+                    ArgumentList = { path },
+                }
+            )!
+        )
         {
             await process.WaitForExitAsync(TestContext.CurrentContext.CancellationToken);
             Assert.That(process.ExitCode, Is.Zero);
         }
 
-        var validation = Task.Run(() => Program.ValidateAndReport(
-            path,
-            new WorkerVerifyRequest(),
-            null,
-            null,
-            null,
-            out _,
-            out _));
+        var validation = Task.Run(() => Program.ValidateAndReportAsync(path, new WorkerVerifyRequest(), null, null, null, TestContext.CurrentContext.CancellationToken));
         var completedBeforeTimeout = false;
         try
         {
             try
             {
-                await validation.WaitAsync(TimeSpan.FromMilliseconds(500));
+                await validation.WaitAsync(TimeSpan.FromMilliseconds(500), TestContext.CurrentContext.CancellationToken);
                 completedBeforeTimeout = true;
             }
             catch (TimeoutException)
             {
-                using (var writer = new FileStream(
-                    path,
-                    FileMode.Open,
-                    FileAccess.Write,
-                    FileShare.ReadWrite))
+                using (var writer = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
                 {
                     writer.WriteByte((byte)'{');
                 }
-                // Release a regressed blocking FIFO read and verify its cleanup deadline.
-                await validation.WaitAsync(TimeSpan.FromSeconds(5));
+                await validation.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken);
             }
         }
         finally
         {
-            // Always join the operation before disposing the directory it reads.
             await validation;
         }
 
-        Assert.That(
-            completedBeforeTimeout,
-            Is.True,
-            "Worker-result validation must not wait for a FIFO writer.");
-        Assert.That(await validation, Is.EqualTo(3));
+        Assert.That(completedBeforeTimeout, Is.True, "Worker-result validation must not wait for a FIFO writer.");
+        Assert.That((await validation).ExitCode, Is.EqualTo(3));
     }
+
     [TestCase(1_000, 1_000)]
     [TestCase(1_000, 100)]
     [TestCase(1_000, 1)]
-    public void PublicationTimeoutIncludesCleanupTime(
-        int projectMilliseconds, int graceMilliseconds)
+    public void PublicationTimeoutIncludesCleanupTime(int projectMilliseconds, int graceMilliseconds)
     {
-        var expectedMilliseconds = (long)projectMilliseconds +
-            graceMilliseconds +
-            PublicationLease.TimeoutMilliseconds;
+        var expectedMilliseconds = (long)projectMilliseconds + graceMilliseconds + PublicationLease.TimeoutMilliseconds;
 
         Assert.That(
             Program.GetPublicationTimeout(projectMilliseconds, graceMilliseconds),
-            Is.EqualTo(TimeSpan.FromMilliseconds(expectedMilliseconds)));
+            Is.EqualTo(TimeSpan.FromMilliseconds(expectedMilliseconds))
+        );
     }
 
     [TestCase("input", "response.input_mismatch")]
     [TestCase("budgets", "response.budgets_mismatch")]
     [TestCase("provenance", "response.versions_mismatch")]
-    public void BoundResultValidationRejectsMismatches(
-        string mismatch, string expectedError)
+    public async Task BoundResultValidationRejectsMismatches(string mismatch, string expectedError)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedError);
-        System.ArgumentNullException.ThrowIfNull(mismatch);
+        ArgumentNullException.ThrowIfNull(expectedError);
+        ArgumentNullException.ThrowIfNull(mismatch);
+
         var request = CreateValidRequest();
         var manifest = new WorkerClaimManifest();
         WorkerProtocolJson.SealManifest(manifest);
@@ -552,26 +474,22 @@ internal sealed class LauncherArgumentTests
             Summary = new WorkerVerificationSummary
             {
                 CacheStatus = WorkerCacheStatus.Disabled,
-                Versions = new WorkerVersionSummary
-                {
-                    WorkerVersion = "test",
-                    ApiSpecVersion = "test"
-                },
-                Budgets = new WorkerBudgets()
-            }
+                Versions = new WorkerVersionSummary { WorkerVersion = "test", ApiSpecVersion = "test" },
+                Budgets = new WorkerBudgets(),
+            },
         };
         var expectedVersions = new WorkerVersionSummary
         {
             WorkerVersion = response.Summary.Versions.WorkerVersion,
             ApiSpecVersion = response.Summary.Versions.ApiSpecVersion,
-            WorkerBinarySha256 =
-                response.Summary.Versions.WorkerBinarySha256,
-            ApiSpecContentSha256 =
-                response.Summary.Versions.ApiSpecContentSha256
+            WorkerBinarySha256 = response.Summary.Versions.WorkerBinarySha256,
+            ApiSpecContentSha256 = response.Summary.Versions.ApiSpecContentSha256,
         };
         if (mismatch == "input")
         {
-            { response = response with { InputHash = new('b', 64) }; }
+            {
+                response = response with { InputHash = new('b', 64) };
+            }
         }
         else if (mismatch == "budgets")
         {
@@ -579,25 +497,28 @@ internal sealed class LauncherArgumentTests
         }
         else
         {
-            { response = response with { Summary = response.Summary with { Versions = response.Summary.Versions with { WorkerVersion = "fabricated" } } }; }
+            {
+                response = response with
+                {
+                    Summary = response.Summary with { Versions = response.Summary.Versions with { WorkerVersion = "fabricated" } },
+                };
+            }
         }
 
-        using var temporary = new TempDirectory(
-            "sharpproof-bound-result-",
-            TestContext.CurrentContext.WorkDirectory);
+        using var temporary = new TempDirectory("sharpproof-bound-result-", TestContext.CurrentContext.WorkDirectory);
         var path = Path.Combine(temporary.FullName, "response.json");
         var error = Console.Error;
         using var capture = new StringWriter();
         try
         {
             Console.SetError(capture);
-            File.WriteAllText(
-                path, WorkerProtocolJson.SerializeResponse(response));
-            Assert.That(
-                Program.ValidateAndReport(
-                    path, request, inputHash, manifest,
-                    expectedVersions, out var valid, out _),
-                Is.EqualTo(3));
+            await File.WriteAllTextAsync(
+                path,
+                WorkerProtocolJson.SerializeResponse(response),
+                TestContext.CurrentContext.CancellationToken
+            );
+            var (code, valid, _) = await Program.ValidateAndReportAsync(path, request, inputHash, manifest, expectedVersions, TestContext.CurrentContext.CancellationToken);
+            Assert.That(code, Is.EqualTo(3));
             Assert.That(valid, Is.False);
             Assert.That(capture.ToString(), Does.Contain(expectedError));
         }
@@ -608,17 +529,13 @@ internal sealed class LauncherArgumentTests
     }
 
     [Test]
-    public void BoundResultReportsUnknownClaimsAndAssumptionsAccountably()
+    public async Task BoundResultReportsUnknownClaimsAndAssumptionsAccountably()
     {
         var request = new WorkerVerifyRequest
         {
-            CompilerManifest = new WorkerFileReference
-            {
-                Path = "compiler.manifest.json",
-                Sha256 = new('c', 64)
-            },
+            CompilerManifest = new WorkerFileReference { Path = "compiler.manifest.json", Sha256 = new('c', 64) },
             VerifyPolicy = WorkerVerifyPolicy.RequireProven,
-            AssumptionPolicy = WorkerAssumptionPolicy.Error
+            AssumptionPolicy = WorkerAssumptionPolicy.Error,
         };
         var manifest = CreateSarifManifest();
         var usedAssumption = UsedUserAssumption();
@@ -629,53 +546,48 @@ internal sealed class LauncherArgumentTests
             Manifest = manifest,
             RunStatus = WorkerRunStatus.Complete,
             FailureReason = WorkerRunFailureReason.None,
-            CallableResults = [
-                new WorkerCallableResult {
+            CallableResults =
+            [
+                new WorkerCallableResult
+                {
                     CallableId = "C.M",
                     Coverage = WorkerCallableCoverage.Incomplete,
                     Reason = WorkerCallableCoverageReason.SemanticUnknown,
-                    Assumptions = [
-                        new WorkerAssumptionEvidence {
-                            Id = "assumption-1",
-                            Kind = WorkerAssumptionKind.UserAssume
-                        }
-                    ]
+                    Assumptions = [new WorkerAssumptionEvidence { Id = "assumption-1", Kind = WorkerAssumptionKind.UserAssume }],
                 },
-                new WorkerCallableResult {
+                new WorkerCallableResult
+                {
                     CallableId = "C.Unsupported",
                     Coverage = WorkerCallableCoverage.Incomplete,
-                    Reason = WorkerCallableCoverageReason.UnsupportedCallable
-                }
+                    Reason = WorkerCallableCoverageReason.UnsupportedCallable,
+                },
             ],
-            ClaimResults = [
-                new WorkerClaimResult {
+            ClaimResults =
+            [
+                new WorkerClaimResult
+                {
                     ClaimId = "claim-1",
                     Outcome = WorkerClaimOutcome.Unknown,
                     Reason = WorkerClaimReason.UnsupportedExpression,
-                    Assumptions = [usedAssumption]
+                    Assumptions = [usedAssumption],
                 },
-                new WorkerClaimResult {
+                new WorkerClaimResult
+                {
                     ClaimId = "claim-2",
                     Outcome = WorkerClaimOutcome.Unknown,
                     Reason = WorkerClaimReason.UnsupportedCallable,
-                    EffectCertainty = WorkerEffectEvidenceCertainty.Unavailable
-                }
+                    EffectCertainty = WorkerEffectEvidenceCertainty.Unavailable,
+                },
             ],
             Summary = new WorkerVerificationSummary
             {
                 CacheStatus = WorkerCacheStatus.Disabled,
-                Versions = new WorkerVersionSummary
-                {
-                    WorkerVersion = "launcher-test",
-                    ApiSpecVersion = "launcher-test"
-                },
-                Budgets = new WorkerBudgets()
-            }
+                Versions = new WorkerVersionSummary { WorkerVersion = "launcher-test", ApiSpecVersion = "launcher-test" },
+                Budgets = new WorkerBudgets(),
+            },
         };
         const string inputHash = ValidInputHash;
-        using var temporary = new TempDirectory(
-            "sharpproof-bound-result-",
-            TestContext.CurrentContext.WorkDirectory);
+        using var temporary = new TempDirectory("sharpproof-bound-result-", TestContext.CurrentContext.WorkDirectory);
         var path = Path.Combine(temporary.FullName, "response.json");
         var output = Console.Out;
         var error = Console.Error;
@@ -685,18 +597,13 @@ internal sealed class LauncherArgumentTests
         {
             Console.SetOut(outputCapture);
             Console.SetError(errorCapture);
-            File.WriteAllText(
+            await File.WriteAllTextAsync(
                 path,
-                WorkerProtocolJson.SerializeResponse(response));
+                WorkerProtocolJson.SerializeResponse(response),
+                TestContext.CurrentContext.CancellationToken
+            );
 
-            var exitCode = Program.ValidateAndReport(
-                path,
-                request,
-                inputHash,
-                manifest,
-                response.Summary.Versions,
-                out var valid,
-                out _);
+            var (exitCode, valid, _) = await Program.ValidateAndReportAsync(path, request, inputHash, manifest, response.Summary.Versions, TestContext.CurrentContext.CancellationToken);
 
             using (Assert.EnterMultipleScope())
             {
@@ -704,22 +611,27 @@ internal sealed class LauncherArgumentTests
                 Assert.That(exitCode, Is.EqualTo(6));
                 Assert.That(
                     outputCapture.ToString(),
+                    Does.Contain("SharpProof Unknown C.M Postcondition claim claim-1 " + "(UnsupportedExpression)")
+                );
+                Assert.That(
+                    outputCapture.ToString(),
                     Does.Contain(
-                        "SharpProof Unknown C.M Postcondition claim claim-1 " +
-                        "(UnsupportedExpression)"));
-                Assert.That(outputCapture.ToString(), Does.Contain(
-                    LauncherPresentation.SourcePrefix(manifest.Claims[0].Location) + ": Unknown claim-1 (UnsupportedExpression)."));
+                        LauncherPresentation.SourcePrefix(manifest.Claims[0].Location) + ": Unknown claim-1 (UnsupportedExpression)."
+                    )
+                );
                 Assert.That(outputCapture.ToString(), Does.Contain("increasing a timeout cannot add missing semantics."));
-                Assert.That(outputCapture.ToString(), Does.Contain(
-                    "https://github.com/alexyorke/SharpProof/blob/master/docs/unknown-reasons.md"));
-                Assert.That(outputCapture.ToString(), Does.Contain(
-                    "selected callables=2, claims=2; Proven=0, Refuted=0, Unknown=2; incomplete callables=2"));
+                Assert.That(
+                    outputCapture.ToString(),
+                    Does.Contain("https://github.com/alexyorke/SharpProof/blob/master/docs/unknown-reasons.md")
+                );
+                Assert.That(
+                    outputCapture.ToString(),
+                    Does.Contain("selected callables=2, claims=2; Proven=0, Refuted=0, Unknown=2; incomplete callables=2")
+                );
                 Assert.That(outputCapture.ToString(), Does.Contain("declared user/trusted assumptions=1, used=1;"));
                 Assert.That(errorCapture.ToString(), Does.Contain("SP0047"));
                 Assert.That(errorCapture.ToString(), Does.Contain("SP0048"));
-                Assert.That(
-                    errorCapture.ToString(),
-                    Does.Contain("User assumption/trusted evidence declared for C.M"));
+                Assert.That(errorCapture.ToString(), Does.Contain("User assumption/trusted evidence declared for C.M"));
             }
         }
         finally
@@ -730,52 +642,37 @@ internal sealed class LauncherArgumentTests
     }
 
     [Test]
-    [NonParallelizable]
-    public void BoundResultTimeoutDiagnosticsPreservePerCallableReasons()
+    public async Task BoundResultTimeoutDiagnosticsPreservePerCallableReasons()
     {
-        var methodTimeout = RunTimeoutClassificationCase(
-            WorkerClaimReason.MethodTimeout);
+        var methodTimeout = await RunTimeoutClassificationCaseAsync(WorkerClaimReason.MethodTimeout);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(methodTimeout.Valid, Is.True, methodTimeout.Error);
             Assert.That(methodTimeout.ExitCode, Is.EqualTo(6));
-            Assert.That(
-                methodTimeout.Error,
-                Does.Contain("Selected analysis is incomplete for C.MethodTimeout (MethodTimeout)."));
-            Assert.That(
-                methodTimeout.Error,
-                Does.Contain("Selected analysis is incomplete for C.UnsupportedBody (SemanticUnknown)."));
-            Assert.That(
-                methodTimeout.Error,
-                Does.Not.Contain("Project analysis timed out for C.MethodTimeout"));
-            Assert.That(
-                methodTimeout.Error,
-                Does.Not.Contain("Project analysis timed out for C.UnsupportedBody"));
+            Assert.That(methodTimeout.Error, Does.Contain("Selected analysis is incomplete for C.MethodTimeout (MethodTimeout)."));
+            Assert.That(methodTimeout.Error, Does.Contain("Selected analysis is incomplete for C.UnsupportedBody (SemanticUnknown)."));
+            Assert.That(methodTimeout.Error, Does.Not.Contain("Project analysis timed out for C.MethodTimeout"));
+            Assert.That(methodTimeout.Error, Does.Not.Contain("Project analysis timed out for C.UnsupportedBody"));
             Assert.That(
                 methodTimeout.Output,
-                Does.Contain("C.UnsupportedBody effect:EnforcePure claim claim-unsupported-body (UnsupportedBody)"));
+                Does.Contain("C.UnsupportedBody effect:EnforcePure claim claim-unsupported-body (UnsupportedBody)")
+            );
         }
 
-        var projectTimeout = RunTimeoutClassificationCase(
-            WorkerClaimReason.ProjectTimeout);
+        var projectTimeout = await RunTimeoutClassificationCaseAsync(WorkerClaimReason.ProjectTimeout);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(projectTimeout.Valid, Is.True, projectTimeout.Error);
             Assert.That(projectTimeout.ExitCode, Is.EqualTo(6));
-            Assert.That(
-                projectTimeout.Error,
-                Does.Contain("Project analysis timed out for C.ProjectTimeout (ProjectTimeout)."));
-            Assert.That(
-                projectTimeout.Error,
-                Does.Contain("Selected analysis is incomplete for C.UnsupportedBody (SemanticUnknown)."));
-            Assert.That(
-                projectTimeout.Error,
-                Does.Not.Contain("Project analysis timed out for C.UnsupportedBody"));
+            Assert.That(projectTimeout.Error, Does.Contain("Project analysis timed out for C.ProjectTimeout (ProjectTimeout)."));
+            Assert.That(projectTimeout.Error, Does.Contain("Selected analysis is incomplete for C.UnsupportedBody (SemanticUnknown)."));
+            Assert.That(projectTimeout.Error, Does.Not.Contain("Project analysis timed out for C.UnsupportedBody"));
         }
 
-        var complete = RunTimeoutClassificationCase(WorkerClaimReason.None);
+        var complete = await RunTimeoutClassificationCaseAsync(WorkerClaimReason.None);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(complete.Valid, Is.True, complete.Error);
@@ -785,25 +682,18 @@ internal sealed class LauncherArgumentTests
         }
     }
 
-    private static (
-        bool Valid,
-        int ExitCode,
-        string Output,
-        string Error) RunTimeoutClassificationCase(
-        WorkerClaimReason timeoutReason)
+    private static async Task<(bool Valid, int ExitCode, string Output, string Error)> RunTimeoutClassificationCaseAsync(
+        WorkerClaimReason timeoutReason
+    )
     {
         var request = CreateValidRequest();
-        { request = request with { VerifyPolicy = WorkerVerifyPolicy.RequireProven }; }
-        var methodId = timeoutReason == WorkerClaimReason.ProjectTimeout
-            ? "C.ProjectTimeout"
-            : "C.MethodTimeout";
+        {
+            request = request with { VerifyPolicy = WorkerVerifyPolicy.RequireProven };
+        }
+        var methodId = timeoutReason == WorkerClaimReason.ProjectTimeout ? "C.ProjectTimeout" : "C.MethodTimeout";
         var manifest = CreateTimeoutClassificationManifest(methodId);
         const string inputHash = ValidInputHash;
-        var expectedVersions = new WorkerVersionSummary
-        {
-            WorkerVersion = "launcher-test",
-            ApiSpecVersion = "launcher-test"
-        };
+        var expectedVersions = new WorkerVersionSummary { WorkerVersion = "launcher-test", ApiSpecVersion = "launcher-test" };
         var complete = timeoutReason == WorkerClaimReason.None;
         var response = WorkerResultAssembler.Create(
             inputHash,
@@ -814,60 +704,44 @@ internal sealed class LauncherArgumentTests
                 new WorkerCallableResult
                 {
                     CallableId = methodId,
-                    Coverage = complete
-                        ? WorkerCallableCoverage.Complete
-                        : WorkerCallableCoverage.Incomplete,
-                    Reason = complete
-                        ? WorkerCallableCoverageReason.None
-                        : timeoutReason == WorkerClaimReason.MethodTimeout
-                            ? WorkerCallableCoverageReason.MethodTimeout
-                            : WorkerCallableCoverageReason.ProjectTimeout
+                    Coverage = complete ? WorkerCallableCoverage.Complete : WorkerCallableCoverage.Incomplete,
+                    Reason =
+                        complete ? WorkerCallableCoverageReason.None
+                        : timeoutReason == WorkerClaimReason.MethodTimeout ? WorkerCallableCoverageReason.MethodTimeout
+                        : WorkerCallableCoverageReason.ProjectTimeout,
                 },
                 new WorkerCallableResult
                 {
                     CallableId = "C.UnsupportedBody",
-                    Coverage = complete
-                        ? WorkerCallableCoverage.Complete
-                        : WorkerCallableCoverage.Incomplete,
-                    Reason = complete
-                        ? WorkerCallableCoverageReason.None
-                        : WorkerCallableCoverageReason.SemanticUnknown
-                }
+                    Coverage = complete ? WorkerCallableCoverage.Complete : WorkerCallableCoverage.Incomplete,
+                    Reason = complete ? WorkerCallableCoverageReason.None : WorkerCallableCoverageReason.SemanticUnknown,
+                },
             ],
             [
                 new WorkerClaimResult
                 {
                     ClaimId = "claim-timeout",
-                    Outcome = complete
-                        ? WorkerClaimOutcome.Proven
-                        : WorkerClaimOutcome.Unknown,
-                    Reason = complete
-                        ? WorkerClaimReason.None
-                        : timeoutReason
+                    Outcome = complete ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown,
+                    Reason = complete ? WorkerClaimReason.None : timeoutReason,
                 },
                 new WorkerClaimResult
                 {
                     ClaimId = "claim-unsupported-body",
-                    Outcome = complete
-                        ? WorkerClaimOutcome.Proven
-                        : WorkerClaimOutcome.Unknown,
-                    Reason = complete
-                        ? WorkerClaimReason.None
-                        : WorkerClaimReason.UnsupportedBody,
+                    Outcome = complete ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown,
+                    Reason = complete ? WorkerClaimReason.None : WorkerClaimReason.UnsupportedBody,
                     EffectCertainty = complete
                         ? WorkerEffectEvidenceCertainty.CompleteMayEffectSummary
-                        : WorkerEffectEvidenceCertainty.Unavailable
-                }
+                        : WorkerEffectEvidenceCertainty.Unavailable,
+                },
             ],
             request.Budgets,
             WorkerCacheStatus.Disabled,
             elapsedMilliseconds: 0,
             requestHash: WorkerProtocolJson.ComputeRequestHash(request),
-            versions: expectedVersions);
+            versions: expectedVersions
+        );
 
-        using var temporary = new TempDirectory(
-            "sharpproof-timeout-classification-",
-            TestContext.CurrentContext.WorkDirectory);
+        using var temporary = new TempDirectory("sharpproof-timeout-classification-", TestContext.CurrentContext.WorkDirectory);
         var path = Path.Combine(temporary.FullName, "response.json");
         var output = Console.Out;
         var error = Console.Error;
@@ -877,15 +751,12 @@ internal sealed class LauncherArgumentTests
         {
             Console.SetOut(outputCapture);
             Console.SetError(errorCapture);
-            File.WriteAllText(path, WorkerProtocolJson.SerializeResponse(response));
-            var exitCode = Program.ValidateAndReport(
+            await File.WriteAllTextAsync(
                 path,
-                request,
-                inputHash,
-                manifest,
-                expectedVersions,
-                out var valid,
-                out _);
+                WorkerProtocolJson.SerializeResponse(response),
+                TestContext.CurrentContext.CancellationToken
+            );
+            var (exitCode, valid, _) = await Program.ValidateAndReportAsync(path, request, inputHash, manifest, expectedVersions, TestContext.CurrentContext.CancellationToken);
             return (valid, exitCode, outputCapture.ToString(), errorCapture.ToString());
         }
         finally
@@ -895,17 +766,16 @@ internal sealed class LauncherArgumentTests
         }
     }
 
-    private static WorkerClaimManifest CreateTimeoutClassificationManifest(
-        string timeoutCallableId)
+    private static WorkerClaimManifest CreateTimeoutClassificationManifest(string timeoutCallableId)
     {
-        System.ArgumentNullException.ThrowIfNull(timeoutCallableId);
+        ArgumentNullException.ThrowIfNull(timeoutCallableId);
         var location = new WorkerSourceLocation
         {
             Path = @"C:\source\Subject.cs",
             Start = 10,
             Length = 4,
             Line = 2,
-            Column = 5
+            Column = 5,
         };
         var manifest = new WorkerClaimManifest
         {
@@ -915,11 +785,9 @@ internal sealed class LauncherArgumentTests
                 {
                     CallableId = timeoutCallableId,
                     SelectedFeatures = [WorkerSelectedFeature.Contracts],
-                    SelectionReasons = [
-                        WorkerSelectionReason.DiscoveredPostcondition
-                    ],
+                    SelectionReasons = [WorkerSelectionReason.DiscoveredPostcondition],
                     Location = location,
-                    ClaimIds = ["claim-timeout"]
+                    ClaimIds = ["claim-timeout"],
                 },
                 new WorkerCallableManifestEntry
                 {
@@ -927,8 +795,8 @@ internal sealed class LauncherArgumentTests
                     SelectedFeatures = [WorkerSelectedFeature.Effects],
                     SelectionReasons = [WorkerSelectionReason.ExplicitAnnotation],
                     Location = location,
-                    ClaimIds = ["claim-unsupported-body"]
-                }
+                    ClaimIds = ["claim-unsupported-body"],
+                },
             ],
             Claims =
             [
@@ -938,7 +806,7 @@ internal sealed class LauncherArgumentTests
                     CallableId = timeoutCallableId,
                     Kind = WorkerClaimKind.Postcondition,
                     Evidence = WorkerClaimEvidence.DirectClause,
-                    Location = location
+                    Location = location,
                 },
                 new WorkerClaimManifestEntry
                 {
@@ -947,9 +815,9 @@ internal sealed class LauncherArgumentTests
                     Kind = WorkerClaimKind.Effect,
                     Evidence = WorkerClaimEvidence.Attribute,
                     EffectContractKind = WorkerEffectContractKind.EnforcePure,
-                    Location = location
-                }
-            ]
+                    Location = location,
+                },
+            ],
         };
         WorkerProtocolJson.SealManifest(manifest);
         return manifest;
@@ -959,11 +827,7 @@ internal sealed class LauncherArgumentTests
     {
         return new WorkerVerifyRequest
         {
-            CompilerManifest = new WorkerFileReference
-            {
-                Path = "compiler.manifest.json",
-                Sha256 = new('c', 64)
-            }
+            CompilerManifest = new WorkerFileReference { Path = "compiler.manifest.json", Sha256 = new('c', 64) },
         };
     }
 
@@ -977,65 +841,66 @@ internal sealed class LauncherArgumentTests
             Manifest = manifest,
             RunStatus = WorkerRunStatus.Complete,
             FailureReason = WorkerRunFailureReason.None,
-            CallableResults = [
-                new WorkerCallableResult {
+            CallableResults =
+            [
+                new WorkerCallableResult
+                {
                     CallableId = "C.M",
                     Coverage = WorkerCallableCoverage.Complete,
                     Reason = WorkerCallableCoverageReason.None,
-                    Assumptions = [UsedUserAssumption()]
+                    Assumptions = [UsedUserAssumption()],
                 },
-                new WorkerCallableResult {
+                new WorkerCallableResult
+                {
                     CallableId = "C.Unsupported",
                     Coverage = WorkerCallableCoverage.Incomplete,
-                    Reason = WorkerCallableCoverageReason.UnsupportedCallable
-                }
+                    Reason = WorkerCallableCoverageReason.UnsupportedCallable,
+                },
             ],
-            ClaimResults = [
-                new WorkerClaimResult {
+            ClaimResults =
+            [
+                new WorkerClaimResult
+                {
                     ClaimId = "claim-1",
                     Outcome = WorkerClaimOutcome.Refuted,
                     Reason = WorkerClaimReason.None,
-                    Model = [
-                        new WorkerModelValue {
+                    Model =
+                    [
+                        new WorkerModelValue
+                        {
                             Variable = "value",
                             Kind = "Int64",
-                            Value = "0"
-                        }
+                            Value = "0",
+                        },
                     ],
-                    Assumptions = [UsedUserAssumption()]
-                }
+                    Assumptions = [UsedUserAssumption()],
+                },
             ],
             Summary = new WorkerVerificationSummary
             {
                 CacheStatus = WorkerCacheStatus.Disabled,
-                Versions = new WorkerVersionSummary
-                {
-                    WorkerVersion = "1.0.0-test",
-                    ApiSpecVersion = "test"
-                }
-            }
+                Versions = new WorkerVersionSummary { WorkerVersion = "1.0.0-test", ApiSpecVersion = "test" },
+            },
         };
         var request = new WorkerVerifyRequest
         {
             VerifyPolicy = WorkerVerifyPolicy.RequireProven,
-            AssumptionPolicy = WorkerAssumptionPolicy.Error
+            AssumptionPolicy = WorkerAssumptionPolicy.Error,
         };
 
-        var first = SarifProjection.Serialize(
-            request, response, SarifProjectDirectory);
-        var second = SarifProjection.Serialize(
-            request, response, SarifProjectDirectory);
+        var first = SarifProjection.Serialize(request, response, SarifProjectDirectory);
+        var second = SarifProjection.Serialize(request, response, SarifProjectDirectory);
 
         Assert.That(second, Is.EqualTo(first));
+
         using var document = JsonDocument.Parse(first);
         var root = document.RootElement;
         var run = root.GetProperty("runs")[0];
         var results = run.GetProperty("results");
+
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(
-                root.GetProperty("$schema").GetString(),
-                Does.EndWith("sarif-2.1.0.json"));
+            Assert.That(root.GetProperty("$schema").GetString(), Does.EndWith("sarif-2.1.0.json"));
             JsonAssert.Equal(root, "version", "2.1.0");
             JsonAssert.Equal(run, "invocations[0].executionSuccessful", true);
             Assert.That(results.GetArrayLength(), Is.EqualTo(3));
@@ -1043,8 +908,7 @@ internal sealed class LauncherArgumentTests
             JsonAssert.Equal(results[0], "kind", "fail");
             JsonAssert.Equal(results[0], "level", "error");
             JsonAssert.Equal(results[0], "partialFingerprints.sharpProofSemanticId/v1", "claim-1");
-            var physicalLocation = results[0].GetProperty("locations")[0]
-                .GetProperty("physicalLocation");
+            var physicalLocation = results[0].GetProperty("locations")[0].GetProperty("physicalLocation");
             JsonAssert.Equal(physicalLocation, "artifactLocation.uri", "file:///C:/source/Subject.cs");
             JsonAssert.Equal(physicalLocation, "region.startLine", 2);
             JsonAssert.Equal(physicalLocation, "region.startColumn", 5);
@@ -1053,21 +917,10 @@ internal sealed class LauncherArgumentTests
             JsonAssert.Equal(results[2], "ruleId", "SP0048");
             JsonAssert.Equal(results[2], "kind", "fail");
             JsonAssert.Equal(results[2], "level", "error");
-            JsonAssert.Equal(
-                results[2],
-                "partialFingerprints.sharpProofSemanticId/v1",
-                "C.M");
-            var assumptionLocation = results[2].GetProperty("locations")[0]
-                .GetProperty("physicalLocation");
-            JsonAssert.Equal(
-                assumptionLocation,
-                "artifactLocation.uri",
-                "file:///C:/source/Subject.cs");
-            Assert.That(
-                run.GetProperty("invocations")[0]
-                    .GetProperty("toolExecutionNotifications")
-                    .GetArrayLength(),
-                Is.EqualTo(0));
+            JsonAssert.Equal(results[2], "partialFingerprints.sharpProofSemanticId/v1", "C.M");
+            var assumptionLocation = results[2].GetProperty("locations")[0].GetProperty("physicalLocation");
+            JsonAssert.Equal(assumptionLocation, "artifactLocation.uri", "file:///C:/source/Subject.cs");
+            Assert.That(run.GetProperty("invocations")[0].GetProperty("toolExecutionNotifications").GetArrayLength(), Is.Zero);
         }
     }
 
@@ -1086,124 +939,157 @@ internal sealed class LauncherArgumentTests
             Manifest = manifest,
             RunStatus = WorkerRunStatus.Complete,
             FailureReason = WorkerRunFailureReason.None,
-            CallableResults = [
-                new WorkerCallableResult {
+            CallableResults =
+            [
+                new WorkerCallableResult
+                {
                     CallableId = claim.CallableId,
                     Coverage = WorkerCallableCoverage.Complete,
-                    Reason = WorkerCallableCoverageReason.None
-                }
+                    Reason = WorkerCallableCoverageReason.None,
+                },
             ],
-            ClaimResults = [
-                new WorkerClaimResult {
+            ClaimResults =
+            [
+                new WorkerClaimResult
+                {
                     ClaimId = claim.ClaimId,
                     Outcome = WorkerClaimOutcome.Proven,
                     Reason = WorkerClaimReason.None,
-                    Vacuity = WorkerVacuityKind.NoModeledNormalReturn
-                }
-            ]
+                    Vacuity = WorkerVacuityKind.NoModeledNormalReturn,
+                },
+            ],
         };
         var request = new WorkerVerifyRequest();
 
-        using var vacuity = JsonDocument.Parse(
-            SarifProjection.Serialize(
-                request, response, SarifProjectDirectory));
+        using var vacuity = JsonDocument.Parse(SarifProjection.Serialize(request, response, SarifProjectDirectory));
         JsonAssert.Equal(ResultEvidence(vacuity), "vacuity", "NoModeledNormalReturn");
 
-        manifest.Callables[0].SelectedFeatures = [
-            WorkerSelectedFeature.Effects
-        ];
-        manifest.Callables[0].SelectionReasons = [
-            WorkerSelectionReason.ExplicitAnnotation
-        ];
-        { var originalFixtureRow42902 = claim; claim = claim with { Kind = WorkerClaimKind.Effect }; manifest = manifest with { Claims = manifest.Claims.ReplaceReference(originalFixtureRow42902, claim) }; }
-        { var originalFixtureRow42947 = claim; claim = claim with { Evidence = WorkerClaimEvidence.Attribute }; manifest = manifest with { Claims = manifest.Claims.ReplaceReference(originalFixtureRow42947, claim) }; }
-        { var originalFixtureRow43003 = claim; claim = claim with { EffectContractKind = WorkerEffectContractKind.DoesNotThrow }; manifest = manifest with { Claims = manifest.Claims.ReplaceReference(originalFixtureRow43003, claim) }; }
+        manifest.Callables[0].SelectedFeatures = [WorkerSelectedFeature.Effects];
+        manifest.Callables[0].SelectionReasons = [WorkerSelectionReason.ExplicitAnnotation];
+        {
+            var originalFixtureRow42902 = claim;
+            claim = claim with { Kind = WorkerClaimKind.Effect };
+            manifest = manifest with { Claims = manifest.Claims.ReplaceReference(originalFixtureRow42902, claim) };
+        }
+        {
+            var originalFixtureRow42947 = claim;
+            claim = claim with { Evidence = WorkerClaimEvidence.Attribute };
+            manifest = manifest with { Claims = manifest.Claims.ReplaceReference(originalFixtureRow42947, claim) };
+        }
+        {
+            var originalFixtureRow43003 = claim;
+            claim = claim with { EffectContractKind = WorkerEffectContractKind.DoesNotThrow };
+            manifest = manifest with { Claims = manifest.Claims.ReplaceReference(originalFixtureRow43003, claim) };
+        }
         WorkerProtocolJson.SealManifest(manifest);
         response = response with { Manifest = manifest };
-        { response = response with { ClaimResults = response.ClaimResults.ReplaceAt(0, response.ClaimResults[0] with { Vacuity = WorkerVacuityKind.None }) }; }
-        { response = response with { ClaimResults = response.ClaimResults.ReplaceAt(0, response.ClaimResults[0] with { EffectCertainty = WorkerEffectEvidenceCertainty.CompleteMayEffectSummary }) }; }
+        {
+            response = response with
+            {
+                ClaimResults = response.ClaimResults.ReplaceAt(0, response.ClaimResults[0] with { Vacuity = WorkerVacuityKind.None }),
+            };
+        }
+        {
+            response = response with
+            {
+                ClaimResults = response.ClaimResults.ReplaceAt(
+                    0,
+                    response.ClaimResults[0] with
+                    {
+                        EffectCertainty = WorkerEffectEvidenceCertainty.CompleteMayEffectSummary,
+                    }
+                ),
+            };
+        }
 
-        using var certainty = JsonDocument.Parse(
-            SarifProjection.Serialize(
-                request, response, SarifProjectDirectory));
+        using var certainty = JsonDocument.Parse(SarifProjection.Serialize(request, response, SarifProjectDirectory));
         JsonAssert.Equal(ResultEvidence(certainty), "effectCertainty", "CompleteMayEffectSummary");
         JsonAssert.Equal(certainty.RootElement, "runs[0].results[0].properties.claim.kind", "Effect");
         JsonAssert.Equal(certainty.RootElement, "runs[0].results[0].properties.claim.evidence", "Attribute");
         JsonAssert.Equal(certainty.RootElement, "runs[0].results[0].properties.claim.effectContractKind", "DoesNotThrow");
 
-        { response = response with { ClaimResults = response.ClaimResults.ReplaceAt(0, response.ClaimResults[0] with { Outcome = WorkerClaimOutcome.Refuted }) }; }
-        { response = response with { ClaimResults = response.ClaimResults.ReplaceAt(0, response.ClaimResults[0] with { EffectCertainty = WorkerEffectEvidenceCertainty.DefiniteViolation }) }; }
         {
             response = response with
             {
-                ClaimResults = response.ClaimResults.ReplaceAt(0, response.ClaimResults[0] with
-                {
-                    EffectWitness = new WorkerEffectViolationWitness
-                    {
-                        Kind = "explicit-throw",
-                        Detail = "T:System.InvalidOperationException",
-                        Effects = WorkerEffectSet.Throws,
-                        ExactExceptionTypeHierarchy = [
-                    "System.Private.CoreLib:T:System.InvalidOperationException",
-                    "System.Private.CoreLib:T:System.Exception"
-                ],
-                        Location = new WorkerSourceLocation
-                        {
-                            Path = "witness.cs",
-                            Start = 20,
-                            Length = 5,
-                            Line = 9,
-                            Column = 7
-                        }
-                    }
-                })
+                ClaimResults = response.ClaimResults.ReplaceAt(0, response.ClaimResults[0] with { Outcome = WorkerClaimOutcome.Refuted }),
             };
         }
-        using var refuted = JsonDocument.Parse(
-            SarifProjection.Serialize(
-                request, response, SarifProjectDirectory));
-        var projected = refuted.RootElement.GetProperty("runs")[0]
-            .GetProperty("results")[0];
+        {
+            response = response with
+            {
+                ClaimResults = response.ClaimResults.ReplaceAt(
+                    0,
+                    response.ClaimResults[0] with
+                    {
+                        EffectCertainty = WorkerEffectEvidenceCertainty.DefiniteViolation,
+                    }
+                ),
+            };
+        }
+        {
+            response = response with
+            {
+                ClaimResults = response.ClaimResults.ReplaceAt(
+                    0,
+                    response.ClaimResults[0] with
+                    {
+                        EffectWitness = new WorkerEffectViolationWitness
+                        {
+                            Kind = "explicit-throw",
+                            Detail = "T:System.InvalidOperationException",
+                            Effects = WorkerEffectSet.Throws,
+                            ExactExceptionTypeHierarchy =
+                            [
+                                "System.Private.CoreLib:T:System.InvalidOperationException",
+                                "System.Private.CoreLib:T:System.Exception",
+                            ],
+                            Location = new WorkerSourceLocation
+                            {
+                                Path = "witness.cs",
+                                Start = 20,
+                                Length = 5,
+                                Line = 9,
+                                Column = 7,
+                            },
+                        },
+                    }
+                ),
+            };
+        }
+        using var refuted = JsonDocument.Parse(SarifProjection.Serialize(request, response, SarifProjectDirectory));
+        var projected = refuted.RootElement.GetProperty("runs")[0].GetProperty("results")[0];
+
         using (Assert.EnterMultipleScope())
         {
             JsonAssert.Equal(projected, "ruleId", "SharpProof.Refuted");
             Assert.That(
-                projected.GetProperty("message").GetProperty("text")
-                    .GetString(),
-                Does.Contain("concrete explicit-throw")
-                    .And.Contain("witness.cs:9:7"));
+                projected.GetProperty("message").GetProperty("text").GetString(),
+                Does.Contain("concrete explicit-throw").And.Contain("witness.cs:9:7")
+            );
             JsonAssert.Equal(projected, "locations[0].physicalLocation.region.startLine", 9);
             JsonAssert.Equal(ResultEvidence(refuted), "effectWitness.kind", "explicit-throw");
         }
 
         static JsonElement ResultEvidence(JsonDocument document)
         {
-            System.ArgumentNullException.ThrowIfNull(document);
-            return document.RootElement.GetProperty("runs")[0]
-                .GetProperty("results")[0]
-                .GetProperty("properties")
-                .GetProperty("result");
+            ArgumentNullException.ThrowIfNull(document);
+            return document.RootElement.GetProperty("runs")[0].GetProperty("results")[0].GetProperty("properties").GetProperty("result");
         }
     }
 
-    [TestCase(
-        WorkerVacuityKind.ContradictoryPreconditions,
-        "review", "none")]
-    [TestCase(
-        WorkerVacuityKind.NoModeledNormalReturn,
-        "review", "none")]
+    [TestCase(WorkerVacuityKind.ContradictoryPreconditions, "review", "none")]
+    [TestCase(WorkerVacuityKind.NoModeledNormalReturn, "review", "none")]
     [TestCase(WorkerVacuityKind.None, "pass", "none")]
-    [NonParallelizable]
-    public void ProvenVacuityIsVisibleInConsoleAndSarif(
+    public async Task ProvenVacuityIsVisibleInConsoleAndSarif(
         WorkerVacuityKind vacuity,
         string expectedSarifKind,
-        string expectedSarifLevel)
+        string expectedSarifLevel
+    )
     {
-        System.ArgumentNullException.ThrowIfNull(expectedSarifKind);
-        System.ArgumentNullException.ThrowIfNull(expectedSarifLevel);
-        var expectedVacuityText = vacuity == WorkerVacuityKind.None
-            ? string.Empty
-            : "[vacuous: " + vacuity + "]";
+        ArgumentNullException.ThrowIfNull(expectedSarifKind);
+        ArgumentNullException.ThrowIfNull(expectedSarifLevel);
+
+        var expectedVacuityText = vacuity == WorkerVacuityKind.None ? string.Empty : "[vacuous: " + vacuity + "]";
         var request = CreateValidRequest();
         var manifest = CreateSarifManifest();
         manifest.Callables = [manifest.Callables[0]];
@@ -1218,66 +1104,58 @@ internal sealed class LauncherArgumentTests
             Manifest = manifest,
             RunStatus = WorkerRunStatus.Complete,
             FailureReason = WorkerRunFailureReason.None,
-            CallableResults = [new WorkerCallableResult
-            {
-                CallableId = claim.CallableId,
-                Coverage = WorkerCallableCoverage.Complete,
-                Reason = WorkerCallableCoverageReason.None
-            }],
-            ClaimResults = [new WorkerClaimResult
-            {
-                ClaimId = claim.ClaimId,
-                Outcome = WorkerClaimOutcome.Proven,
-                Reason = WorkerClaimReason.None,
-                Vacuity = vacuity,
-                ProofCore = vacuity switch
+            CallableResults =
+            [
+                new WorkerCallableResult
                 {
-                    WorkerVacuityKind.ContradictoryPreconditions => ["requires:0"],
-                    WorkerVacuityKind.NoModeledNormalReturn => ["body:normal-completion"],
-                    _ => []
-                }
-            }],
+                    CallableId = claim.CallableId,
+                    Coverage = WorkerCallableCoverage.Complete,
+                    Reason = WorkerCallableCoverageReason.None,
+                },
+            ],
+            ClaimResults =
+            [
+                new WorkerClaimResult
+                {
+                    ClaimId = claim.ClaimId,
+                    Outcome = WorkerClaimOutcome.Proven,
+                    Reason = WorkerClaimReason.None,
+                    Vacuity = vacuity,
+                    ProofCore = vacuity switch
+                    {
+                        WorkerVacuityKind.ContradictoryPreconditions => ["requires:0"],
+                        WorkerVacuityKind.NoModeledNormalReturn => ["body:normal-completion"],
+                        _ => [],
+                    },
+                },
+            ],
             Summary = new WorkerVerificationSummary
             {
                 CacheStatus = WorkerCacheStatus.Disabled,
-                Versions = new WorkerVersionSummary
-                {
-                    WorkerVersion = "launcher-test",
-                    ApiSpecVersion = "launcher-test"
-                }
-            }
+                Versions = new WorkerVersionSummary { WorkerVersion = "launcher-test", ApiSpecVersion = "launcher-test" },
+            },
         };
+
         Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
 
-        using var temporary = new TempDirectory(
-            "sharpproof-vacuity-presentation-",
-            TestContext.CurrentContext.WorkDirectory);
+        using var temporary = new TempDirectory("sharpproof-vacuity-presentation-", TestContext.CurrentContext.WorkDirectory);
         var path = Path.Combine(temporary.FullName, "response.json");
-        File.WriteAllText(path, WorkerProtocolJson.SerializeResponse(response));
+        await File.WriteAllTextAsync(path, WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
 
         var originalOutput = Console.Out;
         var originalError = Console.Error;
         using var output = new StringWriter();
         using var error = new StringWriter();
         var expectedConsoleLine =
-            "SharpProof Proven C.M Postcondition claim claim-1" +
-            (expectedVacuityText.Length == 0
-                ? string.Empty
-                : " " + expectedVacuityText);
+            "SharpProof Proven C.M Postcondition claim claim-1"
+            + (expectedVacuityText.Length == 0 ? string.Empty : " " + expectedVacuityText);
         var validResponse = false;
         var exitCode = -1;
         try
         {
             Console.SetOut(output);
             Console.SetError(error);
-            exitCode = Program.ValidateAndReport(
-                path,
-                request,
-                null,
-                null,
-                null,
-                out validResponse,
-                out _);
+            (exitCode, validResponse, _) = await Program.ValidateAndReportAsync(path, request, null, null, null, TestContext.CurrentContext.CancellationToken);
         }
         finally
         {
@@ -1285,11 +1163,10 @@ internal sealed class LauncherArgumentTests
             Console.SetError(originalError);
         }
 
-        using var sarif = JsonDocument.Parse(
-            SarifProjection.Serialize(request, response, SarifProjectDirectory));
-        var result = sarif.RootElement.GetProperty("runs")[0]
-            .GetProperty("results")[0];
+        using var sarif = JsonDocument.Parse(SarifProjection.Serialize(request, response, SarifProjectDirectory));
+        var result = sarif.RootElement.GetProperty("runs")[0].GetProperty("results")[0];
         var message = result.GetProperty("message").GetProperty("text").GetString();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(validResponse, Is.True, error.ToString());
@@ -1308,54 +1185,39 @@ internal sealed class LauncherArgumentTests
         }
     }
 
-    [TestCase(
-        WorkerClaimOutcome.Proven, WorkerVerifyPolicy.Advisory,
-        "pass", "none")]
-    [TestCase(
-        WorkerClaimOutcome.Refuted, WorkerVerifyPolicy.Advisory,
-        "fail", "error")]
-    [TestCase(
-        WorkerClaimOutcome.Unknown, WorkerVerifyPolicy.Advisory,
-        "review", "none")]
-    [TestCase(
-        WorkerClaimOutcome.Unknown, WorkerVerifyPolicy.WarnOnUnknown,
-        "fail", "warning")]
-    [TestCase(
-        WorkerClaimOutcome.Unknown, WorkerVerifyPolicy.RequireProven,
-        "fail", "error")]
+    [TestCase(WorkerClaimOutcome.Proven, WorkerVerifyPolicy.Advisory, "pass", "none")]
+    [TestCase(WorkerClaimOutcome.Refuted, WorkerVerifyPolicy.Advisory, "fail", "error")]
+    [TestCase(WorkerClaimOutcome.Unknown, WorkerVerifyPolicy.Advisory, "review", "none")]
+    [TestCase(WorkerClaimOutcome.Unknown, WorkerVerifyPolicy.WarnOnUnknown, "fail", "warning")]
+    [TestCase(WorkerClaimOutcome.Unknown, WorkerVerifyPolicy.RequireProven, "fail", "error")]
     public void SarifClaimPresentationFollowsOutcomeAndPolicy(
-        WorkerClaimOutcome outcome, WorkerVerifyPolicy policy,
-        string expectedKind, string expectedLevel)
+        WorkerClaimOutcome outcome,
+        WorkerVerifyPolicy policy,
+        string expectedKind,
+        string expectedLevel
+    )
     {
-        System.ArgumentNullException.ThrowIfNull(expectedKind);
-        System.ArgumentNullException.ThrowIfNull(expectedLevel);
+        ArgumentNullException.ThrowIfNull(expectedKind);
+        ArgumentNullException.ThrowIfNull(expectedLevel);
+
         var response = new WorkerVerifyResponse
         {
             Manifest = CreateSarifManifest(),
-            ClaimResults = [
-                new WorkerClaimResult {
+            ClaimResults =
+            [
+                new WorkerClaimResult
+                {
                     ClaimId = "claim-1",
                     Outcome = outcome,
-                    Reason = outcome == WorkerClaimOutcome.Unknown
-                        ? WorkerClaimReason.UnsupportedExpression
-                        : WorkerClaimReason.None
-                }
+                    Reason = outcome == WorkerClaimOutcome.Unknown ? WorkerClaimReason.UnsupportedExpression : WorkerClaimReason.None,
+                },
             ],
-            Summary = new WorkerVerificationSummary
-            {
-                Versions = new WorkerVersionSummary
-                {
-                    WorkerVersion = "1.0.0-test"
-                }
-            }
+            Summary = new WorkerVerificationSummary { Versions = new WorkerVersionSummary { WorkerVersion = "1.0.0-test" } },
         };
         using var document = JsonDocument.Parse(
-            SarifProjection.Serialize(
-                new WorkerVerifyRequest { VerifyPolicy = policy },
-                response,
-                SarifProjectDirectory));
-        var result = document.RootElement.GetProperty("runs")[0]
-            .GetProperty("results")[0];
+            SarifProjection.Serialize(new WorkerVerifyRequest { VerifyPolicy = policy }, response, SarifProjectDirectory)
+        );
+        var result = document.RootElement.GetProperty("runs")[0].GetProperty("results")[0];
 
         using (Assert.EnterMultipleScope())
         {
@@ -1368,40 +1230,40 @@ internal sealed class LauncherArgumentTests
     [TestCase(WorkerVerifyPolicy.Advisory, "info")]
     [TestCase(WorkerVerifyPolicy.WarnOnUnknown, "warning")]
     [TestCase(WorkerVerifyPolicy.RequireProven, "error")]
-    public void VerifyPolicyPresentationUsesNamedMappings(
-        WorkerVerifyPolicy policy, string expected)
+    public void VerifyPolicyPresentationUsesNamedMappings(WorkerVerifyPolicy policy, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(expected);
+
         Assert.That(LauncherPresentation.Level(policy, "info"), Is.EqualTo(expected));
     }
 
     [TestCase(WorkerAssumptionPolicy.Allow, "info")]
     [TestCase(WorkerAssumptionPolicy.Warn, "warning")]
     [TestCase(WorkerAssumptionPolicy.Error, "error")]
-    public void AssumptionPolicyPresentationUsesNamedMappings(
-        WorkerAssumptionPolicy policy, string expected)
+    public void AssumptionPolicyPresentationUsesNamedMappings(WorkerAssumptionPolicy policy, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(expected);
+
         Assert.That(LauncherPresentation.Level(policy, "info"), Is.EqualTo(expected));
     }
 
     [TestCase("advisory", WorkerVerifyPolicy.Advisory)]
     [TestCase("warn-on-unknown", WorkerVerifyPolicy.WarnOnUnknown)]
     [TestCase("require-proven", WorkerVerifyPolicy.RequireProven)]
-    public void VerifyPolicyParsingUsesNames(
-        string value, WorkerVerifyPolicy expected)
+    public void VerifyPolicyParsingUsesNames(string value, WorkerVerifyPolicy expected)
     {
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(value);
+
         Assert.That(LauncherPresentation.ParseVerifyPolicy(value), Is.EqualTo(expected));
     }
 
     [TestCase("allow", WorkerAssumptionPolicy.Allow)]
     [TestCase("warn", WorkerAssumptionPolicy.Warn)]
     [TestCase("error", WorkerAssumptionPolicy.Error)]
-    public void AssumptionPolicyParsingUsesNames(
-        string value, WorkerAssumptionPolicy expected)
+    public void AssumptionPolicyParsingUsesNames(string value, WorkerAssumptionPolicy expected)
     {
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(value);
+
         Assert.That(LauncherPresentation.ParseAssumptionPolicy(value), Is.EqualTo(expected));
     }
 
@@ -1410,10 +1272,8 @@ internal sealed class LauncherArgumentTests
     {
         using (Assert.EnterMultipleScope())
         {
-            Assert.Throws<ArgumentException>(
-                (Action)(() => LauncherPresentation.ParseVerifyPolicy("1")));
-            Assert.Throws<ArgumentException>(
-                (Action)(() => LauncherPresentation.ParseAssumptionPolicy("1")));
+            Assert.Throws<ArgumentException>(() => LauncherPresentation.ParseVerifyPolicy("1"));
+            Assert.Throws<ArgumentException>(() => LauncherPresentation.ParseAssumptionPolicy("1"));
         }
     }
 
@@ -1423,44 +1283,32 @@ internal sealed class LauncherArgumentTests
         using (Assert.EnterMultipleScope())
         {
             Assert.Throws<ArgumentOutOfRangeException>(
-                (Action)(() => LauncherPresentation.ClaimKind(
-                    new WorkerClaimManifestEntry
-                    {
-                        Kind = (WorkerClaimKind)int.MaxValue
-                    })));
+                () => LauncherPresentation.ClaimKind(new WorkerClaimManifestEntry { Kind = (WorkerClaimKind)int.MaxValue })
+            );
             Assert.Throws<ArgumentOutOfRangeException>(
-                (Action)(() => LauncherPresentation.ClaimKind(
-                    new WorkerClaimManifestEntry
-                    {
-                        Kind = WorkerClaimKind.Effect,
-                        EffectContractKind =
-                            (WorkerEffectContractKind)int.MaxValue
-                    })));
+                () =>
+                        LauncherPresentation.ClaimKind(
+                            new WorkerClaimManifestEntry
+                            {
+                                Kind = WorkerClaimKind.Effect,
+                                EffectContractKind = (WorkerEffectContractKind)int.MaxValue,
+                            }
+                        )
+            );
         }
     }
 
     [Test]
     public void UnknownPresentationPolicyIsRejectedExhaustively()
     {
-        Assert.Throws<InvalidOperationException>(
-            (Action)(() => LauncherPresentation.Level(
-                (WorkerVerifyPolicy)int.MaxValue,
-                "info")));
+        Assert.Throws<InvalidOperationException>(() => LauncherPresentation.Level((WorkerVerifyPolicy)int.MaxValue, "info"));
     }
 
     [Test]
     public void ContainmentFailurePresentationPreservesDedicatedExitCode()
     {
-        Assert.That(
-            LauncherPresentation.ExitCode(
-                WorkerRunStatus.Failed,
-                WorkerRunFailureReason.ContainmentFailure),
-            Is.EqualTo(125));
-        Assert.That(
-            LauncherPresentation.ExitCode(
-                WorkerRunStatus.Failed,
-                WorkerRunFailureReason.InfrastructureFailure),
-            Is.EqualTo(3));
+        Assert.That(LauncherPresentation.ExitCode(WorkerRunStatus.Failed, WorkerRunFailureReason.ContainmentFailure), Is.EqualTo(125));
+        Assert.That(LauncherPresentation.ExitCode(WorkerRunStatus.Failed, WorkerRunFailureReason.InfrastructureFailure), Is.EqualTo(3));
     }
 
     [Test]
@@ -1477,40 +1325,26 @@ internal sealed class LauncherArgumentTests
             Summary = new WorkerVerificationSummary
             {
                 CacheStatus = WorkerCacheStatus.Disabled,
-                Versions = new WorkerVersionSummary
-                {
-                    WorkerVersion = "launcher",
-                    ApiSpecVersion = "unavailable"
-                }
+                Versions = new WorkerVersionSummary { WorkerVersion = "launcher", ApiSpecVersion = "unavailable" },
             },
-            Errors = [
-                new WorkerProtocolError {
-                    Code = "infrastructure.test",
-                    Message = "Deliberate failure."
-                }
-            ]
+            Errors = [new WorkerProtocolError { Code = "infrastructure.test", Message = "Deliberate failure." }],
         };
 
         using var document = JsonDocument.Parse(
             SarifProjection.Serialize(
-                new WorkerVerifyRequest
-                {
-                    AssumptionPolicy = WorkerAssumptionPolicy.Warn
-                },
+                new WorkerVerifyRequest { AssumptionPolicy = WorkerAssumptionPolicy.Warn },
                 response,
-                SarifProjectDirectory));
-        var invocation = document.RootElement.GetProperty("runs")[0]
-            .GetProperty("invocations")[0];
+                SarifProjectDirectory
+            )
+        );
+        var invocation = document.RootElement.GetProperty("runs")[0].GetProperty("invocations")[0];
 
         using (Assert.EnterMultipleScope())
         {
             JsonAssert.Equal(invocation, "executionSuccessful", false);
             JsonAssert.Equal(invocation, "properties.runStatus", "Failed");
             JsonAssert.Equal(invocation, "toolExecutionNotifications[0].descriptor.id", "infrastructure.test");
-            Assert.That(
-                invocation.GetProperty("toolExecutionNotifications")
-                    .GetArrayLength(),
-                Is.EqualTo(1));
+            Assert.That(invocation.GetProperty("toolExecutionNotifications").GetArrayLength(), Is.EqualTo(1));
         }
     }
 
@@ -1522,53 +1356,50 @@ internal sealed class LauncherArgumentTests
             Start = 10,
             Length = 4,
             Line = 2,
-            Column = 5
+            Column = 5,
         };
         var manifest = new WorkerClaimManifest
         {
-            Callables = [
-                new WorkerCallableManifestEntry {
+            Callables =
+            [
+                new WorkerCallableManifestEntry
+                {
                     CallableId = "C.M",
                     SelectedFeatures = [WorkerSelectedFeature.Contracts],
-                    SelectionReasons = [
-                        WorkerSelectionReason.DiscoveredPostcondition
-                    ],
+                    SelectionReasons = [WorkerSelectionReason.DiscoveredPostcondition],
                     Location = location,
                     ClaimIds = ["claim-1"],
-                    Assumptions = [
-                        new WorkerAssumptionEvidence {
-                            Id = "assumption-1",
-                            Kind = WorkerAssumptionKind.UserAssume
-                        }
-                    ]
+                    Assumptions = [new WorkerAssumptionEvidence { Id = "assumption-1", Kind = WorkerAssumptionKind.UserAssume }],
                 },
-                new WorkerCallableManifestEntry {
+                new WorkerCallableManifestEntry
+                {
                     CallableId = "C.Unsupported",
                     SelectedFeatures = [WorkerSelectedFeature.Effects],
-                    SelectionReasons = [
-                        WorkerSelectionReason.ExplicitAnnotation
-                    ],
+                    SelectionReasons = [WorkerSelectionReason.ExplicitAnnotation],
                     Location = location,
-                    ClaimIds = ["claim-2"]
-                }
+                    ClaimIds = ["claim-2"],
+                },
             ],
-            Claims = [
-                new WorkerClaimManifestEntry {
+            Claims =
+            [
+                new WorkerClaimManifestEntry
+                {
                     ClaimId = "claim-1",
                     CallableId = "C.M",
                     Kind = WorkerClaimKind.Postcondition,
                     Evidence = WorkerClaimEvidence.DirectClause,
-                    Location = location
+                    Location = location,
                 },
-                new WorkerClaimManifestEntry {
+                new WorkerClaimManifestEntry
+                {
                     ClaimId = "claim-2",
                     CallableId = "C.Unsupported",
                     Kind = WorkerClaimKind.Effect,
                     Evidence = WorkerClaimEvidence.Attribute,
                     EffectContractKind = WorkerEffectContractKind.EnforcePure,
-                    Location = location
-                }
-            ]
+                    Location = location,
+                },
+            ],
         };
         WorkerProtocolJson.SealManifest(manifest);
         return manifest;
@@ -1580,20 +1411,21 @@ internal sealed class LauncherArgumentTests
         {
             Id = "assumption-1",
             Kind = WorkerAssumptionKind.UserAssume,
-            Used = true
+            Used = true,
         };
     }
 
-    private static void AssertRequestProjectionRejects(ImmutableArray<string> arguments)
+    private static async Task AssertRequestProjectionRejectsAsync(ImmutableArray<string> arguments)
     {
         if (arguments.IsDefault)
-        { throw new ArgumentNullException(nameof(arguments)); }
-        Assert.That(
-            LauncherArguments.TryParse(arguments, out var parsed),
-            Is.True);
-        Assert.That(
-            (Action)(() => parsed.CreateRequest(out _, out _, TestContext.CurrentContext.CancellationToken)),
-            Throws.TypeOf<ArgumentException>());
+        {
+            throw new ArgumentNullException(nameof(arguments));
+        }
+        Assert.That(LauncherArguments.TryParse(arguments, out var parsed), Is.True);
+        await Assert.ThatAsync(
+            async () => await parsed.CreateRequestAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentException>()
+        );
     }
 
     private static ImmutableArray<string> ProjectionArguments(
@@ -1602,30 +1434,33 @@ internal sealed class LauncherArgumentTests
         string result = "result.json",
         string compilerManifest = "missing-compiler-manifest.json",
         string? cacheDirectory = null,
-        bool? cacheEnabled = null)
+        bool? cacheEnabled = null
+    )
     {
-        System.ArgumentNullException.ThrowIfNull(compilerManifest);
-        System.ArgumentNullException.ThrowIfNull(request);
-        System.ArgumentNullException.ThrowIfNull(result);
-        System.ArgumentNullException.ThrowIfNull(worker);
-        ImmutableArray<string> cacheArguments = cacheDirectory == null
-            ? []
-            : cacheEnabled.HasValue
-                ? [
-                    "--cache-enabled",
-                    cacheEnabled.Value ? "true" : "false",
-                    "--cache-directory", cacheDirectory
-                ]
-                : ["--cache-directory", cacheDirectory];
-        return [
+        ArgumentNullException.ThrowIfNull(compilerManifest);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(worker);
+        ImmutableArray<string> cacheArguments =
+            cacheDirectory == null ? []
+            : cacheEnabled.HasValue ? ["--cache-enabled", cacheEnabled.Value ? "true" : "false", "--cache-directory", cacheDirectory]
+            : ["--cache-directory", cacheDirectory];
+        return
+        [
             "verify",
-            "--worker", worker,
-            "--request", request,
-            "--result", result,
-            "--compiler-manifest", compilerManifest,
-            ..cacheArguments,
-            "--verify-policy", "advisory",
-            "--assumption-policy", "allow"
+            "--worker",
+            worker,
+            "--request",
+            request,
+            "--result",
+            result,
+            "--compiler-manifest",
+            compilerManifest,
+            .. cacheArguments,
+            "--verify-policy",
+            "advisory",
+            "--assumption-policy",
+            "allow",
         ];
     }
 

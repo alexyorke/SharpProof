@@ -24,30 +24,58 @@ public sealed class IrTypedIntegerDifferentialTests
         var oracle = new IrCSharpDifferentialOracle(factory);
         var mask = width == 64 ? ulong.MaxValue : (1UL << width) - 1;
         var highBit = 1UL << (width - 1);
-        ImmutableArray<(ulong Left, ulong Right)> pairs = [(mask, 1), (highBit, mask), (0, 0),
-            (highBit, 1), (mask >> 1, 1), (mask, 2), (mask, mask)];
-        ImmutableArray<IrBinaryOperator> operations = [IrBinaryOperator.Add, IrBinaryOperator.Subtract,
-            IrBinaryOperator.Multiply, IrBinaryOperator.Divide, IrBinaryOperator.Remainder,
-            IrBinaryOperator.LessThan, IrBinaryOperator.GreaterThanOrEqual, IrBinaryOperator.Equal];
+        ImmutableArray<(ulong Left, ulong Right)> pairs =
+        [
+            (mask, 1),
+            (highBit, mask),
+            (0, 0),
+            (highBit, 1),
+            (mask >> 1, 1),
+            (mask, 2),
+            (mask, mask),
+        ];
+        ImmutableArray<IrBinaryOperator> operations =
+        [
+            IrBinaryOperator.Add,
+            IrBinaryOperator.Subtract,
+            IrBinaryOperator.Multiply,
+            IrBinaryOperator.Divide,
+            IrBinaryOperator.Remainder,
+            IrBinaryOperator.LessThan,
+            IrBinaryOperator.GreaterThanOrEqual,
+            IrBinaryOperator.Equal,
+        ];
         foreach (var operation in operations)
         {
             var term = factory.Binary(operation, factory.Variable(left), factory.Variable(right));
             foreach (var pair in pairs)
             {
-                var values = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(left, factory.CreateIntegerValueFromBits(type, pair.Left)).SetItem(right, factory.CreateIntegerValueFromBits(type, pair.Right));
+                var values = global::System
+                    .Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                        left,
+                        factory.CreateIntegerValueFromBits(type, pair.Left)
+                    )
+                    .SetItem(right, factory.CreateIntegerValueFromBits(type, pair.Right));
                 var result = oracle.Compare(term, values);
-                Assert.That(result.Status, Is.AnyOf(DifferentialStatus.Agreement, DifferentialStatus.Undefined),
-                    $"{width}/{isSigned} {operation} ({pair.Left},{pair.Right}): {result.Detail}");
-                var folded = factory.Binary(operation, factory.IntegerBits(type, pair.Left),
-                    factory.IntegerBits(type, pair.Right));
+                Assert.That(
+                    result.Status,
+                    Is.AnyOf(DifferentialStatus.Agreement, DifferentialStatus.Undefined),
+                    $"{width}/{isSigned} {operation} ({pair.Left},{pair.Right}): {result.Detail}"
+                );
+                var folded = factory.Binary(operation, factory.IntegerBits(type, pair.Left), factory.IntegerBits(type, pair.Right));
                 AssertSameResult(new IrInterpreter(factory).Evaluate(folded), result.Interpreted);
             }
         }
         var negation = factory.Unary(IrUnaryOperator.Negate, factory.Variable(left));
         foreach (var bits in ImmutableArray.Create(0UL, highBit, mask))
         {
-            var result = oracle.Compare(negation,
-                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(left, factory.CreateIntegerValueFromBits(type, bits)));
+            var result = oracle.Compare(
+                negation,
+                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                    left,
+                    factory.CreateIntegerValueFromBits(type, bits)
+                )
+            );
             Assert.That(result.Status, Is.AnyOf(DifferentialStatus.Agreement, DifferentialStatus.Undefined), result.Detail);
         }
     }
@@ -61,17 +89,25 @@ public sealed class IrTypedIntegerDifferentialTests
         {
             var variable = factory.CreateVariable("source", source);
             var bits = factory.GetTypeInfo(source).Width == 8 ? 0xffUL : ulong.MaxValue;
-            var values = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(variable, factory.CreateIntegerValueFromBits(source, bits));
+            var values = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                variable,
+                factory.CreateIntegerValueFromBits(source, bits)
+            );
             foreach (var width in ImmutableArray.Create(8, 16, 32, 64))
             {
                 foreach (var isSigned in ImmutableArray.Create(false, true))
                 {
                     var target = factory.GetOrCreateIntegerType(width, isSigned);
                     var result = oracle.Compare(factory.Cast(target, factory.Variable(variable)), values);
-                    Assert.That(result.Status, Is.AnyOf(DifferentialStatus.Agreement, DifferentialStatus.Undefined),
-                        $"cast to {width}/{isSigned}: {result.Detail}");
-                    AssertSameResult(new IrInterpreter(factory).Evaluate(
-                        factory.Cast(target, factory.IntegerBits(source, bits))), result.Interpreted);
+                    Assert.That(
+                        result.Status,
+                        Is.AnyOf(DifferentialStatus.Agreement, DifferentialStatus.Undefined),
+                        $"cast to {width}/{isSigned}: {result.Detail}"
+                    );
+                    AssertSameResult(
+                        new IrInterpreter(factory).Evaluate(factory.Cast(target, factory.IntegerBits(source, bits))),
+                        result.Interpreted
+                    );
                 }
             }
         }
@@ -80,36 +116,50 @@ public sealed class IrTypedIntegerDifferentialTests
     [Test]
     public void TypedRuntimeSmokeBoundaryCases()
     {
-        using var assertions = Assert.EnterMultipleScope();
-        var factory = new IrFactory();
-        var oracle = new IrCSharpDifferentialOracle(factory);
-        foreach (var width in ImmutableArray.Create(32, 64))
+        using (Assert.EnterMultipleScope())
         {
-            var type = factory.GetOrCreateIntegerType(width, true);
-            var left = factory.CreateVariable("left", type);
-            var right = factory.CreateVariable("right", type);
-            var mask = width == 64 ? ulong.MaxValue : uint.MaxValue;
-            var values = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(left, factory.CreateIntegerValueFromBits(type, 1UL << (width - 1))).SetItem(right, factory.CreateIntegerValueFromBits(type, mask));
-            foreach (var operation in ImmutableArray.Create(IrBinaryOperator.Divide, IrBinaryOperator.Remainder))
+            var factory = new IrFactory();
+            var oracle = new IrCSharpDifferentialOracle(factory);
+            foreach (var width in ImmutableArray.Create(32, 64))
             {
-                var result = oracle.Compare(factory.Binary(operation,
-                    factory.Variable(left), factory.Variable(right)), values);
-                Assert.That(result.Status, Is.AnyOf(DifferentialStatus.Agreement, DifferentialStatus.Undefined),
-                    $"signed {width} minimum {operation} -1: {result.Detail}");
+                var type = factory.GetOrCreateIntegerType(width, true);
+                var left = factory.CreateVariable("left", type);
+                var right = factory.CreateVariable("right", type);
+                var mask = width == 64 ? ulong.MaxValue : uint.MaxValue;
+                var values = global::System
+                    .Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                        left,
+                        factory.CreateIntegerValueFromBits(type, 1UL << (width - 1))
+                    )
+                    .SetItem(right, factory.CreateIntegerValueFromBits(type, mask));
+                foreach (var operation in ImmutableArray.Create(IrBinaryOperator.Divide, IrBinaryOperator.Remainder))
+                {
+                    var result = oracle.Compare(factory.Binary(operation, factory.Variable(left), factory.Variable(right)), values);
+                    Assert.That(
+                        result.Status,
+                        Is.AnyOf(DifferentialStatus.Agreement, DifferentialStatus.Undefined),
+                        $"signed {width} minimum {operation} -1: {result.Detail}"
+                    );
+                }
             }
+            var unsigned = factory.GetOrCreateIntegerType(64, false);
+            var input = factory.CreateVariable("input", unsigned);
+            var wrap = oracle.Compare(
+                factory.Binary(IrBinaryOperator.Add, factory.Variable(input), factory.Integer(unsigned, 1UL)),
+                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                    input,
+                    factory.CreateIntegerValue(unsigned, ulong.MaxValue)
+                )
+            );
+
+            Assert.That(wrap.Status, Is.AnyOf(DifferentialStatus.Agreement, DifferentialStatus.Undefined), wrap.Detail);
         }
-        var unsigned = factory.GetOrCreateIntegerType(64, false);
-        var input = factory.CreateVariable("input", unsigned);
-        var wrap = oracle.Compare(factory.Binary(IrBinaryOperator.Add,
-                factory.Variable(input), factory.Integer(unsigned, 1UL)),
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(input, factory.CreateIntegerValue(unsigned, ulong.MaxValue)));
-        Assert.That(wrap.Status, Is.AnyOf(DifferentialStatus.Agreement, DifferentialStatus.Undefined), wrap.Detail);
     }
 
     private static void AssertSameResult(IrEvaluationResult folded, IrEvaluationResult evaluated)
     {
-        System.ArgumentNullException.ThrowIfNull(evaluated);
-        System.ArgumentNullException.ThrowIfNull(folded);
+        ArgumentNullException.ThrowIfNull(evaluated);
+        ArgumentNullException.ThrowIfNull(folded);
         Assert.That(folded.Status, Is.EqualTo(evaluated.Status));
         if (folded.Status == IrEvaluationStatus.Exception)
         {

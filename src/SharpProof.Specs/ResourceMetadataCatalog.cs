@@ -1,8 +1,6 @@
 
 namespace SharpProof.Specs;
 
-// Reviewed cost declarations are separate from functional/effect facets. A
-// consumer must bind their assumption and actual reference image to its owner.
 internal static class ResourceMetadataCatalog
 {
     internal const string Version = "1";

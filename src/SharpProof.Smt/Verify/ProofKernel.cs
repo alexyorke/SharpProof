@@ -60,9 +60,6 @@ internal sealed class ProofKernel(ISmtBackend backend)
     }
     private static UnknownOutcome CreateUnknown(BackendCheckResult result)
     {
-        // An unknown result carries only its failure classification. Accepting
-        // a model or core here would hide a malformed backend response behind
-        // a typed semantic failure and make the result shape ambiguous.
         if (result is not { Model: null, UnsatCore.IsDefaultOrEmpty: true } ||
             result.FailureReason == BackendFailureReason.None)
         {
@@ -144,8 +141,6 @@ internal sealed class ProofKernel(ISmtBackend backend)
             cancellationToken.ThrowIfCancellationRequested();
             var evaluated = interpreter.Evaluate(assumption.Predicate,
                 model.Assignments, null, null, cancellationToken, concreteOpaqueValueProvider: Observe);
-            // An object's unknown runtime type is an approximation of the
-            // model, like an unobserved opaque value.
             if (evaluated.Unsupported?.Reason == IrUnsupportedReason.UnknownStringIdentity)
             { return Unknown(AbstentionReason.UnrepresentedIdentity); }
             unavailable |= evaluated.Unsupported?.Reason == IrUnsupportedReason.UnknownRuntimeType;
@@ -222,8 +217,6 @@ internal sealed class ProofKernel(ISmtBackend backend)
                 return false;
             }
 
-            // Query construction validates these IDs, and the exact key-set
-            // check above prevents a backend from substituting another ID.
             var type = query.Factory.GetVariableInfo(assignment.Key).Type;
             return type == assignment.Value.Type &&
                 (type == query.Factory.BooleanType || query.Factory.GetTypeInfo(type).Kind == IrTypeKind.Integer ||

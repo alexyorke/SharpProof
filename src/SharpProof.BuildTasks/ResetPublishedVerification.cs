@@ -25,7 +25,10 @@ public sealed class ResetPublishedVerification : CancelableBuildTask
 
     public string? CompilerCaptureRequestPath { get; set; }
 
-    protected override bool ExecuteCore(CancellationToken cancellationToken)
+    protected override bool ExecuteCore(CancellationToken cancellationToken) =>
+        ExecuteAsync(cancellationToken).GetAwaiter().GetResult();
+
+    internal async Task<bool> ExecuteAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -37,7 +40,7 @@ public sealed class ResetPublishedVerification : CancelableBuildTask
             var allPaths = paths.Concat(capturePaths).ToImmutableArray();
             PublicationPaths.ValidateWorkerRuntime(allPaths, string.IsNullOrWhiteSpace(WorkerPath)
                 ? null : ResolveProjectRelativePath(ProjectDirectory, WorkerPath));
-            using var lease = PublicationLease.Acquire(paths, cancellationToken);
+            await using var lease = await PublicationLease.AcquireAsync(paths, cancellationToken).ConfigureAwait(false);
             foreach (var path in allPaths)
             {
                 cancellationToken.ThrowIfCancellationRequested();

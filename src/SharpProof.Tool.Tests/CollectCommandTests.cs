@@ -2,7 +2,7 @@ using System.Text;
 using NUnit.Framework;
 using SharpProof.Tool;
 
-namespace SharpProof.Tool.Tests;
+namespace SharpProof.Tool.Test;
 
 [TestFixture]
 public sealed class CollectCommandTests
@@ -32,7 +32,8 @@ public sealed class CollectCommandTests
                 #endif
                 """,
                 new UTF8Encoding(false),
-                ct);
+                ct
+            );
 
             var manifestPath = Path.Combine(root, "out", "compiler-manifest.json");
             var exportPath = Path.Combine(root, "out", "contracts-export.json");
@@ -45,22 +46,34 @@ public sealed class CollectCommandTests
             {
                 typeof(object).Assembly.Location,
                 Path.Combine(Path.GetDirectoryName(typeof(CollectCommand).Assembly.Location)!, "SharpProof.Attributes.dll"),
-                Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "System.Runtime.dll")
-            }.Where(File.Exists).Distinct(StringComparer.Ordinal).ToArray();
+                Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "System.Runtime.dll"),
+            }
+                .Where(File.Exists)
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
 
             var rspLines = new List<string>
             {
                 "# Out-of-process Roslyn 4.14 collector response file",
-                "--output", manifestPath,
-                "--assembly-name", "LegacySubject",
-                "--target-framework", "net472",
-                "--project-directory", root,
-                "--capture-request", captureRequestPath,
-                "--contracts-export", exportPath,
-                "--max-expression-depth", "32",
+                "--output",
+                manifestPath,
+                "--assembly-name",
+                "LegacySubject",
+                "--target-framework",
+                "net472",
+                "--project-directory",
+                root,
+                "--capture-request",
+                captureRequestPath,
+                "--contracts-export",
+                exportPath,
+                "--max-expression-depth",
+                "32",
                 "--trust-exception-messages",
-                "--define", "ENABLE_CONTRACT;DEBUG",
-                "--source", sourcePath
+                "--define",
+                "ENABLE_CONTRACT;DEBUG",
+                "--source",
+                sourcePath,
             };
             foreach (var reference in references)
             {
@@ -119,7 +132,8 @@ public sealed class CollectCommandTests
                 ["collect", "--output", outPath, "--assembly-name", "Bad", "--source", sourcePath, "--capture-request", badCapture],
                 stdout,
                 stderr,
-                ct);
+                ct
+            );
             Assert.That(exitCode, Is.EqualTo(2));
         }
         finally

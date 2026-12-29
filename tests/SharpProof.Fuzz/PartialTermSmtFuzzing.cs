@@ -52,10 +52,6 @@ internal static class PartialTermSmtCaseGenerator
         var divisor = factory.CreateVariable(
             "partial-divisor",
             integerType);
-        // Keep the original three control bits for the established scenarios,
-        // but use additional seed bits to vary the arithmetic operand.  The
-        // old generator only consumed bits 0..2, so large campaigns repeated
-        // the same eight semantic cases indefinitely.
         var operand = (seed & 8) != 0 ? -1L : (seed & 16) != 0 ? 1L : long.MinValue;
         var arithmeticOperand = factory.Integer(integerType, operand);
         var arithmetic = factory.Binary(
@@ -99,7 +95,6 @@ internal static class PartialTermSmtCaseGenerator
         {
             try
             {
-                // Execute the C# operators independently of the IR guard and interpreter.
                 var result = useOrElse ? guardValue || ArithmeticIsZero() : guardValue && ArithmeticIsZero();
                 return result ? PartialTermSemanticOutcome.DefinedTrue : PartialTermSemanticOutcome.DefinedFalse;
             }
@@ -172,7 +167,7 @@ internal static class PartialTermSmtDifferentialOracle
             .OrderBy(static variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (variable.Value))
             .ToImmutableArray();
         var interpreter = new IrInterpreter(factory);
-        using var session = FuzzSmtSession.Create(factory);
+        await using var session = await FuzzSmtSession.CreateAsync(factory, cancellationToken).ConfigureAwait(false);
         var kernel = new ProofKernel(session);
         var definedTrue = 0;
         var definedFalse = 0;

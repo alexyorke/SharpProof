@@ -30,9 +30,10 @@ public sealed class ResourceTransportBoundaryTests
             6 => ResourceExpression.DivideCeiling(Input(), 2),
             7 => ResourceExpression.Geometric(Input(), 2, true, cancellation),
             8 => ResourceExpression.Geometric(Input(), 2, false, cancellation),
-            _ => ResourceExpression.Aligned(Input(), 2)
+            _ => ResourceExpression.Aligned(Input(), 2),
         };
         var decoded = ResourceExpressionCodec.Decode(ResourceExpressionCodec.Encode(expression, cancellation), cancellation);
+
         Assert.That(decoded, Is.EqualTo(expression));
         Assert.That(decoded.Evaluate(static _ => 3, cancellation), Is.EqualTo(new BigInteger(expected)));
     }
@@ -46,8 +47,11 @@ public sealed class ResourceTransportBoundaryTests
     public void CorruptedArithmeticRecordsCannotReachTheProofKernel(string corruption)
     {
         ArgumentNullException.ThrowIfNull(corruption);
+
         var cancellation = TestContext.CurrentContext.CancellationToken;
-        var root = JsonNode.Parse(ResourceExpressionCodec.Encode(ResourceExpression.Add(Input(), ResourceExpression.One), cancellation))!.AsObject();
+        var root = JsonNode
+            .Parse(ResourceExpressionCodec.Encode(ResourceExpression.Add(Input(), ResourceExpression.One), cancellation))!
+            .AsObject();
         var node = root["expression"]!.AsObject();
         switch (corruption)
         {
@@ -73,6 +77,7 @@ public sealed class ResourceTransportBoundaryTests
                 break;
         }
         Action decode = () => ResourceExpressionCodec.Decode(Encoding.UTF8.GetBytes(root.ToJsonString()), cancellation);
+
         Assert.Throws<InvalidDataException>(decode);
     }
 
@@ -81,11 +86,17 @@ public sealed class ResourceTransportBoundaryTests
     {
         var expression = Input(new string('n', 2000));
         for (int level = 0; level < 10; level++)
-        { expression = ResourceExpression.Add(expression, expression); }
+        {
+            expression = ResourceExpression.Add(expression, expression);
+        }
+
         Assert.That(expression.NodeCount, Is.LessThan(ResourceExpression.MaximumNodes));
+
         Action encode = () => ResourceExpressionCodec.Encode(expression, TestContext.CurrentContext.CancellationToken);
+
         Assert.Throws<ResourceExpressionLimitException>(encode);
     }
+
     [TestCase("width")]
     [TestCase("step")]
     [TestCase("overflow-mode")]
@@ -98,6 +109,7 @@ public sealed class ResourceTransportBoundaryTests
     public void CorruptedProgramRecordsCannotReachTheNativeChecker(string corruption)
     {
         ArgumentNullException.ThrowIfNull(corruption);
+
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var rank = new ResourceLoopRank(ResourceLoopKind.IncreasingAdd, ResourceExpression.Zero, Input(), 1, 32, false);
         var program = ResourceProgram.Repeat(rank, ResourceRepeatKind.Loop, ResourceProgram.Array(Input()));
@@ -134,6 +146,7 @@ public sealed class ResourceTransportBoundaryTests
                 break;
         }
         Action decode = () => ResourceProgramCodec.Decode(Encoding.UTF8.GetBytes(root.ToJsonString()), cancellation);
+
         Assert.Throws<InvalidDataException>(decode);
     }
 
@@ -142,16 +155,24 @@ public sealed class ResourceTransportBoundaryTests
     {
         var program = ResourceProgram.Array(Input(new string('n', 2000)));
         for (int level = 0; level < 9; level++)
-        { program = ResourceProgram.Sequence(program, program); }
+        {
+            program = ResourceProgram.Sequence(program, program);
+        }
+
         Assert.That(program.NodeCount, Is.LessThan(ResourceExpression.MaximumNodes));
+
         Action encode = () => ResourceProgramCodec.Encode(program, TestContext.CurrentContext.CancellationToken);
+
         Assert.Throws<ResourceExpressionLimitException>(encode);
     }
+
     private static ResourceExpression PayloadTree(int repeatedLabelLength, int finalLabelLength)
     {
         var repeated = Input(new string('n', repeatedLabelLength));
         for (int level = 0; level < 9; level++)
-        { repeated = ResourceExpression.Add(repeated, repeated); }
+        {
+            repeated = ResourceExpression.Add(repeated, repeated);
+        }
         return ResourceExpression.Add(repeated, Input(new string('t', finalLabelLength)));
     }
 
@@ -165,11 +186,15 @@ public sealed class ResourceTransportBoundaryTests
         var final = 1 + available % 512;
         var exact = PayloadTree(repeated, final);
         var payload = ResourceExpressionCodec.Encode(exact, cancellation);
+
         Assert.That(payload, Has.Length.EqualTo(ResourceExpressionCodec.MaximumPayloadBytes));
         Assert.That(ResourceExpressionCodec.Decode(payload, cancellation), Is.EqualTo(exact));
+
         Action exceed = () => ResourceExpressionCodec.Encode(PayloadTree(repeated, final + 1), cancellation);
+
         Assert.Throws<ResourceExpressionLimitException>(exceed);
     }
+
     [TestCase(0)]
     [TestCase(1)]
     [TestCase(2)]
@@ -210,13 +235,16 @@ public sealed class ResourceTransportBoundaryTests
             case 7:
                 var variables = new JsonArray();
                 for (var index = 0; index <= ResourceActivationShape.MaximumVariables; index++)
-                { variables.Add((int)ResourceStorageKind.Word32); }
+                {
+                    variables.Add((int)ResourceStorageKind.Word32);
+                }
                 node["activation"]!["variables"] = variables;
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(mutation));
         }
         var payload = Encoding.UTF8.GetBytes(root.ToJsonString());
+
         Assert.Throws<InvalidDataException>((Action)(() => ResourceProgramCodec.Decode(payload, token)));
     }
 
@@ -225,7 +253,10 @@ public sealed class ResourceTransportBoundaryTests
     public void ProgramTransportRejectsEmptyAndOversizedEnvelopes(bool oversized)
     {
         var payload = oversized ? new byte[ResourceProgramCodec.MaximumPayloadBytes + 1] : [];
-        Assert.Throws<InvalidDataException>((Action)(() => ResourceProgramCodec.Decode(payload, TestContext.CurrentContext.CancellationToken)));
+
+        Assert.Throws<InvalidDataException>(
+            (Action)(() => ResourceProgramCodec.Decode(payload, TestContext.CurrentContext.CancellationToken))
+        );
     }
 
     [Test]
@@ -233,8 +264,12 @@ public sealed class ResourceTransportBoundaryTests
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var root = JsonNode.Parse(ResourceProgramCodec.Encode(ResourceProgram.Zero, token))!;
-        var template = JsonNode.Parse(ResourceProgramCodec.Encode(
-            ResourceProgram.Activate(new ResourceActivationShape([], false, false), ResourceProgram.Zero), token))!["program"]!;
+        var template = JsonNode.Parse(
+            ResourceProgramCodec.Encode(
+                ResourceProgram.Activate(new ResourceActivationShape([], false, false), ResourceProgram.Zero),
+                token
+            )
+        )!["program"]!;
         var node = root["program"]!.DeepClone();
         for (var depth = 0; depth < ResourceExpression.MaximumDepth + 1; depth++)
         {
@@ -245,6 +280,7 @@ public sealed class ResourceTransportBoundaryTests
         root["program"] = node;
         var options = new System.Text.Json.JsonSerializerOptions { MaxDepth = ResourceExpression.MaximumDepth * 3 + 8 };
         var payload = Encoding.UTF8.GetBytes(root.ToJsonString(options));
+
         Assert.That(payload.Length, Is.LessThan(ResourceProgramCodec.MaximumPayloadBytes));
         Assert.Throws<InvalidDataException>((Action)(() => ResourceProgramCodec.Decode(payload, token)));
     }
@@ -255,7 +291,10 @@ public sealed class ResourceTransportBoundaryTests
         var token = TestContext.CurrentContext.CancellationToken;
         var root = JsonNode.Parse(ResourceProgramCodec.Encode(ResourceProgram.Managed(ResourceAllocationShape.Object([])), token))!;
         root["program"]!["allocation"] = " " + root["program"]!["allocation"]!.GetValue<string>();
-        Assert.Throws<InvalidDataException>((Action)(() => ResourceProgramCodec.Decode(Encoding.UTF8.GetBytes(root.ToJsonString()), token)));
+
+        Assert.Throws<InvalidDataException>(
+            (Action)(() => ResourceProgramCodec.Decode(Encoding.UTF8.GetBytes(root.ToJsonString()), token))
+        );
     }
 
     [TestCase(2, 5)]
@@ -265,6 +304,7 @@ public sealed class ResourceTransportBoundaryTests
         var token = TestContext.CurrentContext.CancellationToken;
         var expression = ResourceExpression.Max(Input(), ResourceExpression.Literal(5));
         var decoded = ResourceExpressionCodec.Decode(ResourceExpressionCodec.Encode(expression, token), token);
+
         Assert.That(decoded, Is.EqualTo(expression));
         Assert.That(decoded.Evaluate(_ => size, token), Is.EqualTo(new BigInteger(expected)));
     }

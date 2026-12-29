@@ -1,14 +1,5 @@
 version: 2
 updates:
-  - package-ecosystem: "npm"
-    directory: "/eng/lint"
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: "weekly"
-    groups:
-      repository-lint:
-        patterns: ["*"]
   - package-ecosystem: "nuget"
     directory: "/"
     cooldown:
@@ -44,33 +35,3 @@ updates:
         update-types:
           - "version-update:semver-minor"
           - "version-update:semver-major"
-  - package-ecosystem: "github-actions"
-    directory: "/"
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: "weekly"
-  # Tool stages in eng/container/Dockerfile (node, actionlint, zizmor, lychee) use
-  # literal digest-pinned images that Dependabot updates automatically.
-  # SDK images use ARG defaults and are bumped together with toolchain.json.
-  - package-ecosystem: "docker"
-    directory: "/eng/container"
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: "weekly"
-    groups:
-      toolchain-images:
-        patterns: ["*"]
-    # Keep minimum-host compatibility lines intentional; service their patches.
-    ignore:
-      - dependency-name: "mcr.microsoft.com/dotnet/sdk"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
-      - dependency-name: "mcr.microsoft.com/dotnet/runtime"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
-      - dependency-name: "mcr.microsoft.com/powershell"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
-      # ConsumerBaseline.Dockerfile asserts the exact Python version, so a
-      # new minor line is a deliberate change made together with that check.
-      - dependency-name: "python"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]

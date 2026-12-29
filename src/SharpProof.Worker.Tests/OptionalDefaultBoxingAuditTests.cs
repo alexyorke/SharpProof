@@ -22,57 +22,82 @@ public sealed class OptionalDefaultBoxingAuditTests
     [TestCase("default-null", false)]
     public async Task MetadataDefaultsKeepCallerBoxingEffects(string scenario, bool allocates)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
+
         var parameter = scenario switch
         {
             "default-int" => "[Optional, DefaultParameterValue(7)] object value",
             "default-null" => "object value = null",
-            _ => "[Optional, DefaultParameterValue(1.25d)] object value"
+            _ => "[Optional, DefaultParameterValue(1.25d)] object value",
         };
-        var boundarySource = "using System.Runtime.InteropServices; using SharpProof.Attributes; public static class Boundary { " +
-            "[SharpProofTrusted(\"Reviewed identity body: return the supplied object reference.\")] " +
-            "[EffectContract(SharpProofEffect.None, Complete = true, PreconditionFree = true)] " +
-            "[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] " +
-            "public static object Echo(" + parameter + ") => value; }";
+        var boundarySource =
+            "using System.Runtime.InteropServices; using SharpProof.Attributes; public static class Boundary { "
+            + "[SharpProofTrusted(\"Reviewed identity body: return the supplied object reference.\")] "
+            + "[EffectContract(SharpProofEffect.None, Complete = true, PreconditionFree = true)] "
+            + "[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] "
+            + "public static object Echo("
+            + parameter
+            + ") => value; }";
         var external = TestCompilation.CreateExact("OptionalBoxingBoundary", [("Boundary.cs", boundarySource)]);
         external = external.WithOptions(external.Options.WithOptimizationLevel(OptimizationLevel.Release));
         using var directory = new TempDirectory("sharpproof-optional-boxing");
         var path = Path.Combine(directory.FullName, "Boundary.dll");
         var boundaryEmit = external.Emit(path);
+
         Assert.That(boundaryEmit.Success, Is.True, string.Join("\n", boundaryEmit.Diagnostics));
+
         var argument = scenario == "explicit-double" ? "1.25d" : "";
-        var callerSource = "using SharpProof.Attributes; public static class Subject { [ZeroAllocations] " +
-            "[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] " +
-            "public static object Target() => Boundary.Echo(" + argument + "); }";
+        var callerSource =
+            "using SharpProof.Attributes; public static class Subject { [ZeroAllocations] "
+            + "[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] "
+            + "public static object Target() => Boundary.Echo("
+            + argument
+            + "); }";
         var tree = CSharpSyntaxTree.ParseText(callerSource, (CSharpParseOptions)external.SyntaxTrees.Single().Options, "Subject.cs");
-        var compilation = CSharpCompilation.Create("OptionalBoxingCaller", [tree],
-            external.References.Append(MetadataReference.CreateFromFile(path)), external.Options);
-        TestCompilation.AssertNoErrors(compilation);
+        var compilation = CSharpCompilation.Create(
+            "OptionalBoxingCaller",
+            [tree],
+            external.References.Append(MetadataReference.CreateFromFile(path)),
+            external.Options
+        );
+        CompilationAssert.NoErrors(compilation);
         var syntax = (await tree.GetRootAsync()).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)compilation.GetSemanticModel(tree).GetOperation(syntax)!;
+
         Assert.That(invocation.TargetMethod.ContainingAssembly.Identity.Name, Is.EqualTo(external.AssemblyName));
         Assert.That(invocation.TargetMethod.ContainingType.Name, Is.EqualTo("Boundary"));
         Assert.That(invocation.TargetMethod.Name, Is.EqualTo("Echo"));
         Assert.That(invocation.TargetMethod.DeclaringSyntaxReferences, Is.Empty);
         Assert.That(invocation.TargetMethod.Parameters.Single().Type.SpecialType, Is.EqualTo(SpecialType.System_Object));
+
         var boundArgument = invocation.Arguments.Single();
+
         Assert.That(boundArgument.Parameter!.Ordinal, Is.Zero);
-        Assert.That(boundArgument.ArgumentKind, Is.EqualTo(scenario == "explicit-double" ? ArgumentKind.Explicit : ArgumentKind.DefaultValue));
-        await TestContext.Progress.WriteLineAsync("scenario=" + scenario + "; binding=" + invocation.TargetMethod.ToDisplayString() +
-            "; argument=" + Describe(boundArgument));
+        Assert.That(
+            boundArgument.ArgumentKind,
+            Is.EqualTo(scenario == "explicit-double" ? ArgumentKind.Explicit : ArgumentKind.DefaultValue)
+        );
+        await TestContext.Out.WriteLineAsync(
+            "scenario=" + scenario + "; binding=" + invocation.TargetMethod.ToDisplayString() + "; argument=" + Describe(boundArgument)
+        );
         using var callerImage = new MemoryStream();
         var callerEmit = compilation.Emit(callerImage);
+
         Assert.That(callerEmit.Success, Is.True, string.Join("\n", callerEmit.Diagnostics));
         callerImage.Position = 0;
         var runtime = new AssemblyLoadContext("OptionalBoxingOracle", isCollectible: true);
         try
         {
-            using var boundaryImage = new MemoryStream(await File.ReadAllBytesAsync(path));
+            using var boundaryImage = new MemoryStream(await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken));
             var boundaryType = runtime.LoadFromStream(boundaryImage).GetType("Boundary")!;
             var echoMethod = boundaryType.GetMethod("Echo")!;
             var echo = echoMethod.CreateDelegate<Func<object, object>>();
             var calleeIl = echoMethod.GetMethodBody()!.GetILAsByteArray()!.ToImmutableArray();
-            Assert.That(calleeIl, Is.EqualTo(ImmutableArray.Create<byte>(0x02, 0x2A)), "Reviewed callee must only return its supplied reference.");
+            Assert.That(
+                calleeIl,
+                Is.EqualTo(ImmutableArray.Create<byte>(0x02, 0x2A)),
+                "Reviewed callee must only return its supplied reference."
+            );
             var sentinel = new object();
             var calleeControl = Measure(() => echo(sentinel));
             Assert.That(calleeControl.Value, Is.SameAs(sentinel));
@@ -96,7 +121,10 @@ public sealed class OptionalDefaultBoxingAuditTests
                 Assert.That(callerIl[0], Is.EqualTo((byte)OpCodes.Ldnull.Value));
             }
             Assert.That(callerIl[callOffset], Is.EqualTo((byte)OpCodes.Call.Value));
-            Assert.That(targetMethod.Module.ResolveMethod(BitConverter.ToInt32(callerIl.AsSpan((callOffset + 1)..))), Is.EqualTo(echoMethod));
+            Assert.That(
+                targetMethod.Module.ResolveMethod(BitConverter.ToInt32(callerIl.AsSpan((callOffset + 1)..))),
+                Is.EqualTo(echoMethod)
+            );
             Assert.That(callerIl[callOffset + 5], Is.EqualTo((byte)OpCodes.Ret.Value));
             Assert.That(callerIl.Length, Is.EqualTo(callOffset + 6));
             var measured = Measure(target);
@@ -110,29 +138,61 @@ public sealed class OptionalDefaultBoxingAuditTests
                 Assert.That(measured.Bytes, Is.Zero);
                 Assert.That(measured.Value, Is.Null);
             }
-            await TestContext.Progress.WriteLineAsync("scenario=" + scenario + "; calleeIL=" + Convert.ToHexString(calleeIl.AsSpan()) +
-                "; callerIL=" + Convert.ToHexString(callerIl.AsSpan()) + "; callee32=" + calleeControl.Bytes + "; caller32=" + measured.Bytes);
+            await TestContext.Out.WriteLineAsync(
+                "scenario="
+                    + scenario
+                    + "; calleeIL="
+                    + Convert.ToHexString(calleeIl.AsSpan())
+                    + "; callerIL="
+                    + Convert.ToHexString(callerIl.AsSpan())
+                    + "; callee32="
+                    + calleeControl.Bytes
+                    + "; caller32="
+                    + measured.Bytes
+            );
         }
         finally
         {
             runtime.Unload();
         }
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
-        using var project = new ShadowTestProject(artifact, cacheEnabled: false);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
+        using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         artifact = project.Artifact;
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.Errors, Is.Empty);
+
         var claim = response.ClaimResults.Single();
         var preparation = project.Snapshot.Callables.Single();
-        await TestContext.Progress.WriteLineAsync("scenario=" + scenario + "; total=" + (preparation.Total != null) +
-            "; failure=" + preparation.FailureReason + "; outcome=" + claim.Outcome + "; reason=" + claim.Reason);
+        await TestContext.Out.WriteLineAsync(
+            "scenario="
+                + scenario
+                + "; total="
+                + (preparation.Total != null)
+                + "; failure="
+                + preparation.FailureReason
+                + "; outcome="
+                + claim.Outcome
+                + "; reason="
+                + claim.Reason
+        );
         if (allocates)
         {
-            Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven),
-                "An observed caller boxing allocation cannot have a valid allocation-free proof. " + claim.Reason);
+            Assert.That(
+                claim.Outcome,
+                Is.Not.EqualTo(WorkerClaimOutcome.Proven),
+                "An observed caller boxing allocation cannot have a valid allocation-free proof. " + claim.Reason
+            );
         }
         else
         {
@@ -142,7 +202,7 @@ public sealed class OptionalDefaultBoxingAuditTests
 
     private static (object? Value, long Bytes) Measure(Func<object?> target)
     {
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(target);
         object? value = null;
         for (var repeat = 0; repeat < 1000; repeat++)
         {
@@ -160,10 +220,19 @@ public sealed class OptionalDefaultBoxingAuditTests
 
     private static string Describe(IOperation operation)
     {
-        System.ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(operation);
         var constant = operation.ConstantValue.HasValue
-            ? Convert.ToString(operation.ConstantValue.Value, CultureInfo.InvariantCulture) ?? "null" : "<none>";
-        return operation.Kind + "(" + operation.Type?.ToDisplayString() + ",implicit=" + operation.IsImplicit +
-            ",constant=" + constant + ")[" + string.Join(",", operation.ChildOperations.Select(Describe)) + "]";
+            ? Convert.ToString(operation.ConstantValue.Value, CultureInfo.InvariantCulture) ?? "null"
+            : "<none>";
+        return operation.Kind
+            + "("
+            + operation.Type?.ToDisplayString()
+            + ",implicit="
+            + operation.IsImplicit
+            + ",constant="
+            + constant
+            + ")["
+            + string.Join(",", operation.ChildOperations.Select(Describe))
+            + "]";
     }
 }

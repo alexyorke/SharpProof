@@ -6,19 +6,15 @@ using SharpProof.Ir;
 
 namespace SharpProof.CompilerArtifact;
 
-// Resource programs are compiler-lowered semantics, not producer verdicts.
-// Decode establishes shape/budgets only; the native checker derives costs.
 internal static class ResourceProgramCodec
 {
-    internal const int MaximumPayloadBytes = 1024 * 1024;
+    internal const int MaximumPayloadBytes = CompilerArtifactLimits.MaximumPayloadBytes;
     internal const string CostModel = "loop-entries-and-primitive-array-elements-v3";
 
     internal static byte[] Encode(ResourceProgram program, CancellationToken cancellation)
     {
         program = ArgumentNullGuard.NotNull(program, nameof(program));
         cancellation.ThrowIfCancellationRequested();
-        // Immutable construction already bounds expanded node count and depth.
-        // The writer additionally bounds the aggregate encoded payload.
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
         {
@@ -128,7 +124,6 @@ internal static class ResourceProgramCodec
         { Write(writer, child, cancellation); }
         writer.WriteEndArray();
         writer.WriteEndObject();
-        // Reserve the final byte for the enclosing envelope object.
         if (writer.BytesCommitted + writer.BytesPending >= MaximumPayloadBytes)
         { throw new ResourceExpressionLimitException(); }
     }

@@ -2,7 +2,6 @@ using System.Numerics;
 
 namespace SharpProof.Ir;
 
-// Sufficient nonnegative arithmetic rules. Failure establishes no violation.
 internal static class ResourceBoundOrder
 {
     internal static bool Proves(ResourceExpression upper, ResourceExpression limit, CancellationToken cancellation)
@@ -60,7 +59,6 @@ internal static class ResourceBoundOrder
             if (expression.Operands[1].Constant is { } right)
             { Collect(expression.Operands[0], scale * right, enlarge, terms, ref constant, ref remaining, cancellation); return; }
         }
-        // Each of these operations is <= its nonnegative integer operand.
         if (enlarge && expression.Kind is ResourceExpressionKind.PositiveDifference or ResourceExpressionKind.CeilingDivide or
             ResourceExpressionKind.Digits or ResourceExpressionKind.CeilingLog)
         { Collect(expression.Operands[0], scale, true, terms, ref constant, ref remaining, cancellation); return; }

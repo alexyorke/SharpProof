@@ -1,9 +1,22 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
   <PropertyGroup>
-    <RootNamespace>SharpProof.Testing.Test</RootNamespace>
     <TargetFramework>net8.0</TargetFramework>
   </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\SharpProof.Testing\SharpProof.Testing.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\SharpProof.Ir\IrIdentifierAliases.cs" />
+    <Compile Include="..\Shared\ParameterGuardContractTests.cs" />
+  </ItemGroup>
+
 </Project>

@@ -18,8 +18,9 @@ public sealed class CompilerCaptureInputWorkflowTests
     [TestCase(1L, 1L, 0)]
     public void InvalidScalarReferenceLimitsHaveTheExistingNamedError(long moduleBytes, long closureBytes, int count)
     {
-        var error = Assert.Throws<ArgumentOutOfRangeException>((Action)(() =>
-            new CompilerCompilationCapture.ReferenceCaptureLimits(moduleBytes, closureBytes, count)));
+        var error = Assert.Throws<ArgumentOutOfRangeException>(
+            (Action)(() => new CompilerCompilationCapture.ReferenceCaptureLimits(moduleBytes, closureBytes, count))
+        );
         Assert.That(error!.ParamName, Is.EqualTo("maximumModuleBytes"));
     }
 
@@ -27,6 +28,7 @@ public sealed class CompilerCaptureInputWorkflowTests
     public void SmallValidReferenceLimitsPreserveAllThreeValues()
     {
         var limits = new CompilerCompilationCapture.ReferenceCaptureLimits(1, 1, 1);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(limits.MaximumModuleBytes, Is.EqualTo(1));
@@ -39,16 +41,22 @@ public sealed class CompilerCaptureInputWorkflowTests
     [TestCase("project", "")]
     public void MissingCaptureIdentityOptionsAreRejected(string directory, string framework)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(framework);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(framework);
+
         var compilation = AnalyzerTestHost.CreateCompilation("internal class Subject { }", []);
-        Assert.That((Action)(() => CompilerCompilationCapture.Capture(compilation,
-            directory, framework, [], TestContext.CurrentContext.CancellationToken)),
-            Throws.TypeOf<ArgumentException>().With.Message.EqualTo("The project directory and target framework are required."));
+
+        Assert.That(
+            (Action)(
+                () =>
+                    CompilerCompilationCapture.Capture(compilation, directory, framework, [], TestContext.CurrentContext.CancellationToken)
+            ),
+            Throws.TypeOf<ArgumentException>().With.Message.EqualTo("The project directory and target framework are required.")
+        );
     }
 
     [Test]
-    public void EnhancedLineDirectiveCaptureBindsTheRealCompilerLocation()
+    public async Task EnhancedLineDirectiveCaptureBindsTheRealCompilerLocation()
     {
         var compilation = AnalyzerTestHost.CreateCompilation(
             """
@@ -57,40 +65,66 @@ public sealed class CompilerCaptureInputWorkflowTests
                 internal static int Identity() => 1;
             #line default
             }
-            """, [], filePath: "generated.cs");
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            """,
+            [],
+            filePath: "generated.cs"
+        );
+
+        CompilationAssert.NoErrors(compilation);
+
         var tree = compilation.SyntaxTrees.Single();
         var captured = CompilerCompilationCapture.CaptureTree(tree, TestContext.CurrentContext.CancellationToken);
-        var identifier = tree.GetRoot().DescendantTokens().Single(token =>
-            token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "Identity");
+        var identifier = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantTokens()
+            .Single(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "Identity");
         var location = CompilerSourceLocationProjection.Create(identifier.GetLocation());
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(captured.LineMap.Any(line => line.CharacterOffset == 11), Is.True);
             Assert.That(location.Path, Is.EqualTo("template.dsl"));
             Assert.That(location.Line, Is.EqualTo(5));
-            Assert.That(CompilerSourceCoordinates.HasValidLocationGeometry(location, captured, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True);
-            Assert.That(CompilerSourceCoordinates.FindUniqueTree(location, [captured], TestContext.CurrentContext.CancellationToken), Is.Zero);
+            Assert.That(
+                CompilerSourceCoordinates.HasValidLocationGeometry(
+                    location,
+                    captured,
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                ),
+                Is.True
+            );
+            Assert.That(
+                CompilerSourceCoordinates.FindUniqueTree(location, [captured], TestContext.CurrentContext.CancellationToken),
+                Is.Zero
+            );
         }
     }
 
     [Test]
-    public void GenuineEmittedNetmoduleCapturesItsModuleIdentityAndImage()
+    public async Task GenuineEmittedNetmoduleCapturesItsModuleIdentityAndImage()
     {
         var directory = Path.Combine(Path.GetTempPath(), "SharpProofCaptureModule-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
         {
-            var compilation = AnalyzerTestHost.CreateCompilation("public static class NetModuleSubject { }", [])
+            var compilation = AnalyzerTestHost
+                .CreateCompilation("public static class NetModuleSubject { }", [])
                 .WithAssemblyName("CaptureModule");
             compilation = compilation.WithOptions(compilation.Options.WithOutputKind(OutputKind.NetModule));
             var image = AnalyzerTestHost.EmitImage(compilation);
             var path = Path.Combine(directory, "CaptureModule.netmodule");
-            File.WriteAllBytes(path, (image).ToArray());
-            var reference = MetadataReference.CreateFromImage(image,
-                new MetadataReferenceProperties(MetadataImageKind.Module), filePath: path);
-            var captured = CompilerCompilationCapture.CaptureReferences([reference],
-                CompilerCompilationCapture.ReferenceCaptureLimits.Default, TestContext.CurrentContext.CancellationToken).Single();
+            await File.WriteAllBytesAsync(path, (image).ToArray(), TestContext.CurrentContext.CancellationToken);
+            var reference = MetadataReference.CreateFromImage(
+                image,
+                new MetadataReferenceProperties(MetadataImageKind.Module),
+                filePath: path
+            );
+            var captured = CompilerCompilationCapture
+                .CaptureReferences(
+                    [reference],
+                    CompilerCompilationCapture.ReferenceCaptureLimits.Default,
+                    TestContext.CurrentContext.CancellationToken
+                )
+                .Single();
             using var pe = new PEReader(image);
             var reader = pe.GetMetadataReader();
             var module = captured.Modules.Single();

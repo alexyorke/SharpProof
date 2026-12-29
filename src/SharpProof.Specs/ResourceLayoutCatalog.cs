@@ -1,8 +1,6 @@
 
 namespace SharpProof.Specs;
 
-// Binding identity for the declared fresh-instance runtime layout dependency.
-// Reference images identify compiler inputs; they do not detect deployment.
 internal static class ResourceLayoutCatalog
 {
     internal const string Witness = "runtime-layout.coreclr-x64";

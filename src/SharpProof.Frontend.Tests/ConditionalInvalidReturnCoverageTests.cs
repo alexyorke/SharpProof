@@ -46,38 +46,52 @@ public sealed class ConditionalInvalidReturnCoverageTests
         """;
 
     [Test]
-    public void VoidConditionalReturnRefusesControlFlow()
+    public async Task VoidConditionalReturnRefusesControlFlow()
     {
-        AssertRejectedReturn(VoidReturnSource, VoidReturnErrors, failedConversion: true);
+        await AssertRejectedReturnAsync(VoidReturnSource, VoidReturnErrors, failedConversion: true);
     }
 
     [Test]
-    public void NonVoidConditionalReturnRefusesControlFlow()
+    public async Task NonVoidConditionalReturnRefusesControlFlow()
     {
-        AssertRejectedReturn(NonVoidConditionalSource, NonVoidConditionalErrors, failedConversion: false);
+        await AssertRejectedReturnAsync(NonVoidConditionalSource, NonVoidConditionalErrors, failedConversion: false);
     }
 
     [Test]
-    public void OmittedStatementEmitsAndReplaysSeven()
+    public async Task OmittedStatementEmitsAndReplaysSeven()
     {
         var compilation = CreateCompilation(OmittedStatementSource);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        CompilationAssert.NoErrors(compilation);
+
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
-        var (graph, context, factory, invocation) = CreateCandidate(compilation);
+
+        CompilationAssert.EmitSucceeded(emitted);
+        var (graph, context, factory, invocation) = await CreateCandidateAsync(compilation);
         var emission = new CSharpInvocationEmissionPolicy(compilation);
+
         Assert.That(emission.IsElided(invocation), Is.True);
+
         var branch = graph.Blocks.Single(block => block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Return);
+
         Assert.That(branch.BranchValue, Is.InstanceOf<ILiteralOperation>());
         Assert.That(emission.IsElided(branch.BranchValue!), Is.False);
+
         var lowering = RoslynProgramLowering.LowerCandidate(graph, context);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
-        var execution = new IrProgramInterpreter(factory).Execute(lowering.Program, global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty);
+
+        var execution = new IrProgramInterpreter(factory).Execute(
+            lowering.Program,
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty
+        );
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ConsumedApproximation, Is.False);
         Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(7)));
+
         var runtime = new AssemblyLoadContext("ConditionalInvalidReturnControl", isCollectible: true);
         try
         {
@@ -91,22 +105,24 @@ public sealed class ConditionalInvalidReturnCoverageTests
         }
     }
 
-    private static void AssertRejectedReturn(string source, ImmutableArray<string> expectedErrors, bool failedConversion)
+    private static async Task AssertRejectedReturnAsync(string source, ImmutableArray<string> expectedErrors, bool failedConversion)
     {
         if (expectedErrors.IsDefault)
         {
             throw new ArgumentException("Array must be initialized.", nameof(expectedErrors));
         }
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = CreateCompilation(source);
         var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
         Assert.That(errors.Select(diagnostic => diagnostic.Id), Is.EqualTo(expectedErrors));
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.False);
-        Assert.That(emitted.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .Select(diagnostic => diagnostic.Id), Is.EqualTo(expectedErrors));
-        var (graph, context, factory, invocation) = CreateCandidate(compilation);
+        Assert.That(
+            emitted.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).Select(diagnostic => diagnostic.Id),
+            Is.EqualTo(expectedErrors)
+        );
+        var (graph, context, factory, invocation) = await CreateCandidateAsync(compilation);
         var branch = graph.Blocks.Single(block => block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Return);
         Assert.That(branch.IsReachable, Is.True);
         Assert.That(branch.ConditionKind, Is.EqualTo(ControlFlowConditionKind.None));
@@ -148,19 +164,29 @@ public sealed class ConditionalInvalidReturnCoverageTests
 
     private static CSharpCompilation CreateCompilation(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source, ParseOptions, path: "conditional-invalid-return.cs");
-        return CSharpCompilation.Create("ConditionalInvalidReturn", [tree], TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
+        return CSharpCompilation.Create(
+            "ConditionalInvalidReturn",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
+        );
     }
 
-    private static (ControlFlowGraph Graph, TotalLoweringContext Context, IrFactory Factory, IInvocationOperation Invocation)
-        CreateCandidate(CSharpCompilation compilation)
+    private static async Task<(
+        ControlFlowGraph Graph,
+        TotalLoweringContext Context,
+        IrFactory Factory,
+        IInvocationOperation Invocation
+    )> CreateCandidateAsync(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Target");
         var target = model.GetDeclaredSymbol(syntax)!;
         var invocationSyntax = syntax.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();

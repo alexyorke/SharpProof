@@ -1,15 +1,5 @@
 namespace SharpProof.Analyzer;
 
-// Compares the validation that documentation states with what the code does.
-// For a method that is not an HTTP entry, the evidence on a parameter is its
-// declarations (attributes and Contract.Requires) together with its runtime guards.
-// For an HTTP entry handler, which no in-program caller checks, the evidence is
-// the runtime guards together with the DataAnnotations and required-ness the
-// framework applies. A property's evidence is its DataAnnotations Range. OpenAPI
-// parameter constraints are compared with the handler's evidence and documentation.
-// A claim is an entry a person accepted in the review sidecar, so the analyzer
-// reads no documentation prose itself. Evidence the readers cannot establish exactly
-// leaves its subject silent.
 internal static class DocumentedValidationAnalyzer
 {
     private static readonly DeclaredValidation RequiredFact = new(true, null, null, false);
@@ -32,15 +22,12 @@ internal static class DocumentedValidationAnalyzer
     internal static void Validate(CompilationAnalysisContext context, Func<AnalyzerSession> sessionFactory)
     {
         sessionFactory = RepositoryParameterGuard.NotNull(sessionFactory, nameof(sessionFactory));
-        // The session is created only when a suppression needs it, so a compilation with no
-        // SharpProof suppression creates none.
         var session = new Lazy<AnalyzerSession>(sessionFactory);
         var compilation = context.Compilation;
         var cancellationToken = context.CancellationToken;
         var entries = HttpEntryCatalog.Collect(compilation, cancellationToken);
         var openApi = OpenApiDocumentReader.Find(context.Options.AdditionalFiles, cancellationToken);
         var sidecar = ClaimReviewSidecar.Read(context.Options.AdditionalFiles, cancellationToken);
-        // Lambda handlers are compared only with OpenAPI schemas.
         var inspectBodies = openApi is not null && !entries.IsEmpty;
         foreach (var tree in compilation.SyntaxTrees)
         {
@@ -56,7 +43,6 @@ internal static class DocumentedValidationAnalyzer
             }
 
             var root = tree.GetRoot(cancellationToken);
-            // Only registered lambda handlers can occur inside member bodies.
             foreach (var node in root.DescendantNodes(inspectBodies
                          ? null
                          : static current => current is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax or TypeDeclarationSyntax))
@@ -68,7 +54,6 @@ internal static class DocumentedValidationAnalyzer
                         {
                             continue;
                         }
-                        // Without reviewed claims only parameter checks can report, even on HTTP entries.
                         if (sidecar.IsEmpty && declaration.ParameterList.Parameters.Count == 0)
                         {
                             continue;
@@ -79,7 +64,6 @@ internal static class DocumentedValidationAnalyzer
                             continue;
                         }
 
-                        // An endpoint's handler overrides a framework method, so it is not an ordinary candidate.
                         if (HttpEntryCatalog.IsEndpointHandler(method))
                         {
                             if (entries.TryGetValue(method, out var endpointRoutes))
@@ -109,8 +93,6 @@ internal static class DocumentedValidationAnalyzer
                             .ForCompilation(compilation, cancellationToken)
                             .Resolve(method, null, cancellationToken);
 
-                        // A companion's contract declares another method's clauses, and a
-                        // failed binding has no reliable contract. Neither is compared.
                         if (resolution.UsesCompanion || resolution.Failure != ContractBindingFailure.None)
                         {
                             continue;
@@ -129,8 +111,6 @@ internal static class DocumentedValidationAnalyzer
                         break;
 
                     case PropertyDeclarationSyntax declaration:
-                        // With no review entries only a Range can produce a diagnostic.
-                        // Overrides and partial properties can acquire it elsewhere.
                         if (sidecar.IsEmpty && declaration.AttributeLists.Count == 0 &&
                             !declaration.Modifiers.Any(SyntaxKind.OverrideKeyword) &&
                             !declaration.Modifiers.Any(SyntaxKind.PartialKeyword))
@@ -157,10 +137,6 @@ internal static class DocumentedValidationAnalyzer
         }
     }
 
-    // An endpoint's request object carries the values its route and body bind, so each of its
-    // properties is compared with the OpenAPI parameter of the same name. The property's
-    // DataAnnotations, the runtime checks the handler makes on it, and the rules its
-    // FluentValidation validator declares are its evidence.
     private static void AnalyzeEndpointHandler(
         Compilation compilation,
         IMethodSymbol handler,
@@ -185,10 +161,6 @@ internal static class DocumentedValidationAnalyzer
         CompareObjectProperties(compilation, handler, request, routes, openApi, annotated, rules, DeclarationScope.Members, report, cancellationToken);
     }
 
-    // The properties of an object a handler binds from the request, such as an endpoint's
-    // request or a body parameter. Each is compared with the OpenAPI parameter or request body
-    // property of its name, with the DataAnnotations it declares and the runtime checks the
-    // handler makes on it.
     private static void CompareObjectProperties(
         Compilation compilation,
         IMethodSymbol handler,
@@ -201,12 +173,7 @@ internal static class DocumentedValidationAnalyzer
         Action<Diagnostic> report,
         CancellationToken cancellationToken)
     {
-        // A collection of objects binds its elements, so the elements' properties are compared with
-        // the request body's elements. Runtime checks are read only on the bound object's own
-        // properties, so an element's evidence is its DataAnnotations.
         var element = HttpEntryCatalog.BodyElementType(bound.Type);
-        // Query collection elements have indexed parameter names and do
-        // not share the schema of a separate JSON body collection.
         if (element != null && memberScope == DeclarationScope.Parameters)
         { return; }
         var scope = element is null ? memberScope : DeclarationScope.Elements;
@@ -237,8 +204,6 @@ internal static class DocumentedValidationAnalyzer
             NamespaceNames.Of(type.ContainingNamespace) == "System.Threading";
     }
 
-    // A lambda handler has no XML documentation or contract, so only what it enforces at
-    // runtime and what its parameters declare are compared with the OpenAPI document.
     private static void AnalyzeHandlerLambda(
         Compilation compilation,
         IMethodSymbol handler,
@@ -278,9 +243,6 @@ internal static class DocumentedValidationAnalyzer
         }
     }
 
-    // The accepted claims of each parameter and of the return value, keyed by parameter
-    // name, with the return value under DocumentationText.ReturnKey. Only text that
-    // matches an entry's key is affected.
     private static ImmutableDictionary<string, ImmutableArray<DocumentedClaim>> ReviewMethodClaims(
         IMethodSymbol method,
         string documentation,
@@ -334,9 +296,6 @@ internal static class DocumentedValidationAnalyzer
         return claims.ToImmutable();
     }
 
-    // The accepted claims for one subject's text. Proposals and ambiguous entries are
-    // reported as awaiting review. A claim accepted twice is kept once, so its bounds
-    // are not reported twice.
     private static ImmutableArray<DocumentedClaim> ReviewClaims(
         ClaimReviewSidecar sidecar,
         string subject,
@@ -386,8 +345,6 @@ internal static class DocumentedValidationAnalyzer
         Action<Diagnostic> report,
         CancellationToken cancellationToken)
     {
-        // Declarations are used only to compare reviewed claims. SP0063 and
-        // OpenAPI still need runtime evidence when there are no claims.
         var declared = claims.IsEmpty ? null : new DeclaredValidationReader(compilation, method, resolution);
         var guards = RuntimeGuardReader.Read(compilation, method, cancellationToken);
         var isEntry = !routes.IsEmpty;
@@ -406,9 +363,6 @@ internal static class DocumentedValidationAnalyzer
             var location = FirstLocation(parameter.Locations);
             if (isEntry)
             {
-                // Required restates non-nullability, so it counts as evidence of the
-                // entry but is not reported as undocumented validation. The bounds and
-                // runtime guards are what SP0063 reports.
                 var bounds = annotated
                     ? runtime.And(HttpEntryCatalog.DataAnnotationValidation(parameter.GetAttributes(), includeRequired: false))
                     : runtime;
@@ -476,9 +430,6 @@ internal static class DocumentedValidationAnalyzer
         }
     }
 
-    // A property is validated by its DataAnnotations Range, which model binding
-    // applies. Its documentation is compared only where a Range exists, so prose
-    // about validation the analyzer cannot see produces no finding.
     private static void AnalyzeProperty(
         IPropertySymbol property,
         ClaimReviewSidecar sidecar,
@@ -494,7 +445,6 @@ internal static class DocumentedValidationAnalyzer
         var subject = $"Property '{property.Name}'";
         var location = FirstLocation(property.Locations);
         var hasBounds = range.Lower is not null || range.Upper is not null;
-        // Pending reviews can report even when the property has no bounds.
         if (!sidecar.IsEmpty &&
             property.GetDocumentationCommentXml(cancellationToken: cancellationToken) is { } documentation &&
             DocumentationText.DescriptionText(documentation) is { } text)
@@ -563,8 +513,6 @@ internal static class DocumentedValidationAnalyzer
         Action<Diagnostic> report,
         Reasons reasons)
     {
-        // Contradictory prose such as "between 5 and 1" admits nothing to compare,
-        // so it is not reported as a mismatch.
         if (evidence.Unknown || !IntegralDomain.TryGet(type, out var minimum, out var maximum) ||
             !TryDocumented(intervalClaims, minimum, maximum, out var documentedLower, out var documentedUpper))
         {
@@ -588,13 +536,8 @@ internal static class DocumentedValidationAnalyzer
             reason));
     }
 
-    // Whether a valid SharpProofSuppress on the method, or on an enclosing scope, suppresses its
-    // documentation checks. The main pipeline reports an invalid suppression, so the reports made
-    // here are discarded to avoid duplicates.
     private static bool Suppressed(IMethodSymbol method, Lazy<AnalyzerSession> session, CancellationToken cancellationToken)
     {
-        // Only a scope that carries a SharpProofSuppress attribute can suppress, so the policy and its
-        // session are needed only for those.
         if (!CompilerMethodScopes.Enumerate(method).Any(static scope =>
                 scope.GetAttributes().Any(static attribute => attribute.AttributeClass?.Name == "SharpProofSuppressAttribute")))
         {
@@ -604,16 +547,12 @@ internal static class DocumentedValidationAnalyzer
         return SharpProofControlAttributePolicy.ValidateAndShouldSuppress(method, session.Value, static _ => { }, cancellationToken);
     }
 
-    // A property is suppressed by the suppression on its accessor, which covers the property too.
     private static bool SuppressedProperty(IPropertySymbol property, Lazy<AnalyzerSession> session, CancellationToken cancellationToken)
     {
         var accessor = property.GetMethod ?? property.SetMethod;
         return accessor is not null && Suppressed(accessor, session, cancellationToken);
     }
 
-    // Reports what the runtime checks or DataAnnotations bounds enforce that the
-    // documentation does not state. Declared contracts are not included here,
-    // because a caller precondition is not runtime behavior of the method.
     private static void ReportUndocumented(
         IParameterSymbol parameter,
         ImmutableArray<DocumentedClaim> claims,
@@ -654,8 +593,6 @@ internal static class DocumentedValidationAnalyzer
         }
     }
 
-    // Compares the OpenAPI constraints for each route the handler serves with the
-    // runtime evidence and with the documented claims.
     private static void CompareOpenApi(
         (string Name, string? Source) binding,
         ITypeSymbol parameterType,
@@ -670,7 +607,6 @@ internal static class DocumentedValidationAnalyzer
         foreach (var (route, declaration) in DeclaredSchemas(routes, openApi, binding, scope))
         {
             var schema = declaration.Schema;
-            // A versioned API has one document per version, and a finding names the one it is about.
             var source = openApi.DocumentCount > 1 ? " in " + declaration.Document : string.Empty;
             var target = declaration.Location switch
             {
@@ -728,8 +664,6 @@ internal static class DocumentedValidationAnalyzer
         }
     }
 
-    // The declarations of the parameter across the routes, each with its route and the name of
-    // the document that declares it, in the scope the caller compares.
     private static ImmutableArray<(HttpEntryRoute Route, NamedSchema Declaration)> DeclaredSchemas(
         ImmutableArray<HttpEntryRoute> routes,
         OpenApiDocument openApi,
@@ -771,8 +705,6 @@ internal static class DocumentedValidationAnalyzer
         return (Math.Max(facts.Lower ?? minimum, minimum), Math.Min(facts.Upper ?? maximum, maximum));
     }
 
-    // How a closed interval reads in a diagnostic: "1 through 100", "at least 1",
-    // "at most 100", or "no bound" when neither side is narrower than the type.
     internal static string RangePhrase(long lower, long upper, long minimum, long maximum)
     {
         var lowerBounded = lower > minimum;

@@ -1,31 +1,32 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
   <PropertyGroup>
     <TargetFrameworks>net472;net6.0;net8.0;net10.0</TargetFrameworks>
     <NeutralLanguage>en</NeutralLanguage>
     <EmbeddedResourceUseDependentUponConvention>false</EmbeddedResourceUseDependentUponConvention>
-    <CheckEolTargetFramework>false</CheckEolTargetFramework>
-    <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
-    <!-- MSBuild loads the task from its folder; ship package dependencies beside it. -->
     <CopyLocalLockFileAssemblies Condition="'$(TargetFramework)' != 'net472'">true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
-  <ItemGroup>
-    <PackageReference Include="Microsoft.Build.Framework"
-                      PrivateAssets="all"
-                      ExcludeAssets="runtime" />
-    <PackageReference Include="Microsoft.Build.Utilities.Core"
-                      PrivateAssets="all"
-                      ExcludeAssets="runtime" />
-  </ItemGroup>
+
   <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+    <PackageReference Include="Microsoft.IO.Redist" PrivateAssets="all" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net472" PrivateAssets="all" />
     <Compile Remove="*.cs" />
+    <Compile Include="..\SharpProof.Host\HostEnvironmentVariables.cs" Link="HostEnvironmentVariables.cs" />
   </ItemGroup>
+
   <ItemGroup Condition="'$(TargetFramework)' != 'net472'">
     <Compile Remove="NetFramework\*.cs" />
     <ProjectReference Include="..\SharpProof.Host\SharpProof.Host.csproj" />
     <ProjectReference Include="..\SharpProof.Worker.Protocol\SharpProof.Worker.Protocol.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Build.Framework" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.Build.Utilities.Core" PrivateAssets="all" ExcludeAssets="runtime" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="SharpProof.Package.IntegrationTests" />
   </ItemGroup>
+
 </Project>

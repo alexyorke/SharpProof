@@ -10,9 +10,6 @@ internal enum RejectionKind
     NotNull
 }
 
-// One comparison that rejects a parameter's value, in canonical form. For
-// example "value < c" rejects as AtMost(c - 1), so each integral comparison has
-// exactly one encoding and its negation is the accepted set.
 internal readonly record struct RejectionAtom(RejectionKind Kind, long Constant)
 {
     internal RejectionAtom Negate()
@@ -28,9 +25,6 @@ internal readonly record struct RejectionAtom(RejectionKind Kind, long Constant)
         };
     }
 
-    // The values this rejection lets through, as a fact on the subject.
-    // Rejecting "!= c" accepts exactly c. Rejecting "== c" leaves every other
-    // value, which is not an interval, so it is Unknown.
     internal DeclaredValidation Accepted()
     {
         return Kind switch
@@ -43,9 +37,6 @@ internal readonly record struct RejectionAtom(RejectionKind Kind, long Constant)
         };
     }
 
-    // Builds the canonical rejection for "value <op> constant". Boundary
-    // constants whose adjacent value does not exist are refused rather than
-    // wrapped, so every accepted encoding is exact.
     internal static bool TryCanonical(BinaryOperatorKind kind, long constant, out RejectionAtom atom)
     {
         atom = default;
@@ -75,13 +66,6 @@ internal readonly record struct RejectionAtom(RejectionKind Kind, long Constant)
     }
 }
 
-// Reads the validation a method body performs at entry: the leading statements
-// that reject some inputs before any other work. Each rejection is a condition
-// that throws, returns a validation result, calls an ArgumentException ThrowIf
-// method, or calls a FastEndpoints ThrowError. A rejection whose meaning is not one
-// canonical comparison on a single subject leaves each subject it mentions Unknown,
-// and so does any later statement that exits the body, since this reader stops at the
-// first statement it does not understand.
 internal static class RuntimeGuardReader
 {
     private static readonly ImmutableDictionary<ISymbol, DeclaredValidation> NoFacts =
@@ -106,10 +90,6 @@ internal static class RuntimeGuardReader
             "ThrowIfEqual",
             "ThrowIfNotEqual");
 
-    // The validation each subject is known to be subject to at runtime. A subject is a
-    // parameter, or a property of the request parameter when one is given, since an
-    // endpoint's request object carries its validated values. Subjects the body never
-    // rejects are absent and have no runtime facts.
     internal static ImmutableDictionary<ISymbol, DeclaredValidation> Read(
         Compilation compilation,
         IMethodSymbol method,
@@ -140,8 +120,6 @@ internal static class RuntimeGuardReader
         return context.Facts;
     }
 
-    // What one read of a body knows: the parameters it tracks, the request parameter whose
-    // properties it tracks, and the facts established so far.
     private sealed class Context
     {
         private ImmutableDictionary<ISymbol, DeclaredValidation>.Builder? _facts;
@@ -167,8 +145,6 @@ internal static class RuntimeGuardReader
             _facts[subject] = _facts.TryGetValue(subject, out var existing) ? existing.And(fact) : fact;
         }
 
-        // A captured parameter can have the same ordinal as a lambda parameter.
-        // Use the ordinal to find the candidate, then check its symbol.
         public bool Tracks(IParameterSymbol parameter)
         {
             parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
@@ -183,8 +159,6 @@ internal static class RuntimeGuardReader
         IMethodSymbol method,
         CancellationToken cancellationToken)
     {
-        // A method body, or the block of a lambda handler. An expression-bodied
-        // lambda has no leading statements to read, and a method without source none either.
         var syntax = method.DeclaringSyntaxReferences.IsDefaultOrEmpty
             ? null : method.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
         var body = syntax switch
@@ -203,9 +177,6 @@ internal static class RuntimeGuardReader
         return model.GetOperation(body, cancellationToken) as IBlockOperation;
     }
 
-    // Returns false when the statement is not a rejection, which ends the
-    // leading run. A rejection that is not understood still counts as one, so
-    // the reader continues past it with its subjects marked Unknown.
     private static bool TryReadRejection(IOperation statement, Context context)
     {
         switch (Strip(statement))
@@ -220,8 +191,6 @@ internal static class RuntimeGuardReader
 
             case IExpressionStatementOperation { Operation: IInvocationOperation invocation }
                 when IsThrowIf(invocation):
-                // A named paramName can run before the checked value and
-                // change it, or invalidate the entry values of later guards.
                 if (invocation.Arguments.Any(static argument => argument.Parameter?.Name == "paramName" &&
                     !argument.Value.ConstantValue.HasValue && Strip(argument.Value) is not IParameterReferenceOperation))
                 {
@@ -241,8 +210,6 @@ internal static class RuntimeGuardReader
 
             case IThrowOperation:
             case IExpressionStatementOperation { Operation: IInvocationOperation } when IsFastEndpointsThrow(Strip(statement)):
-                // An unconditional throw ends the body, so nothing about any
-                // parameter is established by a guard here.
                 foreach (var parameter in context.Parameters)
                 {
                     if (parameter.RefKind == RefKind.None)
@@ -263,8 +230,6 @@ internal static class RuntimeGuardReader
         var mentioned = SubjectsMentioned(disjunct, context);
         if (mentioned.IsEmpty)
         {
-            // A rejection on a value that is no tracked subject, such as a field, does
-            // not restrict any subject's entry value.
             return;
         }
 
@@ -312,8 +277,6 @@ internal static class RuntimeGuardReader
         return subject is IParameterSymbol parameter ? parameter.Type : (subject as IPropertySymbol)?.Type;
     }
 
-    // The subject an operation reads: a tracked parameter, or a property of the request
-    // parameter. A property read stops the walk, so the request itself is not a subject.
     private static ISymbol? SubjectOf(IOperation operation, Context context)
     {
         switch (Strip(operation))
@@ -341,7 +304,6 @@ internal static class RuntimeGuardReader
             ThrowIfMethods.Contains(invocation.TargetMethod.Name);
     }
 
-    // The FastEndpoints calls that record or raise a validation error on the endpoint.
     private static bool IsFastEndpointsThrow(IOperation operation)
     {
         return operation is IExpressionStatementOperation { Operation: IInvocationOperation invocation } &&
@@ -405,9 +367,6 @@ internal static class RuntimeGuardReader
         return RejectionAtom.TryCanonical(kind, constant, out atom);
     }
 
-    // Reads one rejecting disjunct as a single canonical comparison on a subject.
-    // Anything else, such as a conjunction, a call, or a member access on the subject,
-    // is not a canonical rejection.
     private static bool TryRead(IOperation operation, Context context, out ISymbol? subject, out RejectionAtom atom)
     {
         subject = null;
@@ -490,7 +449,6 @@ internal static class RuntimeGuardReader
         return RejectionAtom.TryCanonical(kind, constant, out atom);
     }
 
-    // "c < value" is "value > c" once the operands are swapped.
     private static BinaryOperatorKind Mirror(BinaryOperatorKind kind)
     {
         return kind switch
@@ -503,8 +461,6 @@ internal static class RuntimeGuardReader
         };
     }
 
-    // A rejection written as "a || b" rejects when either holds, so each
-    // disjunct is a separate rejection.
     private static ImmutableArray<IOperation> Disjuncts(IOperation condition)
     {
         var builder = ImmutableArray.CreateBuilder<IOperation>();
@@ -525,9 +481,6 @@ internal static class RuntimeGuardReader
         builder.Add(stripped);
     }
 
-    // A branch that rejects on entry: a block of one such statement, a throw, a return
-    // of a validation result, or a FastEndpoints ThrowError. A return of any other value
-    // changes the result rather than rejecting the input, so it is not a rejection.
     private static bool RejectsOnEntry(IOperation branch)
     {
         switch (Strip(branch))
@@ -552,9 +505,6 @@ internal static class RuntimeGuardReader
             NamespaceNames.Of(invocation.TargetMethod.ContainingNamespace).StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal);
     }
 
-    // Whether a statement exits the body or raises an error anywhere inside it. The
-    // statement that is the body's own result is not a rejection; an exit nested inside a
-    // statement is, because it changes what the caller receives for some inputs.
     private static bool ContainsRejection(IOperation operation, bool top)
     {
         switch (Strip(operation))

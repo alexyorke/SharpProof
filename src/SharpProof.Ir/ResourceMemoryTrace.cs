@@ -4,8 +4,6 @@ namespace SharpProof.Ir;
 
 internal enum ResourceMemoryEventKind { Allocate, BindRoot, StoreReference, Escape }
 
-// Object identities are fresh trace-local identities; zero denotes null.
-// Slots are root identities for Allocate/BindRoot and field identities for StoreReference.
 internal readonly struct ResourceMemoryEvent
 {
     internal ResourceMemoryEventKind Kind { get; }
@@ -63,9 +61,6 @@ internal sealed class ResourceMemoryCheck
     }
 }
 
-// Finite source-owned strong-reference traces, not GC timing or physical heap use.
-// Final output objects are excluded from auxiliary storage throughout the trace.
-// Source/IR ownership and the allocation layout must be checked by the consumer.
 internal static class ResourceMemoryTrace
 {
     internal const string ModelId = "finite-owned-strong-reachability-v1";
@@ -108,7 +103,6 @@ internal static class ResourceMemoryTrace
                         { return new(null, "MalformedMemoryAllocation"); }
                         sizes.Add(item.Object, (item.LowerBytes, item.UpperBytes));
                         edges.Add(item.Object, []);
-                        // Allocation occurs before the destination root is overwritten.
                         snapshots.Add(Reach(roots.Values.Concat([item.Object]), edges, ref work, cancellation));
                         roots[item.Slot] = item.Object;
                         cumulativeLower += item.LowerBytes;

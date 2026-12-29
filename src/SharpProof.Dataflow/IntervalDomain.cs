@@ -13,11 +13,8 @@ internal sealed class IntervalDomain : CanonicalAbstractDomain<IntervalValue>
     public override IntervalValue Bottom => IntervalValue.Bottom;
     public override IntervalValue Top { get; } = new(null, null, 1, 0);
 
-    protected override bool IsCanonical(IntervalValue value /* SPINT001: all values valid - Bottom, Top, and every interval are valid abstract-domain inputs */)
+    protected override bool IsCanonical(IntervalValue value)
     {
-        // The value constructor is internal and every public factory creates
-        // the canonical representation, so every externally supplied value is
-        // canonical.
         return true;
     }
 
@@ -56,8 +53,6 @@ internal sealed class IntervalDomain : CanonicalAbstractDomain<IntervalValue>
         }
 
         var normalizedRemainder = Normalize(remainder, modulus);
-        // Find the carrier extrema in BigInteger before narrowing to Int64.
-        // Every representative differs from the first by a multiple of modulus.
         var firstRepresentable = (BigInteger)long.MinValue +
             Normalize(normalizedRemainder - long.MinValue, modulus);
         if (firstRepresentable > long.MaxValue)
@@ -197,17 +192,17 @@ internal sealed class IntervalDomain : CanonicalAbstractDomain<IntervalValue>
         return (modulus, remainder);
     }
 
-    public override IntervalValue Havoc(IntervalValue value /* SPINT001: all values valid - Bottom, Top, and every interval are valid abstract-domain inputs */)
+    public override IntervalValue Havoc(IntervalValue value)
     {
         return value.IsBottom ? Bottom : Top;
     }
 
-    public IntervalValue AssumeAtLeast(IntervalValue value /* SPINT001: all values valid - Bottom, Top, and every interval are valid abstract-domain inputs */, long lowerBound)
+    public IntervalValue AssumeAtLeast(IntervalValue value, long lowerBound)
     {
         return RestrictBound(value, lowerBound, atLeast: true);
     }
 
-    public IntervalValue AssumeAtMost(IntervalValue value /* SPINT001: all values valid - Bottom, Top, and every interval are valid abstract-domain inputs */, long upperBound)
+    public IntervalValue AssumeAtMost(IntervalValue value, long upperBound)
     {
         return RestrictBound(value, upperBound, atLeast: false);
     }

@@ -4,9 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Worker;
 
-// Cache identity of the worker runtime: the SharpProof and Z3 managed
-// assemblies shipped beside the worker (and in its shared package folders)
-// plus the native Z3 library digest.
 internal static class WorkerBinaryIdentity
 {
     private static readonly ImmutableArray<string> SharedWorkerAssemblyNames =
@@ -23,8 +20,9 @@ internal static class WorkerBinaryIdentity
         "SharpProof.Worker.Protocol.dll"
     ];
 
-    internal static string ComputeSha256(
+    internal static async Task<string> ComputeSha256Async(
         string workerPath,
+        CancellationToken cancellationToken,
         string? z3LibrarySha256 = null)
     {
         workerPath = RepositoryParameterGuard.NotNull(workerPath, nameof(workerPath));
@@ -55,7 +53,8 @@ internal static class WorkerBinaryIdentity
         using var hash = new CanonicalHashWriter();
         foreach (var entry in filesByName.OrderBy(static item => item.Key, StringComparer.Ordinal))
         {
-            hash.Add(entry.Key).Add(File.ReadAllBytes(entry.Value).ToImmutableArray());
+            var bytes = await File.ReadAllBytesAsync(entry.Value, cancellationToken).ConfigureAwait(false);
+            hash.Add(entry.Key).Add(bytes.ToImmutableArray());
         }
         return hash.Add("z3.native").Add(z3LibrarySha256 ?? string.Empty).Finish();
     }

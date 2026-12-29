@@ -15,20 +15,22 @@ public sealed class CompilerDiagnosticSourceIdentityRegressionTests
     [TestCase("#line 100 \"mapped.cs\"\n", "src/mapped.cs")]
     [TestCase("#line 100 \"src/Subject.cs\"\n", "src/src/Subject.cs")]
     [TestCase("#line 100 \"mapped.cs\"\n#line default\n", "src/Subject.cs")]
-    public void NestedRelativeSourcePathsResolvePhysicalAndMappedPathsOnce(
-        string directive, string expectedPath)
+    public void NestedRelativeSourcePathsResolvePhysicalAndMappedPathsOnce(string directive, string expectedPath)
     {
         ArgumentNullException.ThrowIfNull(directive);
         ArgumentNullException.ThrowIfNull(expectedPath);
-        var compilation = CSharpCompilation.Create("RelativeDiagnosticPaths",
-            [CSharpSyntaxTree.ParseText(directive + "class Subject { int Value() => Missing; }",
-                path: "src/Subject.cs")],
+
+        var compilation = CSharpCompilation.Create(
+            "RelativeDiagnosticPaths",
+            [CSharpSyntaxTree.ParseText(directive + "class Subject { int Value() => Missing; }", path: "src/Subject.cs")],
             TestMetadataReferences.WithSharpProof,
-            TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary));
+            TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
 
         var artifact = CreateArtifact(compilation);
         var diagnostic = artifact.CompilerDiagnostics.Single();
         var tree = artifact.Compilation.SyntaxTrees.Single();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(diagnostic.Code, Is.EqualTo("compiler.CS0103"));
@@ -43,17 +45,19 @@ public sealed class CompilerDiagnosticSourceIdentityRegressionTests
     public void DiagnosticsWithSharedCoordinatesRetainTheCompilerTree(bool mapped)
     {
         var directive = mapped ? "#line 100 \"shared.cs\"\n" : string.Empty;
-        var compilation = CSharpCompilation.Create("SharedDiagnosticCoordinates",
-            [CSharpSyntaxTree.ParseText(directive + "class A { int Value() => MissingA; }",
-                path: mapped ? "first.cs" : "Subject.cs"),
-             CSharpSyntaxTree.ParseText(directive + "class B { int Value() => MissingB; }",
-                path: mapped ? "second.cs" : "Subject.cs")],
+        var compilation = CSharpCompilation.Create(
+            "SharedDiagnosticCoordinates",
+            [
+                CSharpSyntaxTree.ParseText(directive + "class A { int Value() => MissingA; }", path: mapped ? "first.cs" : "Subject.cs"),
+                CSharpSyntaxTree.ParseText(directive + "class B { int Value() => MissingB; }", path: mapped ? "second.cs" : "Subject.cs"),
+            ],
             TestMetadataReferences.WithSharpProof,
-            TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary));
+            TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
 
         var artifact = CreateArtifact(compilation);
-        var diagnostics = artifact.CompilerDiagnostics.OrderBy(diagnostic =>
-            diagnostic.SourceTreeOrdinal).ToArray();
+        var diagnostics = artifact.CompilerDiagnostics.OrderBy(diagnostic => diagnostic.SourceTreeOrdinal).ToArray();
+
         Assert.That(diagnostics, Has.Length.EqualTo(2));
         Assert.That(diagnostics[0].Location, Is.EqualTo(diagnostics[1].Location));
         for (var ordinal = 0; ordinal < diagnostics.Length; ordinal++)
@@ -72,20 +76,27 @@ public sealed class CompilerDiagnosticSourceIdentityRegressionTests
         }
         var roundTrip = CompilerManifestArtifactJson.Deserialize(
             CompilerManifestArtifactJson.Serialize(artifact, TestContext.CurrentContext.CancellationToken),
-            TestContext.CurrentContext.CancellationToken);
-        Assert.That(roundTrip.CompilerDiagnostics.Select(diagnostic =>
-                diagnostic.Location),
-            Is.EqualTo(artifact.CompilerDiagnostics.Select(diagnostic =>
-                diagnostic.Location)));
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(
+            roundTrip.CompilerDiagnostics.Select(diagnostic => diagnostic.Location),
+            Is.EqualTo(artifact.CompilerDiagnostics.Select(diagnostic => diagnostic.Location))
+        );
     }
 
     private static CompilerManifestArtifact CreateArtifact(CSharpCompilation compilation)
     {
         ArgumentNullException.ThrowIfNull(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        return CompilerManifestArtifactProducer.Create(compilation,
-            TestContext.CurrentContext.WorkDirectory, "net9.0", WorkerFeatureSet.All,
-            discovery, WorkerBudgets.DefaultMaximumExpressionDepth,
-            TestContext.CurrentContext.CancellationToken);
+        return CompilerManifestArtifactProducer.Create(
+            compilation,
+            TestContext.CurrentContext.WorkDirectory,
+            "net9.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
     }
 }

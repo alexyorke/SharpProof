@@ -66,9 +66,6 @@ internal sealed class ResourceLayoutCheck
     }
 }
 
-// Conditional storage of fresh source-owned instances. The caller must bind
-// this model to target evidence; a context declaration is not runtime detection.
-// Referenced objects, runtime bookkeeping and constructor effects are separate.
 internal static class ResourceRuntimeLayout
 {
     internal const string ModelId = "coreclr-8.0.32-x64-source-storage-v1";

@@ -2,10 +2,6 @@ using System.Collections.Immutable;
 
 namespace SharpProof.Worker.Protocol;
 
-// Call-precondition claims are generated, never written by the user. One that
-// runs out of time does not fail require-proven, because machine load alone
-// must not decide a strict build. It still reports, and its call counts as
-// unchecked.
 internal static class WorkerCallPreconditionCoverage
 {
     internal static bool IsTimingOnly(WorkerClaimManifestEntry claim, WorkerClaimResult result)
@@ -16,7 +12,6 @@ internal static class WorkerCallPreconditionCoverage
             result.Reason is WorkerClaimReason.MethodTimeout or WorkerClaimReason.ProjectTimeout;
     }
 
-    // The incomplete callables whose only gaps are timed-out call-precondition claims.
     internal static ImmutableHashSet<string> TimingOnlyCallables(WorkerVerifyResponse response)
     {
         response = RepositoryParameterGuard.NotNull(response, nameof(response));
@@ -37,8 +32,6 @@ internal static class WorkerCallPreconditionCoverage
             .ToImmutableHashSet(StringComparer.Ordinal);
     }
 
-    // The manifest counts the calls the compiler could not select. A call whose
-    // claim ran out of time is not checked either.
     internal static int UncheckedCallSites(WorkerVerifyResponse response)
     {
         response = RepositoryParameterGuard.NotNull(response, nameof(response));

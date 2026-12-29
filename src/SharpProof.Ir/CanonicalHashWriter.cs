@@ -128,7 +128,7 @@ internal sealed class CanonicalHashWriter : IDisposable
         };
     }
 
-    internal CanonicalHashWriter Add<TEnum>(TEnum value /* SPINT001: all values valid - enum formatting and mapping tests intentionally include every underlying value */)
+    internal CanonicalHashWriter Add<TEnum>(TEnum value)
         where TEnum : struct, Enum
     {
         return AddEnum(typeof(TEnum), value.ToString(), nameof(value));

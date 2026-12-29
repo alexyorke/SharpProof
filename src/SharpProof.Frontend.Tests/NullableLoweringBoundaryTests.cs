@@ -4,12 +4,12 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// Which nullable shapes a contract clause and a body lower exactly, and which they leave unmodeled.
 [TestFixture]
 public sealed class NullableLoweringBoundaryTests
 {
     private const string Parameters = "(int? a, int? b, long? l, double? d, E? e, long x) => ";
-    private const string Types = "public enum E { None, One } public enum B : byte { None, One } public static class S { public static int? Field; public static int? Get() => 1; }";
+    private const string Types =
+        "public enum E { None, One } public enum B : byte { None, One } public static class S { public static int? Field; public static int? Get() => 1; }";
 
     [TestCase("a == x", false)]
     [TestCase("a == (int)x", true)]
@@ -25,7 +25,6 @@ public sealed class NullableLoweringBoundaryTests
     [TestCase("checked((byte?)a) == 1", true)]
     [TestCase("unchecked((long)a) == 1L", true)]
     [TestCase("checked((byte)l) == 1", true)]
-    // Without a compilation the overflow context of a narrowing cast is unknown.
     [TestCase("(byte)l == 1", false)]
     [TestCase("((int?)d) == 1", false)]
     [TestCase("((int?)d).HasValue", false)]
@@ -42,15 +41,16 @@ public sealed class NullableLoweringBoundaryTests
     [TestCase("(a + (int?)e) == 1", false)]
     [TestCase("((long?)(int?)e) == 1L", false)]
     [TestCase("((int?)x) == 1", false)]
-    // A call is not a clause value, wherever it sits in a nullable shape.
     [TestCase("unchecked((long?)S.Get()) == 1L", false)]
     [TestCase("(unchecked((long?)S.Get()) + l) == 1L", false)]
     [TestCase("unchecked((long?)S.Get()).HasValue", false)]
     public void ClausesOverNullables(string expression, bool exact)
     {
         using var subject = TypedProgramSubject.Create("bool Target" + Parameters + expression + ";", Types);
-        var method = subject.Compilation.SyntaxTrees.SelectMany(static tree => tree.GetRoot().DescendantNodes())
-            .OfType<MethodDeclarationSyntax>().Single(static declaration => declaration.Identifier.ValueText == "Target");
+        var method = subject
+            .Compilation.SyntaxTrees.SelectMany(static tree => tree.GetRoot().DescendantNodes())
+            .OfType<MethodDeclarationSyntax>()
+            .Single(static declaration => declaration.Identifier.ValueText == "Target");
         var operation = subject.Compilation.GetSemanticModel(method.SyntaxTree).GetOperation(method.ExpressionBody!.Expression)!;
 
         var lowered = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(operation);
@@ -67,8 +67,6 @@ public sealed class NullableLoweringBoundaryTests
     [TestCase("e++; return (int)(e ?? E.None);", true)]
     [TestCase("return a.Equals((object)(int?)d) ? 1 : 0;", false)]
     [TestCase("return a.Equals((object)System.Environment.ProcessorCount) ? 1 : 0;", false)]
-    // Equals must propagate an unsupported field mutation even when an
-    // assignment to an object local hides the boxing conversion.
     [TestCase("object o; return a.Equals(o = S.Field = b) ? 1 : 0;", true)]
     [TestCase("object o; return a.Equals(o = S.Field++) ? 1 : 0;", false)]
     [TestCase("var text = e.ToString(); return text.Length;", true)]
@@ -100,7 +98,10 @@ public sealed class NullableLoweringBoundaryTests
     [TestCase("return a.Equals((object)(int?)e) ? 1 : 0;", false)]
     public void BodiesOverNullables(string body, bool exact)
     {
-        using var subject = TypedProgramSubject.Create("int Target(int? a, int? b, long? l, double? d, E? e, long x) { " + body + " }", Types);
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int? a, int? b, long? l, double? d, E? e, long x) { " + body + " }",
+            Types
+        );
 
         var lowered = subject.LowerSourceCalls();
 

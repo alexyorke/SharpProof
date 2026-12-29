@@ -13,8 +13,10 @@ public sealed class WorkerClaimOrdinalInputCoverageTests
     public void CompiledClaimRejectsAnOutOfRangeOrdinal(int ordinal)
     {
         var target = PrepareSourceControl();
-        var exception = Assert.Throws<ArgumentOutOfRangeException>(new Action(() =>
-            CallableClaimResultAssembler.Unknown(target, ordinal, WorkerClaimReason.UnsupportedExpression)));
+
+        var exception = Assert.Throws<ArgumentOutOfRangeException>(
+            new Action(() => CallableClaimResultAssembler.Unknown(target, ordinal, WorkerClaimReason.UnsupportedExpression))
+        );
 
         Assert.That(exception!.ParamName, Is.EqualTo("contractOrdinal"));
     }
@@ -35,7 +37,8 @@ public sealed class WorkerClaimOrdinalInputCoverageTests
 
     private static CompilerCallablePreparation PrepareSourceControl()
     {
-        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact("""
+        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
+            """
             using SharpProof.Attributes;
             public static class Subject {
                 public static int Target(int value) {
@@ -43,9 +46,16 @@ public sealed class WorkerClaimOrdinalInputCoverageTests
                     return value;
                 }
             }
-            """);
+            """
+        );
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var target = preparations.Single();
         Assert.That(target.Entry.ClaimIds, Has.Length.EqualTo(1));
         return target;

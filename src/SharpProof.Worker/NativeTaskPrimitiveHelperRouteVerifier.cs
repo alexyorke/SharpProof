@@ -8,8 +8,6 @@ internal enum NativeTaskPrimitiveHelperAlternative
 
 internal sealed record NativeTaskPrimitiveHelperRouteCheck(string? UnknownReason)
 {
-    // Outstanding candidate routes, not a complete runtime-selection proof.
-    // Invalid inventories publish no candidates, counts, or model identities.
     internal ImmutableArray<NativeTaskPrimitiveHelperAlternative> UnprovedAlternatives { get; init; } = [];
 }
 
@@ -31,11 +29,6 @@ internal static class NativeTaskPrimitiveHelperRouteVerifier
             cancellation.ThrowIfCancellationRequested();
             if ((site.Faults & CompilerTaskPrimitiveFaultKind.NewArray) != 0)
             {
-                // Pinned importer.cpp:9378-9445 and jitinterface.cpp:5947-6005:
-                // Int32 ordinary-JIT allocation can select DIRECT or dynamic
-                // VC. The source-owned ordinary method is not a cctor, but
-                // emitted IL does not exclude ReadyToRun execution. A reviewed
-                // portable VC entry is not proof of the dynamic slot binding.
                 alternatives.Add(NativeTaskPrimitiveHelperAlternative.NewArrayDirect);
                 alternatives.Add(NativeTaskPrimitiveHelperAlternative.NewArrayValueDynamic);
                 alternatives.Add(NativeTaskPrimitiveHelperAlternative.ReadyToRunNewArray);
@@ -50,8 +43,6 @@ internal static class NativeTaskPrimitiveHelperRouteVerifier
             { alternatives.Add(NativeTaskPrimitiveHelperAlternative.RangeCheckThrow); }
             if ((site.Faults & ~CompilerTaskPrimitiveFaultKind.NewArray) != 0)
             {
-                // jithelpers.h:119-122 lists explicit throw entries. It does
-                // not establish all JIT lowering/hardware-fault alternatives.
                 alternatives.Add(NativeTaskPrimitiveHelperAlternative.JitOrHardwareFault);
             }
         }

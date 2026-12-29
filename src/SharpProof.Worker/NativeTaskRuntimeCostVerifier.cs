@@ -10,12 +10,6 @@ internal sealed record NativeTaskRuntimeCostCheck(ResourceExpression? Cumulative
     internal string? RequiredRuntimeModel => CumulativeUpper is null ? null : NativeTaskRuntimeCostVerifier.Model;
 }
 
-// Conditional arithmetic only. Callers must independently bind and report every
-// runtime quantity, deployment profile and execution-prefix scope. Fault budgets
-// cover all nested construction/replacement work, retries, imported state and
-// existing-exception processing. They are not derived from source fault sites.
-// Runtime budgets include their fixed Task/fault carriers and notifications;
-// adding the private fixed-component bounds again would charge them twice.
 internal static class NativeTaskRuntimeCostVerifier
 {
     internal const string Model = "task-join-declared-runtime-allocation-prefixes-v1";
@@ -40,9 +34,6 @@ internal static class NativeTaskRuntimeCostVerifier
         var compiler = NativeTaskCarrierStorageVerifier.Check(shapes, projection, root, layout, cancellation);
         if (compiler.DirectUpper is not { } direct)
         { return Unknown(compiler.UnknownReason ?? "TaskCompilerStorageUnproved"); }
-        // The returned variant is the owned factory expression. It has no
-        // authored async catch to borrow. Its runtime factory/helper failures
-        // remain inside the declared episode and per-operation budgets.
         if (projection.ConfiguredAwait && NativeTaskCarrierStorageVerifier.CheckExceptionBoundary(shapes, projection,
             root, layout, cancellation) is { } boundary)
         { return Unknown(boundary); }
@@ -80,8 +71,6 @@ internal static class NativeTaskRuntimeCostVerifier
             episode = ResourceExpression.Add(episode, ResourceExpression.Literal(inputs.FreshResolverReferentBytesPerFaultEpisode));
             var runtime = ResourceExpression.Multiply(ResourceExpression.Literal(projection.Children.Length),
                 ResourceExpression.Literal(inputs.SchedulingBytesPerChildStart));
-            // The owned expression attempts one join, even when earlier failure
-            // prevents reaching it. A configured root attempts its sole await.
             runtime = ResourceExpression.Add(runtime, ResourceExpression.Literal(inputs.JoinBytesPerAttempt));
             if (projection.ConfiguredAwait)
             { runtime = ResourceExpression.Add(runtime, ResourceExpression.Literal(inputs.AwaitBytesPerConfiguredAwait)); }

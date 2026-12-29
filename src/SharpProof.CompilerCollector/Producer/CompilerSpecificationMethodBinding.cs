@@ -1,6 +1,5 @@
 namespace SharpProof.CompilerCollector;
 
-// Binds audited method evidence first to compiler symbols, then to Total IR values.
 internal sealed class CompilerSpecificationMethodBinding(
     IrFactory factory, CompilerSpecificationMethodEvidence definition,
     ImmutableArray<IrTypeId> parameters, IrTypeId integerType)

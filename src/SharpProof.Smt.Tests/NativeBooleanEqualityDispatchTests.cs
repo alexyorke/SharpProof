@@ -16,11 +16,14 @@ public sealed class NativeBooleanEqualityDispatchTests
         using var equivalence = context.MkIff(left, right);
         using var equalityDeclaration = equality.FuncDecl;
         using var equivalenceDeclaration = equivalence.FuncDecl;
+
         Assert.That(equalityDeclaration.DeclKind, Is.EqualTo(Z3_decl_kind.Z3_OP_EQ));
         Assert.That(equivalenceDeclaration.DeclKind, Is.EqualTo(Z3_decl_kind.Z3_OP_EQ));
+
         using var difference = context.MkXor(equality, equivalence);
         using var solver = context.MkSolver();
         solver.Assert(difference);
+
         Assert.That(solver.Check(), Is.EqualTo(Status.UNSATISFIABLE));
     }
 
@@ -32,11 +35,14 @@ public sealed class NativeBooleanEqualityDispatchTests
         var right = factory.Variable(factory.CreateVariable("right", factory.BooleanType));
         var equality = factory.Binary(IrBinaryOperator.Equal, left, right);
         var symmetry = factory.Binary(IrBinaryOperator.Equal, right, left);
-        var query = new VerificationQuery(factory,
+        var query = new VerificationQuery(
+            factory,
             [new Assumption(factory, equality, new LoweredJustification(factory.CreateOperation()))],
-            new Goal(factory, symmetry, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)));
+            new Goal(factory, symmetry, ProofDiagnosticKind.Postcondition, new SourceLocationId(0))
+        );
         using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var kernel = new ProofKernel(backend);
+
         Assert.That(await kernel.VerifyAsync(query, TestContext.CurrentContext.CancellationToken), Is.TypeOf<ProvenOutcome>());
     }
 }

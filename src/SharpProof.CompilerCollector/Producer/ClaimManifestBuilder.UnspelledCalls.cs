@@ -1,8 +1,5 @@
-// This census runs only in the build-time compiler collector.
 namespace SharpProof.CompilerCollector;
 
-// Calls the source does not spell: operators and conversions, and the members
-// C# calls for a statement or pattern, such as Dispose or Deconstruct.
 internal sealed partial class ClaimManifestBuilder
 {
     private static readonly ImmutableHashSet<string> s_patternMemberNames = ImmutableHashSet.Create(StringComparer.Ordinal,
@@ -20,7 +17,6 @@ internal sealed partial class ClaimManifestBuilder
                 .Any(static attribute => attribute.AttributeClass?.Name == "InterpolatedStringHandlerAttribute");
     }
 
-    // The methods an operation calls beyond those CallsPrecondition reads.
     private static IEnumerable<IMethodSymbol> UnspelledCallees(IOperation operation, SemanticModel model)
     {
         IEnumerable<IMethodSymbol?> callees = operation switch

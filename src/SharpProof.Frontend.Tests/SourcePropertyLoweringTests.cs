@@ -4,8 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// Source property getters and setters on beforefieldinit types, explicit
-// static constructors, generic types, positional records, and sealed overrides.
 [TestFixture]
 public sealed class SourcePropertyLoweringTests
 {
@@ -164,7 +162,6 @@ public sealed class SourcePropertyLoweringTests
     [TestCase("PositionalRecord Target(PositionalRecord r) => r with { Version = r.Version + 1 };", true)]
     [TestCase("int Target(SealedProp s) { s.X = 4; return s.X; }", true)]
     [TestCase("int Target(SealedProp s) { s.SetViaBase(4); return s.X; }", true)]
-    // BeforeFieldInit properties that touch static state or disallowed shapes must stay refused.
     [TestCase("int Target(InitClass c) => c.ReadsStaticField;", false)]
     [TestCase("int Target(InitClass c) => c.ReadsStaticProp;", false)]
     [TestCase("int Target(InitClass c) => c.ReadsStaticAuto;", false)]
@@ -174,16 +171,25 @@ public sealed class SourcePropertyLoweringTests
     public void SourcePropertyAdmissionMatchesSoundnessRules(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, BeforeFieldInitDeclarations);
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
-        { AdmitsUnknownInitializerCalls = true, AdmitsReferenceParameters = true };
-        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+        };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
-    // Exercise the unexpanded beforefieldinit static-free scan directly with refusesExpansion: true
-    // so every operation kind and boundary (depth, cycle, extern, cache, writes, operators) is verified.
     [TestCase("int Target(InitClass c) => c.IsEmpty ? 1 : 0;", true)]
     [TestCase("int Target(InitClass c) => (c.IsEmpty ? 1 : 0) + (c.IsEmpty ? 2 : 0);", true)]
     [TestCase("int Target(InitClass c) => c.ViaHelper ? 1 : 0;", true)]
@@ -212,13 +218,24 @@ public sealed class SourcePropertyLoweringTests
     public void UnexpandedBeforeFieldInitScanRejectsAllStaticAccessShapes(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, BeforeFieldInitDeclarations);
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
-        { AdmitsUnknownInitializerCalls = true, AdmitsReferenceParameters = true };
-        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true, refusesExpansion: true, unknownInitializerCalls: true);
-        var lowered = new RoslynTotalProgramLowerer(context, TestContext.CurrentContext.CancellationToken, session)
-            .Lower(subject.Graph);
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+        };
+        var session = TotalSourceCallSession.CreatePrepared(
+            subject.Compilation,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true,
+            refusesExpansion: true,
+            unknownInitializerCalls: true
+        );
+        var lowered = new RoslynTotalProgramLowerer(context, TestContext.CurrentContext.CancellationToken, session).Lower(subject.Graph);
+
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
@@ -227,15 +244,21 @@ public sealed class SourcePropertyLoweringTests
     {
         using var subject = TypedProgramSubject.Create(
             "int Target() { var s = new SealedProp(); s.X = 5; int a = s.X; s.SetViaBase(3); return a * 10 + s.X; }",
-            BeforeFieldInitDeclarations);
+            BeforeFieldInitDeclarations
+        );
         var expected = subject.Invoke([]);
         var lowering = subject.LowerSourceCalls();
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var execution = subject.Execute(lowering, []);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ConsumedApproximation, Is.False);
-        Assert.That(execution.ReturnValue!.IntegerNumericValue,
-            Is.EqualTo(new BigInteger(System.Convert.ToInt32(expected, System.Globalization.CultureInfo.InvariantCulture))));
+        Assert.That(
+            execution.ReturnValue!.IntegerNumericValue,
+            Is.EqualTo(new BigInteger(System.Convert.ToInt32(expected, System.Globalization.CultureInfo.InvariantCulture)))
+        );
     }
 
     private const string HeapStructDeclarations = """
@@ -265,8 +288,6 @@ public sealed class SourcePropertyLoweringTests
         }
         """;
 
-    // A getter that is not readonly, on a struct a field or an element holds,
-    // runs as an unknown call: an inlined body could not write `this` back.
     [TestCase("int Target(Holder h) => h.Counter.Next;", true)]
     [TestCase("int Target(Holder h) => h.Counter.Twice;", true)]
     [TestCase("string Target(Holder h) => h.Name.Value;", true)]
@@ -276,13 +297,23 @@ public sealed class SourcePropertyLoweringTests
     public void MutatingGetterOnAStoredStructRunsAsAnUnknownCall(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, HeapStructDeclarations);
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
-        { AdmitsUnknownInitializerCalls = true, AdmitsReferenceParameters = true };
-        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true, unknownInitializerCalls: true);
-        var lowered = new RoslynTotalProgramLowerer(context, TestContext.CurrentContext.CancellationToken, session)
-            .Lower(subject.Graph);
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+        };
+        var session = TotalSourceCallSession.CreatePrepared(
+            subject.Compilation,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true,
+            unknownInitializerCalls: true
+        );
+        var lowered = new RoslynTotalProgramLowerer(context, TestContext.CurrentContext.CancellationToken, session).Lower(subject.Graph);
+
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 }

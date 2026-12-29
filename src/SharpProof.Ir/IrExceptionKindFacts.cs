@@ -2,9 +2,6 @@ namespace SharpProof.Ir;
 
 internal static class IrExceptionKindFacts
 {
-    // The one table from a modeled fault kind to the runtime exception type.
-    // Unknown and Explicit faults are typed only as System.Exception, so only
-    // handlers for Exception or Object catch them.
     internal static string MetadataName(IrExceptionKind kind)
     {
         return kind switch

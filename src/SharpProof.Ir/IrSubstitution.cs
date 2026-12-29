@@ -53,9 +53,6 @@ internal static class IrSubstitution
             out _);
     }
 
-    // Substitutes variables and rebuilds each element or field read,
-    // bottom-up, from the original read and its rewritten operands; a null
-    // result rebuilds it as usual.
     internal static IrTerm SubstituteWithReads(
         IrFactory factory,
         IrTerm root,
@@ -103,9 +100,6 @@ internal static class IrSubstitution
         ArgumentNullGuard.NotNull(roots, nameof(roots));
         ArgumentNullGuard.NotNull(replacements, nameof(replacements));
 
-        // IReadOnlyList is a caller-owned view, not an immutable snapshot.
-        // Validate and process the same materialized roots so a changing view
-        // cannot substitute terms that were never checked for factory ownership.
         var rootSnapshot = roots.ToImmutableArray();
         foreach (var root in rootSnapshot)
         {
@@ -135,8 +129,6 @@ internal static class IrSubstitution
         return result.MoveToImmutable();
     }
 
-    // One term with variables replaced, for a caller that rebuilds many in the
-    // order they were made. memo keeps what each became.
     internal static IrTerm Replace(IrFactory factory, IrTerm term, Dictionary<IrVarId, IrTerm> replacements,
         Dictionary<IrId, IrTerm> memo)
     {
@@ -151,9 +143,6 @@ internal static class IrSubstitution
         IrFactory factory,
         IReadOnlyDictionary<IrVarId, IrTerm> replacements)
     {
-        // Materialize the caller-supplied view once. IReadOnlyDictionary is an
-        // interface, not an immutable snapshot; validation and rewriting must
-        // operate on the same mapping.
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         var replacementMap = new Dictionary<IrVarId, IrTerm>(replacements.Count);
         var replacementOrder = new List<KeyValuePair<IrVarId, IrTerm>>(replacements.Count);

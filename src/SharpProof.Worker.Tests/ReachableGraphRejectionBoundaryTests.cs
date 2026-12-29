@@ -14,8 +14,10 @@ public sealed class ReachableGraphRejectionBoundaryTests
     public void CheckedArtifactApisKeepReachableGraphRejectionBoundary(string mutation)
     {
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
-            "using SharpProof.Attributes; static class Subject { [ZeroAllocations] public static int Target(int value) => value + 1; }");
+            "using SharpProof.Attributes; static class Subject { [ZeroAllocations] public static int Target(int value) => value + 1; }"
+        );
         var graph = artifact.ReachableSource!.Bodies.Single().Graph!;
+
         Assert.That(graph, Is.Not.Null);
         switch (mutation)
         {
@@ -30,14 +32,52 @@ public sealed class ReachableGraphRejectionBoundaryTests
                 break;
             case "valid":
                 CompilerManifestArtifactJson.Validate(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken);
-                var payload = CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken);
-                Assert.That(CompilerManifestArtifactJson.Deserialize(payload, cancellationToken: TestContext.CurrentContext.CancellationToken).ReachableSource!.Bodies, Has.Length.EqualTo(1));
+                var payload = CompilerManifestArtifactJson.Serialize(
+                    artifact,
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                );
+                Assert.That(
+                    CompilerManifestArtifactJson
+                        .Deserialize(payload, cancellationToken: TestContext.CurrentContext.CancellationToken)
+                        .ReachableSource!.Bodies,
+                    Has.Length.EqualTo(1)
+                );
                 return;
         }
-        { artifact = artifact with { ReachableSource = artifact.ReachableSource! with { Bodies = artifact.ReachableSource!.Bodies.ReplaceReference(artifact.ReachableSource!.Bodies.Single(), artifact.ReachableSource!.Bodies.Single() with { Graph = graph }) } }; }
-        var malformed = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.Throws<JsonException>(new Action(() => CompilerManifestArtifactJson.Deserialize(malformed, cancellationToken: TestContext.CurrentContext.CancellationToken)));
-        Assert.Throws<JsonException>(new Action(() => CompilerManifestArtifactJson.Validate(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)));
-        Assert.Throws<JsonException>(new Action(() => CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)));
+        {
+            artifact = artifact with
+            {
+                ReachableSource = artifact.ReachableSource! with
+                {
+                    Bodies = artifact.ReachableSource!.Bodies.ReplaceReference(
+                        artifact.ReachableSource!.Bodies.Single(),
+                        artifact.ReachableSource!.Bodies.Single() with
+                        {
+                            Graph = graph,
+                        }
+                    ),
+                },
+            };
+        }
+        var malformed = CompilerManifestArtifactJson.SerializeProducerValidated(
+            artifact,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.Throws<JsonException>(
+            new Action(() =>
+                CompilerManifestArtifactJson.Deserialize(malformed, cancellationToken: TestContext.CurrentContext.CancellationToken)
+            )
+        );
+        Assert.Throws<JsonException>(
+            new Action(() =>
+                CompilerManifestArtifactJson.Validate(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
+            )
+        );
+        Assert.Throws<JsonException>(
+            new Action(() =>
+                CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
+            )
+        );
     }
 }

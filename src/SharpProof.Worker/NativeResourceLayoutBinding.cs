@@ -20,7 +20,6 @@ internal sealed class NativeResourceLayoutBinding
         { return null; }
         var identities = candidates.Select(static reference => reference.Identity)
             .Distinct(StringComparer.Ordinal).ToArray();
-        // One core-library identity is captured for this layout dependency.
         if (identities.Length != 1 || candidates.Any(static reference => reference.Modules is not { Length: 1 } || reference.Modules[0] is null || !WorkerProtocolJson.IsSha256(reference.Modules[0].Sha256)))
         { return null; }
         var hashes = candidates.Select(static reference => reference.Modules[0].Sha256)

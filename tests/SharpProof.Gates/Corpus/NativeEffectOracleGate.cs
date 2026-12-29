@@ -40,9 +40,6 @@ internal sealed record NativeEffectOracleReport(string UniverseSha256, int Unive
     public ImmutableArray<NativeEffectOracleRow> Rows { get; init; } = Rows.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Rows)) : Rows;
 }
 
-// Checks the worker's effect verdicts on the pinned open-source methods
-// against independent oracles: compiled IL, and the compiled method run on
-// each refutation's witness. It never publishes worker authority.
 internal static class NativeEffectOracleGate
 {
     private const int WholeSourceBatchSize = 100;
@@ -52,7 +49,7 @@ internal static class NativeEffectOracleGate
     {
         var wall = Stopwatch.StartNew();
         ArgumentNullException.ThrowIfNull(root);
-        var document = OpenSourceCorpusCatalog.Load(root);
+        var document = await OpenSourceCorpusCatalog.LoadAsync(root, cancellationToken).ConfigureAwait(false);
         if (wholeSource != null)
         { document = ExpandToWholeSource(document, wholeSource, cancellationToken); }
         if (maximumMethods < 0 || maximumMethods > document.Methods.Length)
@@ -64,11 +61,7 @@ internal static class NativeEffectOracleGate
             Methods = [.. document.Methods.OrderBy(method => method.Id, StringComparer.Ordinal)
                 .Take(maximumMethods == 0 ? document.Methods.Length : maximumMethods)]
         };
-        // Each source is its own assembly; merge the per-source reports.
         var reports = ImmutableArray.CreateBuilder<NativeEffectOracleReport>();
-        // Claims on every method of a whole source can exceed the compiler
-        // manifest's size limit, so a whole source is verified in batches and
-        // adaptively split if lowered evidence still outgrows the 32 MiB cap.
         var batches = wholeSource == null
             ? [selected]
             : selected.Methods.Chunk(WholeSourceBatchSize).Select(batch => selected with { Methods = [.. batch] }).ToImmutableArray();
@@ -186,8 +179,6 @@ internal static class NativeEffectOracleGate
             exception.Message.Contains("byte limit", StringComparison.Ordinal);
     }
 
-    // The universe of one pinned source alone, widened from its selected
-    // methods to every method declaration the importer could have selected.
     internal static OpenSourceCorpusDocument ExpandToWholeSource(
         OpenSourceCorpusDocument document, string sourceId, CancellationToken cancellationToken)
     {
@@ -292,61 +283,45 @@ internal static class NativeEffectOracleGate
             ? EffectSummaryFixpoint.ComputeValidated(source, cancellationToken)
             : ImmutableSortedDictionary<string, SourceEffectSummary>.Empty;
         var owned = preparations.ToImmutableDictionary(preparation => preparation.Entry.CallableId, StringComparer.Ordinal);
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, cancellationToken).ConfigureAwait(false);
         var orderedIds = methodIds.OrderBy(static id => id, StringComparer.Ordinal).ToImmutableArray();
-        var slots = CorpusExecutionDefaults.OracleVerificationSlots;
-        var verifiedEntries = await Task.WhenAll(orderedIds.Select(async id =>
-        {
-            await slots.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var target = targets[id];
-                var preparation = owned[target.Entry.CallableId];
-                var claim = preparation.EffectClaims.Single(claim => claim.ContractKind == (summary ? WorkerEffectContractKind.EffectContract
-                    : capabilities ? WorkerEffectContractKind.AllowedCapabilities
-                    : purity ? WorkerEffectContractKind.EnforcePure : allocations
-                    ? WorkerEffectContractKind.ZeroAllocations : WorkerEffectContractKind.DoesNotThrow));
-                var evidence = summary
-                    ? await NativeEffectSiteVerifier.VerifyEffectContractAsync(preparation, new WorkerBudgets(), cancellationToken).ConfigureAwait(false)
-                    : capabilities
-                    ? await NativeEffectSiteVerifier.VerifyCapabilitiesAsync(preparation, new WorkerBudgets(), cancellationToken).ConfigureAwait(false)
-                    : purity
-                    ? await NativeEffectSiteVerifier.VerifyPurityAsync(preparation, new WorkerBudgets(), cancellationToken).ConfigureAwait(false)
-                    : allocations
-                    ? await NativeEffectSiteVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken).ConfigureAwait(false)
-                    : (await NativeExceptionEffectVerifier.VerifyClaimsAsync(preparation, new WorkerBudgets(), cancellationToken).ConfigureAwait(false))[claim.ClaimId];
-                var outcome = evidence.Outcome switch
-                {
-                    ProvenOutcome => WorkerClaimOutcome.Proven,
-                    RefutedOutcome => WorkerClaimOutcome.Refuted,
-                    _ => WorkerClaimOutcome.Unknown
-                };
-                RequireReplayValidatedWitness(evidence, allocations, purity, capabilities, summary);
-                return (Id: id, Target: target, Preparation: preparation, Evidence: evidence, Outcome: outcome);
-            }
-            finally
-            {
-                slots.Release();
-            }
-        })).ConfigureAwait(false);
-
         using var oracle = new NativeExceptionWitnessOracle(compilation);
         using var allocationOracle = new NativeAllocationWitnessOracle(compilation);
         var rows = ImmutableArray.CreateBuilder<NativeEffectOracleRow>(orderedIds.Length);
-        foreach (var (id, target, preparation, evidence, outcome) in verifiedEntries)
+        var budgets = new WorkerBudgets();
+        foreach (var id in orderedIds)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var target = targets[id];
+            var preparation = owned[target.Entry.CallableId];
+            var claim = preparation.EffectClaims.Single(claim => claim.ContractKind == (summary ? WorkerEffectContractKind.EffectContract
+                : capabilities ? WorkerEffectContractKind.AllowedCapabilities
+                : purity ? WorkerEffectContractKind.EnforcePure : allocations
+                ? WorkerEffectContractKind.ZeroAllocations : WorkerEffectContractKind.DoesNotThrow));
+            var evidence = summary
+                ? await NativeEffectSiteVerifier.VerifyEffectContractAsync(preparation, budgets, cancellationToken).ConfigureAwait(false)
+                : capabilities
+                ? await NativeEffectSiteVerifier.VerifyCapabilitiesAsync(preparation, budgets, cancellationToken).ConfigureAwait(false)
+                : purity
+                ? await NativeEffectSiteVerifier.VerifyPurityAsync(preparation, budgets, cancellationToken).ConfigureAwait(false)
+                : allocations
+                ? await NativeEffectSiteVerifier.VerifyAsync(preparation, budgets, cancellationToken).ConfigureAwait(false)
+                : (await NativeExceptionEffectVerifier.VerifyClaimsAsync(preparation, budgets, cancellationToken).ConfigureAwait(false))[claim.ClaimId];
+            var outcome = evidence.Outcome switch
+            {
+                ProvenOutcome => WorkerClaimOutcome.Proven,
+                RefutedOutcome => WorkerClaimOutcome.Refuted,
+                _ => WorkerClaimOutcome.Unknown
+            };
+            RequireReplayValidatedWitness(evidence, allocations, purity, capabilities, summary);
             var checkAllocation = allocations || summary && evidence.AllocationWitness != null;
-            // Native verifier refutations carry the replay-validated witness
-            // family selected by each effect mode's maintained producer.
             var allocationObservation = checkAllocation && outcome is WorkerClaimOutcome.Proven or WorkerClaimOutcome.Refuted
                 ? allocationOracle.Check(target.Method, preparation.Total ?? throw new InvalidDataException("A native effect verdict has no total body to replay."), evidence, outcome, cancellationToken) : null;
             var writeObservation = summary && outcome == WorkerClaimOutcome.Refuted && evidence.WriteWitness != null
                 ? NativeStaticWriteWitnessOracle.Check(compilation, target.Method, preparation.Total ?? throw new InvalidDataException("A native effect verdict has no total body to replay."), evidence, cancellationToken) : null;
             var runtime = writeObservation?.RuntimeOracle ?? (summary && evidence.LockWitness != null ? "LockOracleNotRun"
                 : capabilities ? "CapabilityOracleNotRun" : purity ? "PurityOracleNotRun" : checkAllocation ? allocationObservation?.RuntimeOracle ?? "NotRun" : outcome == WorkerClaimOutcome.Refuted
-                ? oracle.Check(target.Method, preparation.Total ?? throw new InvalidDataException("A native effect verdict has no total body to replay."), evidence.EntryModel, evidence.ExceptionWitness!, cancellationToken)
+                ? await oracle.CheckAsync(target.Method, preparation.Total ?? throw new InvalidDataException("A native effect verdict has no total body to replay."), evidence.EntryModel, evidence.ExceptionWitness!, cancellationToken).ConfigureAwait(false)
                 : "NotRun");
             rows.Add(new(id, preparation.Entry.CallableId, outcome, evidence.Reason,
                 preparation.Total != null, preparation.Total?.IsBodyAbstraction == true,
@@ -367,8 +342,6 @@ internal static class NativeEffectOracleGate
         };
     }
 
-    // Raw-result admission only: rejects a refutation without the selected effect
-    // witness family. Passing this check grants no effect verdict or ownership.
     internal static void RequireReplayValidatedWitness(PassiveCallableCheckResult evidence,
         bool allocations = false, bool purity = false, bool capabilities = false, bool summary = false)
     {
@@ -387,8 +360,6 @@ internal static class NativeEffectOracleGate
             rows.Select(row => row.MethodId).Distinct(StringComparer.Ordinal).Count() != rows.Length)
         { throw new ArgumentException("Oracle rows do not define a unique covered universe.", nameof(rows)); }
         var runtimeContradictions = rows.Count(row => row.RuntimeOracle == "Contradiction");
-        // Passed means no observed runtime contradiction. Unsupported or
-        // unchanged write observations remain visible gaps in the rows.
         return new(universeSha256, universeMethodCount, rows.Length, rows.Length == universeMethodCount,
             rows.Count(row => row.NativeOutcome == WorkerClaimOutcome.Proven), rows.Count(row => row.NativeOutcome == WorkerClaimOutcome.Refuted),
             rows.Count(row => row.RuntimeOracle == "Confirmed"), runtimeContradictions, wallSeconds, rows,

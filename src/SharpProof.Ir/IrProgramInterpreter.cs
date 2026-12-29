@@ -121,7 +121,6 @@ internal sealed class IrProgramInterpreter(IrFactory factory)
         while (steps < maximumSteps)
         {
             var block = program.GetBlock(current);
-            // A block's final instruction always returns or transfers control.
             for (var instructionIndex = 0; ; instructionIndex++)
             {
                 var instruction = block.Instructions[instructionIndex];
@@ -179,7 +178,6 @@ internal sealed class IrProgramInterpreter(IrFactory factory)
         internal IrValue? CompletedValue;
     }
 
-    // Original cases 4
     internal static IrProgramExecutionResult? ExecuteCondition(IrInstruction instruction, ref ExecutionState state)
     {
         state = RepositoryParameterGuard.ValidateInitialized(state, state.Interpreter is null || state.Values is null || state.Occurrences is null || state.Current.IsDefault, nameof(state), "Value must be initialized.");
@@ -208,7 +206,6 @@ internal sealed class IrProgramInterpreter(IrFactory factory)
         return null;
     }
 
-    // Original cases 11
     internal static IrProgramExecutionResult? ExecuteMemory(IrInstruction instruction, ref ExecutionState state)
     {
         state = RepositoryParameterGuard.ValidateInitialized(state, state.Interpreter is null || state.Values is null || state.Occurrences is null || state.Current.IsDefault, nameof(state), "Value must be initialized.");
@@ -460,12 +457,10 @@ internal sealed partial class IrAllocationInstruction
             var size = state.Interpreter.Evaluate(length, state.Values, state.CancellationToken);
             if (size.Status != IrEvaluationStatus.Value)
             { return IrProgramInterpreter.FromEvaluation(size, this, state.Values, state.Steps); }
-            // Compare as BigInteger: a narrowing cast would wrap or throw on huge lengths.
             var requestedLength = size.Value!.IntegerNumericValue;
             var isString = state.Interpreter._factory.GetTypeInfo(this.AllocatedType).Kind == IrTypeKind.String;
             if (requestedLength < 0)
             { return IrProgramInterpreter.FromEvaluation(IrEvaluationResult.FromException(isString ? IrExceptionKind.ArgumentOutOfRange : IrExceptionKind.Overflow, "An allocation length was negative."), this, state.Values, state.Steps); }
-            // This bounds concrete replay work, never the symbolic input domain.
             if (requestedLength > state.MaximumSteps - state.Steps)
             { return IrProgramInterpreter.Result(IrProgramExecutionStatus.StepLimit, null, state.Values, state.Steps); }
             var count = (int)requestedLength;
@@ -562,7 +557,6 @@ internal sealed partial class IrWriteInstruction
             if (element.Status != IrEvaluationStatus.Value)
             { return IrProgramInterpreter.FromEvaluation(element, this, state.Values, state.Steps); }
             state.CompletedValue = element.Value;
-            // The lowering guards the store, so an invalid one is not C#.
             if (this.Field is { } keyedField && position != null && target.Value!.Kind == IrValueKind.Reference)
             { state.Values.Heap.StoreKeyedField(target.Value, keyedField, position.Value!, element.Value!); }
             else if (position != null)
@@ -664,9 +658,6 @@ internal sealed partial class IrCallInstruction
         if (this is IrCallInstruction { Target: null } opaqueCall &&
             state.CallHost == null && state.ReplayOptions != null)
         {
-            // Results and exceptions have separate approximation
-            // havocs. Operands still run, and a writer forgets current
-            // contents until an exact store supplies a demanded cell.
             if (interpreter.EvaluateCallOperands(opaqueCall.Receiver, opaqueCall.Arguments, null, values,
                     "The call receiver is null.", cancellationToken) is { } operandFailure)
             { return IrProgramInterpreter.FromEvaluation(operandFailure, opaqueCall, values, state.Steps); }
@@ -733,8 +724,6 @@ internal sealed partial class IrHavocInstruction
             }
             return null;
         }
-        // As for an unknown call that writes: forget current contents until an
-        // exact store supplies a demanded cell.
         if (state.ReplayOptions != null && this.HavocKind == IrHavocKind.Memory &&
             this.Origin == IrHavocOrigin.Approximation)
         {

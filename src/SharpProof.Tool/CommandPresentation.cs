@@ -4,7 +4,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Tool;
 
-// Command output is a separate, versioned projection. It never supplies worker proof authority.
 internal sealed class CommandPresentation
 {
     internal const string SchemaName = "SharpProof.CommandPresentation";

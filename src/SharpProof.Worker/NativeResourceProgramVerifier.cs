@@ -17,8 +17,6 @@ internal sealed record NativeResourceProgramCheck(NativeResourceCost? Cost, stri
     internal bool LowerDomainVerified => Verified && LowerDomainUnknownReason is null;
 }
 
-// This checks the closed resource semantics, not producer-computed bounds.
-// External source ownership still requires the validated compiler envelope.
 internal static class NativeResourceProgramVerifier
 {
     private static readonly NativeResourceCost Zero = new(ResourceExpression.Zero, ResourceExpression.Zero, ResourceExpression.Zero);
@@ -115,10 +113,6 @@ internal static class NativeResourceProgramVerifier
         }
     }
 
-    // Lower envelopes are source-size ranges, not verdicts. Validate their
-    // ownership above and ordering here, then derive the least guaranteed work.
-    // A branch contributes only a bound valid on both arms. Counter envelopes
-    // and recursive prefixes therefore cannot inherit a parent's upper cost.
     private static NativeResourceCost VisitLower(ResourceProgram program, CancellationToken cancellation)
     {
         program = ArgumentNullGuard.NotNull(program, nameof(program));
@@ -156,8 +150,6 @@ internal static class NativeResourceProgramVerifier
                     !ResourceBoundOrder.Proves(rank.LowerLimit, rank.Limit, cancellation))
                 { throw new InvalidDataException("ResourceLowerRankUnproved"); }
                 var body = VisitLower(program.Children[0], cancellation);
-                // Recurrence prefixes still use the entry-size upper environment.
-                // Until a per-activation lower environment is certified, retain zero.
                 if (program.RepeatKind == ResourceRepeatKind.TailRecurrence)
                 { return Zero; }
                 var count = rank.Kind switch

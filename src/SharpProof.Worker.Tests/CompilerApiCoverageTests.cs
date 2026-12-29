@@ -13,15 +13,22 @@ namespace SharpProof.Worker.Test;
 public sealed class CompilerApiCoverageTests
 {
     private static readonly CSharpCompilation Compilation = TestCompilation.CreateExact(
-        "Pr275CompilerApi", [("Subject.cs", """
-            using SharpProof.Attributes;
-            internal static class Subject {
-                internal static int Identity(int value) {
-                    Contract.Ensures(Contract.Result<int>() == value);
-                    return value;
+        "Pr275CompilerApi",
+        [
+            (
+                "Subject.cs",
+                """
+                using SharpProof.Attributes;
+                internal static class Subject {
+                    internal static int Identity(int value) {
+                        Contract.Ensures(Contract.Result<int>() == value);
+                        return value;
+                    }
                 }
-            }
-            """)]);
+                """
+            ),
+        ]
+    );
 
     [TestCase("entry", "compilation")]
     [TestCase("entry", "target")]
@@ -35,43 +42,59 @@ public sealed class CompilerApiCoverageTests
     [TestCase("initialization", "type")]
     public void TotalSourceLoweringRequiresItsInputs(string api, string missing)
     {
-        System.ArgumentNullException.ThrowIfNull(api);
-        System.ArgumentNullException.ThrowIfNull(missing);
+        ArgumentNullException.ThrowIfNull(api);
+        ArgumentNullException.ThrowIfNull(missing);
+
         var target = new ClaimManifestBuilder(Compilation).Build().Targets.Values.Single();
         var trees = CompilerCompilationCapture.CaptureTrees(Compilation, default);
         var packs = CompilerSpecificationPackProvider.ResolveConfiguration(null);
         var type = Compilation.GetTypeByMetadataName("Subject")!;
 
-        var exception = Assert.Throws<ArgumentNullException>((Action)(() =>
-        {
-            switch (api)
-            {
-                case "entry":
-                    _ = CompilerTotalCallableLowerer.PrepareEntry(
-                        missing == "compilation" ? null! : Compilation,
-                        missing == "target" ? null! : target,
-                        missing == "capturedTrees" ? default(ImmutableArray<CompilerSyntaxTreeSnapshot>) : trees.ToImmutableArray(), default);
-                    break;
-                case "callable":
-                    _ = CompilerTotalCallableLowerer.Prepare(
-                        missing == "compilation" ? null! : Compilation,
-                        missing == "target" ? null! : target,
-                        missing == "capturedTrees" ? default(ImmutableArray<CompilerSyntaxTreeSnapshot>) : trees.ToImmutableArray(), null, packs, default);
-                    break;
-                case "callers":
-                    _ = CompilerTotalCallableLowerer.PrepareShadowCallers(
-                        missing == "compilation" ? null! : Compilation, WorkerFeatureSet.All,
-                        missing == "capturedTrees" ? default(ImmutableArray<CompilerSyntaxTreeSnapshot>) : trees.ToImmutableArray(), null, packs, default);
-                    break;
-                case "initialization":
-                    _ = CompilerTotalCallableLowerer.HasNoEffectEntryInitialization(
-                        missing == "compilation" ? null! : Compilation,
-                        missing == "type" ? null! : type, default);
-                    break;
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(api));
-            }
-        }));
+        var exception = Assert.Throws<ArgumentNullException>(
+            () =>
+                {
+                    switch (api)
+                    {
+                        case "entry":
+                            _ = CompilerTotalCallableLowerer.PrepareEntry(
+                                missing == "compilation" ? null! : Compilation,
+                                missing == "target" ? null! : target,
+                                missing == "capturedTrees" ? default(ImmutableArray<CompilerSyntaxTreeSnapshot>) : trees.ToImmutableArray(),
+                                default
+                            );
+                            break;
+                        case "callable":
+                            _ = CompilerTotalCallableLowerer.Prepare(
+                                missing == "compilation" ? null! : Compilation,
+                                missing == "target" ? null! : target,
+                                missing == "capturedTrees" ? default(ImmutableArray<CompilerSyntaxTreeSnapshot>) : trees.ToImmutableArray(),
+                                null,
+                                packs,
+                                default
+                            );
+                            break;
+                        case "callers":
+                            _ = CompilerTotalCallableLowerer.PrepareShadowCallers(
+                                missing == "compilation" ? null! : Compilation,
+                                WorkerFeatureSet.All,
+                                missing == "capturedTrees" ? default(ImmutableArray<CompilerSyntaxTreeSnapshot>) : trees.ToImmutableArray(),
+                                null,
+                                packs,
+                                default
+                            );
+                            break;
+                        case "initialization":
+                            _ = CompilerTotalCallableLowerer.HasNoEffectEntryInitialization(
+                                missing == "compilation" ? null! : Compilation,
+                                missing == "type" ? null! : type,
+                                default
+                            );
+                            break;
+                        default:
+                            throw new ArgumentOutOfRangeException(nameof(api));
+                    }
+                }
+        );
 
         Assert.That(exception!.ParamName, Is.EqualTo(missing));
     }
@@ -83,21 +106,34 @@ public sealed class CompilerApiCoverageTests
         var target = new ClaimManifestBuilder(Compilation).Build().Targets.Values.Single();
         var trees = CompilerCompilationCapture.CaptureTrees(Compilation, default).ToImmutableArray();
         var packs = CompilerSpecificationPackProvider.ResolveConfiguration(null);
-        var exception = Assert.Throws<ArgumentNullException>((Action)(() =>
-        {
-            if (shadow)
-            {
-                _ = CompilerTotalCallableLowerer.PrepareShadowCallers(
-                    Compilation, WorkerFeatureSet.All, trees,
-                    default(ImmutableArray<CompilerReferenceSnapshot>), packs, default);
-            }
-            else
-            {
-                _ = CompilerTotalCallableLowerer.Prepare(
-                    Compilation, target, trees,
-                    default(ImmutableArray<CompilerReferenceSnapshot>), packs, default);
-            }
-        }));
+
+        var exception = Assert.Throws<ArgumentNullException>(
+            () =>
+                {
+                    if (shadow)
+                    {
+                        _ = CompilerTotalCallableLowerer.PrepareShadowCallers(
+                            Compilation,
+                            WorkerFeatureSet.All,
+                            trees,
+                            default(ImmutableArray<CompilerReferenceSnapshot>),
+                            packs,
+                            default
+                        );
+                    }
+                    else
+                    {
+                        _ = CompilerTotalCallableLowerer.Prepare(
+                            Compilation,
+                            target,
+                            trees,
+                            default(ImmutableArray<CompilerReferenceSnapshot>),
+                            packs,
+                            default
+                        );
+                    }
+                }
+        );
         Assert.That(exception!.ParamName, Is.EqualTo("capturedReferences"));
     }
 
@@ -113,23 +149,26 @@ public sealed class CompilerApiCoverageTests
 
         Assert.That(entry, Is.Not.Null);
         Assert.That(callable, Is.Not.Null);
-        Assert.That(CompilerTotalCallableLowerer.HasNoEffectEntryInitialization(
-            Compilation, target.Method.ContainingType, default), Is.True);
+        Assert.That(
+            CompilerTotalCallableLowerer.HasNoEffectEntryInitialization(Compilation, target.Method.ContainingType, default),
+            Is.True
+        );
     }
 
     [Test]
     public void MissingCompilerConstructionInputsReportTheirArgumentNames()
     {
         var packs = CompilerSpecificationPackProvider.ResolveConfiguration(null);
-        var compilationError = Assert.Throws<ArgumentNullException>((Action)(() =>
-            _ = new CompilerCallableLowerer(null!, packs)));
-        var packsError = Assert.Throws<ArgumentNullException>((Action)(() =>
-            _ = new CompilerCallableLowerer(Compilation,
-                (CompilerSpecificationPackConfiguration)null!)));
-        var optionsError = Assert.Throws<ArgumentNullException>((Action)(() =>
-            _ = CompilerOptionWireMappings.ReadInternalBoolean((CSharpCompilationOptions)null!, "ReferencesSupersedeLowerVersions")));
-        var locationError = Assert.Throws<ArgumentNullException>((Action)(() =>
-            CompilerSourceCoordinates.RememberTree(null!, 0)));
+
+        var compilationError = Assert.Throws<ArgumentNullException>(() => _ = new CompilerCallableLowerer(null!, packs));
+        var packsError = Assert.Throws<ArgumentNullException>(
+            () => _ = new CompilerCallableLowerer(Compilation, (CompilerSpecificationPackConfiguration)null!)
+        );
+        var optionsError = Assert.Throws<ArgumentNullException>(
+            () =>
+                    _ = CompilerOptionWireMappings.ReadInternalBoolean((CSharpCompilationOptions)null!, "ReferencesSupersedeLowerVersions")
+        );
+        var locationError = Assert.Throws<ArgumentNullException>(() => CompilerSourceCoordinates.RememberTree(null!, 0));
 
         Assert.That(compilationError!.ParamName, Is.EqualTo("compilation"));
         Assert.That(packsError!.ParamName, Is.EqualTo("specificationPackAuthority"));

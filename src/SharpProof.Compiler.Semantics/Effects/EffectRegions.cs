@@ -55,7 +55,7 @@ internal readonly record struct EffectRegionId : IComparable<EffectRegionId>
         get;
     }
 
-    public int CompareTo(EffectRegionId other /* SPINT001: all values valid - every constructed region and default receiver region are valid */)
+    public int CompareTo(EffectRegionId other)
     {
         return Kind.CompareTo(other.Kind) is var kind && kind != 0 ? kind : Ordinal.CompareTo(other.Ordinal);
     }
@@ -95,7 +95,7 @@ internal readonly struct EffectRegionSet : IEquatable<EffectRegionSet>
         };
     }
 
-    public static EffectRegionSet Create(EffectRegionId region /* SPINT001: all values valid - every constructed region and default receiver region are valid */)
+    public static EffectRegionSet Create(EffectRegionId region)
     {
         return region.Kind == EffectRegionKind.Unknown
             ? Unknown
@@ -167,7 +167,7 @@ internal readonly struct EffectRegionSet : IEquatable<EffectRegionSet>
 
     public override int GetHashCode()
     {
-        return Regions.Aggregate(17, static (hash, region /* SPINT001: all values valid - every constructed region and default receiver region are valid */) => unchecked(hash * 31 + region.GetHashCode()));
+        return Regions.Aggregate(17, static (hash, region) => unchecked(hash * 31 + region.GetHashCode()));
     }
 
     public static bool operator ==(EffectRegionSet left, EffectRegionSet right)

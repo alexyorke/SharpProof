@@ -35,19 +35,15 @@ internal sealed record MetadataProgramFuzzResult(int Cases, int Agreements, int 
     public ImmutableArray<FuzzFailure> Failures { get; init; } = Failures.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Failures)) : Failures;
 }
 
-// Qualify the implementation-IL route through its real producer and decoder.
-// Generated library bodies have no exception regions; caller handlers remain
-// source IR. This does not qualify reference IL or module initialization.
 internal static class MetadataProgramDifferentialOracle
 {
     private const int CompilationBatchSize = 280;
 
     internal static async Task<MetadataProgramFuzzResult> RunAsync(int cases, int seed, CancellationToken cancellationToken,
-        Action<string, long>? timingSink = null, int maximumParallelism = FuzzOptions.DefaultMaximumParallelism)
+        Action<string, long>? timingSink = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(cases, 1);
-        ArgumentOutOfRangeException.ThrowIfLessThan(maximumParallelism, 1);
-        var replay = new MetadataProgramSourceReplay(seed, timingSink, maximumParallelism);
+        var replay = new MetadataProgramSourceReplay(seed, timingSink);
         var random = new Random(seed);
         var typeMask = 0;
         var recipeMask = 0;

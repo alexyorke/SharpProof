@@ -4,9 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend;
 
-// `receiver[^n]`, `receiver[index]`, `receiver[a..b]` and `receiver[range]`
-// on spans, memories, lists, arrays and other indexable/sliceable types in the
-// verified body. String indexing/slicing stays with StringSlices.cs.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     private TotalBodyValue? ImplicitIndexerRead(IImplicitIndexerReferenceOperation access, IrBlockId block, int depth)
@@ -58,8 +55,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return EmitOpaqueCall(access, indexerMethod, callArgs.MoveToImmutable(), block, null, effects);
     }
 
-    // The receiver and its length determine the index before the value runs.
-    // The setter can fault after the value, even if it changed that length.
     private TotalBodyValue? StringBuilderFromEndStore(ISimpleAssignmentOperation store, IImplicitIndexerReferenceOperation target,
         IrBlockId block, int depth)
     {
@@ -91,9 +86,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return EmitOpaqueCall(store, setter, [receiver.Value, index, value.Value], value.Continuation, value.Value, IrOpaqueCallEffects.All);
     }
 
-    // `array[^n]` and `array[index]` on a one-dimensional array, where Roslyn
-    // represents the element read as an IArrayElementReferenceOperation with a
-    // System.Index operand.
     private TotalBodyValue? ArrayIndexRead(IArrayElementReferenceOperation access, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -170,11 +162,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return true;
     }
 
-    // C# promotes uint % int to long. Every successful remainder still fits
-    // in int, even with int.MinValue as divisor. Narrow only after evaluating
-    // the division, so a zero divisor faults before the array is checked.
-    // An unsigned 64-bit value shifted right by 33 through 63 positions
-    // has at most 31 bits left. Exclude counts whose masking could wrap.
     private bool IsBoundedWideIndexRead(IArrayElementReferenceOperation access)
     {
         access = RepositoryParameterGuard.NotNull(access, nameof(access));

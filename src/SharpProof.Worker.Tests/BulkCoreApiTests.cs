@@ -19,7 +19,7 @@ namespace SharpProof.Worker.Test;
 public sealed class BulkCoreApiTests
 {
     [Test]
-    public void OperationAncestorsFollowsTheCompilerOwnedParentChainAndRejectsNull()
+    public async Task OperationAncestorsFollowsTheCompilerOwnedParentChainAndRejectsNull()
     {
         var compilation = Compile(
             "Pr275BulkAncestors",
@@ -33,10 +33,11 @@ public sealed class BulkCoreApiTests
                     return Identity(value);
                 }
             }
-            """).Compilation;
+            """
+        ).Compilation;
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var invocationSyntax = tree.GetRoot()
+        var invocationSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
             .OfType<InvocationExpressionSyntax>()
             .Single();
@@ -47,14 +48,13 @@ public sealed class BulkCoreApiTests
             expectedBuilder.Add(parent);
         }
 
-        AssertArgumentNull(
-            "operation",
-            () => OperationAncestors.Of(null!));
+        AssertArgumentNull("operation", () => OperationAncestors.Of(null!));
+
         Assert.That(OperationAncestors.Of(operation), Is.EqualTo(expectedBuilder.ToImmutable()));
     }
 
     [Test]
-    public void CallableSubsetClassifiesCompilerSymbolsAndDeclarationShapes()
+    public async Task CallableSubsetClassifiesCompilerSymbolsAndDeclarationShapes()
     {
         var compilation = Compile(
             "Pr275BulkCallableSubset",
@@ -74,30 +74,30 @@ public sealed class BulkCoreApiTests
 
                 public delegate int Callback(int value);
             }
-            """).Compilation;
+            """
+        ).Compilation;
         var fixture = compilation.GetTypeByMetadataName("Fixture")!;
         var plain = fixture.GetMembers("Plain").OfType<IMethodSymbol>().Single();
-        var plainDeclaration = (MethodDeclarationSyntax)plain.DeclaringSyntaxReferences.Single()
-            .GetSyntax(TestContext.CurrentContext.CancellationToken);
+        var plainDeclaration = (MethodDeclarationSyntax)
+            await plain.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         var dynamicMethod = fixture.GetMembers("DynamicArgument").OfType<IMethodSymbol>().Single();
-        var dynamicDeclaration = (MethodDeclarationSyntax)dynamicMethod.DeclaringSyntaxReferences.Single()
-            .GetSyntax(TestContext.CurrentContext.CancellationToken);
+        var dynamicDeclaration = (MethodDeclarationSyntax)
+            await dynamicMethod.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         var refLikeMethod = fixture.GetMembers("RefLikeArgument").OfType<IMethodSymbol>().Single();
-        var refLikeDeclaration = (MethodDeclarationSyntax)refLikeMethod.DeclaringSyntaxReferences.Single()
-            .GetSyntax(TestContext.CurrentContext.CancellationToken);
+        var refLikeDeclaration = (MethodDeclarationSyntax)
+            await refLikeMethod.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         var genericMethod = fixture.GetMembers("Generic").OfType<IMethodSymbol>().Single();
-        var genericDeclaration = (MethodDeclarationSyntax)genericMethod.DeclaringSyntaxReferences.Single()
-            .GetSyntax(TestContext.CurrentContext.CancellationToken);
+        var genericDeclaration = (MethodDeclarationSyntax)
+            await genericMethod.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         var callback = fixture.GetTypeMembers("Callback").Single();
         var callbackInvoke = callback.DelegateInvokeMethod!;
-        var callbackDeclaration = compilation.SyntaxTrees.Single().GetRoot()
+        var callbackDeclaration = (await compilation.SyntaxTrees.Single().GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
             .OfType<DelegateDeclarationSyntax>()
             .Single();
 
-        AssertArgumentNull(
-            "method",
-            () => CallableSubset.IsSupported(null!, plainDeclaration));
+        AssertArgumentNull("method", () => CallableSubset.IsSupported(null!, plainDeclaration));
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(CallableSubset.IsSupported(plain, plainDeclaration), Is.True);
@@ -126,26 +126,21 @@ public sealed class BulkCoreApiTests
                 public static void Accept(
                     ExceptionBox<string[]>.NestedException<int> error) { }
             }
-            """).Compilation;
-        var method = compilation.GetTypeByMetadataName("Fixture")!
-            .GetMembers("Accept")
-            .OfType<IMethodSymbol>()
-            .Single();
+            """
+        ).Compilation;
+        var method = compilation.GetTypeByMetadataName("Fixture")!.GetMembers("Accept").OfType<IMethodSymbol>().Single();
         var type = (INamedTypeSymbol)method.Parameters.Single().Type;
         var exceptionBase = compilation.GetTypeByMetadataName("System.Exception")!;
         var encoded = CompilerExceptionTypeIdentity.Encode(type);
         var hierarchy = CompilerExceptionTypeIdentity.EncodeHierarchy(type);
 
-        AssertArgumentNull(
-            "type",
-            () => CompilerExceptionTypeIdentity.Encode(null!));
+        AssertArgumentNull("type", () => CompilerExceptionTypeIdentity.Encode(null!));
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(encoded, Does.Contain("::generic-argument-assemblies["));
             Assert.That(hierarchy, Does.Contain(encoded));
-            Assert.That(
-                hierarchy,
-                Does.Contain(CompilerExceptionTypeIdentity.Encode(exceptionBase)));
+            Assert.That(hierarchy, Does.Contain(CompilerExceptionTypeIdentity.Encode(exceptionBase)));
             Assert.That(CompilerExceptionTypeIdentity.EncodeHierarchy(null), Is.Empty);
         }
     }
@@ -161,15 +156,19 @@ public sealed class BulkCoreApiTests
                 public static bool IsEmpty(string? value) =>
                     string.IsNullOrEmpty(value);
             }
-            """).Compilation;
+            """
+        ).Compilation;
         var session = NewSession(compilation);
-        var method = compilation.GetSpecialType(SpecialType.System_String)
+        var method = compilation
+            .GetSpecialType(SpecialType.System_String)
             .GetMembers("IsNullOrEmpty")
             .OfType<IMethodSymbol>()
             .Single(candidate => candidate.Parameters.Length == 1);
 
         Assert.That(session.HasCreatedApiSpecs, Is.False);
+
         var specs = session.ApiSpecs;
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(session.HasCreatedApiSpecs, Is.True);
@@ -181,7 +180,7 @@ public sealed class BulkCoreApiTests
     }
 
     [Test]
-    public void EffectDiagnosticsPreserveAdvisoryOutcomesForRealSourceClaimsAndCalls()
+    public async Task EffectDiagnosticsPreserveAdvisoryOutcomesForRealSourceClaimsAndCalls()
     {
         var compilation = Compile(
             "Pr275BulkEffectClaims",
@@ -306,67 +305,63 @@ public sealed class BulkCoreApiTests
                 [EffectContract(SharpProofEffect.None, Complete = true)]
                 public static int NoViolation(int value) => value + 1;
             }
-            """).Compilation;
+            """
+        ).Compilation;
         var session = NewSession(compilation);
 
         var noClaimMethod = GetMethod(compilation, "NoClaim");
-        var noClaimDeclaration = noClaimMethod.DeclaringSyntaxReferences.Single()
-            .GetSyntax(TestContext.CurrentContext.CancellationToken);
+        var noClaimDeclaration = await noClaimMethod
+            .DeclaringSyntaxReferences.Single()
+            .GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         var nullInputDiagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
-        AssertArgumentNull(
-            "method",
-            () => EffectContractDiagnostics.Analyze(
+        AssertArgumentNull("method", () =>
+            EffectContractDiagnostics.Analyze(
                 null!,
                 noClaimDeclaration,
                 session,
                 nullInputDiagnostics.Add,
-                TestContext.CurrentContext.CancellationToken));
-        AssertArgumentNull(
-            "session",
-            () => EffectContractDiagnostics.Analyze(
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
+        AssertArgumentNull("session", () =>
+            EffectContractDiagnostics.Analyze(
                 noClaimMethod,
                 noClaimDeclaration,
                 null!,
                 nullInputDiagnostics.Add,
-                TestContext.CurrentContext.CancellationToken));
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
 
-        var write = Analyze(compilation, session, "WriteStatic");
-        var allocationContract = Analyze(compilation, session, "AllocateContract");
-        var synchronizationClaim = Analyze(compilation, session, "Synchronize");
-        var staticRead = Analyze(compilation, session, "ReadStatic");
-        var localWrite = Analyze(compilation, session, "WriteLocal");
-        var argumentWrite = Analyze(compilation, session, "WriteArgument");
-        var receiverWrite = Analyze(compilation, session, "WriteReceiver");
-        var listCall = Analyze(compilation, session, "AddToList");
-        var unknownCall = Analyze(compilation, session, "UnknownExternalCall");
-        var allocation = Analyze(compilation, session, "Allocate");
-        var listRead = Analyze(compilation, session, "ReadListCount");
-        var purity = Analyze(compilation, session, "PureWrite");
-        var throwing = Analyze(compilation, session, "Throw");
-        var allowedThrow = Analyze(compilation, session, "AllowedThrow");
-        var declaredThrow = Analyze(compilation, session, "DeclaredThrow");
-        var lockCall = Analyze(compilation, session, "Lock");
-        var constructorCall = Analyze(compilation, session, "ConstructException");
-        var constructorEffects = Analyze(compilation, session, "ConstructExceptionWithAllowedAllocation");
-        var explicitConstructor = Analyze(compilation, session, "ConstructExplicitBaseException");
-        var explicitConstructorEffects = Analyze(compilation, session, "ConstructExplicitBaseExceptionWithAllowedAllocation");
-        var noClaim = Analyze(compilation, session, "NoClaim");
-        var noViolation = Analyze(compilation, session, "NoViolation");
+        var write = await AnalyzeAsync(compilation, session, "WriteStatic");
+        var allocationContract = await AnalyzeAsync(compilation, session, "AllocateContract");
+        var synchronizationClaim = await AnalyzeAsync(compilation, session, "Synchronize");
+        var staticRead = await AnalyzeAsync(compilation, session, "ReadStatic");
+        var localWrite = await AnalyzeAsync(compilation, session, "WriteLocal");
+        var argumentWrite = await AnalyzeAsync(compilation, session, "WriteArgument");
+        var receiverWrite = await AnalyzeAsync(compilation, session, "WriteReceiver");
+        var listCall = await AnalyzeAsync(compilation, session, "AddToList");
+        var unknownCall = await AnalyzeAsync(compilation, session, "UnknownExternalCall");
+        var allocation = await AnalyzeAsync(compilation, session, "Allocate");
+        var listRead = await AnalyzeAsync(compilation, session, "ReadListCount");
+        var purity = await AnalyzeAsync(compilation, session, "PureWrite");
+        var throwing = await AnalyzeAsync(compilation, session, "Throw");
+        var allowedThrow = await AnalyzeAsync(compilation, session, "AllowedThrow");
+        var declaredThrow = await AnalyzeAsync(compilation, session, "DeclaredThrow");
+        var lockCall = await AnalyzeAsync(compilation, session, "Lock");
+        var constructorCall = await AnalyzeAsync(compilation, session, "ConstructException");
+        var constructorEffects = await AnalyzeAsync(compilation, session, "ConstructExceptionWithAllowedAllocation");
+        var explicitConstructor = await AnalyzeAsync(compilation, session, "ConstructExplicitBaseException");
+        var explicitConstructorEffects = await AnalyzeAsync(compilation, session, "ConstructExplicitBaseExceptionWithAllowedAllocation");
+        var noClaim = await AnalyzeAsync(compilation, session, "NoClaim");
+        var noViolation = await AnalyzeAsync(compilation, session, "NoViolation");
 
-        AssertArgumentNull(
-            "constraint",
-            () => AdvisoryEffectClaims.FindViolation(
-                EffectEvaluationContractKind.EffectContract,
-                null!,
-                [],
-                compilation));
-        AssertArgumentNull(
-            "compilation",
-            () => AdvisoryEffectClaims.FindViolation(
-                EffectEvaluationContractKind.EffectContract,
-                EffectClaimConstraint.Empty,
-                [],
-                null!));
+        AssertArgumentNull("constraint", () =>
+            AdvisoryEffectClaims.FindViolation(EffectEvaluationContractKind.EffectContract, null!, [], compilation)
+        );
+        AssertArgumentNull("compilation", () =>
+            AdvisoryEffectClaims.FindViolation(EffectEvaluationContractKind.EffectContract, EffectClaimConstraint.Empty, [], null!)
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -398,7 +393,7 @@ public sealed class BulkCoreApiTests
     }
 
     [Test]
-    public void NestedCallableControlAttributesUseTheirOwnCompilerSemanticModel()
+    public async Task NestedCallableControlAttributesUseTheirOwnCompilerSemanticModel()
     {
         var compilation = Compile(
             "Pr275BulkNestedControls",
@@ -418,18 +413,15 @@ public sealed class BulkCoreApiTests
                 public static Action Lambda() =>
                     [SharpProofTrusted(" ")] () => { };
             }
-            """).Compilation;
+            """
+        ).Compilation;
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         var session = NewSession(compilation);
         var diagnosticBuilder = ImmutableArray.CreateBuilder<Diagnostic>();
-        var root = tree.GetRoot();
-        var localFunction = root.DescendantNodes()
-            .OfType<LocalFunctionStatementSyntax>()
-            .Single();
-        var lambda = root.DescendantNodes()
-            .OfType<ParenthesizedLambdaExpressionSyntax>()
-            .Single();
+        var root = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
+        var localFunction = root.DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single();
+        var lambda = root.DescendantNodes().OfType<ParenthesizedLambdaExpressionSyntax>().Single();
         var ordinaryMethod = root.DescendantNodes()
             .OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Local");
@@ -439,29 +431,31 @@ public sealed class BulkCoreApiTests
             model,
             session,
             diagnosticBuilder.Add,
-            TestContext.CurrentContext.CancellationToken);
+            TestContext.CurrentContext.CancellationToken
+        );
         SharpProofControlAttributePolicy.ValidateNestedCallableDeclaration(
             lambda,
             model,
             session,
             diagnosticBuilder.Add,
-            TestContext.CurrentContext.CancellationToken);
+            TestContext.CurrentContext.CancellationToken
+        );
         SharpProofControlAttributePolicy.ValidateNestedCallableDeclaration(
             ordinaryMethod,
             model,
             session,
             diagnosticBuilder.Add,
-            TestContext.CurrentContext.CancellationToken);
+            TestContext.CurrentContext.CancellationToken
+        );
 
         var diagnostics = diagnosticBuilder.ToImmutable();
+
         Assert.That(diagnostics, Has.Length.EqualTo(2));
+        Assert.That(diagnostics.All(static diagnostic => diagnostic.Id == "SP0024"), Is.True);
         Assert.That(
-            diagnostics.All(static diagnostic => diagnostic.Id == "SP0024"),
-            Is.True);
-        Assert.That(
-            diagnostics.Select(static diagnostic => diagnostic.GetMessage(
-                System.Globalization.CultureInfo.InvariantCulture)),
-            Has.All.Contain("expected a non-empty reason"));
+            diagnostics.Select(static diagnostic => diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture)),
+            Has.All.Contain("expected a non-empty reason")
+        );
     }
 
     [Test]
@@ -477,16 +471,15 @@ public sealed class BulkCoreApiTests
                 [SharpProofSuppress("")]
                 public static void Suppressed() { }
             }
-            """);
+            """
+        );
         var reference = MetadataReference.CreateFromImage(producer.Image);
         var consumer = Compile(
             "Pr275BulkMetadataControlConsumer",
             "public static class Consumer { public static void Call() { } }",
-            reference).Compilation;
-        var method = consumer.GetTypeByMetadataName("ExternalFixture")!
-            .GetMembers("Suppressed")
-            .OfType<IMethodSymbol>()
-            .Single();
+            reference
+        ).Compilation;
+        var method = consumer.GetTypeByMetadataName("ExternalFixture")!.GetMembers("Suppressed").OfType<IMethodSymbol>().Single();
         var session = NewSession(consumer);
         var diagnosticBuilder = ImmutableArray.CreateBuilder<Diagnostic>();
 
@@ -494,9 +487,11 @@ public sealed class BulkCoreApiTests
             method,
             session,
             diagnosticBuilder.Add,
-            TestContext.CurrentContext.CancellationToken);
+            TestContext.CurrentContext.CancellationToken
+        );
 
         var diagnostics = diagnosticBuilder.ToImmutable();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(suppressed, Is.False);
@@ -509,82 +504,76 @@ public sealed class BulkCoreApiTests
 
     private static AnalyzerSession NewSession(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        return new AnalyzerSession(
-            compilation,
-            CompilerConfiguration.AdvisoryAll,
-            TestContext.CurrentContext.CancellationToken);
+        ArgumentNullException.ThrowIfNull(compilation);
+        return new AnalyzerSession(compilation, CompilerConfiguration.AdvisoryAll, TestContext.CurrentContext.CancellationToken);
     }
 
     private static (CSharpCompilation Compilation, ImmutableArray<byte> Image) Compile(
         string assemblyName,
         string source,
-        MetadataReference? additionalReference = null)
+        MetadataReference? additionalReference = null
+    )
     {
-        System.ArgumentNullException.ThrowIfNull(assemblyName);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(assemblyName);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.Create(assemblyName, source);
         if (additionalReference is not null)
         {
             compilation = compilation.AddReferences(additionalReference);
         }
 
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var stream = new MemoryStream();
         var emit = compilation.Emit(stream);
-        Assert.That(
-            emit.Diagnostics.Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
-            Is.Empty);
-        Assert.That(emit.Success, Is.True, string.Join(Environment.NewLine, emit.Diagnostics));
+        Assert.That(emit.Diagnostics.Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.EmitSucceeded(emit);
         return (compilation, ImmutableArray.Create<byte>(stream.GetBuffer().AsSpan(0, checked((int)stream.Length))));
     }
 
-    private static (AnalyzerSemanticOutcome Outcome, ImmutableArray<Diagnostic> Diagnostics)
-        Analyze(CSharpCompilation compilation, AnalyzerSession session, string methodName)
+    private static async Task<(AnalyzerSemanticOutcome Outcome, ImmutableArray<Diagnostic> Diagnostics)> AnalyzeAsync(
+        CSharpCompilation compilation,
+        AnalyzerSession session,
+        string methodName
+    )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(methodName);
-        System.ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(session);
         var method = GetMethod(compilation, methodName);
-        var declaration = method.DeclaringSyntaxReferences.Single()
-            .GetSyntax(TestContext.CurrentContext.CancellationToken);
+        var declaration = await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         var diagnosticBuilder = ImmutableArray.CreateBuilder<Diagnostic>();
         var outcome = EffectContractDiagnostics.Analyze(
             method,
             declaration,
             session,
             diagnosticBuilder.Add,
-            TestContext.CurrentContext.CancellationToken);
+            TestContext.CurrentContext.CancellationToken
+        );
         return (outcome, diagnosticBuilder.ToImmutable());
     }
 
     private static IMethodSymbol GetMethod(CSharpCompilation compilation, string methodName)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(methodName);
-        return compilation.GetTypeByMetadataName("Fixture")!
-            .GetMembers(methodName)
-            .OfType<IMethodSymbol>()
-            .Single();
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(methodName);
+        return compilation.GetTypeByMetadataName("Fixture")!.GetMembers(methodName).OfType<IMethodSymbol>().Single();
     }
 
     private static void AssertOutcomeWithDiagnostic(
         (AnalyzerSemanticOutcome Outcome, ImmutableArray<Diagnostic> Diagnostics) result,
         string id,
-        string message)
+        string message
+    )
     {
-        System.ArgumentNullException.ThrowIfNull(id);
-        System.ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(message);
         Assert.That(result.Outcome, Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
         Assert.That(result.Diagnostics, Has.Length.EqualTo(1));
         Assert.That(result.Diagnostics[0].Id, Is.EqualTo(id));
-        Assert.That(
-            result.Diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture),
-            Does.Contain(message));
+        Assert.That(result.Diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture), Does.Contain(message));
     }
 
-    private static void AssertOutcomeWithoutDiagnostic(
-        (AnalyzerSemanticOutcome Outcome, ImmutableArray<Diagnostic> Diagnostics) result)
+    private static void AssertOutcomeWithoutDiagnostic((AnalyzerSemanticOutcome Outcome, ImmutableArray<Diagnostic> Diagnostics) result)
     {
         Assert.That(result.Outcome, Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
         Assert.That(result.Diagnostics, Is.Empty);
@@ -592,8 +581,8 @@ public sealed class BulkCoreApiTests
 
     private static void AssertArgumentNull(string parameterName, Action action)
     {
-        System.ArgumentNullException.ThrowIfNull(action);
-        System.ArgumentNullException.ThrowIfNull(parameterName);
+        ArgumentNullException.ThrowIfNull(action);
+        ArgumentNullException.ThrowIfNull(parameterName);
         var exception = Assert.Throws<ArgumentNullException>(action);
         Assert.That(exception!.ParamName, Is.EqualTo(parameterName));
     }

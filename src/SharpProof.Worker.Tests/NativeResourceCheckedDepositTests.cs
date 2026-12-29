@@ -13,17 +13,24 @@ internal sealed partial class NativeResourceContractTests
     {
         const string loop = "for(int i=0;i<n;i++) { credit+=2; if(flush) { while(credit>0) { credit--; } } }";
         var body = "int credit=0; " + (checkedDeposit ? "checked { " + loop + " }" : loop);
-        var source = "using SharpProof.Attributes; public static class C { " +
-            "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,0,nameof(n),3)] public static void Target(int n,bool flush) { " +
-            body + " } }";
+        var source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,0,nameof(n),3)] public static void Target(int n,bool flush) { "
+            + body
+            + " } }";
         var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
+
         Assert.That(target.Total, Is.Not.Null);
         Assert.That(target.Total!.IsBodyAbstraction, Is.False);
         Assert.That(target.Total.EffectsCompleteAtEntry, Is.True);
+
         var cancellation = TestContext.CurrentContext.CancellationToken;
-        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible,
-            new WorkerBudgets(), cancellation)).Single();
+        var result = (
+            await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), cancellation)
+        ).Single();
+
         Assert.That(result.ResourceBound, Is.Not.Null);
+
         var bound = result.ResourceBound!;
         if (!checkedDeposit)
         {
@@ -45,13 +52,16 @@ internal sealed partial class NativeResourceContractTests
             Assert.That(result.Assumptions.Any(static assumption => assumption is not null && assumption.Used), Is.False);
             return;
         }
+
         Assert.That(target.ResourceUnknownReason, Is.Null);
         Assert.That(target.ResourceProgram, Is.Not.Null);
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), bound.UnknownReason);
         Assert.That(bound.UnknownReason, Is.Null);
         Assert.That(bound.InferredUpperBound, Is.Not.Null.And.Not.Empty);
         Assert.That(bound.Accounting, Has.Length.EqualTo(1));
+
         var evidence = bound.Accounting[0];
+
         Assert.That(evidence.Model, Is.EqualTo(NativeResourceAccountingVerifier.ModelId));
         Assert.That(evidence.InitialCredit, Is.EqualTo("0"));
         Assert.That(evidence.DepositPerIteration, Is.EqualTo("2"));
@@ -67,16 +77,24 @@ internal sealed partial class NativeResourceContractTests
         {
             var region = pending.Pop();
             if (region.Kind == ResourceProgramKind.CreditLoop)
-            { credits.Add(region); }
+            {
+                credits.Add(region);
+            }
             foreach (var child in region.Children)
-            { pending.Push(child); }
+            {
+                pending.Push(child);
+            }
         }
+
         Assert.That(credits, Has.Count.EqualTo(1));
         Assert.That(credits[0].Credit!.CheckedDeposit, Is.True);
+
         var budget = NativeResourceAccountingVerifier.Budget(credits[0], cancellation);
+
         Assert.That(budget.Maximum, Is.EqualTo(new BigInteger(int.MaxValue) * 2));
-        var costs = NativeResourceProgramVerifier.Verify(target.ResourceProgram!, target.Entry.CallableId,
-            target.Total!, cancellation);
+
+        var costs = NativeResourceProgramVerifier.Verify(target.ResourceProgram!, target.Entry.CallableId, target.Total!, cancellation);
+
         Assert.That(costs.Verified, Is.True, costs.UnknownReason);
         Assert.That(costs.Cost!.LoopEntries.Maximum, Is.EqualTo(new BigInteger(int.MaxValue) * 3));
         foreach (var size in new[] { -2, 0, 1, 3, 17, int.MaxValue })

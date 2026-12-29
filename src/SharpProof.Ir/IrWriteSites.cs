@@ -1,13 +1,8 @@
 namespace SharpProof.Ir;
 
-// A write to an array the body created and never let escape, or to the
-// object a constructor is initializing before it escapes, cannot be observed
-// by a caller. It keeps its region, so reads after it remain approximations.
 internal static class IrWriteSites
 {
     private const string FreshPrefix = "FreshWrite@";
-    // A loop cut's store of an unknown value into a location the loop stores
-    // to: it forgets that location only and is no write of the program.
     private const string LoopCellPrefix = "LoopCell@";
 
     internal static IrOperationLabel Fresh(int position)

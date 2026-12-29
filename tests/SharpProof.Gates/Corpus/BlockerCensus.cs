@@ -15,13 +15,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Gates.Corpus;
 
-// Lowers every method of every pinned source with the advisory pipeline and
-// counts the constructs the frontend abstains on. The "sole" count of a
-// construct is the number of methods where it is the only blocker the
-// lowering reports. That is an upper bound on what supporting the construct
-// by itself could gain: an expression that abstains on one operand does not
-// lower its other operands, so their blockers stay hidden until the first is
-// fixed. Developer evidence only; it publishes no verdict.
 internal static class BlockerCensus
 {
     internal const string Exact = "(lowers exactly)";
@@ -30,7 +23,6 @@ internal static class BlockerCensus
 
     private const string NotExact = "(does not lower exactly)";
 
-    // A project's files are numbered once, not once for each of its methods.
     private static readonly ConditionalWeakTable<Compilation, DocumentMaps> Documents = new();
 
     private sealed class DocumentMaps
@@ -47,14 +39,10 @@ internal static class BlockerCensus
 
         internal ImmutableDictionary<string, SyntaxTree> Trees { get; }
 
-        // A query can contain several quoted lambdas in the same owner.
-        // Retain only the conversion spans, not the owner's IR.
         internal ConcurrentDictionary<SyntaxNode, ImmutableHashSet<TextSpan>> TreeConstructions { get; } = new();
     }
     private const string NoSite = "(no purity-relevant effect site)";
 
-    // effects: tabulate the purity-relevant effect sites of the bodies that
-    // lower exactly, instead of the constructs that keep bodies from lowering.
     internal static string Run(OpenSourceCorpusDocument document, CancellationToken cancellationToken, bool effects = false)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -63,7 +51,6 @@ internal static class BlockerCensus
         var sole = new SortedDictionary<string, int[]>(StringComparer.Ordinal);
         var totals = new int[sources.Length];
         var roots = new SortedDictionary<string, int[]>(StringComparer.Ordinal);
-        // The non-method entries, apart from the method rows: by kind, and by label.
         var entryTotals = new int[sources.Length];
         var entryKinds = new SortedDictionary<string, int[]>(StringComparer.Ordinal);
         var entryAny = new SortedDictionary<string, int[]>(StringComparer.Ordinal);
@@ -84,8 +71,6 @@ internal static class BlockerCensus
                     var blockers = Blockers(compilation, declaration, cancellationToken);
                     if (effects)
                     {
-                        // The advisory effect analysis does not admit by-reference
-                        // parameters, so it would report a binding gap instead.
                         blockers = blockers is not [Exact] ? [NotExact]
                             : declaration.ParameterList.Parameters.Any(static parameter => parameter.Modifiers.Any(static modifier =>
                                 modifier.IsKind(SyntaxKind.RefKeyword) || modifier.IsKind(SyntaxKind.OutKeyword) || modifier.IsKind(SyntaxKind.InKeyword)))
@@ -107,7 +92,6 @@ internal static class BlockerCensus
             }
             if (!effects)
             {
-                // The whole source with no method instrumented: each non-method entry is classified once.
                 var entries = NonMethodEntries(OpenSourceCorpusRunner.PrepareUninstrumented(whole, cancellationToken), cancellationToken);
                 foreach (var (kind, labels) in entries)
                 {
@@ -128,10 +112,6 @@ internal static class BlockerCensus
             RenderEntries(sources, entryTotals, entryKinds, entryAny, entrySole));
     }
 
-    // Every non-method callable of a compilation, with the labels its own body
-    // lowers to. A non-method callable is a constructor, accessor,
-    // expression-bodied property or indexer, operator, conversion, destructor,
-    // local function, lambda or anonymous method.
     internal static ImmutableArray<(string Kind, ImmutableArray<string> Labels)> NonMethodEntries(
         CSharpCompilation compilation, CancellationToken cancellationToken)
     {
@@ -169,9 +149,6 @@ internal static class BlockerCensus
         };
     }
 
-    // The distinct effect sites that can keep an exactly lowered body from
-    // being proved observably pure: writes outside locals, static reads,
-    // locks, and calls whose effects are observably impure.
     internal static ImmutableArray<string> EffectSites(
         CSharpCompilation compilation, MethodDeclarationSyntax declaration, CancellationToken cancellationToken)
     {
@@ -196,8 +173,6 @@ internal static class BlockerCensus
                 SharpProof.Analyzer.AdvisoryEffectSiteKind.Read when site.Static =>
                     "static read: " + Construct(site.Location, compilation, cancellationToken),
                 SharpProof.Analyzer.AdvisoryEffectSiteKind.Lock => "lock",
-                // The same predicate the advisory claims and the worker use:
-                // ordinary reads and a zero-capability declaration are pure.
                 SharpProof.Analyzer.AdvisoryEffectSiteKind.Call when IrOpaqueCallSite.IsObservablyImpure(site.Effects) =>
                     "call (" + (site.Effects == IrOpaqueCallEffects.All ? "unknown effects" : (site.Effects & ~Benign).ToString()) + "): " +
                     Construct(site.Location, compilation, cancellationToken),
@@ -221,14 +196,10 @@ internal static class BlockerCensus
         }
         var node = tree.GetRoot(cancellationToken).FindNode(location.SourceSpan, getInnermostNodeForTie: true);
         var operation = CompilationModelProvider.GetSemanticModel(compilation, tree).GetOperation(node, cancellationToken);
-        // A foreach's enumerator calls sit on its `var` token, which GetOperation
-        // resolves to the loop's declarator. Name the protocol rather than that.
         if (operation is IVariableDeclaratorOperation { Initializer: null } && node.Parent is ForEachStatementSyntax)
         {
             return "foreach enumerator";
         }
-        // A using declaration or statement runs Dispose on each resource it declares,
-        // and that call sits on the declarator. Name the construct that runs it.
         if (operation is IVariableDeclaratorOperation && node is VariableDeclaratorSyntax declarator)
         {
             if (declarator.Parent?.Parent is UsingStatementSyntax)
@@ -255,9 +226,6 @@ internal static class BlockerCensus
         return row;
     }
 
-    // The conversion runs in the owner. Lower the closed scalar body separately
-    // as the computation a later invocation could perform. The owner's opaque
-    // call alone says nothing about the body.
     private static bool CanLowerQuotedBody(CSharpCompilation compilation, SemanticModel model,
         AnonymousFunctionExpressionSyntax lambda, CancellationToken cancellationToken)
     {
@@ -337,12 +305,6 @@ internal static class BlockerCensus
         return spans.Contains(conversion);
     }
 
-    // The distinct constructs one callable abstains on, or the single marker
-    // for a body that lowers exactly. A callable is a method, constructor,
-    // accessor, expression-bodied property or indexer, operator, conversion,
-    // destructor, local function or anonymous function; any other declaration is
-    // UnsupportedCallable. An anonymous function is lowered as the analyzer
-    // lowers it for its effect claims; the worker does not verify one.
     internal static ImmutableArray<string> Blockers(
         CSharpCompilation compilation, SyntaxNode declaration, CancellationToken cancellationToken)
     {
@@ -351,7 +313,6 @@ internal static class BlockerCensus
         return Analyze(compilation, declaration, cancellationToken).Labels;
     }
 
-    // The labels, and the operations the abstentions name.
     private static (ImmutableArray<string> Labels, ImmutableArray<IOperation> Sites) Analyze(
         CSharpCompilation compilation, SyntaxNode declaration, CancellationToken cancellationToken, Action<IrProgram>? onExact = null)
     {
@@ -379,17 +340,11 @@ internal static class BlockerCensus
         }
         var documents = Documents.GetValue(compilation, static value => new DocumentMaps(value));
         var paths = documents.Paths;
-        // As the compiler collector does: `this` of an instance member is an
-        // input, and the method's own by-reference parameters are admitted.
-        // The approximated operations name which operand an abstention
-        // recorded at its whole statement stands for.
         var approximated = new List<IOperation>();
         FrontendProgramAbstention? beforeLimit = null;
         var context = new TotalLoweringContext(new IrFactory(singleThreaded: true), method, tree => paths[tree])
         {
             AdmitsAsync = true,
-            // The analyzer alone lowers anonymous functions and does not
-            // admit these worker-only features.
             AdmitsOutParameters = !anonymous,
             AdmitsReferenceParameters = !anonymous,
             AdmitsUnknownInitializerCalls = !anonymous,
@@ -405,16 +360,12 @@ internal static class BlockerCensus
             if (method.ReturnsByRefReadonly)
             { context.ProjectReadOnlyFieldAddress(declaration, model, cancellationToken); }
         }
-        // An auto-property accessor has no body to carry contract clauses; the
-        // product lowers it as a read or write of the property's storage.
         var autoAccessor = TotalBodyLowering.AutoAccessor(declaration);
         if (autoAccessor == null)
         {
             var binding = new TotalContractBinder(compilation, context.Factory).BindTotal(context, cancellationToken: cancellationToken);
             if (!binding.IsSuccess)
             {
-                // An extern, static abstract or unimplemented partial method
-                // has an admitted signature but nothing to lower.
                 return (["ContractBinding: " + binding.Failure +
                     (binding.Failure != ContractBindingFailure.UnsupportedTarget ? ""
                         : !context.HasScalarSignature ? ": " + SignatureBlocker(method, context)
@@ -450,8 +401,6 @@ internal static class BlockerCensus
         }
         if (lowering == null)
         {
-            // An abstract or interface accessor, or one whose value type is
-            // refused, is named as a method with that signature would be.
             return autoAccessor != null && (!context.HasScalarSignature || method.IsAbstract)
                 ? (["ContractBinding: UnsupportedTarget: " + SignatureBlocker(method, context)], [])
                 : ([RefusedBody(declaration, method, cancellationToken)], []);
@@ -461,9 +410,6 @@ internal static class BlockerCensus
             onExact?.Invoke(lowering.Program);
             return ([Exact], []);
         }
-        // Exhaustion can itself cause synthetic abstentions. Retain only
-        // the first refusal known to precede any limit in a full-featured
-        // attempt, including the larger retry. The scan remains incomplete.
         var abstentions = lowering.Abstentions;
         if (lowering.ConstructionLimitExceeded)
         { abstentions = beforeLimit is { } first ? [first] : []; }
@@ -486,8 +432,6 @@ internal static class BlockerCensus
             : (blockers, [.. described.Where(static item => item.Site != null).Select(static item => item.Site!)]);
     }
 
-    // A static constructor has no base call. Its graph omits static member
-    // initializers, which run first, including those in other partial files.
     private static ControlFlowGraph? StaticConstructorGraph(SyntaxNode declaration, IMethodSymbol method,
         SemanticModel model, CancellationToken cancellationToken)
     {
@@ -503,10 +447,6 @@ internal static class BlockerCensus
         { return null; }
     }
 
-    // A standalone audit has no caller to supply the enclosing frame. Give
-    // each scalar cell a distinct entry value, and use the same storage for
-    // all reads and writes. An escaping or suspended closure needs a model
-    // of the frame's lifetime, which the audit does not supply.
     private static ControlFlowGraph? CapturedLocalGraph(LocalFunctionStatementSyntax local, IMethodSymbol method,
         SemanticModel model, TotalLoweringContext context, CancellationToken cancellationToken)
     {
@@ -531,7 +471,6 @@ internal static class BlockerCensus
         return graph;
     }
 
-    // Why a body that does not run exactly as written has no graph.
     private static string RefusedBody(SyntaxNode declaration, IMethodSymbol method, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(declaration);
@@ -544,10 +483,6 @@ internal static class BlockerCensus
         };
     }
 
-    // Roslyn's source CFG describes only the written body. The compiler also
-    // generates a nonvirtual call to the base finalizer in a finally region.
-    // Admit that hidden call only when its implementation is System.Object's
-    // empty finalizer. Source bases without their own finalizer inherit it.
     private static bool HasUnmodeledBaseFinalizer(IMethodSymbol method, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(method);
@@ -557,8 +492,6 @@ internal static class BlockerCensus
             cancellationToken.ThrowIfCancellationRequested();
             if (ancestor.SpecialType == SpecialType.System_Object)
             { return !ancestor.DeclaringSyntaxReferences.IsEmpty; }
-            // An ordinary Finalize method can hide the runtime finalizer even
-            // without a destructor declaration (CS0465).
             if (ancestor.TypeKind != TypeKind.Class || !seen.Add(ancestor) ||
                 ancestor.DeclaringSyntaxReferences.IsEmpty ||
                 !SymbolEqualityComparer.Default.Equals(ancestor.ContainingAssembly, method.ContainingAssembly) ||
@@ -569,8 +502,6 @@ internal static class BlockerCensus
         return true;
     }
 
-    // The first condition of a plain constructor that this one fails; see
-    // CSharpOperationSemantics.IsPlainConstructor.
     private static string ConstructorBlocker(ConstructorDeclarationSyntax declaration, IMethodSymbol constructor,
         CancellationToken cancellationToken)
     {
@@ -602,19 +533,15 @@ internal static class BlockerCensus
             : "constructor of a type with member initializers";
     }
 
-    // The first signature feature the lowering context does not admit.
     private static string SignatureBlocker(IMethodSymbol method, TotalLoweringContext context)
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(context);
-        // A missing body is decisive even if the signature would also
-        // prevent lowering. Concrete auto-accessors still have storage.
         if (method.IsAbstract || method.IsExtern ||
             method.MethodKind == MethodKind.Ordinary && HasOnlyBodylessDeclarations(method))
         {
             return "declaration has no body";
         }
-        // An admitted async method fails only on what follows.
         if (method.IsAsync && !TotalLoweringContext.IsAdmittedAsync(method, allowRootBuilders: context.AdmitsAsync) && !TotalLoweringContext.IsAsyncIterator(method))
         {
             return method.ReturnsVoid ? "async void"
@@ -625,8 +552,6 @@ internal static class BlockerCensus
         {
             return "ref return";
         }
-        // Scalar, reference, type-parameter and admitted opaque-struct
-        // references are handled elsewhere; name the first refused one.
         foreach (var parameter in method.Parameters)
         {
             if (parameter.RefKind != RefKind.None && !CSharpOperationSemantics.IsScalar(parameter.Type) &&
@@ -644,8 +569,6 @@ internal static class BlockerCensus
         {
             return "return of " + Kind(method.ReturnType);
         }
-        // An admitted Task<T> lowers the body's T, not the task object. Name
-        // an unsupported async result instead of falling back to callable shape.
         if (method.IsAsync && TotalLoweringContext.ReturnedType(method) is { } result && !CSharpOperationSemantics.IsValueDomain(result))
         {
             return "async result of " + Kind(result);
@@ -655,7 +578,6 @@ internal static class BlockerCensus
             ? "by-reference parameters in a combination not admitted" : "callable shape";
     }
 
-    // True when every syntax declaration of the method is a method or accessor with no body.
     private static bool HasOnlyBodylessDeclarations(IMethodSymbol method)
     {
         ArgumentNullException.ThrowIfNull(method);
@@ -672,8 +594,6 @@ internal static class BlockerCensus
             });
     }
 
-    // A callee type whose initializer, or an enclosing type's, has an
-    // observable effect refuses the call whatever the callee's body is.
     private static string CalleeCause(
         CSharpCompilation compilation, IMethodSymbol callee, Dictionary<SyntaxNode, string> memo,
         HashSet<SyntaxNode> active, CancellationToken cancellationToken)
@@ -701,8 +621,6 @@ internal static class BlockerCensus
         return RootCause(compilation, declaration, [], [], cancellationToken);
     }
 
-    // The first construct below a chain of source calls that each abstain
-    // only on the next call: which construct a sole call blocker stands for.
     private static string RootCause(
         CSharpCompilation compilation, MethodDeclarationSyntax declaration, Dictionary<SyntaxNode, string> memo,
         HashSet<SyntaxNode> active, CancellationToken cancellationToken)
@@ -727,8 +645,6 @@ internal static class BlockerCensus
                      .Select(static call => call.TargetMethod.OriginalDefinition)
                      .Distinct(SymbolEqualityComparer.Default).Cast<IMethodSymbol>().ToImmutableArray() is { Length: > 0 } callees)
         {
-            // Every distinct callee behind the one label: the cause is shared,
-            // or the method stands for several.
             var causes = callees.Select(callee => CalleeCause(compilation, callee, memo, active, cancellationToken))
                 .Distinct(StringComparer.Ordinal).ToImmutableArray();
             cause = causes.Length == 1 ? causes[0] : "(several root causes)";
@@ -754,7 +670,6 @@ internal static class BlockerCensus
         if (factory.GetOperationInfo(abstention.Operation).SourceSpan is not { } span ||
             !trees.TryGetValue(span.Document, out var tree))
         {
-            // A lowering that gave up as a whole records where, as the abstaining operation's description.
             if (IrOperationSites.IncompleteSite(factory, abstention.Operation) is { } site)
             {
                 return (reason + ": " + site, null);
@@ -764,25 +679,18 @@ internal static class BlockerCensus
         var node = tree.GetRoot(cancellationToken).FindNode(new TextSpan(span.Start, span.Length), getInnermostNodeForTie: true);
         node = Innermost(node, approximated);
         var operation = CompilationModelProvider.GetSemanticModel(compilation, tree).GetOperation(node, cancellationToken);
-        // A compiler-generated foreach conversion can share the declaration's
-        // syntax. GetOperation then returns the declarator instead of the
-        // conversion that actually abstained.
         if (operation is IVariableDeclaratorOperation &&
             approximated.FirstOrDefault(candidate => candidate is IConversionOperation &&
                 candidate.Syntax.SyntaxTree == node.SyntaxTree && candidate.Syntax.Span == node.Span) is IConversionOperation conversion)
         {
             operation = conversion;
         }
-        // A foreach loop's control variable has no initializer, and its `var` token
-        // is also where the enumerator's Current property sits. That property is
-        // what abstains, so name it rather than the declarator.
         else if (operation is IVariableDeclaratorOperation { Initializer: null } && approximated.FirstOrDefault(candidate =>
                      candidate is IPropertyReferenceOperation && candidate.Syntax.SyntaxTree == node.SyntaxTree &&
                      candidate.Syntax.Span == node.Span) is { } current)
         {
             operation = current;
         }
-        // A declaration abstains for its initializer: name what that is.
         else if (operation is IVariableDeclaratorOperation { Initializer.Value: { } initial })
         {
             operation = initial;
@@ -790,10 +698,6 @@ internal static class BlockerCensus
         return (reason + ": " + (operation == null ? node.Kind().ToString() : Describe(operation, compilation, cancellationToken)), operation);
     }
 
-    // A statement records the abstention of any operand it could not lower.
-    // The operand that failed is the first approximated node inside the
-    // statement that contains no other approximated node; the statement's own
-    // node when none is inside it.
     private static SyntaxNode Innermost(SyntaxNode node, List<IOperation> approximated)
     {
         ArgumentNullException.ThrowIfNull(node);
@@ -814,7 +718,6 @@ internal static class BlockerCensus
         {
             IInvocationOperation invocation => "call " + Member(invocation.TargetMethod, compilation, CallerType(invocation)) +
                 (SameType(invocation, invocation.TargetMethod.ContainingType) ? " [same-type]" : ""),
-            // A source struct, by name: which value types keep their callers from lowering.
             IObjectCreationOperation { Constructor.ContainingType: { TypeKind: TypeKind.Struct, DeclaringSyntaxReferences.IsEmpty: false } structType } =>
                 "new source struct " + structType.Name + (structType.IsReadOnly ? "" : " [mutable]") + (structType.IsGenericType ? " [generic]" : ""),
             IObjectCreationOperation creation => "new " + (creation.Constructor is { } constructor
@@ -824,7 +727,6 @@ internal static class BlockerCensus
                 (property.Property.IsStatic ? " static" : "") + PropertyReason(property, compilation, cancellationToken),
             IFieldReferenceOperation field => "field " + Owner(field.Field.ContainingType, compilation) +
                 (field.Field.IsStatic ? " static" : "") + FieldReason(field, compilation, cancellationToken),
-            // Operations that depend on an object's runtime type.
             IConversionOperation { IsTryCast: true } tryCast => "as " + Kind(tryCast.Type),
             IConversionOperation { Operand.Type.IsReferenceType: true, Type.IsValueType: true } unboxing => "unboxing to " + Kind(unboxing.Type),
             IConversionOperation { Operand.Type.IsReferenceType: true, Type.IsReferenceType: true, Conversion.IsImplicit: false } downcast =>
@@ -835,18 +737,14 @@ internal static class BlockerCensus
                 when pattern.Value.Type is { IsReferenceType: true } or ITypeParameterSymbol =>
                 "type pattern on " + Kind(pattern.Value.Type) + " [" + PatternShape(pattern.Pattern, matched: true) + "]",
             IConversionOperation conversion => "conversion to " + Kind(conversion.Type),
-            // A source operator names its declaring type and what its declaration shows.
             IBinaryOperation { OperatorMethod: { } userOperator } binary when SymbolEqualityComparer.Default.Equals(userOperator.ContainingAssembly, compilation.Assembly) =>
                 "binary " + binary.OperatorKind + " on " + Kind(binary.LeftOperand.Type) + " (" + userOperator.ContainingType.Name + ": " + Member(userOperator, compilation, CallerType(binary)) + ")",
             IBinaryOperation binary => "binary " + binary.OperatorKind + " on " + Kind(binary.LeftOperand.Type),
-            // A store names where it lands, which decides what lowering it needs.
             IAssignmentOperation { Type: { } stored } assignment when assignment.Kind != OperationKind.DeconstructionAssignment =>
                 assignment.Kind + " of " + Kind(stored) + " to " + StoreTarget(assignment.Target),
             IIncrementOrDecrementOperation { Type: { } stepped } step => step.Kind + " of " + Kind(stepped) + " to " + StoreTarget(step.Target),
-            // A deconstruction names where its value comes from and where it stores.
             IDeconstructionAssignmentOperation deconstruction => deconstruction.Kind + " of " + Kind(deconstruction.Type) + " from " +
                 DeconstructionSource(deconstruction.Value) + " to " + DeconstructionTargets(deconstruction.Target),
-            // A pattern names the input and the kinds of pattern it is built from.
             IIsPatternOperation isPattern => isPattern.Kind + " of " + Kind(isPattern.Type) + " on " + Kind(isPattern.Value.Type) + " [" +
                 PatternShape(isPattern.Pattern) + "]",
             IArrayCreationOperation { Type: IArrayTypeSymbol array } creation => creation.Kind + " of " + Kind(array) + " [" +
@@ -858,11 +756,6 @@ internal static class BlockerCensus
         };
     }
 
-    // Why a field, property or constructor of the compilation may have been
-    // refused: the first fact of its declaration and its use that keeps the
-    // frontend from admitting it, in brackets. "[type initializer: ...]" is the
-    // type-initialization policy. These are read off the symbols, so a shape
-    // the lowering refuses for another reason says "[no declaration reason]".
     private static string FieldReason(IFieldReferenceOperation reference, CSharpCompilation compilation,
         CancellationToken cancellationToken)
     {
@@ -896,8 +789,6 @@ internal static class BlockerCensus
         {
             return "";
         }
-        // The callee's initializer is checked before its body is expanded, and
-        // its own type's is the caller's to answer for.
         var initializer = SymbolEqualityComparer.Default.Equals(CallerType(reference), property.ContainingType)
             ? null : InitializerReason(reference, property.ContainingType, compilation, cancellationToken);
         var reason = initializer
@@ -945,7 +836,6 @@ internal static class BlockerCensus
         return " [" + reason + "]";
     }
 
-    // The kind of struct that keeps its members from being read as storage.
     private static string? StructShape(INamedTypeSymbol type)
     {
         ArgumentNullException.ThrowIfNull(type);
@@ -954,8 +844,6 @@ internal static class BlockerCensus
             : CSharpOperationSemantics.IsModeledStruct(type) ? null : "unmodeled struct";
     }
 
-    // The type-initialization policy: null when the frontend admits the
-    // initializers of the type and of the types around it.
     private static string? InitializerReason(IOperation use, INamedTypeSymbol type, CSharpCompilation compilation,
         CancellationToken cancellationToken)
     {
@@ -992,8 +880,6 @@ internal static class BlockerCensus
         return type is { Name: "Lock", ContainingNamespace: { Name: "Threading", ContainingNamespace.Name: "System" } };
     }
 
-    // What a property store depends on: where the property is declared, how
-    // its accessors are written and whether a call can reach another body.
     private static string PropertyShape(IPropertySymbol property)
     {
         ArgumentNullException.ThrowIfNull(property);
@@ -1009,8 +895,6 @@ internal static class BlockerCensus
             (property.ExplicitInterfaceImplementations.IsEmpty ? "" : " explicit-interface");
     }
 
-    // Where the value of a deconstruction comes from: a framework tuple, or a
-    // type with a `Deconstruct` method that is declared in source or not.
     private static string DeconstructionSource(IOperation value)
     {
         ArgumentNullException.ThrowIfNull(value);
@@ -1023,7 +907,6 @@ internal static class BlockerCensus
         };
     }
 
-    // The kinds of place a deconstruction stores into, each named once.
     private static string DeconstructionTargets(IOperation target)
     {
         ArgumentNullException.ThrowIfNull(target);
@@ -1052,9 +935,6 @@ internal static class BlockerCensus
         }
     }
 
-    // The kinds of pattern a pattern is built from, including its subpatterns,
-    // each named once. With matched, a test of a string, an array, a type
-    // parameter or a value type also names that type, as `to-string`.
     private static string PatternShape(IPatternOperation pattern, bool matched = false)
     {
         ArgumentNullException.ThrowIfNull(pattern);
@@ -1179,7 +1059,6 @@ internal static class BlockerCensus
         {
             return label;
         }
-        // Why a source callee is not inlined, as far as its declaration shows.
         var declaration = method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();
         return label +
             (method.ReducedFrom != null ? " [extension-form]" : "") +
@@ -1191,14 +1070,12 @@ internal static class BlockerCensus
             (declaration != null && declaration.DescendantNodes().Any(static node => node is ThrowStatementSyntax or ThrowExpressionSyntax) ? " [throws]" : "");
     }
 
-    // The type that declares the member the operation is written in.
     private static INamedTypeSymbol? CallerType(IOperation operation)
     {
         ArgumentNullException.ThrowIfNull(operation);
         return operation.SemanticModel?.GetEnclosingSymbol(operation.Syntax.SpanStart)?.ContainingType;
     }
 
-    // The callee is declared in the caller's type or one that encloses it.
     private static bool SameType(IOperation operation, INamedTypeSymbol callee)
     {
         ArgumentNullException.ThrowIfNull(operation);
@@ -1213,11 +1090,6 @@ internal static class BlockerCensus
         return false;
     }
 
-    // The type or one that encloses it, as the verifier's initialization check
-    // reads them: a member of an extension block, or of a nested type, runs
-    // the initializer of the class around it. A callee in the caller's own
-    // type is not checked at all (a callee in an enclosing type is), so the
-    // label leaves it out.
     private static bool HasTypeInitializer(INamedTypeSymbol type)
     {
         ArgumentNullException.ThrowIfNull(type);
@@ -1246,8 +1118,6 @@ internal static class BlockerCensus
                 VariableDeclaratorSyntax { Initializer: not null } or PropertyDeclarationSyntax { Initializer: not null }));
     }
 
-    // Source types by shape; framework types by name, so the table shows
-    // which APIs a catalog entry would unblock.
     private static string Owner(INamedTypeSymbol? type, CSharpCompilation compilation)
     {
         ArgumentNullException.ThrowIfNull(compilation);
@@ -1325,7 +1195,6 @@ internal static class BlockerCensus
         return text.ToString();
     }
 
-    // The non-method section: the entries by kind, then the same table of labels as the methods.
     private static string RenderEntries(
         ImmutableArray<string> sources, int[] totals, SortedDictionary<string, int[]> kinds,
         SortedDictionary<string, int[]> any, SortedDictionary<string, int[]> sole)
@@ -1347,7 +1216,6 @@ internal static class BlockerCensus
         return text.ToString();
     }
 
-    // One row per label: how many entries are the only blocker, and how many report it.
     private static void AppendTable(StringBuilder text, ImmutableArray<string> sources,
         SortedDictionary<string, int[]> any, SortedDictionary<string, int[]> sole)
     {

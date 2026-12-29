@@ -15,12 +15,18 @@ public sealed class WorkerVcReferenceTests
     [TestCase("object", "x == null", "object copy = x; return x == copy ? 1 : 0;", 1)]
     [TestCase("int[]", "x != null && x.Length == 3", "int[] copy = x; return x == copy ? 1 : 0;", 1)]
     [TestCase("int[]", "x == null", "int[] copy = x; return x == copy ? 1 : 0;", 1)]
-    [TestCase("string", "x == null", "try { return Length(x); } catch (System.NullReferenceException) when (++seen == 1) { return seen; } finally { seen += 10; }", 1)]
+    [TestCase(
+        "string",
+        "x == null",
+        "try { return Length(x); } catch (System.NullReferenceException) when (++seen == 1) { return seen; } finally { seen += 10; }",
+        1
+    )]
     public async Task ReferenceLengthProofAndRefutationSurviveArtifactAndCache(string type, string requires, string body, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(requires);
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(requires);
+        ArgumentNullException.ThrowIfNull(type);
+
         var source = $$"""
             using SharpProof.Attributes;
             public static class Subject {
@@ -34,21 +40,48 @@ public sealed class WorkerVcReferenceTests
                 private static int Length(string value) { return value.Length; }
             }
             """;
-        using var project = new ShadowTestProject(source, cacheEnabled: true);
-        var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Subject.Target", StringComparison.Ordinal));
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: true);
+        var target = project.Snapshot.Callables.Single(callable =>
+            callable.Entry.CallableId.Contains("Subject.Target", StringComparison.Ordinal)
+        );
+
         Assert.That(target.Total, Is.Not.Null);
+
         var candidate = PassiveCallableArtifactAdapter.Enroll(target)!;
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
+
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate,
+                out var plan,
+                out var reason,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            reason.ToString()
+        );
+
         using var solver = new PassiveCallableSolver(plan!);
-        Assert.That((await solver.VerifyFeasibilityAsync(cancellationToken: TestContext.CurrentContext.CancellationToken)).Kind, Is.EqualTo(PassiveCallableFeasibilityKind.Feasible));
-        Assert.That((await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome, Is.TypeOf<ProvenOutcome>());
+
+        Assert.That(
+            (await solver.VerifyFeasibilityAsync(cancellationToken: TestContext.CurrentContext.CancellationToken)).Kind,
+            Is.EqualTo(PassiveCallableFeasibilityKind.Feasible)
+        );
+        Assert.That(
+            (await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome,
+            Is.TypeOf<ProvenOutcome>()
+        );
+
         var refuted = await solver.VerifyEnsuresAsync(1, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(refuted.Outcome, Is.TypeOf<RefutedOutcome>(), refuted.Reason.ToString());
         Assert.That(refuted.EntryModel.Keys, Is.EquivalentTo(target.Total!.Parameters.Select(parameter => parameter.Entry)));
+
         var replay = new IrProgramInterpreter(candidate.Factory).Execute(candidate.Program, refuted.EntryModel);
+
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ConsumedApproximation, Is.False);
         Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(expected));
+
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         for (var invocation = 0; invocation < 2; invocation++)
         {
@@ -57,12 +90,21 @@ public sealed class WorkerVcReferenceTests
             Assert.That(response.Summary.CacheStatus, Is.EqualTo(invocation == 0 ? WorkerCacheStatus.Written : WorkerCacheStatus.Hit));
             Assert.That(response.Errors, Is.Empty);
             var ordinals = ImmutableDictionaryCapture.Create(
-                response.Manifest.Claims.Where(claim => claim.CallableId == target.Entry.CallableId && claim.Kind == WorkerClaimKind.Postcondition),
+                response.Manifest.Claims.Where(claim =>
+                    claim.CallableId == target.Entry.CallableId && claim.Kind == WorkerClaimKind.Postcondition
+                ),
                 claim => claim.ClaimId,
                 claim => claim.Ordinal,
-                StringComparer.Ordinal);
-            var posts = response.ClaimResults.Where(result => ordinals.ContainsKey(result.ClaimId)).OrderBy(result => ordinals[result.ClaimId]).ToImmutableArray();
-            Assert.That(posts.Select(result => result.Outcome), Is.EqualTo(ImmutableArray.Create(WorkerClaimOutcome.Proven, WorkerClaimOutcome.Refuted)));
+                StringComparer.Ordinal
+            );
+            var posts = response
+                .ClaimResults.Where(result => ordinals.ContainsKey(result.ClaimId))
+                .OrderBy(result => ordinals[result.ClaimId])
+                .ToImmutableArray();
+            Assert.That(
+                posts.Select(result => result.Outcome),
+                Is.EqualTo(ImmutableArray.Create(WorkerClaimOutcome.Proven, WorkerClaimOutcome.Refuted))
+            );
             Assert.That(posts[1].Model, Is.Not.Empty);
         }
     }
@@ -70,7 +112,8 @@ public sealed class WorkerVcReferenceTests
     [Test]
     public async Task NullLengthInPostconditionRetainsUndefinednessAbstention()
     {
-        var subject = PassiveSourceSubject.Create("""
+        var subject = PassiveSourceSubject.Create(
+            """
             using SharpProof.Attributes;
             public static class Subject {
                 public static int Target(string x) {
@@ -79,12 +122,25 @@ public sealed class WorkerVcReferenceTests
                     return 0;
                 }
             }
-            """);
+            """
+        );
         var candidate = subject.Enroll();
+
         Assert.That(candidate, Is.Not.Null);
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate!, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate!,
+                out var plan,
+                out var reason,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            reason.ToString()
+        );
+
         using var solver = new PassiveCallableSolver(plan!);
         var result = await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(result.Outcome, Is.TypeOf<UnknownOutcome>());
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.PostconditionMayBeUndefined));
     }
@@ -94,9 +150,11 @@ public sealed class WorkerVcReferenceTests
     [TestCase("string", "Contract.Result<string>() != null && Contract.Result<string>().Length == x.Length")]
     public async Task ReferenceResultsCrossFreshSourceFramesWithoutLosingIdentityOrLength(string type, string predicate)
     {
-        System.ArgumentNullException.ThrowIfNull(predicate);
-        System.ArgumentNullException.ThrowIfNull(type);
-        using var project = new ShadowTestProject($$"""
+        ArgumentNullException.ThrowIfNull(predicate);
+        ArgumentNullException.ThrowIfNull(type);
+
+        using var project = await ShadowTestProject.CreateAsync(
+            $$"""
             using SharpProof.Attributes;
             public static class Subject {
                 public static {{type}} Target({{type}} x) {
@@ -108,18 +166,45 @@ public sealed class WorkerVcReferenceTests
                 private static {{type}} Forward({{type}} value) { return Copy(value); }
                 private static {{type}} Copy({{type}} value) { return value; }
             }
-            """);
-        var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Subject.Target", StringComparison.Ordinal));
+            """
+        );
+        var target = project.Snapshot.Callables.Single(callable =>
+            callable.Entry.CallableId.Contains("Subject.Target", StringComparison.Ordinal)
+        );
+
         Assert.That(target.Total, Is.Not.Null);
+
         var candidate = PassiveCallableArtifactAdapter.Enroll(target)!;
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
+
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate,
+                out var plan,
+                out var reason,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            reason.ToString()
+        );
+
         using var solver = new PassiveCallableSolver(plan!);
-        Assert.That((await solver.VerifyFeasibilityAsync(cancellationToken: TestContext.CurrentContext.CancellationToken)).Kind, Is.EqualTo(PassiveCallableFeasibilityKind.Feasible));
-        Assert.That((await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome, Is.TypeOf<ProvenOutcome>());
+
+        Assert.That(
+            (await solver.VerifyFeasibilityAsync(cancellationToken: TestContext.CurrentContext.CancellationToken)).Kind,
+            Is.EqualTo(PassiveCallableFeasibilityKind.Feasible)
+        );
+        Assert.That(
+            (await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome,
+            Is.TypeOf<ProvenOutcome>()
+        );
+
         var result = await solver.VerifyEnsuresAsync(1, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
         Assert.That(result.EntryModel.Keys, Is.EquivalentTo(candidate.Parameters.Select(parameter => parameter.Entry)));
+
         var replay = new IrProgramInterpreter(candidate.Factory).Execute(candidate.Program, result.EntryModel);
+
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ConsumedApproximation, Is.False);
         Assert.That(ReferenceEquals(replay.ReturnValue, result.EntryModel[candidate.Parameters.Single().Entry]), Is.True);
@@ -137,9 +222,11 @@ public sealed class WorkerVcReferenceTests
     [TestCase("bool", "true", 1UL)]
     public async Task ScalarArrayReadsPreserveBitsThroughArtifactAndOriginalReplay(string type, string constant, ulong bits)
     {
-        System.ArgumentNullException.ThrowIfNull(constant);
-        System.ArgumentNullException.ThrowIfNull(type);
-        using var project = new ShadowTestProject($$"""
+        ArgumentNullException.ThrowIfNull(constant);
+        ArgumentNullException.ThrowIfNull(type);
+
+        using var project = await ShadowTestProject.CreateAsync(
+            $$"""
             using SharpProof.Attributes;
             public static class Subject {
                 public static {{type}} Target({{type}}[] x) {
@@ -150,24 +237,59 @@ public sealed class WorkerVcReferenceTests
                 }
                 private static {{type}} Read({{type}}[] value) { return value[0]; }
             }
-            """);
-        var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Subject.Target", StringComparison.Ordinal));
+            """
+        );
+        var target = project.Snapshot.Callables.Single(callable =>
+            callable.Entry.CallableId.Contains("Subject.Target", StringComparison.Ordinal)
+        );
+
         Assert.That(target.Total, Is.Not.Null);
+
         var candidate = PassiveCallableArtifactAdapter.Enroll(target)!;
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
+
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate,
+                out var plan,
+                out var reason,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            reason.ToString()
+        );
+
         using var solver = new PassiveCallableSolver(plan!);
-        Assert.That((await solver.VerifyFeasibilityAsync(cancellationToken: TestContext.CurrentContext.CancellationToken)).Kind, Is.EqualTo(PassiveCallableFeasibilityKind.Feasible));
-        Assert.That((await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome, Is.TypeOf<ProvenOutcome>());
+
+        Assert.That(
+            (await solver.VerifyFeasibilityAsync(cancellationToken: TestContext.CurrentContext.CancellationToken)).Kind,
+            Is.EqualTo(PassiveCallableFeasibilityKind.Feasible)
+        );
+        Assert.That(
+            (await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome,
+            Is.TypeOf<ProvenOutcome>()
+        );
+
         var result = await solver.VerifyEnsuresAsync(1, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
         Assert.That(result.EntryModel.Keys, Is.EquivalentTo(candidate.Parameters.Select(parameter => parameter.Entry)));
+
         var entry = result.EntryModel[candidate.Parameters.Single().Entry];
+
         Assert.That(entry.Elements.Length, Is.EqualTo(1));
-        Assert.That(entry.Elements[0].Kind == IrValueKind.Boolean ? (ulong)(entry.Elements[0].Boolean ? 1 : 0) : entry.Elements[0].IntegerBits, Is.EqualTo(bits));
+        Assert.That(
+            entry.Elements[0].Kind == IrValueKind.Boolean ? (ulong)(entry.Elements[0].Boolean ? 1 : 0) : entry.Elements[0].IntegerBits,
+            Is.EqualTo(bits)
+        );
+
         var replay = new IrProgramInterpreter(candidate.Factory).Execute(candidate.Program, result.EntryModel);
+
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ConsumedApproximation, Is.False);
-        Assert.That(replay.ReturnValue!.Kind == IrValueKind.Boolean ? (ulong)(replay.ReturnValue.Boolean ? 1 : 0) : replay.ReturnValue.IntegerBits, Is.EqualTo(bits));
+        Assert.That(
+            replay.ReturnValue!.Kind == IrValueKind.Boolean ? (ulong)(replay.ReturnValue.Boolean ? 1 : 0) : replay.ReturnValue.IntegerBits,
+            Is.EqualTo(bits)
+        );
     }
 
     [TestCase("x == null", 1)]
@@ -175,8 +297,10 @@ public sealed class WorkerVcReferenceTests
     [TestCase("x != null && x.Length == 1 && x[0] == 42", 42)]
     public async Task ArrayReadFaultsPreserveArgumentEffectsFilterSelectionAndCapturedReturn(string requires, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(requires);
-        using var project = new ShadowTestProject($$"""
+        ArgumentNullException.ThrowIfNull(requires);
+
+        using var project = await ShadowTestProject.CreateAsync(
+            $$"""
             using SharpProof.Attributes;
             public static class Subject {
                 public static int Target(int[] x, uint index) {
@@ -191,17 +315,39 @@ public sealed class WorkerVcReferenceTests
                 }
                 private static int Read(int[] value, uint index) { return value[index]; }
             }
-            """);
-        var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Subject.Target", StringComparison.Ordinal));
+            """
+        );
+        var target = project.Snapshot.Callables.Single(callable =>
+            callable.Entry.CallableId.Contains("Subject.Target", StringComparison.Ordinal)
+        );
         var candidate = PassiveCallableArtifactAdapter.Enroll(target);
+
         Assert.That(candidate, Is.Not.Null);
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate!, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate!,
+                out var plan,
+                out var reason,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            reason.ToString()
+        );
+
         using var solver = new PassiveCallableSolver(plan!);
-        Assert.That((await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome, Is.TypeOf<ProvenOutcome>());
+
+        Assert.That(
+            (await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome,
+            Is.TypeOf<ProvenOutcome>()
+        );
+
         var result = await solver.VerifyEnsuresAsync(1, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
         Assert.That(result.EntryModel.Keys, Is.EquivalentTo(candidate!.Parameters.Select(parameter => parameter.Entry)));
+
         var replay = new IrProgramInterpreter(candidate.Factory).Execute(candidate.Program, result.EntryModel);
+
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(expected));
         Assert.That(replay.ConsumedApproximation, Is.False);
@@ -210,7 +356,8 @@ public sealed class WorkerVcReferenceTests
     [Test]
     public async Task UndefinedArrayReadPostconditionAbstains()
     {
-        var subject = PassiveSourceSubject.Create("""
+        var subject = PassiveSourceSubject.Create(
+            """
             using SharpProof.Attributes;
             public static class Subject {
                 public static int Target(int[] x) {
@@ -219,12 +366,25 @@ public sealed class WorkerVcReferenceTests
                     return 0;
                 }
             }
-            """);
+            """
+        );
         var candidate = subject.Enroll();
+
         Assert.That(candidate, Is.Not.Null);
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate!, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate!,
+                out var plan,
+                out var reason,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            reason.ToString()
+        );
+
         using var solver = new PassiveCallableSolver(plan!);
         var result = await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(result.Outcome, Is.TypeOf<UnknownOutcome>());
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.PostconditionMayBeUndefined));
     }
@@ -241,16 +401,20 @@ public sealed class WorkerVcReferenceTests
     [TestCase("System.Collections.Generic.List<int> Target(int[] x) { Contract.Ensures(true); return [..x, x.Length]; }")]
     public void UnsupportedReferenceOperationsRemainUnenrolled(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
+
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
-            "using SharpProof.Attributes; public static class Subject { public static " + member + " }");
+            "using SharpProof.Attributes; public static class Subject { public static " + member + " }"
+        );
+
         Assert.That(artifact.Callables.Single().Total, Is.Null);
     }
 
     [Test]
     public async Task FreshArrayReturnPreservesExactLength()
     {
-        var subject = PassiveSourceSubject.Create("""
+        var subject = PassiveSourceSubject.Create(
+            """
             using SharpProof.Attributes;
             public static class Subject {
                 public static int[] Target() {
@@ -258,12 +422,28 @@ public sealed class WorkerVcReferenceTests
                     return new int[1];
                 }
             }
-            """);
+            """
+        );
         var candidate = subject.Enroll();
+
         Assert.That(candidate, Is.Not.Null);
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate!, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate!,
+                out var plan,
+                out var reason,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            reason.ToString()
+        );
+
         using var solver = new PassiveCallableSolver(plan!);
-        Assert.That((await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome, Is.TypeOf<ProvenOutcome>());
+
+        Assert.That(
+            (await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome,
+            Is.TypeOf<ProvenOutcome>()
+        );
     }
 
     [TestCase("int", true)]
@@ -272,18 +452,45 @@ public sealed class WorkerVcReferenceTests
     [TestCase("int", false)]
     public async Task FreshJaggedArrayReturnPreservesAllocationAndLength(string element, bool correct)
     {
-        System.ArgumentNullException.ThrowIfNull(element);
+        ArgumentNullException.ThrowIfNull(element);
+
         var result = "Contract.Result<" + element + "[][]>()";
-        var subject = PassiveSourceSubject.Create("using SharpProof.Attributes; public static class Subject { " +
-            "public static " + element + "[][] Target(" + element + "[][] rows, int n) { " +
-            "Contract.Requires(n >= 0 && n < 16); Contract.Ensures(" + result + " != null && " + result + " != rows && " +
-            result + ".Length == " + (correct ? "n" : "n + 1") + "); return new " + element + "[n][]; } }");
+        var subject = PassiveSourceSubject.Create(
+            "using SharpProof.Attributes; public static class Subject { "
+                + "public static "
+                + element
+                + "[][] Target("
+                + element
+                + "[][] rows, int n) { "
+                + "Contract.Requires(n >= 0 && n < 16); Contract.Ensures("
+                + result
+                + " != null && "
+                + result
+                + " != rows && "
+                + result
+                + ".Length == "
+                + (correct ? "n" : "n + 1")
+                + "); return new "
+                + element
+                + "[n][]; } }"
+        );
         var candidate = subject.Enroll();
+
         Assert.That(candidate, Is.Not.Null);
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate!, out var plan, out var reason,
-            cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate!,
+                out var plan,
+                out var reason,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            reason.ToString()
+        );
+
         using var solver = new PassiveCallableSolver(plan!);
         var outcome = await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(outcome.Outcome, Is.TypeOf(correct ? typeof(ProvenOutcome) : typeof(RefutedOutcome)));
     }
 
@@ -291,16 +498,32 @@ public sealed class WorkerVcReferenceTests
     [TestCase("var rows = new byte[n][]; if (n > 0) rows[0] = row; return rows;")]
     public async Task FreshJaggedLocalReturnPreservesAllocationAndLength(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
-            "public static byte[][] Target(byte[] row, int n) { Contract.Requires(n >= 0 && n < 16); " +
-            "Contract.Ensures(Contract.Result<byte[][]>() != null && Contract.Result<byte[][]>().Length == n); " + body + " } }");
+        ArgumentNullException.ThrowIfNull(body);
+
+        using var project = await ShadowTestProject.CreateAsync(
+            "using SharpProof.Attributes; public static class Subject { "
+                + "public static byte[][] Target(byte[] row, int n) { Contract.Requires(n >= 0 && n < 16); "
+                + "Contract.Ensures(Contract.Result<byte[][]>() != null && Contract.Result<byte[][]>().Length == n); "
+                + body
+                + " } }"
+        );
         var candidate = PassiveCallableArtifactAdapter.Enroll(project.Snapshot.Callables.Single());
+
         Assert.That(candidate, Is.Not.Null);
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate!, out var plan, out var reason,
-            cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate!,
+                out var plan,
+                out var reason,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            reason.ToString()
+        );
+
         using var solver = new PassiveCallableSolver(plan!);
         var outcome = await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(outcome.Outcome, Is.TypeOf<ProvenOutcome>());
     }
 
@@ -311,15 +534,42 @@ public sealed class WorkerVcReferenceTests
     [TestCase("long[] values = new long[] { 1L, -2L }; return (int)(values[0] + values[1]);", -1)]
     public async Task ConstantArrayInitializersPreserveContents(string body, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        var subject = PassiveSourceSubject.Create("using SharpProof.Attributes; public static class Subject { " +
-            "[DoesNotThrow, EnforcePure] public static int Target() { Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body + " } }");
+        ArgumentNullException.ThrowIfNull(body);
+
+        var subject = PassiveSourceSubject.Create(
+            "using SharpProof.Attributes; public static class Subject { "
+                + "[DoesNotThrow, EnforcePure] public static int Target() { Contract.Ensures(Contract.Result<int>() == "
+                + expected
+                + "); "
+                + body
+                + " } }"
+        );
         var candidate = subject.Enroll();
+
         Assert.That(candidate, Is.Not.Null);
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate!, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate!,
+                out var plan,
+                out var reason,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            reason.ToString()
+        );
+
         using var solver = new PassiveCallableSolver(plan!);
-        Assert.That((await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome, Is.TypeOf<ProvenOutcome>());
-        var replay = new IrProgramInterpreter(candidate!.Factory).Execute(candidate.Program, global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty);
+
+        Assert.That(
+            (await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome,
+            Is.TypeOf<ProvenOutcome>()
+        );
+
+        var replay = new IrProgramInterpreter(candidate!.Factory).Execute(
+            candidate.Program,
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty
+        );
+
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(expected));
     }

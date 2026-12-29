@@ -59,8 +59,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 block = StackExceptionalPath(operation, constructor, values,
                     _factory.Binary(IrBinaryOperator.LessThan, values[0], _factory.Integer(0)), block);
             }
-            // Runtime initialization and backing storage may allocate or fail;
-            // successful copying never invokes element callbacks.
             block = ListRuntimeEffects(operation, constructor, values, _factory.Boolean(false), block, initialization: true);
             return AllocateValue(operation, block);
         }
@@ -71,8 +69,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (method == null || instance == null || !CSharpOperationSemantics.IsStackStateMember(method,
             _context.KnownValueType(method.ContainingType.TypeArguments.FirstOrDefault())))
         { return null; }
-        // Concrete nonvirtual framework members always use base Stack storage,
-        // including incoming, aliased, rebound and derived receivers.
         var receiver = LowerBodyValue(instance, block, depth + 1);
         if (!receiver.Classification.IsExact)
         { return Approximate(operation, receiver.Continuation, receiver.Classification.Abstention); }
@@ -108,7 +104,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             _builder!.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, contents, item!, previous.Value);
             _builder.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, countField,
                 _factory.Binary(IrBinaryOperator.Add, previous.Value, _factory.Integer(1)));
-            // A reentrant interface check can replace the backing array during the store.
             return new(_factory.Boolean(false), asksObject ? AskObject(operation, item!, block) : block, FrontendSubsetClassification.Exact);
         }
         block = StackExceptionalPath(operation, method, [owner],
@@ -127,8 +122,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var normal = _builder.CreateBlock("stack:normal");
         var site = _context.Site(operation);
         _builder.Branch(block, site, invalid, failure, normal);
-        // Resource/culture callbacks and ancillary faults remain opaque on invalid
-        // capacity or an empty Pop; do not assert a stronger exception contract.
         var effects = EmitOpaqueCall(operation, method, values, failure, null,
             OpaqueEffects?.Invoke(method) ?? IrOpaqueCallEffects.All).Continuation;
         _builder.Throw(effects, site, IrExceptionKind.Unknown,

@@ -6,6 +6,7 @@ namespace SharpProof.Specs.Test;
 public sealed partial class ApiSpecRuntimeOracleTests
 {
     private static object? s_collectionSink;
+
     private sealed record CountReceiver(object Receiver, Func<int> Read)
     {
         public object Receiver { get; init; } = Receiver ?? throw new global::System.ArgumentNullException(nameof(Receiver));
@@ -17,9 +18,17 @@ public sealed partial class ApiSpecRuntimeOracleTests
         global::System.ArgumentNullException.ThrowIfNull(kind);
         const string inputs = "empty, singleton, grown to 65 then reduced; dictionary comparer callbacks forbidden during reads";
         var current = CreateCountReceiver(kind, 0);
-        var edges = ImmutableArray.Create(0, 1, 65).Select(size => new RuntimeEdge(() => current = CreateCountReceiver(kind, size), () => s_integerSink = current.Read())).ToImmutableArray();
+        var edges = ImmutableArray
+            .Create(0, 1, 65)
+            .Select(size => new RuntimeEdge(() => current = CreateCountReceiver(kind, size), () => s_integerSink = current.Read()))
+            .ToImmutableArray();
         var throws = new Lazy<ThrowObservation>(() => ObserveThrows(edges));
-        return Row(effects: Effect(inputs, () => ObserveCountReadEffects(kind), SpecEffect.None), allocation: Allocation(inputs, edges, SpecAllocationBehavior.MayAllocate), throws: Throws(inputs, throws, DoesNotThrowMutation), termination: Termination(inputs, throws, SpecTerminationBehavior.Unknown));
+        return Row(
+            effects: Effect(inputs, () => ObserveCountReadEffects(kind), SpecEffect.None),
+            allocation: Allocation(inputs, edges, SpecAllocationBehavior.MayAllocate),
+            throws: Throws(inputs, throws, DoesNotThrowMutation),
+            termination: Termination(inputs, throws, SpecTerminationBehavior.Unknown)
+        );
     }
 
     private static SpecEffect ObserveCountReadEffects(string kind)
@@ -31,7 +40,20 @@ public sealed partial class ApiSpecRuntimeOracleTests
         var before = fields.Select(field => field.GetValue(populated.Receiver)).ToImmutableArray();
         var emptyCount = empty.Read();
         var populatedCount = populated.Read();
-        return emptyCount == 0 && populatedCount > 0 && populated.Read() == populatedCount && fields.Select((field, index) => field is null ? throw new global::System.ArgumentNullException(nameof(field)) : (Equals(before[index], field.GetValue(populated.Receiver)))).All(equal => equal) ? SpecEffect.ReadsReceiverState : SpecEffect.Unknown;
+        return
+            emptyCount == 0
+            && populatedCount > 0
+            && populated.Read() == populatedCount
+            && fields
+                .Select(
+                    (field, index) =>
+                        field is null
+                            ? throw new global::System.ArgumentNullException(nameof(field))
+                            : (Equals(before[index], field.GetValue(populated.Receiver)))
+                )
+                .All(equal => equal)
+            ? SpecEffect.ReadsReceiverState
+            : SpecEffect.Unknown;
     }
 
     private static CountReceiver CreateCountReceiver(string kind, int size)
@@ -131,15 +153,28 @@ public sealed partial class ApiSpecRuntimeOracleTests
     private static RowWitness CreateCollectionClearWitness(string kind)
     {
         global::System.ArgumentNullException.ThrowIfNull(kind);
-        const string inputs = "empty, singleton and 65-element receivers with reference and value elements; comparer and element callbacks forbidden during Clear";
-        var edges = ImmutableArray.Create(0, 1, 65).SelectMany(size => ImmutableArray.Create(false, true).Select(values =>
-            new RuntimeEdge(() => s_clearCollection = CreateClearReceiver(kind, size, values).Clear, () => s_clearCollection()))).ToImmutableArray();
+        const string inputs =
+            "empty, singleton and 65-element receivers with reference and value elements; comparer and element callbacks forbidden during Clear";
+        var edges = ImmutableArray
+            .Create(0, 1, 65)
+            .SelectMany(size =>
+                ImmutableArray
+                    .Create(false, true)
+                    .Select(values => new RuntimeEdge(
+                        () => s_clearCollection = CreateClearReceiver(kind, size, values).Clear,
+                        () => s_clearCollection()
+                    ))
+            )
+            .ToImmutableArray();
         var throws = new Lazy<ThrowObservation>(() => ObserveThrows(edges));
-        return Row(effects: Effect(inputs, () => ObserveClearEffects(kind), SpecEffect.None), allocation: Allocation(inputs, edges, SpecAllocationBehavior.MayAllocate), throws: Throws(inputs, throws, DoesNotThrowMutation), termination: Termination(inputs, throws, SpecTerminationBehavior.Unknown));
+        return Row(
+            effects: Effect(inputs, () => ObserveClearEffects(kind), SpecEffect.None),
+            allocation: Allocation(inputs, edges, SpecAllocationBehavior.MayAllocate),
+            throws: Throws(inputs, throws, DoesNotThrowMutation),
+            termination: Termination(inputs, throws, SpecTerminationBehavior.Unknown)
+        );
     }
 
-    // Clear must change the receiver's own fields and leave it empty, twice
-    // in a row; the fixture's Clear action throws on any callback.
     private static SpecEffect ObserveClearEffects(string kind)
     {
         global::System.ArgumentNullException.ThrowIfNull(kind);
@@ -154,7 +189,14 @@ public sealed partial class ApiSpecRuntimeOracleTests
             }
 
             populated.Clear();
-            var changed = fields.Select((field, index) => field is null ? throw new global::System.ArgumentNullException(nameof(field)) : !Equals(before[index], field.GetValue(populated.Receiver))).Any(different => different);
+            var changed = fields
+                .Select(
+                    (field, index) =>
+                        field is null
+                            ? throw new global::System.ArgumentNullException(nameof(field))
+                            : !Equals(before[index], field.GetValue(populated.Receiver))
+                )
+                .Any(different => different);
             if (!changed || populated.Count() != 0)
             {
                 return SpecEffect.Unknown;
@@ -189,11 +231,15 @@ public sealed partial class ApiSpecRuntimeOracleTests
                 return new(integers, integers.Clear, () => integers.Count);
             case "List":
                 var references = new List<object?>(traps.Select(static (trap, index) => index % 2 == 0 ? null : (object)trap));
-                return new(references, () =>
-                {
-                    references.Clear();
-                    RequireNoCallbacks();
-                }, () => references.Count);
+                return new(
+                    references,
+                    () =>
+                    {
+                        references.Clear();
+                        RequireNoCallbacks();
+                    },
+                    () => references.Count
+                );
             case "Dictionary" when valueElements:
                 var keyed = Enumerable.Range(0, size).ToDictionary(static value => value);
                 return new(keyed, keyed.Clear, () => keyed.Count);
@@ -206,15 +252,19 @@ public sealed partial class ApiSpecRuntimeOracleTests
                 }
 
                 comparer.Armed = true;
-                return new(dictionary, () =>
-                {
-                    dictionary.Clear();
-                    RequireNoCallbacks();
-                    if (comparer.Callbacks != 0)
+                return new(
+                    dictionary,
+                    () =>
                     {
-                        throw new InvalidOperationException("Clear invoked a user comparer callback.");
-                    }
-                }, () => dictionary.Count);
+                        dictionary.Clear();
+                        RequireNoCallbacks();
+                        if (comparer.Callbacks != 0)
+                        {
+                            throw new InvalidOperationException("Clear invoked a user comparer callback.");
+                        }
+                    },
+                    () => dictionary.Count
+                );
             default:
                 throw new InvalidOperationException("Unknown concrete clear fixture.");
         }
@@ -223,13 +273,16 @@ public sealed partial class ApiSpecRuntimeOracleTests
     private static RowWitness CreateCollectionItemWitness()
     {
         const string inputs = "null/non-null elements; empty list; -1, int.MinValue, Count, int.MaxValue indexes";
-        var list = new List<object?>
-        {
-            null,
-            ListItem
-        };
-        var valid = ImmutableArray.Create(RuntimeEdge.For(() => s_collectionSink = list[0]), RuntimeEdge.For(() => s_collectionSink = list[1]));
-        var invalid = ImmutableArray.Create(-1, int.MinValue, list.Count, int.MaxValue).Select((int /* SPINT001: all values valid - indexes deliberately probe runtime faults inside RuntimeEdge */ index) => RuntimeEdge.For(() => s_collectionSink = list[index])).Append(RuntimeEdge.For(() => s_collectionSink = new List<object?>()[0])).ToImmutableArray();
+        var list = new List<object?> { null, ListItem };
+        var valid = ImmutableArray.Create(
+            RuntimeEdge.For(() => s_collectionSink = list[0]),
+            RuntimeEdge.For(() => s_collectionSink = list[1])
+        );
+        var invalid = ImmutableArray
+            .Create(-1, int.MinValue, list.Count, int.MaxValue)
+            .Select((int index) => RuntimeEdge.For(() => s_collectionSink = list[index]))
+            .Append(RuntimeEdge.For(() => s_collectionSink = new List<object?>()[0]))
+            .ToImmutableArray();
         var allocation = RuntimeEdge.For(() =>
         {
             try
@@ -243,6 +296,9 @@ public sealed partial class ApiSpecRuntimeOracleTests
 
             GC.KeepAlive(s_collectionSink);
         });
-        return Row(allocation: Allocation(inputs, [.. valid, allocation], SpecAllocationBehavior.None), throws: Throws(inputs, [.. valid, .. invalid], DoesNotThrowMutation));
+        return Row(
+            allocation: Allocation(inputs, [.. valid, allocation], SpecAllocationBehavior.None),
+            throws: Throws(inputs, [.. valid, .. invalid], DoesNotThrowMutation)
+        );
     }
 }

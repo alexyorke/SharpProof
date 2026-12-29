@@ -23,7 +23,6 @@ internal static class WorkerLauncherDefaults
 {
     public const int TerminationGraceMilliseconds = 1000;
     public const int MaximumTerminationGraceMilliseconds = 300000;
-    // Result publication must remain bounded after the run token is canceled.
     public const int ResultPublicationTimeoutMilliseconds = 30_000;
 }
 
@@ -77,11 +76,10 @@ internal enum WorkerAssumptionPolicy
 
 internal sealed class WorkerBudgets
 {
-    public const int MaximumParallelism = 4;
     public const uint DefaultQueryRlimit = SharpProof.Configuration.SolverDefaults.QueryRlimit;
     public const uint DefaultMethodRlimit = 20000000U;
-    public const int DefaultMethodWallTimeMilliseconds = 10000;
-    public const int DefaultProjectWallTimeMilliseconds = 300000;
+    public const int DefaultMethodWallTimeMilliseconds = 0;
+    public const int DefaultProjectWallTimeMilliseconds = 0;
     public const int DefaultMaximumExpressionDepth = 64;
     public const int MaximumAllowedExpressionDepth = 256;
     [JsonRequired]
@@ -92,8 +90,6 @@ internal sealed class WorkerBudgets
     public int MethodWallTimeMilliseconds { get; set; } = DefaultMethodWallTimeMilliseconds;
     [JsonRequired]
     public int ProjectWallTimeMilliseconds { get; set; } = DefaultProjectWallTimeMilliseconds;
-    [JsonRequired]
-    public int MaxParallelism { get; set; } = MaximumParallelism;
     [JsonRequired]
     public int MaximumExpressionDepth { get; set; } = DefaultMaximumExpressionDepth;
 }

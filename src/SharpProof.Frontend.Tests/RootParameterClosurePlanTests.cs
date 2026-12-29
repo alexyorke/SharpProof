@@ -24,9 +24,11 @@ internal sealed class RootParameterClosurePlanTests
     [TestCase("string", ResourceStorageKind.Reference)]
     public void PrimitiveCapturesHaveOwnedFieldKinds(string type, ResourceStorageKind storage)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
+
         var (compilation, method) = Compile("Action", type + " value", "=>()=>GC.KeepAlive(value);");
         var plan = RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(plan, Is.Not.Null);
         Assert.That(plan!.Fields.Single(), Is.EqualTo(storage));
         Assert.That(plan.Captures.Single().Name, Is.EqualTo("value"));
@@ -38,22 +40,29 @@ internal sealed class RootParameterClosurePlanTests
     [TestCase("decimal")]
     public void UnmodeledValueTypesDoNotPublishPartialFields(string type)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
+
         var (compilation, method) = Compile("Action", type + " value", "=>()=>GC.KeepAlive(value);");
+
         Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
     [Test]
     public void LocalCapturesFollowParametersInTheirInitializationOrder()
     {
-        var (compilation, method) = Compile("Action", "int first,long second",
-            "{var local=second; int unused=0; return()=>GC.KeepAlive(first+local);}");
+        var (compilation, method) = Compile(
+            "Action",
+            "int first,long second",
+            "{var local=second; int unused=0; return()=>GC.KeepAlive(first+local);}"
+        );
         var plan = RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(plan, Is.Not.Null);
+
         string[] names = ["first", "local"];
         ResourceStorageKind[] fields = [ResourceStorageKind.Word32, ResourceStorageKind.Word64];
-        Assert.That(plan!.Captures.Select(static capture =>
-            capture.Name), Is.EqualTo(names));
+
+        Assert.That(plan!.Captures.Select(static capture => capture.Name), Is.EqualTo(names));
         Assert.That(plan.Fields, Is.EqualTo(fields));
         Assert.That(plan.HasLocals, Is.True);
     }
@@ -64,9 +73,15 @@ internal sealed class RootParameterClosurePlanTests
     [TestCase("()=>SetOut(out value)")]
     public void WritesThroughAnyAdmittedCaptureFormRejectThePlan(string callback)
     {
-        System.ArgumentNullException.ThrowIfNull(callback);
-        var (compilation, method) = Compile("Action", "int value", "=>" + callback + ";",
-            "static void Set(ref int value) {value=1;} static void SetOut(out int value) {value=1;}");
+        ArgumentNullException.ThrowIfNull(callback);
+
+        var (compilation, method) = Compile(
+            "Action",
+            "int value",
+            "=>" + callback + ";",
+            "static void Set(ref int value) {value=1;} static void SetOut(out int value) {value=1;}"
+        );
+
         Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
@@ -74,84 +89,120 @@ internal sealed class RootParameterClosurePlanTests
     [TestCase("int local;")]
     public void PreludeDeclarationsNeedInitializedMutableLocals(string prelude)
     {
-        System.ArgumentNullException.ThrowIfNull(prelude);
+        ArgumentNullException.ThrowIfNull(prelude);
+
         var (compilation, method) = Compile("Action", "int value", "{" + prelude + "return()=>GC.KeepAlive(value);}");
+
         Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
     [Test]
     public void PreludeNestedFunctionCannotHideAnAdditionalRootFrameCache()
     {
-        var (compilation, method) = Compile("Func<int>", "int value",
-            "{Func<Func<int>> first=()=>{static void Local(){} Local();return()=>value;};return()=>value;}");
+        var (compilation, method) = Compile(
+            "Func<int>",
+            "int value",
+            "{Func<Func<int>> first=()=>{static void Local(){} Local();return()=>value;};return()=>value;}"
+        );
+
         Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
     [Test]
     public void PreludeQueryCannotHideADelegateThatSharesTheRootFrame()
     {
-        var (compilation, method) = Compile("Func<int>", "int value",
-            "{var query=from item in new[]{1} select value+item;return()=>value;}", imports: "using System.Linq;");
+        var (compilation, method) = Compile(
+            "Func<int>",
+            "int value",
+            "{var query=from item in new[]{1} select value+item;return()=>value;}",
+            imports: "using System.Linq;"
+        );
+
         Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
     [Test]
     public void QueryInsideTheReturnedFunctionCannotHideNestedFrameUsers()
     {
-        var (compilation, method) = Compile("Action", "int value",
-            "=>()=>GC.KeepAlive(from item in new[]{1} select value+item);", imports: "using System.Linq;");
+        var (compilation, method) = Compile(
+            "Action",
+            "int value",
+            "=>()=>GC.KeepAlive(from item in new[]{1} select value+item);",
+            imports: "using System.Linq;"
+        );
+
         Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
     [Test]
     public void PreludeDynamicRefCallCannotExposeCapturedStorage()
     {
-        var (compilation, method) = Compile("Action", "object value",
-            "{dynamic receiver=null;object ignored=receiver.Call(ref value);return()=>GC.KeepAlive(value);}");
+        var (compilation, method) = Compile(
+            "Action",
+            "object value",
+            "{dynamic receiver=null;object ignored=receiver.Call(ref value);return()=>GC.KeepAlive(value);}"
+        );
+
         Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
     [Test]
     public void PreludeRefExtensionCannotExposeCapturedStorage()
     {
-        var (compilation, method) = Compile("Action", "int value",
+        var (compilation, method) = Compile(
+            "Action",
+            "int value",
             "{bool ignored=value.Touch();return()=>GC.KeepAlive(value);}",
-            "static bool Touch(this ref int value) { value=7; return true; }");
+            "static bool Touch(this ref int value) { value=7; return true; }"
+        );
+
         Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
     [Test]
     public void PreludeRefCallCannotMutateAnOwnedCapture()
     {
-        var (compilation, method) = Compile("Action", "int value",
+        var (compilation, method) = Compile(
+            "Action",
+            "int value",
             "{bool unused=Change(ref value);return()=>GC.KeepAlive(value);}",
-            "static bool Change(ref int value) { value=9; return true; }");
+            "static bool Change(ref int value) { value=9; return true; }"
+        );
+
         Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
     [Test]
     public void PreludeInCallCannotRetainAnAliasOfAnOwnedCapture()
     {
-        var (compilation, method) = Compile("Action", "object value",
+        var (compilation, method) = Compile(
+            "Action",
+            "object value",
             "{bool unused=Inspect(in value);return()=>GC.KeepAlive(value);}",
-            "static bool Inspect(in object value) { return true; }");
+            "static bool Inspect(in object value) { return true; }"
+        );
+
         Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
     [Test]
     public void PreludeLocalMethodGroupCannotExposeTheRootFrame()
     {
-        var (compilation, method) = Compile("Action", "int value",
-            "{void Local()=>GC.KeepAlive(value);Action first=Local;return()=>GC.KeepAlive(value);}");
+        var (compilation, method) = Compile(
+            "Action",
+            "int value",
+            "{void Local()=>GC.KeepAlive(value);Action first=Local;return()=>GC.KeepAlive(value);}"
+        );
+
         Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
     [Test]
     public void InitializedObjectCaptureCanRemainInAnImmediateReturnPlan()
     {
-        var (compilation, method) = Compile("Action", "int value",
-            "{object local=new object();return()=>GC.KeepAlive(local);}");
+        var (compilation, method) = Compile("Action", "int value", "{object local=new object();return()=>GC.KeepAlive(local);}");
         var plan = RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(plan, Is.Not.Null);
         Assert.That(plan!.Fields.Single(), Is.EqualTo(ResourceStorageKind.Reference));
     }
@@ -165,57 +216,92 @@ internal sealed class RootParameterClosurePlanTests
     [TestCase("cache-fields-at-limit")]
     public void StorageAndTraversalLimitsDoNotPublishPartialPlans(string budget)
     {
-        System.ArgumentNullException.ThrowIfNull(budget);
+        ArgumentNullException.ThrowIfNull(budget);
+
         var parameters = "int value";
         var result = "Action";
         string body;
         if (budget == "statements")
         {
-            var statements = string.Concat(Enumerable.Range(0, 4096).Select(static index =>
-                "int local" + index.ToString(System.Globalization.CultureInfo.InvariantCulture) + "=0;"));
+            var statements = string.Concat(
+                Enumerable
+                    .Range(0, 4096)
+                    .Select(static index => "int local" + index.ToString(System.Globalization.CultureInfo.InvariantCulture) + "=0;")
+            );
             body = "{" + statements + "return()=>GC.KeepAlive(value);}";
         }
         else if (budget is "locals" or "locals-at-limit")
         {
             var count = ResourceAllocationShape.MaximumFields + (budget == "locals" ? 1 : 0);
-            var locals = string.Join(",", Enumerable.Range(0, count).Select(static index =>
-                "local" + index.ToString(System.Globalization.CultureInfo.InvariantCulture) + "=0"));
+            var locals = string.Join(
+                ",",
+                Enumerable
+                    .Range(0, count)
+                    .Select(static index => "local" + index.ToString(System.Globalization.CultureInfo.InvariantCulture) + "=0")
+            );
             body = "{int " + locals + ";return()=>GC.KeepAlive(value);}";
         }
         else if (budget == "root-walk")
-        { body = "{int[] unused=new int[]{" + string.Join(",", Enumerable.Repeat("0", 4097)) + "};return()=>GC.KeepAlive(value);}"; }
+        {
+            body = "{int[] unused=new int[]{" + string.Join(",", Enumerable.Repeat("0", 4097)) + "};return()=>GC.KeepAlive(value);}";
+        }
         else
         {
-            var count = ResourceAllocationShape.MaximumFields + (budget == "captures" ? 1 : budget == "cache-fields-at-limit" ? -1 : 0);
-            var names = Enumerable.Range(0, count).Select(static index => "p" + index.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray();
-            parameters = string.Join(",", names.Select(static name =>
-                "int " + name));
+            var count =
+                ResourceAllocationShape.MaximumFields
+                + (
+                    budget == "captures" ? 1
+                    : budget == "cache-fields-at-limit" ? -1
+                    : 0
+                );
+            var names = Enumerable
+                .Range(0, count)
+                .Select(static index => "p" + index.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .ToArray();
+            parameters = string.Join(",", names.Select(static name => "int " + name));
             var values = string.Join(",", names);
             if (budget == "captures")
-            { body = "=>()=>GC.KeepAlive(new int[]{" + values + "});"; }
+            {
+                body = "=>()=>GC.KeepAlive(new int[]{" + values + "});";
+            }
             else
-            { result = "Func<Func<int[]>>"; body = "=>()=>()=>new int[]{" + values + "};"; }
+            {
+                result = "Func<Func<int[]>>";
+                body = "=>()=>()=>new int[]{" + values + "};";
+            }
         }
         var (compilation, method) = Compile(result, parameters, body);
         var plan = RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(plan != null, Is.EqualTo(budget is "locals-at-limit" or "cache-fields-at-limit"));
         if (plan != null)
-        { Assert.That(plan.Fields.Length, Is.EqualTo(budget == "locals-at-limit" ? 1 : ResourceAllocationShape.MaximumFields)); }
+        {
+            Assert.That(plan.Fields.Length, Is.EqualTo(budget == "locals-at-limit" ? 1 : ResourceAllocationShape.MaximumFields));
+        }
     }
 
     [Test]
     public void InitializerIntroducedLocalsNeedTheirOwnInitializationPlacementRule()
     {
-        var (compilation, method) = Compile("Action", "int value",
-            "{bool parsed=int.TryParse(\"\",out var other);return()=>GC.KeepAlive(other);}");
+        var (compilation, method) = Compile(
+            "Action",
+            "int value",
+            "{bool parsed=int.TryParse(\"\",out var other);return()=>GC.KeepAlive(other);}"
+        );
+
         Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
     [Test]
     public void DeferredQueryCapturesDoNotAcquireOrdinaryLocalStorageEvidence()
     {
-        var (compilation, method) = Compile("Action", "int value",
-            "=>()=>GC.KeepAlive(from other in new[]{value} select (Action)(()=>GC.KeepAlive(other)));", imports: "using System.Linq;");
+        var (compilation, method) = Compile(
+            "Action",
+            "int value",
+            "=>()=>GC.KeepAlive(from other in new[]{value} select (Action)(()=>GC.KeepAlive(other)));",
+            imports: "using System.Linq;"
+        );
+
         Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
@@ -227,30 +313,42 @@ internal sealed class RootParameterClosurePlanTests
         var callback = string.Concat(Enumerable.Repeat("()=>", nested + 1)) + "GC.KeepAlive(value)";
         var (compilation, method) = Compile(result, "int value", "=>" + callback + ";");
         var plan = RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(plan != null, Is.EqualTo(admitted));
         if (admitted)
-        { Assert.That(plan!.Fields.Length, Is.EqualTo(nested + 1)); }
+        {
+            Assert.That(plan!.Fields.Length, Is.EqualTo(nested + 1));
+        }
     }
 
     [Test]
     public void DeferredSiblingFramesCannotBorrowTheSingleChainPlacementRule()
     {
-        var (compilation, method) = Compile("Func<Action>", "int value",
-            "=>()=>{int later=0;Action first=()=>GC.KeepAlive(value+later);Action second=()=>GC.KeepAlive(value+later);return first;};");
+        var (compilation, method) = Compile(
+            "Func<Action>",
+            "int value",
+            "=>()=>{int later=0;Action first=()=>GC.KeepAlive(value+later);Action second=()=>GC.KeepAlive(value+later);return first;};"
+        );
+
         Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
     [Test]
-    public void PlanMatchingUsesTheActualLambdaAndRejectsMethodGroups()
+    public async Task PlanMatchingUsesTheActualLambdaAndRejectsMethodGroups()
     {
-        var (compilation, method) = Compile("Action", "int value", "=>()=>GC.KeepAlive(value);",
-            "public static Action Other()=>Noop; static void Noop() {} ");
+        var (compilation, method) = Compile(
+            "Action",
+            "int value",
+            "=>()=>GC.KeepAlive(value);",
+            "public static Action Other()=>Noop; static void Noop() {} "
+        );
         var plan = RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken)!;
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>();
-        foreach (var declaration in methods.Where(static declaration =>
-            declaration.Identifier.ValueText is "Target" or "Other"))
+        var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>();
+        foreach (var declaration in methods.Where(static declaration => declaration.Identifier.ValueText is "Target" or "Other"))
         {
             var operation = model.GetOperation(declaration)!;
             var creation = operation.Descendants().OfType<IDelegateCreationOperation>().Single();
@@ -259,27 +357,51 @@ internal sealed class RootParameterClosurePlanTests
     }
 
     [Test]
-    public void CancellationDoesNotReturnAPartialClosurePlan()
+    public async Task CancellationDoesNotReturnAPartialClosurePlan()
     {
         var (compilation, method) = Compile("Action", "int value", "=>()=>GC.KeepAlive(value);");
         using var cancellation = new System.Threading.CancellationTokenSource();
-        cancellation.Cancel();
-        System.Action check = () => { _ = RootParameterClosurePlan.TryCreate(method, compilation, cancellation.Token); };
+        await cancellation.CancelAsync();
+        System.Action check = () =>
+        {
+            _ = RootParameterClosurePlan.TryCreate(method, compilation, cancellation.Token);
+        };
+
         Assert.Throws<System.OperationCanceledException>(check);
     }
 
-    private static (CSharpCompilation Compilation, IMethodSymbol Method) Compile(string result, string parameters, string body, string extra = "", string imports = "")
+    private static (CSharpCompilation Compilation, IMethodSymbol Method) Compile(
+        string result,
+        string parameters,
+        string body,
+        string extra = "",
+        string imports = ""
+    )
     {
-        System.ArgumentNullException.ThrowIfNull(result);
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(extra);
-        System.ArgumentNullException.ThrowIfNull(imports);
-        var tree = CSharpSyntaxTree.ParseText("using System; " + imports + " public static class Subject {public static " + result + " Target(" + parameters + ") " + body + extra + "}");
-        var compilation = CSharpCompilation.Create("RootClosureBoundary", [tree], TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic =>
-            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(extra);
+        ArgumentNullException.ThrowIfNull(imports);
+        var tree = CSharpSyntaxTree.ParseText(
+            "using System; "
+                + imports
+                + " public static class Subject {public static "
+                + result
+                + " Target("
+                + parameters
+                + ") "
+                + body
+                + extra
+                + "}"
+        );
+        var compilation = CSharpCompilation.Create(
+            "RootClosureBoundary",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
         return (compilation, compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single());
     }
 }

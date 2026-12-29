@@ -10,22 +10,31 @@ public sealed class NativeFailureLifecycleTests
     public async Task CancellationDuringInvalidNativeConfigurationPreservesCancellation()
     {
         using var cancellation = new CancellationTokenSource();
-        using var runner = new SmtNativeRunner(static () => new Context(), retireAfterFailure: true);
+        await using var runner = new SmtNativeRunner(static () => new Context(), retireAfterFailure: true);
 
-        Assert.ThrowsAsync<OperationCanceledException>((Func<Task>)(async () => await runner.CheckAsync(() =>
-        {
-            cancellation.Cancel();
-            using var invalidSort = runner.Context.MkBitVecSort(0);
-            return BackendCheckResult.Unsatisfiable([]);
-        }, cancellation.Token)));
+        await Assert.ThatAsync(
+            async () =>
+                await runner.CheckAsync(
+                    () =>
+                    {
+                        cancellation.Cancel();
+                        using var invalidSort = runner.Context.MkBitVecSort(0);
+                        return BackendCheckResult.Unsatisfiable([]);
+                    },
+                    cancellation.Token
+                ),
+            Throws.TypeOf<OperationCanceledException>()
+        );
+
         var later = await runner.CheckAsync(() => BackendCheckResult.Unsatisfiable([]), TestContext.CurrentContext.CancellationToken);
+
         Assert.That(later.FailureReason, Is.EqualTo(BackendFailureReason.Unavailable));
     }
 
     [Test]
     public async Task ActualNativeTimeoutRetiresThePersistentRunner()
     {
-        using var runner = new SmtNativeRunner(static () => new Context(), retireAfterFailure: true);
+        await using var runner = new SmtNativeRunner(static () => new Context(), retireAfterFailure: true);
         using var solver = runner.Context.MkSolver();
         using var owner = new Z3ExpressionOwner();
         const int holes = 20;
@@ -48,8 +57,9 @@ public sealed class NativeFailureLifecycleTests
             {
                 for (var second = first + 1; second <= holes; second++)
                 {
-                    solver.Assert(owner.Own(runner.Context.MkNot(owner.Own(runner.Context.MkAnd(
-                        placements[first][hole], placements[second][hole])))));
+                    solver.Assert(
+                        owner.Own(runner.Context.MkNot(owner.Own(runner.Context.MkAnd(placements[first][hole], placements[second][hole]))))
+                    );
                 }
             }
         }
@@ -57,14 +67,19 @@ public sealed class NativeFailureLifecycleTests
         parameters.Add("timeout", 1u);
         solver.Parameters = parameters;
 
-        var timedOut = await runner.CheckAsync(() =>
-        {
-            Assert.That(solver.Check(), Is.EqualTo(Status.UNKNOWN));
-            return BackendCheckResult.Unknown(SmtNativeUtilities.ClassifyUnknown(solver.ReasonUnknown));
-        }, TestContext.CurrentContext.CancellationToken);
+        var timedOut = await runner.CheckAsync(
+            () =>
+            {
+                Assert.That(solver.Check(), Is.EqualTo(Status.UNKNOWN));
+                return BackendCheckResult.Unknown(SmtNativeUtilities.ClassifyUnknown(solver.ReasonUnknown));
+            },
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(timedOut.FailureReason, Is.EqualTo(BackendFailureReason.Timeout));
 
         var later = await runner.CheckAsync(() => BackendCheckResult.Unsatisfiable([]), TestContext.CurrentContext.CancellationToken);
+
         Assert.That(later.FailureReason, Is.EqualTo(BackendFailureReason.Unavailable));
     }
 }

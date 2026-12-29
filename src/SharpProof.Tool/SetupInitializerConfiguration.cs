@@ -12,16 +12,16 @@ internal static class SetupInitializerConfiguration
     private const string FeedUrl = "https://api.nuget.org/v3/index.json";
     private const string LocalFeedName = "SharpProofLocal";
 
-    internal static void Plan(SetupInitializerFiles files, string directory, string version, string? localFeedPath = null)
+    internal static async Task PlanAsync(SetupInitializerFiles files, string directory, string version, CancellationToken cancellationToken, string? localFeedPath = null)
     {
         ArgumentNullException.ThrowIfNull(files);
         ArgumentException.ThrowIfNullOrEmpty(directory);
         ArgumentException.ThrowIfNullOrEmpty(version);
-        PlanFeed(files, directory, localFeedPath);
-        PlanManifest(files, directory, version);
+        await PlanFeedAsync(files, directory, localFeedPath, cancellationToken).ConfigureAwait(false);
+        await PlanManifestAsync(files, directory, version, cancellationToken).ConfigureAwait(false);
     }
 
-    private static void PlanFeed(SetupInitializerFiles files, string directory, string? localFeedPath)
+    private static async Task PlanFeedAsync(SetupInitializerFiles files, string directory, string? localFeedPath, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(directory);
         string? path = null;
@@ -42,7 +42,7 @@ internal static class SetupInitializerConfiguration
             { path = candidates[0]; break; }
         }
         path ??= Path.Combine(directory, "NuGet.Config");
-        var document = SetupInitializerFiles.Xml(files.Read(path), "configuration");
+        var document = SetupInitializerFiles.Xml(await files.ReadAsync(path, cancellationToken).ConfigureAwait(false), "configuration");
         var root = document.Root!;
         var plannedSources = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [FeedName] = FeedUrl };
         if (localFeedPath != null)
@@ -66,13 +66,9 @@ internal static class SetupInitializerConfiguration
                 return ((string?)element.Attribute("value"))?.Equals("true", StringComparison.OrdinalIgnoreCase) == true;
             }))
             { throw new InvalidOperationException($"The {name} source is explicitly disabled."); }
-            // Name each source locally even when user settings provide it, so a
-            // project with <clear /> above it still restores SharpProof.
             if (source == null)
             { SetupInitializerFiles.Append(sources, new XElement("add", new XAttribute("key", name), new XAttribute("value", location))); }
         }
-        // Read an existing mapping without creating one: a section added and
-        // then removed would leave whitespace behind and break repeat runs.
         var mappingSections = root.Elements("packageSourceMapping").ToArray();
         if (mappingSections.Length > 1)
         { throw new InvalidOperationException("Repeated NuGet configuration sections require manual initialization."); }
@@ -88,11 +84,9 @@ internal static class SetupInitializerConfiguration
             }))
             { throw new InvalidOperationException("SharpProof packages are already mapped to another package source."); }
         }
-        // Resolve inheritance with NuGet's reader, including user/machine settings,
-        // clear/remove entries and disabled sources. Never write those settings.
         using var settingsContext = new NuGet.Configuration.SettingsLoadingContext();
-        var settings = LoadFeedSettings(files, directory,
-            NuGet.Common.NuGetEnvironment.GetFolderPath(NuGet.Common.NuGetFolderPath.UserSettingsDirectory), settingsContext);
+        var settings = await LoadFeedSettingsAsync(files, directory,
+            NuGet.Common.NuGetEnvironment.GetFolderPath(NuGet.Common.NuGetFolderPath.UserSettingsDirectory), settingsContext, cancellationToken).ConfigureAwait(false);
         var effectiveSources = new NuGet.Configuration.PackageSourceProvider(settings).LoadPackageSources().ToArray();
         var effectiveMapping = NuGet.Configuration.PackageSourceMapping.GetPackageSourceMapping(settings);
         foreach (var inheritedSource in effectiveSources)
@@ -119,7 +113,6 @@ internal static class SetupInitializerConfiguration
                 }))
             { throw new InvalidOperationException("SharpProof packages are already mapped to another package source."); }
         }
-        // Without source mapping, NuGet already searches all enabled sources.
         if (effectiveMapping.IsEnabled)
         {
             var mapping = existingMapping ?? Section(root, "packageSourceMapping");
@@ -133,24 +126,20 @@ internal static class SetupInitializerConfiguration
             if (!targetMapping.Elements("package").Any(static package =>
             {
                 ArgumentNullException.ThrowIfNull(package);
-                // Not "*": NuGet prefers a longer prefix such as Sharp* mapped
-                // elsewhere, and only an explicit SharpProof* outranks it.
                 return (string?)package.Attribute("pattern") == "SharpProof*";
             }))
             { SetupInitializerFiles.Append(targetMapping, new XElement("package", new XAttribute("pattern", "SharpProof*"))); }
         }
-        files.Add(path, SetupInitializerFiles.Serialize(document));
+        await files.AddAsync(path, SetupInitializerFiles.Serialize(document), cancellationToken).ConfigureAwait(false);
     }
 
-    internal static NuGet.Configuration.ISettings LoadFeedSettings(SetupInitializerFiles files, string directory, string userDirectory,
-        NuGet.Configuration.SettingsLoadingContext settingsContext)
+    internal static async Task<NuGet.Configuration.ISettings> LoadFeedSettingsAsync(SetupInitializerFiles files, string directory, string userDirectory,
+        NuGet.Configuration.SettingsLoadingContext settingsContext, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(files);
         ArgumentException.ThrowIfNullOrEmpty(directory);
         ArgumentException.ThrowIfNullOrEmpty(userDirectory);
         ArgumentNullException.ThrowIfNull(settingsContext);
-        // LoadDefaultSettings can create the user config. Discover existing files
-        // explicitly and use the immutable reader so preview never writes it.
         var paths = new List<string>();
         for (var current = new DirectoryInfo(directory); current != null; current = current.Parent)
         {
@@ -185,7 +174,7 @@ internal static class SetupInitializerConfiguration
         paths = paths.Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).ToList();
         foreach (var configPath in paths)
         {
-            var config = SetupInitializerFiles.Xml(files.Read(configPath), "configuration");
+            var config = SetupInitializerFiles.Xml(await files.ReadAsync(configPath, cancellationToken).ConfigureAwait(false), "configuration");
             foreach (var name in new[] { "packageSources", "packageSourceMapping" })
             {
                 var section = Section(config.Root!, name);
@@ -199,7 +188,7 @@ internal static class SetupInitializerConfiguration
         { throw new InvalidDataException("Inherited NuGet configuration is invalid; initialize it manually."); }
     }
 
-    private static void PlanManifest(SetupInitializerFiles files, string directory, string version)
+    private static async Task PlanManifestAsync(SetupInitializerFiles files, string directory, string version, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(directory);
         ArgumentException.ThrowIfNullOrEmpty(version);
@@ -216,7 +205,7 @@ internal static class SetupInitializerConfiguration
             { path = root; break; }
         }
         path ??= Path.Combine(directory, ".config", "dotnet-tools.json");
-        var original = files.Read(path);
+        var original = await files.ReadAsync(path, cancellationToken).ConfigureAwait(false);
         JsonObject manifest;
         try
         { manifest = original == null ? new JsonObject { ["version"] = 1, ["isRoot"] = true, ["tools"] = new JsonObject() } : JsonNode.Parse(original.TrimStart('\uFEFF'))?.AsObject() ?? throw new InvalidDataException("The tool manifest must be a JSON object."); }
@@ -251,7 +240,7 @@ internal static class SetupInitializerConfiguration
                 ["commands"] = new JsonArray("dotnet-sharpproof")
             });
         }
-        files.Add(path, manifest.ToJsonString(ManifestJsonOptions) + "\n");
+        await files.AddAsync(path, manifest.ToJsonString(ManifestJsonOptions) + "\n", cancellationToken).ConfigureAwait(false);
     }
 
     private static XElement Section(XElement root, string name)

@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using NUnit.Framework;
 using SharpProof.Attributes;
@@ -6,32 +5,32 @@ using SharpProof.Attributes;
 namespace SharpProof.Attributes.Test;
 
 [TestFixture]
-[SuppressMessage(
-    "Performance",
-    "CA1812:Avoid uninstantiated internal classes",
-    Justification = "NUnit instantiates test fixtures through reflection.")]
 internal sealed class TrimAndAotCompatibilityTests
 {
     [Test]
     public void AttributesAssemblyDeclaresTrimAndAotCompatibilityMetadata()
     {
-        var metadata = typeof(Contract).Assembly
-            .GetCustomAttributes<AssemblyMetadataAttribute>()
-            .ToDictionary(
-                static attribute => attribute.Key,
-                static attribute => attribute.Value,
-                StringComparer.Ordinal);
+        var metadata = typeof(Contract)
+            .Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .ToDictionary(static attribute => attribute.Key, static attribute => attribute.Value, StringComparer.Ordinal);
 
-        var targetFramework = typeof(Contract).Assembly
-            .GetCustomAttribute<System.Runtime.Versioning.TargetFrameworkAttribute>()?.FrameworkName;
+        var targetFramework = typeof(Contract)
+            .Assembly.GetCustomAttribute<System.Runtime.Versioning.TargetFrameworkAttribute>()
+            ?.FrameworkName;
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(metadata.TryGetValue("IsTrimmable", out var isTrimmable), Is.True,
-                "SharpProof.Attributes must declare AssemblyMetadata(IsTrimmable, True).");
+            Assert.That(
+                metadata.TryGetValue("IsTrimmable", out var isTrimmable),
+                Is.True,
+                "SharpProof.Attributes must declare AssemblyMetadata(IsTrimmable, True)."
+            );
             Assert.That(isTrimmable, Is.EqualTo("True"));
-            Assert.That(targetFramework, Is.EqualTo(".NETCoreApp,Version=v8.0"),
-                "Modern .NET consumers must resolve the trim/AOT-compatible net8.0 SharpProof.Attributes target.");
+            Assert.That(
+                targetFramework,
+                Is.EqualTo(".NETCoreApp,Version=v8.0"),
+                "Modern .NET consumers must resolve the trim/AOT-compatible net8.0 SharpProof.Attributes target."
+            );
         }
     }
 
@@ -43,11 +42,15 @@ internal sealed class TrimAndAotCompatibilityTests
         var exceptions = new AllowedExceptionsAttribute(typeof(InvalidOperationException));
         var bound = new ResourceUpperBoundAttribute(ResourceMetric.LoopBodyEntries, 4, "count", 2);
         var runtimeBound = new ResourceTaskRuntimeUpperBoundAttribute(
-            ResourceTaskRuntimeQuantity.TotalFaultEpisodesPerInvocation, 1, "reviewed-manifest");
+            ResourceTaskRuntimeQuantity.TotalFaultEpisodesPerInvocation,
+            1,
+            "reviewed-manifest"
+        );
         var deployment = new ResourceTaskDeploymentAttribute(
             ResourceTaskDeploymentProfile.CoreClr8032LinuxX64OrdinaryJitStockClosed,
             new string('a', 64),
-            "reviewed-deployment");
+            "reviewed-deployment"
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -58,16 +61,33 @@ internal sealed class TrimAndAotCompatibilityTests
             Assert.That(runtimeBound.Quantity, Is.EqualTo(ResourceTaskRuntimeQuantity.TotalFaultEpisodesPerInvocation));
             Assert.That(deployment.DeploymentManifestSha256, Is.EqualTo(new string('a', 64)));
 
-            Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = new EffectContractAttribute((SharpProofEffect)(1L << 60))));
-            Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = new AllowedCapabilitiesAttribute((SharpProofCapability)(1 << 30))));
-            Assert.Throws<ArgumentNullException>((Action)(() => _ = new AllowedExceptionsAttribute(null!)));
-            Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = new ResourceUpperBoundAttribute((ResourceMetric)999, 1)));
-            Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = new ResourceUpperBoundAttribute(ResourceMetric.LoopBodyEntries, -1)));
-            Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = new ResourceUpperBoundAttribute(ResourceMetric.LoopBodyEntries, 0, "n", -1)));
-            Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = new ResourceTaskRuntimeUpperBoundAttribute((ResourceTaskRuntimeQuantity)999, 1, "e")));
-            Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = new ResourceTaskRuntimeUpperBoundAttribute(ResourceTaskRuntimeQuantity.TotalFaultEpisodesPerInvocation, -1, "e")));
-            Assert.Throws<ArgumentNullException>((Action)(() => _ = new ResourceTaskDeploymentAttribute(
-                ResourceTaskDeploymentProfile.CoreClr8032LinuxX64OrdinaryJitStockClosed, null!, "e")));
+            Assert.Throws<ArgumentOutOfRangeException>(() => _ = new EffectContractAttribute((SharpProofEffect)(1L << 60)));
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => _ = new AllowedCapabilitiesAttribute((SharpProofCapability)(1 << 30))
+            );
+            Assert.Throws<ArgumentNullException>(() => _ = new AllowedExceptionsAttribute(null!));
+            Assert.Throws<ArgumentOutOfRangeException>(() => _ = new ResourceUpperBoundAttribute((ResourceMetric)999, 1));
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => _ = new ResourceUpperBoundAttribute(ResourceMetric.LoopBodyEntries, -1)
+            );
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => _ = new ResourceUpperBoundAttribute(ResourceMetric.LoopBodyEntries, 0, "n", -1)
+            );
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => _ = new ResourceTaskRuntimeUpperBoundAttribute((ResourceTaskRuntimeQuantity)999, 1, "e")
+            );
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () =>
+                        _ = new ResourceTaskRuntimeUpperBoundAttribute(ResourceTaskRuntimeQuantity.TotalFaultEpisodesPerInvocation, -1, "e")
+            );
+            Assert.Throws<ArgumentNullException>(
+                () =>
+                        _ = new ResourceTaskDeploymentAttribute(
+                            ResourceTaskDeploymentProfile.CoreClr8032LinuxX64OrdinaryJitStockClosed,
+                            null!,
+                            "e"
+                        )
+            );
         }
     }
 }

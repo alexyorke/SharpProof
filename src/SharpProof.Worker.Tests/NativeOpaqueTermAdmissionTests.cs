@@ -14,8 +14,13 @@ public sealed class NativeOpaqueTermAdmissionTests
     public async Task LegalOpaquePredicateRemainsOutsideTheNativeBranchDomain(bool opaque)
     {
         var factory = new IrFactory();
-        var member = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType,
-            "ExternalPredicate", factory.BooleanType, isStatic: true);
+        var member = factory.GetOrCreateMember(
+            factory.CreateIdentity(),
+            factory.ObjectType,
+            "ExternalPredicate",
+            factory.BooleanType,
+            isStatic: true
+        );
         IrTerm predicate = opaque ? factory.PureOpaque(member, receiver: null) : factory.Boolean(true);
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock("entry");
@@ -26,29 +31,48 @@ public sealed class NativeOpaqueTermAdmissionTests
         builder.Return(whenTrue, site);
         builder.Return(whenFalse, site);
         var candidate = new PassiveCallableCandidate("opaque-term-admission", builder.Build(), [], null, [], []);
-        var accepted = PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var accepted = PassiveCallableVcBuilder.TryBuild(
+            candidate,
+            out var plan,
+            out var failure,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(accepted, Is.EqualTo(!opaque));
             Assert.That(plan == null, Is.EqualTo(opaque));
             Assert.That(failure, Is.EqualTo(opaque ? WorkerClaimReason.UnsupportedBody : WorkerClaimReason.None));
         }
-        var result = await NativeEffectSiteVerifier.VerifyCapabilityProjectionAsync(candidate,
-            WorkerEffectCapabilitySet.None, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+
+        var result = await NativeEffectSiteVerifier.VerifyCapabilityProjectionAsync(
+            candidate,
+            WorkerEffectCapabilitySet.None,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Outcome, opaque ? Is.Null : Is.TypeOf<ProvenOutcome>());
         Assert.That(result.Reason, Is.EqualTo(opaque ? WorkerClaimReason.UnsupportedBody : WorkerClaimReason.None));
-        // The maintained native backend independently rejects unsupported opaque
-        // goals; this is a module admission test, not a source proof claim.
+
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
-        var outcome = await new ProofKernel(session).VerifyAsync(new VerificationQuery(factory, [],
-            new Goal(factory, predicate, ProofDiagnosticKind.Precondition, new SourceLocationId(site.Value))), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var outcome = await new ProofKernel(session).VerifyAsync(
+            new VerificationQuery(
+                factory,
+                [],
+                new Goal(factory, predicate, ProofDiagnosticKind.Precondition, new SourceLocationId(site.Value))
+            ),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         if (opaque)
         {
             Assert.That(outcome, Is.TypeOf<UnknownOutcome>());
             Assert.That(((UnknownOutcome)outcome).Reason, Is.EqualTo(AbstentionReason.UnsupportedEncoding));
         }
         else
-        { Assert.That(outcome, Is.TypeOf<ProvenOutcome>()); }
+        {
+            Assert.That(outcome, Is.TypeOf<ProvenOutcome>());
+        }
     }
 
     [TestCase("assume", false)]
@@ -68,10 +92,11 @@ public sealed class NativeOpaqueTermAdmissionTests
     public async Task LegalExternalTermsHaveConsistentAdmissionAcrossOwnedInstructionOperands(string operand, bool opaque)
     {
         var factory = new IrFactory();
-        var termType = operand == "assume" ? factory.BooleanType
-            : operand == "lock" ? factory.ObjectType : factory.IntegerType;
-        var external = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType,
-            "ExternalValue", termType, isStatic: true);
+        var termType =
+            operand == "assume" ? factory.BooleanType
+            : operand == "lock" ? factory.ObjectType
+            : factory.IntegerType;
+        var external = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType, "ExternalValue", termType, isStatic: true);
         var unsupported = factory.PureOpaque(external, receiver: null);
         var builder = new IrProgramBuilder(factory);
         var block = builder.CreateBlock("entry");
@@ -103,14 +128,17 @@ public sealed class NativeOpaqueTermAdmissionTests
                 var storageType = factory.GetOrCreateSequenceType(factory.IntegerType);
                 var storage = factory.CreateVariable("storage", storageType);
                 builder.Allocate(block, site, storageType, storage, factory.Integer(1));
-                // The fresh array is non-null and position0 is within its length1.
                 builder.ElementStore(block, site, factory.Variable(storage), factory.Integer(0), expression);
                 break;
             case "argument":
-                var callee = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType,
-                    "ExternalCallee", factory.IntegerType, isStatic: true, [factory.IntegerType]);
-                // No effect declaration is manufactured: an unspecified call
-                // retains every may-effect, all permitted in this projection.
+                var callee = factory.GetOrCreateMember(
+                    factory.CreateIdentity(),
+                    factory.ObjectType,
+                    "ExternalCallee",
+                    factory.IntegerType,
+                    isStatic: true,
+                    [factory.IntegerType]
+                );
                 builder.Call(block, site, null, callee, null, expression);
                 break;
             case "assignment":
@@ -126,35 +154,59 @@ public sealed class NativeOpaqueTermAdmissionTests
         }
         builder.Return(block, site, returnValue);
         var ensures = resultVariable is { } result
-            ? ImmutableArray.Create(new PassiveContractClause(factory.Binary(IrBinaryOperator.Equal, factory.Variable(result), factory.Integer(1)),
-                factory.Boolean(true), site))
+            ? ImmutableArray.Create(
+                new PassiveContractClause(
+                    factory.Binary(IrBinaryOperator.Equal, factory.Variable(result), factory.Integer(1)),
+                    factory.Boolean(true),
+                    site
+                )
+            )
             : [];
         var candidate = new PassiveCallableCandidate("external-operand-admission", builder.Build(), [], resultVariable, [], [.. ensures]);
-        var accepted = PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var accepted = PassiveCallableVcBuilder.TryBuild(
+            candidate,
+            out var plan,
+            out var failure,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(accepted, Is.EqualTo(!opaque));
             Assert.That(plan == null, Is.EqualTo(opaque));
             Assert.That(failure, Is.EqualTo(opaque ? WorkerClaimReason.UnsupportedBody : WorkerClaimReason.None));
         }
-        var projection = await NativeEffectSiteVerifier.VerifyCapabilityProjectionAsync(candidate,
-            WorkerEffectCapabilitySet.AllKnown, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+
+        var projection = await NativeEffectSiteVerifier.VerifyCapabilityProjectionAsync(
+            candidate,
+            WorkerEffectCapabilitySet.AllKnown,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(projection.Outcome, opaque ? Is.Null : Is.TypeOf<ProvenOutcome>());
         Assert.That(projection.Reason, Is.EqualTo(opaque ? WorkerClaimReason.UnsupportedBody : WorkerClaimReason.None));
-        IrTerm goal = opaque ? termType == factory.BooleanType ? unsupported
-            : termType == factory.ObjectType
-                ? factory.Binary(IrBinaryOperator.NotEqual, unsupported, factory.Null(factory.ObjectType))
-                : factory.Binary(IrBinaryOperator.Equal, unsupported, factory.Integer(1))
+
+        IrTerm goal = opaque
+            ? termType == factory.BooleanType
+                ? unsupported
+                : termType == factory.ObjectType
+                    ? factory.Binary(IrBinaryOperator.NotEqual, unsupported, factory.Null(factory.ObjectType))
+                    : factory.Binary(IrBinaryOperator.Equal, unsupported, factory.Integer(1))
             : factory.Boolean(true);
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
-        var outcome = await new ProofKernel(session).VerifyAsync(new VerificationQuery(factory, [],
-            new Goal(factory, goal, ProofDiagnosticKind.Precondition, new SourceLocationId(site.Value))), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var outcome = await new ProofKernel(session).VerifyAsync(
+            new VerificationQuery(factory, [], new Goal(factory, goal, ProofDiagnosticKind.Precondition, new SourceLocationId(site.Value))),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         if (opaque)
         {
             Assert.That(outcome, Is.TypeOf<UnknownOutcome>());
             Assert.That(((UnknownOutcome)outcome).Reason, Is.EqualTo(AbstentionReason.UnsupportedEncoding));
         }
         else
-        { Assert.That(outcome, Is.TypeOf<ProvenOutcome>()); }
+        {
+            Assert.That(outcome, Is.TypeOf<ProvenOutcome>());
+        }
     }
 }

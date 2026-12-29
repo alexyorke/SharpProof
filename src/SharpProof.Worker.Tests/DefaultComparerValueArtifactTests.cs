@@ -5,6 +5,7 @@ using SharpProof.Ir;
 
 namespace SharpProof.Worker.Test;
 
+[TestFixture]
 internal sealed class DefaultComparerValueArtifactTests
 {
     [TestCase("valid")]
@@ -16,7 +17,9 @@ internal sealed class DefaultComparerValueArtifactTests
     public void PortableAdmissionRequiresTheOwnedCacheValueShape(string scenario)
     {
         ArgumentNullException.ThrowIfNull(scenario);
-        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact("""
+
+        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
+            """
             using SharpProof.Attributes;
             public static class Subject {
                 [ZeroAllocations]
@@ -26,12 +29,19 @@ internal sealed class DefaultComparerValueArtifactTests
                     return value != null ? 1 : 0;
                 }
             }
-            """);
+            """
+        );
         var callable = artifact.Callables.Single();
         var total = callable.Total!;
         var graph = total.Graph;
-        var index = graph.Members.IndexOf(graph.Members.FirstOrDefault(candidate => candidate.Name.StartsWith(IrOpaqueCallSite.DefaultComparerValuePrefix, StringComparison.Ordinal))!);
+        var index = graph.Members.IndexOf(
+            graph.Members.FirstOrDefault(candidate =>
+                candidate.Name.StartsWith(IrOpaqueCallSite.DefaultComparerValuePrefix, StringComparison.Ordinal)
+            )!
+        );
+
         Assert.That(index, Is.GreaterThanOrEqualTo(0));
+
         var members = graph.Members.ToBuilder();
         var terms = graph.Terms.ToBuilder();
         var member = members[index];
@@ -56,15 +66,29 @@ internal sealed class DefaultComparerValueArtifactTests
         }
         graph = graph with { Members = members.ToImmutable(), Terms = terms.ToImmutable() };
         artifact = artifact with { Callables = artifact.Callables.ReplaceAt(0, callable with { Total = total with { Graph = graph } }) };
-        var json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var json = CompilerManifestArtifactJson.SerializeProducerValidated(
+            artifact,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         if (scenario == "valid")
         {
-            CompilerManifestArtifactJson.DeserializePrepared(json, out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.DeserializePrepared(
+                json,
+                out var preparations,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            );
             Assert.That(preparations.Single().Total, Is.Not.Null);
         }
         else
         {
-            Assert.Throws<JsonException>((Action)(() => CompilerManifestArtifactJson.DeserializePrepared(json, out _, cancellationToken: TestContext.CurrentContext.CancellationToken)));
+            Assert.Throws<JsonException>(
+                () =>
+                        CompilerManifestArtifactJson.DeserializePrepared(
+                            json,
+                            out _,
+                            cancellationToken: TestContext.CurrentContext.CancellationToken
+                        )
+            );
         }
     }
 }

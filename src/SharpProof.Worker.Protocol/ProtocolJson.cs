@@ -8,7 +8,7 @@ namespace SharpProof.Worker.Protocol;
 internal static partial class WorkerProtocolJson
 {
     internal static ImmutableArray<T> EmptyIfDefault<T>(
-        ImmutableArray<T> values /* SPINT001: all values valid - default is the wire null sentinel */)
+        ImmutableArray<T> values)
     {
         return values.IsDefault ? [] : values;
     }
@@ -21,10 +21,6 @@ internal static partial class WorkerProtocolJson
     }
     internal const string CompilerDiagnosticCodePrefix = "compiler.";
     internal const int MaximumJsonBytes = 16 * 1024 * 1024;
-    // A compiler manifest records a source line map entry for every line of
-    // every syntax tree, plus lowered evidence for every selected method, so
-    // it has a larger bounded envelope than requests, results and caches.
-    // Every reader and hasher of a manifest uses this one bound.
     internal const int MaximumCompilerManifestBytes = 32 * 1024 * 1024;
     internal const int MaximumJsonDepth = 32;
     private static readonly UTF8Encoding s_strictUtf8 = new(false, true);
@@ -34,8 +30,6 @@ internal static partial class WorkerProtocolJson
 
     public static JsonSerializerOptions Options => new(s_options);
 
-    // Trusted in-process callers share the immutable configuration instead of
-    // allocating a defensive copy for every serialization operation.
     internal static JsonSerializerOptions SharedOptions => s_options;
 
     internal static bool IsCompilerDiagnosticCode(string? value)
@@ -52,16 +46,7 @@ internal static partial class WorkerProtocolJson
                     >= '0' and <= '9' or '_');
     }
 
-    internal static string ReadUtf8File(string path)
-    {
-        path = RepositoryParameterGuard.NotNull(path, nameof(path));
-        using var reader = OpenJsonReader(path);
-        return reader.ReadToEnd();
-    }
-
-    // Hashes a compiler manifest under the manifest bound, streaming it
-    // instead of buffering a copy of up to 32 MiB.
-    internal static string ComputeCompilerManifestSha256(string path)
+    internal static async Task<string> ComputeCompilerManifestSha256Async(string path, CancellationToken cancellationToken)
     {
         path = RepositoryParameterGuard.NotNull(path, nameof(path));
         using var bounded = OpenBoundedFile(
@@ -69,11 +54,15 @@ internal static partial class WorkerProtocolJson
             MaximumCompilerManifestBytes,
             "The compiler manifest must be a nonempty regular file.",
             "compiler manifest");
-        var hash = ProtocolHashEncoding.ComputeSha256Hex(bounded);
-        // The exact-length stream rejects another byte itself. Keep the final
-        // probe after hashing so a change at the completed read boundary fails.
-        _ = bounded.ReadByte();
-        return hash;
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        var buffer = new byte[81920];
+        int count;
+        while ((count = await bounded.ReadAsync(buffer, 0, buffer.Length, cancellationToken).ConfigureAwait(false)) != 0)
+        {
+            hash.AppendData(buffer, 0, count);
+        }
+        _ = await bounded.ReadAsync(buffer, 0, 1, cancellationToken).ConfigureAwait(false);
+        return ProtocolHashEncoding.ToLowerHex(hash.GetHashAndReset());
     }
 
     internal static async Task<string> ReadUtf8FileAsync(
@@ -133,8 +122,6 @@ internal static partial class WorkerProtocolJson
             detectEncodingFromByteOrderMarks: false);
     }
 
-    // Names the oversized file and its size: a bare limit message does not
-    // say which of a run's files hit the cap.
     internal static string ExceedsLimitMessage(string kind, string path, long length, long maximumBytes)
     {
         kind = RepositoryParameterGuard.NotNull(kind, nameof(kind));
@@ -151,9 +138,6 @@ internal static partial class WorkerProtocolJson
         string emptyFileMessage,
         string kind)
     {
-        // Inspect the directory entry before FileStream opens it. On Unix,
-        // opening a FIFO for reading waits for a writer, so a zero-length
-        // non-file must fail before the potentially blocking open.
         emptyFileMessage = RepositoryParameterGuard.NotNull(emptyFileMessage, nameof(emptyFileMessage));
         var fileLength = new FileInfo(path).Length;
         if (fileLength <= 0)
@@ -173,7 +157,7 @@ internal static partial class WorkerProtocolJson
             FileAccess.Read,
             FileShare.Read,
             bufferSize: 81920,
-            options: FileOptions.SequentialScan);
+            options: FileOptions.SequentialScan | FileOptions.Asynchronous);
         try
         {
             var bounded = BoundedReadStream.ForExactLength(
@@ -206,8 +190,6 @@ internal static partial class WorkerProtocolJson
         { response = response with { Manifest = manifest }; }
         return response;
     }
-    // Retain the admitted manifest's identity when it is already canonical.
-    // The other copied result owners still isolate sorting from their producers.
     private static bool SameManifestCollections(WorkerClaimManifest original, WorkerClaimManifest canonical)
     {
         if (original.Callables.IsDefault || canonical.Callables.IsDefault ||
@@ -233,8 +215,6 @@ internal static partial class WorkerProtocolJson
     {
         return !original.IsDefault && !canonical.IsDefault && original.SequenceEqual(canonical);
     }
-    // Public Canonicalize remains an in-place API. Serialization copies each
-    // owner whose collections canonicalization replaces before using that API.
     private static WorkerVerifyResponse CopyCanonicalizationOwners(WorkerVerifyResponse response)
     {
         return response with
@@ -242,14 +222,14 @@ internal static partial class WorkerProtocolJson
             Manifest = response.Manifest is null ? null! : response.Manifest with
             {
                 Callables = CopyArrayOwners(response.Manifest.Callables,
-                    static (WorkerCallableManifestEntry /* SPINT001: all values valid - malformed null entries retain their wire shape */ entry) =>
+                    static (WorkerCallableManifestEntry entry) =>
                         entry is null ? null! : entry with { })
             },
             CallableResults = CopyArrayOwners(response.CallableResults,
-                static (WorkerCallableResult /* SPINT001: all values valid - malformed null entries retain their wire shape */ result) =>
+                static (WorkerCallableResult result) =>
                     result is null ? null! : result with { }),
             ClaimResults = CopyArrayOwners(response.ClaimResults,
-                static (WorkerClaimResult /* SPINT001: all values valid - malformed null entries retain their wire shape */ result) =>
+                static (WorkerClaimResult result) =>
                     result is null ? null! : result with
                     {
                         EffectWitness = result.EffectWitness is null ? null : result.EffectWitness with { }
@@ -555,7 +535,6 @@ internal static partial class WorkerProtocolJson
             actual.MethodRlimit == expected.MethodRlimit &&
             actual.MethodWallTimeMilliseconds == expected.MethodWallTimeMilliseconds &&
             actual.ProjectWallTimeMilliseconds == expected.ProjectWallTimeMilliseconds &&
-            actual.MaxParallelism == expected.MaxParallelism &&
             actual.MaximumExpressionDepth == expected.MaximumExpressionDepth;
     }
     private static void ValidateExpectedManifest(
@@ -661,8 +640,6 @@ internal static partial class WorkerProtocolJson
             }
             catch (InvalidDataException)
             {
-                // Escaping can make the canonical hash payload exceed the byte
-                // limit even when the received JSON document fits within it.
                 errors.Add(prefix + ".hash_payload_size");
             }
         }
@@ -853,7 +830,6 @@ internal static partial class WorkerProtocolJson
             WorkerEffectContractKind.AllowedCapabilities => witness.Capabilities != WorkerEffectCapabilitySet.None,
             WorkerEffectContractKind.DoesNotThrow or WorkerEffectContractKind.AllowedExceptions =>
                 (witness.Effects & WorkerEffectSet.Throws) != 0,
-            // Configured effect and capability allowances are not in the manifest.
             WorkerEffectContractKind.EffectContract => true,
             _ => false
         };
@@ -1006,7 +982,7 @@ internal static partial class WorkerProtocolJson
             WorkerProtocolMetadata.HasOnlyKnownFlags(capabilities);
     }
 
-    internal static bool AreDistinctNonblank(ImmutableArray<string> values /* SPINT001: all values valid - default preserves wire null for validation */)
+    internal static bool AreDistinctNonblank(ImmutableArray<string> values)
     {
         return CompleteUnique(values, static value => !string.IsNullOrWhiteSpace(value), static value => value);
     }
@@ -1018,7 +994,7 @@ internal static partial class WorkerProtocolJson
             character is not '\u2028' and not '\u2029');
     }
 
-    internal static bool AreDefinedUnique<T>(ImmutableArray<T> values /* SPINT001: all values valid - default preserves wire null for validation */, T unspecified, bool nonEmpty)
+    internal static bool AreDefinedUnique<T>(ImmutableArray<T> values, T unspecified, bool nonEmpty)
             where T : struct, Enum
     {
         if (values.IsDefault || nonEmpty && values.Length == 0)
@@ -1039,14 +1015,14 @@ internal static partial class WorkerProtocolJson
         return true;
     }
 
-    internal static bool AreValidModel(ImmutableArray<WorkerModelValue> values /* SPINT001: all values valid - default preserves wire null for validation */)
+    internal static bool AreValidModel(ImmutableArray<WorkerModelValue> values)
     {
         return CompleteUnique(values, static value => !string.IsNullOrWhiteSpace(value.Variable) &&
                 !string.IsNullOrWhiteSpace(value.Kind) && !string.IsNullOrWhiteSpace(value.Value),
                 static value => value.Variable);
     }
 
-    internal static bool AreValidAssumptions(ImmutableArray<WorkerAssumptionEvidence> values /* SPINT001: all values valid - default preserves wire null for validation */)
+    internal static bool AreValidAssumptions(ImmutableArray<WorkerAssumptionEvidence> values)
     {
         return CompleteUnique(values,
                 WorkerProtocolMetadata.IsAssumptionValid,
@@ -1177,7 +1153,7 @@ internal static partial class WorkerProtocolJson
     }
 
     internal static bool SameAssumptionDeclarations(
-            ImmutableArray<WorkerAssumptionEvidence> actual /* SPINT001: all values valid - default preserves wire null for validation */,
+            ImmutableArray<WorkerAssumptionEvidence> actual,
             IEnumerable<(string Id, WorkerAssumptionKind Kind)> expected)
     {
         expected = RepositoryParameterGuard.NotNull(expected, nameof(expected));

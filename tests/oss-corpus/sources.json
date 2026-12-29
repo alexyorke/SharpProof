@@ -774,10 +774,7 @@
       "targets": [
         "AElf.sln"
       ],
-      "prepare": "aelf",
-      "msbuildProperties": [
-        "BuildInParallel=false"
-      ]
+      "prepare": "aelf"
     },
     {
       "id": "docusign-esign-csharp-client",

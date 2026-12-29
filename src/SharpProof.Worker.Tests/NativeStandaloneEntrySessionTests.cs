@@ -17,8 +17,11 @@ public sealed class NativeStandaloneEntrySessionTests
     {
         var source = Source(contradictory);
         using var image = new MemoryStream();
-        var compilation = TestCompilation.Create("StandaloneInstanceEntry", source)
-            .RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12)));
+        var compilation = TestCompilation
+            .Create("StandaloneInstanceEntry", source)
+            .RemoveAllSyntaxTrees()
+            .AddSyntaxTrees(CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12)));
+
         Assert.That(compilation.Emit(image).Success, Is.True);
         image.Position = 0;
         var context = new AssemblyLoadContext("standalone-instance-entry", isCollectible: true);
@@ -26,18 +29,29 @@ public sealed class NativeStandaloneEntrySessionTests
         {
             var type = context.LoadFromStream(image).GetType("InstanceEntry")!;
             var instance = Activator.CreateInstance(type)!;
-            // Normal CLR elision executes the body; contradictory Requires is
-            // still an empty declared entry domain, not an unconditional fact.
             Assert.That(type.GetMethod("Target")!.Invoke(instance, [1]), Is.EqualTo(1));
         }
-        finally { context.Unload(); }
+        finally
+        {
+            context.Unload();
+        }
         var preparation = Prepare(source);
         var entry = preparation.TotalEntry!;
+
         Assert.That(entry.HasReceiver, Is.True);
         Assert.That(entry.Parameters, Has.Length.EqualTo(2));
         Assert.That(entry.Clauses, Has.Length.EqualTo(1));
-        var result = await TotalCallableVerifier.VerifyEntryAsync(preparation, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken);
-        Assert.That(result.Kind, Is.EqualTo(contradictory ? CallableEntryFeasibilityKind.Contradictory : CallableEntryFeasibilityKind.Feasible));
+
+        var result = await TotalCallableVerifier.VerifyEntryAsync(
+            preparation,
+            new WorkerBudgets(),
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(
+            result.Kind,
+            Is.EqualTo(contradictory ? CallableEntryFeasibilityKind.Contradictory : CallableEntryFeasibilityKind.Feasible)
+        );
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.None));
         if (contradictory)
         {
@@ -54,17 +68,25 @@ public sealed class NativeStandaloneEntrySessionTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void NativeBackendAndItsMethodBudgetMustBeSuppliedTogether(bool backendPresent)
+    public async Task NativeBackendAndItsMethodBudgetMustBeSuppliedTogether(bool backendPresent)
     {
         var preparation = Prepare(Source(false));
         var budgets = new WorkerBudgets();
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         using var session = new CallableSolverSession(preparation.TotalEntry!.Factory, new IrSmtBackendOptions(budgets.QueryRlimit));
         var resource = new MethodResourceBudget(() => session.ConsumedResourceCount, budgets.QueryRlimit, budgets.MethodRlimit);
-        var exception = Assert.ThrowsAsync<ArgumentException>(new Func<Task>(async () =>
-            await TotalCallableVerifier.VerifyEntryAsync(preparation, budgets, TestContext.CurrentContext.CancellationToken,
-                backendPresent ? session : null, backendPresent ? null : resource)));
-        Assert.That(exception!.ParamName, Is.EqualTo("backend"));
+
+        await Assert.ThatAsync(
+            async () =>
+                await TotalCallableVerifier.VerifyEntryAsync(
+                    preparation,
+                    budgets,
+                    TestContext.CurrentContext.CancellationToken,
+                    backendPresent ? session : null,
+                    backendPresent ? null : resource
+                ),
+            Throws.TypeOf<ArgumentException>().With.Property("ParamName").EqualTo("backend")
+        );
         Assert.That(session.ConsumedResourceCount, Is.Zero);
     }
 
@@ -73,10 +95,17 @@ public sealed class NativeStandaloneEntrySessionTests
     {
         var preparation = Prepare(Source(false));
         var budgets = new WorkerBudgets();
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         using var session = new CallableSolverSession(preparation.TotalEntry!.Factory, new IrSmtBackendOptions(budgets.QueryRlimit));
         var resource = new MethodResourceBudget(() => session.ConsumedResourceCount, budgets.QueryRlimit, budgets.MethodRlimit);
-        var result = await TotalCallableVerifier.VerifyEntryAsync(preparation, budgets, TestContext.CurrentContext.CancellationToken, session, resource);
+        var result = await TotalCallableVerifier.VerifyEntryAsync(
+            preparation,
+            budgets,
+            TestContext.CurrentContext.CancellationToken,
+            session,
+            resource
+        );
+
         Assert.That(result.Kind, Is.EqualTo(CallableEntryFeasibilityKind.Feasible));
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.None));
         Assert.That(result.ProofCore, Is.Empty);
@@ -87,16 +116,25 @@ public sealed class NativeStandaloneEntrySessionTests
 
     private static string Source(bool contradictory)
     {
-        return "using SharpProof.Attributes; public sealed class InstanceEntry { public int Target(int value) { " +
-            "Contract.Requires(" + (contradictory ? "value > 0 && value < 0" : "value > 0") + "); " +
-            "Contract.Ensures(Contract.Result<int>() == value); return value; } }";
+        return "using SharpProof.Attributes; public sealed class InstanceEntry { public int Target(int value) { "
+            + "Contract.Requires("
+            + (contradictory ? "value > 0 && value < 0" : "value > 0")
+            + "); "
+            + "Contract.Ensures(Contract.Result<int>() == value); return value; } }";
     }
 
     private static CompilerCallablePreparation Prepare(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
-        CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var preparation = preparations.Single();
         Assert.That(preparation.Total, Is.Not.Null);
         Assert.That(preparation.TotalEntry, Is.Not.Null);

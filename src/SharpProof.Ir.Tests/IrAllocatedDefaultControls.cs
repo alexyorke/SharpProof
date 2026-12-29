@@ -20,7 +20,7 @@ internal sealed class IrAllocatedDefaultControls
             IrTypeKind.String => factory.StringType,
             IrTypeKind.Reference => factory.ObjectType,
             IrTypeKind.Sequence => factory.GetOrCreateSequenceType(factory.IntegerType),
-            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
         var sequence = factory.GetOrCreateSequenceType(element);
         var builder = new IrProgramBuilder(factory);
@@ -29,6 +29,7 @@ internal sealed class IrAllocatedDefaultControls
         builder.Allocate(entry, factory.CreateOperation(), sequence, target, factory.Integer(1));
         builder.Return(entry, factory.CreateOperation(), factory.SequenceAccess(factory.Variable(target), factory.Integer(0)));
         var result = new IrProgramInterpreter(factory).Execute(builder.Build());
+
         Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(result.ReturnValue!.Type, Is.EqualTo(element));
         if (kind == IrTypeKind.Boolean)
@@ -59,6 +60,7 @@ internal sealed class IrAllocatedDefaultControls
         var type = factory.GetOrCreateIntegerType(width, isSigned);
         var numeric = factory.CreateIntegerValue(type, 0L);
         var bits = factory.CreateIntegerValueFromBits(type, 0);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(bits.Type, Is.EqualTo(numeric.Type));

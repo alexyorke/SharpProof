@@ -10,7 +10,10 @@ public sealed class AnalyzerCoreCatalogCoverageTests
     public void InvalidOldSignatureNamesTheRequiredValueArgument()
     {
         var description = AnalyzerDiagnosticCatalog.DescribeIntrinsicViolation(
-            ContractBindingFailure.InvalidIntrinsicSignature, ContractIntrinsic.Old);
+            ContractBindingFailure.InvalidIntrinsicSignature,
+            ContractIntrinsic.Old
+        );
+
         Assert.That(description.Argument, Is.EqualTo("<signature>"));
         Assert.That(description.Reason, Does.Contain("exactly one value argument"));
     }
@@ -18,8 +21,15 @@ public sealed class AnalyzerCoreCatalogCoverageTests
     [Test]
     public void ProducerRejectsAProvenOutcomeWithAnUnsupportedContractReason()
     {
-        Assert.Throws<InvalidOperationException>((Action)(() => EffectEvaluationProducerTupleCatalog.Require(
-            EffectEvaluationOutcome.Proven, EffectEvaluationReason.UnsupportedContract,
-            EffectEvaluationCertainty.CompleteMayEffectSummary)));
+        Assert.Throws<InvalidOperationException>(
+            (Action)(
+                () =>
+                    EffectEvaluationProducerTupleCatalog.Require(
+                        EffectEvaluationOutcome.Proven,
+                        EffectEvaluationReason.UnsupportedContract,
+                        EffectEvaluationCertainty.CompleteMayEffectSummary
+                    )
+            )
+        );
     }
 }

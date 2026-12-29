@@ -1,25 +1,28 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
     <DefineConstants>$(DefineConstants);SHARPPROOF_DATAFLOW_ARGUMENT_GUARD</DefineConstants>
   </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="System.Collections.Immutable" />
   </ItemGroup>
+
   <ItemGroup>
-    <Compile Include="..\Shared\ArgumentNullGuard.cs"
-             Link="ArgumentNullGuard.cs" />
-    <Compile Include="..\Shared\Polyfills\NotNullAttribute.cs"
-             Link="Polyfills\NotNullAttribute.cs" />
-    <Compile Include="..\Shared\Polyfills\EmbeddedAttribute.cs"
-             Link="Polyfills\EmbeddedAttribute.cs" />
+    <Compile Include="..\Shared\ArgumentNullGuard.cs" />
+    <Compile Include="..\Shared\ParameterGuard.cs" />
+    <Compile Include="..\Shared\Polyfills\EmbeddedAttribute.cs" Link="Polyfills\EmbeddedAttribute.cs" />
+    <Compile Include="..\Shared\Polyfills\NotNullAttribute.cs" Link="Polyfills\NotNullAttribute.cs" />
   </ItemGroup>
+
   <ItemGroup>
-    <InternalsVisibleTo Include="SharpProof.Dataflow.Tests" />
     <InternalsVisibleTo Include="SharpProof.Analyzer" />
-    <InternalsVisibleTo Include="SharpProof.Compiler.Semantics" />
     <InternalsVisibleTo Include="SharpProof.Analyzer.Tests" />
+    <InternalsVisibleTo Include="SharpProof.Compiler.Semantics" />
     <InternalsVisibleTo Include="SharpProof.Compiler.Semantics.Tests" />
+    <InternalsVisibleTo Include="SharpProof.Dataflow.Tests" />
     <InternalsVisibleTo Include="SharpProof.Worker.Tests" />
   </ItemGroup>
+
 </Project>

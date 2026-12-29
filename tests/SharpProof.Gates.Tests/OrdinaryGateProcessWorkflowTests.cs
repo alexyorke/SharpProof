@@ -13,15 +13,14 @@ public sealed class OrdinaryGateProcessWorkflowTests
         using var process = Process.GetCurrentProcess();
         var processId = process.Id;
         TestContext.Out.WriteLine($"Runtime: {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}");
+
         Assert.That(process.HasExited, Is.False);
 
-        // The CLR rejects its own process tree before issuing termination signals.
-        var refusal = Assert.Throws<InvalidOperationException>(
-            (Action)(() => process.Kill(entireProcessTree: true)));
+        var refusal = Assert.Throws<InvalidOperationException>(() => process.Kill(entireProcessTree: true));
         Assert.That(refusal, Is.Not.Null);
         TestContext.Out.WriteLine($"Actual CLR refusal: {refusal!.Message}");
 
-        Assert.DoesNotThrow((Action)(() => GateProcess.KillTree(process)));
+        Assert.DoesNotThrow(() => GateProcess.KillTree(process));
 
         using (Assert.EnterMultipleScope())
         {
@@ -37,9 +36,9 @@ public sealed class OrdinaryGateProcessWorkflowTests
         var start = GateProcess.CreateCaptured("dotnet", RepositoryLayout.FindRoot());
         start.ArgumentList.Add("--version");
         using var process = Process.Start(start)!;
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
+        var output = process.StandardOutput.ReadToEndAsync(TestContext.CurrentContext.CancellationToken);
+        var error = process.StandardError.ReadToEndAsync(TestContext.CurrentContext.CancellationToken);
+        await process.WaitForExitAsync(TestContext.CurrentContext.CancellationToken);
 
         GateProcess.KillTree(process);
 

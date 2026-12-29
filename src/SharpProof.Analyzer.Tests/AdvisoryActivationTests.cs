@@ -14,10 +14,10 @@ public sealed class AdvisoryActivationTests
     [TestCase(@"\u0052equires")]
     [TestCase(@"\U00000052equires")]
     [TestCase("Req\u200Duires")]
-    public async Task ContractIdentifierSpellingActivatesCallAnalysis(
-        string identifier)
+    public async Task ContractIdentifierSpellingActivatesCallAnalysis(string identifier)
     {
-        System.ArgumentNullException.ThrowIfNull(identifier);
+        ArgumentNullException.ThrowIfNull(identifier);
+
         var source = """
             using SharpProof.Attributes;
 
@@ -30,19 +30,11 @@ public sealed class AdvisoryActivationTests
                     Positive(-1);
                 }
             }
-            """.Replace(
-                "__REQUIRES__",
-                identifier,
-                StringComparison.Ordinal);
-        var compilation = AnalyzerTestHost.CreateCompilation(
-            source,
-            []);
+            """.Replace("__REQUIRES__", identifier, StringComparison.Ordinal);
+        var compilation = AnalyzerTestHost.CreateCompilation(source, []);
         var factory = new RecordingSessionFactory();
 
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            compilation,
-            mode: null,
-            analyzer: new SharpProofAnalyzer(factory));
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, mode: null, analyzer: new SharpProofAnalyzer(factory));
 
         using (Assert.EnterMultipleScope())
         {
@@ -62,13 +54,11 @@ public sealed class AdvisoryActivationTests
                 internal static int Identity(int value) => value;
             }
             """,
-            ["SP0027"]);
+            ["SP0027"]
+        );
         var factory = new RecordingSessionFactory();
 
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            compilation,
-            mode: null,
-            analyzer: new SharpProofAnalyzer(factory));
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, mode: null, analyzer: new SharpProofAnalyzer(factory));
 
         Assert.That(diagnostics, Is.Empty);
         Assert.That(factory.CreateCount, Is.Zero);
@@ -83,13 +73,11 @@ public sealed class AdvisoryActivationTests
                 internal static int Identity(int value) => value;
             }
             """,
-            ["SP0027"]);
+            ["SP0027"]
+        );
         var factory = new RecordingSessionFactory();
 
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            compilation,
-            mode: null,
-            analyzer: new SharpProofAnalyzer(factory));
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, mode: null, analyzer: new SharpProofAnalyzer(factory));
 
         Assert.That(diagnostics, Is.Empty);
         Assert.That(factory.CreateCount, Is.Zero);
@@ -108,13 +96,11 @@ public sealed class AdvisoryActivationTests
                 public int[] Values { get; } = [];
             }
             """,
-            ["SP0027"]);
+            ["SP0027"]
+        );
         var factory = new RecordingSessionFactory();
 
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            compilation,
-            mode: null,
-            analyzer: new SharpProofAnalyzer(factory));
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, mode: null, analyzer: new SharpProofAnalyzer(factory));
 
         Assert.That(diagnostics, Is.Empty);
         Assert.That(factory.CreateCount, Is.Zero);
@@ -141,7 +127,8 @@ public sealed class AdvisoryActivationTests
             enabledIds: ["SP0002"],
             analyzer: new SharpProofAnalyzer(factory),
             profile: "advisory",
-            features: "effects");
+            features: "effects"
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0002"]);
         Assert.That(factory.CreateCount, Is.EqualTo(1));
@@ -161,11 +148,15 @@ public sealed class AdvisoryActivationTests
                 }
             }
             """,
-            ["SP0002"]);
-        compilation = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText(
-            "global using Pure = SharpProof.Attributes.EnforcePureAttribute;",
-            new CSharpParseOptions(LanguageVersion.Preview),
-            path: "GlobalAliases.cs"));
+            ["SP0002"]
+        );
+        compilation = compilation.AddSyntaxTrees(
+            CSharpSyntaxTree.ParseText(
+                "global using Pure = SharpProof.Attributes.EnforcePureAttribute;",
+                new CSharpParseOptions(LanguageVersion.Preview),
+                path: "GlobalAliases.cs"
+            )
+        );
         var factory = new RecordingSessionFactory();
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
@@ -173,7 +164,8 @@ public sealed class AdvisoryActivationTests
             mode: null,
             analyzer: new SharpProofAnalyzer(factory),
             profile: "advisory",
-            features: "effects");
+            features: "effects"
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0002"]);
         Assert.That(factory.CreateCount, Is.EqualTo(1));
@@ -204,7 +196,8 @@ public sealed class AdvisoryActivationTests
             enabledIds: ["SP0002"],
             analyzer: new SharpProofAnalyzer(factory),
             profile: "advisory",
-            features: "effects");
+            features: "effects"
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0002"]);
         Assert.That(factory.CreateCount, Is.EqualTo(1));
@@ -228,7 +221,8 @@ public sealed class AdvisoryActivationTests
             mode: null,
             enabledIds: ["SP0027"],
             profile: "advisory",
-            features: "contracts");
+            features: "contracts"
+        );
         var exceptionContractDiagnostics = await AnalyzerTestHost.AnalyzeAsync(
             """
             using NoThrow = SharpProof.Attributes.DoesNotThrowAttribute;
@@ -243,7 +237,8 @@ public sealed class AdvisoryActivationTests
             mode: null,
             enabledIds: ["SP0046"],
             profile: "advisory",
-            features: "effects");
+            features: "effects"
+        );
 
         AnalyzerTestHost.AssertIds(closedContractDiagnostics, ["SP0027"]);
         AnalyzerTestHost.AssertIds(exceptionContractDiagnostics, ["SP0046"]);
@@ -275,7 +270,8 @@ public sealed class AdvisoryActivationTests
             enabledIds: ["SP0002"],
             analyzer: new SharpProofAnalyzer(factory),
             profile: "advisory",
-            features: "effects");
+            features: "effects"
+        );
 
         Assert.That(diagnostics, Is.Empty);
         Assert.That(factory.CreateCount, Is.Zero);
@@ -300,28 +296,22 @@ public sealed class AdvisoryActivationTests
             mode: null,
             enabledIds: ["SP0002"],
             profile: "advisory",
-            features: "effects");
+            features: "effects"
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0002"]);
     }
 
     [Test]
-    public void AdvisoryTextScanObservesCancellationWithinBoundedReads()
+    public async Task AdvisoryTextScanObservesCancellationWithinBoundedReads()
     {
         using var cancellation = new CancellationTokenSource();
-        var text = new CancellingSourceText(
-            SourceText.From(new string(' ', 100_000), Encoding.UTF8),
-            cancellation,
-            cancelPosition: 64);
-        var tree = CSharpSyntaxTree.ParseText(
-            text,
-            path: "large-generated.cs");
-        Assert.That(tree.GetText(), Is.SameAs(text));
-        var compilation = AnalyzerTestHost.CreateCompilation(
-                string.Empty,
-                [])
-            .RemoveAllSyntaxTrees()
-            .AddSyntaxTrees(tree);
+        var text = new CancellingSourceText(SourceText.From(new string(' ', 100_000), Encoding.UTF8), cancellation, cancelPosition: 64);
+        var tree = CSharpSyntaxTree.ParseText(text, path: "large-generated.cs");
+
+        Assert.That(await tree.GetTextAsync(TestContext.CurrentContext.CancellationToken), Is.SameAs(text));
+
+        var compilation = AnalyzerTestHost.CreateCompilation(string.Empty, []).RemoveAllSyntaxTrees().AddSyntaxTrees(tree);
         text.Arm();
 
         Func<Task> analyze = async () =>
@@ -329,15 +319,13 @@ public sealed class AdvisoryActivationTests
             _ = await AnalyzerTestHost.AnalyzeAsync(
                 compilation,
                 mode: null,
-                analyzer: new SharpProofAnalyzer(
-                    new RecordingSessionFactory()),
-                cancellationToken: cancellation.Token);
+                analyzer: new SharpProofAnalyzer(new RecordingSessionFactory()),
+                cancellationToken: cancellation.Token
+            );
         };
 
-        Assert.ThrowsAsync<OperationCanceledException>(analyze);
-        Assert.That(
-            text.ReadsAfterCancellation,
-            Is.LessThanOrEqualTo(512));
+        await Assert.ThatAsync(analyze, Throws.TypeOf<OperationCanceledException>());
+        Assert.That(text.ReadsAfterCancellation, Is.LessThanOrEqualTo(512));
     }
 
     [Test]
@@ -368,33 +356,27 @@ public sealed class AdvisoryActivationTests
                 public static extern int SelectedExtern();
             }
             """,
-            ["SP0047"]);
+            ["SP0047"]
+        );
         var factory = new RecordingSessionFactory();
 
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            compilation,
-            mode: null,
-            analyzer: new SharpProofAnalyzer(factory));
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, mode: null, analyzer: new SharpProofAnalyzer(factory));
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(factory.CreateCount, Is.EqualTo(1));
             AnalyzerTestHost.AssertIds(diagnostics, "SP0047", 3);
-            var messages = diagnostics.Select(static diagnostic =>
-                diagnostic.GetMessage(
-                    System.Globalization.CultureInfo.InvariantCulture)).ToImmutableArray();
+            var messages = diagnostics
+                .Select(static diagnostic => diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture))
+                .ToImmutableArray();
             Assert.That(
-                messages.Count(static message =>
-                    message.Contains(
-                        "BodylessEffectContractNotEnforced",
-                        StringComparison.Ordinal)),
-                Is.EqualTo(2));
+                messages.Count(static message => message.Contains("BodylessEffectContractNotEnforced", StringComparison.Ordinal)),
+                Is.EqualTo(2)
+            );
             Assert.That(
-                messages.Count(static message =>
-                    message.Contains(
-                        "MissingOperationRoot",
-                        StringComparison.Ordinal)),
-                Is.EqualTo(1));
+                messages.Count(static message => message.Contains("MissingOperationRoot", StringComparison.Ordinal)),
+                Is.EqualTo(1)
+            );
         }
     }
 
@@ -413,12 +395,12 @@ public sealed class AdvisoryActivationTests
                 }
             }
             """,
-            []);
+            []
+        );
         ImmutableArray<MetadataReference> references =
         [
             external.ToMetadataReference(),
-            MetadataReference.CreateFromImage(
-                AnalyzerTestHost.EmitImage(external))
+            MetadataReference.CreateFromImage(AnalyzerTestHost.EmitImage(external)),
         ];
         const string callerSource = """
             internal static class Caller {
@@ -442,14 +424,8 @@ public sealed class AdvisoryActivationTests
         {
             foreach (var reference in references)
             {
-                var caller = AnalyzerTestHost.CreateCompilation(
-                    source,
-                    ["SP0027"],
-                    [reference]);
-                var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-                    caller,
-                    mode: null,
-                    analyzer: new SharpProofAnalyzer());
+                var caller = AnalyzerTestHost.CreateCompilation(source, ["SP0027"], [reference]);
+                var diagnostics = await AnalyzerTestHost.AnalyzeAsync(caller, mode: null, analyzer: new SharpProofAnalyzer());
 
                 Assert.That(diagnostics, Is.Empty);
             }
@@ -475,7 +451,8 @@ public sealed class AdvisoryActivationTests
                 }
             }
             """,
-            []);
+            []
+        );
         var caller = AnalyzerTestHost.CreateCompilation(
             """
             internal static class Caller {
@@ -486,13 +463,11 @@ public sealed class AdvisoryActivationTests
             }
             """,
             [],
-            [external.ToMetadataReference()]);
+            [external.ToMetadataReference()]
+        );
         var factory = new RecordingSessionFactory();
 
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            caller,
-            mode: null,
-            analyzer: new SharpProofAnalyzer(factory));
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(caller, mode: null, analyzer: new SharpProofAnalyzer(factory));
 
         Assert.That(diagnostics, Is.Empty);
         Assert.That(factory.CreateCount, Is.Zero);
@@ -500,25 +475,17 @@ public sealed class AdvisoryActivationTests
 
     [TestCase(GeneratedKind.MarkedGenerated, true)]
     [TestCase(GeneratedKind.NotGenerated, false)]
-    public void CompilerGeneratedKindOverridesFallbackDetection(
-        GeneratedKind generatedKind,
-        bool expected)
+    public void CompilerGeneratedKindOverridesFallbackDetection(GeneratedKind generatedKind, bool expected)
     {
-        var compilation = CreateMethodCompilation(
-            "internal sealed class Subject { internal void Run() { } }");
+        var compilation = CreateMethodCompilation("internal sealed class Subject { internal void Run() { } }");
         var tree = compilation.SyntaxTrees.Single();
-        compilation = compilation.WithOptions(
-            compilation.Options.WithSyntaxTreeOptionsProvider(
-                new FixedGeneratedProvider(generatedKind)));
+        compilation = compilation.WithOptions(compilation.Options.WithSyntaxTreeOptionsProvider(new FixedGeneratedProvider(generatedKind)));
         var method = GetMethod(compilation);
 
         Assert.That(
-            AnalyzerGeneratedCodePolicy.IsGenerated(
-                method,
-                tree,
-                compilation,
-                TestContext.CurrentContext.CancellationToken),
-            Is.EqualTo(expected));
+            AnalyzerGeneratedCodePolicy.IsGenerated(method, tree, compilation, TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo(expected)
+        );
     }
 
     [TestCase("// <auto-generated />\n", true)]
@@ -533,14 +500,11 @@ public sealed class AdvisoryActivationTests
     [TestCase("// <auto-generated /> suffix\n", true)]
     [TestCase("// License header.\n// <auto-generated />\n", true)]
     [TestCase("/// <auto-generated />\n", false)]
-    public void GeneratedHeadersMatchRoslynHeuristic(
-        string header,
-        bool expected)
+    public void GeneratedHeadersMatchRoslynHeuristic(string header, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(header);
-        var compilation = CreateMethodCompilation(
-            header +
-            "internal sealed class Subject { internal void Run() { } }");
+        ArgumentNullException.ThrowIfNull(header);
+
+        var compilation = CreateMethodCompilation(header + "internal sealed class Subject { internal void Run() { } }");
         var tree = compilation.SyntaxTrees.Single();
 
         Assert.That(
@@ -548,8 +512,10 @@ public sealed class AdvisoryActivationTests
                 GetMethod(compilation),
                 tree,
                 compilation,
-                TestContext.CurrentContext.CancellationToken),
-            Is.EqualTo(expected));
+                TestContext.CurrentContext.CancellationToken
+            ),
+            Is.EqualTo(expected)
+        );
     }
 
     [Test]
@@ -562,26 +528,24 @@ public sealed class AdvisoryActivationTests
                 internal void Run() {
                 }
             }
-            """);
+            """
+        );
         attributed = attributed.WithOptions(
-            attributed.Options.WithSyntaxTreeOptionsProvider(
-                new FixedGeneratedProvider(GeneratedKind.Unknown)));
+            attributed.Options.WithSyntaxTreeOptionsProvider(new FixedGeneratedProvider(GeneratedKind.Unknown))
+        );
         var attributedTree = attributed.SyntaxTrees.Single();
 
-        var plain = CreateMethodCompilation(
-            "internal sealed class Subject { internal void Run() { } }");
-        plain = plain.WithOptions(
-            plain.Options.WithSyntaxTreeOptionsProvider(
-                new FixedGeneratedProvider(GeneratedKind.Unknown)));
+        var plain = CreateMethodCompilation("internal sealed class Subject { internal void Run() { } }");
+        plain = plain.WithOptions(plain.Options.WithSyntaxTreeOptionsProvider(new FixedGeneratedProvider(GeneratedKind.Unknown)));
         var plainMethod = GetMethod(plain);
         var emptyTree = CSharpSyntaxTree.ParseText(string.Empty);
         var referenceFree = CSharpCompilation.Create(
             "ReferenceFree",
             [emptyTree],
-            options: new CSharpCompilationOptions(
-                OutputKind.DynamicallyLinkedLibrary)
-                .WithSyntaxTreeOptionsProvider(
-                    new FixedGeneratedProvider(GeneratedKind.Unknown)));
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary).WithSyntaxTreeOptionsProvider(
+                new FixedGeneratedProvider(GeneratedKind.Unknown)
+            )
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -590,47 +554,49 @@ public sealed class AdvisoryActivationTests
                     GetMethod(attributed),
                     attributedTree,
                     attributed,
-                    TestContext.CurrentContext.CancellationToken),
-                Is.True);
+                    TestContext.CurrentContext.CancellationToken
+                ),
+                Is.True
+            );
             Assert.That(
                 AnalyzerGeneratedCodePolicy.IsGenerated(
                     plainMethod,
                     plain.SyntaxTrees.Single(),
                     plain,
-                    TestContext.CurrentContext.CancellationToken),
-                Is.False);
+                    TestContext.CurrentContext.CancellationToken
+                ),
+                Is.False
+            );
             Assert.That(
                 AnalyzerGeneratedCodePolicy.IsGenerated(
                     plainMethod,
                     emptyTree,
                     referenceFree,
-                    TestContext.CurrentContext.CancellationToken),
-                Is.False);
+                    TestContext.CurrentContext.CancellationToken
+                ),
+                Is.False
+            );
         }
     }
 
     private static CSharpCompilation CreateMethodCompilation(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         return AnalyzerTestHost.CreateCompilation(source, []);
     }
 
     private static IMethodSymbol GetMethod(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        return compilation.GetTypeByMetadataName("Subject")!
-            .GetMembers("Run")
-            .OfType<IMethodSymbol>()
-            .Single();
+        ArgumentNullException.ThrowIfNull(compilation);
+        return compilation.GetTypeByMetadataName("Subject")!.GetMembers("Run").OfType<IMethodSymbol>().Single();
     }
 
-    private sealed class CancellingSourceText(
-        SourceText inner,
-        CancellationTokenSource cancellation,
-        int cancelPosition) : SourceText
+    private sealed class CancellingSourceText(SourceText inner, CancellationTokenSource cancellation, int cancelPosition) : SourceText
     {
         private readonly SourceText _inner = (inner ?? throw new System.ArgumentNullException(nameof(inner)));
-        private readonly CancellationTokenSource _cancellation = (cancellation ?? throw new System.ArgumentNullException(nameof(cancellation)));
+        private readonly CancellationTokenSource _cancellation = (
+            cancellation ?? throw new System.ArgumentNullException(nameof(cancellation))
+        );
         private readonly int _cancelPosition = cancelPosition;
         private int _armed;
         private int _cancelledByText;
@@ -644,9 +610,7 @@ public sealed class AdvisoryActivationTests
         {
             get
             {
-                if (Volatile.Read(ref _armed) != 0 &&
-                    position >= _cancelPosition &&
-                    Interlocked.Exchange(ref _cancelledByText, 1) == 0)
+                if (Volatile.Read(ref _armed) != 0 && position >= _cancelPosition && Interlocked.Exchange(ref _cancelledByText, 1) == 0)
                 {
                     _cancellation.Cancel();
                 }
@@ -660,37 +624,25 @@ public sealed class AdvisoryActivationTests
             }
         }
 
-        internal int ReadsAfterCancellation =>
-            Volatile.Read(ref _readsAfterCancellation);
+        internal int ReadsAfterCancellation => Volatile.Read(ref _readsAfterCancellation);
 
         internal void Arm()
         {
             Volatile.Write(ref _armed, 1);
         }
 
-        public override void CopyTo(
-            int sourceIndex,
-            char[] destination,
-            int destinationIndex,
-            int count)
+        public override void CopyTo(int sourceIndex, char[] destination, int destinationIndex, int count)
         {
-            System.ArgumentNullException.ThrowIfNull(destination, nameof(destination));
-            _inner.CopyTo(
-                sourceIndex,
-                destination,
-                destinationIndex,
-                count);
+            ArgumentNullException.ThrowIfNull(destination, nameof(destination));
+            _inner.CopyTo(sourceIndex, destination, destinationIndex, count);
         }
     }
 
-    private sealed class FixedGeneratedProvider(GeneratedKind generatedKind)
-        : SyntaxTreeOptionsProvider
+    private sealed class FixedGeneratedProvider(GeneratedKind generatedKind) : SyntaxTreeOptionsProvider
     {
-        public override GeneratedKind IsGenerated(
-            SyntaxTree tree,
-            CancellationToken cancellationToken)
+        public override GeneratedKind IsGenerated(SyntaxTree tree, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(tree);
             return generatedKind;
         }
 
@@ -698,10 +650,11 @@ public sealed class AdvisoryActivationTests
             SyntaxTree tree,
             string diagnosticId,
             CancellationToken cancellationToken,
-            out ReportDiagnostic severity)
+            out ReportDiagnostic severity
+        )
         {
-            System.ArgumentNullException.ThrowIfNull(diagnosticId);
-            System.ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(diagnosticId);
+            ArgumentNullException.ThrowIfNull(tree);
             severity = ReportDiagnostic.Default;
             return false;
         }
@@ -709,9 +662,10 @@ public sealed class AdvisoryActivationTests
         public override bool TryGetGlobalDiagnosticValue(
             string diagnosticId,
             CancellationToken cancellationToken,
-            out ReportDiagnostic severity)
+            out ReportDiagnostic severity
+        )
         {
-            System.ArgumentNullException.ThrowIfNull(diagnosticId);
+            ArgumentNullException.ThrowIfNull(diagnosticId);
             severity = ReportDiagnostic.Default;
             return false;
         }

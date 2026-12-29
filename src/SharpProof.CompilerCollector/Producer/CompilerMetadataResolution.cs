@@ -3,7 +3,6 @@ using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 
-#pragma warning disable RS1035 // Captured implementation evidence requires reading the final PE image.
 namespace SharpProof.CompilerCollector;
 
 internal static class CompilerMetadataResolution
@@ -140,10 +139,6 @@ internal static class CompilerMetadataResolution
         { throw new ArgumentNullException(nameof(matches)); }
         if (matches.Length > 1)
         {
-            // Roslyn can expose several references for the same assembly
-            // when aliases or duplicate paths are present.  Preserve the
-            // fail-closed behavior for different images, but collapse
-            // byte-identical images to one deterministic representative.
             var hashes = ImmutableDictionary.CreateBuilder<string, ReferenceModule>(StringComparer.Ordinal);
             foreach (var match in matches)
             {

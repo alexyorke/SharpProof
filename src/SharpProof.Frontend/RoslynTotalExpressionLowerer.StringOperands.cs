@@ -2,15 +2,6 @@ namespace SharpProof.Frontend;
 
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-// A `+` or `+=` on a string whose other operand is not a string. The compiler
-// calls that value's ToString (or boxes it for String.Concat, which calls it),
-// and concatenates the text, with null as empty. So the operand is a string of
-// unknown content, after the call an interpolation hole of the same type makes.
-// The compilers differ in when the call runs: as each operand is evaluated, or
-// after all of them. A call that can run user code or throw is therefore
-// admitted only when every later operand reads the same value either way.
-// `+=` is the concatenation of the old value, read first, with the operands of
-// the right-hand side.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     private TotalBodyValue StringAppend(ICompoundAssignmentOperation operation, IrVarId target, IrBlockId block, int depth,
@@ -31,8 +22,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return result;
     }
 
-    // The value a concatenation operand contributes. A string operand is
-    // lowered as any other value.
     private TotalBodyValue ConcatenationOperand(ImmutableArray<IOperation> leaves, int index, IrBlockId block, int depth, bool deferred)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -44,8 +33,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var calls = kind != InterpolationPart.Boolean;
         if (calls && (!AllowOpaqueCalls || ShadowCallSkeleton))
         { return Approximate(leaf, block, FrontendAbstention.UnsupportedInvocationShape); }
-        // A nullable enum formats through System.Enum or contributes empty
-        // text. Neither outcome depends on later operand evaluation.
         var independent = kind is InterpolationPart.Character or InterpolationPart.Integer ||
             kind == InterpolationPart.OptionalFormatted && CompilerIdentityBridge.GetNullableUnderlyingType(operand.Type) is { TypeKind: TypeKind.Enum };
         if (calls && !independent &&
@@ -78,9 +65,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(_factory.Variable(text), block, FrontendSubsetClassification.Exact);
     }
 
-    // A constant, `this`, or a local or parameter that no call can assign: not
-    // a reference, not a primary constructor's parameter and not named in a
-    // lambda, local function or query of the member.
     private static bool IsUnaffectedByCalls(IOperation operation)
     {
         while (operation is IConversionOperation { OperatorMethod: null, IsImplicit: true } conversion)

@@ -19,9 +19,6 @@ namespace SharpProof.Frontend;
 /// </remarks>
 internal static class ContractApiConditionalMetadata
 {
-    // Core library assemblies a compilation can reference ConditionalAttribute from:
-    // .NET Framework (mscorlib), .NET Standard (netstandard), reference assemblies
-    // (System.Runtime), and implementation assemblies on .NET Core (System.Private.CoreLib).
     private static readonly ImmutableHashSet<string> CoreAssemblyNames =
         ImmutableHashSet.Create(
             StringComparer.Ordinal,
@@ -192,7 +189,6 @@ internal static class ContractApiConditionalMetadata
             case HandleKind.MemberReference:
                 var member = reader.GetMemberReference((MemberReferenceHandle)constructor);
                 return TryGetTypeIdentity(reader, member.Parent, out typeNamespace, out typeName, out assemblyName);
-            // A custom attribute's constructor is a member reference or a method definition.
             default:
                 var owner = reader.GetMethodDefinition((MethodDefinitionHandle)constructor).GetDeclaringType();
                 return !owner.IsNil &&
@@ -234,7 +230,6 @@ internal static class ContractApiConditionalMetadata
 
     private static bool IsSingleStringConstructor(MetadataReader reader, EntityHandle constructor)
     {
-        // Only a member reference can name a type from a referenced assembly.
         var member = reader.GetMemberReference((MemberReferenceHandle)constructor);
         if (reader.GetString(member.Name) != ".ctor")
         {

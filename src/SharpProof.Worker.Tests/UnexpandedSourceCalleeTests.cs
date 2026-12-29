@@ -4,75 +4,116 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A source callee that is not expanded runs as an unknown call, after its
-// preconditions are checked: one whose body does not lower, or any of them in a
-// body that does not lower with them expanded. The call may change anything the
-// callee could, so nothing read before it may be assumed after it.
 [TestFixture]
 public sealed class UnexpandedSourceCalleeTests
 {
-    // Lifted decimal increment does not lower, so a callee holding
-    // this is not expanded.
     private const string Opaque = "decimal? z = 2m; z++; ";
 
     [TestCase("", "public static int N; static void H() { N++; _ }", "int a = N; H(); return N == a;")]
-    [TestCase("Box b", "public sealed class Box { public int X; } static void H(Box v) { v.X++; _ }", "int a = b.X; H(b); return b.X == a;")]
-    [TestCase("Box b", "public sealed class Box { public int X; } static void H(this Box v) { v.X++; _ }", "int a = b.X; b.H(); return b.X == a;")]
+    [TestCase(
+        "Box b",
+        "public sealed class Box { public int X; } static void H(Box v) { v.X++; _ }",
+        "int a = b.X; H(b); return b.X == a;"
+    )]
+    [TestCase(
+        "Box b",
+        "public sealed class Box { public int X; } static void H(this Box v) { v.X++; _ }",
+        "int a = b.X; b.H(); return b.X == a;"
+    )]
     [TestCase("int[] xs", "static void H(int[] v) { v[0]++; _ }", "int a = xs[0]; H(xs); return xs[0] == a;")]
     [TestCase("", "static void H(int[] v) { v[0]++; _ }", "var xs = new int[1]; H(xs); return xs[0] == 0;")]
-    [TestCase("", "public sealed class Box { public int X; } static void H(Box v) { v.X++; _ }", "var b = new Box(); H(b); return b.X == 0;")]
+    [TestCase(
+        "",
+        "public sealed class Box { public int X; } static void H(Box v) { v.X++; _ }",
+        "var b = new Box(); H(b); return b.X == 0;"
+    )]
     [TestCase("Box b", "public sealed class Box { public int X; public void H() { X++; _ } }", "int a = b.X; b.H(); return b.X == a;")]
     [TestCase("", "public struct S { public int X; public void H() { X++; _ } }", "var s = new S(); s.H(); return s.X == 0;")]
-    [TestCase("ref S p", "public struct S { public int X; } public static S[] All; static void H() { All[0].X++; _ }", "int a = p.X; H(); return p.X == a;")]
-    [TestCase("", "static void H(System.Collections.Generic.List<int> v) { v.Add(1); _ }",
-        "var l = new System.Collections.Generic.List<int>(); l.Add(1); H(l); return l.Count == 1;")]
-    [TestCase("", "static void H(System.Collections.Generic.Dictionary<int, int> v) { v[2] = 1; _ }",
-        "var d = new System.Collections.Generic.Dictionary<int, int>(); d[1] = 1; H(d); return d.Count == 1;")]
+    [TestCase(
+        "ref S p",
+        "public struct S { public int X; } public static S[] All; static void H() { All[0].X++; _ }",
+        "int a = p.X; H(); return p.X == a;"
+    )]
+    [TestCase(
+        "",
+        "static void H(System.Collections.Generic.List<int> v) { v.Add(1); _ }",
+        "var l = new System.Collections.Generic.List<int>(); l.Add(1); H(l); return l.Count == 1;"
+    )]
+    [TestCase(
+        "",
+        "static void H(System.Collections.Generic.Dictionary<int, int> v) { v[2] = 1; _ }",
+        "var d = new System.Collections.Generic.Dictionary<int, int>(); d[1] = 1; H(d); return d.Count == 1;"
+    )]
     [TestCase("", "static void H(System.Action v) { v(); _ }", "int x = 0; System.Action w = () => x = 1; H(w); return x == 0;")]
     [TestCase("", "static void H(System.Action v) { v(); _ }", "int x = 0; void W() => x = 1; H(W); return x == 0;")]
     [TestCase("", "static System.Action s_a; static void H() { s_a(); _ }", "int x = 0; s_a = () => x = 1; H(); return x == 0;")]
     [TestCase("", "static void H() { _ throw new System.Exception(); }", "try { H(); } catch { return false; } return true;")]
-    [TestCase("Box b", "public sealed class Box { public int X; public int P { get => X; set { X = value; _ } } }",
-        "b.X = 0; b.P = 5; return b.X == 0;")]
-    [TestCase("Box b", "public sealed class Box { public int X; public int P { get { X++; _ return X; } } }",
-        "int a = b.X; var p = b.P; return b.X == a;")]
-    [TestCase("V x", "public sealed class V { public static int N; public static V operator +(V a, V b) { N++; _ return a; } }",
-        "int a = V.N; var r = x + x; return V.N == a;")]
-    [TestCase("", "public static class Other { public static int N; } public static class T { public static readonly int V = Other.N++; public static void H() { _ } }",
-        "int a = Other.N; T.H(); return Other.N == a;")]
-    [TestCase("Box b", "public sealed class Box { public int X; } static void H(Box v) { v.X++; _ }",
-        "int a = b.X; for (int i = 0; i < 2; i++) { H(b); } return b.X == a;")]
+    [TestCase(
+        "Box b",
+        "public sealed class Box { public int X; public int P { get => X; set { X = value; _ } } }",
+        "b.X = 0; b.P = 5; return b.X == 0;"
+    )]
+    [TestCase(
+        "Box b",
+        "public sealed class Box { public int X; public int P { get { X++; _ return X; } } }",
+        "int a = b.X; var p = b.P; return b.X == a;"
+    )]
+    [TestCase(
+        "V x",
+        "public sealed class V { public static int N; public static V operator +(V a, V b) { N++; _ return a; } }",
+        "int a = V.N; var r = x + x; return V.N == a;"
+    )]
+    [TestCase(
+        "",
+        "public static class Other { public static int N; } public static class T { public static readonly int V = Other.N++; public static void H() { _ } }",
+        "int a = Other.N; T.H(); return Other.N == a;"
+    )]
+    [TestCase(
+        "Box b",
+        "public sealed class Box { public int X; } static void H(Box v) { v.X++; _ }",
+        "int a = b.X; for (int i = 0; i < 2; i++) { H(b); } return b.X == a;"
+    )]
     [TestCase("", "public static int N; static void H() { N++; _ }", "int a = N; try { } finally { H(); } return N == a;")]
-    [TestCase("Box<int> b", "public sealed class Box<T> { public T V = default!; } static void H<T>(Box<T> v, T x) { v.V = x; _ }",
-        "int a = b.V; H(b, a + 1); return b.V == a;")]
-    // Not even its value is known.
+    [TestCase(
+        "Box<int> b",
+        "public sealed class Box<T> { public T V = default!; } static void H<T>(Box<T> v, T x) { v.V = x; _ }",
+        "int a = b.V; H(b, a + 1); return b.V == a;"
+    )]
     [TestCase("int x", "static int H(int v) { _ return v; }", "int a = H(x); return H(x) == a;")]
     public async Task NothingItMayChangeIsAssumed(string parameters, string members, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(members);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(body);
+
         var claim = await VerifyAsync(Subject(parameters, members, body));
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), claim.Reason.ToString());
     }
 
-    // A nested local function keeps these calls opaque even when the scalar
-    // mutation alone would inline.
     [TestCase("int n = 1; void Set() { void Increase() { n++; } Increase(); } Set(); return n == 1;", "Unknown")]
     [TestCase("int old = x; void Set() { void Increase() { x++; } Increase(); } Set(); return x == old;", "Unknown")]
-    [TestCase("int n = 1; void Set() { void Increase() { n++; } Increase(); throw new System.Exception(); } try { Set(); } catch { return n == 1; } return true;", "Unknown")]
+    [TestCase(
+        "int n = 1; void Set() { void Increase() { n++; } Increase(); throw new System.Exception(); } try { Set(); } catch { return n == 1; } return true;",
+        "Unknown"
+    )]
     [TestCase("int i = 0; void Set(int a) { void Assign() { x = a; } Assign(); } Set(i++); return i == 1;", "Proven")]
     [TestCase("int n = 1; void Set() { System.Action write = () => n++; write(); } Set(); return n == 1;", "Unknown")]
     [TestCase("int n = 1; void Set() { void Increase() { n++; } Increase(); } int keep = 2; Set(); return keep == 2;", "Proven")]
     [TestCase("int old = N; void Set() { void Increase() { x++; N++; } Increase(); } Set(); return N == old;", "Unknown")]
     [TestCase("int old = x; int Read(int i) { x++; return i == 0 ? x : Read(i - 1); } Read(1); return old == x;", "Unknown")]
     [TestCase("void Set(int i) { Contract.Requires(i > 0); void Increase() { x++; } Increase(); } Set(0); return true;", "Unknown")]
-    [TestCase("int n = 0; void Set() { void Increase() { n++; } Increase(); throw new System.Exception(); } try { Set(); } catch when (n != 0) { return false; } return true;", "Unknown")]
+    [TestCase(
+        "int n = 0; void Set() { void Increase() { n++; } Increase(); throw new System.Exception(); } try { Set(); } catch when (n != 0) { return false; } return true;",
+        "Unknown"
+    )]
     public async Task UnknownLocalCallsInvalidateCapturedCellsOnEitherExit(string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
+
         var claim = await VerifyAsync(Subject("int x", "static int N;", body));
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -87,22 +128,35 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject("",
-            "static T[] Empty<T>() => System.Array.Empty<T>(); " +
-            "public sealed class Box { public int X; } static int H(int first, params object[] values) { " +
-            "if (values[0] is Box b) b.X++; if (first < 0) throw new System.Exception(); return values.Length; }", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                "",
+                "static T[] Empty<T>() => System.Array.Empty<T>(); "
+                    + "public sealed class Box { public int X; } static int H(int first, params object[] values) { "
+                    + "if (values[0] is Box b) b.X++; if (first < 0) throw new System.Exception(); return values.Length; }",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
-    // A struct's `this` can alias storage the callee reaches.
     [TestCase("static void Alias() { All[0].X++; _ } public bool Target() { E int a = X; Alias(); return X == a; }")]
     [TestCase("readonly void Alias() { All[0].X++; _ } public bool Target() { E int a = X; Alias(); return X == a; }")]
     [TestCase("readonly int G { get { All[0].X++; _ return 0; } } public bool Target() { E int a = X; var g = G; return X == a; }")]
     public async Task AStructThisIsNotAssumedUnchanged(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
-        var claim = await VerifyAsync("public struct S { public int X; public static S[] All; " +
-            members.Replace("_ ", Opaque, StringComparison.Ordinal).Replace("E ", "Contract.Ensures(Contract.Result<bool>()); ", StringComparison.Ordinal) + " }");
+        ArgumentNullException.ThrowIfNull(members);
+
+        var claim = await VerifyAsync(
+            "public struct S { public int X; public static S[] All; "
+                + members
+                    .Replace("_ ", Opaque, StringComparison.Ordinal)
+                    .Replace("E ", "Contract.Ensures(Contract.Result<bool>()); ", StringComparison.Ordinal)
+                + " }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), claim.Reason.ToString());
     }
 
@@ -110,41 +164,44 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("int x", "static int H(int v) { _ return v; }", "var a = H(x); return x == x;")]
     public async Task ABodyThatCallsItStillLowers(string parameters, string members, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(members);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(body);
+
         var claim = await VerifyAsync(Subject(parameters, members, body));
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // The expansions that fit use up the lowering work budget, so the caller's
-    // own statements after them do not fit. It lowers with every call unknown.
     [TestCase("return x == 300;", "Proven")]
     [TestCase("return N == 0;", "Unknown")]
     public async Task ABodyItsExpansionsLeaveNoBudgetForRunsThemAsUnknownCalls(string last, string outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(last);
-        System.ArgumentNullException.ThrowIfNull(outcome);
+        ArgumentNullException.ThrowIfNull(last);
+        ArgumentNullException.ThrowIfNull(outcome);
+
         var work = string.Concat(Enumerable.Repeat("N++; ", 60));
-        var body = string.Concat(Enumerable.Repeat("H(); ", 100)) + "int x = 0; " +
-            string.Concat(Enumerable.Repeat("x++; ", 300)) + last;
+        var body = string.Concat(Enumerable.Repeat("H(); ", 100)) + "int x = 0; " + string.Concat(Enumerable.Repeat("x++; ", 300)) + last;
         var claim = await VerifyAsync(Subject("", "public static int N; static void H() { " + work + "}", body));
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
-    // An async call still attempts its body on the unexpanded pass.
-    // Reclaiming the failed expansion cannot erase the call's effects.
     [TestCase("return true;", "Proven")]
     [TestCase("return N == 0;", "Unknown")]
     public async Task RecoveringDiscardedWorkKeepsTheUnknownCall(string last, string outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(last);
-        System.ArgumentNullException.ThrowIfNull(outcome);
+        ArgumentNullException.ThrowIfNull(last);
+        ArgumentNullException.ThrowIfNull(outcome);
+
         var work = string.Concat(Enumerable.Repeat("n = n + 1; ", 120));
         var calls = string.Concat(Enumerable.Repeat("H(0); ", 100));
-        var helper = "public static int N; static async System.Threading.Tasks.Task H(int n) { " +
-            work + "N = n; var value = __refvalue(__makeref(n), int); }";
+        var helper =
+            "public static int N; static async System.Threading.Tasks.Task H(int n) { "
+            + work
+            + "N = n; var value = __refvalue(__makeref(n), int); }";
         var claim = await VerifyAsync(Subject("", helper, "N = 0; " + calls + last));
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -157,11 +214,14 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("", "int x = 0; N = 0; H(ref x, out _); return N == 0;", "Unknown")]
     public async Task AnUnknownReferenceCallForgetsOutputsAndAliases(string parameters, string body, string outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject(parameters,
-            "public static int N; static void H(ref int x, out int y) { x++; y = 2; N++; _ }", body));
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+
+        var claim = await VerifyAsync(
+            Subject(parameters, "public static int N; static void H(ref int x, out int y) { x++; y = 2; N++; _ }", body)
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -179,11 +239,18 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject(parameters,
-            "static int N; static void Change(ref System.Guid g) { g = default; N++; } " +
-            "static void Reset(ref int? x) { x = null; } " +
-            "public readonly struct Cell { public readonly int Value; public Cell(int n) { Value = n; } } " +
-            "static void Clear<T>(ref T x) { x = default; } static void Get<T>(out T y) { y = default; }", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                parameters,
+                "static int N; static void Change(ref System.Guid g) { g = default; N++; } "
+                    + "static void Reset(ref int? x) { x = null; } "
+                    + "public readonly struct Cell { public readonly int Value; public Cell(int n) { Value = n; } } "
+                    + "static void Clear<T>(ref T x) { x = default; } static void Get<T>(out T y) { y = default; }",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
         Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
@@ -193,15 +260,21 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("return s.Read(1) == 1;", "Unknown")]
     [TestCase("N = 0; var value = s.Computed; return N == 0;", "Unknown")]
     [TestCase("try { s.Read(-1); } catch { return false; } return true;", "Unknown")]
-    // A null or empty array faults before the unknown call. That failure can be replayed.
     [TestCase("try { a[0].Read(1); } catch { return false; } return true;", "Refuted")]
     public async Task ReadonlyStructCallsKeepEvaluationFaultsAndEffects(string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject("S<int> s, S<int>[] a",
-            "static int N; static S<int> At(int i) => default; public readonly struct S<T> { " +
-            "public int Read(int x) { if (x < 0) throw new System.Exception(); return x; } public int Computed => ++N; }", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                "S<int> s, S<int>[] a",
+                "static int N; static S<int> At(int i) => default; public readonly struct S<T> { "
+                    + "public int Read(int x) { if (x < 0) throw new System.Exception(); return x; } public int Computed => ++N; }",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
         Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
@@ -217,13 +290,19 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject("",
-            "public static int N; [System.Runtime.InteropServices.DllImport(\"unused\")] static extern int Read(int x, int y); " +
-            "[System.Runtime.InteropServices.DllImport(\"unused\")] static extern void Write(ref int n, out int m);", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                "",
+                "public static int N; [System.Runtime.InteropServices.DllImport(\"unused\")] static extern int Read(int x, int y); "
+                    + "[System.Runtime.InteropServices.DllImport(\"unused\")] static extern void Write(ref int n, out int m);",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
-    // A source generator (`LibraryImport`) implements a declared partial method as an extern one.
     [TestCase("int n = 0; Native.Read(n++, n++); return n == 2;", "Proven")]
     [TestCase("return Native.Read(0, 1) == 0;", "Unknown")]
     [TestCase("N = 0; Native.Read(0, 1); return N == 0;", "Unknown")]
@@ -235,11 +314,18 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject("",
-            "public static int N; static partial class Native { public static partial int Read(int x, int y); " +
-            "public static partial void Write(ref int n, out int m); } " +
-            "static partial class Native { [System.Runtime.InteropServices.DllImport(\"unused\")] public static extern partial int Read(int x, int y); " +
-            "[System.Runtime.InteropServices.DllImport(\"unused\")] public static extern partial void Write(ref int n, out int m); }", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                "",
+                "public static int N; static partial class Native { public static partial int Read(int x, int y); "
+                    + "public static partial void Write(ref int n, out int m); } "
+                    + "static partial class Native { [System.Runtime.InteropServices.DllImport(\"unused\")] public static extern partial int Read(int x, int y); "
+                    + "[System.Runtime.InteropServices.DllImport(\"unused\")] public static extern partial void Write(ref int n, out int m); }",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -256,17 +342,32 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("I s, int n", "int i = 0; try { s.Read(ref n, out var m, i++); } catch { return i == 1; } return i == 1;", "Proven")]
     [TestCase("I s", "int n = 0; try { s.Get(out n); } catch { return n == 0; } return true;", "Unknown")]
     [TestCase("I s", "int n = 0; try { s.Get(out n); } catch when (n != 0) { return false; } return true;", "Unknown")]
-    [TestCase("B b, ref int n, ref int alias", "int old = alias; try { b.Change(ref n); } catch { return alias == old; } return true;", "Unknown")]
-    [TestCase("B b", "int n = 0; int seen = 0; try { try { b.Change(ref n); } finally { seen = n; } } catch { return seen == 0; } return true;", "Unknown")]
+    [TestCase(
+        "B b, ref int n, ref int alias",
+        "int old = alias; try { b.Change(ref n); } catch { return alias == old; } return true;",
+        "Unknown"
+    )]
+    [TestCase(
+        "B b",
+        "int n = 0; int seen = 0; try { try { b.Change(ref n); } finally { seen = n; } } catch { return seen == 0; } return true;",
+        "Unknown"
+    )]
     public async Task DispatchedWritesForgetOutputsAndAliasesButKeepArgumentEvaluation(string parameters, string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject(parameters,
-            "public static int N; public interface I { int Read(ref int n, out int m, int arg); void Get(out int x); } " +
-            "public class B { public virtual void Change(ref int n) { n = 1; } } " +
-            "public sealed class D : B { public override void Change(ref int n) { n = 2; } }", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                parameters,
+                "public static int N; public interface I { int Read(ref int n, out int m, int arg); void Get(out int x); } "
+                    + "public class B { public virtual void Change(ref int n) { n = 1; } } "
+                    + "public sealed class D : B { public override void Change(ref int n) { n = 2; } }",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -279,10 +380,17 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject("Buffer b, ref int x, ref int alias, int[] a",
-            "public static int N; public struct Buffer { public System.DateTime Created; public int[] Data; " +
-            "public readonly System.ReadOnlySpan<int> View { get { N++; if (Data == null) throw new System.Exception(); return Data; } } } " +
-            "static void Write(System.ReadOnlySpan<int> data, ref int n, int i) { n = data[i]; }", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                "Buffer b, ref int x, ref int alias, int[] a",
+                "public static int N; public struct Buffer { public System.DateTime Created; public int[] Data; "
+                    + "public readonly System.ReadOnlySpan<int> View { get { N++; if (Data == null) throw new System.Exception(); return Data; } } } "
+                    + "static void Write(System.ReadOnlySpan<int> data, ref int n, int i) { n = data[i]; }",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -296,21 +404,48 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(contract);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("public static class Subject { " +
-            "public class Item<T> { } public class TryRead<T> { public void Read(out Item<T> item, int n) { " +
-            contract + " item = new Item<T>(); if (n == 0) throw new System.Exception(); } } " +
-            "public static bool Target<U>(TryRead<U> r, ref Item<U> x, ref Item<U> alias) { " +
-            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "public static class Subject { "
+                + "public class Item<T> { } public class TryRead<T> { public void Read(out Item<T> item, int n) { "
+                + contract
+                + " item = new Item<T>(); if (n == 0) throw new System.Exception(); } } "
+                + "public static bool Target<U>(TryRead<U> r, ref Item<U> x, ref Item<U> alias) { "
+                + "Contract.Ensures(Contract.Result<bool>()); "
+                + body
+                + " } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
     [TestCase("", "int i = 0; Write(ref a[i++], i++); return i == 2;", "Proven")]
     [TestCase("", "int i = 0; Write(ref node.Next, i++); return i == 1;", "Proven")]
-    [TestCase("", "int i = 0; if (a != null) return true; try { Write(ref a[i++], i++); } catch { return i == 2; } return true;", "Refuted")]
-    [TestCase("", "int i = 0; if (a != null) return true; try { Write(ref a[i++], i++); } catch { return i == 1; } return false;", "Proven")]
-    [TestCase("", "int i = 0; if (node != null) return true; try { Write(ref node.Next, i++); } catch { return i == 0; } return false;", "Proven")]
-    [TestCase("", "int i = 0; if (a == null || a.Length == 0) return true; try { Write(ref a[0], i++); } catch { return i == 1; } return true;", "Unknown")]
-    [TestCase("", "int i = 0; if (a == null) return true; try { Write(ref a[a.Length], i++); } catch { return i == 0; } return false;", "Proven")]
+    [TestCase(
+        "",
+        "int i = 0; if (a != null) return true; try { Write(ref a[i++], i++); } catch { return i == 2; } return true;",
+        "Refuted"
+    )]
+    [TestCase(
+        "",
+        "int i = 0; if (a != null) return true; try { Write(ref a[i++], i++); } catch { return i == 1; } return false;",
+        "Proven"
+    )]
+    [TestCase(
+        "",
+        "int i = 0; if (node != null) return true; try { Write(ref node.Next, i++); } catch { return i == 0; } return false;",
+        "Proven"
+    )]
+    [TestCase(
+        "",
+        "int i = 0; if (a == null || a.Length == 0) return true; try { Write(ref a[0], i++); } catch { return i == 1; } return true;",
+        "Unknown"
+    )]
+    [TestCase(
+        "",
+        "int i = 0; if (a == null) return true; try { Write(ref a[a.Length], i++); } catch { return i == 0; } return false;",
+        "Proven"
+    )]
     [TestCase("", "var old = alias; Write(ref a[0], 0); return alias == old;", "Unknown")]
     [TestCase("", "var old = node.Next; Write(ref node.Next, 0); return node.Next == old;", "Unknown")]
     [TestCase("", "var old = alias; try { Write(ref node.Next, 0); } catch { return alias == old; } return true;", "Unknown")]
@@ -320,9 +455,17 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(contract);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject("Node[] a, Node node, ref Node alias",
-            "public class Node { public Node Next; } static void Write(ref Node value, int i) { " +
-            contract + " value = null; if (i == 0) throw new System.Exception(); }", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                "Node[] a, Node node, ref Node alias",
+                "public class Node { public Node Next; } static void Write(ref Node value, int i) { "
+                    + contract
+                    + " value = null; if (i == 0) throw new System.Exception(); }",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -334,18 +477,26 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject("System.Span<int> data, int[] a, ref int alias",
-            "static T[] Set<T>(System.Span<T> data, int i) { data[i] = default; throw new System.Exception(); }", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                "System.Span<int> data, int[] a, ref int alias",
+                "static T[] Set<T>(System.Span<T> data, int i) { data[i] = default; throw new System.Exception(); }",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
     [TestCase("Read(out int x, int i)", "x = 1;", "Read", 0)]
     [TestCase("Read<T>(out T x, int i)", "x = default;", "Read<int>", 1)]
-    public void ExtensionBlockPreconditionsRequireARepresentableCall(string signature, string body, string call, int uncheckedCount)
+    public async Task ExtensionBlockPreconditionsRequireARepresentableCall(string signature, string body, string call, int uncheckedCount)
     {
         ArgumentNullException.ThrowIfNull(signature);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(call);
+
         var source = $$"""
             using SharpProof.Attributes;
             public class Node { }
@@ -358,15 +509,30 @@ public sealed class UnexpandedSourceCalleeTests
                 public static void Caller(Node n) { n.{{call}}(out _, 0); }
             }
             """;
-        var compilation = TestCompilation.Create("ExtensionContract", [("Subject.cs", source)],
-            Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview);
-        TestCompilation.AssertNoErrors(compilation);
+        var compilation = TestCompilation.Create(
+            "ExtensionContract",
+            [("Subject.cs", source)],
+            Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview
+        );
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        using var project = new ShadowTestProject(CompilerManifestArtifactProducer.Create(compilation, "/project", "net10.0",
-            WorkerFeatureSet.All, discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken));
+        using var project = await ShadowTestProject.CreateAsync(
+            CompilerManifestArtifactProducer.Create(
+                compilation,
+                "/project",
+                "net10.0",
+                WorkerFeatureSet.All,
+                discovery,
+                WorkerBudgets.DefaultMaximumExpressionDepth,
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
+
         Assert.That(project.Artifact.Manifest.UncheckedCallSites, Is.EqualTo(uncheckedCount));
-        Assert.That(project.Artifact.Manifest.Claims.Count(static claim => claim.Kind == WorkerClaimKind.CallPrecondition),
-            Is.EqualTo(1 - uncheckedCount));
+        Assert.That(
+            project.Artifact.Manifest.Claims.Count(static claim => claim.Kind == WorkerClaimKind.CallPrecondition),
+            Is.EqualTo(1 - uncheckedCount)
+        );
     }
 
     [TestCase("int i = 0; n.Read(out var x, i++); return i == 1;", "Proven")]
@@ -376,23 +542,43 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("n.Fetch<int>(out var x); return x == 0;", "Unknown")]
     [TestCase("int i = 0; nodes[i++].Fetch<int>(out var x); return i == 1;", "Proven")]
     [TestCase("int i = 0; nodes[i++].Read(out var x, i++); return i == 2;", "Proven")]
-    [TestCase("int i = 0; if (nodes != null) return true; try { nodes[i++].Read(out var x, i++); } catch { return i == 1; } return false;", "Proven")]
+    [TestCase(
+        "int i = 0; if (nodes != null) return true; try { nodes[i++].Read(out var x, i++); } catch { return i == 1; } return false;",
+        "Proven"
+    )]
     [TestCase("int x = 0; try { n.Read(out x, 0); } catch { return x == 0; } return true;", "Unknown")]
     public async Task ExtensionReceiversMayBeNullAndRunBeforeTheArguments(string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var source = "using SharpProof.Attributes; public class Node { } public static class E { " +
-            "extension(Node node) { public void Read(out int x, int i) { x = 1; } public void Fetch<T>(out T x) { x = default; } } } " +
-            "public static class Subject { public static bool Target(Node n, Node[] nodes) { " +
-            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }";
-        var compilation = TestCompilation.Create("ExtensionBlock", [("Subject.cs", source)],
-            Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview);
-        TestCompilation.AssertNoErrors(compilation);
+
+        var source =
+            "using SharpProof.Attributes; public class Node { } public static class E { "
+            + "extension(Node node) { public void Read(out int x, int i) { x = 1; } public void Fetch<T>(out T x) { x = default; } } } "
+            + "public static class Subject { public static bool Target(Node n, Node[] nodes) { "
+            + "Contract.Ensures(Contract.Result<bool>()); "
+            + body
+            + " } }";
+        var compilation = TestCompilation.Create(
+            "ExtensionBlock",
+            [("Subject.cs", source)],
+            Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview
+        );
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        using var project = new ShadowTestProject(CompilerManifestArtifactProducer.Create(compilation, "/project", "net10.0",
-            WorkerFeatureSet.All, discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken));
+        using var project = await ShadowTestProject.CreateAsync(
+            CompilerManifestArtifactProducer.Create(
+                compilation,
+                "/project",
+                "net10.0",
+                WorkerFeatureSet.All,
+                discovery,
+                WorkerBudgets.DefaultMaximumExpressionDepth,
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
         var claim = await VerifyAsync(project);
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -406,16 +592,29 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("System.Span<int> data", "int i = 0; Write(data.Slice(i++), out var n); return i == 1;", "Proven")]
     [TestCase("System.Span<int> data", "Write(data.Slice(1), out var n); return n == 1;", "Unknown")]
     [TestCase("System.Span<int> data, int[] a", "int old = a[0]; Write(data.Slice(1, 2), out var n); return a[0] == old;", "Unknown")]
-    [TestCase("System.Span<int> data", "int i = 0; try { Write(data.Slice(1), out var n, i++); } catch { return i == 1; } return true;", "Unknown")]
+    [TestCase(
+        "System.Span<int> data",
+        "int i = 0; try { Write(data.Slice(1), out var n, i++); } catch { return i == 1; } return true;",
+        "Unknown"
+    )]
     public async Task ForwardedRefLikeInputsInvalidateReachableStorage(string parameters, string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject(parameters,
-            "public ref struct State { public ref int Value; } public interface I { int Read(ref State state); } " +
-            "static int Read(ref State state) => ++state.Value; " +
-            "static void Write(System.Span<int> data, out int n, int i = 0) { n = 1; data[i]++; " + Opaque + "}", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                parameters,
+                "public ref struct State { public ref int Value; } public interface I { int Read(ref State state); } "
+                    + "static int Read(ref State state) => ++state.Value; "
+                    + "static void Write(System.Span<int> data, out int n, int i = 0) { n = 1; data[i]++; "
+                    + Opaque
+                    + "}",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -429,9 +628,17 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(contract);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject("ref State state, in int n, ref int alias",
-            "public ref struct State { public ref int Value; } static void Write(ref State s, in int value, int i) { " +
-            contract + " s.Value = value + 1; }", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                "ref State state, in int n, ref int alias",
+                "public ref struct State { public ref int Value; } static void Write(ref State s, in int value, int i) { "
+                    + contract
+                    + " s.Value = value + 1; }",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -442,16 +649,25 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(call);
         ArgumentNullException.ThrowIfNull(outcome);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
-            "public ref struct State { public int N; } " +
-            "static void CheckState(ref State s, int x, int y) { Contract.Requires(x > 0); s.N = y; } " +
-            "public static bool Caller(ref State state) { Contract.Ensures(Contract.Result<bool>()); int i = 0; " + call + "; return true; } }");
+
+        using var project = await ShadowTestProject.CreateAsync(
+            "using SharpProof.Attributes; public static class Subject { "
+                + "public ref struct State { public int N; } "
+                + "static void CheckState(ref State s, int x, int y) { Contract.Requires(x > 0); s.N = y; } "
+                + "public static bool Caller(ref State state) { Contract.Ensures(Contract.Result<bool>()); int i = 0; "
+                + call
+                + "; return true; } }"
+        );
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        var claim = response.Manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.CallPrecondition &&
-            claim.CallableId.Contains("Subject.Caller", StringComparison.Ordinal));
-        Assert.That(response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId).Outcome,
-            Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)));
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.Kind == WorkerClaimKind.CallPrecondition && claim.CallableId.Contains("Subject.Caller", StringComparison.Ordinal)
+        );
+
+        Assert.That(
+            response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId).Outcome,
+            Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome))
+        );
     }
 
     [TestCase("I s", "int n = 1; s.Read(in n); return n == 1;", "Unknown")]
@@ -461,7 +677,11 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("I s", "int i = 0; int n = 1; s.Read(in n, i++); return i == 1;", "Proven")]
     [TestCase("I s", "int n = 1; try { s.Read(in n); } catch { return n == 1; } return true;", "Unknown")]
     [TestCase("I s", "int i = 0; int n = 1; try { s.Read(in n, i++); } catch { return i == 1; } return i == 1;", "Proven")]
-    [TestCase("I s, in int n, ref int alias", "int old = alias; try { s.Read(in n); } catch { return alias == old; } return true;", "Unknown")]
+    [TestCase(
+        "I s, in int n, ref int alias",
+        "int old = alias; try { s.Read(in n); } catch { return alias == old; } return true;",
+        "Unknown"
+    )]
     [TestCase("S s", "int i = 0; try { Read(in s, i++); } catch { return i == 1; } return i == 1;", "Proven")]
     [TestCase("S s", "int old = N; try { Read(in s); } catch { return N == old; } return true;", "Unknown")]
     [TestCase("S s", "int old = N; Read(in s); return N == old;", "Unknown")]
@@ -471,9 +691,16 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject(parameters,
-            "public static int N; public interface I { int Read(in int n, int arg = 0); } " +
-            "public struct S { public int X; } static int Read(in S s, int arg = 0) { N++; return s.X; }", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                parameters,
+                "public static int N; public interface I { int Read(in int n, int arg = 0); } "
+                    + "public struct S { public int X; } static int Read(in S s, int arg = 0) { N++; return s.X; }",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -487,8 +714,15 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(contract);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject("", "static int N; static async void Fire(int n) { " +
-            contract + " await System.Threading.Tasks.Task.Yield(); N = n; }", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                "",
+                "static int N; static async void Fire(int n) { " + contract + " await System.Threading.Tasks.Task.Yield(); N = n; }",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -501,23 +735,40 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject("",
-            "public static int N; static async System.Collections.Generic.IAsyncEnumerable<int> Values(int n) " +
-            "{ N = n; await System.Threading.Tasks.Task.Yield(); yield return N; }", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                "",
+                "public static int N; static async System.Collections.Generic.IAsyncEnumerable<int> Values(int n) "
+                    + "{ N = n; await System.Threading.Tasks.Task.Yield(); yield return N; }",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
         if (needsReplay)
-        { Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable)); }
+        {
+            Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
+        }
     }
 
     [TestCase("", "int n = 0; try { Change(ref n); } catch { return n == 0; } return true;", "Unknown")]
     [TestCase("", "int n = 0; try { Change(ref n); } catch when (n != 0) { return false; } return true;", "Unknown")]
-    [TestCase("", "int n = 0; int seen = 0; try { try { Change(ref n); } finally { seen = n; } } catch { return seen == 0; } return true;", "Unknown")]
+    [TestCase(
+        "",
+        "int n = 0; int seen = 0; try { try { Change(ref n); } finally { seen = n; } } catch { return seen == 0; } return true;",
+        "Unknown"
+    )]
     [TestCase("ref int n, ref int alias", "int old = alias; try { Change(ref n); } catch { return alias == old; } return true;", "Unknown")]
     [TestCase("", "int n = 0; int keep = 4; try { Change(ref n); } catch { } return keep == 4;", "Proven")]
     [TestCase("", "int n = 0; int i = 0; try { Change(ref n, i++); } catch { } return i == 1;", "Proven")]
     [TestCase("", "int n = 0; try { Fill(out n); } catch { return n == 0; } return true;", "Unknown")]
     [TestCase("", "int n = 0; try { Fill(out n); } catch { } return n == 0;", "Unknown")]
-    [TestCase("", "int n = 0; int seen = 0; try { try { Fill(out n); } finally { seen = n; } } catch { return seen == 0; } return true;", "Unknown")]
+    [TestCase(
+        "",
+        "int n = 0; int seen = 0; try { try { Fill(out n); } finally { seen = n; } } catch { return seen == 0; } return true;",
+        "Unknown"
+    )]
     [TestCase("", "int n = 0; try { Fill(out n); } catch when (n != 0) { return false; } return true;", "Unknown")]
     [TestCase("ref int n, ref int alias", "int old = alias; try { Fill(out n); } catch { return alias == old; } return true;", "Unknown")]
     [TestCase("", "int n = 0; int keep = 4; try { Fill(out n); } catch { } return keep == 4;", "Proven")]
@@ -527,9 +778,16 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject(parameters,
-            "static void Change(ref int n, int arg = 0) { n = 1; throw new System.Exception(); } " +
-            "static void Fill(out int n, int arg = 0) { n = 1; throw new System.Exception(); }", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                parameters,
+                "static void Change(ref int n, int arg = 0) { n = 1; throw new System.Exception(); } "
+                    + "static void Fill(out int n, int arg = 0) { n = 1; throw new System.Exception(); }",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -542,8 +800,11 @@ public sealed class UnexpandedSourceCalleeTests
     public async Task LocalFunctionUsesItsOwnersActualReceiver(string body, bool proven)
     {
         ArgumentNullException.ThrowIfNull(body);
-        var claim = await VerifyAsync("public class B { public int N; public bool Target(int x) { " +
-            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "public class B { public int N; public bool Target(int x) { " + "Contract.Ensures(Contract.Result<bool>()); " + body + " } }"
+        );
+
         Assert.That(claim.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), claim.Reason.ToString());
     }
 
@@ -555,9 +816,16 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject("",
-            "public static int N; static async System.Threading.Tasks.ValueTask<T> Make<T>(T n) " +
-            "{ N = 1; await System.Threading.Tasks.Task.Yield(); return n; }", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                "",
+                "public static int N; static async System.Threading.Tasks.ValueTask<T> Make<T>(T n) "
+                    + "{ N = 1; await System.Threading.Tasks.Task.Yield(); return n; }",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -569,9 +837,16 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject("ref State<int> s, ref int x",
-            "public static int N; public ref struct State<T> { public ref int X; } " +
-            "static int Write<T>(ref State<T> state, int n) { state.X = n; N++; return n; }", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                "ref State<int> s, ref int x",
+                "public static int N; public ref struct State<T> { public ref int X; } "
+                    + "static int Write<T>(ref State<T> state, int n) { state.X = n; N++; return n; }",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -586,10 +861,18 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(constraint);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("public interface I { int Read(ref int n, int arg = 0); } " +
-            "public struct Counter : I { public int Read(ref int n, int arg) => ++n; } " +
-            "public class B<T> where T : " + constraint + " { public readonly T Item; " +
-            "public bool Target() { Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "public interface I { int Read(ref int n, int arg = 0); } "
+                + "public struct Counter : I { public int Read(ref int n, int arg) => ++n; } "
+                + "public class B<T> where T : "
+                + constraint
+                + " { public readonly T Item; "
+                + "public bool Target() { Contract.Ensures(Contract.Result<bool>()); "
+                + body
+                + " } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -599,9 +882,15 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("public class B { } public readonly struct A { static int N; static A Make(int n) => default; " +
-            "public static implicit operator B(in A x) { N++; return null; } " +
-            "public static bool Target() { Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "public class B { } public readonly struct A { static int N; static A Make(int n) => default; "
+                + "public static implicit operator B(in A x) { N++; return null; } "
+                + "public static bool Target() { Contract.Ensures(Contract.Result<bool>()); "
+                + body
+                + " } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -612,9 +901,15 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("public class B { } public sealed class Holder { public A this[int index] => default; } " +
-            "public readonly struct A { static int N; public static implicit operator B(in A x) { N++; return null; } " +
-            "public static bool Target() { Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "public class B { } public sealed class Holder { public A this[int index] => default; } "
+                + "public readonly struct A { static int N; public static implicit operator B(in A x) { N++; return null; } "
+                + "public static bool Target() { Contract.Ensures(Contract.Result<bool>()); "
+                + body
+                + " } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -628,9 +923,17 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(requires);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("public class B { } public struct A { static int N; static A Make(int n) => default; " +
-            "public static implicit operator B(A x) { " + requires + " N++; return null; } " +
-            "public static bool Target() { Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "public class B { } public struct A { static int N; static A Make(int n) => default; "
+                + "public static implicit operator B(A x) { "
+                + requires
+                + " N++; return null; } "
+                + "public static bool Target() { Contract.Ensures(Contract.Result<bool>()); "
+                + body
+                + " } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -650,8 +953,16 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject("int[] a", "static T[] Read<T>(int i) => null; " +
-            "static int[] Forward(int[] data) => data; static void Mutate(System.Collections.Generic.IList<int> xs) { xs[0]++; }", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                "int[] a",
+                "static T[] Read<T>(int i) => null; "
+                    + "static int[] Forward(int[] data) => data; static void Mutate(System.Collections.Generic.IList<int> xs) { xs[0]++; }",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -665,9 +976,17 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(requires);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("public class A { public int N; } public class B { " +
-            "public static implicit operator B(A x) { " + requires + " x.N++; return null; } " +
-            "public static bool Target(A x, A[] a) { Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "public class A { public int N; } public class B { "
+                + "public static implicit operator B(A x) { "
+                + requires
+                + " x.N++; return null; } "
+                + "public static bool Target(A x, A[] a) { Contract.Ensures(Contract.Result<bool>()); "
+                + body
+                + " } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -678,11 +997,19 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("public static class C { static System.Guid Read(int n) => default; public static bool Target() { " +
-            "Contract.Ensures(Contract.Result<bool>()); int i = 0; System.Guid? x = Read(i++); " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "public static class C { static System.Guid Read(int n) => default; public static bool Target() { "
+                + "Contract.Ensures(Contract.Result<bool>()); int i = 0; System.Guid? x = Read(i++); "
+                + body
+                + " } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
         if (unreplayable)
-        { Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable)); }
+        {
+            Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
+        }
     }
 
     [TestCase("int n = 0; d(ref n, 1); return n == 0;", "Unknown")]
@@ -695,8 +1022,9 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject("D d, ref int x, ref int alias",
-            "public delegate int D(ref int n, int i);", body));
+
+        var claim = await VerifyAsync(Subject("D d, ref int x, ref int alias", "public delegate int D(ref int n, int i);", body));
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -709,16 +1037,36 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(contract);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var source = "using SharpProof.Attributes; " + Subject("System.Collections.Generic.List<int> xs",
-            "static int N; static int Read(int n, params System.Collections.Generic.List<int> values) { " +
-            contract + " N++; return n; }", body);
-        var compilation = TestCompilation.Create("ParamsCollection", [("Subject.cs", source)],
-            Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp13);
-        TestCompilation.AssertNoErrors(compilation);
+
+        var source =
+            "using SharpProof.Attributes; "
+            + Subject(
+                "System.Collections.Generic.List<int> xs",
+                "static int N; static int Read(int n, params System.Collections.Generic.List<int> values) { "
+                    + contract
+                    + " N++; return n; }",
+                body
+            );
+        var compilation = TestCompilation.Create(
+            "ParamsCollection",
+            [("Subject.cs", source)],
+            Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp13
+        );
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        using var project = new ShadowTestProject(CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0",
-            WorkerFeatureSet.All, discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken));
+        using var project = await ShadowTestProject.CreateAsync(
+            CompilerManifestArtifactProducer.Create(
+                compilation,
+                "/project",
+                "net9.0",
+                WorkerFeatureSet.All,
+                discovery,
+                WorkerBudgets.DefaultMaximumExpressionDepth,
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
         var claim = await VerifyAsync(project);
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -731,9 +1079,16 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(contract);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("public class Box { public int N; static void Write(out int x, int i) { " +
-            contract + " x = 1; if (i == 0) throw new System.Exception(); } public bool Target(ref int alias) { " +
-            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "public class Box { public int N; static void Write(out int x, int i) { "
+                + contract
+                + " x = 1; if (i == 0) throw new System.Exception(); } public bool Target(ref int alias) { "
+                + "Contract.Ensures(Contract.Result<bool>()); "
+                + body
+                + " } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -748,9 +1103,17 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(contract);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("public class Box { public int N; static void Change(ref int x, int i = 0) { " +
-            contract + " x++; if (i == 0) throw new System.Exception(); } public bool Target(" + inputs +
-            ") { Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "public class Box { public int N; static void Change(ref int x, int i = 0) { "
+                + contract
+                + " x++; if (i == 0) throw new System.Exception(); } public bool Target("
+                + inputs
+                + ") { Contract.Ensures(Contract.Result<bool>()); "
+                + body
+                + " } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -763,8 +1126,14 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("public class Box { public bool Target(System.Collections.Generic.Dictionary<string, int> d, string k) { " +
-            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "public class Box { public bool Target(System.Collections.Generic.Dictionary<string, int> d, string k) { "
+                + "Contract.Ensures(Contract.Result<bool>()); "
+                + body
+                + " } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -778,7 +1147,10 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("N = 0; var r = System.Threading.Thread.VolatileRead(ref N); return r == 0;", "Unknown")]
     [TestCase("N = 0; System.Threading.Thread.VolatileWrite(ref N, 1); return N == 1;", "Unknown")]
     [TestCase("int local = 0; int other = 7; System.Threading.Thread.VolatileWrite(ref local, 1); return other == 7;", "Proven")]
-    [TestCase("int local = 0; try { System.Threading.Thread.VolatileWrite(ref local, 1); } catch { return local == 0; } return true;", "Unknown")]
+    [TestCase(
+        "int local = 0; try { System.Threading.Thread.VolatileWrite(ref local, 1); } catch { return local == 0; } return true;",
+        "Unknown"
+    )]
     [TestCase("N = 0; try { System.Threading.Interlocked.Exchange(ref N, 1); } catch { return N == 0; } return true;", "Unknown")]
     [TestCase("int local = 0; System.Threading.Interlocked.Increment(ref local); return local == 1;", "Unknown")]
     [TestCase("int local = 0; int other = 7; System.Threading.Interlocked.Increment(ref local); return other == 7;", "Proven")]
@@ -786,8 +1158,11 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("public class Box { public int N; public bool Target() { " +
-            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "public class Box { public int N; public bool Target() { " + "Contract.Ensures(Contract.Result<bool>()); " + body + " } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -800,45 +1175,78 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("public class Box { static int S; public bool Target() { " +
-            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "public class Box { static int S; public bool Target() { " + "Contract.Ensures(Contract.Result<bool>()); " + body + " } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
     [TestCase("int keep = 4; System.Threading.LazyInitializer.EnsureInitialized(ref item); return keep == 4;", "Proven")]
     [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref item); return item == null;", "Unknown")]
-    [TestCase("try { System.Threading.LazyInitializer.EnsureInitialized(ref item); } catch { return item == null; } return true;", "Unknown")]
+    [TestCase(
+        "try { System.Threading.LazyInitializer.EnsureInitialized(ref item); } catch { return item == null; } return true;",
+        "Unknown"
+    )]
     public async Task LazyInitializationForgetsTheTargetOnBothExits(string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("public class Box { public bool Target() { " +
-            "Contract.Ensures(Contract.Result<bool>()); object item = null; " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "public class Box { public bool Target() { " + "Contract.Ensures(Contract.Result<bool>()); object item = null; " + body + " } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
-    [TestCase("int keep = 4; System.Collections.Immutable.ImmutableInterlocked.Update(ref owner.items, static list => list); return keep == 4;", "Proven")]
-    [TestCase("owner.n = 0; System.Collections.Immutable.ImmutableInterlocked.Update(ref owner.items, static list => list); return owner.n == 0;", "Unknown")]
-    [TestCase("owner.n = 0; try { System.Collections.Immutable.ImmutableInterlocked.Update(ref owner.items, static list => list); } catch { return owner.n == 0; } return true;", "Unknown")]
+    [TestCase(
+        "int keep = 4; System.Collections.Immutable.ImmutableInterlocked.Update(ref owner.items, static list => list); return keep == 4;",
+        "Proven"
+    )]
+    [TestCase(
+        "owner.n = 0; System.Collections.Immutable.ImmutableInterlocked.Update(ref owner.items, static list => list); return owner.n == 0;",
+        "Unknown"
+    )]
+    [TestCase(
+        "owner.n = 0; try { System.Collections.Immutable.ImmutableInterlocked.Update(ref owner.items, static list => list); } catch { return owner.n == 0; } return true;",
+        "Unknown"
+    )]
     public async Task ImmutableInterlockedInvalidatesHeapReadsOnBothExits(string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("public class Box { public int n; public System.Collections.Immutable.ImmutableArray<int> items; " +
-            "public bool Target(Box owner) { Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "public class Box { public int n; public System.Collections.Immutable.ImmutableArray<int> items; "
+                + "public bool Target(Box owner) { Contract.Ensures(Contract.Result<bool>()); "
+                + body
+                + " } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
     [TestCase("System.Threading.Monitor.Enter(gate, ref taken); return !taken;", "Unknown")]
     [TestCase("try { System.Threading.Monitor.TryEnter(gate, ref taken); } catch { return !taken; } return true;", "Unknown")]
     [TestCase("int keep = 4; System.Threading.Monitor.TryEnter(gate, ref taken); return keep == 4;", "Proven")]
-    [TestCase("try { System.Threading.Monitor.TryEnter(gate, ref taken); return true; } finally { if (taken) System.Threading.Monitor.Exit(gate); }", "Unknown")]
+    [TestCase(
+        "try { System.Threading.Monitor.TryEnter(gate, ref taken); return true; } finally { if (taken) System.Threading.Monitor.Exit(gate); }",
+        "Unknown"
+    )]
     public async Task ExplicitMonitorCallsInvalidateTheirLockFlag(string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("public class Box { public bool Target(object gate) { " +
-            "Contract.Ensures(Contract.Result<bool>()); bool taken = false; " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "public class Box { public bool Target(object gate) { "
+                + "Contract.Ensures(Contract.Result<bool>()); bool taken = false; "
+                + body
+                + " } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -849,9 +1257,15 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("public class Box { public int N; static void Change(ref int x, int i = 0) { " +
-            "x++; if (i == 0) throw new System.Exception(); } public bool Value { get { " +
-            "Contract.Ensures(Contract.Result<bool>()); " + body + " } } }");
+
+        var claim = await VerifyAsync(
+            "public class Box { public int N; static void Change(ref int x, int i = 0) { "
+                + "x++; if (i == 0) throw new System.Exception(); } public bool Value { get { "
+                + "Contract.Ensures(Contract.Result<bool>()); "
+                + body
+                + " } } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -862,8 +1276,14 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("using System.Buffers; public class Box { public bool Target(ReadOnlySequence<byte> source, byte[] data) { " +
-            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "using System.Buffers; public class Box { public bool Target(ReadOnlySequence<byte> source, byte[] data) { "
+                + "Contract.Ensures(Contract.Result<bool>()); "
+                + body
+                + " } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -874,23 +1294,41 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("using System.Buffers; using System.Text; public class Box { " +
-            "public bool Target(ReadOnlySequence<byte> source, char[] data) { " +
-            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "using System.Buffers; using System.Text; public class Box { "
+                + "public bool Target(ReadOnlySequence<byte> source, char[] data) { "
+                + "Contract.Ensures(Contract.Result<bool>()); "
+                + body
+                + " } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
     [TestCase("int keep = 4; JsonSerializer.Deserialize<int>(ref reader); return keep == 4;", "Proven")]
     [TestCase("int keep = 4; JsonNode.Parse(ref reader); return keep == 4;", "Proven")]
     [TestCase("long before = reader.BytesConsumed; JsonNode.Parse(ref reader); return reader.BytesConsumed == before;", "Unknown")]
-    [TestCase("long before = reader.BytesConsumed; JsonSerializer.Deserialize<int>(ref reader); return reader.BytesConsumed == before;", "Unknown")]
-    [TestCase("long before = reader.BytesConsumed; try { JsonDocument.ParseValue(ref reader); } catch { return reader.BytesConsumed == before; } return true;", "Unknown")]
+    [TestCase(
+        "long before = reader.BytesConsumed; JsonSerializer.Deserialize<int>(ref reader); return reader.BytesConsumed == before;",
+        "Unknown"
+    )]
+    [TestCase(
+        "long before = reader.BytesConsumed; try { JsonDocument.ParseValue(ref reader); } catch { return reader.BytesConsumed == before; } return true;",
+        "Unknown"
+    )]
     public async Task JsonReadersForgetPriorStateOnBothExits(string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("using System.Text.Json; using System.Text.Json.Nodes; public class Box { public bool Target(ref Utf8JsonReader reader) { " +
-            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "using System.Text.Json; using System.Text.Json.Nodes; public class Box { public bool Target(ref Utf8JsonReader reader) { "
+                + "Contract.Ensures(Contract.Result<bool>()); "
+                + body
+                + " } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -901,20 +1339,35 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("using System.Buffers.Text; public class Box { public bool Target(byte[] data) { " +
-            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "using System.Buffers.Text; public class Box { public bool Target(byte[] data) { "
+                + "Contract.Ensures(Contract.Result<bool>()); "
+                + body
+                + " } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
     [TestCase("int keep = 4; Base64.DecodeFromUtf8InPlace(data, out _); return keep == 4;", "Proven")]
     [TestCase("data[0] = 0; Base64.DecodeFromUtf8InPlace(data, out _); return data[0] == 0;", "Unknown")]
-    [TestCase("int count = 0; try { Base64Url.TryDecodeFromUtf8(data, data, out count); } catch { return count == 0; } return true;", "Unknown")]
+    [TestCase(
+        "int count = 0; try { Base64Url.TryDecodeFromUtf8(data, data, out count); } catch { return count == 0; } return true;",
+        "Unknown"
+    )]
     public async Task Base64InvalidatesBufferAndCount(string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("using System.Buffers.Text; public class Box { public bool Target(byte[] data) { " +
-            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "using System.Buffers.Text; public class Box { public bool Target(byte[] data) { "
+                + "Contract.Ensures(Contract.Result<bool>()); "
+                + body
+                + " } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -925,8 +1378,14 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("using System.IO.Compression; public class Box { public bool Target(byte[] data, ref BrotliEncoder encoder) { " +
-            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "using System.IO.Compression; public class Box { public bool Target(byte[] data, ref BrotliEncoder encoder) { "
+                + "Contract.Ensures(Contract.Result<bool>()); "
+                + body
+                + " } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -937,8 +1396,14 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("public interface I { void Read(ref int n); } public struct S<T> where T : I { " +
-            "public T Item; public bool Target() { Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "public interface I { void Read(ref int n); } public struct S<T> where T : I { "
+                + "public T Item; public bool Target() { Contract.Ensures(Contract.Result<bool>()); "
+                + body
+                + " } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -949,9 +1414,15 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync("public static class C { static System.Guid Read(int n) => default; " +
-            "public static bool Target(System.Guid? input) { Contract.Ensures(Contract.Result<bool>()); " +
-            "int i = 0; var x = input ?? Read(i++); " + body + " } }");
+
+        var claim = await VerifyAsync(
+            "public static class C { static System.Guid Read(int n) => default; "
+                + "public static bool Target(System.Guid? input) { Contract.Ensures(Contract.Result<bool>()); "
+                + "int i = 0; var x = input ?? Read(i++); "
+                + body
+                + " } }"
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -964,8 +1435,11 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(contract);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject("", "static int N; static int Run(int n, dynamic state = null) { " +
-            contract + " N++; return n; }", body));
+
+        var claim = await VerifyAsync(
+            Subject("", "static int N; static int Run(int n, dynamic state = null) { " + contract + " N++; return n; }", body)
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -975,14 +1449,22 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("int[][]? grid = null", "Contract.Requires(n > 0);", "Run(0); return true;", "Unknown")]
     [TestCase("int[,]? grid = null", "", "N = 0; Run(1); return N == 0;", "Unknown")]
     [TestCase("int[][]? grid = null", "Contract.Requires(grid == null);", "Run(1); return true;", "Unknown")]
-    public async Task OmittingAnOptionalArrayOutsideTheValueDomainPreservesAllEffects(string optional, string contract, string body, string outcome)
+    public async Task OmittingAnOptionalArrayOutsideTheValueDomainPreservesAllEffects(
+        string optional,
+        string contract,
+        string body,
+        string outcome
+    )
     {
         ArgumentNullException.ThrowIfNull(optional);
         ArgumentNullException.ThrowIfNull(contract);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject("", "static int N; static int Run(int n, " + optional + ") { " +
-            contract + " N++; return n; }", body));
+
+        var claim = await VerifyAsync(
+            Subject("", "static int N; static int Run(int n, " + optional + ") { " + contract + " N++; return n; }", body)
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -996,8 +1478,15 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(contract);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject("", "static ref int Read(ref int n, int unused = 0) { " +
-            contract + " n++; return ref n; } static void Consume(int n) { }", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                "",
+                "static ref int Read(ref int n, int unused = 0) { " + contract + " n++; return ref n; } static void Consume(int n) { }",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -1009,9 +1498,15 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(contract);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject("ref System.ArraySegment<int> a",
-            "static int N; static void Write<T>(ref System.ArraySegment<T> s, int n = 0) { " +
-            contract + " N++; s = default; }", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                "ref System.ArraySegment<int> a",
+                "static int N; static void Write<T>(ref System.ArraySegment<T> s, int n = 0) { " + contract + " N++; s = default; }",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -1026,9 +1521,16 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject(parameters,
-            "public static int N; static int Read<T>(T[] a) { a[0] = default!; return 1; } " +
-            "static void Copy<T>(System.ArraySegment<T> a, out int n, int v = 0) { N++; n = 1; }", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                parameters,
+                "public static int N; static int Read<T>(T[] a) { a[0] = default!; return 1; } "
+                    + "static void Copy<T>(System.ArraySegment<T> a, out int n, int v = 0) { N++; n = 1; }",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -1042,9 +1544,16 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject("",
-            "public static int N; static T[] Empty<T>(int n) { N += n; return null!; } " +
-            "static T Get<T>() => default!; static System.ReadOnlySpan<T> View<T>(T n) { N++; return default; }", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                "",
+                "public static int N; static T[] Empty<T>(int n) { N += n; return null!; } "
+                    + "static T Get<T>() => default!; static System.ReadOnlySpan<T> View<T>(T n) { N++; return default; }",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -1059,18 +1568,27 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(call);
         ArgumentNullException.ThrowIfNull(outcome);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static partial class Subject { " +
-            "private static partial int Check(int value = 0); " +
-            "private static partial int Check(int actual) { Contract.Requires(actual > 0); return actual; } " +
-            "static T[] ArrayResult<T>(int n) { Contract.Requires(n > 0); return null!; } " +
-            "static System.ReadOnlySpan<T> View<T>(int n) { Contract.Requires(n > 0); return default; } " +
-            "public static void Caller() { " + call + "; } }");
+
+        using var project = await ShadowTestProject.CreateAsync(
+            "using SharpProof.Attributes; public static partial class Subject { "
+                + "private static partial int Check(int value = 0); "
+                + "private static partial int Check(int actual) { Contract.Requires(actual > 0); return actual; } "
+                + "static T[] ArrayResult<T>(int n) { Contract.Requires(n > 0); return null!; } "
+                + "static System.ReadOnlySpan<T> View<T>(int n) { Contract.Requires(n > 0); return default; } "
+                + "public static void Caller() { "
+                + call
+                + "; } }"
+        );
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        var claim = response.Manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.CallPrecondition &&
-            claim.CallableId.Contains("Subject.Caller", StringComparison.Ordinal));
-        Assert.That(response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId).Outcome,
-            Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)));
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.Kind == WorkerClaimKind.CallPrecondition && claim.CallableId.Contains("Subject.Caller", StringComparison.Ordinal)
+        );
+
+        Assert.That(
+            response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId).Outcome,
+            Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome))
+        );
     }
 
     [TestCase("int old = P.X; P.Update(out var n); return old == P.X;", "Unknown")]
@@ -1081,10 +1599,17 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject("",
-            "public static partial class P { public static int X; " +
-            "public static partial void Update(out int n, int k = 0); public static partial void Update(out int n, int k) { n = ++X; } " +
-            "static partial void Absent(int n); public static void Skip(ref int i) { Absent(i++); } }", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                "",
+                "public static partial class P { public static int X; "
+                    + "public static partial void Update(out int n, int k = 0); public static partial void Update(out int n, int k) { n = ++X; } "
+                    + "static partial void Absent(int n); public static void Skip(ref int i) { Absent(i++); } }",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -1104,24 +1629,37 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("default(S<int>).Read(0)", "Refuted")]
     public async Task ItsPreconditionsAreChecked(string call, string outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(call);
-        System.ArgumentNullException.ThrowIfNull(outcome);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
-            "public readonly struct S<T> { public int Read(int x) { Contract.Requires(x > 0); return x; } } " +
-            "[System.Runtime.InteropServices.DllImport(\"unused\")] static extern int Imported([Positive] int x); " +
-            "public static partial class Native { public static partial int Declared([Positive] int x); public static partial int Implemented(int x); } " +
-            "public static partial class Native { [System.Runtime.InteropServices.DllImport(\"unused\")] public static extern partial int Declared(int x); " +
-            "[System.Runtime.InteropServices.DllImport(\"unused\")] public static extern partial int Implemented([Positive] int x); } " +
-            "public static int Checked(int x) { Contract.Requires(x > 0); " + Opaque + "return x; } " +
-            "public static int CheckOutput(int x, out int y) { Contract.Requires(x > 0); " + Opaque + "y = x; return x; } " +
-            "public static int CheckGeneric<T>(int x, out T y) { Contract.Requires(x > 0); y = default; return x; } " +
-            "public static int Caller() { return " + call + "; } }");
+        ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(outcome);
+
+        using var project = await ShadowTestProject.CreateAsync(
+            "using SharpProof.Attributes; public static class Subject { "
+                + "public readonly struct S<T> { public int Read(int x) { Contract.Requires(x > 0); return x; } } "
+                + "[System.Runtime.InteropServices.DllImport(\"unused\")] static extern int Imported([Positive] int x); "
+                + "public static partial class Native { public static partial int Declared([Positive] int x); public static partial int Implemented(int x); } "
+                + "public static partial class Native { [System.Runtime.InteropServices.DllImport(\"unused\")] public static extern partial int Declared(int x); "
+                + "[System.Runtime.InteropServices.DllImport(\"unused\")] public static extern partial int Implemented([Positive] int x); } "
+                + "public static int Checked(int x) { Contract.Requires(x > 0); "
+                + Opaque
+                + "return x; } "
+                + "public static int CheckOutput(int x, out int y) { Contract.Requires(x > 0); "
+                + Opaque
+                + "y = x; return x; } "
+                + "public static int CheckGeneric<T>(int x, out T y) { Contract.Requires(x > 0); y = default; return x; } "
+                + "public static int Caller() { return "
+                + call
+                + "; } }"
+        );
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        var claim = response.Manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.CallPrecondition &&
-            claim.CallableId.Contains("Subject.Caller", StringComparison.Ordinal));
-        Assert.That(response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId).Outcome,
-            Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)));
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.Kind == WorkerClaimKind.CallPrecondition && claim.CallableId.Contains("Subject.Caller", StringComparison.Ordinal)
+        );
+
+        Assert.That(
+            response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId).Outcome,
+            Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome))
+        );
     }
 
     [TestCase("S<int> s", "int i = 0; s.Change(i++); return i == 1;", "Proven")]
@@ -1144,21 +1682,32 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("", "var p = new Pair(); p.Left = new Modeled(1); p.Left.Bump(); return p.Left.Count == 1;", "Unknown")]
     [TestCase("", "var p = new Pair(); p.Left = new Modeled(1); p.Left.Bump(); return p.Left.Count == 0;", "Unknown")]
     [TestCase("ref Modeled m", "int before = m.Count; m.Bump(); return m.Count == before;", "Unknown")]
-    public async Task StructInstanceOpaqueCallsPreserveEvaluationAndInvalidateReceiverAndOutputs(string parameters, string body, string outcome)
+    public async Task StructInstanceOpaqueCallsPreserveEvaluationAndInvalidateReceiverAndOutputs(
+        string parameters,
+        string body,
+        string outcome
+    )
     {
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var claim = await VerifyAsync(Subject(parameters,
-            "public static int N; public struct S<T> { public int[] Arr; public int F; public void Change(int n) { F += n; N++; } " +
-            "public void Bump(ref int x, out int y) { x++; y = 2; N++; throw new System.Exception(); } " +
-            "public ref int GetRef(int n) { N += n; return ref Arr[0]; } } " +
-            "public ref struct R { public ref int Target; public void Write(int n) { Target += n; N++; } " +
-            "public void WriteOut(out int x) { x = 1; throw new System.Exception(); } " +
-            "public System.Span<byte> GetSpan(int n) { N += n; return default; } } " +
-            "public struct Modeled { public int Count; public Modeled(int c) { Count = c; } public void Bump() { Count++; } " +
-            "public void Reset() { this = default; } public void Fail() { Count = 99; throw new System.Exception(); } } " +
-            "public struct Pair { public Modeled Left; }", body));
+
+        var claim = await VerifyAsync(
+            Subject(
+                parameters,
+                "public static int N; public struct S<T> { public int[] Arr; public int F; public void Change(int n) { F += n; N++; } "
+                    + "public void Bump(ref int x, out int y) { x++; y = 2; N++; throw new System.Exception(); } "
+                    + "public ref int GetRef(int n) { N += n; return ref Arr[0]; } } "
+                    + "public ref struct R { public ref int Target; public void Write(int n) { Target += n; N++; } "
+                    + "public void WriteOut(out int x) { x = 1; throw new System.Exception(); } "
+                    + "public System.Span<byte> GetSpan(int n) { N += n; return default; } } "
+                    + "public struct Modeled { public int Count; public Modeled(int c) { Count = c; } public void Bump() { Count++; } "
+                    + "public void Reset() { this = default; } public void Fail() { Count = 99; throw new System.Exception(); } } "
+                    + "public struct Pair { public Modeled Left; }",
+                body
+            )
+        );
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
         Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
@@ -1170,29 +1719,51 @@ public sealed class UnexpandedSourceCalleeTests
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
-        var source = "using SharpProof.Attributes; public readonly struct Ctx<TKey> where TKey : allows ref struct { " +
-            "private int ReadInner(TKey key, ref int output, int n) { output += n; return 0; } " +
-            "public bool Target(TKey key, ref int output, ref int alias) { Contract.Ensures(Contract.Result<bool>()); " + body + " } }";
-        var compilation = TestCompilation.Create("AllowsRefStruct", [("Subject.cs", source)],
-            Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp13);
-        TestCompilation.AssertNoErrors(compilation);
+
+        var source =
+            "using SharpProof.Attributes; public readonly struct Ctx<TKey> where TKey : allows ref struct { "
+            + "private int ReadInner(TKey key, ref int output, int n) { output += n; return 0; } "
+            + "public bool Target(TKey key, ref int output, ref int alias) { Contract.Ensures(Contract.Result<bool>()); "
+            + body
+            + " } }";
+        var compilation = TestCompilation.Create(
+            "AllowsRefStruct",
+            [("Subject.cs", source)],
+            Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp13
+        );
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        using var project = new ShadowTestProject(CompilerManifestArtifactProducer.Create(compilation, "/project", "net10.0",
-            WorkerFeatureSet.All, discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken));
+        using var project = await ShadowTestProject.CreateAsync(
+            CompilerManifestArtifactProducer.Create(
+                compilation,
+                "/project",
+                "net10.0",
+                WorkerFeatureSet.All,
+                discovery,
+                WorkerBudgets.DefaultMaximumExpressionDepth,
+                TestContext.CurrentContext.CancellationToken
+            )
+        );
         var claim = await VerifyAsync(project);
+
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
         Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
     private static string Subject(string parameters, string members, string body)
     {
-        return "public static class Subject { " + members.Replace("_ ", Opaque, StringComparison.Ordinal) +
-            " public static bool Target(" + parameters + ") { Contract.Ensures(Contract.Result<bool>()); " + body + " } }";
+        return "public static class Subject { "
+            + members.Replace("_ ", Opaque, StringComparison.Ordinal)
+            + " public static bool Target("
+            + parameters
+            + ") { Contract.Ensures(Contract.Result<bool>()); "
+            + body
+            + " } }";
     }
 
     private static async Task<WorkerClaimResult> VerifyAsync(string subject)
     {
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " + subject);
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + subject);
         return await VerifyAsync(project);
     }
 

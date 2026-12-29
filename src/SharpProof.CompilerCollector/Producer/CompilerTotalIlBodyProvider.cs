@@ -4,8 +4,6 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 
-// Implementation evidence is read only by the build-time collector.
-#pragma warning disable RS1035
 namespace SharpProof.CompilerCollector;
 
 internal sealed class CompilerTotalIlBodyProvider(CSharpCompilation compilation, ImmutableArray<CompilerReferenceSnapshot>? references)
@@ -34,10 +32,6 @@ internal sealed class CompilerTotalIlBodyProvider(CSharpCompilation compilation,
         return result;
     }
 
-    // The closed parameter attributes of a callee in another assembly, read
-    // from the same hashed image Roslyn bound, without admitting its body: a
-    // reference assembly, whose bodies do not run, qualifies. Null when the
-    // image cannot be authenticated or an attribute cannot be paired.
     internal TotalMetadataImage? ResolveParameterAttributes(IMethodSymbol method, CancellationToken cancellationToken)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -58,14 +52,11 @@ internal sealed class CompilerTotalIlBodyProvider(CSharpCompilation compilation,
         return result;
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
-        Justification = "The metadata resolution caches the backing module and returns it to every lookup; disposing it here would invalidate later reads.")]
     private TotalMetadataImage? ReadAttributes(IMethodSymbol method, CancellationToken cancellationToken)
     {
         if (Authenticate(method, cancellationToken) is not { } image)
         { return null; }
         using var pe = new PEReader(image.Bytes);
-        // The authenticated bytes are a captured metadata module; anything else fails to read, which the caller catches.
         var reader = pe.GetMetadataReader();
         return CompilerCompilationCapture.MetadataEquals(image.Backing.GetMetadataReader(), reader) &&
             reader.GetGuid(reader.GetModuleDefinition().Mvid).ToString("D") == image.Authority.Mvid &&
@@ -85,10 +76,6 @@ internal sealed class CompilerTotalIlBodyProvider(CSharpCompilation compilation,
         internal ModuleMetadata Backing { get; } = backing ?? throw new ArgumentNullException(nameof(backing));
     }
 
-    // The referenced module's bytes, when they hash to the snapshot the
-    // artifact records for it.
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
-        Justification = "The metadata resolution caches the backing module and returns it to every lookup; disposing it here would invalidate later reads.")]
     private AuthenticatedImage? Authenticate(IMethodSymbol method, CancellationToken cancellationToken)
     {
         if (!_resolution.TryFindReference(method.ContainingAssembly.Identity, method.ContainingModule.Name, cancellationToken,
@@ -160,8 +147,6 @@ internal sealed class CompilerTotalIlBodyProvider(CSharpCompilation compilation,
         return true;
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
-        Justification = "The metadata resolution caches the backing module and returns it to every lookup; disposing it here would invalidate later reads.")]
     private TotalIlBody? Read(IMethodSymbol method, CancellationToken cancellationToken)
     {
         if (!_resolution.TryFindReference(method.ContainingAssembly.Identity, method.ContainingModule.Name, cancellationToken,
@@ -224,9 +209,6 @@ internal sealed class CompilerTotalIlBodyProvider(CSharpCompilation compilation,
             expected.Parameters.Select((parameter, ordinal) => parameter is null ? throw new System.ArgumentNullException(nameof(parameter)) : (SameType(parameter.Type, actual.Parameters[ordinal].Type))).All(same => same);
     }
 
-    // The all-members metadata compilation has distinct Roslyn symbol instances.
-    // This route admits only intrinsic SpecialTypes, never arbitrary classes or
-    // arrays; compare their bound assembly identities as well as the intrinsic.
     private static bool SameType(ITypeSymbol expected, ITypeSymbol actual)
     {
         return expected.SpecialType == actual.SpecialType && expected.SpecialType != SpecialType.None &&
@@ -276,7 +258,6 @@ internal sealed class CompilerTotalIlBodyProvider(CSharpCompilation compilation,
         { return false; }
         var expectedKey = hasPublicKey ? expected.PublicKey : expected.PublicKeyToken;
         var key = reader.GetBlobReader(assembly.PublicKeyOrToken);
-        // Reject oversized/unexpected keys before allocating a byte array.
         if (key.Length != expectedKey.Length || hasPublicKey && expectedKey.IsEmpty)
         { return false; }
         var bytes = key.ReadBytes(key.Length).ToImmutableArray();
@@ -290,18 +271,16 @@ internal sealed class CompilerTotalIlBodyProvider(CSharpCompilation compilation,
 
 }
 
-// Lexical parser data; this record supplies no metadata owner or body authority.
 internal readonly record struct CompilerIlToken(int Offset, string RawCode, long Operand, int TargetByteOffset)
 {
     public string RawCode { get; init; } = RawCode ?? throw new System.ArgumentNullException(nameof(RawCode));
 }
 
-// Decodes scalar IL representation; provider admission remains unchanged.
 internal static class CompilerScalarIlDecoder
 {
     private static readonly ImmutableDictionary<short, OpCode> Opcodes = typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
         .Where(field => field.FieldType == typeof(OpCode)).Select(field => (OpCode)field.GetValue(null)!)
-        .ToImmutableDictionary(opcode /* SPINT001: all values valid - all opcode values, including default nop, can be inspected */ => opcode.Value);
+        .ToImmutableDictionary(opcode => opcode.Value);
     internal static bool Candidate(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -322,7 +301,6 @@ internal static class CompilerScalarIlDecoder
         out CompilerIlToken instruction)
     { return TryReadInstructionCore(code, ref offset, out instruction, false); }
 
-    // Raw metadata inspection does not widen scalar provider admission.
     internal static bool TryReadMetadataInstruction(ReadOnlySpan<byte> code, ref int offset,
         out CompilerIlToken instruction)
     { return TryReadInstructionCore(code, ref offset, out instruction, true); }

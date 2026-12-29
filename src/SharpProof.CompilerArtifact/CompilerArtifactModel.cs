@@ -63,7 +63,6 @@ internal sealed record CompilerTotalEntryPreparation(string CallableId, IrFactor
     public IrFactory Factory { get; init; } = Factory ?? throw new ArgumentNullException(nameof(Factory));
     public ImmutableArray<CompilerTotalParameter> Parameters { get; init; } = Parameters.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(Parameters)) : Parameters;
     public ImmutableArray<CompilerTotalClause> Clauses { get; init; } = Clauses.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(Clauses)) : Clauses;
-    // The last parameter is `this`, which is never null.
     internal bool HasReceiver { get; init; }
 }
 
@@ -83,17 +82,11 @@ internal sealed record CompilerTotalCallablePreparation(
     internal ImmutableArray<CompilerTotalExceptionConstraint> ExceptionConstraints { get; init; } = [];
     internal ImmutableArray<CompilerTotalCallPrecondition> CallPreconditions { get; init; } = [];
     internal bool EffectsCompleteAtEntry { get; init; }
-    // Entry initialization writes nothing a body can observe, but may
-    // construct fresh values. EffectsCompleteAtEntry is then false, and only
-    // claims that ignore allocation accept it.
     internal bool EntryConstructsFreshValues { get; init; }
     internal ImmutableArray<string> ValidEffectClaimIds { get; init; } = [];
-    // The last parameter is `this`, which is never null.
     internal bool HasReceiver { get; init; }
 }
 
-// Detached graph validation only. External source ownership is established
-// separately by the shadow envelope; the owner label is not authentication.
 internal sealed class CompilerDecodedShadowBody
 {
     private CompilerDecodedShadowBody(CompilerTotalCallablePreparation body)
@@ -129,13 +122,8 @@ internal sealed record CompilerTotalCallPrecondition(IrInstructionId Instruction
     public IrTerm Value { get; init; } = Value ?? throw new ArgumentNullException(nameof(Value));
     public IrTerm Safe { get; init; } = Safe ?? throw new ArgumentNullException(nameof(Safe));
     internal ImmutableArray<CompilerShadowCallHop> Ancestry { get; init; } = [];
-    // A companion clause the calling project declared for a callee in another
-    // assembly. It is reported, not serialized: the claim carries it.
     internal bool CallerDeclared { get; init; }
-    // A clause another project of the same build exported for this callee.
     internal CompilerExportedClauseOrigin? ExportedClause { get; init; }
-    // The call-precondition claim that checks this row. A row without one
-    // belongs to a callee verified on its own.
     internal string? ClaimId { get; init; }
 }
 
@@ -205,8 +193,6 @@ internal sealed record CompilerMetadataClauseOrigin(string AssemblyIdentity, str
     public ImmutableArray<byte> ConstructorSignature { get; init; } = ConstructorSignature.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(ConstructorSignature)) : ConstructorSignature;
     public ImmutableArray<byte> ValueBlob { get; init; } = ValueBlob.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(ValueBlob)) : ValueBlob;
 
-    // The claim target this evidence describes. The producer writes it and the
-    // codec requires the manifest target to equal it field for field.
     internal WorkerMetadataClauseLocation ClaimTarget(string calleeIdentity)
     {
         calleeIdentity = calleeIdentity ?? throw new ArgumentNullException(nameof(calleeIdentity));
@@ -264,6 +250,7 @@ internal sealed record CompilerTotalClauseArtifact
 internal static class CompilerArtifactLimits
 {
     internal const int MaximumInstructions = 4096;
+    internal const int MaximumPayloadBytes = 1024 * 1024;
 }
 
 internal sealed record CompilerSpecificationPackConfiguration
@@ -414,8 +401,6 @@ internal sealed record CompilerManifestArtifact
     public CompilerReachableSourceArtifact? ReachableSource { get; init; }
 }
 
-// Shadow input for interprocedural effect analysis. An absent or incomplete
-// body never supplies an effect fact or a normal-completion guarantee.
 internal sealed record CompilerReachableSourceArtifact
 {
     public bool CollectionComplete { get; init; }

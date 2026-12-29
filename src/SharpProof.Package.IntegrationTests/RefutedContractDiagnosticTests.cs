@@ -8,17 +8,20 @@ using Program = SharpProof.Worker.Launcher.Program;
 namespace SharpProof.Package.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed class RefutedContractDiagnosticTests
 {
     [Test]
-    public void RefutedContractEmitsLocatedStructuredDiagnosticAndExitFive()
+    public async Task RefutedContractEmitsLocatedStructuredDiagnosticAndExitFive()
     {
-        using var temporary = new TempDirectory(
-            "sharpproof-refuted-diagnostic-",
-            TestContext.CurrentContext.WorkDirectory);
+        using var temporary = new TempDirectory("sharpproof-refuted-diagnostic-", TestContext.CurrentContext.WorkDirectory);
         var resultPath = Path.Combine(temporary.FullName, "result.json");
         var response = CreateRefutedResponse();
-        File.WriteAllText(resultPath, WorkerProtocolJson.SerializeResponse(response));
+        await File.WriteAllTextAsync(
+            resultPath,
+            WorkerProtocolJson.SerializeResponse(response),
+            TestContext.CurrentContext.CancellationToken
+        );
 
         var originalOutput = Console.Out;
         var originalError = Console.Error;
@@ -29,37 +32,28 @@ public sealed class RefutedContractDiagnosticTests
             Console.SetOut(output);
             Console.SetError(error);
 
-            var exitCode = Program.ValidateAndReport(
+            var (exitCode, validResponse, _) = await Program.ValidateAndReportAsync(
                 resultPath,
                 new WorkerVerifyRequest(),
                 null,
                 null,
-                null,
-                out var validResponse,
-                out _);
+                null
+, TestContext.CurrentContext.CancellationToken            );
 
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(validResponse, Is.True, error.ToString());
                 Assert.That(exitCode, Is.EqualTo(5));
-                Assert.That(
-                    output.ToString(),
-                    Does.Contain("SharpProof Refuted C.M Postcondition claim claim-1"));
+                Assert.That(output.ToString(), Does.Contain("SharpProof Refuted C.M Postcondition claim claim-1"));
             }
 
-            var diagnosticLine = error.ToString()
+            var diagnosticLine = error
+                .ToString()
                 .Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
-                .Single(static line => line.StartsWith(
-                    VerifierDiagnosticTransport.Prefix,
-                    StringComparison.Ordinal));
-            Assert.That(
-                VerifierDiagnosticTransport.TryDeserialize(
-                    diagnosticLine,
-                    out var transported),
-                Is.True);
+                .Single(static line => line.StartsWith(VerifierDiagnosticTransport.Prefix, StringComparison.Ordinal));
+            Assert.That(VerifierDiagnosticTransport.TryDeserialize(diagnosticLine, out var transported), Is.True);
             Assert.That(transported.Code, Is.EqualTo("SP0051"));
-            using var diagnostic = JsonDocument.Parse(
-                diagnosticLine[VerifierDiagnosticTransport.Prefix.Length..]);
+            using var diagnostic = JsonDocument.Parse(diagnosticLine[VerifierDiagnosticTransport.Prefix.Length..]);
             var root = diagnostic.RootElement;
             using (Assert.EnterMultipleScope())
             {
@@ -69,9 +63,7 @@ public sealed class RefutedContractDiagnosticTests
                 Assert.That(root.GetProperty("file").GetString(), Is.EqualTo("Subject.cs"));
                 Assert.That(root.GetProperty("line").GetInt32(), Is.EqualTo(12));
                 Assert.That(root.GetProperty("column").GetInt32(), Is.EqualTo(7));
-                Assert.That(
-                    root.GetProperty("message").GetString(),
-                    Does.Contain("claim-1").And.Contain("value = -1"));
+                Assert.That(root.GetProperty("message").GetString(), Does.Contain("claim-1").And.Contain("value = -1"));
             }
         }
         finally
@@ -89,21 +81,23 @@ public sealed class RefutedContractDiagnosticTests
             Start = 100,
             Length = 4,
             Line = 12,
-            Column = 7
+            Column = 7,
         };
         var manifest = new WorkerClaimManifest
         {
-            Callables = [
+            Callables =
+            [
                 new WorkerCallableManifestEntry
                 {
                     CallableId = "C.M",
                     SelectedFeatures = [WorkerSelectedFeature.Contracts],
                     SelectionReasons = [WorkerSelectionReason.DiscoveredPostcondition],
                     Location = location,
-                    ClaimIds = ["claim-1"]
-                }
+                    ClaimIds = ["claim-1"],
+                },
             ],
-            Claims = [
+            Claims =
+            [
                 new WorkerClaimManifestEntry
                 {
                     ClaimId = "claim-1",
@@ -111,9 +105,9 @@ public sealed class RefutedContractDiagnosticTests
                     Ordinal = 0,
                     Kind = WorkerClaimKind.Postcondition,
                     Evidence = WorkerClaimEvidence.DirectClause,
-                    Location = location
-                }
-            ]
+                    Location = location,
+                },
+            ],
         };
         WorkerProtocolJson.SealManifest(manifest);
         return new WorkerVerifyResponse
@@ -123,40 +117,39 @@ public sealed class RefutedContractDiagnosticTests
             Manifest = manifest,
             RunStatus = WorkerRunStatus.Complete,
             FailureReason = WorkerRunFailureReason.None,
-            CallableResults = [
+            CallableResults =
+            [
                 new WorkerCallableResult
                 {
                     CallableId = "C.M",
                     Coverage = WorkerCallableCoverage.Complete,
-                    Reason = WorkerCallableCoverageReason.None
-                }
+                    Reason = WorkerCallableCoverageReason.None,
+                },
             ],
-            ClaimResults = [
+            ClaimResults =
+            [
                 new WorkerClaimResult
                 {
                     ClaimId = "claim-1",
                     Outcome = WorkerClaimOutcome.Refuted,
                     Reason = WorkerClaimReason.None,
-                    Model = [
+                    Model =
+                    [
                         new WorkerModelValue
                         {
                             Variable = "value",
                             Kind = "Int64",
-                            Value = "-1"
-                        }
-                    ]
-                }
+                            Value = "-1",
+                        },
+                    ],
+                },
             ],
             Summary = new WorkerVerificationSummary
             {
                 CacheStatus = WorkerCacheStatus.Disabled,
-                Versions = new WorkerVersionSummary
-                {
-                    WorkerVersion = "launcher-test",
-                    ApiSpecVersion = "launcher-test"
-                },
-                Budgets = new WorkerBudgets()
-            }
+                Versions = new WorkerVersionSummary { WorkerVersion = "launcher-test", ApiSpecVersion = "launcher-test" },
+                Budgets = new WorkerBudgets(),
+            },
         };
     }
 }

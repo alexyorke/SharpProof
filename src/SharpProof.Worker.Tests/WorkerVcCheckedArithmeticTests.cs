@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
-using NUnit.Framework;
 using System.Text.Json;
+using NUnit.Framework;
 using SharpProof.Ir;
 using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
@@ -16,9 +16,11 @@ public sealed class WorkerVcCheckedArithmeticTests
     [TestCase("long", "checked(long.MinValue % -1L)")]
     public async Task ConstantFoldedRemainderDoesNotProveFalsePostcondition(string type, string expression)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
-        System.ArgumentNullException.ThrowIfNull(type);
-        using var project = new ShadowTestProject($$"""
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(type);
+
+        using var project = await ShadowTestProject.CreateAsync(
+            $$"""
             using SharpProof.Attributes;
             public static class Subject {
                 public static {{type}} Target() {
@@ -27,18 +29,25 @@ public sealed class WorkerVcCheckedArithmeticTests
                     return {{expression}};
                 }
             }
-            """, cacheEnabled: false);
+            """,
+            cacheEnabled: false
+        );
         var total = project.Snapshot.Callables.Single().Total;
+
         Assert.That(total, Is.Not.Null);
+
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.Errors, Is.Empty);
-        var claimIds = total!.Clauses.Where(clause => clause.Kind == SharpProof.CompilerArtifact.CompilerContractKind.Ensures)
-            .Select(clause => clause.ClaimId).ToImmutableArray();
-        Assert.That(response.ClaimResults.Single(result => result.ClaimId == claimIds[0]).Outcome,
-            Is.EqualTo(WorkerClaimOutcome.Proven));
-        Assert.That(response.ClaimResults.Single(result => result.ClaimId == claimIds[1]).Outcome,
-            Is.EqualTo(WorkerClaimOutcome.Refuted));
+
+        var claimIds = total!
+            .Clauses.Where(clause => clause.Kind == SharpProof.CompilerArtifact.CompilerContractKind.Ensures)
+            .Select(clause => clause.ClaimId)
+            .ToImmutableArray();
+
+        Assert.That(response.ClaimResults.Single(result => result.ClaimId == claimIds[0]).Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+        Assert.That(response.ClaimResults.Single(result => result.ClaimId == claimIds[1]).Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
         Assert.That(response.ClaimResults.Select(result => result.Vacuity), Is.All.EqualTo(WorkerVacuityKind.None));
     }
 
@@ -87,7 +96,8 @@ public sealed class WorkerVcCheckedArithmeticTests
     [TestCase("signed-multiply")]
     public async Task DecodedCheckedCandidateProvesAndReplaysFalseEnsuresWithCanonicalInputs(string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
+
         var source = kind switch
         {
             "return" => CheckedReturnSource,
@@ -110,64 +120,109 @@ public sealed class WorkerVcCheckedArithmeticTests
                     Contract.Ensures(Contract.Result<byte>() == 1);
                     try { checked { x++; } return x; } catch (System.OverflowException) { return 0; }
                 } }
-                """
+                """,
         };
-        using var project = new ShadowTestProject(source, cacheEnabled: true);
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: true);
         var total = project.Snapshot.Callables.Single().Total;
+
         Assert.That(total, Is.Not.Null);
-        Assert.That(PassiveCallableVcBuilder.TryBuild(PassiveCallableArtifactAdapter.Enroll(project.Snapshot.Callables.Single())!,
-            out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, failure.ToString());
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                PassiveCallableArtifactAdapter.Enroll(project.Snapshot.Callables.Single())!,
+                out var plan,
+                out var failure,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            failure.ToString()
+        );
+
         using var solver = new PassiveCallableSolver(plan!);
-        Assert.That((await solver.VerifyFeasibilityAsync(cancellationToken: TestContext.CurrentContext.CancellationToken)).Kind, Is.EqualTo(PassiveCallableFeasibilityKind.Feasible));
+
+        Assert.That(
+            (await solver.VerifyFeasibilityAsync(cancellationToken: TestContext.CurrentContext.CancellationToken)).Kind,
+            Is.EqualTo(PassiveCallableFeasibilityKind.Feasible)
+        );
+
         var proven = await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(proven.Outcome, Is.TypeOf<ProvenOutcome>(), proven.Reason.ToString());
+
         var refuted = await solver.VerifyEnsuresAsync(1, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(refuted.Outcome, Is.TypeOf<RefutedOutcome>(), refuted.Reason.ToString());
         Assert.That(refuted.EntryModel.Keys, Is.EquivalentTo(total!.Parameters.Select(parameter => parameter.Entry)));
         if (kind == "full-ulong")
-        { Assert.That(refuted.EntryModel.Single().Value.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(ulong.MaxValue))); }
+        {
+            Assert.That(refuted.EntryModel.Single().Value.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(ulong.MaxValue)));
+        }
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var first = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(WorkerProtocolJson.Validate(first, project.Bind().InputHash, first.Manifest).IsValid, Is.True);
-        var claimIds = total.Clauses.Where(clause => clause.Kind == SharpProof.CompilerArtifact.CompilerContractKind.Ensures).Select(clause => clause.ClaimId).ToImmutableArray();
+
+        var claimIds = total
+            .Clauses.Where(clause => clause.Kind == SharpProof.CompilerArtifact.CompilerContractKind.Ensures)
+            .Select(clause => clause.ClaimId)
+            .ToImmutableArray();
+
         Assert.That(first.Errors, Is.Empty);
         Assert.That(first.ClaimResults.Single(result => result.ClaimId == claimIds[0]).Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+
         var witness = first.ClaimResults.Single(result => result.ClaimId == claimIds[1]);
+
         Assert.That(witness.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
         Assert.That(witness.Model, Is.Not.Empty);
+
         var hit = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(hit.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Hit));
         Assert.That(WorkerProtocolJson.Validate(hit, project.Bind().InputHash, hit.Manifest).IsValid, Is.True);
         Assert.That(hit.Errors, Is.Empty);
-        Assert.That(JsonSerializer.Serialize(hit.ClaimResults, WorkerProtocolJson.SharedOptions),
-            Is.EqualTo(JsonSerializer.Serialize(first.ClaimResults, WorkerProtocolJson.SharedOptions)));
+        Assert.That(
+            JsonSerializer.Serialize(hit.ClaimResults, WorkerProtocolJson.SharedOptions),
+            Is.EqualTo(JsonSerializer.Serialize(first.ClaimResults, WorkerProtocolJson.SharedOptions))
+        );
     }
 
     [Test]
     public async Task UnsafeCheckedClauseAbstainsWhileActualCheckedThrowHasNoNormalReturn()
     {
-        using var unsafeProject = new ShadowTestProject(UnsafeClauseSource);
+        using var unsafeProject = await ShadowTestProject.CreateAsync(UnsafeClauseSource);
         using var unsafeWorker = SharpProofWorker.Create(unsafeProject.Request.Budgets);
-        var unsafeResponse = await unsafeWorker.VerifyAsync(unsafeProject.Request, unsafeProject.Snapshot, TestContext.CurrentContext.CancellationToken);
+        var unsafeResponse = await unsafeWorker.VerifyAsync(
+            unsafeProject.Request,
+            unsafeProject.Snapshot,
+            TestContext.CurrentContext.CancellationToken
+        );
         var unsafeResult = Postcondition(unsafeResponse);
+
         Assert.That(unsafeResult.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
         Assert.That(unsafeResult.Reason, Is.EqualTo(WorkerClaimReason.PostconditionMayBeUndefined));
-        using var throwingProject = new ShadowTestProject("""
+
+        using var throwingProject = await ShadowTestProject.CreateAsync(
+            """
             using SharpProof.Attributes;
             public static class Subject { public static int Target(int x) {
                 Contract.Requires(x == int.MaxValue); Contract.Ensures(false); return checked(x + 1);
             } }
-            """);
+            """
+        );
         using var throwingWorker = SharpProofWorker.Create(throwingProject.Request.Budgets);
-        var throwingResponse = await throwingWorker.VerifyAsync(throwingProject.Request, throwingProject.Snapshot, TestContext.CurrentContext.CancellationToken);
+        var throwingResponse = await throwingWorker.VerifyAsync(
+            throwingProject.Request,
+            throwingProject.Snapshot,
+            TestContext.CurrentContext.CancellationToken
+        );
         var throwingResult = Postcondition(throwingResponse);
+
         Assert.That(throwingResult.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
         Assert.That(throwingResult.Vacuity, Is.EqualTo(WorkerVacuityKind.NoModeledNormalReturn));
     }
 
     private static WorkerClaimResult Postcondition(WorkerVerifyResponse response)
     {
-        System.ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(response);
         Assert.That(response.Errors, Is.Empty);
         var id = response.Manifest.Claims.Single(claim => claim.Kind == WorkerClaimKind.Postcondition).ClaimId;
         return response.ClaimResults.Single(result => result.ClaimId == id);

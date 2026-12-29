@@ -1,4 +1,3 @@
-using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
 
@@ -8,26 +7,24 @@ namespace SharpProof.Frontend.Test;
 public sealed class RoslynVersionCompatibilityTests
 {
     [Test]
-    public void FindPropertyResolvesDirectInheritedAndMissingInterfaceProperties()
+    public void MissingLockApiOrUnrelatedModelCannotAuthorizeAGraph()
     {
-        Assert.That(RoslynVersionCompatibility.FindProperty(typeof(INamedTypeSymbol), "ExtensionParameter"), Is.Not.Null);
-        Assert.That(RoslynVersionCompatibility.FindProperty(typeof(INamedTypeSymbol), "IsExtension"), Is.Not.Null);
-        Assert.That(RoslynVersionCompatibility.FindProperty(typeof(IEventSymbol), "PartialImplementationPart"), Is.Not.Null);
-        Assert.That(RoslynVersionCompatibility.FindProperty(typeof(INamedTypeSymbol), "DoesNotExistOnAnyRoslynVersion"), Is.Null);
-    }
+        var tree = CSharpSyntaxTree.ParseText("class Subject { }");
+        var compilation = CSharpCompilation.Create("Locks", [tree]);
+        var model = compilation.GetSemanticModel(tree);
+        var other = compilation.Clone().GetSemanticModel(tree);
 
-    [Test]
-    public void CompatibilityHelpersHandleStandardSymbolsAndSyntaxNodes()
-    {
-        var tree = CSharpSyntaxTree.ParseText("public sealed class C { public event System.Action? Changed; }");
-        var compilation = CSharpCompilation.Create("CompatSubject", [tree], TestMetadataReferences.Platform);
-        var type = compilation.GetTypeByMetadataName("C")!;
-        var ev = type.GetMembers("Changed").OfType<IEventSymbol>().Single();
+        var missing = RoslynVersionCompatibility.GetLockModel(model, null);
+        var unrelated = RoslynVersionCompatibility.GetLockModel(model, _ => other);
+        var unavailable = RoslynVersionCompatibility.GetLockModel(model, _ =>
+            throw new System.Reflection.TargetInvocationException(new NotSupportedException())
+        );
 
-        Assert.That(RoslynVersionCompatibility.IsExtension(type), Is.False);
-        Assert.That(RoslynVersionCompatibility.ExtensionParameter(type), Is.Null);
-        Assert.That(RoslynVersionCompatibility.PartialImplementationPart(ev), Is.Null);
-        Assert.That(RoslynVersionCompatibility.IsFieldExpression(null), Is.False);
-        Assert.That(RoslynVersionCompatibility.IsFieldExpression(tree.GetRoot()), Is.False);
+        Assert.That(unavailable.Support, Is.EqualTo(CompilerSupport.Unsupported));
+        Assert.That(unavailable.Model, Is.Null);
+        Assert.That(missing.Support, Is.EqualTo(CompilerSupport.Unsupported));
+        Assert.That(missing.Model, Is.Null);
+        Assert.That(unrelated.Support, Is.EqualTo(CompilerSupport.Unsupported));
+        Assert.That(unrelated.Model, Is.Null);
     }
 }

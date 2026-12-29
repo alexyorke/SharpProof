@@ -29,7 +29,6 @@ public sealed class ResourceCounterRefusalTests
         }
     }
 
-    // A probe that cannot run leaves the scalar fault unobserved.
     [Test]
     public void AProbeThatCannotRunObservesNothing()
     {
@@ -40,8 +39,9 @@ public sealed class ResourceCounterRefusalTests
         var instruction = builder.Havoc(builder.CreateBlock(), site, IrHavocKind.Variables, IrHavocOrigin.Approximation, variable);
         var request = new IrHavocRequest(instruction.Id, site, variable, 0, IrHavocOrigin.Approximation);
 
-        var result = PassiveCallableVcPlan.ObserveScalarExceptionInitialization(factory, request,
-            static _ => throw new TypeInitializationException("MathAbsInt32", null));
+        var result = PassiveCallableVcPlan.ObserveScalarExceptionInitialization(factory, request, static _ =>
+            throw new TypeInitializationException("MathAbsInt32", null)
+        );
 
         Assert.That(result, Is.Null);
     }

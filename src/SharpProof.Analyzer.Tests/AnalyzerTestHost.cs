@@ -13,38 +13,27 @@ namespace SharpProof.Analyzer.Test;
 
 internal static class AnalyzerTestHost
 {
-    // SharpProofAnalyzer keeps all compilation state in the analyzer session
-    // created by the engine, so the Roslyn analyzer object itself is safe to
-    // share between independent fixture compilations. Reusing it avoids an
-    // allocation on every test-host invocation without sharing mutable
-    // compilation state.
     private static readonly SharpProofAnalyzer DefaultAnalyzer = new();
-    private static readonly ImmutableDictionary<string, DiagnosticDescriptor>
-        SupportedDiagnosticMap = DefaultAnalyzer.SupportedDiagnostics
-            .ToImmutableDictionary(
-                static descriptor => descriptor.Id,
-                StringComparer.Ordinal);
-    private static readonly CSharpParseOptions ParseOptions =
-        new(LanguageVersion.Preview);
-    private static readonly ImmutableArray<MetadataReference> References =
-        TestMetadataReferences.WithSharpProof;
+    private static readonly ImmutableHashSet<string> SharpProofIds = DefaultAnalyzer
+        .SupportedDiagnostics.Select(static d => d.Id)
+        .ToImmutableHashSet(StringComparer.Ordinal);
+    private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.Preview);
+    private static readonly ImmutableArray<MetadataReference> References = TestMetadataReferences.WithSharpProof;
 
     internal static void AssertMessageContains(Diagnostic diagnostic, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostic);
-        System.ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(diagnostic);
+        ArgumentNullException.ThrowIfNull(expected);
         Assert.That(diagnostic.GetMessage(CultureInfo.InvariantCulture), Does.Contain(expected));
     }
 
-    internal static void AssertIds(
-        IEnumerable<Diagnostic> diagnostics,
-        ImmutableArray<string> expected)
+    internal static void AssertIds(IEnumerable<Diagnostic> diagnostics, ImmutableArray<string> expected)
     {
         if (expected.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(expected));
         }
-        System.ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(diagnostics);
         var actual = diagnostics.ToImmutableArray();
         Assert.That(
             actual.Select(static diagnostic => diagnostic.Id),
@@ -52,17 +41,17 @@ internal static class AnalyzerTestHost
             string.Join(
                 Environment.NewLine,
                 actual.Select(static diagnostic =>
-                    $"{diagnostic.Id}@{diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1}: " +
-                    diagnostic.GetMessage(CultureInfo.InvariantCulture))));
+                    $"{diagnostic.Id}@{diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1}: "
+                    + diagnostic.GetMessage(CultureInfo.InvariantCulture)
+                )
+            )
+        );
     }
 
-    internal static void AssertIds(
-        IEnumerable<Diagnostic> diagnostics,
-        string expected,
-        int count)
+    internal static void AssertIds(IEnumerable<Diagnostic> diagnostics, string expected, int count)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostics);
-        System.ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(expected);
         AssertIds(diagnostics, [.. Enumerable.Repeat(expected, count)]);
     }
 
@@ -75,78 +64,55 @@ internal static class AnalyzerTestHost
         string? profile = null,
         string? features = null,
         string filePath = "input.cs",
-        bool allowCompilationErrors = false)
+        bool allowCompilationErrors = false
+    )
     {
-        System.ArgumentNullException.ThrowIfNull(enabledIds);
-        System.ArgumentNullException.ThrowIfNull(filePath);
-        System.ArgumentNullException.ThrowIfNull(source);
-        var compilation = CreateCompilation(
-            source,
-            enabledIds,
-            additionalReferences,
-            filePath);
-        return await AnalyzeAsync(
-                compilation,
-                mode,
-                analyzer,
-                profile,
-                features,
-                allowCompilationErrors)
-            .ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(enabledIds);
+        ArgumentNullException.ThrowIfNull(filePath);
+        ArgumentNullException.ThrowIfNull(source);
+        var compilation = CreateCompilation(source, enabledIds, additionalReferences, filePath);
+        return await AnalyzeAsync(compilation, mode, analyzer, profile, features, allowCompilationErrors).ConfigureAwait(false);
     }
 
     internal static CSharpCompilation CreateCompilation(
         string source,
         IEnumerable<string> enabledIds,
         IEnumerable<MetadataReference>? additionalReferences = null,
-        string filePath = "input.cs")
+        string filePath = "input.cs"
+    )
     {
-        System.ArgumentNullException.ThrowIfNull(enabledIds);
-        System.ArgumentNullException.ThrowIfNull(filePath);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(enabledIds);
+        ArgumentNullException.ThrowIfNull(filePath);
+        ArgumentNullException.ThrowIfNull(source);
         var enabled = enabledIds.ToImmutableHashSet(StringComparer.Ordinal);
-        var tree = CSharpSyntaxTree.ParseText(
-            source,
-            ParseOptions,
-            filePath);
+        var tree = CSharpSyntaxTree.ParseText(source, ParseOptions, filePath);
         var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
         if (!enabled.IsEmpty)
         {
             options = options.WithSpecificDiagnosticOptions(
-                SupportedDiagnosticMap.ToImmutableDictionary(
-                    static pair => pair.Key,
-                    pair => enabled.Contains(pair.Key)
-                        ? ReportDiagnostic.Warn
-                        : ReportDiagnostic.Suppress,
-                    StringComparer.Ordinal));
+                enabled.ToImmutableDictionary(static id => id, static _ => ReportDiagnostic.Warn, StringComparer.Ordinal)
+            );
         }
 
         return CSharpCompilation.Create(
             "AnalyzerFixture",
             [tree],
-            additionalReferences == null
-                ? References
-                : References.AddRange(additionalReferences),
-            options);
+            additionalReferences == null ? References : References.AddRange(additionalReferences),
+            options
+        );
     }
 
-    internal static CSharpCompilation WithEnabledDiagnostics(
-        CSharpCompilation compilation,
-        ImmutableArray<string> enabledIds)
+    internal static CSharpCompilation WithEnabledDiagnostics(CSharpCompilation compilation, ImmutableArray<string> enabledIds)
     {
         if (enabledIds.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(enabledIds));
         }
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var enabled = enabledIds.ToImmutableHashSet(StringComparer.Ordinal);
         var options = compilation.Options.WithSpecificDiagnosticOptions(
-            SupportedDiagnosticMap.ToImmutableDictionary(
-                static pair => pair.Key,
-                pair => enabled.Contains(pair.Key)
-                    ? ReportDiagnostic.Warn
-                    : ReportDiagnostic.Suppress,
-                StringComparer.Ordinal));
+            enabled.ToImmutableDictionary(static id => id, static _ => ReportDiagnostic.Warn, StringComparer.Ordinal)
+        );
         return compilation.WithOptions(options);
     }
 
@@ -156,11 +122,19 @@ internal static class AnalyzerTestHost
         DiagnosticAnalyzer? analyzer = null,
         string? profile = null,
         string? features = null,
-        bool allowCompilationErrors = false)
+        bool allowCompilationErrors = false
+    )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        return AnalyzeAsync(compilation, mode, TestContext.CurrentContext.CancellationToken,
-            analyzer, profile, features, allowCompilationErrors);
+        ArgumentNullException.ThrowIfNull(compilation);
+        return AnalyzeAsync(
+            compilation,
+            mode,
+            TestContext.CurrentContext.CancellationToken,
+            analyzer,
+            profile,
+            features,
+            allowCompilationErrors
+        );
     }
 
     internal static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(
@@ -170,9 +144,10 @@ internal static class AnalyzerTestHost
         DiagnosticAnalyzer? analyzer = null,
         string? profile = null,
         string? features = null,
-        bool allowCompilationErrors = false)
+        bool allowCompilationErrors = false
+    )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var values = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.OrdinalIgnoreCase);
         if (mode != null)
         {
@@ -209,44 +184,47 @@ internal static class AnalyzerTestHost
                 values.ToImmutable(),
                 analyzer: analyzer,
                 allowCompilationErrors: allowCompilationErrors,
-                cancellationToken: cancellationToken)
+                cancellationToken: cancellationToken
+            )
             .ConfigureAwait(false);
     }
 
     internal static Task<ImmutableArray<Diagnostic>> AnalyzeAsync(
         CSharpCompilation compilation,
         ImmutableDictionary<string, string> values,
-        ImmutableArray<AdditionalText> /* SPINT001: all values valid - default denotes absent optional inputs and is normalized by the analyzer host */ additionalFiles = default,
+        ImmutableArray<AdditionalText> additionalFiles = default,
         DiagnosticAnalyzer? analyzer = null,
-        bool allowCompilationErrors = false)
+        bool allowCompilationErrors = false
+    )
     {
-        System.ArgumentNullException.ThrowIfNull(values);
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        return AnalyzeAsync(compilation, values, TestContext.CurrentContext.CancellationToken,
-            additionalFiles, analyzer, allowCompilationErrors);
+        ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(compilation);
+        return AnalyzeAsync(
+            compilation,
+            values,
+            TestContext.CurrentContext.CancellationToken,
+            additionalFiles,
+            analyzer,
+            allowCompilationErrors
+        );
     }
 
     internal static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(
         CSharpCompilation compilation,
         ImmutableDictionary<string, string> values,
         CancellationToken cancellationToken,
-        ImmutableArray<AdditionalText> /* SPINT001: all values valid - default denotes absent optional inputs and is normalized by the analyzer host */ additionalFiles = default,
+        ImmutableArray<AdditionalText> additionalFiles = default,
         DiagnosticAnalyzer? analyzer = null,
-        bool allowCompilationErrors = false)
+        bool allowCompilationErrors = false
+    )
     {
-
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(values);
         var analyzerOptions = new AnalyzerOptions(
             additionalFiles.IsDefault ? [] : additionalFiles,
-            new DictionaryAnalyzerConfigOptionsProvider(values));
-        return await AnalyzeAsync(
-                compilation,
-                analyzerOptions,
-                analyzer,
-                allowCompilationErrors,
-                cancellationToken)
-            .ConfigureAwait(false);
+            new DictionaryAnalyzerConfigOptionsProvider(values)
+        );
+        return await AnalyzeAsync(compilation, analyzerOptions, analyzer, allowCompilationErrors, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(
@@ -254,9 +232,10 @@ internal static class AnalyzerTestHost
         AnalyzerOptions analyzerOptions,
         DiagnosticAnalyzer? analyzer,
         bool allowCompilationErrors,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken
+    )
     {
-        System.ArgumentNullException.ThrowIfNull(analyzerOptions);
+        ArgumentNullException.ThrowIfNull(analyzerOptions);
         if (!allowCompilationErrors)
         {
             EnsureCompilationHasNoErrors(compilation);
@@ -266,37 +245,47 @@ internal static class AnalyzerTestHost
             new CompilationWithAnalyzersOptions(
                 analyzerOptions,
                 onAnalyzerException: null,
-                concurrentAnalysis: true,
+                concurrentAnalysis: false,
                 logAnalyzerExecutionTime: false,
-                reportSuppressedDiagnostics: false));
-        return [.. (await withAnalyzers.GetAnalyzerDiagnosticsAsync(
-                cancellationToken))
-            .OrderBy(static diagnostic => diagnostic.Location.SourceSpan.Start)
-            .ThenBy(static diagnostic => diagnostic.Id, StringComparer.Ordinal)];
+                reportSuppressedDiagnostics: false
+            )
+        );
+        var diagnostics = await withAnalyzers.GetAnalyzerDiagnosticsAsync(cancellationToken);
+        var requested = compilation.Options.SpecificDiagnosticOptions;
+        return
+        [
+            .. diagnostics
+                .Where(d => requested.IsEmpty || requested.ContainsKey(d.Id) || !SharpProofIds.Contains(d.Id))
+                .OrderBy(static diagnostic => diagnostic.Location.SourceSpan.Start)
+                .ThenBy(static diagnostic => diagnostic.Id, StringComparer.Ordinal),
+        ];
     }
 
     internal static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(
         CSharpCompilation compilation,
         AnalyzerConfigOptionsProvider optionsProvider,
         DiagnosticAnalyzer? analyzer = null,
-        bool allowCompilationErrors = false)
+        bool allowCompilationErrors = false
+    )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(optionsProvider);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(optionsProvider);
         var analyzerOptions = new AnalyzerOptions([], optionsProvider);
         return await AnalyzeAsync(
                 compilation,
                 analyzerOptions,
                 analyzer,
                 allowCompilationErrors,
-                TestContext.CurrentContext.CancellationToken)
+                TestContext.CurrentContext.CancellationToken
+            )
             .ConfigureAwait(false);
     }
 
     private static void EnsureCompilationHasNoErrors(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        var errors = compilation.GetDiagnostics()
+        ArgumentNullException.ThrowIfNull(compilation);
+        var errors = compilation
+            .GetDiagnostics()
             .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
             .ToImmutableArray();
         if (errors.IsEmpty)
@@ -305,44 +294,38 @@ internal static class AnalyzerTestHost
         }
 
         throw new InvalidOperationException(
-            "Analyzer fixture compilation failed:" +
-            Environment.NewLine +
-            string.Join(Environment.NewLine, errors.Select(static error => error.ToString())));
+            "Analyzer fixture compilation failed:"
+                + Environment.NewLine
+                + string.Join(Environment.NewLine, errors.Select(static error => error.ToString()))
+        );
     }
 
     internal static ImmutableArray<byte> EmitImage(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         using var stream = new MemoryStream();
         var result = compilation.Emit(stream);
         if (!result.Success)
         {
             throw new InvalidOperationException(
-                string.Join(
-                    Environment.NewLine,
-                    result.Diagnostics.Select(static diagnostic =>
-                        diagnostic.ToString())));
+                string.Join(Environment.NewLine, result.Diagnostics.Select(static diagnostic => diagnostic.ToString()))
+            );
         }
 
         return ImmutableArray.Create<byte>(stream.GetBuffer().AsSpan(0, checked((int)stream.Length)));
     }
 
-    internal static MetadataReference EmitReference(
-        string source,
-        string assemblyName)
+    internal static MetadataReference EmitReference(string source, string assemblyName)
     {
-        System.ArgumentNullException.ThrowIfNull(assemblyName);
-        System.ArgumentNullException.ThrowIfNull(source);
-        var tree = CSharpSyntaxTree.ParseText(
-            source,
-            ParseOptions,
-            assemblyName + ".cs");
+        ArgumentNullException.ThrowIfNull(assemblyName);
+        ArgumentNullException.ThrowIfNull(source);
+        var tree = CSharpSyntaxTree.ParseText(source, ParseOptions, assemblyName + ".cs");
         var compilation = CSharpCompilation.Create(
             assemblyName,
             [tree],
             References,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         return MetadataReference.CreateFromImage(EmitImage(compilation));
     }
-
 }

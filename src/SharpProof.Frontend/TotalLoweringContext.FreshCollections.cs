@@ -2,11 +2,8 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class TotalLoweringContext
 {
-    // A graph is immutable compiler input that every frame of a callee, and every attempt
-    // at a body, reads again. What the tracking passes ask of it depends on the graph alone.
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ControlFlowGraph, GraphFacts> s_graphFacts = new();
 
-    // Kept apart from the facts below, which an iterator's graph never needs.
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ControlFlowGraph, System.Runtime.CompilerServices.StrongBox<bool>> s_iterators = new();
 
     private sealed class GraphFacts
@@ -51,20 +48,14 @@ internal sealed partial class TotalLoweringContext
             { CollectFlowOperations(child, destination, ref invocations); }
         }
 
-        // The calls in the blocks, each of which keeps room to run unexpanded.
         internal int Invocations { get; }
 
-        // The blocks an ordinary body runs, in order, or default when one needs
-        // the region route, and the region steps finding this costs each frame.
         internal (ImmutableArray<BasicBlock> Selected, int Steps) BlockOrder { get; }
 
-        // The operations of the original tree.
         internal ImmutableArray<IOperation> Original { get; }
 
-        // The operations of every block, each with its descendants, the branch value last.
         internal ImmutableArray<IOperation> Flow { get; }
 
-        // The original operations, then the flow ones.
         internal ImmutableArray<IOperation> All { get; }
 
         internal (bool Arrays, bool Dictionaries, bool HashSets, bool Lists, bool Comparers, bool CapturedReceiver) Bases { get; }
@@ -77,7 +68,6 @@ internal sealed partial class TotalLoweringContext
         return s_graphFacts.GetValue(graph, static created => new GraphFacts(created));
     }
 
-    // Whether the body itself, and not a function nested in it, yields.
     internal static bool IsIteratorGraph(ControlFlowGraph graph)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
@@ -133,13 +123,10 @@ internal sealed partial class TotalLoweringContext
                 order.Add(block);
                 continue;
             }
-            // Ordinary scalar cycles remain owned original IR. The worker
-            // derives loop proof/search encodings; region cycles stay closed.
             if (visited[block.Ordinal])
             { continue; }
             visited[block.Ordinal] = true;
             pending.Push((block, true));
-            // LIFO reproduces the old fall-through-then-conditional DFS order.
             if (!PushBranch(block.ConditionalSuccessor, pending) ||
                 !PushBranch(block.FallThroughSuccessor, pending))
             { return (default, steps); }
@@ -159,8 +146,6 @@ internal sealed partial class TotalLoweringContext
         }
     }
 
-    // Only the presence of possible inputs depends on the graph alone.
-    // Every frame still resolves definitions with its own argument facts.
     private static (bool Arrays, bool Dictionaries, bool HashSets, bool Lists, bool Comparers, bool CapturedReceiver) TrackingBases(ControlFlowGraph graph)
     {
         return FactsOf(graph).Bases;
@@ -200,8 +185,6 @@ internal sealed partial class TotalLoweringContext
     {
         var identityOnly = lists || dictionaryOrigins || hashSetOrigins;
         var existingTracked = hashSetOrigins ? _defaultHashSetOrigins : lists ? _exactLists : dictionaryOrigins ? _defaultDictionaryOrigins : _defaultDictionaries;
-        // Every proof ends at a base case or, by identity, at a parameter the
-        // caller already proved. Without either, the pass would track nothing.
         var bases = TrackingBases(graph);
         if (!(hashSetOrigins ? bases.HashSets : lists ? bases.Lists : bases.Dictionaries) &&
             !(identityOnly && existingTracked != null && existingTracked.Count != 0 && existingTracked.Any(static symbol => symbol is IParameterSymbol)))
@@ -224,8 +207,6 @@ internal sealed partial class TotalLoweringContext
         var escapedCaptures = ImmutableQueue<CaptureId>.Empty;
         foreach (var operation in FactsOf(graph).All)
         {
-            // A ??= can supply another implementation or publish a local.
-            // Its flow graph writes through a capture, so keep the source target.
             if (operation is IAssignmentOperation assignment &&
                 assignment is ISimpleAssignmentOperation or ICoalesceAssignmentOperation)
             {
@@ -253,9 +234,6 @@ internal sealed partial class TotalLoweringContext
                 }
                 values.Add(capture.Value);
             }
-            // Ownership rejects publication of comparer/deserialization state.
-            // Allocation lineage survives by-value publication;
-            // opaque heap effects separately invalidate its content knowledge.
             if (operation is IArgumentOperation argument && !CSharpOperationSemantics.IsScalar(argument.Value.Type) &&
                 (!identityOnly || argument.Parameter?.RefKind != RefKind.None))
             { Exclude(argument.Value); }
@@ -268,8 +246,6 @@ internal sealed partial class TotalLoweringContext
             if (operation is IDeconstructionAssignmentOperation deconstruction)
             {
                 Exclude(deconstruction.Target);
-                // A tuple can introduce aliases outside the tracked definitions.
-                // Keep allocation lineage, but relinquish exclusive ownership.
                 if (!identityOnly || deconstruction.Value.Type?.IsTupleType != true)
                 { Exclude(deconstruction.Value); }
             }
@@ -277,9 +253,6 @@ internal sealed partial class TotalLoweringContext
                 !SymbolEqualityComparer.Default.Equals(local.Symbol, Target))
             { Exclude(operation, capturesReceiver: true); }
         }
-        // Escape is an identity property, not a property of one local spelling.
-        // Walk every definition backward once, including CFG captures and joins.
-        // The deduplicated queues also terminate on cyclic alias definitions.
         while (!escapedSymbols.IsEmpty || !escapedCaptures.IsEmpty)
         {
             if (!escapedSymbols.IsEmpty)
@@ -325,8 +298,6 @@ internal sealed partial class TotalLoweringContext
             while (!pending.IsEmpty)
             {
                 pending = pending.Pop(out var child);
-                // A framework indexer publishes its stored value, not its owner.
-                // A closure still captures the receiver used to perform that read.
                 if (!capturesReceiver && child is IPropertyReferenceOperation
                     { Property: { IsIndexer: true, GetMethod: { } getter } } && (lists ? CSharpOperationSemantics.IsListStateMember(getter) : CSharpOperationSemantics.IsDefaultDictionaryStateMember(getter)))
                 { continue; }
@@ -346,9 +317,6 @@ internal sealed partial class TotalLoweringContext
         {
             if (depth > 64 || --remaining < 0)
             { return false; }
-            // A null alternative cannot dispatch to a different implementation.
-            // HashSet body operations check the receiver after argument evaluation
-            // and before accessing comparer or membership state.
             if (hashSetOrigins && operation.Type?.IsReferenceType == true && operation.ConstantValue is { HasValue: true, Value: null })
             { return true; }
             if (operation is IConversionOperation { OperatorMethod: null } conversion &&

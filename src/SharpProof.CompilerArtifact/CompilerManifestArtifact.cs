@@ -55,8 +55,6 @@ internal static class CompilerArtifactInputHash
             .Add(request.Budgets.MethodWallTimeMilliseconds)
             .Add("budget.project_wall_ms")
             .Add(request.Budgets.ProjectWallTimeMilliseconds)
-            .Add("budget.max_parallelism")
-            .Add(request.Budgets.MaxParallelism)
             .Add("budget.expression_depth")
             .Add(request.Budgets.MaximumExpressionDepth);
         return hash.Add("compiler_manifest").Add(artifactDigest).Finish();
@@ -77,8 +75,6 @@ internal static class CompilerManifestArtifactJson
             cancellationToken: cancellationToken);
     }
 
-    // The compiler emits a closed artifact. Semantic validation and IR decoding
-    // happen once at the worker boundary; this path only writes producer data.
     internal static string SerializeProducerValidated(
         CompilerManifestArtifact artifact,
         CancellationToken cancellationToken)
@@ -100,7 +96,6 @@ internal static class CompilerManifestArtifactJson
         artifact = ArgumentNullGuard.NotNull(artifact, nameof(artifact));
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Reject malformed containers before canonicalization dereferences them.
         if (validate && (artifact.Manifest == null ||
             artifact.Callables.IsDefault ||
             artifact.Callables.Any(static item => item == null)))
@@ -115,13 +110,11 @@ internal static class CompilerManifestArtifactJson
 
         if (canonicalize)
         {
-            // Canonicalization replaces collections on the manifest and callable
-            // entries. Copy those owners before sorting producer-owned data.
             artifact = artifact with
             {
                 Manifest = artifact.Manifest with
                 {
-                    Callables = artifact.Manifest.Callables.IsDefault ? default : artifact.Manifest.Callables.Select(static (WorkerCallableManifestEntry /* SPINT001: all values valid - null entries are validated after canonicalization */ callable) =>
+                    Callables = artifact.Manifest.Callables.IsDefault ? default : artifact.Manifest.Callables.Select(static (WorkerCallableManifestEntry callable) =>
                         callable is null ? null! : callable with { }).ToImmutableArray()
                 }
             };
@@ -169,8 +162,7 @@ internal static class CompilerManifestArtifactJson
         {
             throw new JsonException(string.Format(
                 System.Globalization.CultureInfo.InvariantCulture,
-                "The compiler manifest is {0} bytes, which exceeds the {1} byte limit " +
-                "(see docs/analysis-limits.md). Split the project to verify it.",
+                "The compiler manifest is {0} bytes, which exceeds the {1} byte limit. Split the project to verify it.",
                 length,
                 CompilerManifestArtifactFile.MaximumBytes));
         }
@@ -267,8 +259,6 @@ internal static class CompilerManifestArtifactJson
         bool validateDecodability,
         CancellationToken cancellationToken)
     {
-        // The artifact is trusted build output: validate only what the worker
-        // needs to decode and account for it, not producer-side fingerprints.
         cancellationToken.ThrowIfCancellationRequested();
         RequireValid(HasValidEnvelope(value));
         RequireValid(HasValidDiagnosticShapes(value.CompilerDiagnostics));
@@ -386,29 +376,21 @@ internal static class CompilerManifestArtifactJson
 
 internal static class CompilerManifestArtifactFile
 {
-    // Compiler manifests contain a line map for every source line and lowered
-    // evidence for every annotated method, so they need a larger bounded
-    // envelope than ordinary worker JSON files. The build task that validates
-    // a publication shares this bound through the protocol assembly.
     internal const int MaximumBytes = WorkerProtocolJson.MaximumCompilerManifestBytes;
 
-    // Callers selected only for their calls stop being added past this size,
-    // which leaves headroom under MaximumBytes for everything else.
     internal const int CallerSelectionBytes = MaximumBytes / 4 * 3;
 
-    internal static ImmutableArray<byte> ReadAllBytes(
+    internal static Task<ImmutableArray<byte>> ReadAllBytesAsync(
         string path,
         int maximumBytes,
         CancellationToken cancellationToken)
     {
         path = RepositoryParameterGuard.NotNull(path, nameof(path));
         cancellationToken.ThrowIfCancellationRequested();
-        return ReadAllBytes(new FileInfo(path), maximumBytes, cancellationToken);
+        return ReadAllBytesAsync(new FileInfo(path), maximumBytes, cancellationToken);
     }
 
-    // A directory entry may already have an observed length. Keep that snapshot
-    // through admission so opening a replaced or resized file fails closed.
-    internal static ImmutableArray<byte> ReadAllBytes(
+    internal static async Task<ImmutableArray<byte>> ReadAllBytesAsync(
         FileInfo file,
         int maximumBytes,
         CancellationToken cancellationToken)
@@ -417,14 +399,14 @@ internal static class CompilerManifestArtifactFile
         file = ArgumentNullGuard.NotNull(file, nameof(file));
         using var stream = Open(file, out var length, maximumBytes);
         cancellationToken.ThrowIfCancellationRequested();
-        return ReadExact(
+        return await ReadExactAsync(
             stream,
             length,
             "The compiler manifest changed while it was read.",
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
     }
 
-    internal static ImmutableArray<byte> ReadExact(
+    internal static async Task<ImmutableArray<byte>> ReadExactAsync(
         FileStream stream,
         int length,
         string changedMessage,
@@ -438,10 +420,8 @@ internal static class CompilerManifestArtifactFile
         while (offset < bytes.Length)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var read = stream.Read(
-                bytes,
-                offset,
-                Math.Min(64 * 1024, bytes.Length - offset));
+            var read = await stream.ReadAsync(bytes, offset,
+                Math.Min(64 * 1024, bytes.Length - offset), cancellationToken).ConfigureAwait(false);
             if (read == 0)
             {
                 throw new InvalidDataException(changedMessage);
@@ -450,7 +430,10 @@ internal static class CompilerManifestArtifactFile
             offset += read;
         }
         cancellationToken.ThrowIfCancellationRequested();
-        EnsureEndOfFile(stream.ReadByte());
+        if (await stream.ReadAsync(new byte[1], 0, 1, cancellationToken).ConfigureAwait(false) != 0)
+        {
+            throw new InvalidDataException(changedMessage);
+        }
         cancellationToken.ThrowIfCancellationRequested();
         return bytes.ToImmutableArray();
     }
@@ -460,9 +443,6 @@ internal static class CompilerManifestArtifactFile
         out int length,
         int maximumBytes)
     {
-        // Inspect the directory entry before opening it. On Unix, opening a
-        // FIFO for reading blocks until a writer arrives, so the regular-file
-        // and byte-limit checks must happen before FileStream opens the path.
         file = RepositoryParameterGuard.NotNull(file, nameof(file));
         var fileLength = file.Length;
         if (fileLength <= 0)
@@ -480,7 +460,7 @@ internal static class CompilerManifestArtifactFile
             file.FullName,
             FileMode.Open,
             FileAccess.Read,
-            FileShare.Read);
+            FileShare.Read, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
         if (stream.Length != fileLength)
         {
             stream.Dispose();
@@ -490,14 +470,5 @@ internal static class CompilerManifestArtifactFile
 
         length = checked((int)fileLength);
         return stream;
-    }
-
-    private static void EnsureEndOfFile(int extraByte)
-    {
-        if (extraByte != -1)
-        {
-            throw new InvalidDataException(
-                "The compiler manifest changed while it was read.");
-        }
     }
 }

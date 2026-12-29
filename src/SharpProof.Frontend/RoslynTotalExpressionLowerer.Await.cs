@@ -1,26 +1,7 @@
 namespace SharpProof.Frontend;
 
-// `await e` in an admitted async body (RoslynTotalProgramLowerer.Async.cs).
-//
-// An awaited call to a source async method that the lowering admits runs its
-// callee's body: the callee runs on the caller's thread up to its own first
-// suspension, and the caller's code after the await runs only once the
-// callee's task completes, so the callee's whole body comes first. Its value
-// is the callee's `return` value, and an exception that leaves the callee
-// faults its task, which the await rethrows unchanged: the same exception
-// object reaches the caller's handlers, as from a synchronous call. See
-// AwaitedSourceCall.
-//
-// Any other awaited value is an unknown call. Awaiting it runs its awaiter's
-// GetAwaiter, IsCompleted, OnCompleted and GetResult, which for a task type
-// can read an IValueTaskSource or post the continuation to a captured
-// SynchronizationContext, and the rest of the body may run later, after
-// other code changed any memory. The value, any exception and any effect are
-// unknown, so the call is an opaque call that may do anything; the awaited
-// value is its argument, as it escapes to the awaiter.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    // The program lowerer's awaited source call (InlineAwaitedSourceCall).
     internal Func<IInvocationOperation, IrBlockId, int, TotalBodyValue?>? AwaitedSourceCall { get; init; }
 
     private TotalBodyValue? LowerAwait(IAwaitOperation operation, IrBlockId block, int depth)
@@ -34,13 +15,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (operation.Type.SpecialType != SpecialType.System_Void && !CSharpOperationSemantics.IsValueDomain(operation.Type) &&
             !_context.IsAsyncJaggedResult(operation.Type))
         { return null; }
-        // An intercepted call runs the interceptor, not the method it names.
-        var awaited = CSharpOperationSemantics.IsIntercepted(operation.Operation, _context.Compilation)
-            ? operation.Operation : WithoutConfigureAwait(operation.Operation);
+        if (RoslynVersionCompatibility.CheckDispatch(operation.Operation, _context.Compilation) == CompilerSupport.Unsupported)
+        { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
+        var awaited = WithoutConfigureAwait(operation.Operation);
+        if (awaited != operation.Operation &&
+            RoslynVersionCompatibility.CheckDispatch(awaited, _context.Compilation) == CompilerSupport.Unsupported)
+        { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
         if (LowerCompletedAwait(operation, awaited, block, depth) is { } completed)
         { return completed; }
-        // A dispatched call that does not resolve to this body may run
-        // another override; it is then an unknown call like any other.
         if (awaited is IInvocationOperation call && call.TargetMethod.IsAsync && !call.TargetMethod.DeclaringSyntaxReferences.IsEmpty)
         {
             var inlined = AwaitedSourceCall?.Invoke(call, block, depth);
@@ -56,9 +38,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             operation.Type.SpecialType == SpecialType.System_Void ? null : operation.Type, value.Continuation);
     }
 
-    // A projector dispatches an event by awaiting Handler((dynamic)input).
-    // Every candidate must be safe to leave unexpanded. The runtime binder
-    // can still fail or run user conversions, and the await can run user code.
     private TotalBodyValue? LowerDynamicDispatchAwait(IAwaitOperation operation, IrBlockId block, int depth)
     {
         if (!AllowOpaqueCalls || _context.Target is not { MethodKind: MethodKind.Ordinary, IsStatic: false, ContainingType: { TypeKind: TypeKind.Class, IsGenericType: false } } ||
@@ -97,8 +76,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return EmitUnknownAwait(operation, dispatched.Value, null, dispatched.Continuation);
     }
 
-    // A static dispatcher may select an overload from the runtime type of a
-    // deserialized command. No task result is consumed by this statement.
     private TotalBodyValue? LowerDynamicCommandAwait(IAwaitOperation operation, IrBlockId block, int depth)
     {
         if (!AllowOpaqueCalls || !_context.AdmitsDynamicCommand || _context.Compilation is not { } compilation ||
@@ -142,8 +119,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return EmitUnknownAwait(operation, dispatched.Value, null, dispatched.Continuation);
     }
 
-    // The unknown call an await of `awaited` is: it takes the awaited value,
-    // may do anything and throw anything, and yields an unknown result.
     internal TotalBodyValue EmitUnknownAwait(IOperation operation, IrTerm awaited, ITypeSymbol? result, IrBlockId block)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
@@ -152,8 +127,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return EmitUnknownRuntimeCall(operation, awaited, result, block, AwaitMember);
     }
 
-    // An unknown call the runtime makes, such as into an awaiter: it takes the
-    // argument, may do anything and throw anything, and yields `result`.
     private TotalBodyValue EmitUnknownRuntimeCall(IOperation operation, IrTerm argument, ITypeSymbol? result, IrBlockId block, string boundary, IrTerm? receiver = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -179,18 +152,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
     internal const string AwaitMember = "await";
     private const string FromResultMember = "task-from-result";
 
-    // A task that is complete when it is created: Task.CompletedTask,
-    // ValueTask.CompletedTask, Task.FromResult(x), ValueTask.FromResult(x)
-    // and new ValueTask<T>(x). Awaiting it does not suspend: its awaiter's
-    // IsCompleted is true, and GetResult returns x (C# specification,
-    // awaitable expressions; runtime TaskAwaiter and ValueTaskAwaiter). So the
-    // await is the value x, evaluated where the operand is. Task.FromResult
-    // allocates its task unless it returns a cached one: a possible allocation.
     private TotalBodyValue? LowerCompletedAwait(IAwaitOperation operation, IOperation awaited, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        // An intercepted call runs other code, so it is none of the shapes below.
-        switch (CSharpOperationSemantics.IsIntercepted(awaited, _context.Compilation) ? null : awaited)
+        switch (awaited)
         {
             case IPropertyReferenceOperation { Property: { Name: "CompletedTask", IsStatic: true } property, Instance: null }
                 when TotalLoweringContext.IsTaskType(property.ContainingType) && operation.Type?.SpecialType == SpecialType.System_Void:
@@ -225,12 +190,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
     }
 
-    // `t.ConfigureAwait(c)`, the Boolean overload with a constant `c` on one
-    // of the four framework task types, only wraps t with the choice of
-    // context: awaiting either runs the same task and rethrows its fault. The
-    // ConfigureAwaitOptions overload can suppress that rethrow
-    // (SuppressThrowing), so it, like any other overload, stays an operand
-    // of an unknown await.
     internal static IOperation WithoutConfigureAwait(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));

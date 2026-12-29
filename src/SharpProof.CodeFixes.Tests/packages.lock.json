@@ -174,10 +174,10 @@
       "sharpproof.analyzer": {
         "type": "Project",
         "dependencies": {
-          "Microsoft.CodeAnalysis.CSharp": "[4.11.0, )",
-          "Microsoft.CodeAnalysis.Common": "[4.11.0, )",
-          "SharpProof.Compiler.Semantics": "[1.0.0-preview.2, )",
-          "SharpProof.Dataflow": "[1.0.0-preview.2, )"
+          "Microsoft.CodeAnalysis.CSharp": "[4.14.0, )",
+          "Microsoft.CodeAnalysis.Common": "[4.14.0, )",
+          "SharpProof.Compiler.Semantics": "[1.0.0, )",
+          "SharpProof.Dataflow": "[1.0.0, )"
         }
       },
       "sharpproof.attributes": {
@@ -189,11 +189,11 @@
       "sharpproof.compiler.semantics": {
         "type": "Project",
         "dependencies": {
-          "Microsoft.CodeAnalysis.CSharp": "[4.11.0, )",
-          "Microsoft.CodeAnalysis.Common": "[4.11.0, )",
-          "SharpProof.Dataflow": "[1.0.0-preview.2, )",
-          "SharpProof.Frontend": "[1.0.0-preview.2, )",
-          "SharpProof.Specs": "[1.0.0-preview.2, )"
+          "Microsoft.CodeAnalysis.CSharp": "[4.14.0, )",
+          "Microsoft.CodeAnalysis.Common": "[4.14.0, )",
+          "SharpProof.Dataflow": "[1.0.0, )",
+          "SharpProof.Frontend": "[1.0.0, )",
+          "SharpProof.Specs": "[1.0.0, )"
         }
       },
       "sharpproof.dataflow": {
@@ -202,9 +202,9 @@
       "sharpproof.frontend": {
         "type": "Project",
         "dependencies": {
-          "Microsoft.CodeAnalysis.CSharp": "[4.11.0, )",
-          "Microsoft.CodeAnalysis.Common": "[4.11.0, )",
-          "SharpProof.Ir": "[1.0.0-preview.2, )"
+          "Microsoft.CodeAnalysis.CSharp": "[4.14.0, )",
+          "Microsoft.CodeAnalysis.Common": "[4.14.0, )",
+          "SharpProof.Ir": "[1.0.0, )"
         }
       },
       "sharpproof.ir": {
@@ -213,14 +213,14 @@
       "sharpproof.specs": {
         "type": "Project",
         "dependencies": {
-          "SharpProof.Ir": "[1.0.0-preview.2, )"
+          "SharpProof.Ir": "[1.0.0, )"
         }
       },
       "Microsoft.CodeAnalysis.Analyzers": {
         "type": "CentralTransitive",
         "requested": "[4.14.0, )",
-        "resolved": "4.14.0",
-        "contentHash": "fCj+MzjJxN/4iYAz7JPLONGKeTomaZNzx4UgGA0AerTrx4Ou6Rw2J5YF4V51vWW+aSQSCv1nnAkCZUw5Z9+3zw=="
+        "resolved": "3.11.0",
+        "contentHash": "v/EW3UE8/lbEYHoC2Qq7AR/DnmvpgdtAMndfQNmpuIMx/Mto8L5JnuCfdBYtgvalQOtfNCnxFejxuRrryvUTsg=="
       },
       "Microsoft.CodeAnalysis.Common": {
         "type": "CentralTransitive",

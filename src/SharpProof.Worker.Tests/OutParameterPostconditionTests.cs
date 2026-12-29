@@ -4,16 +4,14 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A postcondition names an out parameter's final value through
-// Contract.ValueAtReturn. The parameter may be a field the caller passed, so
-// a write to it may change memory, and effect claims stay unsupported.
 [TestFixture]
 public sealed class OutParameterPostconditionTests
 {
     [Test]
     public async Task FinalValueOfAnOutParameterIsProven()
     {
-        var outcomes = await Outcomes("""
+        var outcomes = await OutcomesAsync(
+            """
             using SharpProof.Attributes;
             public static class Ticks {
                 public static long Split(long ticks, out long rest) {
@@ -23,14 +21,17 @@ public sealed class OutParameterPostconditionTests
                     return ticks >> 3;
                 }
             }
-            """);
+            """
+        );
+
         Assert.That(outcomes, Is.EqualTo(new[] { WorkerClaimOutcome.Proven, WorkerClaimOutcome.Proven }));
     }
 
     [Test]
     public async Task WrongFinalValueIsRefuted()
     {
-        var outcomes = await Outcomes("""
+        var outcomes = await OutcomesAsync(
+            """
             using SharpProof.Attributes;
             public static class Ticks {
                 public static int Split(long ticks, out long rest) {
@@ -39,39 +40,47 @@ public sealed class OutParameterPostconditionTests
                     return 0;
                 }
             }
-            """);
+            """
+        );
+
         Assert.That(outcomes, Is.EqualTo(new[] { WorkerClaimOutcome.Refuted }));
     }
 
-    // Called as Read(out Holder.Value), each method returns 1.
     [TestCase("", "Value = 0; written = 1; return Value;", TestName = "WriteToAnOutParameterMayChangeAWrittenField")]
     [TestCase("Contract.Requires(Value == 0);", "written = 1; return Value;", TestName = "WriteToAnOutParameterMayChangeAReadField")]
     public async Task WriteToAnOutParameterMayChangeAField(string requires, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(requires);
-        System.ArgumentNullException.ThrowIfNull(body);
-        var outcomes = await Outcomes("""
+        ArgumentNullException.ThrowIfNull(requires);
+        ArgumentNullException.ThrowIfNull(body);
+
+        var outcomes = await OutcomesAsync(
+            """
             using SharpProof.Attributes;
             public static class Holder {
                 public static int Value;
                 public static int Read(out int written) {
-            """ + requires + """
+            """
+                + requires
+                + """
 
-                    Contract.Ensures(Contract.Result<int>() == 0);
-            """ + body + """
+                        Contract.Ensures(Contract.Result<int>() == 0);
+                """
+                + body
+                + """
 
+                    }
                 }
-            }
-            """);
+                """
+        );
+
         Assert.That(outcomes, Is.EqualTo(new[] { WorkerClaimOutcome.Unknown }));
     }
 
-    // Called as Read(box, out box.Value), the write breaks both clauses even
-    // though the body itself reads no memory.
     [Test]
     public async Task ContractReadOfMemoryAnOutArgumentMayAliasIsUnknown()
     {
-        var outcomes = await Outcomes("""
+        var outcomes = await OutcomesAsync(
+            """
             using SharpProof.Attributes;
             public sealed class Box { public int Value; }
             public static class Holder {
@@ -82,28 +91,33 @@ public sealed class OutParameterPostconditionTests
                     return 0;
                 }
             }
-            """);
+            """
+        );
+
         Assert.That(outcomes, Is.EqualTo(new[] { WorkerClaimOutcome.Unknown }));
     }
 
     [Test]
-    // A store to an out parameter writes the caller's storage.
     public async Task PurityClaimOnAnOutParameterStoreIsRefuted()
     {
-        var response = await Verify("""
+        var response = await VerifyAsync(
+            """
             using SharpProof.Attributes;
             public static class Ticks {
                 [EnforcePure]
                 public static int Split(long ticks, out long rest) { rest = ticks & 7; return 0; }
             }
-            """);
+            """
+        );
+
         Assert.That(response.ClaimResults.Select(static result => result.Outcome), Is.EqualTo(new[] { WorkerClaimOutcome.Refuted }));
     }
 
     [Test]
     public async Task CompanionNamesTheTargetsOutParameter()
     {
-        var outcomes = await Outcomes("""
+        var outcomes = await OutcomesAsync(
+            """
             using SharpProof.Attributes;
             public static class Ticks {
                 public static long Split(long ticks, out long rest) { rest = ticks & 7; return ticks >> 3; }
@@ -116,27 +130,33 @@ public sealed class OutParameterPostconditionTests
                     return 0;
                 }
             }
-            """);
+            """
+        );
+
         Assert.That(outcomes, Is.EqualTo(new[] { WorkerClaimOutcome.Proven }));
     }
 
-    private static async Task<WorkerClaimOutcome[]> Outcomes(string source)
+    private static async Task<WorkerClaimOutcome[]> OutcomesAsync(string source)
     {
-        var response = await Verify(source);
-        var postconditions = response.Manifest.Claims.Where(static claim => claim.Kind == WorkerClaimKind.Postcondition)
-            .Select(static claim => claim.ClaimId).ToHashSet(StringComparer.Ordinal);
+        var response = await VerifyAsync(source);
+        var postconditions = response
+            .Manifest.Claims.Where(static claim => claim.Kind == WorkerClaimKind.Postcondition)
+            .Select(static claim => claim.ClaimId)
+            .ToHashSet(StringComparer.Ordinal);
         var results = response.ClaimResults.Where(result => postconditions.Contains(result.ClaimId)).ToArray();
         await TestContext.Out.WriteLineAsync(string.Join("; ", results.Select(static result => result.Outcome + " " + result.Reason)));
         return [.. results.Select(static result => result.Outcome)];
     }
 
-    private static async Task<WorkerVerifyResponse> Verify(string source)
+    private static async Task<WorkerVerifyResponse> VerifyAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
-        using var project = new ShadowTestProject(source, cacheEnabled: false);
+        ArgumentNullException.ThrowIfNull(source);
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), () => string.Join("; ", response.Errors.Select(static error => error.Code + ": " + error.Message)));
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), () =>
+            string.Join("; ", response.Errors.Select(static error => error.Code + ": " + error.Message))
+        );
         return response;
     }
 }

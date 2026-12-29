@@ -10,15 +10,12 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// Regression tests for generic-inlining FieldStore / NarrowPatternValue crashes
-// and expression lowering coverage for nullables, runtime casts/patterns,
-// type parameters, sizeof, UTF-8 literals, ranges, record `with`, and conversions.
 [TestFixture]
 public sealed class W4CrashesAndExpressionLoweringTests
 {
     private const string ModeledStructDecl =
-        "public readonly struct Pair { public readonly int A; public Pair(int a) { A = a; } } " +
-        "public readonly struct EqPair { public readonly int A; public EqPair(int a) { A = a; } public static bool operator ==(EqPair x, EqPair y) => x.A == y.A; public static bool operator !=(EqPair x, EqPair y) => x.A != y.A; public override bool Equals(object? o) => o is EqPair p && p.A == A; public override int GetHashCode() => A; }";
+        "public readonly struct Pair { public readonly int A; public Pair(int a) { A = a; } } "
+        + "public readonly struct EqPair { public readonly int A; public EqPair(int a) { A = a; } public static bool operator ==(EqPair x, EqPair y) => x.A == y.A; public static bool operator !=(EqPair x, EqPair y) => x.A != y.A; public override bool Equals(object? o) => o is EqPair p && p.A == A; public override int GetHashCode() => A; }";
 
     private const string GenericCrashTypes = """
         public interface IFilterDefinition<T> { }
@@ -60,61 +57,78 @@ public sealed class W4CrashesAndExpressionLoweringTests
         }
         """;
 
-    // P0 Crash 1: inlined generic callee stores a field-read value of caller's
-    // generic type parameter into a List<IFilterDefinition<T>> slot.
     [TestCase("void Target<T>(HeaderCell<T> cell) { cell.ApplyAdd(); }")]
     [TestCase("void Target<T>(HeaderCell<T> cell) { cell.ApplyInsert(); }")]
     [TestCase("IFilterDefinition<T>? Target<T>(HeaderCell<T> cell) => cell.ApplyIndexSet();")]
-    // P0 Crash 2: inlined generic callee narrows `is { }` on a field whose bound
-    // IR type uses the caller's generic type parameter while the pattern symbol
-    // matches the callee's generic type parameter.
     [TestCase("int Target<T>(TreeViewItem<T> item) => item.OnItemClicked();")]
     public void InlinedGenericListStoreAndPatternNarrowingDoNotCrash(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, GenericCrashTypes, admitsUnknownCalls: true);
         var lowered = LowerClaim(subject);
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    // Modeled struct nullable equality with null and negated declaration patterns replay identically to the CLR.
-    [TestCase("int Target(int x) { Pair? p = x > 0 ? new Pair(x) : null; return (p == null ? 1 : 0) + (null == p ? 2 : 0) + (p != null ? 4 : 0) + (null != p ? 8 : 0); }")]
-    [TestCase("int Target(int x) { EqPair? p = x > 0 ? new EqPair(x) : null; return (p == null ? 1 : 0) + (null == p ? 2 : 0) + (p != null ? 4 : 0) + (null != p ? 8 : 0); }")]
+    [TestCase(
+        "int Target(int x) { Pair? p = x > 0 ? new Pair(x) : null; return (p == null ? 1 : 0) + (null == p ? 2 : 0) + (p != null ? 4 : 0) + (null != p ? 8 : 0); }"
+    )]
+    [TestCase(
+        "int Target(int x) { EqPair? p = x > 0 ? new EqPair(x) : null; return (p == null ? 1 : 0) + (null == p ? 2 : 0) + (p != null ? 4 : 0) + (null != p ? 8 : 0); }"
+    )]
     [TestCase("int Target(int x) { int? n = x > 0 ? x : null; if (n is not { } v) return -1; return v + 10; }")]
     [TestCase("int Target(int x) { int? n = x > 0 ? x : null; if (n is not int v) return -2; return v * 2; }")]
     [TestCase("int Target(int x) { System.DayOfWeek? d = x >= 0 ? (System.DayOfWeek)x : null; int? n = (int?)d; return n ?? -1; }")]
-    [TestCase("int Target(int x) { int? n = x >= 0 ? x : null; System.DayOfWeek? d = (System.DayOfWeek?)n; return d.HasValue ? (int)d.Value : -1; }")]
+    [TestCase(
+        "int Target(int x) { int? n = x >= 0 ? x : null; System.DayOfWeek? d = (System.DayOfWeek?)n; return d.HasValue ? (int)d.Value : -1; }"
+    )]
     [TestCase("int Target(int x) { System.DayOfWeek d = (System.DayOfWeek)x; int? n = (int?)d; return n ?? -1; }")]
-    [TestCase("int Target(int x) { object o = x > 0 ? (object)true : x < 0 ? (object)false : null; return o is true ? 1 : o is not false ? 2 : 3; }")]
+    [TestCase(
+        "int Target(int x) { object o = x > 0 ? (object)true : x < 0 ? (object)false : null; return o is true ? 1 : o is not false ? 2 : 3; }"
+    )]
     [TestCase("int Target(int x) { object o = x > 0 ? (object)x : null; return o is 1 ? 10 : o is null or 3 ? 30 : 40; }")]
     [TestCase("int Target(int x) { object o = x > 0 ? (object)(byte)0 : (object)0; return o is 0 ? 1 : 0; }")]
-    [TestCase("int Target(int x) { object o = x > 0 ? (object)System.DayOfWeek.Monday : (object)1; return o is System.DayOfWeek.Monday ? 1 : 0; }")]
+    [TestCase(
+        "int Target(int x) { object o = x > 0 ? (object)System.DayOfWeek.Monday : (object)1; return o is System.DayOfWeek.Monday ? 1 : 0; }"
+    )]
     [TestCase("int Target(int x) => sizeof(int) + sizeof(long) + sizeof(bool) + sizeof(System.DayOfWeek) + x;")]
-    [TestCase("int Target(int x) { object o = x > 0 ? (object)new System.Action(Box.StaticRun) : x < 0 ? new object() : null; var a = (System.Action)o; return a == null ? 0 : 1; } public sealed class Box { public static void StaticRun() { } }")]
+    [TestCase(
+        "int Target(int x) { object o = x > 0 ? (object)new System.Action(Box.StaticRun) : x < 0 ? new object() : null; var a = (System.Action)o; return a == null ? 0 : 1; } public sealed class Box { public static void StaticRun() { } }"
+    )]
     public void ExactLoweringsAgreeWithClr(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, ModeledStructDecl, admitsUnknownCalls: true);
         var lowering = LowerClaim(subject);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         foreach (var input in new[] { -2, 0, 1, 3 })
         {
             var expected = subject.Invoke([input]);
             var actual = subject.Execute(lowering, [input]);
             if (expected is Exception)
-            { Assert.That(actual.Status, Is.EqualTo(IrProgramExecutionStatus.Exception), $"input={input}"); }
+            {
+                Assert.That(actual.Status, Is.EqualTo(IrProgramExecutionStatus.Exception), $"input={input}");
+            }
             else
             {
                 Assert.That(actual.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), $"input={input}");
-                Assert.That(actual.ReturnValue?.IntegerData.SignedValue, Is.EqualTo(Convert.ToInt64(expected, System.Globalization.CultureInfo.InvariantCulture)), $"input={input}");
+                Assert.That(
+                    actual.ReturnValue?.IntegerData.SignedValue,
+                    Is.EqualTo(Convert.ToInt64(expected, System.Globalization.CultureInfo.InvariantCulture)),
+                    $"input={input}"
+                );
             }
         }
     }
 
-    // Nullable operations, conversions, patterns, lifted floating/decimal/metadata operators.
     [TestCase("int Target(int x) { System.DayOfWeek? d = x > 0 ? (System.DayOfWeek)x : null; return (int)d; }")]
     [TestCase("int Target(int x) { int? n = x > 0 ? x : null; return (int)(System.DayOfWeek)n; }")]
-    [TestCase("int Target(int x) { object o = x > 0 ? (object)new int[2] : x < 0 ? new object() : null; var a = (int[])o; return a == null ? 0 : 1; }")]
+    [TestCase(
+        "int Target(int x) { object o = x > 0 ? (object)new int[2] : x < 0 ? new object() : null; var a = (int[])o; return a == null ? 0 : 1; }"
+    )]
     [TestCase("bool Target(System.Guid? g) => g == null || null == g || g != null || null != g;")]
     [TestCase("bool Target(System.Threading.CancellationToken? ct) => ct == null || ct != null;")]
     [TestCase("bool Target() => (System.DateTime?)null == null && !((System.DateTime?)null != null);")]
@@ -137,7 +151,6 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase("int Target(System.DateTime? d) { if (d is not { } v) return 0; return v.Year; }")]
     [TestCase("int Target(System.DateTime? d) { if (d is not System.DateTime v) return 0; return v.Year; }")]
     [TestCase("System.DateTime? Target(object o) => o as System.DateTime?;")]
-    // Runtime casts, arrays, delegates, boxing, object constant patterns.
     [TestCase("int Target(object o) => o is byte[] b ? b.Length : -1;")]
     [TestCase("int Target(object[] a) => a is string[] s ? s.Length : -1;")]
     [TestCase("int Target(object o) => o is int[,] m ? 1 : 0;")]
@@ -155,7 +168,6 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase("object Target(System.Guid g, System.DateTime? d) => g.Equals(d) ? (object)g : (object)(System.DateTime?)null;")]
     [TestCase("System.ValueType Target(System.DateTime d) => d;")]
     [TestCase("System.IComparable Target(int? n) => n;")]
-    // Type parameters: as, is, type patterns with declarations, new T().
     [TestCase("T? Target<T>(Box b) where T : class => b as T; public class Box { }")]
     [TestCase("T? Target<T>(int[] a) where T : class => a as T;")]
     [TestCase("int[]? Target<T>(T v) where T : class => v as int[];")]
@@ -170,7 +182,6 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase("bool Target<T>(T value) => value is not (string or null);")]
     [TestCase("bool Target<T>(T value) where T : struct => value is int or long;")]
     [TestCase("bool Target<T>(T value) => value is not string and System.IDisposable;")]
-    // Refit FormValueMultimap.Create and MudBlazor MudInput.ShowClearButton.
     [TestCase("bool Target<TSource>(TSource source) => source is null or System.Collections.IDictionary;")]
     [TestCase("bool Target<T>(T readValue) => readValue is not string and not null;")]
     [TestCase("bool Target<T, U>(T value) => value is U or null;")]
@@ -178,8 +189,9 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase("bool Target<T>(nint x) => (x > 0 ? (object)null : null) is T;")]
     [TestCase("bool Target<T>(nint x) => (x > 0 ? (object)null : null) is T or string;")]
     [TestCase("int Target<T>(T value) => value is System.IDisposable d ? 1 : 0;")]
-    // Refit GeneratedRequestRunner.CreateJsonLinesBodyContent.
-    [TestCase("System.Collections.IEnumerable Target<TBody>(TBody body) => body is System.Collections.IEnumerable enumerable and not string ? enumerable : null;")]
+    [TestCase(
+        "System.Collections.IEnumerable Target<TBody>(TBody body) => body is System.Collections.IEnumerable enumerable and not string ? enumerable : null;"
+    )]
     [TestCase("object Target<T>(T value) => value is object o and not string ? o : null;")]
     [TestCase("bool Target<T>(T value) where T : struct => value is object o and not string && o != null;")]
     [TestCase("bool Target<T>(T[] values, int index) => values[index++] is object o and not string && o != null;")]
@@ -192,8 +204,6 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase("bool Target<T>(T value) => value is not string || value is { };")]
     [TestCase("T Target<T>() where T : new() => new T();")]
     [TestCase("T Target<T>() where T : class, new() => new T();")]
-    // Standalone expressions: UTF-8 string, Range, ^n, array range slice,
-    // opaque conditional/switch/tuple conversions, sealed record `with`, source conversions.
     [TestCase("System.ReadOnlySpan<byte> Target() => \"OpusHead\"u8;")]
     [TestCase("System.Range Target(int a, int b) => a..b;")]
     [TestCase("System.Range Target(int a) => ..^a;")]
@@ -205,14 +215,22 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase("(int X, string Y) Target(bool c) => c ? (1, \"a\") : (2, \"b\");")]
     [TestCase("System.DateTime Target(int x, System.DateTime a, System.DateTime b) => x switch { 1 => a, _ => b };")]
     [TestCase("SealedRec Target(SealedRec r) => r with { A = r.A + 1 }; public sealed record SealedRec(int A, string B);")]
-    [TestCase("SealedDerived Target(SealedDerived r) => r with { A = 2 }; public record BaseRec(int A); public sealed record SealedDerived(int A, int B) : BaseRec(A);")]
-    [TestCase("CustomCopyRec Target(CustomCopyRec r) => r with { A = 2 }; public sealed record CustomCopyRec(int A) { private CustomCopyRec(CustomCopyRec other) { A = other.A; } }")]
-    [TestCase("int Target(int x) { Thickness t = x; return (int)t; } public readonly struct Thickness { public readonly int V; public Thickness(int v) { V = v; } public static implicit operator Thickness(int v) => new(v); public static explicit operator int(Thickness t) => t.V; }")]
+    [TestCase(
+        "SealedDerived Target(SealedDerived r) => r with { A = 2 }; public record BaseRec(int A); public sealed record SealedDerived(int A, int B) : BaseRec(A);"
+    )]
+    [TestCase(
+        "CustomCopyRec Target(CustomCopyRec r) => r with { A = 2 }; public sealed record CustomCopyRec(int A) { private CustomCopyRec(CustomCopyRec other) { A = other.A; } }"
+    )]
+    [TestCase(
+        "int Target(int x) { Thickness t = x; return (int)t; } public readonly struct Thickness { public readonly int V; public Thickness(int v) { V = v; } public static implicit operator Thickness(int v) => new(v); public static explicit operator int(Thickness t) => t.V; }"
+    )]
     public void ExpressionLoweringsSucceed(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, admitsUnknownCalls: true);
         var lowered = LowerClaim(subject);
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
@@ -224,15 +242,23 @@ public sealed class W4CrashesAndExpressionLoweringTests
     public void Utf8LiteralLengthCountsBytesWithoutATerminator(string literal, int expected)
     {
         ArgumentNullException.ThrowIfNull(literal);
+
         using var subject = TypedProgramSubject.Create("int Target() => " + literal + ".Length;");
         var lowered = LowerClaim(subject, opaqueCalls: false);
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
         var replay = subject.Execute(lowered, []);
+
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(expected));
         Assert.That(replay.ConsumedApproximation, Is.False);
-        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions)
-            .Any(static instruction => instruction is IrCallInstruction or IrAllocationInstruction), Is.False);
+        Assert.That(
+            lowered
+                .Program.Blocks.SelectMany(static block => block.Instructions)
+                .Any(static instruction => instruction is IrCallInstruction or IrAllocationInstruction),
+            Is.False
+        );
     }
 
     [TestCase("\"\"u8", true)]
@@ -240,8 +266,10 @@ public sealed class W4CrashesAndExpressionLoweringTests
     public void Utf8LiteralIsEmptyUsesTheEncodedLength(string literal, bool empty)
     {
         ArgumentNullException.ThrowIfNull(literal);
+
         using var subject = TypedProgramSubject.Create("bool Target() => " + literal + ".IsEmpty;");
         var lowered = LowerClaim(subject, opaqueCalls: false);
+
         Assert.That(lowered.IsExact, Is.True);
         Assert.That(subject.Execute(lowered, []).ReturnValue!.Boolean, Is.EqualTo(empty));
     }
@@ -258,18 +286,25 @@ public sealed class W4CrashesAndExpressionLoweringTests
     public void Utf8LiteralIndexerChecksTheByteOffset(string index, int input, int expected)
     {
         ArgumentNullException.ThrowIfNull(index);
+
         using var subject = TypedProgramSubject.Create("int Target(int i) => \"a\\0é\"u8[" + index + "];");
         var lowered = LowerClaim(subject, opaqueCalls: false);
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
         var replay = subject.Execute(lowered, [input]);
+
         Assert.That(replay.Status, Is.EqualTo(expected < 0 ? IrProgramExecutionStatus.Exception : IrProgramExecutionStatus.Returned));
         if (expected < 0)
-        { Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange)); }
+        {
+            Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange));
+        }
         else
         {
             Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(expected));
             Assert.That(subject.Invoke([input]), Is.EqualTo(expected));
         }
+
         Assert.That(replay.ConsumedApproximation, Is.False);
     }
 
@@ -278,8 +313,11 @@ public sealed class W4CrashesAndExpressionLoweringTests
     {
         using var subject = TypedProgramSubject.Create("int Target(int i) => \"abcd\"u8[i++] + i;");
         var lowered = LowerClaim(subject, opaqueCalls: false);
+
         Assert.That(lowered.IsExact, Is.True);
+
         var replay = subject.Execute(lowered, [1]);
+
         Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(subject.Invoke([1])));
     }
 
@@ -290,6 +328,7 @@ public sealed class W4CrashesAndExpressionLoweringTests
         var literal = new string(character, character == 'a' ? 129 : 65);
         using var subject = TypedProgramSubject.Create("int Target(int i) => \"" + literal + "\"u8[i];");
         var lowered = LowerClaim(subject);
+
         Assert.That(lowered.IsExact, Is.True);
         Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Not.Empty);
     }
@@ -301,6 +340,7 @@ public sealed class W4CrashesAndExpressionLoweringTests
         var read = subject.Graph.Blocks.Single(static block => block.BranchValue != null).BranchValue!;
         var builder = new IrProgramBuilder(subject.Factory);
         var lowerer = new RoslynTotalExpressionLowerer(subject.Context, builder);
+
         Assert.That(lowerer.LowerBodyValue(read, builder.CreateBlock()).Classification.IsExact, Is.False);
     }
 
@@ -308,36 +348,70 @@ public sealed class W4CrashesAndExpressionLoweringTests
     public void Utf8LiteralIndexerPropagatesAnUnsupportedOffset()
     {
         using var subject = TypedProgramSubject.Create("int Target() => \"abc\"u8[System.Environment.TickCount];");
+
         Assert.That(LowerClaim(subject, opaqueCalls: false).IsExact, Is.False);
     }
 
-    // Non-constant sizes in unsafe code lower under opaque calls and refuse without them.
     [TestCase("T")]
     [TestCase("nint")]
     [TestCase("void*")]
     [TestCase("delegate*<void>")]
-    public void UnsafeNonConstantSizeOfLowersWithOpaqueCalls(string operand)
+    public async Task UnsafeNonConstantSizeOfLowersWithOpaqueCalls(string operand)
     {
         ArgumentNullException.ThrowIfNull(operand);
-        var comp = TestCompilation.Create("UnsafeSizeOf", $$"""
+
+        var comp = TestCompilation.Create(
+            "UnsafeSizeOf",
+            $$"""
             public static class Host
             {
                 public static unsafe int Target<T>() where T : unmanaged => sizeof({{operand}});
             }
-            """, allowUnsafe: true);
+            """,
+            allowUnsafe: true
+        );
         var tree = comp.SyntaxTrees.Single();
         var model = comp.GetSemanticModel(tree);
-        var methodSyntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var methodSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var symbol = model.GetDeclaredSymbol(methodSyntax)!;
         var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(methodSyntax, model)!;
 
         var opaqueContext = new TotalLoweringContext(new IrFactory(), symbol) { Compilation = comp, AdmitsReferenceParameters = true };
-        Assert.That(RoslynProgramLowering.LowerCandidate(graph, opaqueContext, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, static _ => null, opaqueCalls: true).IsExact, Is.True);
+
+        Assert.That(
+            RoslynProgramLowering
+                .LowerCandidate(
+                    graph,
+                    opaqueContext,
+                    static _ => true,
+                    null,
+                    TestContext.CurrentContext.CancellationToken,
+                    static _ => null,
+                    opaqueCalls: true
+                )
+                .IsExact,
+            Is.True
+        );
 
         var pureContext = new TotalLoweringContext(new IrFactory(), symbol) { Compilation = comp, AdmitsReferenceParameters = true };
-        Assert.That(RoslynProgramLowering.LowerCandidate(graph, pureContext, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, static _ => null, opaqueCalls: false).IsExact, Is.False);
+
+        Assert.That(
+            RoslynProgramLowering
+                .LowerCandidate(
+                    graph,
+                    pureContext,
+                    static _ => true,
+                    null,
+                    TestContext.CurrentContext.CancellationToken,
+                    static _ => null,
+                    opaqueCalls: false
+                )
+                .IsExact,
+            Is.False
+        );
     }
 
     [TestCase(SpecialType.System_Boolean, 1)]
@@ -348,32 +422,47 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase(SpecialType.System_Single, 4)]
     [TestCase(SpecialType.System_Double, 8)]
     [TestCase(SpecialType.System_Decimal, 16)]
-    public void SpecializedSizeOfUsesTheClosedTypeWidth(SpecialType type, int bytes)
+    public async Task SpecializedSizeOfUsesTheClosedTypeWidth(SpecialType type, int bytes)
     {
-        var compilation = TestCompilation.Create("SpecializedSizeOf",
+        var compilation = TestCompilation.Create(
+            "SpecializedSizeOf",
             "public static class Host { public static unsafe int Target<T>() where T : unmanaged => sizeof(T); }",
-            allowUnsafe: true);
+            allowUnsafe: true
+        );
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var symbol = model.GetDeclaredSymbol(method)!;
         var context = new TotalLoweringContext(new IrFactory(), symbol) { Compilation = compilation };
         context.BindRuntimeTypeArgument(symbol.TypeParameters.Single(), compilation.GetSpecialType(type));
         var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(method, model)!;
-        var lowering = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, static _ => null, opaqueCalls: true);
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            static _ => null,
+            opaqueCalls: true
+        );
+
         Assert.That(lowering.IsExact, Is.True);
+
         var result = new IrProgramInterpreter(context.Factory).Execute(lowering.Program);
+
         Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(result.ReturnValue!.Integer, Is.EqualTo(bytes));
     }
 
-    // Metadata user-defined conversion with an implicit widening before the
-    // operator (`int -> long -> Money`) and wrapping after (`Money -> Money?`).
     [Test]
-    public void MetadataConversionWithSurroundingStandardConversionLowers()
+    public async Task MetadataConversionWithSurroundingStandardConversionLowers()
     {
-        var externalComp = TestCompilation.Create("ExternalLib", """
+        var externalComp = TestCompilation.Create(
+            "ExternalLib",
+            """
             namespace ExternalLib
             {
                 public readonly struct Money
@@ -384,80 +473,99 @@ public sealed class W4CrashesAndExpressionLoweringTests
                     public static explicit operator int(Money m) => (int)m.Sats;
                 }
             }
-            """, includeSharpProofReference: false);
+            """,
+            includeSharpProofReference: false
+        );
         using var stream = new System.IO.MemoryStream();
         var emit = externalComp.Emit(stream);
+
         Assert.That(emit.Success, Is.True);
         stream.Position = 0;
         var metadataRef = MetadataReference.CreateFromStream(stream);
 
-        var tree = CSharpSyntaxTree.ParseText("""
+        var tree = CSharpSyntaxTree.ParseText(
+            """
             public static class Host
             {
                 public static ExternalLib.Money Target(int x) => x;
                 public static ExternalLib.Money? TargetNullable(int x) => x;
                 public static byte TargetNarrow(ExternalLib.Money m) => (byte)m;
             }
-            """);
-        var comp = CSharpCompilation.Create("Consumer", [tree], [.. externalComp.References, metadataRef],
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(comp.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+            """
+        );
+        var comp = CSharpCompilation.Create(
+            "Consumer",
+            [tree],
+            [.. externalComp.References, metadataRef],
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+
+        CompilationAssert.NoErrors(comp);
+
         var model = comp.GetSemanticModel(tree);
-        foreach (var methodSyntax in tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>())
+        foreach (
+            var methodSyntax in (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+                .DescendantNodes()
+                .OfType<MethodDeclarationSyntax>()
+        )
         {
             var symbol = model.GetDeclaredSymbol(methodSyntax)!;
             var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(methodSyntax, model)!;
             var factory = new IrFactory();
             var context = new TotalLoweringContext(factory, symbol) { Compilation = comp, AdmitsReferenceParameters = true };
-            var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null,
-                TestContext.CurrentContext.CancellationToken, static _ => null, opaqueCalls: true);
+            var lowered = RoslynProgramLowering.LowerCandidate(
+                graph,
+                context,
+                static _ => true,
+                null,
+                TestContext.CurrentContext.CancellationToken,
+                static _ => null,
+                opaqueCalls: true
+            );
             Assert.That(lowered.IsExact, Is.True, methodSyntax.Identifier.ValueText + ": " + lowered.Classification.Abstention);
         }
     }
 
-    // Array range slicing fault order matches RuntimeHelpers.GetSubArray:
-    // negative written bound throws ArgumentOutOfRange before null throws ArgumentNullException.
     [Test]
     public void ArrayRangeSliceFaultOrderMatchesRuntime()
     {
         using var subject = TypedProgramSubject.Create(
             "int Target(int mode, int start, int end) { int[] a = mode == 0 ? null : new int[3]; return a[start..end].Length; }",
-            admitsUnknownCalls: true);
+            admitsUnknownCalls: true
+        );
         var lowering = LowerClaim(subject);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
-        // Negative bound on null throws ArgumentOutOfRangeException first.
         Assert.That(subject.Execute(lowering, [0, -1, 1]).Exception?.Kind, Is.EqualTo(IrExceptionKind.ArgumentOutOfRange));
         Assert.That(subject.Execute(lowering, [0, 0, -1]).Exception?.Kind, Is.EqualTo(IrExceptionKind.ArgumentOutOfRange));
-        // Valid bounds on null throws ArgumentNullException (modeled as Unknown).
         Assert.That(subject.Execute(lowering, [0, 0, 1]).Exception?.Kind, Is.EqualTo(IrExceptionKind.Unknown));
-        // Out-of-bounds on non-null throws ArgumentOutOfRangeException.
         Assert.That(subject.Execute(lowering, [1, 0, 5]).Exception?.Kind, Is.EqualTo(IrExceptionKind.ArgumentOutOfRange));
         Assert.That(subject.Execute(lowering, [1, 2, 1]).Exception?.Kind, Is.EqualTo(IrExceptionKind.ArgumentOutOfRange));
-        // Valid slice reaches the allocation-may-happen / havoc approximation (no fault thrown).
         Assert.That(subject.Execute(lowering, [1, 1, 3]).Status, Is.Not.EqualTo(IrProgramExecutionStatus.Exception));
     }
 
-    // `^n` throws ArgumentOutOfRangeException for negative n and does not fault for non-negative n.
     [Test]
     public void FromEndIndexThrowsOnNegativeOnly()
     {
         using var subject = TypedProgramSubject.Create("System.Index Target(int n) => ^n;", admitsUnknownCalls: true);
         var lowering = LowerClaim(subject);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(subject.Execute(lowering, [-1]).Exception?.Kind, Is.EqualTo(IrExceptionKind.ArgumentOutOfRange));
         Assert.That(subject.Execute(lowering, [0]).Status, Is.Not.EqualTo(IrProgramExecutionStatus.Exception));
     }
 
-    // Array downcast null passes through as null, wrong type throws InvalidCastException.
     [Test]
     public void ArrayDowncastNullAndInvalidCastMatchRuntime()
     {
         using var subject = TypedProgramSubject.Create(
             "int Target(int x) { object o = x > 0 ? (object)new int[2] : x < 0 ? new object() : null; var a = (int[])o; return a == null ? 0 : 1; }",
-            admitsUnknownCalls: true);
+            admitsUnknownCalls: true
+        );
         var lowering = LowerClaim(subject);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
-        Assert.That(subject.Execute(lowering, [0]).ReturnValue?.IntegerData.SignedValue, Is.EqualTo(0));
+        Assert.That(subject.Execute(lowering, [0]).ReturnValue?.IntegerData.SignedValue, Is.Zero);
         Assert.That(subject.Execute(lowering, [-1]).Exception?.Kind, Is.EqualTo(IrExceptionKind.InvalidCast));
         Assert.That(subject.Execute(lowering, [1]).Status, Is.Not.EqualTo(IrProgramExecutionStatus.Exception));
     }
@@ -467,8 +575,10 @@ public sealed class W4CrashesAndExpressionLoweringTests
     {
         using var subject = TypedProgramSubject.Create(
             "int Target(int x) { object o = x == 0 ? null : new object(); return ((int[][])o).Length; }",
-            admitsUnknownCalls: true);
+            admitsUnknownCalls: true
+        );
         var lowering = LowerClaim(subject);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(subject.Execute(lowering, [0]).Exception?.Kind, Is.EqualTo(IrExceptionKind.NullReference));
         Assert.That(subject.Execute(lowering, [1]).Exception?.Kind, Is.EqualTo(IrExceptionKind.InvalidCast));
@@ -479,19 +589,27 @@ public sealed class W4CrashesAndExpressionLoweringTests
     {
         using var subject = TypedProgramSubject.Create(
             "SealedWithReq Target(SealedWithReq r) => r with { A = 1 }; public sealed record SealedWithReq(int A) { private SealedWithReq(SealedWithReq other) { A = other.A; } }",
-            admitsUnknownCalls: true);
-        // Simulate a copy constructor carrying a precondition (prepareCallee returns false).
+            admitsUnknownCalls: true
+        );
         subject.Context.AdmitsReferenceParameters = true;
-        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, subject.Context,
-            static frame => frame.Target.MethodKind != MethodKind.Constructor, null,
-            TestContext.CurrentContext.CancellationToken, static _ => null, opaqueCalls: true);
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            subject.Context,
+            static frame => frame.Target.MethodKind != MethodKind.Constructor,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            static _ => null,
+            opaqueCalls: true
+        );
+
         Assert.That(lowered.IsExact, Is.False);
     }
 
-    // Soundness boundaries & error-propagation paths stay closed.
     [TestCase("bool Target(System.Guid? a, nint x) => a == ((int)x == 0 ? (System.Guid?)null : null);")]
     [TestCase("bool Target(System.Guid? a, object o) => a == ((System.Guid?[][])o)[0][0];")]
-    [TestCase("SrcOp? Target(SrcOp? a, SrcOp? b) => a + b; public readonly struct SrcOp { public static SrcOp operator +(SrcOp x, SrcOp y) => x; }")]
+    [TestCase(
+        "SrcOp? Target(SrcOp? a, SrcOp? b) => a + b; public readonly struct SrcOp { public static SrcOp operator +(SrcOp x, SrcOp y) => x; }"
+    )]
     [TestCase("nint? Target(int? x) => x;")]
     [TestCase("double? Target(double? a, nint x) => a + (double)(int)x;")]
     [TestCase("double? Target(double? a, nint x) => (double)(int)x + a;")]
@@ -525,7 +643,9 @@ public sealed class W4CrashesAndExpressionLoweringTests
     public void RefusedAndErrorPropagatingShapesStayClosed(string member, bool opaqueCalls = true)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, admitsUnknownCalls: true);
+
         Assert.That(LowerClaim(subject, opaqueCalls).IsExact, Is.False);
     }
 
@@ -535,26 +655,45 @@ public sealed class W4CrashesAndExpressionLoweringTests
     public void TupleLiteralAndTupleRenameConversionsLowerExactly(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, admitsUnknownCalls: true);
         var lowering = LowerClaim(subject);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    [TestCase("async System.Threading.Tasks.Task Target(System.Func<decimal?, System.Threading.Tasks.Task> f, decimal? x) { await f(x++); }")]
-    [TestCase("async System.Threading.Tasks.Task Target(System.Func<System.Index?, System.Threading.Tasks.Task> f, int? x) { await f(x); }")]
-    [TestCase("async System.Threading.Tasks.Task<decimal?> Target(decimal? x) { return await System.Threading.Tasks.Task.FromResult(x++); }")]
-    [TestCase("async System.Threading.Tasks.Task<System.Index?> Target(int? x) { return await System.Threading.Tasks.Task.FromResult<System.Index?>(x); }")]
+    [TestCase(
+        "async System.Threading.Tasks.Task Target(System.Func<decimal?, System.Threading.Tasks.Task> f, decimal? x) { await f(x++); }"
+    )]
+    [TestCase(
+        "async System.Threading.Tasks.Task Target(System.Func<System.Index?, System.Threading.Tasks.Task> f, int? x) { await f(x); }"
+    )]
+    [TestCase(
+        "async System.Threading.Tasks.Task<decimal?> Target(decimal? x) { return await System.Threading.Tasks.Task.FromResult(x++); }"
+    )]
+    [TestCase(
+        "async System.Threading.Tasks.Task<System.Index?> Target(int? x) { return await System.Threading.Tasks.Task.FromResult<System.Index?>(x); }"
+    )]
     public void AwaitedUnsupportedOperandsPropagateAbstention(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, admitsUnknownCalls: true, admitsAsync: true);
+
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
     private static FrontendProgramLoweringResult LowerClaim(TypedProgramSubject subject, bool opaqueCalls = true)
     {
         subject.Context.AdmitsReferenceParameters = true;
-        return RoslynProgramLowering.LowerCandidate(subject.Graph, subject.Context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, static _ => null, opaqueCalls: opaqueCalls);
+        return RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            subject.Context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            static _ => null,
+            opaqueCalls: opaqueCalls
+        );
     }
 }

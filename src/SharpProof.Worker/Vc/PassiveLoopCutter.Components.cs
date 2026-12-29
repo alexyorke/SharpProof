@@ -12,8 +12,6 @@ internal sealed partial class PassiveLoopCutter
 
     private bool FindExceptionComponents()
     {
-        // Kosaraju's second, iterative walk uses the finished forward DFS.
-        // Every cyclic component is checked before any encoded graph grows.
         var visited = new HashSet<IrBlockId>();
         var immutable = new HashSet<IrVarId>();
         foreach (var parameter in _candidate.Parameters)

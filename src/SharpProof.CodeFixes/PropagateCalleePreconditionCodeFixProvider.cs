@@ -86,8 +86,6 @@ public sealed class PropagateCalleePreconditionCodeFixProvider : CodeFixProvider
         }
     }
 
-    // An explicit requirement may be the violated clause. Copying an
-    // unrelated attribute cannot fix it, even if every input is forwarded.
     private static async Task<bool> HasExplicitRequirementsAsync(IMethodSymbol method, Solution solution, CancellationToken cancellationToken)
     {
         foreach (var reference in (method.PartialImplementationPart ?? method).DeclaringSyntaxReferences)

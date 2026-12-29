@@ -32,10 +32,10 @@ internal sealed class FreeBsdHostContract
         this.loadLibrary = loadLibrary ?? NativeLibrary.Load;
     }
 
-    internal ContainerContractInfo ValidateRequired()
+    internal async Task<ContainerContractInfo> ValidateRequiredAsync(CancellationToken cancellationToken)
     {
         var rid = RequireRuntimeIdentifier();
-        using var catalog = ReadToolchain();
+        using var catalog = await ReadToolchainAsync(cancellationToken).ConfigureAwait(false);
         var root = catalog.RootElement;
         var z3 = root.GetProperty("z3");
         var native = z3.GetProperty(rid == "freebsd-arm64" ? "freebsdArm64" : "freebsdX64");
@@ -50,44 +50,46 @@ internal sealed class FreeBsdHostContract
             root.GetProperty("support").GetProperty("verifierPackageId").GetString()!);
     }
 
-    internal string ResolveZ3LibraryRequired()
+    internal async Task<string> ResolveZ3LibraryRequiredAsync(CancellationToken cancellationToken)
     {
-        var contract = ValidateRequired();
+        var contract = await ValidateRequiredAsync(cancellationToken).ConfigureAwait(false);
         var (tools, runtimeFolder) = GetPackageToolsDirectory();
         var library = Path.GetFullPath(Path.Combine(tools, "native", contract.Platform, "libz3.so"));
-        using var verifiedNative = NativePayloadCache.OpenVerifiedNativeLibrary(
+        await using var verifiedNative = await NativePayloadCache.OpenVerifiedNativeLibraryAsync(
             library,
             contract.Z3LibraryBytes,
             contract.Z3LibrarySha256,
             missingMessage: "The SharpProof FreeBSD Z3 native payload is missing.",
-            digestMismatchMessage: "The SharpProof FreeBSD Z3 native payload does not match its pinned digest.");
-        using var catalog = ReadToolchain();
+            digestMismatchMessage: "The SharpProof FreeBSD Z3 native payload does not match its pinned digest.",
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+        using var catalog = await ReadToolchainAsync(cancellationToken).ConfigureAwait(false);
         var managedPin = ReadPin(catalog.RootElement.GetProperty("z3"), "managedAssemblyBytes", "managedAssemblySha256");
-        ValidatePayload(PackageAssemblyResolver.ResolveManagedZ3Path(tools, runtimeFolder), managedPin, "managed");
+        await ValidatePayloadAsync(PackageAssemblyResolver.ResolveManagedZ3Path(tools, runtimeFolder), managedPin, "managed", cancellationToken).ConfigureAwait(false);
         return verifiedNative.Name;
     }
 
-    internal string GetZ3LibrarySha256Required()
+    internal async Task<string> GetZ3LibrarySha256RequiredAsync(CancellationToken cancellationToken)
     {
-        _ = ResolveZ3LibraryRequired();
-        return ValidateRequired().Z3LibrarySha256;
+        _ = await ResolveZ3LibraryRequiredAsync(cancellationToken).ConfigureAwait(false);
+        return (await ValidateRequiredAsync(cancellationToken).ConfigureAwait(false)).Z3LibrarySha256;
     }
 
-    internal IntPtr LoadZ3LibraryRequired()
+    internal async Task<IntPtr> LoadZ3LibraryRequiredAsync(CancellationToken cancellationToken)
     {
-        var library = ResolveZ3LibraryRequired();
-        var contract = ValidateRequired();
+        var library = await ResolveZ3LibraryRequiredAsync(cancellationToken).ConfigureAwait(false);
+        var contract = await ValidateRequiredAsync(cancellationToken).ConfigureAwait(false);
         var directory = NativeStagingDirectory.CreateSubdirectory();
         var snapshot = Path.Combine(directory.FullName, "libz3.so");
         try
         {
-            using (var source = new FileStream(library, FileMode.Open, FileAccess.Read, FileShare.Read))
-            using (var destination = new FileStream(snapshot, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            await using (var source = new FileStream(library, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            await using (var destination = new FileStream(snapshot, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous))
             {
-                source.CopyTo(destination);
+                await source.CopyToAsync(destination, cancellationToken).ConfigureAwait(false);
+                await destination.FlushAsync(cancellationToken).ConfigureAwait(false);
                 destination.Flush(flushToDisk: true);
             }
-            ValidatePayload(snapshot, (contract.Z3LibraryBytes, contract.Z3LibrarySha256), "native");
+            await ValidatePayloadAsync(snapshot, (contract.Z3LibraryBytes, contract.Z3LibrarySha256), "native", cancellationToken).ConfigureAwait(false);
 #if NET7_0_OR_GREATER
             if (!OperatingSystem.IsWindows())
             { File.SetUnixFileMode(snapshot, UnixFileMode.UserRead | UnixFileMode.UserExecute); }
@@ -142,14 +144,14 @@ internal sealed class FreeBsdHostContract
         return (bytes, digest);
     }
 
-    private static void ValidatePayload(string path, (long Bytes, string Sha256) pin, string kind)
+    private static async Task ValidatePayloadAsync(string path, (long Bytes, string Sha256) pin, string kind, CancellationToken cancellationToken)
     {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            using var sha = SHA256.Create();
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            var digest = await NativePayloadCache.ComputeSha256HexAsync(stream, cancellationToken).ConfigureAwait(false);
             if (stream.Length != pin.Bytes ||
-                !string.Equals(Convert.ToHexString(sha.ComputeHash(stream)), pin.Sha256, StringComparison.OrdinalIgnoreCase))
+                !string.Equals(digest, pin.Sha256, StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidDataException("The SharpProof FreeBSD Z3 " + kind + " payload does not match its pinned digest.");
             }
@@ -160,11 +162,11 @@ internal sealed class FreeBsdHostContract
         }
     }
 
-    private JsonDocument ReadToolchain()
+    private async Task<JsonDocument> ReadToolchainAsync(CancellationToken cancellationToken)
     {
-        using var stream = openToolchain() ??
+        await using var stream = openToolchain() ??
             throw new InvalidDataException("The SharpProof host assembly has no embedded toolchain contract.");
-        return JsonDocument.Parse(stream);
+        return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     private static Stream? OpenEmbeddedToolchain()

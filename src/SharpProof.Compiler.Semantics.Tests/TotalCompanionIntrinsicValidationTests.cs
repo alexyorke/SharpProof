@@ -14,8 +14,11 @@ internal sealed class TotalCompanionIntrinsicValidationTests
     [TestCase("", ContractBindingFailure.None)]
     public void CompanionDoesNotHideInvalidDirectIntrinsics(string statement, ContractBindingFailure expected)
     {
-        System.ArgumentNullException.ThrowIfNull(statement);
-        var compilation = TestCompilation.Create("TotalCompanionIntrinsics", $$"""
+        ArgumentNullException.ThrowIfNull(statement);
+
+        var compilation = TestCompilation.Create(
+            "TotalCompanionIntrinsics",
+            $$"""
             using SharpProof.Attributes;
             public static class Target {
                 public static int Read(int value) {
@@ -31,15 +34,19 @@ internal sealed class TotalCompanionIntrinsicValidationTests
                     return value;
                 }
             }
-            """);
-        TestCompilation.AssertNoErrors(compilation);
+            """
+        );
+        CompilationAssert.NoErrors(compilation);
         var method = compilation.GetTypeByMetadataName("Target")!.GetMembers("Read").OfType<IMethodSymbol>().Single();
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, method);
         var binder = new ContractBinder(compilation);
         var totalBinder = new TotalContractBinder(binder, factory);
+
         Assert.That(binder.Bind(method).Failure, Is.EqualTo(expected), "Legacy binding establishes the intrinsic policy.");
+
         var total = totalBinder.BindTotal(context);
+
         Assert.That(total.Failure, Is.EqualTo(expected));
         if (expected == ContractBindingFailure.None)
         {

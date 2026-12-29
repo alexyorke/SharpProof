@@ -10,6 +10,4 @@ using SharpProof.Ir;
 namespace SharpProof.Compiler.Semantics.Test;
 
 [TestFixture]
-public sealed class StaticCompilerFlowCaptureAdmissionTests
-{
-}
+public sealed class StaticCompilerFlowCaptureAdmissionTests { }

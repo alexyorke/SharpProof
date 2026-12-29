@@ -7,11 +7,12 @@ internal sealed partial class WorkerTests
 {
     [TestCase("System.ArgumentException", WorkerClaimOutcome.Proven)]
     [TestCase("System.ArithmeticException", WorkerClaimOutcome.Refuted)]
-    public async Task InstanceDelegateConstructionPreservesDeclaredExceptionBoundary(
-        string allowedException, WorkerClaimOutcome expected)
+    public async Task InstanceDelegateConstructionPreservesDeclaredExceptionBoundary(string allowedException, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(allowedException);
-        using var project = TestProject.Create($$"""
+        ArgumentNullException.ThrowIfNull(allowedException);
+
+        using var project = await TestProject.CreateAsync(
+            $$"""
             using SharpProof.Attributes;
             public class Receiver { public void Sink() { } }
             public static class Subject {
@@ -20,12 +21,14 @@ internal sealed partial class WorkerTests
                     return new System.Action(instance.Sink);
                 }
             }
-            """);
-        var request = project.CreateRequest(cacheEnabled: false);
+            """
+        );
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var claim = AssertClaimVerdict(response, expected, WorkerClaimReason.None);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));

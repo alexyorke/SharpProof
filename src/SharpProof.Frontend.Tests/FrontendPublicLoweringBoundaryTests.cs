@@ -9,13 +9,12 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class FrontendPublicLoweringBoundaryTests
 {
-
     [Test]
     public void EntryVariablesMatchTheActualCallableInputs()
     {
         using var subject = TypedProgramSubject.Create("int Target(int left, int right) => left + right;");
-        Assert.That(subject.Context.EntryVariables,
-            Is.EqualTo(subject.Context.Inputs.Select(binding => binding.Entry)));
+
+        Assert.That(subject.Context.EntryVariables, Is.EqualTo(subject.Context.Inputs.Select(binding => binding.Entry)));
         Assert.That(subject.Context.EntryVariables, Has.Length.EqualTo(2));
     }
 
@@ -23,8 +22,10 @@ public sealed class FrontendPublicLoweringBoundaryTests
     [TestCase("int Target(ref int x) => Read(ref (x)); static int Read(ref int value) => value;")]
     public void ParenthesizedReferenceUsesRemainOutsideReadOnlyParameterAdmission(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
+
         using var subject = TypedProgramSubject.Create(source);
+
         Assert.That(subject.Invoke([7]), Is.EqualTo(7));
         Assert.That(subject.Context.HasScalarSignature, Is.False);
         Assert.That(subject.Lower().IsExact, Is.False);

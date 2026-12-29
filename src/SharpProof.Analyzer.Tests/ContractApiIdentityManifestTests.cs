@@ -12,8 +12,7 @@ public sealed class ContractApiIdentityManifestTests
     [Test]
     public void SourceShadowedRuntimeClauseCreatesNoProofClaim()
     {
-        const string source =
-            """
+        const string source = """
             namespace SharpProof.Attributes {
                 public static class Contract {
                     public static void Requires(bool condition) {
@@ -31,23 +30,17 @@ public sealed class ContractApiIdentityManifestTests
                 }
             }
             """;
-        var compilation = AnalyzerTestHost.CreateCompilation(
-            source,
-            enabledIds: []);
+        var compilation = AnalyzerTestHost.CreateCompilation(source, enabledIds: []);
 
-        var result = new ClaimManifestBuilder(
-            compilation,
-            WorkerFeatureSet.Contracts).Build();
+        var result = new ClaimManifestBuilder(compilation, WorkerFeatureSet.Contracts).Build();
 
         Assert.That(result.Manifest.Claims, Is.Empty);
         Assert.That(result.Manifest.Callables, Has.Length.EqualTo(1));
+
         var callable = result.Manifest.Callables.Single();
-        Assert.That(
-            callable.SelectedFeatures,
-            Is.EqualTo(ImmutableArray.Create(WorkerSelectedFeature.Contracts)));
-        Assert.That(
-            callable.SelectionReasons,
-            Is.EqualTo(ImmutableArray.Create(WorkerSelectionReason.ExplicitAnnotation)));
+
+        Assert.That(callable.SelectedFeatures, Is.EqualTo(ImmutableArray.Create(WorkerSelectedFeature.Contracts)));
+        Assert.That(callable.SelectionReasons, Is.EqualTo(ImmutableArray.Create(WorkerSelectionReason.ExplicitAnnotation)));
         Assert.That(callable.ClaimIds, Is.Empty);
     }
 }

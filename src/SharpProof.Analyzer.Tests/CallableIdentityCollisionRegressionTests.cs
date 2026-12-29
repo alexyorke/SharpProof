@@ -21,7 +21,8 @@ public sealed class CallableIdentityCollisionRegressionTests
                 public static int Check(long value) => (int)value;
             }
             """,
-            []);
+            []
+        );
         var secondTree = CSharpSyntaxTree.ParseText(
             """
             using SharpProof.Attributes;
@@ -32,16 +33,17 @@ public sealed class CallableIdentityCollisionRegressionTests
             }
             """,
             (CSharpParseOptions)first.SyntaxTrees.Single().Options,
-            "B.cs");
+            "B.cs"
+        );
         var compilation = first.AddSyntaxTrees(secondTree);
 
         var result = new ClaimManifestBuilder(compilation).Build();
+
         Assert.That(result.Manifest.Callables, Has.Length.EqualTo(2));
         Assert.That(
-            result.Manifest.Callables.Select(static callable => callable.CallableId)
-                .Distinct(StringComparer.Ordinal)
-                .Count(),
-            Is.EqualTo(2));
+            result.Manifest.Callables.Select(static callable => callable.CallableId).Distinct(StringComparer.Ordinal).Count(),
+            Is.EqualTo(2)
+        );
     }
 
     [Test]
@@ -75,16 +77,17 @@ public sealed class CallableIdentityCollisionRegressionTests
                 public static int Invoke(delegate* unmanaged[Cdecl]<int> callback) => 0;
             }
             """,
-            []);
+            []
+        );
         compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true));
 
         var result = new ClaimManifestBuilder(compilation).Build();
         var callables = result.Manifest.Callables;
+
         Assert.That(callables, Has.Length.EqualTo(4));
         Assert.That(
-            callables.Select(static callable => callable.CallableId)
-                .Distinct(StringComparer.Ordinal)
-                .Count(),
-            Is.EqualTo(callables.Length));
+            callables.Select(static callable => callable.CallableId).Distinct(StringComparer.Ordinal).Count(),
+            Is.EqualTo(callables.Length)
+        );
     }
 }

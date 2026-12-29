@@ -3,8 +3,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// A cast, type test or array store that may ask an IDynamicInterfaceCastable
-// object for an interface runs that object's code.
 [TestFixture]
 public sealed class DynamicInterfaceCastLoweringTests
 {
@@ -47,7 +45,6 @@ public sealed class DynamicInterfaceCastLoweringTests
         "bool Target() => new Castable() is IFoo;",
     ];
 
-    // Each of these lowers only where an unknown call may stand for the check.
     private static readonly string[] AskingWithModels =
     [
         "void Target(IFoo f) { var a = new System.Collections.Generic.List<IFoo>(); a.Add(f); }",
@@ -80,6 +77,7 @@ public sealed class DynamicInterfaceCastLoweringTests
     {
         using var subject = TypedProgramSubject.Create(member + Types, admitsUnknownCalls: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(InterfaceCasts(subject, lowering), Is.Not.Empty.And.All.EqualTo(IrOpaqueCallEffects.All));
     }
@@ -89,6 +87,7 @@ public sealed class DynamicInterfaceCastLoweringTests
     {
         using var subject = TypedProgramSubject.Create(member + Types, admitsUnknownCalls: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(InterfaceCasts(subject, lowering), Is.Not.Empty);
     }
@@ -99,6 +98,7 @@ public sealed class DynamicInterfaceCastLoweringTests
     {
         using var subject = TypedProgramSubject.Create(member + Types, admitsUnknownCalls: true);
         var lowering = subject.LowerSourceCalls(false);
+
         Assert.That(lowering.IsExact, Is.False);
     }
 
@@ -107,14 +107,20 @@ public sealed class DynamicInterfaceCastLoweringTests
     {
         using var subject = TypedProgramSubject.Create(member + Types, admitsUnknownCalls: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(InterfaceCasts(subject, lowering), Is.Empty);
     }
 
     private static IrOpaqueCallEffects[] InterfaceCasts(TypedProgramSubject subject, FrontendProgramLoweringResult lowering)
     {
-        return [.. lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
-            .Where(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name) == "opaque-call:interface-cast")
-            .Select(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation))];
+        return
+        [
+            .. lowering
+                .Program.Blocks.SelectMany(static block => block.Instructions)
+                .OfType<IrCallInstruction>()
+                .Where(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name) == "opaque-call:interface-cast")
+                .Select(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation)),
+        ];
     }
 }

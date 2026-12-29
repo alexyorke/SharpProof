@@ -33,9 +33,6 @@ internal static partial class LauncherPresentation
         };
     }
 
-    // "postcondition of Counter.Next", "call precondition in Counter.Broken".
-    // The short source name is used when the compiler recorded one; the
-    // documentation ID otherwise.
     internal static string RefutedSubject(
         SharpProof.Worker.Protocol.WorkerClaimManifestEntry claim,
         SharpProof.Worker.Protocol.WorkerClaimResult result
@@ -52,8 +49,6 @@ internal static partial class LauncherPresentation
         };
     }
 
-    // Names the callee clause a call-precondition claim checks; the claim's
-    // location is the call.
     internal static string CallPreconditionDetail(
         SharpProof.Worker.Protocol.WorkerClaimManifestEntry claim
     )
@@ -94,8 +89,6 @@ internal static partial class LauncherPresentation
         };
     }
 
-    // A callable whose only gaps are timed-out call-precondition claims reports
-    // as warn-on-unknown would, so require-proven does not fail on machine load.
     internal static SharpProof.Worker.Protocol.WorkerVerifyPolicy TimingOnlyPolicy(
         SharpProof.Worker.Protocol.WorkerVerifyPolicy policy
     )

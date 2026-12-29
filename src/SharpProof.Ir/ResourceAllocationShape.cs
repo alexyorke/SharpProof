@@ -5,9 +5,6 @@ namespace SharpProof.Ir;
 internal enum ResourceAllocationKind { Unspecified, Array, Object, String, Box, Delegate, Closure }
 internal enum ResourceStorageKind { Unspecified, Byte, Word16, Word32, Word64, Reference, NativeInteger }
 
-// A fresh allocation's storage shape, not a producer-supplied byte verdict.
-// Object fields are distinct, non-overlapping instance slots without custom
-// layout or inherited payload. Closure bundles own one frame and one delegate.
 internal sealed class ResourceAllocationShape
 {
     internal const int ModelVersion = 1;

@@ -4,10 +4,6 @@ using System.Text;
 
 namespace SharpProof.Gates.Corpus;
 
-// Renders Corpus/verdicts-by-source.md: for each pinned source, how many
-// selected methods end in each verdict and, for Unknown, which diagnostic
-// explains it. The table is a function of the manifest and the snapshot, so
-// a test can reject a stale copy.
 internal static class OpenSourceReasonTable
 {
     internal const string FileName = "verdicts-by-source.md";
@@ -40,11 +36,6 @@ internal static class OpenSourceReasonTable
 
         var text = new StringBuilder();
         text.Append("# Verdicts and Unknown reasons by source\n\n");
-        text.Append("`corpus-update` writes this file from [oss-methods.json](oss-methods.json) and ");
-        text.Append("[expected.canonical.snapshot](expected.canonical.snapshot); a gate test rejects a stale copy. ");
-        text.Append("Do not edit it by hand. Each selected method is counted once. An Unknown is listed under its ");
-        text.Append("diagnostics; for SP0047 the row also names the reason the analysis stopped. ");
-        text.Append("[Unknown reasons](../../../docs/unknown-reasons.md) explains them.\n\n");
         text.Append("| Verdict or diagnostic | Total | ").AppendJoin(" | ", sources.Select(static id => $"`{id}`")).Append(" |\n");
         text.Append("| --- | ---: |").Insert(text.Length, " ---: |", sources.Length).Append('\n');
         var ordered = counts
@@ -67,7 +58,6 @@ internal static class OpenSourceReasonTable
         return text.ToString();
     }
 
-    // Verdict rows first, then Unknown reasons.
     private static int Rank(string row)
     {
         ArgumentNullException.ThrowIfNull(row);
@@ -108,8 +98,6 @@ internal static class OpenSourceReasonTable
         return reasons.IsEmpty ? Silent : string.Join(" + ", reasons);
     }
 
-    // A snapshot diagnostic is id@severity@location@base64-message. SP0047
-    // messages end in "': <reason>".
     private static string DescribeDiagnostic(string diagnostic)
     {
         ArgumentNullException.ThrowIfNull(diagnostic);

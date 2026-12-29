@@ -15,7 +15,7 @@ public sealed class ArrayResizeLoweringTests
 
     [TestCase(true)]
     [TestCase(false)]
-    public void ConditionalSizeOnThisFieldRequiresAModeledReceiver(bool modelReceiver)
+    public async Task ConditionalSizeOnThisFieldRequiresAModeledReceiver(bool modelReceiver)
     {
         const string source = """
             public class Box
@@ -29,37 +29,67 @@ public sealed class ArrayResizeLoweringTests
             """;
         var token = TestContext.CurrentContext.CancellationToken;
         var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
-        var compilation = CSharpCompilation.Create("Grow", [tree], TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var method = tree.GetRoot(token).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var compilation = CSharpCompilation.Create(
+            "Grow",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        var method = (await tree.GetRootAsync(token)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(method, token)!);
         if (modelReceiver)
-        { context.ModelReceiver(); }
+        {
+            context.ModelReceiver();
+        }
         var graph = ControlFlowGraph.Create(method, model, token)!;
         var lowering = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.EqualTo(modelReceiver), lowering.Classification.Abstention.ToString());
         if (!modelReceiver)
-        { return; }
+        {
+            return;
+        }
         var writes = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>();
+
         Assert.That(writes.Count(static write => write.Region == IrWriteRegion.Field && write.IsStore), Is.EqualTo(1));
     }
 
-    [TestCase("var b = new Box(); b.Values = new[] { x, 2 }; var old = b.Values; System.Array.Resize(ref b.Values, 3); b.Values[1] = 7; return old[1] + b.Values[0] + b.Values.Length;")]
-    [TestCase("var b = new Box(); b.Values = new[] { x, 2 }; var old = b.Values; System.Array.Resize(ref b.Values, 2); b.Values[1] = 7; return old[1];")]
+    [TestCase(
+        "var b = new Box(); b.Values = new[] { x, 2 }; var old = b.Values; System.Array.Resize(ref b.Values, 3); b.Values[1] = 7; return old[1] + b.Values[0] + b.Values.Length;"
+    )]
+    [TestCase(
+        "var b = new Box(); b.Values = new[] { x, 2 }; var old = b.Values; System.Array.Resize(ref b.Values, 2); b.Values[1] = 7; return old[1];"
+    )]
     [TestCase("var b = new Box(); b.Values = null; System.Array.Resize(ref b.Values, 0); return b.Values.Length;")]
-    [TestCase("var b = new Box(); b.Values = new[] { x }; System.Array.Resize(ref b.Values, (b.Values = new[] { 7, 8 }).Length); return b.Values[1];")]
-    [TestCase("var b = new Box(); b.Values = null; var first = b; var second = new Box(); second.Values = new int[2]; System.Array.Resize(ref b.Values, (b = second).Values.Length); return first.Values.Length * 10 + second.Values.Length;")]
-    [TestCase("var b = new Box(); b.Values = new[] { x }; var first = b; var second = new Box(); second.Values = new int[2]; System.Array.Resize(ref b.Values, (b = second).Values.Length); return first.Values.Length;")]
-    [TestCase("var b = new Box(); b.Values = new[] { x }; System.Array.Resize(newSize: 2, array: ref b.Values); return b.Values[0] + b.Values.Length;")]
-    [TestCase("var b = new Box(); b.Values = new[] { x }; try { System.Array.Resize(ref b.Values, 1 / x); } catch (System.DivideByZeroException) { return b.Values[0] + 10; } return b.Values.Length;")]
-    [TestCase("Box b = null; try { System.Array.Resize(ref b.Values, 1 / x); } catch (System.NullReferenceException) { return 1; } catch (System.DivideByZeroException) { return 2; } return 3;")]
-    [TestCase("Box b = null; try { System.Array.Resize(newSize: 1 / x, array: ref b.Values); } catch (System.NullReferenceException) { return 1; } catch (System.DivideByZeroException) { return 2; } return 3;")]
+    [TestCase(
+        "var b = new Box(); b.Values = new[] { x }; System.Array.Resize(ref b.Values, (b.Values = new[] { 7, 8 }).Length); return b.Values[1];"
+    )]
+    [TestCase(
+        "var b = new Box(); b.Values = null; var first = b; var second = new Box(); second.Values = new int[2]; System.Array.Resize(ref b.Values, (b = second).Values.Length); return first.Values.Length * 10 + second.Values.Length;"
+    )]
+    [TestCase(
+        "var b = new Box(); b.Values = new[] { x }; var first = b; var second = new Box(); second.Values = new int[2]; System.Array.Resize(ref b.Values, (b = second).Values.Length); return first.Values.Length;"
+    )]
+    [TestCase(
+        "var b = new Box(); b.Values = new[] { x }; System.Array.Resize(newSize: 2, array: ref b.Values); return b.Values[0] + b.Values.Length;"
+    )]
+    [TestCase(
+        "var b = new Box(); b.Values = new[] { x }; try { System.Array.Resize(ref b.Values, 1 / x); } catch (System.DivideByZeroException) { return b.Values[0] + 10; } return b.Values.Length;"
+    )]
+    [TestCase(
+        "Box b = null; try { System.Array.Resize(ref b.Values, 1 / x); } catch (System.NullReferenceException) { return 1; } catch (System.DivideByZeroException) { return 2; } return 3;"
+    )]
+    [TestCase(
+        "Box b = null; try { System.Array.Resize(newSize: 1 / x, array: ref b.Values); } catch (System.NullReferenceException) { return 1; } catch (System.DivideByZeroException) { return 2; } return 3;"
+    )]
     public void ResizingFieldsMatchesTheRuntime(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
+
         using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " }", Box);
         var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         foreach (var input in new[] { 0, 1, 2, 3 })
         {
@@ -75,13 +105,18 @@ public sealed class ArrayResizeLoweringTests
     public void FieldWritebackNamesItsReceiverAndRunsOnlyOnThePublishPath(string member, bool parameter)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member, Box);
         var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var region = parameter ? IrWriteRegion.Parameter : IrWriteRegion.Field;
         var publish = lowering.Program.Blocks.Single(block =>
-            block.Name is { } name && subject.Factory.GetString(name) == "array-resize:publish");
+            block.Name is { } name && subject.Factory.GetString(name) == "array-resize:publish"
+        );
         var writes = publish.Instructions.OfType<IrWriteInstruction>().Where(write => write.Region == region && write.IsStore).ToArray();
+
         Assert.That(writes, Has.Length.EqualTo(1));
     }
 
@@ -97,8 +132,10 @@ public sealed class ArrayResizeLoweringTests
     public void ResizingLocalsMatchesTheRuntime(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
+
         using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " }");
         var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         foreach (var input in new[] { 0, 1, 2, 3 })
         {
@@ -112,7 +149,8 @@ public sealed class ArrayResizeLoweringTests
     [Test]
     public void ASizeFaultLeavesTheLocalUntouched()
     {
-        using var subject = TypedProgramSubject.Create("""
+        using var subject = TypedProgramSubject.Create(
+            """
             int Target(int x)
             {
                 var a = new[] { 2 };
@@ -120,8 +158,10 @@ public sealed class ArrayResizeLoweringTests
                 catch (System.DivideByZeroException) { return a[0]; }
                 return a.Length;
             }
-            """);
+            """
+        );
         var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(subject.Execute(lowering, [0]).ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(2)));
     }
@@ -131,27 +171,43 @@ public sealed class ArrayResizeLoweringTests
     {
         using var subject = TypedProgramSubject.Create("void Target(int n) { int[] a = null; System.Array.Resize(ref a, n); }");
         var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(subject.Invoke([-1]), Is.TypeOf<ArgumentOutOfRangeException>());
+
         var throws = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrThrowInstruction>();
+
         Assert.That(throws.Any(static instruction => instruction.ExceptionKind == IrExceptionKind.ArgumentOutOfRange), Is.True);
     }
 
     [TestCase("int Target<T>(T[] source) { var local = source; System.Array.Resize(ref local, 2); return local.Length; }")]
-    [TestCase("int Target<T>(Container<T> box) { System.Array.Resize(ref box.Items, 2); return box.Items.Length; } public class Container<T> { public T[] Items; }")]
-    [TestCase("int Target(Entry[] source) { var local = source; System.Array.Resize(ref local, 2); return local.Length; } public struct Entry { public int X; }")]
-    [TestCase("int Target(Container box) { System.Array.Resize(ref box.Items, 2); return box.Items.Length; } public class Container { public Entry[] Items; } public struct Entry { public object Value; }")]
+    [TestCase(
+        "int Target<T>(Container<T> box) { System.Array.Resize(ref box.Items, 2); return box.Items.Length; } public class Container<T> { public T[] Items; }"
+    )]
+    [TestCase(
+        "int Target(Entry[] source) { var local = source; System.Array.Resize(ref local, 2); return local.Length; } public struct Entry { public int X; }"
+    )]
+    [TestCase(
+        "int Target(Container box) { System.Array.Resize(ref box.Items, 2); return box.Items.Length; } public class Container { public Entry[] Items; } public struct Entry { public object Value; }"
+    )]
     [TestCase("int Target(float[] source) { var local = source; System.Array.Resize(ref local, 2); return local.Length; }")]
-    [TestCase("int Target(Container box) { System.Array.Resize(ref box.Items, 2); return box.Items.Length; } public class Container { public double[] Items; }")]
+    [TestCase(
+        "int Target(Container box) { System.Array.Resize(ref box.Items, 2); return box.Items.Length; } public class Container { public double[] Items; }"
+    )]
     public void OpaqueCopiesRetainAnElementEffectWithoutInventingValues(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member);
         var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var copy = lowering.Program.Blocks.Single(block =>
-            block.Name is { } name && subject.Factory.GetString(name) == "array-resize:copy");
+            block.Name is { } name && subject.Factory.GetString(name) == "array-resize:copy"
+        );
         var write = copy.Instructions.OfType<IrWriteInstruction>().Single();
+
         Assert.That(write.Region, Is.EqualTo(IrWriteRegion.Element));
         Assert.That(write.IsStore, Is.False);
         Assert.That(write.Target, Is.Not.Null);
@@ -162,16 +218,26 @@ public sealed class ArrayResizeLoweringTests
     public void StaticResizeWritesOnlyOnPublication(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member);
         var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var publish = lowering.Program.Blocks.Single(block =>
-            block.Name is { } name && subject.Factory.GetString(name) == "array-resize:publish");
+            block.Name is { } name && subject.Factory.GetString(name) == "array-resize:publish"
+        );
         var write = publish.Instructions.OfType<IrWriteInstruction>().Single();
+
         Assert.That(write.Region, Is.EqualTo(IrWriteRegion.Static));
         Assert.That(write.IsStore, Is.False);
-        Assert.That(lowering.Program.Blocks.SelectMany(static block => block.Instructions)
-            .OfType<IrWriteInstruction>().Count(static w => w.Region == IrWriteRegion.Static), Is.EqualTo(1));
+        Assert.That(
+            lowering
+                .Program.Blocks.SelectMany(static block => block.Instructions)
+                .OfType<IrWriteInstruction>()
+                .Count(static w => w.Region == IrWriteRegion.Static),
+            Is.EqualTo(1)
+        );
     }
 
     [TestCase("void Target(int[] a) { System.Array.Resize(ref a, 1); }")]
@@ -179,8 +245,12 @@ public sealed class ArrayResizeLoweringTests
     [TestCase("void Target() { System.Array.Resize(ref Values, 1); } static volatile int[] Values;")]
     [TestCase("void Target(B b) { System.Array.Resize(ref b.Values, 1); } public struct B { public int[] Values; }")]
     [TestCase("void Target(B b) { System.Array.Resize(ref b.Values, 1); } public class B { public volatile int[] Values; }")]
-    [TestCase("void Target(B b) { System.Array.Resize(ref __refvalue(__makeref(b), B).Values, 1); } public class B { public int[] Values; }")]
-    [TestCase("void Target(B b) { System.Array.Resize(newSize: 1, array: ref __refvalue(__makeref(b), B).Values); } public class B { public int[] Values; }")]
+    [TestCase(
+        "void Target(B b) { System.Array.Resize(ref __refvalue(__makeref(b), B).Values, 1); } public class B { public int[] Values; }"
+    )]
+    [TestCase(
+        "void Target(B b) { System.Array.Resize(newSize: 1, array: ref __refvalue(__makeref(b), B).Values); } public class B { public int[] Values; }"
+    )]
     [TestCase("void Target() { var a = new int[1]; ref var alias = ref a; System.Array.Resize(ref alias, 2); }")]
     [TestCase("void Target() { int[][] a = null; System.Array.Resize(ref a, 1); }")]
     [TestCase("void Target() { decimal[] a = null; System.Array.Resize(ref a, 1); }")]
@@ -190,7 +260,9 @@ public sealed class ArrayResizeLoweringTests
     public void UnsupportedStorageElementsAndSizesKeepTheirRefusal(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member);
+
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
     }
 }

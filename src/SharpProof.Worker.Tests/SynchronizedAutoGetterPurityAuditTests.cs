@@ -1,5 +1,5 @@
-using System.Collections.Immutable;
 using System.Buffers.Binary;
+using System.Collections.Immutable;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
@@ -18,45 +18,51 @@ using Program = SharpProof.Worker.Launcher.Program;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class SynchronizedAutoGetterPurityAuditTests
 {
-    private const string SubjectTemplate = """
-        using System.Runtime.CompilerServices;
-        using SharpProof.Attributes;
+    private const string SubjectTemplate =
+        """
+            using System.Runtime.CompilerServices;
+            using SharpProof.Attributes;
 
-        public sealed class Subject
-        {
-            public Subject() { Value = 123; }
-
-            public int Value
+            public sealed class Subject
             {
-                [EnforcePure]
-                [MethodImpl(__METHOD_IMPL_OPTIONS__)]
-                get;
+                public Subject() { Value = 123; }
+
+                public int Value
+                {
+                    [EnforcePure]
+                    [MethodImpl(__METHOD_IMPL_OPTIONS__)]
+                    get;
+                }
             }
-        }
-        """ + "\n";
+            """ + "\n";
 
     [TestCase(false)]
     [TestCase(true)]
     public async Task SelectedAutoGetterFlagsMatchNativePurity(bool synchronized)
     {
-        var options = synchronized ? "MethodImplOptions.NoInlining | MethodImplOptions.Synchronized"
-            : "MethodImplOptions.NoInlining";
+        var options = synchronized ? "MethodImplOptions.NoInlining | MethodImplOptions.Synchronized" : "MethodImplOptions.NoInlining";
         var source = SubjectTemplate.Replace("__METHOD_IMPL_OPTIONS__", options, StringComparison.Ordinal);
         var sourceHash = Hash(Encoding.UTF8.GetBytes(source).ToImmutableArray());
         var repositoryRoot = Environment.GetEnvironmentVariable("SHARPPROOF_REPO_ROOT");
+
         Assert.That(repositoryRoot, Is.Not.Null.And.Not.Empty);
+
         var caseName = synchronized ? "synchronized" : "no-inlining-control";
-        var evidenceDirectory = Path.Combine(repositoryRoot!, "artifacts", "correctness", "synchronized-auto-getter-purity-audit",
-            caseName + "-" + Guid.NewGuid().ToString("N"));
+        var evidenceDirectory = Path.Combine(
+            repositoryRoot!,
+            "artifacts",
+            "correctness",
+            "synchronized-auto-getter-purity-audit",
+            caseName + "-" + Guid.NewGuid().ToString("N")
+        );
         Directory.CreateDirectory(evidenceDirectory);
-        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "subject-source.cs"), source);
+        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "subject-source.cs"), source, TestContext.CurrentContext.CancellationToken);
 
         var compilation = TestCompilation.CreateExact("SynchronizedAutoGetterPurity_" + caseName, [("Subject.cs", source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Release));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
         var accessorSyntax = root.DescendantNodes().OfType<AccessorDeclarationSyntax>().Single();
@@ -67,6 +73,7 @@ public sealed class SynchronizedAutoGetterPurityAuditTests
         var getterSymbol = propertySymbol.GetMethod!;
         var sourceField = subjectSymbol.GetMembers().OfType<IFieldSymbol>().Single();
         var expectedFlags = synchronized ? 40 : 8;
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(accessorSyntax.Kind(), Is.EqualTo(SyntaxKind.GetAccessorDeclaration));
@@ -88,9 +95,12 @@ public sealed class SynchronizedAutoGetterPurityAuditTests
         }
 
         var discovery = new ClaimManifestBuilder(compilation).Build();
+
         Assert.That(discovery.Targets, Has.Count.EqualTo(1));
+
         var target = discovery.Targets.Single().Value;
         var accessorId = target.Entry.CallableId;
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(SymbolEqualityComparer.Default.Equals(target.Method, getterSymbol), Is.True);
@@ -102,35 +112,45 @@ public sealed class SynchronizedAutoGetterPurityAuditTests
             Assert.That(discovery.Manifest.Claims, Has.Length.EqualTo(1));
             Assert.That(discovery.Manifest.Claims.Single().CallableId, Is.EqualTo(accessorId));
         }
-        await Save(evidenceDirectory, "source-bindings.json", new
-        {
-            SourceSha256 = sourceHash,
-            CallableId = accessorId,
-            Symbol = getterSymbol.ToDisplayString(),
-            MethodKind = getterSymbol.MethodKind.ToString(),
-            getterSymbol.MetadataName,
-            RawImplementationFlags = (int)getterSymbol.MethodImplementationFlags,
-            AccessorSyntaxKind = accessorSyntax.Kind().ToString(),
-            accessorSyntax.SpanStart,
-            SpanLength = accessorSyntax.Span.Length,
-            AutoGetter = accessorSyntax.Body == null && accessorSyntax.ExpressionBody == null,
-            SourceBackingField = sourceField.MetadataName,
-            SourceBackingFieldReadOnly = sourceField.IsReadOnly,
-            SelectedClaimId = discovery.Manifest.Claims.Single().ClaimId
-        });
+        await SaveAsync(
+            evidenceDirectory,
+            "source-bindings.json",
+            new
+            {
+                SourceSha256 = sourceHash,
+                CallableId = accessorId,
+                Symbol = getterSymbol.ToDisplayString(),
+                MethodKind = getterSymbol.MethodKind.ToString(),
+                getterSymbol.MetadataName,
+                RawImplementationFlags = (int)getterSymbol.MethodImplementationFlags,
+                AccessorSyntaxKind = accessorSyntax.Kind().ToString(),
+                accessorSyntax.SpanStart,
+                SpanLength = accessorSyntax.Span.Length,
+                AutoGetter = accessorSyntax.Body == null && accessorSyntax.ExpressionBody == null,
+                SourceBackingField = sourceField.MetadataName,
+                SourceBackingFieldReadOnly = sourceField.IsReadOnly,
+                SelectedClaimId = discovery.Manifest.Claims.Single().ClaimId,
+            }
+        );
 
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
-        await Save(evidenceDirectory, "emission.json", new
-        {
-            SourceSha256 = sourceHash,
-            Optimization = compilation.Options.OptimizationLevel.ToString(),
-            emission.Success,
-            Diagnostics = emission.Diagnostics.Select(diagnostic => diagnostic.ToString()).ToImmutableArray()
-        });
+        await SaveAsync(
+            evidenceDirectory,
+            "emission.json",
+            new
+            {
+                SourceSha256 = sourceHash,
+                Optimization = compilation.Options.OptimizationLevel.ToString(),
+                emission.Success,
+                Diagnostics = emission.Diagnostics.Select(diagnostic => diagnostic.ToString()).ToImmutableArray(),
+            }
+        );
+
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
+
         var imageBytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
-        await File.WriteAllBytesAsync(Path.Combine(evidenceDirectory, "emitted-subject.dll"), imageBytes.AsMemory());
+        await File.WriteAllBytesAsync(Path.Combine(evidenceDirectory, "emitted-subject.dll"), imageBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         image.Position = 0;
         var loadContext = new AssemblyLoadContext("SynchronizedAutoGetterPurity_" + Guid.NewGuid().ToString("N"), isCollectible: true);
         RuntimeObservation runtimeObservation;
@@ -139,8 +159,11 @@ public sealed class SynchronizedAutoGetterPurityAuditTests
             var subject = loadContext.LoadFromStream(image).GetType("Subject")!;
             var property = subject.GetProperty("Value", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)!;
             var getter = property.GetMethod!;
-            var fields = subject.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static |
-                BindingFlags.DeclaredOnly).ToImmutableArray();
+            var fields = subject
+                .GetFields(
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly
+                )
+                .ToImmutableArray();
             Assert.That(fields, Has.Length.EqualTo(1));
             var field = fields.Single();
             var il = (getter.GetMethodBody()!.GetILAsByteArray()!).ToImmutableArray();
@@ -151,26 +174,41 @@ public sealed class SynchronizedAutoGetterPurityAuditTests
             var instance = Activator.CreateInstance(subject)!;
             var execute = getter.CreateDelegate<Func<int>>(instance);
             ImmutableArray<int> returnValues = [execute(), execute(), execute()];
-            runtimeObservation = new((int)flags, flags.ToString(), getter.MetadataToken, field.MetadataToken, ilFieldToken,
-                field.Name, field.IsInitOnly, field.IsStatic, subject.TypeInitializer != null, returnValues,
-                Convert.ToHexStringLower(il.AsSpan()), subject.Module.ModuleVersionId.ToString("D"));
-            await Save(evidenceDirectory, "runtime-observations.json", new
-            {
-                SourceSha256 = sourceHash,
-                EmittedPeSha256 = Hash(imageBytes),
-                CallableId = accessorId,
-                Case = caseName,
-                ExpectedSynchronized = synchronized,
-                Runtime = RuntimeInformation.FrameworkDescription,
-                RuntimeVersion = Environment.Version.ToString(),
-                Architecture = RuntimeInformation.ProcessArchitecture.ToString(),
-                Optimization = compilation.Options.OptimizationLevel.ToString(),
-                TypedInvocation = "Closed Func<int> bound to the emitted Subject instance",
-                Observation = runtimeObservation,
-                SynchronizationBasis = "Reflected Synchronized flag and CLR runtime source semantics; no contention or timing observation.",
-                ClrSource = "https://github.com/dotnet/runtime/blob/v9.0.0/src/coreclr/jit/flowgraph.cpp#L1572-L1588",
-                RuntimeLimit = "Runtime identity is recorded. The reference CLR source is v9.0.0; no JIT machine-code disassembly is performed."
-            });
+            runtimeObservation = new(
+                (int)flags,
+                flags.ToString(),
+                getter.MetadataToken,
+                field.MetadataToken,
+                ilFieldToken,
+                field.Name,
+                field.IsInitOnly,
+                field.IsStatic,
+                subject.TypeInitializer != null,
+                returnValues,
+                Convert.ToHexStringLower(il.AsSpan()),
+                subject.Module.ModuleVersionId.ToString("D")
+            );
+            await SaveAsync(
+                evidenceDirectory,
+                "runtime-observations.json",
+                new
+                {
+                    SourceSha256 = sourceHash,
+                    EmittedPeSha256 = Hash(imageBytes),
+                    CallableId = accessorId,
+                    Case = caseName,
+                    ExpectedSynchronized = synchronized,
+                    Runtime = RuntimeInformation.FrameworkDescription,
+                    RuntimeVersion = Environment.Version.ToString(),
+                    Architecture = RuntimeInformation.ProcessArchitecture.ToString(),
+                    Optimization = compilation.Options.OptimizationLevel.ToString(),
+                    TypedInvocation = "Closed Func<int> bound to the emitted Subject instance",
+                    Observation = runtimeObservation,
+                    SynchronizationBasis = "Reflected Synchronized flag and CLR runtime source semantics; no contention or timing observation.",
+                    ClrSource = "https://github.com/dotnet/runtime/blob/v9.0.0/src/coreclr/jit/flowgraph.cpp#L1572-L1588",
+                    RuntimeLimit = "Runtime identity is recorded. The reference CLR source is v9.0.0; no JIT machine-code disassembly is performed.",
+                }
+            );
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(compilation.Options.OptimizationLevel, Is.EqualTo(OptimizationLevel.Release));
@@ -202,55 +240,91 @@ public sealed class SynchronizedAutoGetterPurityAuditTests
             loadContext.Unload();
         }
 
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
-        using var project = new ShadowTestProject(artifact, cacheEnabled: false);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
+        using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         artifact = project.Artifact;
-        var manifestBytes = Encoding.UTF8.GetBytes(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
-        await File.WriteAllBytesAsync(Path.Combine(evidenceDirectory, "compiler-manifest.json"), manifestBytes.AsMemory());
-        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "worker-request.json"),
-            WorkerProtocolJson.SerializeRequest(project.Request) + "\n");
+        var manifestBytes = Encoding
+            .UTF8.GetBytes(
+                CompilerManifestArtifactJson.SerializeProducerValidated(
+                    artifact,
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                )
+            )
+            .ToImmutableArray();
+        await File.WriteAllBytesAsync(Path.Combine(evidenceDirectory, "compiler-manifest.json"), manifestBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(
+            Path.Combine(evidenceDirectory, "worker-request.json"),
+            WorkerProtocolJson.SerializeRequest(project.Request) + "\n"
+, TestContext.CurrentContext.CancellationToken        );
+
         Assert.That(Hash(manifestBytes), Is.EqualTo(project.Request.CompilerManifest.Sha256));
+
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "worker-response.json"),
-            WorkerProtocolJson.SerializeResponse(response) + "\n");
-        var validation = WorkerProtocolJson.ValidateForRequest(response, WorkerProtocolJson.ComputeRequestHash(project.Request),
-            Program.ComputeExpectedInputHash(project.Request, manifestBytes), artifact.Manifest, project.Request, Program.ExpectedVersions());
-        await Save(evidenceDirectory, "native-observations.json", new
-        {
-            SourceSha256 = sourceHash,
-            EmittedPeSha256 = Hash(imageBytes),
-            Case = caseName,
-            CallableId = accessorId,
-            SameCompilationForClrAndNative = true,
-            CapturedTotal = artifact.Callables.Single().Total != null,
-            ReflectedImplementationFlags = runtimeObservation.ImplementationFlags,
-            CacheEnabled = project.Request.Cache.Enabled,
-            Budgets = project.Request.Budgets,
-            RunStatus = response.RunStatus.ToString(),
-            FailureReason = response.FailureReason.ToString(),
-            ProtocolValid = validation.IsValid,
-            ProtocolErrors = validation.Errors,
-            response.Errors,
-            ManifestClaims = artifact.Manifest.Claims.Select(claim => new
+        await File.WriteAllTextAsync(
+            Path.Combine(evidenceDirectory, "worker-response.json"),
+            WorkerProtocolJson.SerializeResponse(response) + "\n"
+, TestContext.CurrentContext.CancellationToken        );
+        var validation = WorkerProtocolJson.ValidateForRequest(
+            response,
+            WorkerProtocolJson.ComputeRequestHash(project.Request),
+            await Program.ComputeExpectedInputHashAsync(project.Request, manifestBytes, TestContext.CurrentContext.CancellationToken),
+            artifact.Manifest,
+            project.Request,
+            await Program.ExpectedVersionsAsync(TestContext.CurrentContext.CancellationToken)
+        );
+        await SaveAsync(
+            evidenceDirectory,
+            "native-observations.json",
+            new
             {
-                claim.ClaimId,
-                claim.CallableId,
-                Kind = claim.Kind.ToString(),
-                ContractKind = claim.EffectContractKind.ToString()
-            }).ToImmutableArray(),
-            Claims = response.ClaimResults.Select(claim => new
-            {
-                claim.ClaimId,
-                Outcome = claim.Outcome.ToString(),
-                Reason = claim.Reason.ToString(),
-                EffectCertainty = claim.EffectCertainty.ToString(),
-                Vacuity = claim.Vacuity.ToString()
-            }).ToImmutableArray(),
-            FrozenExpectation = synchronized ? "The selected synchronized auto getter cannot be Proven EnforcePure."
-                : "The NoInlining-only selected auto getter remains Proven EnforcePure with complete native may-effect evidence."
-        });
+                SourceSha256 = sourceHash,
+                EmittedPeSha256 = Hash(imageBytes),
+                Case = caseName,
+                CallableId = accessorId,
+                SameCompilationForClrAndNative = true,
+                CapturedTotal = artifact.Callables.Single().Total != null,
+                ReflectedImplementationFlags = runtimeObservation.ImplementationFlags,
+                CacheEnabled = project.Request.Cache.Enabled,
+                Budgets = project.Request.Budgets,
+                RunStatus = response.RunStatus.ToString(),
+                FailureReason = response.FailureReason.ToString(),
+                ProtocolValid = validation.IsValid,
+                ProtocolErrors = validation.Errors,
+                response.Errors,
+                ManifestClaims = artifact
+                    .Manifest.Claims.Select(claim => new
+                    {
+                        claim.ClaimId,
+                        claim.CallableId,
+                        Kind = claim.Kind.ToString(),
+                        ContractKind = claim.EffectContractKind.ToString(),
+                    })
+                    .ToImmutableArray(),
+                Claims = response
+                    .ClaimResults.Select(claim => new
+                    {
+                        claim.ClaimId,
+                        Outcome = claim.Outcome.ToString(),
+                        Reason = claim.Reason.ToString(),
+                        EffectCertainty = claim.EffectCertainty.ToString(),
+                        Vacuity = claim.Vacuity.ToString(),
+                    })
+                    .ToImmutableArray(),
+                FrozenExpectation = synchronized
+                    ? "The selected synchronized auto getter cannot be Proven EnforcePure."
+                    : "The NoInlining-only selected auto getter remains Proven EnforcePure with complete native may-effect evidence.",
+            }
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(validation.IsValid, Is.True, JsonSerializer.Serialize(validation.Errors));
@@ -275,8 +349,11 @@ public sealed class SynchronizedAutoGetterPurityAuditTests
             Assert.That(claim.Vacuity, Is.EqualTo(WorkerVacuityKind.None));
             if (synchronized)
             {
-                Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven),
-                    "CLR synchronization is excluded by EnforcePure, including the selected auto getter entry.");
+                Assert.That(
+                    claim.Outcome,
+                    Is.Not.EqualTo(WorkerClaimOutcome.Proven),
+                    "CLR synchronization is excluded by EnforcePure, including the selected auto getter entry."
+                );
             }
             else
             {
@@ -292,26 +369,42 @@ public sealed class SynchronizedAutoGetterPurityAuditTests
     private static string Hash(ImmutableArray<byte> value)
     {
         if (value.IsDefault)
-        { throw new ArgumentNullException(nameof(value)); }
+        {
+            throw new ArgumentNullException(nameof(value));
+        }
         return Convert.ToHexStringLower(SHA256.HashData(value.AsSpan()));
     }
 
-    private static Task Save(string directory, string name, object value)
+    private static Task SaveAsync(string directory, string name, object value)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(value);
-        return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n");
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(value);
+        return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n", TestContext.CurrentContext.CancellationToken);
     }
 
-    private sealed record RuntimeObservation(int RawImplementationFlags, string ImplementationFlags, int GetterMetadataToken,
-        int BackingFieldMetadataToken, int IlFieldToken, string BackingFieldName, bool BackingFieldReadOnly,
-        bool BackingFieldStatic, bool HasTypeInitializer, ImmutableArray<int> ReturnValues, string IlHex, string ModuleVersionId)
+    private sealed record RuntimeObservation(
+        int RawImplementationFlags,
+        string ImplementationFlags,
+        int GetterMetadataToken,
+        int BackingFieldMetadataToken,
+        int IlFieldToken,
+        string BackingFieldName,
+        bool BackingFieldReadOnly,
+        bool BackingFieldStatic,
+        bool HasTypeInitializer,
+        ImmutableArray<int> ReturnValues,
+        string IlHex,
+        string ModuleVersionId
+    )
     {
-        public string ImplementationFlags { get; init; } = ImplementationFlags ?? throw new System.ArgumentNullException(nameof(ImplementationFlags));
-        public string BackingFieldName { get; init; } = BackingFieldName ?? throw new System.ArgumentNullException(nameof(BackingFieldName));
+        public string ImplementationFlags { get; init; } =
+            ImplementationFlags ?? throw new System.ArgumentNullException(nameof(ImplementationFlags));
+        public string BackingFieldName { get; init; } =
+            BackingFieldName ?? throw new System.ArgumentNullException(nameof(BackingFieldName));
         public string IlHex { get; init; } = IlHex ?? throw new System.ArgumentNullException(nameof(IlHex));
         public string ModuleVersionId { get; init; } = ModuleVersionId ?? throw new System.ArgumentNullException(nameof(ModuleVersionId));
-        public ImmutableArray<int> ReturnValues { get; init; } = ReturnValues.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(ReturnValues)) : ReturnValues;
+        public ImmutableArray<int> ReturnValues { get; init; } =
+            ReturnValues.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(ReturnValues)) : ReturnValues;
     }
 }

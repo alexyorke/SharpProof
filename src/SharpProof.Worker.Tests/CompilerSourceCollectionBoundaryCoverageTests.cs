@@ -16,26 +16,34 @@ public sealed class CompilerSourceCollectionBoundaryCoverageTests
     [TestCase(0, true)]
     [TestCase(4089, false)]
     [TestCase(4090, false)]
-    public void ActualTupleDeconstructionUsesTheRemainingOperationBudget(int emptyStatements, bool expectedComplete)
+    public async Task ActualTupleDeconstructionUsesTheRemainingOperationBudget(int emptyStatements, bool expectedComplete)
     {
-        var source = "#undef SHARPPROOF_CONTRACTS\nusing SharpProof.Attributes; public static class Subject { " +
-            "public static int Root((int,int) pair) { Contract.Ensures(Contract.Result<int>()==1); int a,b; (a,b)=pair;" +
-            new string(';', emptyStatements) + "return 1; } }";
+        var source =
+            "#undef SHARPPROOF_CONTRACTS\nusing SharpProof.Attributes; public static class Subject { "
+            + "public static int Root((int,int) pair) { Contract.Ensures(Contract.Result<int>()==1); int a,b; (a,b)=pair;"
+            + new string(';', emptyStatements)
+            + "return 1; } }";
         var compilation = TestCompilation.CreateExact("DeconstructionCollectionBoundary", [("deconstruction.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         EmitAndInvoke(compilation, [(3, 4)]);
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot();
+        var syntax = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
         var model = compilation.GetSemanticModel(tree);
         var declaration = syntax.DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var assignment = syntax.DescendantNodes().OfType<AssignmentExpressionSyntax>().Single();
+
         Assert.That(model.GetOperation(assignment), Is.InstanceOf<IDeconstructionAssignmentOperation>());
+
         var information = model.GetDeconstructionInfo(assignment);
+
         Assert.That(information.Method, Is.Null);
         Assert.That(information.Nested, Has.Length.EqualTo(2));
         Assert.That(information.Nested.All(item => item.Method == null && item.Nested.IsEmpty), Is.True);
+
         var operation = model.GetOperation(declaration);
+
         Assert.That(operation, Is.InstanceOf<IMethodBodyOperation>());
+
         var pending = ImmutableStack<IOperation>.Empty.Push(operation!);
         var rank = 0;
         while (!pending.IsEmpty)
@@ -43,16 +51,23 @@ public sealed class CompilerSourceCollectionBoundaryCoverageTests
             pending = pending.Pop(out var current);
             rank++;
             if (current is IDeconstructionAssignmentOperation)
-            { break; }
+            {
+                break;
+            }
             foreach (var child in current.ChildOperations)
-            { pending = pending.Push(child); }
+            {
+                pending = pending.Push(child);
+            }
         }
+
         Assert.That(rank, Is.EqualTo(emptyStatements + 6));
+
         var artifact = CreateArtifact(compilation);
         var claim = artifact.Manifest.Claims.Single();
         var reachable = artifact.ReachableSource!;
         var root = reachable.Roots.Single();
         var body = reachable.Bodies.Single();
+
         Assert.That(root.CallableId, Is.EqualTo(claim.CallableId));
         Assert.That(root.BodyId, Is.EqualTo(body.BodyId));
         Assert.That(body.MethodIdentity, Is.EqualTo(claim.CallableId));
@@ -65,26 +80,38 @@ public sealed class CompilerSourceCollectionBoundaryCoverageTests
 
     [TestCase(4, true)]
     [TestCase(4096, false)]
-    public void RealBoundedCallTreeRetainsAllAdmittedBodies(int helperCount, bool expectedComplete)
+    public async Task RealBoundedCallTreeRetainsAllAdmittedBodies(int helperCount, bool expectedComplete)
     {
-        var methods = string.Concat(Enumerable.Range(0, helperCount).Select(index =>
-        {
-            var left = index * 2 + 1;
-            var right = left + 1;
-            return $"private static void H{index}() {{ " +
-                (left < helperCount ? $"H{left}();" : string.Empty) +
-                (right < helperCount ? $"H{right}();" : string.Empty) + "}\n";
-        }));
-        var source = "#undef SHARPPROOF_CONTRACTS\nusing SharpProof.Attributes; public static class Subject { " +
-            "public static int Root() { Contract.Ensures(Contract.Result<int>()==1); H0(); return 1; }\n" + methods + "}";
+        var methods = string.Concat(
+            Enumerable
+                .Range(0, helperCount)
+                .Select(index =>
+                {
+                    var left = index * 2 + 1;
+                    var right = left + 1;
+                    return $"private static void H{index}() {{ "
+                        + (left < helperCount ? $"H{left}();" : string.Empty)
+                        + (right < helperCount ? $"H{right}();" : string.Empty)
+                        + "}\n";
+                })
+        );
+        var source =
+            "#undef SHARPPROOF_CONTRACTS\nusing SharpProof.Attributes; public static class Subject { "
+            + "public static int Root() { Contract.Ensures(Contract.Result<int>()==1); H0(); return 1; }\n"
+            + methods
+            + "}";
         var compilation = TestCompilation.CreateExact("ReachableBodyBoundary", [("call-tree.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         EmitAndInvoke(compilation, []);
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot();
+        var syntax = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
+
         Assert.That(syntax.DescendantNodesAndSelf().Count(), Is.LessThan(65536));
+
         var declarations = syntax.DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
+
         Assert.That(declarations, Has.Length.EqualTo(helperCount + 1));
+
         var model = compilation.GetSemanticModel(tree);
         foreach (var declaration in declarations)
         {
@@ -99,6 +126,7 @@ public sealed class CompilerSourceCollectionBoundaryCoverageTests
         var reachable = artifact.ReachableSource!;
         var root = reachable.Roots.Single();
         var body = reachable.Bodies.Single(candidate => candidate.BodyId == root.BodyId);
+
         Assert.That(root.CallableId, Is.EqualTo(claim.CallableId));
         Assert.That(body.MethodIdentity, Is.EqualTo(claim.CallableId));
         Assert.That(body.Start, Is.EqualTo(rootDeclaration.SpanStart));
@@ -114,26 +142,41 @@ public sealed class CompilerSourceCollectionBoundaryCoverageTests
 
     private static CompilerManifestArtifact CreateArtifact(Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        return CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        ArgumentNullException.ThrowIfNull(compilation);
+        return CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            new ClaimManifestBuilder(compilation).Build(),
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
     }
 
     private static void EmitAndInvoke(Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation, ImmutableArray<object?> arguments)
     {
         if (arguments.IsDefault)
-        { throw new ArgumentNullException(nameof(arguments)); }
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        {
+            throw new ArgumentNullException(nameof(arguments));
+        }
+        ArgumentNullException.ThrowIfNull(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         Assert.That(image.Length, Is.GreaterThan(0));
         image.Position = 0;
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("SourceCollectionBoundary", isCollectible: true);
         try
         {
-            Assert.That(runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Root")!.Invoke(null, arguments.ToArray()), Is.EqualTo(1));
+            Assert.That(
+                runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Root")!.Invoke(null, arguments.ToArray()),
+                Is.EqualTo(1)
+            );
         }
-        finally { runtime.Unload(); }
+        finally
+        {
+            runtime.Unload();
+        }
     }
 }

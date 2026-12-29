@@ -11,27 +11,45 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test.LongFuzz;
 
-// Bounded div/rem edge pilot, deliberately outside the nightly category.
-// The CLR executes the same body before and after claim insertion, including
-// operand conversions, and is the oracle for value or exception behavior.
 [TestFixture]
 [Explicit("Div/rem edge pilot; select with TestCategory=LongFuzzDivRemPilot.")]
 [Category("LongFuzzDivRemPilot")]
-[NonParallelizable]
 public sealed class DivisionRemainderLongFuzzPilotTests
 {
     private const string Baseline = "ee8a035936d06a5ff628046b9bc2dd255c7135af";
     private static readonly string[] s_families =
     [
-        "int-div-checked", "int-div-unchecked", "int-rem-checked", "int-rem-unchecked",
-        "long-div-checked", "long-div-unchecked", "long-rem-checked", "long-rem-unchecked",
-        "uint-div", "uint-rem", "ulong-div", "ulong-rem", "sbyte-div", "ushort-rem"
+        "int-div-checked",
+        "int-div-unchecked",
+        "int-rem-checked",
+        "int-rem-unchecked",
+        "long-div-checked",
+        "long-div-unchecked",
+        "long-rem-checked",
+        "long-rem-unchecked",
+        "uint-div",
+        "uint-rem",
+        "ulong-div",
+        "ulong-rem",
+        "sbyte-div",
+        "ushort-rem",
     ];
     private static readonly (int X, int Y)[] s_inputs =
     [
-        (int.MinValue, -1), (int.MinValue, 0), (-128, -1), (0, 0),
-        (0, 1), (1, -1), (int.MaxValue, 2), (65535, 255),
-        (-7, 3), (7, -3), (-7, -3), (7, 3), (int.MinValue, 2), (int.MaxValue, -2)
+        (int.MinValue, -1),
+        (int.MinValue, 0),
+        (-128, -1),
+        (0, 0),
+        (0, 1),
+        (1, -1),
+        (int.MaxValue, 2),
+        (65535, 255),
+        (-7, 3),
+        (7, -3),
+        (-7, -3),
+        (7, 3),
+        (int.MinValue, 2),
+        (int.MaxValue, -2),
     ];
 
     [Test]
@@ -45,7 +63,7 @@ public sealed class DivisionRemainderLongFuzzPilotTests
             {
                 foreach (var falseClaim in new[] { false, true })
                 {
-                    if (await RunCase(family, x, y, falseClaim, counts))
+                    if (await RunCaseAsync(family, x, y, falseClaim, counts))
                     {
                         cases++;
                     }
@@ -53,17 +71,20 @@ public sealed class DivisionRemainderLongFuzzPilotTests
             }
         }
 
-        var summary = "DivRemPilot baseline=" + Baseline + " cases=" + cases + " " +
-            string.Join(" ", counts.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-                .Select(pair => pair.Key + "=" + pair.Value));
-        await TestContext.Progress.WriteLineAsync(summary);
-        await File.WriteAllTextAsync(Path.Combine(TestRepository.FindRoot(), "artifacts", "divrem-pilot.stats.txt"),
-            summary + "\n");
+        var summary =
+            "DivRemPilot baseline="
+            + Baseline
+            + " cases="
+            + cases
+            + " "
+            + string.Join(" ", counts.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Key + "=" + pair.Value));
+        await TestContext.Out.WriteLineAsync(summary);
+        await File.WriteAllTextAsync(Path.Combine(TestRepository.FindRoot(), "artifacts", "divrem-pilot.stats.txt"), summary + "\n", TestContext.CurrentContext.CancellationToken);
+
         Assert.That(cases, Is.GreaterThan(0));
     }
 
-    private static async Task<bool> RunCase(string family, int x, int y, bool falseClaim,
-        Dictionary<string, int> counts)
+    private static async Task<bool> RunCaseAsync(string family, int x, int y, bool falseClaim, Dictionary<string, int> counts)
     {
         var body = Body(family);
         var returnType = ReturnType(family);
@@ -82,16 +103,25 @@ public sealed class DivisionRemainderLongFuzzPilotTests
 
         var attribute = probe.Exception is not null ? "[DoesNotThrow]" : "";
         var claim = probe.Exception is null
-            ? "Contract.Ensures(Contract.Old(x) != " + IntLiteral(x) +
-              " || Contract.Old(y) != " + IntLiteral(y) +
-              " || Contract.Result<" + returnType + ">() " + (falseClaim ? "!= " : "== ") +
-              ValueLiteral(probe.Value!) + ");"
+            ? "Contract.Ensures(Contract.Old(x) != "
+                + IntLiteral(x)
+                + " || Contract.Old(y) != "
+                + IntLiteral(y)
+                + " || Contract.Result<"
+                + returnType
+                + ">() "
+                + (falseClaim ? "!= " : "== ")
+                + ValueLiteral(probe.Value!)
+                + ");"
             : "";
         var source = Source(claim, body, returnType, attribute);
         var runtime = RunClr(source, x, y);
         Assert.That(runtime.Error, Is.Null, family + " claim CLR: " + runtime.Error + "\n" + source);
-        Assert.That((runtime.Value, runtime.Exception), Is.EqualTo((probe.Value, probe.Exception)),
-            family + " inserting the claim changed CLR behavior\n" + source);
+        Assert.That(
+            (runtime.Value, runtime.Exception),
+            Is.EqualTo((probe.Value, probe.Exception)),
+            family + " inserting the claim changed CLR behavior\n" + source
+        );
         var violation = probe.Exception is not null || falseClaim;
         if (violation)
         {
@@ -99,21 +129,38 @@ public sealed class DivisionRemainderLongFuzzPilotTests
         }
 
         var compilation = Compile(source, contractsEnabled: true);
-        var errors = compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic.Severity == DiagnosticSeverity.Error).ToArray();
-        Assert.That(errors, Is.Empty, family + " claim compile: " + string.Join(" | ", errors.Select(d => d.ToString())) +
-            "\n" + source);
+        var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToArray();
+        Assert.That(errors, Is.Empty, family + " claim compile: " + string.Join(" | ", errors.Select(d => d.ToString())) + "\n" + source);
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-            discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
-        using var project = new ShadowTestProject(artifact);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
+        using var project = await ShadowTestProject.CreateAsync(artifact);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        Assert.That(response.Errors, Is.Empty, family + " Worker errors: " +
-            string.Join(" | ", response.Errors.Select(error => error.Code + ":" + error.Message)) + "\n" + source);
+        Assert.That(
+            response.Errors,
+            Is.Empty,
+            family
+                + " Worker errors: "
+                + string.Join(" | ", response.Errors.Select(error => error.Code + ":" + error.Message))
+                + "\n"
+                + source
+        );
         Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True, family + " invalid Worker response\n" + source);
-        var claims = response.ClaimResults.Where(result => artifact.Manifest.Claims.Any(item =>
-            item.ClaimId == result.ClaimId && item.CallableId.Contains("Target", StringComparison.Ordinal))).ToArray();
+        var claims = response
+            .ClaimResults.Where(result =>
+                artifact.Manifest.Claims.Any(item =>
+                    item.ClaimId == result.ClaimId && item.CallableId.Contains("Target", StringComparison.Ordinal)
+                )
+            )
+            .ToArray();
         Assert.That(claims, Has.Length.EqualTo(1), family + " target claim selection\n" + source);
         var result = claims[0];
         Count(counts, family + ":" + result.Outcome);
@@ -121,16 +168,44 @@ public sealed class DivisionRemainderLongFuzzPilotTests
         {
             Count(counts, family + ":unknown:" + result.Reason);
         }
-        Assert.That(result.Outcome == WorkerClaimOutcome.Proven && violation, Is.False,
-            family + " false proof: x=" + IntLiteral(x) + " y=" + IntLiteral(y) +
-            " value=" + probe.Value + " exception=" + probe.Exception + " reason=" + result.Reason + "\n" + source);
+        Assert.That(
+            result.Outcome == WorkerClaimOutcome.Proven && violation,
+            Is.False,
+            family
+                + " false proof: x="
+                + IntLiteral(x)
+                + " y="
+                + IntLiteral(y)
+                + " value="
+                + probe.Value
+                + " exception="
+                + probe.Exception
+                + " reason="
+                + result.Reason
+                + "\n"
+                + source
+        );
         if (result.Outcome == WorkerClaimOutcome.Refuted && !violation)
         {
             Count(counts, family + ":refuted-without-witness");
         }
-        Assert.That(result.Outcome, Is.EqualTo(violation ? WorkerClaimOutcome.Refuted : WorkerClaimOutcome.Proven),
-            family + " concrete verdict regressed: x=" + IntLiteral(x) + " y=" + IntLiteral(y) +
-            " value=" + probe.Value + " exception=" + probe.Exception + " reason=" + result.Reason + "\n" + source);
+        Assert.That(
+            result.Outcome,
+            Is.EqualTo(violation ? WorkerClaimOutcome.Refuted : WorkerClaimOutcome.Proven),
+            family
+                + " concrete verdict regressed: x="
+                + IntLiteral(x)
+                + " y="
+                + IntLiteral(y)
+                + " value="
+                + probe.Value
+                + " exception="
+                + probe.Exception
+                + " reason="
+                + result.Reason
+                + "\n"
+                + source
+        );
         return true;
     }
 
@@ -149,7 +224,7 @@ public sealed class DivisionRemainderLongFuzzPilotTests
             "ulong" => "ulong left = ((ulong)(uint)x << 32) | (uint)x; ulong right = (uint)y; return left " + op + " right;",
             "sbyte" => "sbyte left = unchecked((sbyte)x); sbyte right = unchecked((sbyte)y); return " + arithmetic + ";",
             "ushort" => "ushort left = unchecked((ushort)x); ushort right = unchecked((ushort)y); return " + arithmetic + ";",
-            _ => throw new ArgumentOutOfRangeException(nameof(family))
+            _ => throw new ArgumentOutOfRangeException(nameof(family)),
         };
     }
 
@@ -160,7 +235,7 @@ public sealed class DivisionRemainderLongFuzzPilotTests
             "long" => "long",
             "uint" => "uint",
             "ulong" => "ulong",
-            _ => "int"
+            _ => "int",
         };
     }
 
@@ -173,21 +248,31 @@ public sealed class DivisionRemainderLongFuzzPilotTests
             {
                 ATTRIBUTE public static RETURN_TYPE Target(int x, int y) { CLAIM BODY }
             }
-            """.Replace("ATTRIBUTE", attribute, StringComparison.Ordinal)
-                .Replace("RETURN_TYPE", returnType, StringComparison.Ordinal)
-                .Replace("CLAIM", claim, StringComparison.Ordinal)
-                .Replace("BODY", body, StringComparison.Ordinal);
+            """.Replace("ATTRIBUTE", attribute, StringComparison.Ordinal).Replace(
+            "RETURN_TYPE",
+            returnType,
+            StringComparison.Ordinal
+        ).Replace("CLAIM", claim, StringComparison.Ordinal).Replace("BODY", body, StringComparison.Ordinal);
     }
 
     private static CSharpCompilation Compile(string source, bool contractsEnabled)
     {
         string[] symbols = contractsEnabled ? [Contract.ConditionalSymbol] : [];
-        var tree = CSharpSyntaxTree.ParseText(source,
-            new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: symbols), "/project/Subject.cs");
-        return CSharpCompilation.Create("DivRemPilot_" + Guid.NewGuid().ToString("N"), [tree],
+        var tree = CSharpSyntaxTree.ParseText(
+            source,
+            new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: symbols),
+            "/project/Subject.cs"
+        );
+        return CSharpCompilation.Create(
+            "DivRemPilot_" + Guid.NewGuid().ToString("N"),
+            [tree],
             TestMetadataReferences.WithSharpProof,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
-                optimizationLevel: OptimizationLevel.Release, nullableContextOptions: NullableContextOptions.Enable));
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                optimizationLevel: OptimizationLevel.Release,
+                nullableContextOptions: NullableContextOptions.Enable
+            )
+        );
     }
 
     private sealed record ClrRun(object? Value, string? Exception, string? Error);
@@ -232,8 +317,9 @@ public sealed class DivisionRemainderLongFuzzPilotTests
 
     private static string IntLiteral(int value)
     {
-        return value == int.MinValue ? "int.MinValue" : value == int.MaxValue ? "int.MaxValue" :
-            value.ToString(CultureInfo.InvariantCulture);
+        return value == int.MinValue ? "int.MinValue"
+            : value == int.MaxValue ? "int.MaxValue"
+            : value.ToString(CultureInfo.InvariantCulture);
     }
 
     private static string ValueLiteral(object value)
@@ -244,7 +330,7 @@ public sealed class DivisionRemainderLongFuzzPilotTests
             long number => number == long.MinValue ? "long.MinValue" : number.ToString(CultureInfo.InvariantCulture) + "L",
             uint number => number.ToString(CultureInfo.InvariantCulture) + "U",
             ulong number => number.ToString(CultureInfo.InvariantCulture) + "UL",
-            _ => throw new ArgumentOutOfRangeException(nameof(value))
+            _ => throw new ArgumentOutOfRangeException(nameof(value)),
         };
     }
 

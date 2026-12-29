@@ -3,16 +3,10 @@ using System.Xml.Linq;
 
 namespace SharpProof.Analyzer;
 
-// The normalized documentation text that a review sidecar entry is keyed by. The
-// analyzer reads no sentence from it. It only locates the text a person reviewed, so
-// an accepted claim applies to exactly the words it was proposed from.
 internal static class DocumentationText
 {
-    // Subject key for the <returns> text. A parameter name can never equal it, since
-    // it is not a valid C# identifier.
     internal const string ReturnKey = "<return>";
 
-    // The normalized text of one parameter, or null when there is none.
     internal static string? ParameterText(XElement? member, string name)
     {
         name = RepositoryParameterGuard.NotNull(name, nameof(name));
@@ -20,15 +14,12 @@ internal static class DocumentationText
         return parameter is null ? null : Nonempty(Normalize(parameter.Value));
     }
 
-    // The normalized text of the <returns> element, or null when there is none.
     internal static string? ReturnText(XElement? member)
     {
         var returns = member?.Elements("returns").FirstOrDefault();
         return returns is null ? null : Nonempty(Normalize(returns.Value));
     }
 
-    // The normalized text of a property's summary, value and remarks, in document
-    // order, or null when it has none of them.
     internal static string? DescriptionText(string documentationXml)
     {
         var member = Parse(documentationXml);
@@ -54,7 +45,6 @@ internal static class DocumentationText
         return text.Length == 0 ? null : text;
     }
 
-    // Malformed or empty XML has no text.
     internal static XElement? Parse(string documentationXml)
     {
         documentationXml = RepositoryParameterGuard.NotNull(documentationXml, nameof(documentationXml));

@@ -19,11 +19,16 @@ public sealed class InitializerIntrinsicPlacementControlAuditTests
             public sealed class Subject : Parent {
                 public Subject() : base(1) { _ = Contract.Result<int>(); }
             }
-            """, "contracts", []);
+            """,
+            "contracts",
+            []
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0024"]);
-        Assert.That(diagnostics.Single().GetMessage(CultureInfo.InvariantCulture),
-            Does.Contain("Contract.Result").And.Contain("<placement>")
-                .And.Contain("expected use inside Contract.Ensures"));
+        Assert.That(
+            diagnostics.Single().GetMessage(CultureInfo.InvariantCulture),
+            Does.Contain("Contract.Result").And.Contain("<placement>").And.Contain("expected use inside Contract.Ensures")
+        );
     }
 
     [Test]
@@ -38,7 +43,11 @@ public sealed class InitializerIntrinsicPlacementControlAuditTests
             public sealed class Subject : Parent {
                 public Subject() : base(1) { }
             }
-            """, "contracts", []);
+            """,
+            "contracts",
+            []
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 }

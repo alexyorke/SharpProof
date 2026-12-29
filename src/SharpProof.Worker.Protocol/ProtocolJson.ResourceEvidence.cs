@@ -4,7 +4,6 @@ using System.Text.Json;
 
 namespace SharpProof.Worker.Protocol;
 
-// Semantic consistency of resource-bound claim evidence in a worker response.
 internal static partial class WorkerProtocolJson
 {
     private static bool HasValidResourceEvidence(WorkerClaimManifestEntry? claim, WorkerClaimResult value)
@@ -249,8 +248,6 @@ internal static partial class WorkerProtocolJson
         return true;
     }
 
-    // Resource catalog identities predate native evidence and use uppercase hex.
-    // Reference-image and other protocol digests keep their lowercase encoding.
     private static bool IsResourceCatalogSha256(string? value)
     {
         return value is { Length: 64 } && value.All(static character => character is >= '0' and <= '9' or >= 'A' and <= 'F');

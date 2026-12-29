@@ -25,17 +25,19 @@ public sealed class CompilerCompanionSignatureBoundaryTests
     [TestCase("int*", "long*")]
     [TestCase("int*", "int")]
     [TestCase("delegate* unmanaged[Cdecl, SuppressGCTransition]<int, int>", "delegate* unmanaged[Stdcall, SuppressGCTransition]<int, int>")]
-    public void ActualCompilerCompanionRejectsChangedSignatureAndAcceptsExactControl(
-        string targetType, string companionType)
+    public void ActualCompilerCompanionRejectsChangedSignatureAndAcceptsExactControl(string targetType, string companionType)
     {
-        System.ArgumentNullException.ThrowIfNull(companionType);
-        System.ArgumentNullException.ThrowIfNull(targetType);
+        ArgumentNullException.ThrowIfNull(companionType);
+        ArgumentNullException.ThrowIfNull(targetType);
+
         var rejected = CompileAndBind(targetType, companionType);
+
         Assert.That(rejected.IsSuccess, Is.False);
         Assert.That(rejected.Failure, Is.EqualTo(ContractBindingFailure.CompanionSignatureMismatch));
         Assert.That(rejected.Contracts, Is.Null);
 
         var accepted = CompileAndBind(targetType, targetType);
+
         Assert.That(accepted.IsSuccess, Is.True, accepted.Failure.ToString());
         Assert.That(accepted.Failure, Is.EqualTo(ContractBindingFailure.None));
         Assert.That(accepted.Contracts, Is.Not.Null);
@@ -45,9 +47,11 @@ public sealed class CompilerCompanionSignatureBoundaryTests
 
     private static ContractBindingResult CompileAndBind(string targetType, string companionType)
     {
-        System.ArgumentNullException.ThrowIfNull(companionType);
-        System.ArgumentNullException.ThrowIfNull(targetType);
-        var compilation = TestCompilation.Create("Pr275ActualCompanionSignature", $$"""
+        ArgumentNullException.ThrowIfNull(companionType);
+        ArgumentNullException.ThrowIfNull(targetType);
+        var compilation = TestCompilation.Create(
+            "Pr275ActualCompanionSignature",
+            $$"""
             using SharpProof.Attributes;
             public unsafe interface Target {
                 int Map({{targetType}} value);
@@ -56,14 +60,15 @@ public sealed class CompilerCompanionSignatureBoundaryTests
             public static unsafe class TargetContracts {
                 public static int Map(Target receiver, {{companionType}} value) => 0;
             }
-            """, allowUnsafe: true);
-        TestCompilation.AssertNoErrors(compilation);
+            """,
+            allowUnsafe: true
+        );
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         Assert.That(image.Length, Is.GreaterThan(0));
-        var target = compilation.GetTypeByMetadataName("Target")!.GetMembers("Map")
-            .OfType<IMethodSymbol>().Single();
+        var target = compilation.GetTypeByMetadataName("Target")!.GetMembers("Map").OfType<IMethodSymbol>().Single();
         return new ContractBinder(compilation).Bind(target);
     }
 }

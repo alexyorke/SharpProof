@@ -21,14 +21,21 @@ internal sealed class TaskFaultNotificationRuntimeTests
         var construct = CreateFactory();
         var dispatches = new List<ExceptionDispatchInfo>(count);
         for (var index = 0; index < count; index++)
-        { dispatches.Add(ExceptionDispatchInfo.Capture(new InvalidOperationException("source"))); }
+        {
+            dispatches.Add(ExceptionDispatchInfo.Capture(new InvalidOperationException("source")));
+        }
         for (var index = 0; index < 64; index++)
-        { GC.KeepAlive(construct(dispatches)); }
+        {
+            GC.KeepAlive(construct(dispatches));
+        }
         const int repetitions = 128;
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var index = 0; index < repetitions; index++)
-        { GC.KeepAlive(construct(dispatches)); }
+        {
+            GC.KeepAlive(construct(dispatches));
+        }
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
         Assert.That(allocated, Is.Positive.And.LessThanOrEqualTo((long)upper * repetitions));
     }
 
@@ -49,7 +56,9 @@ internal sealed class TaskFaultNotificationRuntimeTests
             var warm = new Task(static () => { });
             record(warm, first);
             if (observeBetween)
-            { _ = ReadFaultsAndMarkHandled(warm); }
+            {
+                _ = ReadFaultsAndMarkHandled(warm);
+            }
             record(warm, second);
             _ = ReadFaultsAndMarkHandled(warm);
         }
@@ -57,36 +66,41 @@ internal sealed class TaskFaultNotificationRuntimeTests
         var before = GC.GetAllocatedBytesForCurrentThread();
         record(task, first);
         var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+
         Assert.That(ReadHolderHandled(task), Is.False);
         if (observeBetween)
         {
             _ = ReadFaultsAndMarkHandled(task);
             Assert.That(ReadHolderHandled(task), Is.True);
         }
-        // Reflection/observation work stays outside both measured intervals.
         before = GC.GetAllocatedBytesForCurrentThread();
         record(task, second);
         bytes += GC.GetAllocatedBytesForCurrentThread() - before;
+
         Assert.That(ReadHolderHandled(task), Is.False);
+
         var faults = ReadFaultsAndMarkHandled(task);
+
         Assert.That(ReadHolderHandled(task), Is.True);
         Assert.That(faults, Has.Count.EqualTo(2));
         Assert.That(faults.Capacity, Is.EqualTo(2));
         Assert.That(faults[0].SourceException, Is.SameAs(first));
         Assert.That(faults[1].SourceException, Is.SameAs(second));
         Assert.That(faults[0], Is.Not.SameAs(faults[1]));
-        // Two independent 368-byte envelopes include losing publication
-        // candidates and list growth. Original payloads/traces are excluded.
         Assert.That(bytes, Is.Positive.And.LessThanOrEqualTo(736));
         Assert.That(ResourceTaskFaultCarrierCatalog.MaximumChildFaultRecords, Is.EqualTo(2));
     }
 
     private static Action<Task, Exception> CreateFaultRecorder()
     {
-        var target = typeof(Task).GetMethod("AddException", BindingFlags.Instance | BindingFlags.NonPublic,
-            null, [typeof(object)], null)!;
-        var method = new DynamicMethod("RecordTaskFault", typeof(void), [typeof(Task), typeof(Exception)],
-            typeof(TaskFaultNotificationRuntimeTests).Module, true);
+        var target = typeof(Task).GetMethod("AddException", BindingFlags.Instance | BindingFlags.NonPublic, null, [typeof(object)], null)!;
+        var method = new DynamicMethod(
+            "RecordTaskFault",
+            typeof(void),
+            [typeof(Task), typeof(Exception)],
+            typeof(TaskFaultNotificationRuntimeTests).Module,
+            true
+        );
         var generator = method.GetILGenerator();
         generator.Emit(OpCodes.Ldarg_0);
         generator.Emit(OpCodes.Ldarg_1);
@@ -127,48 +141,89 @@ internal sealed class TaskFaultNotificationRuntimeTests
         AssertPinnedRuntime();
         const BindingFlags instance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
         var exception = typeof(Exception).GetFields(instance);
-        string[] expected = ["_exceptionMethod", "_message", "_data", "_innerException", "_helpURL", "_stackTrace", "_watsonBuckets",
-            "_stackTraceString", "_remoteStackTraceString", "_dynamicMethods", "_source", "_ipForWatsonBuckets", "_xptrs", "_xcode", "_HResult"];
-        Assert.That(exception.Select(static field => field.Name).Order(StringComparer.Ordinal),
-            Is.EqualTo(expected.Order(StringComparer.Ordinal)));
+        string[] expected =
+        [
+            "_exceptionMethod",
+            "_message",
+            "_data",
+            "_innerException",
+            "_helpURL",
+            "_stackTrace",
+            "_watsonBuckets",
+            "_stackTraceString",
+            "_remoteStackTraceString",
+            "_dynamicMethods",
+            "_source",
+            "_ipForWatsonBuckets",
+            "_xptrs",
+            "_xcode",
+            "_HResult",
+        ];
+
+        Assert.That(
+            exception.Select(static field => field.Name).Order(StringComparer.Ordinal),
+            Is.EqualTo(expected.Order(StringComparer.Ordinal))
+        );
         Assert.That(exception.Select(Storage).Order(), Is.EqualTo(ResourceTaskFaultNotificationCatalog.ExceptionFields.Order()));
+
         var aggregate = typeof(AggregateException).GetFields(instance);
         string[] aggregateNames = ["_innerExceptions", "_rocView"];
-        Assert.That(aggregate.Select(static field => field.Name).Order(StringComparer.Ordinal),
-            Is.EqualTo(aggregateNames.Order(StringComparer.Ordinal)));
-        Assert.That(exception.Concat(aggregate).Select(Storage).Order(), Is.EqualTo(ResourceTaskFaultNotificationCatalog.AggregateFields.Order()));
+
+        Assert.That(
+            aggregate.Select(static field => field.Name).Order(StringComparer.Ordinal),
+            Is.EqualTo(aggregateNames.Order(StringComparer.Ordinal))
+        );
+        Assert.That(
+            exception.Concat(aggregate).Select(Storage).Order(),
+            Is.EqualTo(ResourceTaskFaultNotificationCatalog.AggregateFields.Order())
+        );
         Assert.That(typeof(AggregateException).BaseType, Is.EqualTo(typeof(Exception)));
         Assert.That(typeof(UnobservedTaskExceptionEventArgs).BaseType, Is.EqualTo(typeof(EventArgs)));
         Assert.That(typeof(EventArgs).GetFields(instance), Is.Empty);
-        Assert.That(typeof(UnobservedTaskExceptionEventArgs).GetFields(instance).Select(Storage).Order(),
-            Is.EqualTo(ResourceTaskFaultNotificationCatalog.EventFields.Order()));
+        Assert.That(
+            typeof(UnobservedTaskExceptionEventArgs).GetFields(instance).Select(Storage).Order(),
+            Is.EqualTo(ResourceTaskFaultNotificationCatalog.EventFields.Order())
+        );
     }
 
     private static void AssertPinnedRuntime()
     {
         Assert.That(Environment.Version, Is.EqualTo(new Version(8, 0, 34)));
-        Assert.That(System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture,
-            Is.EqualTo(System.Runtime.InteropServices.Architecture.X64));
+        Assert.That(
+            System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture,
+            Is.EqualTo(System.Runtime.InteropServices.Architecture.X64)
+        );
     }
 
     private static ResourceStorageKind Storage(FieldInfo field)
     {
         ArgumentNullException.ThrowIfNull(field);
-        return field.FieldType == typeof(bool) ? ResourceStorageKind.Byte :
-            field.FieldType == typeof(int) ? ResourceStorageKind.Word32 :
-            field.FieldType == typeof(IntPtr) || field.FieldType == typeof(UIntPtr) ? ResourceStorageKind.NativeInteger :
-            !field.FieldType.IsValueType ? ResourceStorageKind.Reference : ResourceStorageKind.Unspecified;
+        return field.FieldType == typeof(bool) ? ResourceStorageKind.Byte
+            : field.FieldType == typeof(int) ? ResourceStorageKind.Word32
+            : field.FieldType == typeof(IntPtr) || field.FieldType == typeof(UIntPtr) ? ResourceStorageKind.NativeInteger
+            : !field.FieldType.IsValueType ? ResourceStorageKind.Reference
+            : ResourceStorageKind.Unspecified;
     }
 
     private static Func<List<ExceptionDispatchInfo>, UnobservedTaskExceptionEventArgs> CreateFactory()
     {
         Type[] aggregateParameters = [typeof(string), typeof(List<ExceptionDispatchInfo>)];
-        var aggregate = typeof(AggregateException).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, null, aggregateParameters, null)!;
+        var aggregate = typeof(AggregateException).GetConstructor(
+            BindingFlags.Instance | BindingFlags.NonPublic,
+            null,
+            aggregateParameters,
+            null
+        )!;
         Type[] eventParameters = [typeof(AggregateException)];
         var arguments = typeof(UnobservedTaskExceptionEventArgs).GetConstructor(eventParameters)!;
         Type[] factoryParameters = [typeof(List<ExceptionDispatchInfo>)];
-        var method = new DynamicMethod("FaultNotification", typeof(UnobservedTaskExceptionEventArgs), factoryParameters,
-            typeof(TaskFaultNotificationRuntimeTests).Module, true);
+        var method = new DynamicMethod(
+            "FaultNotification",
+            typeof(UnobservedTaskExceptionEventArgs),
+            factoryParameters,
+            typeof(TaskFaultNotificationRuntimeTests).Module,
+            true
+        );
         var generator = method.GetILGenerator();
         generator.Emit(OpCodes.Ldstr, "faults");
         generator.Emit(OpCodes.Ldarg_0);

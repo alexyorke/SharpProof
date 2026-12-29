@@ -3,13 +3,10 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Element stores carry their values: later reads and postconditions see them,
-// aliases are compared by identity, and Contract.Old reads entry contents.
 [TestFixture]
 internal sealed class WorkerVcHeapTests
 {
-    private const string Source =
-        """
+    private const string Source = """
         using SharpProof.Attributes;
         public static class Subject {
             public static int StoreThenRead([NonNull] int[] values) {
@@ -71,8 +68,8 @@ internal sealed class WorkerVcHeapTests
     [OneTimeSetUp]
     public async Task Verify()
     {
-        using var project = WorkerTests.TestProject.Create(Source);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await WorkerTests.TestProject.CreateAsync(Source);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         s_response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(s_response.Errors, Is.Empty, string.Join("; ", s_response.Errors.Select(error => error.Code + ": " + error.Message)));
@@ -87,13 +84,13 @@ internal sealed class WorkerVcHeapTests
     [TestCase("WrongValue", WorkerClaimOutcome.Refuted)]
     public void StoresAreModeled(string method, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
+
         var claim = Claim(method);
+
         Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
     }
 
-    // A loop forgets array contents at its head, so the earlier store cannot
-    // prove a value the loop may overwrite.
     [Test]
     public void LoopStoresAreNotIgnored()
     {
@@ -102,10 +99,11 @@ internal sealed class WorkerVcHeapTests
 
     private static WorkerClaimResult Claim(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var response = s_response!;
         var callable = response.Manifest.Callables.Single(callable =>
-            callable.CallableId.Contains("." + method + "(", StringComparison.Ordinal));
+            callable.CallableId.Contains("." + method + "(", StringComparison.Ordinal)
+        );
         return response.ClaimResults.Single(result => callable.ClaimIds.Contains(result.ClaimId));
     }
 }

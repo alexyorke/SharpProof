@@ -8,7 +8,6 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class NestedLocalCfgCallerCatchBoundaryTests
 {
-    // SP-COV-NESTED-CFG-EH-001: caller handlers execute only after a local call escapes.
     [TestCase(false, 2)]
     [TestCase(false, 0)]
     [TestCase(true, 2)]
@@ -22,28 +21,44 @@ public sealed class NestedLocalCfgCallerCatchBoundaryTests
         using var subject = TypedProgramSubject.Create(members);
         var actual = subject.Invoke([input]);
         if (input == 0 && !enclosingCatch)
-        { Assert.That(actual, Is.TypeOf<DivideByZeroException>()); }
+        {
+            Assert.That(actual, Is.TypeOf<DivideByZeroException>());
+        }
         else
-        { Assert.That(actual, Is.EqualTo(input == 0 ? -1 : 5)); }
+        {
+            Assert.That(actual, Is.EqualTo(input == 0 ? -1 : 5));
+        }
 
         var method = subject.Graph.LocalFunctions.Single();
         var graph = subject.Graph.GetLocalFunctionControlFlowGraph(method);
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, method);
+
         Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
         Assert.That(graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(subject.Compilation));
+
         var externalCatch = false;
         for (var region = graph.Root.EnclosingRegion; region != null; region = region.EnclosingRegion)
-        { externalCatch |= region.Kind == ControlFlowRegionKind.TryAndCatch; }
+        {
+            externalCatch |= region.Kind == ControlFlowRegionKind.TryAndCatch;
+        }
+
         Assert.That(externalCatch, Is.EqualTo(enclosingCatch));
 
-        // Execute the local CFG alone: its caller's catch is outside this program.
         var lowered = RoslynProgramLowering.LowerCandidate(graph, context);
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         Assert.That(lowered.ConstructionLimitExceeded, Is.False);
+
         var parameter = context.Parameters.Single();
-        var execution = new IrProgramInterpreter(factory).Execute(lowered.Program,
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(parameter.Entry, factory.CreateIntegerValue(factory.GetVariableInfo(parameter.Entry).Type, input)));
+        var execution = new IrProgramInterpreter(factory).Execute(
+            lowered.Program,
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                parameter.Entry,
+                factory.CreateIntegerValue(factory.GetVariableInfo(parameter.Entry).Type, input)
+            )
+        );
+
         Assert.That(execution.ConsumedApproximation, Is.False);
         Assert.That(execution.Values[parameter.Current].IntegerNumericValue, Is.EqualTo(new BigInteger(input + 1)));
         if (input == 0)

@@ -6,11 +6,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Gates.Corpus;
 
-// A reviewed contract on one pinned OSS corpus method. The companion is a
-// [ContractFor] class compiled beside the unchanged source; its clauses are
-// the method's contract. A type has at most one companion, so a method of a
-// type that already has one names that entry in SharedWith instead. The
-// expected verdict was checked against the body.
 internal sealed record OssContract(string MethodId, string? Companion, string? SharedWith, WorkerClaimOutcome ExpectedVerdict,
     string Review)
 {
@@ -19,7 +14,7 @@ internal sealed record OssContract(string MethodId, string? Companion, string? S
 }
 
 internal sealed record OssContractsDocument(int SchemaVersion,
-    ImmutableArray<OssContract> Contracts /* SPINT001: all values valid - Load rejects a default or empty array */);
+    ImmutableArray<OssContract> Contracts);
 
 internal sealed record OssContractRow(string MethodId, string SourceId, string MethodName, string Expected, string Actual, string Reason)
 {
@@ -38,8 +33,6 @@ internal sealed record OssContractGateResult(int Contracts, int Proven, int Refu
         Mismatches.IsDefault ? throw new ArgumentNullException(nameof(Mismatches)) : Mismatches;
 }
 
-// Contracts on real code: each reviewed companion contract must get exactly
-// its expected verdict when its source compiles with no effect attribute.
 internal static class OssContractGate
 {
     internal const int SchemaVersion = 1;
@@ -50,11 +43,13 @@ internal static class OssContractGate
         Converters = { new JsonStringEnumConverter() }
     };
 
-    internal static OssContractsDocument Load(string repositoryRoot)
+    internal static async Task<OssContractsDocument> LoadAsync(string repositoryRoot, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repositoryRoot);
         var path = Path.Combine(OpenSourceCorpusCatalog.GetCorpusDirectory(repositoryRoot), "oss-contracts.json");
-        var document = JsonSerializer.Deserialize<OssContractsDocument>(File.ReadAllText(path), JsonOptions)
+        var document = JsonSerializer.Deserialize<OssContractsDocument>(
+                await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false),
+                JsonOptions)
             ?? throw new InvalidDataException("The OSS contracts file is empty.");
         if (document.SchemaVersion != SchemaVersion || document.Contracts.IsDefaultOrEmpty)
         { throw new InvalidDataException("The OSS contracts file has an unsupported schema or no contracts."); }
@@ -76,8 +71,8 @@ internal static class OssContractGate
     internal static async Task<OssContractGateResult> RunAsync(string repositoryRoot, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repositoryRoot);
-        var corpus = OpenSourceCorpusCatalog.Load(repositoryRoot);
-        var contracts = Load(repositoryRoot).Contracts;
+        var corpus = await OpenSourceCorpusCatalog.LoadAsync(repositoryRoot, cancellationToken).ConfigureAwait(false);
+        var contracts = (await LoadAsync(repositoryRoot, cancellationToken).ConfigureAwait(false)).Contracts;
         var methods = corpus.Methods.ToImmutableDictionary(static method => method.Id, StringComparer.Ordinal);
         var unknownIds = contracts.Where(contract => !methods.ContainsKey(contract.MethodId)).Select(static contract => contract.MethodId).ToImmutableArray();
         if (!unknownIds.IsEmpty)
@@ -111,7 +106,6 @@ internal static class OssContractGate
             foreach (var contract in group)
             {
                 var method = methods[contract.MethodId];
-                // A contract the collector never bound to the method declares no claim.
                 var actual = verdicts.TryGetValue(contract.MethodId, out var verdict) ? verdict.Outcome.ToString() : "NoClaim";
                 rows.Add(new(contract.MethodId, method.SourceId, method.MethodName, contract.ExpectedVerdict.ToString(), actual,
                     verdict.Reason ?? string.Empty));
@@ -125,11 +119,6 @@ internal static class OssContractGate
             mismatches.IsEmpty, mismatches);
     }
 
-    // A companion the ContractFor rules reject declares no claim, so its
-    // contracts would read as Unknown or NoClaim instead of failing; a
-    // reviewed companion must be valid. A reviewed companion covers only the
-    // members it has contracts for, so SPCF0004 (a target member without a
-    // companion member) is expected.
     private static void RejectInvalidCompanions(Compilation compilation, string sourceId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(compilation);
@@ -145,7 +134,6 @@ internal static class OssContractGate
         { throw new InvalidDataException("The OSS contract companions for " + sourceId + " are invalid: " + string.Join("; ", errors)); }
     }
 
-    // A manifest callable ID is the documentation ID with a return-type suffix.
     private static string Reason(Dictionary<string, string> reasons, string? documentationId)
     {
         ArgumentNullException.ThrowIfNull(reasons);

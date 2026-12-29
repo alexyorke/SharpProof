@@ -4,8 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Worker.Test;
 
-// What an exported clause may carry into a caller's factory. Anything else is
-// refused, so the call stays unchecked.
 [TestFixture]
 public sealed class ExportedClauseImporterTests
 {
@@ -33,13 +31,15 @@ public sealed class ExportedClauseImporterTests
             Assert.That(importer.TryImport(source.EmptyArray(numbers), out _), Is.True);
             Assert.That(importer.TryImport(source.Variable(flag), out _), Is.False, "not a parameter");
             Assert.That(importer.TryImport(source.Variable(words), out _), Is.False, "its type was never mapped");
-            Assert.That(importer.TryImport(source.TypeTest(source.Variable(item), source.StringType, exact: false), out _),
-                Is.False, "a type test is not exported");
+            Assert.That(
+                importer.TryImport(source.TypeTest(source.Variable(item), source.StringType, exact: false), out _),
+                Is.False,
+                "a type test is not exported"
+            );
             Assert.That(importer.TryImport(new IrFactory().Boolean(true), out _), Is.False, "a term of another factory");
         }
     }
 
-    // Text that is not a stamped export of this version is not one, and an origin it lacks has no digest.
     [TestCase("{")]
     [TestCase(null)]
     public void AnUnreadableExportIsRejected(string? text)

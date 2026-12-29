@@ -6,6 +6,4 @@ using SharpProof.Ir;
 namespace SharpProof.Compiler.Semantics.Test;
 
 [TestFixture]
-public sealed class PartialGenericResultAndPreStateTests
-{
-}
+public sealed class PartialGenericResultAndPreStateTests { }

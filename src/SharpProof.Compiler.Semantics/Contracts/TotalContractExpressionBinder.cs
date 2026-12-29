@@ -61,8 +61,6 @@ internal sealed class TotalContractBindingResult
     internal object Origin { get; }
 }
 
-// Lowers contract clauses to IR terms in one factory. Clause discovery,
-// source resolution and intrinsic validation are shared with ContractBinder.
 internal sealed class TotalContractBinder
 {
     private readonly ContractBinder _classifier;
@@ -124,8 +122,6 @@ internal sealed class TotalContractBinder
         return BindTotalCore(context, null, requiresOnly: true, cancellationToken, nativeImport: context.Target.IsExtern);
     }
 
-    // Binding does not authenticate a reference image. The collector must attach
-    // the selected attribute's metadata ownership before recording an obligation.
     internal TotalMetadataRequiresBindingResult BindTotalMetadataRequires(TotalLoweringContext context,
         CancellationToken cancellationToken)
     {
@@ -143,9 +139,6 @@ internal sealed class TotalContractBinder
             _factory, _classifier.Api.Selections, sites, cancellationToken);
     }
 
-    // The Requires a companion in this compilation declares for a callee in
-    // another assembly. The callee's own closed attributes are not bound here:
-    // they come from its authenticated image through BindTotalMetadataRequires.
     internal TotalContractBindingResult BindTotalCompanionRequires(TotalLoweringContext context,
         CancellationToken cancellationToken)
     {
@@ -154,10 +147,6 @@ internal sealed class TotalContractBinder
         { return new([], ContractBindingFailure.UnsupportedTarget, context.Origin); }
         if (_classifier.Api == null)
         { return new([], ContractBindingFailure.ContractApiUnavailable, context.Origin); }
-        // A companion type that declares no member of this name does not
-        // cover the callee, which then has no companion clause. A companion
-        // that is ambiguous or does not match is a failure, so the call stays
-        // unchecked.
         var resolution = _classifier.ContractSources.Resolve(context.Target, null, cancellationToken);
         if (!resolution.UsesCompanion)
         {
@@ -167,9 +156,6 @@ internal sealed class TotalContractBinder
         return BindTotalCore(context, null, requiresOnly: true, cancellationToken, includeAttributes: false);
     }
 
-    // The Requires written for a callable in this compilation, for its
-    // contract export. Closed parameter attributes are left out: they travel
-    // in the callable's binary and are checked from there.
     internal TotalContractBindingResult BindTotalSourceRequires(TotalLoweringContext context,
         CancellationToken cancellationToken)
     {
@@ -202,11 +188,6 @@ internal sealed class TotalContractBinder
         if (resolution.Failure != ContractBindingFailure.None &&
             (!requiresOnly || resolution.Failure != ContractBindingFailure.InvalidClausePlacement || ContractBinder.HasRequiresPlacementErrors(resolution.Inventory)))
         { return Fail(resolution.Failure); }
-        // A postcondition of an async method would describe the task's
-        // completion, which can come after the call returns, or never; the
-        // body's result is the task's, not the call's. No Ensures clause or
-        // return-value attribute of one is bound.
-        // Return-value attributes are refused in BindTotalAttributes.
         if (context.Target.IsAsync && !requiresOnly &&
             resolution.Inventory.Clauses.Any(static occurrence => occurrence.IsValid && occurrence.Kind == BoundContractKind.Ensures))
         { return Fail(ContractBindingFailure.UnsupportedTarget); }
@@ -215,9 +196,6 @@ internal sealed class TotalContractBinder
             .Select(static occurrence => new ContractInvocationCandidate(
                 occurrence.Kind, occurrence.Invocation))
             .ToImmutableArray();
-        // A P/Invoke admitted by the source-call retry has no body to
-        // authenticate. Bind its parameter attributes below. A companion
-        // still has to provide a body and pass the usual ownership checks.
         var materialized = nativeImport && !resolution.UsesCompanion && resolution.Inventory.ImplementationBody == null && candidates.IsEmpty
             ? new TotalContractInvocationMaterializationResult([], ContractBindingFailure.None)
             : TotalContractInvocationMaterialization.Bind(context, _classifier.Api, _classifier.Intrinsics, resolution, candidates, requiresOnly);

@@ -2,27 +2,19 @@ using System.Numerics;
 
 namespace SharpProof.Worker;
 
-// Conditional callback-source upper costs only. The owning compiler envelope
-// and an at-most-once runtime model are separate premises for a root claim.
 internal sealed record NativeForkJoinSourceCostCheck(NativeResourceCost? Upper, string? UnknownReason)
 {
     internal bool HasSourceCosts => Upper is not null;
 }
 
-// Child storage only. Compiler/runtime carriers are not included, so this
-// conditional envelope is never itself a root allocation/lifetime verdict.
 internal sealed record NativeForkJoinChildStorageCheck(ResourceExpression? CumulativeUpper,
     ResourceExpression? PeakAuxiliaryUpper, ResourceExpression? RetainedUpper, string? UnknownReason);
 
-// Logical source activations per callback, not physical CLR frames or a trace
-// allocation bound. Runtime/helper frames require a separate checked bridge.
 internal sealed record NativeForkJoinSourceActivationCheck(ResourceExpression? Upper, string? UnknownReason)
 {
     internal string? RequiredSourceModel => Upper is null ? null : NativeResourceStackVerifier.ModelId;
 }
 
-// Logical source depth plus the checked emitted forwarding activation. Runtime
-// helpers and trace enumeration remain outside this conditional component.
 internal sealed record NativeForkJoinCallbackSourceActivationCheck(ResourceExpression? Upper, string? UnknownReason)
 {
     internal string? RequiredSourceModel => Upper is null ? null : NativeForkJoinSourceCostVerifier.CallbackSourceActivationModel;
@@ -69,9 +61,6 @@ internal static class NativeForkJoinSourceCostVerifier
             foreach (var child in projection.Children)
             {
                 cancellation.ThrowIfCancellationRequested();
-                // Source ownership and its complete resource program were checked
-                // above. Derive the rank/frame bound, then substitute the checked
-                // formal-to-root mapping rather than accepting a supplied cap.
                 var stack = NativeResourceStackVerifier.Derive(child.Cost, cancellation);
                 if (stack.Bounds is not { } bounds)
                 { return new(null, stack.UnknownReason ?? "ForkJoinSourceActivationUnproved"); }
@@ -112,8 +101,6 @@ internal static class NativeForkJoinSourceCostVerifier
                 var allocation = NativeResourceAllocationVerifier.Verify(child.Cost, child.Owner.CallableId, child.Owner, layout, cancellation);
                 if (allocation.ConditionalUpperBound is not { } upper)
                 { return new(null, null, null, allocation.UnknownReason ?? "ForkJoinChildStorageUnproved"); }
-                // Check already established a complete, distinct formal map and
-                // scalar entry ownership for every child, including later ones.
                 var arguments = new ResourceExpression[child.Arguments.Length];
                 foreach (var argument in child.Arguments)
                 {
@@ -125,8 +112,6 @@ internal static class NativeForkJoinSourceCostVerifier
                 }
                 cumulative = ResourceExpression.Add(cumulative, Substitute(upper, arguments, ref remaining, cancellation));
             }
-            // Primitive local graphs cannot escape the scalar-only, void child
-            // boundary. Cumulative storage bounds their union at any overlap.
             return new(cumulative, cumulative, ResourceExpression.Zero, null);
         }
         catch (ResourceExpressionLimitException)

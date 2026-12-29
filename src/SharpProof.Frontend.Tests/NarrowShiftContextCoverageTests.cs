@@ -15,10 +15,15 @@ public sealed class NarrowShiftContextCoverageTests
             ? "byte Target(byte value) => unchecked(value <<= 1);"
             : "byte Target(byte value) { unchecked { value <<= 1; } return value; }";
         using var subject = TypedProgramSubject.Create(members);
+
         Assert.That(subject.Invoke([input]), Is.EqualTo((byte)expected));
+
         var lowering = subject.Lower();
+
         Assert.That(lowering.IsExact, Is.True);
+
         var execution = subject.Execute(lowering, [input]);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
     }

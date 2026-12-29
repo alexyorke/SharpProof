@@ -15,22 +15,18 @@ public sealed class ConfigurationDiagnosticsRegressionTests
     [Test]
     public void ConfigurationIssueRejectsUninitializedValue()
     {
-        var exception = Assert.Throws<ArgumentException>(
-            (Action)(static () => _ = new CompilerConfigurationIssue(default, Location.None)));
+        var exception = Assert.Throws<ArgumentException>((Action)(static () => _ = new CompilerConfigurationIssue(default, Location.None)));
 
         Assert.That(exception?.ParamName, Is.EqualTo("value"));
-        Assert.That(exception?.Message,
-            Does.Contain("A configuration issue requires a key, value, and reason."));
+        Assert.That(exception?.Message, Does.Contain("A configuration issue requires a key, value, and reason."));
     }
 
     [Test]
     public void GlobalOptionsRethrowsAggregateCancellation()
     {
-        var provider = new AggregateCancellationOptionsProvider(
-            failGlobalOptions: true);
+        var provider = new AggregateCancellationOptionsProvider(failGlobalOptions: true);
 
-        Assert.Throws<AggregateException>(
-            (Action)(() => CompilerConfiguration.FromOptions(provider)));
+        Assert.Throws<AggregateException>((Action)(() => CompilerConfiguration.FromOptions(provider)));
     }
 
     [Test]
@@ -40,19 +36,21 @@ public sealed class ConfigurationDiagnosticsRegressionTests
         var compilation = CSharpCompilation.Create(
             "ConfigurationFixture",
             [tree],
-            options: new CSharpCompilationOptions(
-                OutputKind.DynamicallyLinkedLibrary));
-        var options = new AnalyzerOptions(
-            [],
-            new AggregateCancellationOptionsProvider(failTreeOptions: true));
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        var options = new AnalyzerOptions([], new AggregateCancellationOptionsProvider(failTreeOptions: true));
 
         Assert.Throws<AggregateException>(
-            (Action)(() => _ =
-                SharpProofAnalyzerEngine.GetConfigurationDiagnostics(
-                    compilation,
-                    options,
-                    CompilerConfiguration.AdvisoryAll,
-                    TestContext.CurrentContext.CancellationToken)));
+            (Action)(
+                () =>
+                    _ = SharpProofAnalyzerEngine.GetConfigurationDiagnostics(
+                        compilation,
+                        options,
+                        CompilerConfiguration.AdvisoryAll,
+                        TestContext.CurrentContext.CancellationToken
+                    )
+            )
+        );
     }
 
     [TestCase("sharpproof_features", "invalid")]
@@ -61,65 +59,64 @@ public sealed class ConfigurationDiagnosticsRegressionTests
     [TestCase("sharpproof_profile", "off")]
     public async Task TreeOverridesOfPackageDefaultsAreDiagnosed(string key, string value)
     {
-        System.ArgumentNullException.ThrowIfNull(key);
-        System.ArgumentNullException.ThrowIfNull(value);
-        var compilation = AnalyzerTestHost.CreateCompilation(
-            "public static class Fixture { public static int Run() => 1; }", ["SP0025"]);
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(value);
+
+        var compilation = AnalyzerTestHost.CreateCompilation("public static class Fixture { public static int Run() => 1; }", ["SP0025"]);
         var options = new FixedOptionsProvider(
             new DictionaryAnalyzerConfigOptions([
                 ("build_property.SharpProofProfile", "advisory"),
-                ("build_property.SharpProofFeatures", "all")]),
-            new DictionaryAnalyzerConfigOptions([(key, value)]));
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            compilation, options, new SharpProofAnalyzer());
+                ("build_property.SharpProofFeatures", "all"),
+            ]),
+            new DictionaryAnalyzerConfigOptions([(key, value)])
+        );
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, options, new SharpProofAnalyzer());
+
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0025"]);
-        Assert.That(diagnostics.Single().GetMessage(CultureInfo.InvariantCulture),
-            Does.Contain("compilation-global"));
+        Assert.That(diagnostics.Single().GetMessage(CultureInfo.InvariantCulture), Does.Contain("compilation-global"));
     }
 
     [Test]
     public async Task GlobalAndTreeConfigurationErrorsAreReportedTogether()
     {
-        var compilation = AnalyzerTestHost.CreateCompilation(
-            "public static class Fixture { public static int Run() => 1; }",
-            ["SP0025"]);
+        var compilation = AnalyzerTestHost.CreateCompilation("public static class Fixture { public static int Run() => 1; }", ["SP0025"]);
         var options = new FixedOptionsProvider(
-            new DictionaryAnalyzerConfigOptions([
-                ("sharpproof_profile", "invalid")]),
-            new DictionaryAnalyzerConfigOptions([
-                ("sharpproof_features", "invalid")]));
+            new DictionaryAnalyzerConfigOptions([("sharpproof_profile", "invalid")]),
+            new DictionaryAnalyzerConfigOptions([("sharpproof_features", "invalid")])
+        );
 
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            compilation,
-            options,
-            new SharpProofAnalyzer());
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, options, new SharpProofAnalyzer());
 
         using (Assert.EnterMultipleScope())
         {
             AnalyzerTestHost.AssertIds(diagnostics, ["SP0025", "SP0025"]);
             Assert.That(
-                diagnostics.Select(static diagnostic => diagnostic.GetMessage(
-                    CultureInfo.InvariantCulture)),
-                Has.Some.Contain("sharpproof_profile"));
+                diagnostics.Select(static diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
+                Has.Some.Contain("sharpproof_profile")
+            );
             Assert.That(
-                diagnostics.Select(static diagnostic => diagnostic.GetMessage(
-                    CultureInfo.InvariantCulture)),
-                Has.Some.Contain("sharpproof_features"));
+                diagnostics.Select(static diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
+                Has.Some.Contain("sharpproof_features")
+            );
             Assert.That(
-                diagnostics.Single(static diagnostic =>
-                    diagnostic.GetMessage(CultureInfo.InvariantCulture).Contains(
-                        "sharpproof_features",
-                        StringComparison.Ordinal))
+                diagnostics
+                    .Single(static diagnostic =>
+                        diagnostic.GetMessage(CultureInfo.InvariantCulture).Contains("sharpproof_features", StringComparison.Ordinal)
+                    )
                     .Location.SourceTree,
-                Is.SameAs(compilation.SyntaxTrees.Single()));
+                Is.SameAs(compilation.SyntaxTrees.Single())
+            );
         }
     }
 
-    private sealed class FixedOptionsProvider(
-        AnalyzerConfigOptions global,
-        AnalyzerConfigOptions tree) : AnalyzerConfigOptionsProvider
+    private sealed class FixedOptionsProvider(AnalyzerConfigOptions global, AnalyzerConfigOptions tree) : AnalyzerConfigOptionsProvider
     {
-        public override AnalyzerConfigOptions GlobalOptions { get; } = (tree is null ? throw new System.ArgumentNullException(nameof(tree)) : (global ?? throw new System.ArgumentNullException(nameof(global))));
+        public override AnalyzerConfigOptions GlobalOptions { get; } =
+            (
+                tree is null
+                    ? throw new System.ArgumentNullException(nameof(tree))
+                    : (global ?? throw new System.ArgumentNullException(nameof(global)))
+            );
 
         public override AnalyzerConfigOptions GetOptions(SyntaxTree syntaxTree)
         {
@@ -136,31 +133,25 @@ public sealed class ConfigurationDiagnosticsRegressionTests
         }
     }
 
-    private sealed class AggregateCancellationOptionsProvider(
-        bool failGlobalOptions = false,
-        bool failTreeOptions = false) : AnalyzerConfigOptionsProvider
+    private sealed class AggregateCancellationOptionsProvider(bool failGlobalOptions = false, bool failTreeOptions = false)
+        : AnalyzerConfigOptionsProvider
     {
-        private static readonly AnalyzerConfigOptions Empty =
-            new DictionaryAnalyzerConfigOptions(global::System.Collections.Immutable.ImmutableArray<(string Key, string Value)>.Empty);
+        private static readonly AnalyzerConfigOptions Empty = new DictionaryAnalyzerConfigOptions(
+            global::System.Collections.Immutable.ImmutableArray<(string Key, string Value)>.Empty
+        );
 
         public override AnalyzerConfigOptions GlobalOptions =>
-            failGlobalOptions
-                ? throw new AggregateException(
-                    new OperationCanceledException())
-                : Empty;
+            failGlobalOptions ? throw new AggregateException(new OperationCanceledException()) : Empty;
 
         public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
         {
-            System.ArgumentNullException.ThrowIfNull(tree);
-            return failTreeOptions
-                ? throw new AggregateException(
-                    new OperationCanceledException())
-                : Empty;
+            ArgumentNullException.ThrowIfNull(tree);
+            return failTreeOptions ? throw new AggregateException(new OperationCanceledException()) : Empty;
         }
 
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
         {
-            System.ArgumentNullException.ThrowIfNull(textFile);
+            ArgumentNullException.ThrowIfNull(textFile);
             return Empty;
         }
     }

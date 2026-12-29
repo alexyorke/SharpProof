@@ -9,6 +9,4 @@ using SharpProof.Ir;
 namespace SharpProof.Compiler.Semantics.Test;
 
 [TestFixture]
-public sealed class PartialConstructedOwnerFrameTests
-{
-}
+public sealed class PartialConstructedOwnerFrameTests { }

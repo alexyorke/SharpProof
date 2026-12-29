@@ -2,9 +2,6 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    // A ref argument names a place. A field's receiver is evaluated and checked
-    // at the argument, but the array in that place is read only after both
-    // arguments have run. The size expression can itself replace the array.
     private TotalBodyValue? ArrayResizeBody(IInvocationOperation invocation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -32,7 +29,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         else if (field is { Instance: null, Field: { IsStatic: true, RefKind: RefKind.None } shared })
         {
-            // Only an already admitted initializer can be skipped at the ref argument.
             if (!CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(shared) || !IsInitializedStaticWrite(shared))
             { return null; }
         }
@@ -60,7 +56,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         block = length.Continuation;
         if (field?.Instance != null && receiver == null)
         {
-            // Named arguments may put newSize before the field.
             var evaluated = ResizeReceiver(field, block, depth);
             if (!evaluated.Classification.IsExact)
             { return evaluated; }
@@ -72,8 +67,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             : Pin(field, _factory.PureOpaque(FieldMember(field.Field)!.Value, AsObject(receiver!)), block);
         if (size.ConstantValue is not { HasValue: true, Value: int and >= 0 })
         {
-            // A negative size fails before the ref is written. The exception
-            // message can run framework resource and culture callbacks.
             var invalid = _factory.Binary(IrBinaryOperator.LessThan, length.Value, _factory.Integer(0));
             block = ApplyRule(invocation, new TotalScalarRule(_factory.Boolean(false),
                 [new(IrExceptionKind.ArgumentOutOfRange, invalid)], FrontendSubsetClassification.Exact), block,
@@ -87,7 +80,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var unchanged = And(present, _factory.Binary(IrBinaryOperator.Equal, _factory.Length(old), length.Value));
         _builder.Branch(block, site, unchanged, done, replace);
 
-        // A null input always gets a new array, even for length zero.
         replace = ExceedsMaximumArrayLength(invocation, size, length.Value, replace);
         var target = _context.Temporary(old.Type);
         _builder.Allocate(replace, site, old.Type, target, length.Value);
@@ -131,8 +123,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(receiver.Value, CheckReceiver(field, receiver.Value, receiver.Continuation), FrontendSubsetClassification.Exact);
     }
 
-    // Read only the shared prefix. Keep small scalar copies precise, and use
-    // the existing effect-only element store for dynamic or reference copies.
     private void CopyResizedElements(IInvocationOperation invocation, IArrayTypeSymbol array, IOperation size,
         IrTerm old, IrTerm replacement, IrBlockId block)
     {

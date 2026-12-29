@@ -1,7 +1,5 @@
 namespace SharpProof.Analyzer;
 
-// Clause placement is a compiler-symbol policy, independent of analyzer callback
-// enrollment. One instance owns anonymous Requires reporting for one session.
 internal sealed class ContractClausePlacementDiagnostics(
     Compilation compilation,
     CancellationToken cancellationToken)

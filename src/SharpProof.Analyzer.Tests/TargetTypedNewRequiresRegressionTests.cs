@@ -3,9 +3,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// SP0027 reports a constructor call that always violates its precondition
-// however the creation is spelled: a target-typed `new(...)` is the same call
-// as `new Box(...)`.
 [TestFixture]
 public sealed class TargetTypedNewRequiresRegressionTests
 {
@@ -19,14 +16,22 @@ public sealed class TargetTypedNewRequiresRegressionTests
     [TestCase("Box b = new(input); return b.Value;", null)]
     public async Task ReportsTargetTypedConstructionThatAlwaysViolatesAPrecondition(string body, string? message)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            "using SharpProof.Attributes; public static class Subject { " +
-            "public sealed class Box { public int Value; public Box(int value) { Contract.Requires(value > 0); Value = value; } } " +
-            "private static int Read(Box box) => box.Value; " +
-            "public static int Caller(int input) { " + body + " } }",
-            "contracts", ["SP0027"]);
-        Assert.That(diagnostics.Select(static diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
-            message == null ? Is.Empty : Is.EqualTo([message]));
+            "using SharpProof.Attributes; public static class Subject { "
+                + "public sealed class Box { public int Value; public Box(int value) { Contract.Requires(value > 0); Value = value; } } "
+                + "private static int Read(Box box) => box.Value; "
+                + "public static int Caller(int input) { "
+                + body
+                + " } }",
+            "contracts",
+            ["SP0027"]
+        );
+
+        Assert.That(
+            diagnostics.Select(static diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
+            message == null ? Is.Empty : Is.EqualTo([message])
+        );
     }
 }

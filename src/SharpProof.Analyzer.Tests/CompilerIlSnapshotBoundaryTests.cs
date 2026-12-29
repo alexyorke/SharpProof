@@ -11,13 +11,19 @@ namespace SharpProof.Analyzer.Test;
 public sealed class CompilerIlSnapshotBoundaryTests
 {
     [Test]
-    public void ActualEarlierReferenceSnapshotCannotAdmitAnAddedEmittedLibraryBody()
+    public async Task ActualEarlierReferenceSnapshotCannotAdmitAnAddedEmittedLibraryBody()
     {
-        var first = AnalyzerTestHost.CreateCompilation(
-            "using SharpProof.Attributes; public static class First { public static int Value([Positive] int value) => value; }", [])
+        var first = AnalyzerTestHost
+            .CreateCompilation(
+                "using SharpProof.Attributes; public static class First { public static int Value([Positive] int value) => value; }",
+                []
+            )
             .WithAssemblyName("SnapshotFirst");
-        var second = AnalyzerTestHost.CreateCompilation(
-            "using SharpProof.Attributes; public static class Second { public static int Value([Positive] int value) => value; }", [])
+        var second = AnalyzerTestHost
+            .CreateCompilation(
+                "using SharpProof.Attributes; public static class Second { public static int Value([Positive] int value) => value; }",
+                []
+            )
             .WithAssemblyName("SnapshotSecond");
         var directory = Path.Combine(Path.GetTempPath(), "SharpProofIlSnapshot-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -27,25 +33,42 @@ public sealed class CompilerIlSnapshotBoundaryTests
             var secondImage = AnalyzerTestHost.EmitImage(second);
             var firstPath = Path.Combine(directory, "SnapshotFirst.dll");
             var secondPath = Path.Combine(directory, "SnapshotSecond.dll");
-            File.WriteAllBytes(firstPath, (firstImage).ToArray());
-            File.WriteAllBytes(secondPath, (secondImage).ToArray());
+            await File.WriteAllBytesAsync(firstPath, (firstImage).ToArray(), TestContext.CurrentContext.CancellationToken);
+            await File.WriteAllBytesAsync(secondPath, (secondImage).ToArray(), TestContext.CurrentContext.CancellationToken);
             var firstReference = MetadataReference.CreateFromFile(firstPath);
             var secondReference = MetadataReference.CreateFromFile(secondPath);
-            var earlier = AnalyzerTestHost.CreateCompilation(
-                "public static class Caller { public static int Root() => First.Value(7); }", [],
-                additionalReferences: [firstReference]).WithAssemblyName("SnapshotEarlierCaller");
-            var current = AnalyzerTestHost.CreateCompilation(
-                "public static class Caller { public static int Root() => Second.Value(9); }", [],
-                additionalReferences: [firstReference, secondReference]).WithAssemblyName("SnapshotCurrentCaller");
+            var earlier = AnalyzerTestHost
+                .CreateCompilation(
+                    "public static class Caller { public static int Root() => First.Value(7); }",
+                    [],
+                    additionalReferences: [firstReference]
+                )
+                .WithAssemblyName("SnapshotEarlierCaller");
+            var current = AnalyzerTestHost
+                .CreateCompilation(
+                    "public static class Caller { public static int Root() => Second.Value(9); }",
+                    [],
+                    additionalReferences: [firstReference, secondReference]
+                )
+                .WithAssemblyName("SnapshotCurrentCaller");
             foreach (var compilation in ImmutableArray.Create(first, second, earlier, current))
             {
-                Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-                    diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+                CompilationAssert.NoErrors(compilation);
             }
-            var earlierSnapshot = CompilerCompilationCapture.Capture(earlier, directory,
-                "net8.0", [], TestContext.CurrentContext.CancellationToken);
-            var currentSnapshot = CompilerCompilationCapture.Capture(current, directory,
-                "net8.0", [], TestContext.CurrentContext.CancellationToken);
+            var earlierSnapshot = CompilerCompilationCapture.Capture(
+                earlier,
+                directory,
+                "net8.0",
+                [],
+                TestContext.CurrentContext.CancellationToken
+            );
+            var currentSnapshot = CompilerCompilationCapture.Capture(
+                current,
+                directory,
+                "net8.0",
+                [],
+                TestContext.CurrentContext.CancellationToken
+            );
             var loadContext = new System.Runtime.Loader.AssemblyLoadContext("IlSnapshot", isCollectible: true);
             try
             {
@@ -57,8 +80,7 @@ public sealed class CompilerIlSnapshotBoundaryTests
                 {
                     using var image = new MemoryStream((AnalyzerTestHost.EmitImage(compilation)).ToArray(), writable: false);
                     var assembly = loadContext.LoadFromStream(image);
-                    Assert.That(assembly.GetType("Caller", throwOnError: true)!.GetMethod("Root")!
-                        .Invoke(null, []), Is.EqualTo(expected));
+                    Assert.That(assembly.GetType("Caller", throwOnError: true)!.GetMethod("Root")!.Invoke(null, []), Is.EqualTo(expected));
                 }
             }
             finally
@@ -67,20 +89,43 @@ public sealed class CompilerIlSnapshotBoundaryTests
             }
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(earlierSnapshot.References.SelectMany(reference => reference.Modules)
-                    .Any(module => Path.GetFullPath(module.Path) == secondPath), Is.False);
-                Assert.That(currentSnapshot.References.SelectMany(reference => reference.Modules)
-                    .Any(module => Path.GetFullPath(module.Path) == secondPath), Is.True);
-                Assert.That(File.ReadAllBytes(firstPath), Is.EqualTo(firstImage));
-                Assert.That(File.ReadAllBytes(secondPath), Is.EqualTo(secondImage));
+                Assert.That(
+                    earlierSnapshot
+                        .References.SelectMany(reference => reference.Modules)
+                        .Any(module => Path.GetFullPath(module.Path) == secondPath),
+                    Is.False
+                );
+                Assert.That(
+                    currentSnapshot
+                        .References.SelectMany(reference => reference.Modules)
+                        .Any(module => Path.GetFullPath(module.Path) == secondPath),
+                    Is.True
+                );
+                Assert.That(await File.ReadAllBytesAsync(firstPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(firstImage));
+                Assert.That(
+                    await File.ReadAllBytesAsync(secondPath, TestContext.CurrentContext.CancellationToken),
+                    Is.EqualTo(secondImage)
+                );
             }
             var authority = CompilerSpecificationPackProvider.ResolveConfiguration([]);
-            var stale = CompilerTotalCallableLowerer.PrepareShadowCallers(current,
-                WorkerFeatureSet.All, currentSnapshot.SyntaxTrees, earlierSnapshot.References,
-                authority, TestContext.CurrentContext.CancellationToken, enableMetadataRequires: true);
-            var fresh = CompilerTotalCallableLowerer.PrepareShadowCallers(current,
-                WorkerFeatureSet.All, currentSnapshot.SyntaxTrees, currentSnapshot.References,
-                authority, TestContext.CurrentContext.CancellationToken, enableMetadataRequires: true);
+            var stale = CompilerTotalCallableLowerer.PrepareShadowCallers(
+                current,
+                WorkerFeatureSet.All,
+                currentSnapshot.SyntaxTrees,
+                earlierSnapshot.References,
+                authority,
+                TestContext.CurrentContext.CancellationToken,
+                enableMetadataRequires: true
+            );
+            var fresh = CompilerTotalCallableLowerer.PrepareShadowCallers(
+                current,
+                WorkerFeatureSet.All,
+                currentSnapshot.SyntaxTrees,
+                currentSnapshot.References,
+                authority,
+                TestContext.CurrentContext.CancellationToken,
+                enableMetadataRequires: true
+            );
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(stale.Callers, Is.Empty);

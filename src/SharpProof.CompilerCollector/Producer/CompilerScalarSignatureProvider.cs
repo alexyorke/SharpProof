@@ -2,7 +2,6 @@ using System.Reflection.Metadata;
 
 namespace SharpProof.CompilerCollector;
 
-// Classify decoded metadata types without admitting unsupported scalar shapes.
 internal sealed class CompilerScalarSignatureProvider : ISignatureTypeProvider<SpecialType, object?>
 {
     public SpecialType GetPrimitiveType(PrimitiveTypeCode code)

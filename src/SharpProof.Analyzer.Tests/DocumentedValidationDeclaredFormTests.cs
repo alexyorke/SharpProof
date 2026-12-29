@@ -4,9 +4,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// The forms a Contract.Requires clause or an integral attribute can take. A reviewer's
-// claim of 0 through 1000 is compared with what the declaration admits, so the message
-// shows the declared set. A clause the reader does not understand stays silent.
 [TestFixture]
 public sealed class DocumentedValidationDeclaredFormTests
 {
@@ -57,7 +54,7 @@ public sealed class DocumentedValidationDeclaredFormTests
     [TestCase("Contract.Requires(value == 7 || value == 8);", null)]
     public async Task IntegralRequiresClauseIsReadAsItsDeclaredBounds(string clause, string? admitted)
     {
-        var diagnostics = await Analyze(IntBody.Replace("CONTRACT", clause, StringComparison.Ordinal), "value", "Any value.");
+        var diagnostics = await AnalyzeAsync(IntBody.Replace("CONTRACT", clause, StringComparison.Ordinal), "value", "Any value.");
         if (admitted is null)
         {
             AnalyzerTestHost.AssertIds(diagnostics, []);
@@ -65,8 +62,7 @@ public sealed class DocumentedValidationDeclaredFormTests
         }
 
         AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "its declarations and runtime guards admit " + admitted);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "its declarations and runtime guards admit " + admitted);
     }
 
     [TestCase("Contract.Requires(value > 5UL);", "at least 6")]
@@ -74,9 +70,11 @@ public sealed class DocumentedValidationDeclaredFormTests
     [TestCase("Contract.Requires(value > long.MaxValue);", null)]
     public async Task AnUnsignedRequiresClauseIsReadThroughItsConstant(string clause, string? admitted)
     {
-        var source = IntBody.Replace("int value", "uint value", StringComparison.Ordinal).Replace("return value;", "return 0;", StringComparison.Ordinal)
+        var source = IntBody
+            .Replace("int value", "uint value", StringComparison.Ordinal)
+            .Replace("return value;", "return 0;", StringComparison.Ordinal)
             .Replace("CONTRACT", clause, StringComparison.Ordinal);
-        var diagnostics = await Analyze(source, "value", "Any value.");
+        var diagnostics = await AnalyzeAsync(source, "value", "Any value.");
         if (admitted is null)
         {
             AnalyzerTestHost.AssertIds(diagnostics, []);
@@ -84,8 +82,7 @@ public sealed class DocumentedValidationDeclaredFormTests
         }
 
         AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "its declarations and runtime guards admit " + admitted);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "its declarations and runtime guards admit " + admitted);
     }
 
     [TestCase("Contract.Assume(Check(2));")]
@@ -93,10 +90,13 @@ public sealed class DocumentedValidationDeclaredFormTests
     [TestCase("Contract.Ensures(Contract.Result<int>() > 0);")]
     public async Task AClauseThatSaysNothingOfTheParameterDoesNotBoundIt(string clause)
     {
-        var diagnostics = await Analyze(IntBody.Replace("CONTRACT", clause, StringComparison.Ordinal), "value", "Any value.");
+        var diagnostics = await AnalyzeAsync(IntBody.Replace("CONTRACT", clause, StringComparison.Ordinal), "value", "Any value.");
+
         AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "neither a Positive or InRange attribute, a Contract.Requires clause, nor a runtime guard bounds it");
+        AnalyzerTestHost.AssertMessageContains(
+            diagnostics[0],
+            "neither a Positive or InRange attribute, a Contract.Requires clause, nor a runtime guard bounds it"
+        );
     }
 
     [TestCase("Contract.Requires(name != null);")]
@@ -104,17 +104,21 @@ public sealed class DocumentedValidationDeclaredFormTests
     [TestCase("Contract.Requires(name == null);")]
     public async Task NonNullRequiresClauseIsConsistentWithANonNullClaim(string clause)
     {
-        var diagnostics = await AnalyzeName(NameBody.Replace("CONTRACT", clause, StringComparison.Ordinal));
+        var diagnostics = await AnalyzeNameAsync(NameBody.Replace("CONTRACT", clause, StringComparison.Ordinal));
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [Test]
     public async Task NoDeclarationAgainstANonNullClaimIsReported()
     {
-        var diagnostics = await AnalyzeName(NameBody.Replace("CONTRACT", string.Empty, StringComparison.Ordinal));
+        var diagnostics = await AnalyzeNameAsync(NameBody.Replace("CONTRACT", string.Empty, StringComparison.Ordinal));
+
         AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "neither a NonNull attribute, a Contract.Requires clause, nor a runtime guard makes it non-null");
+        AnalyzerTestHost.AssertMessageContains(
+            diagnostics[0],
+            "neither a NonNull attribute, a Contract.Requires clause, nor a runtime guard makes it non-null"
+        );
     }
 
     [TestCase("byte")]
@@ -136,29 +140,29 @@ public sealed class DocumentedValidationDeclaredFormTests
             """,
             [MismatchRule],
             "strict",
-            DocumentedValidationSidecar.File(
-                DocumentedValidationSidecar.Interval("value", "Any value.", 1, null, "Must be positive")));
+            DocumentedValidationSidecar.File(DocumentedValidationSidecar.Interval("value", "Any value.", 1, null, "Must be positive"))
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
-    private static Task<ImmutableArray<Diagnostic>> Analyze(string source, string subject, string text)
+    private static Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source, string subject, string text)
     {
         return DocumentedValidationSidecar.AnalyzeAsync(
             source,
             [MismatchRule],
             "strict",
-            DocumentedValidationSidecar.File(
-                DocumentedValidationSidecar.Interval(subject, text, 0, 1000, text.TrimEnd('.'))));
+            DocumentedValidationSidecar.File(DocumentedValidationSidecar.Interval(subject, text, 0, 1000, text.TrimEnd('.')))
+        );
     }
 
-    // The name parameter's documentation is reviewed as a non-null claim.
-    private static Task<ImmutableArray<Diagnostic>> AnalyzeName(string source)
+    private static Task<ImmutableArray<Diagnostic>> AnalyzeNameAsync(string source)
     {
         return DocumentedValidationSidecar.AnalyzeAsync(
             source,
             [MismatchRule],
             "strict",
-            DocumentedValidationSidecar.File(
-                DocumentedValidationSidecar.NonNull("name", "Any name.", "Any name")));
+            DocumentedValidationSidecar.File(DocumentedValidationSidecar.NonNull("name", "Any name.", "Any name"))
+        );
     }
 }

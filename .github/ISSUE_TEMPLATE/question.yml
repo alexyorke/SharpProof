@@ -5,6 +5,6 @@ body:
     id: question
     attributes:
       label: Goal and question
-      description: What are you trying to establish, which guide did you follow, and what is unclear? Include minimal sanitized examples and versions where useful.
+      description: What are you trying to establish, what did you try, and what is unclear? Include minimal sanitized examples and versions where useful.
     validations:
       required: true

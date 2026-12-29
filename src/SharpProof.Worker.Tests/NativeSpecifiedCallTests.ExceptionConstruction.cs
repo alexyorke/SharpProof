@@ -10,16 +10,23 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase(false)]
     public async Task ResourceEventsPreserveNormalReturnProofsAndConcreteRefutations(bool correct)
     {
-        await CheckInterfaceArrayContract("", "Contract.Ensures(Contract.Result<int>() == " + (correct ? "1" : "2") +
-            "); _ = new System.ArgumentOutOfRangeException(\"parameter\"); return 1;",
-            correct ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted);
+        await CheckInterfaceArrayContractAsync(
+            "",
+            "Contract.Ensures(Contract.Result<int>() == "
+                + (correct ? "1" : "2")
+                + "); _ = new System.ArgumentOutOfRangeException(\"parameter\"); return 1;",
+            correct ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted
+        );
     }
 
     [Test]
     public async Task OrdinarySourceLocksStillBlockProofsPastSynchronization()
     {
-        await CheckInterfaceArrayContract("", "Contract.Ensures(Contract.Result<int>() == 1); lock (new object()) { } return 1;",
-            WorkerClaimOutcome.Unknown);
+        await CheckInterfaceArrayContractAsync(
+            "",
+            "Contract.Ensures(Contract.Result<int>() == 1); lock (new object()) { } return 1;",
+            WorkerClaimOutcome.Unknown
+        );
     }
 
     [TestCase("new System.ArgumentOutOfRangeException(\"Queue is empty.\")")]
@@ -38,8 +45,14 @@ internal sealed partial class NativeSpecifiedCallTests
     public async Task ResourceConstructionRefutesPurityWithAnObservedFrameworkLock(string expression)
     {
         ArgumentNullException.ThrowIfNull(expression);
+
         var preparation = Prepare("[EnforcePure] public static void Target() { _ = " + expression + "; }");
-        var verified = await NativeEffectSiteVerifier.VerifyPurityAsync(preparation, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken);
+        var verified = await NativeEffectSiteVerifier.VerifyPurityAsync(
+            preparation,
+            new WorkerBudgets(),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(verified.Outcome, Is.TypeOf<RefutedOutcome>(), verified.Reason.ToString());
         Assert.That(verified.LockWitness, Is.Not.Null);
         Assert.That(verified.Reason, Is.EqualTo(WorkerClaimReason.None));
@@ -52,7 +65,11 @@ internal sealed partial class NativeSpecifiedCallTests
         const string construction = "_ = new System.ArgumentOutOfRangeException(\"parameter\");";
         var body = unknownFirst ? "operation(); " + construction : construction + " operation();";
         var preparation = Prepare("[EnforcePure] public static void Target(System.Action operation) { " + body + " }");
-        var verified = await NativeEffectSiteVerifier.VerifyPurityAsync(preparation, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken);
+        var verified = await NativeEffectSiteVerifier.VerifyPurityAsync(
+            preparation,
+            new WorkerBudgets(),
+            TestContext.CurrentContext.CancellationToken
+        );
         if (unknownFirst)
         {
             Assert.That(verified.Outcome, Is.Null);
@@ -70,18 +87,38 @@ internal sealed partial class NativeSpecifiedCallTests
     public async Task ConstructorMessagePreconditionsSelectOnlyTheCallbackFreePath(string type)
     {
         ArgumentNullException.ThrowIfNull(type);
-        await CheckInterfaceArrayEffects("[DoesNotThrow, ZeroAllocations, EnforcePure]", "string message",
-            "Contract.Requires(message != null); _ = new " + type + "(message); return 0;", true, false, true);
-        await CheckInterfaceArrayEffects("[DoesNotThrow, ZeroAllocations, EnforcePure]", "string message",
-            "_ = new " + type + "(message); return 0;", false, false, false);
+
+        await CheckInterfaceArrayEffectsAsync(
+            "[DoesNotThrow, ZeroAllocations, EnforcePure]",
+            "string message",
+            "Contract.Requires(message != null); _ = new " + type + "(message); return 0;",
+            true,
+            false,
+            true
+        );
+        await CheckInterfaceArrayEffectsAsync(
+            "[DoesNotThrow, ZeroAllocations, EnforcePure]",
+            "string message",
+            "_ = new " + type + "(message); return 0;",
+            false,
+            false,
+            false
+        );
     }
 
-    [TestCase("string message = null; _ = new System.ArgumentNullException(message: message, paramName: message = \"parameter\"); return 0;", false)]
-    [TestCase("string message = \"message\"; _ = new System.ArgumentNullException(message: message, paramName: message = null); return 0;", true)]
+    [TestCase(
+        "string message = null; _ = new System.ArgumentNullException(message: message, paramName: message = \"parameter\"); return 0;",
+        false
+    )]
+    [TestCase(
+        "string message = \"message\"; _ = new System.ArgumentNullException(message: message, paramName: message = null); return 0;",
+        true
+    )]
     public async Task ConstructorNamedArgumentOrderPreservesTheEvaluatedMessage(string body, bool callbackFree)
     {
         ArgumentNullException.ThrowIfNull(body);
-        await CheckInterfaceArrayEffects("[DoesNotThrow, ZeroAllocations, EnforcePure]", "", body, callbackFree, false, callbackFree);
+
+        await CheckInterfaceArrayEffectsAsync("[DoesNotThrow, ZeroAllocations, EnforcePure]", "", body, callbackFree, false, callbackFree);
     }
 
     [TestCase("new System.ArgumentNullException()")]
@@ -96,8 +133,15 @@ internal sealed partial class NativeSpecifiedCallTests
     public async Task ResourceMessageConstructorsRetainAmbientCallbackEffects(string expression)
     {
         ArgumentNullException.ThrowIfNull(expression);
-        await CheckInterfaceArrayEffects("[DoesNotThrow, ZeroAllocations, EnforcePure]", "",
-            "_ = " + expression + "; return 0;", false, false, false);
+
+        await CheckInterfaceArrayEffectsAsync(
+            "[DoesNotThrow, ZeroAllocations, EnforcePure]",
+            "",
+            "_ = " + expression + "; return 0;",
+            false,
+            false,
+            false
+        );
     }
 
     [TestCase("new System.Exception((string)null)")]
@@ -110,7 +154,14 @@ internal sealed partial class NativeSpecifiedCallTests
     public async Task ExplicitMessageConstructorEffectsKeepTheirCallbackFreeControls(string expression)
     {
         ArgumentNullException.ThrowIfNull(expression);
-        await CheckInterfaceArrayEffects("[DoesNotThrow, ZeroAllocations, EnforcePure]", "",
-            "_ = " + expression + "; return 0;", true, false, true);
+
+        await CheckInterfaceArrayEffectsAsync(
+            "[DoesNotThrow, ZeroAllocations, EnforcePure]",
+            "",
+            "_ = " + expression + "; return 0;",
+            true,
+            false,
+            true
+        );
     }
 }

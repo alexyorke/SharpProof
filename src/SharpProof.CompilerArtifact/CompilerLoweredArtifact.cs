@@ -4,8 +4,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.CompilerArtifact;
 
-// The callable payload is the admission reason, the compiler's effect claims
-// and the Total programs; the worker verifies only those programs.
 internal static partial class CompilerLoweredArtifact
 {
     internal static CompilerCallableArtifact Encode(CompilerCallablePreparation preparation)
@@ -41,10 +39,6 @@ internal static partial class CompilerLoweredArtifact
         };
     }
 
-    // A program the artifact encoder would leave out (see
-    // CompilerTotalCallableArtifactCodec.SupportedTermEvidence) is dropped
-    // before claims are attached to it, so no call-precondition claim or
-    // fork-join projection depends on a program the worker never receives.
     internal static CompilerCallablePreparation WithoutUnreadablePrograms(CompilerCallablePreparation preparation,
         CancellationToken cancellationToken)
     {
@@ -109,56 +103,20 @@ internal static partial class CompilerLoweredArtifact
         }
 
         var ordered = artifacts.OrderBy(static item => item.CallableId, StringComparer.Ordinal).ToImmutableArray();
-        var targetsByIndex = new (WorkerCallableManifestEntry Entry, ImmutableArray<WorkerClaimManifestEntry> Claims)[ordered.Length];
-        for (var index = 0; index < ordered.Length; index++)
+        var decoded = ImmutableArray.CreateBuilder<CompilerCallablePreparation>(ordered.Length);
+        foreach (var artifact in ordered)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var artifact = ordered[index];
             var entry = callables[artifact.CallableId];
             var targetClaims = claims.TryGetValue(artifact.CallableId, out var rows) ? rows : [];
             if (!entry.ClaimIds.SequenceEqual(targetClaims.Select(static item => item.ClaimId), StringComparer.Ordinal))
             {
                 throw new InvalidDataException("A lowered callable claim list does not equal the manifest.");
             }
-            targetsByIndex[index] = (entry, targetClaims);
-        }
-
-        var decoded = new CompilerCallablePreparation[ordered.Length];
-        if (ordered.Length >= 8)
-        {
-            var errors = new System.Runtime.ExceptionServices.ExceptionDispatchInfo?[ordered.Length];
-            var parallelOptions = new ParallelOptions
-            {
-                MaxDegreeOfParallelism = Math.Min(ordered.Length, Math.Min(8, Math.Max(1, Environment.ProcessorCount))),
-                CancellationToken = cancellationToken
-            };
-            Parallel.For(0, ordered.Length, parallelOptions, index =>
-            {
-                try
-                {
-                    var (entry, targetClaims) = targetsByIndex[index];
-                    decoded[index] = Decode(ordered[index], entry, targetClaims, compilation, cancellationToken);
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    errors[index] = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception);
-                }
-            });
-            for (var index = 0; index < errors.Length; index++)
-            {
-                errors[index]?.Throw();
-            }
-        }
-        else
-        {
-            for (var index = 0; index < ordered.Length; index++)
-            {
-                var (entry, targetClaims) = targetsByIndex[index];
-                decoded[index] = Decode(ordered[index], entry, targetClaims, compilation, cancellationToken);
-            }
+            decoded.Add(Decode(artifact, entry, targetClaims, compilation, cancellationToken));
         }
         cancellationToken.ThrowIfCancellationRequested();
-        return [.. decoded];
+        return decoded.MoveToImmutable();
     }
     private static CompilerCallablePreparation Decode(
         CompilerCallableArtifact artifact,
@@ -177,8 +135,6 @@ internal static partial class CompilerLoweredArtifact
             throw new InvalidDataException("A lowered callable reason is invalid.");
         }
 
-        // A metadata clause must name a module whose hash this compilation
-        // recorded; an exported clause must also name an export it recorded.
         var total = CompilerTotalCallableArtifactCodec.Decode(artifact.Total, entry, claims, cancellationToken, compilation.References,
             compilation.ContractExports.IsDefault ? [] : compilation.ContractExports);
         if (total == null && claims.Any(static claim => claim.Kind == WorkerClaimKind.CallPrecondition))

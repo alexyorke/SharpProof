@@ -2,18 +2,16 @@ using System.Text;
 
 namespace SharpProof.Gates.Corpus;
 
-// Read the pinned source and notices from Git objects. The extra sources are
-// only present in the in-memory census document used to produce the reports.
 internal static class CensusSourceLoader
 {
     internal static async Task<OpenSourceCorpusDocument> LoadAsync(
         string repositoryRoot, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repositoryRoot);
-        var document = OpenSourceCorpusCatalog.Load(repositoryRoot);
+        var document = await OpenSourceCorpusCatalog.LoadAsync(repositoryRoot, cancellationToken).ConfigureAwait(false);
         var sources = document.Sources.ToBuilder();
         var files = document.Files.ToBuilder();
-        var configuration = OpenSourceCorpusImporter.LoadSources(repositoryRoot);
+        var configuration = await OpenSourceCorpusImporter.LoadSourcesAsync(repositoryRoot, cancellationToken).ConfigureAwait(false);
         var temporaryRoot = Directory.CreateTempSubdirectory("sharpproof-census-");
         try
         {

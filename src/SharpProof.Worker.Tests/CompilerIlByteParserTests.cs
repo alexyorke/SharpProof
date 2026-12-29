@@ -11,7 +11,6 @@ using SharpProof.Frontend;
 
 namespace SharpProof.Worker.Test;
 
-// These byte arrays are lexical parser inputs, not PE images or CLR program evidence.
 [TestFixture]
 public sealed class CompilerIlByteParserTests
 {
@@ -24,7 +23,7 @@ public sealed class CompilerIlByteParserTests
         ([0x72, 0x01, 0x00, 0x00, 0x70], "Ldstr", 0x70000001),
         ([0x22, 0x00, 0x00, 0x80, 0x3f], "Ldc_r4", 0x3f800000),
         ([0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0x3f], "Ldc_r8", 0x3ff0000000000000L),
-        ([0xfe, 0x16, 0x01, 0x00, 0x00, 0x02], "Constrained", 0x02000001)
+        ([0xfe, 0x16, 0x01, 0x00, 0x00, 0x02], "Constrained", 0x02000001),
     ];
 
     [Test]
@@ -33,7 +32,10 @@ public sealed class CompilerIlByteParserTests
         foreach (var example in MetadataCases)
         {
             var cursor = 0;
-            Assert.That(CompilerScalarIlDecoder.TryReadMetadataInstruction(example.Bytes.AsSpan(), ref cursor, out var instruction), Is.True);
+            Assert.That(
+                CompilerScalarIlDecoder.TryReadMetadataInstruction(example.Bytes.AsSpan(), ref cursor, out var instruction),
+                Is.True
+            );
             Assert.That(cursor, Is.EqualTo(example.Bytes.Length));
             Assert.That(instruction.Offset, Is.Zero);
             Assert.That(instruction.RawCode, Is.EqualTo(example.Code));
@@ -49,8 +51,10 @@ public sealed class CompilerIlByteParserTests
     {
         ImmutableArray<byte> code = [0x7b, 0x01];
         var cursor = 0;
-        Assert.Throws<BadImageFormatException>((Action)(() =>
-            CompilerScalarIlDecoder.TryReadMetadataInstruction(code.AsSpan(), ref cursor, out _)));
+
+        Assert.Throws<BadImageFormatException>(
+            () => CompilerScalarIlDecoder.TryReadMetadataInstruction(code.AsSpan(), ref cursor, out _)
+        );
         Assert.That(cursor, Is.EqualTo(1));
     }
 
@@ -64,7 +68,7 @@ public sealed class CompilerIlByteParserTests
         ([0x21, 0xef, 0xcd, 0xab, 0x89, 0x67, 0x45, 0x23, 0x01], "Ldc_i8", 0x0123456789abcdefL, 9, -1),
         ([0x28, 0x01, 0x00, 0x00, 0x06], "Call", 0x06000001, 5, -1),
         ([0x2b, 0x00, 0x2a], "Br_s", 0, 2, 2),
-        ([0x38, 0x00, 0x00, 0x00, 0x00, 0x2a], "Br", 0, 5, 5)
+        ([0x38, 0x00, 0x00, 0x00, 0x00, 0x2a], "Br", 0, 5, 5),
     ];
     private static readonly ImmutableArray<byte> OffsetInput = [0x00, 0x20, 0x01, 0x00, 0x00, 0x00, 0x2a];
     private static readonly ImmutableArray<byte> UnknownSingle = [0x24];
@@ -101,6 +105,7 @@ public sealed class CompilerIlByteParserTests
     public void ReaderKeepsTheFullStreamOffsetWhenStartingAfterAnInstruction()
     {
         var cursor = 1;
+
         Assert.That(CompilerScalarIlDecoder.TryReadInstruction(OffsetInput.AsSpan(), ref cursor, out var instruction), Is.True);
         Assert.That(instruction.Offset, Is.EqualTo(1));
         Assert.That(instruction.RawCode, Is.EqualTo("Ldc_i4"));
@@ -116,9 +121,11 @@ public sealed class CompilerIlByteParserTests
         var unknown = twoByte ? UnknownDouble : UnknownSingle;
         var known = twoByte ? KnownDoubleNeighbor : KnownSingleNeighbor;
         var cursor = 0;
+
         Assert.That(CompilerScalarIlDecoder.TryReadInstruction(unknown.AsSpan(), ref cursor, out _), Is.False);
         Assert.That(cursor, Is.EqualTo(unknown.Length));
         cursor = 0;
+
         Assert.That(CompilerScalarIlDecoder.TryReadInstruction(known.AsSpan(), ref cursor, out var instruction), Is.True);
         Assert.That(instruction.RawCode, Is.EqualTo(twoByte ? "Ldarg" : "Dup"));
         Assert.That(cursor, Is.EqualTo(known.Length));
@@ -128,6 +135,7 @@ public sealed class CompilerIlByteParserTests
     public void UnsupportedOperandCategoryStopsAfterTheOpcode()
     {
         var cursor = 0;
+
         Assert.That(CompilerScalarIlDecoder.TryReadInstruction(StringOperand.AsSpan(), ref cursor, out _), Is.False);
         Assert.That(cursor, Is.EqualTo(1));
     }
@@ -138,8 +146,10 @@ public sealed class CompilerIlByteParserTests
     {
         var code = prefix ? TruncatedPrefix : TruncatedInteger;
         var cursor = 0;
-        Assert.Throws<BadImageFormatException>((Action)(() =>
-            CompilerScalarIlDecoder.TryReadInstruction(code.AsSpan(), ref cursor, out _)));
+
+        Assert.Throws<BadImageFormatException>(
+            () => CompilerScalarIlDecoder.TryReadInstruction(code.AsSpan(), ref cursor, out _)
+        );
         Assert.That(cursor, Is.EqualTo(1));
     }
 
@@ -149,6 +159,7 @@ public sealed class CompilerIlByteParserTests
     {
         var code = negative ? NegativeTarget : EndTarget;
         var cursor = 0;
+
         Assert.That(CompilerScalarIlDecoder.TryReadInstruction(code.AsSpan(), ref cursor, out _), Is.False);
         Assert.That(cursor, Is.EqualTo(2));
     }
@@ -157,8 +168,10 @@ public sealed class CompilerIlByteParserTests
     public void BranchTargetArithmeticKeepsCheckedOverflowAndConsumedCursor()
     {
         var cursor = 0;
-        Assert.Throws<OverflowException>((Action)(() =>
-            CompilerScalarIlDecoder.TryReadInstruction(OverflowTarget.AsSpan(), ref cursor, out _)));
+
+        Assert.Throws<OverflowException>(
+            () => CompilerScalarIlDecoder.TryReadInstruction(OverflowTarget.AsSpan(), ref cursor, out _)
+        );
         Assert.That(cursor, Is.EqualTo(5));
     }
 
@@ -168,6 +181,7 @@ public sealed class CompilerIlByteParserTests
     {
         var decoded = ReadUnboundSyntax(interior ? ForwardInterior : ForwardBoundary);
         var normalized = CompilerScalarIlDecoder.NormalizeTargets(decoded.ToBuilder());
+
         Assert.That(normalized.IsDefault, Is.EqualTo(interior));
         if (!interior)
         {
@@ -187,6 +201,7 @@ public sealed class CompilerIlByteParserTests
     public void BackwardTargetResolvesToTheOriginalInstructionIndex()
     {
         var normalized = CompilerScalarIlDecoder.NormalizeTargets(ReadUnboundSyntax(BackwardBoundary).ToBuilder());
+
         Assert.That(normalized.IsDefault, Is.False);
         Assert.That(normalized, Has.Length.EqualTo(2));
         Assert.That(normalized[1].Offset, Is.EqualTo(1));
@@ -197,13 +212,15 @@ public sealed class CompilerIlByteParserTests
     }
 
     [Test]
-    public void GenuineCompiledStringLiteralExercisesTheProviderSharedFailureReturn()
+    public async Task GenuineCompiledStringLiteralExercisesTheProviderSharedFailureReturn()
     {
-        using var subject = new MetadataTestSubject(
+        using var subject = await MetadataTestSubject.CreateAsync(
             "public static class Library { public static int Target(int value) => \"prefix\".IndexOf((char)value); }",
-            "public static class Subject { public static int Target(int value) => Library.Target(value); }");
+            "public static class Subject { public static int Target(int value) => Library.Target(value); }"
+        );
         var method = (IMethodSymbol)subject.Compilation.GetTypeByMetadataName("Library")!.GetMembers("Target").Single();
         var assembly = method.ContainingAssembly;
+
         Assert.That(method.DeclaringSyntaxReferences, Is.Empty);
         Assert.That(method.MetadataToken, Is.EqualTo(subject.Method.MetadataToken));
         Assert.That(CompilerScalarIlDecoder.Candidate(method), Is.True);
@@ -213,10 +230,15 @@ public sealed class CompilerIlByteParserTests
             Assert.That(subject.RootMethod.Invoke(null, [control.Input]), Is.EqualTo(control.Expected));
         }
 
-        var references = CompilerCompilationCapture.CaptureReferences(subject.Compilation.References,
-            CompilerCompilationCapture.ReferenceCaptureLimits.Default, TestContext.CurrentContext.CancellationToken);
-        var captured = references.SelectMany(reference => reference.Modules).Single(module =>
-            Path.GetFullPath(module.Path) == Path.GetFullPath(subject.ImagePath));
+        var references = CompilerCompilationCapture.CaptureReferences(
+            subject.Compilation.References,
+            CompilerCompilationCapture.ReferenceCaptureLimits.Default,
+            TestContext.CurrentContext.CancellationToken
+        );
+        var captured = references
+            .SelectMany(reference => reference.Modules)
+            .Single(module => Path.GetFullPath(module.Path) == Path.GetFullPath(subject.ImagePath));
+
         Assert.That(captured.Sha256, Is.EqualTo(Convert.ToHexStringLower(SHA256.HashData(subject.Image.AsSpan()))));
         Assert.That(captured.SizeBytes, Is.EqualTo((long)subject.Image.Length));
         Assert.That(captured.Mvid, Is.EqualTo(subject.Method.Module.ModuleVersionId.ToString("D")));
@@ -226,21 +248,33 @@ public sealed class CompilerIlByteParserTests
         var definition = metadata.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(method.MetadataToken));
         var body = pe.GetMethodBody(definition.RelativeVirtualAddress);
         var code = body.GetILBytes()!.ToImmutableArray();
+
         Assert.That(code, Is.Not.Empty);
-        Assert.That(code![0], Is.EqualTo((byte)ILOpCode.Ldstr), "Observe actual compiler output before claiming the shared parser rejection.");
+        Assert.That(
+            code![0],
+            Is.EqualTo((byte)ILOpCode.Ldstr),
+            "Observe actual compiler output before claiming the shared parser rejection."
+        );
+
         var cursor = 0;
+
         Assert.That(CompilerScalarIlDecoder.TryReadInstruction(code.AsSpan(), ref cursor, out _), Is.False);
         Assert.That(cursor, Is.EqualTo(1));
-        Assert.That(CompilerScalarIlDecoder.Decode(body, metadata, assembly, method.ContainingModule.Name,
-            TestContext.CurrentContext.CancellationToken).IsDefault, Is.True);
-        Assert.Throws<OperationCanceledException>((Action)(() => CompilerScalarIlDecoder.Decode(
-            body, metadata, assembly, method.ContainingModule.Name, new CancellationToken(true))));
+        Assert.That(
+            CompilerScalarIlDecoder
+                .Decode(body, metadata, assembly, method.ContainingModule.Name, TestContext.CurrentContext.CancellationToken)
+                .IsDefault,
+            Is.True
+        );
+        Assert.Throws<OperationCanceledException>(
+            () => CompilerScalarIlDecoder.Decode(body, metadata, assembly, method.ContainingModule.Name, new CancellationToken(true))
+        );
+
         var provider = new CompilerTotalIlBodyProvider(subject.Compilation, references);
+
         Assert.That(provider.Resolve(method, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
-    // Parser records remain unbound. They are never wrapped in TotalIlBody or
-    // supplied as compiler/worker authority; no method owner is fabricated.
     private static ImmutableArray<TotalIlInstruction> ReadUnboundSyntax(ImmutableArray<byte> code)
     {
         if (code.IsDefault)

@@ -11,14 +11,17 @@ public sealed class PrimaryConstructorLambdaEmissionTests
     [TestCase(true)]
     public void CapturedPrimaryParameterUsesTheReceiverAndSharedStorage(bool release)
     {
-        const string source = "public class C(int value) { " +
-            "public System.Func<int> Make() => () => ++value; " +
-            "public System.Func<int> Mixed(int local) => () => value + local; " +
-            "public System.Func<string> Name() => () => nameof(value); }";
+        const string source =
+            "public class C(int value) { "
+            + "public System.Func<int> Make() => () => ++value; "
+            + "public System.Func<int> Mixed(int local) => () => value + local; "
+            + "public System.Func<string> Name() => () => nameof(value); }";
         var compilation = TestCompilation.CreateExact("PrimaryConstructorLambdaOracle", [("Subject.cs", source)]);
-        compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(
-            release ? OptimizationLevel.Release : OptimizationLevel.Debug));
+        compilation = compilation.WithOptions(
+            compilation.Options.WithOptimizationLevel(release ? OptimizationLevel.Release : OptimizationLevel.Debug)
+        );
         using var image = new MemoryStream();
+
         Assert.That(compilation.Emit(image).Success, Is.True);
         image.Position = 0;
         var runtime = new AssemblyLoadContext("PrimaryConstructorLambdaOracle", isCollectible: true);
@@ -45,6 +48,9 @@ public sealed class PrimaryConstructorLambdaEmissionTests
             Assert.That((object)firstName, Is.SameAs(secondName));
             Assert.That(firstName(), Is.EqualTo("value"));
         }
-        finally { runtime.Unload(); }
+        finally
+        {
+            runtime.Unload();
+        }
     }
 }

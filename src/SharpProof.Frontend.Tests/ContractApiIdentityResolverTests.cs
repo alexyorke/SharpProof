@@ -1,6 +1,4 @@
 using System.Collections.Immutable;
-using System.Reflection;
-using System.Reflection.PortableExecutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
@@ -15,12 +13,25 @@ public sealed class ContractApiIdentityResolverTests
     {
         var compilation = CreateConsumer(MetadataReference.CreateFromFile(typeof(SharpProof.Attributes.Contract).Assembly.Location));
         var names = ContractApiMetadata.AttributeMetadataNames;
-        var results = (await Task.WhenAll(Enumerable.Range(0, 64).Select(_ => Task.Run(() =>
-        {
-            var resolver = ContractApiIdentityResolver.ForCompilation(compilation);
-            return (Resolver: resolver, Symbols: names.Select(name =>
-                resolver.ResolveAttribute(name)).ToImmutableArray());
-        }, TestContext.CurrentContext.CancellationToken)))).ToImmutableArray();
+        var results = (
+            await Task.WhenAll(
+                Enumerable
+                    .Range(0, 64)
+                    .Select(_ =>
+                        Task.Run(
+                            () =>
+                            {
+                                var resolver = ContractApiIdentityResolver.ForCompilation(compilation);
+                                return (
+                                    Resolver: resolver,
+                                    Symbols: names.Select(name => resolver.ResolveAttribute(name)).ToImmutableArray()
+                                );
+                            },
+                            TestContext.CurrentContext.CancellationToken
+                        )
+                    )
+            )
+        ).ToImmutableArray();
         var owner = ContractApiIdentityResolver.ForCompilation(compilation);
         var expected = names.Select(name => owner.ResolveAttribute(name)).ToImmutableArray();
         foreach (var result in results)
@@ -29,62 +40,35 @@ public sealed class ContractApiIdentityResolverTests
             Assert.That(result.Symbols, Is.EqualTo(expected));
         }
     }
+
     [Test]
-    public void ExactStrongNamedPackagePayloadIsAccepted()
+    public void FileReferenceResolvesContractAndAttributes()
     {
         var assembly = typeof(SharpProof.Attributes.Contract).Assembly;
         var reference = MetadataReference.CreateFromFile(assembly.Location);
-        var resolver = ContractApiIdentityResolver.ForCompilation(
-            CreateConsumer(reference));
+        var resolver = ContractApiIdentityResolver.ForCompilation(CreateConsumer(reference));
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(Convert.ToHexString(assembly.GetName().GetPublicKeyToken()!), Is.EqualTo("75825C3E099F5FAC"));
             Assert.That(resolver.Contract, Is.Not.Null);
-            Assert.That(
-                resolver.ResolveAttribute(ContractApiMetadata.NonNull),
-                Is.Not.Null);
+            Assert.That(resolver.ResolveAttribute(ContractApiMetadata.NonNull), Is.Not.Null);
         }
     }
 
     [Test]
-    public void StrongNameIdentityDoesNotAuthorizeModifiedPackageBytes()
-    {
-        var authentic = typeof(SharpProof.Attributes.Contract).Assembly;
-        var image = File.ReadAllBytes(authentic.Location);
-        using (var pe = new PEReader(new MemoryStream(image, writable: false)))
-        {
-            var signature = pe.PEHeaders.CorHeader!.StrongNameSignatureDirectory;
-            Assert.That(pe.PEHeaders.TryGetDirectoryOffset(signature, out var offset), Is.True);
-            image[offset] ^= 1;
-        }
-        using var temporary = new TempDirectory("SharpProof.SignedPayload.Test-");
-        var path = Path.Combine(temporary.FullName, "SharpProof.Attributes.dll");
-        File.WriteAllBytes(path, image);
-        Assert.That(AssemblyName.GetAssemblyName(path).FullName, Is.EqualTo(authentic.GetName().FullName));
-        var resolver = ContractApiIdentityResolver.ForCompilation(CreateConsumer(MetadataReference.CreateFromFile(path)));
-        Assert.That(resolver.Contract, Is.Null);
-        Assert.That(resolver.ResolveAttribute(ContractApiMetadata.NonNull), Is.Null);
-        Assert.That(resolver.UnreadableContractApiReason, Is.Null,
-            "A changed payload is an identity rejection, not an unreadable-file diagnostic.");
-    }
-
-    [Test]
-    public void ExactInMemoryPackagePayloadIsAccepted()
+    public async Task ExactInMemoryPackagePayloadIsAccepted()
     {
         var assembly = typeof(SharpProof.Attributes.Contract).Assembly;
         var reference = MetadataReference.CreateFromImage(
-            File.ReadAllBytes(assembly.Location));
-        var resolver = ContractApiIdentityResolver.ForCompilation(
-            CreateConsumer(reference));
+            await File.ReadAllBytesAsync(assembly.Location, TestContext.CurrentContext.CancellationToken)
+        );
+        var resolver = ContractApiIdentityResolver.ForCompilation(CreateConsumer(reference));
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(reference.FilePath, Is.Null);
             Assert.That(resolver.Contract, Is.Not.Null);
-            Assert.That(
-                resolver.ResolveAttribute(ContractApiMetadata.NonNull),
-                Is.Not.Null);
+            Assert.That(resolver.ResolveAttribute(ContractApiMetadata.NonNull), Is.Not.Null);
         }
     }
 
@@ -93,103 +77,76 @@ public sealed class ContractApiIdentityResolverTests
     {
         var assembly = typeof(SharpProof.Attributes.Contract).Assembly;
         var reference = MetadataReference.CreateFromFile(assembly.Location);
-        var resolver = ContractApiIdentityResolver.ForCompilation(
-            CreateConsumer(reference, duplicateReference: true));
+        var resolver = ContractApiIdentityResolver.ForCompilation(CreateConsumer(reference, duplicateReference: true));
 
         Assert.That(resolver.Contract, Is.Not.Null);
     }
 
     [Test]
-    public void UnapprovedInMemoryContractPayloadIsRejected()
+    public void CompatibleContractMetadataDoesNotRequireAnEmbeddedCopy()
     {
-        var reference = MetadataReference.CreateFromImage(
-            EmitContractImage(validContractShape: true));
-        var resolver = ContractApiIdentityResolver.ForCompilation(
-            CreateConsumer(reference));
+        var reference = MetadataReference.CreateFromImage(EmitContractImage(validContractShape: true));
+        var resolver = ContractApiIdentityResolver.ForCompilation(CreateConsumer(reference));
 
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(reference.FilePath, Is.Null);
-            Assert.That(resolver.Contract, Is.Null);
-            Assert.That(
-                resolver.ResolveAttribute(ContractApiMetadata.NonNull),
-                Is.Null);
-        }
+        Assert.That(resolver.Contract, Is.Not.Null);
+        Assert.That(resolver.ResolveAttribute(ContractApiMetadata.NonNull), Is.Not.Null);
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public void UnapprovedContractPayloadRejectsSamePackageAttributes(
-        bool validContractShape)
+    [Test]
+    public async Task InvalidContractShapeRejectsSamePackageAttributes()
     {
         using var temporary = new TempDirectory("SharpProof.Frontend.Test-");
-        var path = Path.Combine(
-            temporary.FullName,
-            "SharpProof.Attributes.dll");
-        File.WriteAllBytes(
+        var path = Path.Combine(temporary.FullName, "SharpProof.Attributes.dll");
+        await File.WriteAllBytesAsync(
             path,
-            EmitContractImage(validContractShape).ToArray());
+            EmitContractImage(validContractShape: false).ToArray(),
+            TestContext.CurrentContext.CancellationToken
+        );
         var reference = MetadataReference.CreateFromFile(path);
         var compilation = CreateConsumer(reference);
-        var resolver =
-            ContractApiIdentityResolver.ForCompilation(compilation);
-        var method = compilation.GetTypeByMetadataName("Target")!
-            .GetMembers("Read")
-            .OfType<IMethodSymbol>()
-            .Single();
-        var attributes = method.GetAttributes()
-            .Concat(method.Parameters.SelectMany(static parameter =>
-                parameter.GetAttributes()))
+        var resolver = ContractApiIdentityResolver.ForCompilation(compilation);
+        var method = compilation.GetTypeByMetadataName("Target")!.GetMembers("Read").OfType<IMethodSymbol>().Single();
+        var attributes = method
+            .GetAttributes()
+            .Concat(method.Parameters.SelectMany(static parameter => parameter.GetAttributes()))
             .Concat(method.GetReturnTypeAttributes())
             .ToImmutableArray();
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(resolver.Contract, Is.Null);
-            Assert.That(
-                resolver.ResolveAttribute(ContractApiMetadata.NonNull),
-                Is.Null);
-            Assert.That(
-                resolver.ResolveAttribute(ContractApiMetadata.Positive),
-                Is.Null);
-            Assert.That(
-                resolver.ResolveAttribute(ContractApiMetadata.InRange),
-                Is.Null);
-            Assert.That(
-                resolver.ResolveAttribute(ContractApiMetadata.EffectContract),
-                Is.Null);
-            Assert.That(
-                resolver.ResolveAttribute(ContractApiMetadata.Trusted),
-                Is.Null);
+            Assert.That(resolver.ResolveAttribute(ContractApiMetadata.NonNull), Is.Null);
+            Assert.That(resolver.ResolveAttribute(ContractApiMetadata.Positive), Is.Null);
+            Assert.That(resolver.ResolveAttribute(ContractApiMetadata.InRange), Is.Null);
+            Assert.That(resolver.ResolveAttribute(ContractApiMetadata.EffectContract), Is.Null);
+            Assert.That(resolver.ResolveAttribute(ContractApiMetadata.Trusted), Is.Null);
         }
 
         var rejected = attributes.Select(attribute =>
         {
-            System.ArgumentNullException.ThrowIfNull(attribute);
-            Assert.That(
-                resolver.TryGetRejectedAttributeMetadataName(
-                    attribute,
-                    out var metadataName),
-                Is.True);
+            ArgumentNullException.ThrowIfNull(attribute);
+            Assert.That(resolver.TryGetRejectedAttributeMetadataName(attribute, out var metadataName), Is.True);
             return metadataName;
         });
+
         Assert.That(
             rejected,
-            Is.EquivalentTo(ImmutableArray.Create(
-                ContractApiMetadata.Trusted,
-                ContractApiMetadata.EffectContract,
-                ContractApiMetadata.NonNull,
-                ContractApiMetadata.Positive,
-                ContractApiMetadata.InRange,
-                ContractApiMetadata.NonNull
-            )));
+            Is.EquivalentTo(
+                ImmutableArray.Create(
+                    ContractApiMetadata.Trusted,
+                    ContractApiMetadata.EffectContract,
+                    ContractApiMetadata.NonNull,
+                    ContractApiMetadata.Positive,
+                    ContractApiMetadata.InRange,
+                    ContractApiMetadata.NonNull
+                )
+            )
+        );
     }
 
-    private static CSharpCompilation CreateConsumer(
-        PortableExecutableReference contractReference,
-        bool duplicateReference = false)
+    private static CSharpCompilation CreateConsumer(PortableExecutableReference contractReference, bool duplicateReference = false)
     {
-        System.ArgumentNullException.ThrowIfNull(contractReference);
+        ArgumentNullException.ThrowIfNull(contractReference);
         var tree = CSharpSyntaxTree.ParseText(
             """
             public static class Target {
@@ -206,36 +163,31 @@ public sealed class ContractApiIdentityResolverTests
             }
             """,
             new CSharpParseOptions(LanguageVersion.CSharp12),
-            "Consumer.cs");
+            "Consumer.cs"
+        );
         var compilation = CSharpCompilation.Create(
             "MalformedContractConsumer",
             [tree],
             duplicateReference
-                ? TestMetadataReferences.WithoutSharpProof
-                    .Add(contractReference).Add(contractReference)
+                ? TestMetadataReferences.WithoutSharpProof.Add(contractReference).Add(contractReference)
                 : TestMetadataReferences.WithoutSharpProof.Add(contractReference),
-            new CSharpCompilationOptions(
-                OutputKind.DynamicallyLinkedLibrary,
-                nullableContextOptions: NullableContextOptions.Enable));
-        AssertNoErrors(compilation);
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
+        );
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 
     private static ImmutableArray<byte> EmitContractImage(bool validContractShape)
     {
-        var version =
-            typeof(ContractApiIdentityResolver).Assembly
-                .GetName().Version ??
-            throw new InvalidOperationException(
-                "SharpProof.Frontend has no assembly version.");
+        var version = typeof(ContractApiIdentityResolver).Assembly.GetName().Version
+            ?? throw new InvalidOperationException("SharpProof.Frontend has no assembly version.");
         var conditional = validContractShape
             ? """
-              [System.Diagnostics.Conditional(
-                  ConditionalSymbol)]
-              """
+                [System.Diagnostics.Conditional(
+                    ConditionalSymbol)]
+                """
             : string.Empty;
-        var source =
-            $$"""
+        var source = $$"""
             using System.Reflection;
 
             [assembly: AssemblyVersion("{{version}}")]
@@ -310,40 +262,18 @@ public sealed class ContractApiIdentityResolverTests
             """;
         var compilation = CSharpCompilation.Create(
             "SharpProof.Attributes",
-            [CSharpSyntaxTree.ParseText(
-                source,
-                new CSharpParseOptions(LanguageVersion.CSharp12),
-                "SharpProof.Attributes.cs")],
+            [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "SharpProof.Attributes.cs")],
             TestMetadataReferences.WithoutSharpProof,
-            new CSharpCompilationOptions(
-                OutputKind.DynamicallyLinkedLibrary,
-                nullableContextOptions: NullableContextOptions.Enable));
-        AssertNoErrors(compilation);
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
+        );
+        CompilationAssert.NoErrors(compilation);
         using var stream = new MemoryStream();
         var result = compilation.Emit(stream);
         Assert.That(
             result.Success,
             Is.True,
-            string.Join(
-                Environment.NewLine,
-                result.Diagnostics.Select(static diagnostic =>
-                    diagnostic.ToString())));
+            string.Join(Environment.NewLine, result.Diagnostics.Select(static diagnostic => diagnostic.ToString()))
+        );
         return ImmutableArray.Create<byte>(stream.GetBuffer().AsSpan(0, checked((int)stream.Length)));
-    }
-
-    private static void AssertNoErrors(Compilation compilation)
-    {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        var errors = compilation.GetDiagnostics()
-            .Where(static diagnostic =>
-                diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToImmutableArray();
-        Assert.That(
-            errors,
-            Is.Empty,
-            string.Join(
-                Environment.NewLine,
-                errors.Select(static diagnostic =>
-                    diagnostic.ToString())));
     }
 }

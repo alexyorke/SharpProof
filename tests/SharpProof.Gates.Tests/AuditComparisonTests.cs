@@ -23,7 +23,6 @@ public sealed class AuditComparisonTests
             Line("app", 2, "Gain", exact: false),
             Line("app", 3, "Lose", exact: true),
             Line("app", 4, "Vanish", exact: true),
-            // Not audited this time, so its absence is not a change.
             Line("other", 5, "Elsewhere", exact: true),
         ];
         string[] current =
@@ -44,7 +43,6 @@ public sealed class AuditComparisonTests
         }
     }
 
-    // Two lambdas on one line share a key; only the change in how many are exact counts.
     [Test]
     public void EntriesThatShareAKeyAreCountedTogether()
     {
@@ -60,16 +58,18 @@ public sealed class AuditComparisonTests
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(method);
-        return JsonSerializer.Serialize(new
-        {
-            Repository = repository,
-            Project = "Core [net8.0]",
-            File = "A.cs",
-            Line = line,
-            Method = method,
-            Kind = kind,
-            Exact = exact,
-            Labels = new[] { exact ? "(lowers exactly)" : "UnsupportedOperationKind: x" },
-        });
+        return JsonSerializer.Serialize(
+            new
+            {
+                Repository = repository,
+                Project = "Core [net8.0]",
+                File = "A.cs",
+                Line = line,
+                Method = method,
+                Kind = kind,
+                Exact = exact,
+                Labels = new[] { exact ? "(lowers exactly)" : "UnsupportedOperationKind: x" },
+            }
+        );
     }
 }

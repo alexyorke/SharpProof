@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
-using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
@@ -11,20 +10,19 @@ using SharpProof.Attributes;
 namespace SharpProof.Attributes.Test;
 
 [TestFixture]
-[SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes",
-    Justification = "NUnit instantiates test fixtures through reflection.")]
 internal sealed class StrongNameIdentityTests
 {
     [Test]
-    public void ContractAssemblyHasStableFullySignedIdentity()
+    public async Task ContractAssemblyHasStableFullySignedIdentity()
     {
         var assembly = typeof(Contract).Assembly;
         var identity = assembly.GetName();
-        var image = ReadOriginalSignedAssembly();
+        var image = await ReadOriginalSignedAssemblyAsync();
         using var pe = new PEReader(image);
         var corHeader = pe.PEHeaders.CorHeader ?? throw new InvalidDataException("Missing CLR header.");
         var metadata = pe.GetMetadataReader();
         var definition = metadata.GetAssemblyDefinition();
+
         Assert.That(metadata.GetString(definition.Name), Is.EqualTo(identity.Name));
         Assert.That(definition.Version, Is.EqualTo(identity.Version));
         Assert.That(metadata.GetBlobBytes(definition.PublicKey), Is.EqualTo(identity.GetPublicKey()));
@@ -32,15 +30,18 @@ internal sealed class StrongNameIdentityTests
         Assert.That(Convert.ToHexString(identity.GetPublicKeyToken()!), Is.EqualTo("75825C3E099F5FAC"));
         Assert.That(corHeader.Flags.HasFlag(CorFlags.StrongNameSigned), Is.True);
         Assert.That(corHeader.StrongNameSignatureDirectory.Size, Is.EqualTo(256));
-        Assert.That(VerifySignature(image), Is.True,
-            "A public key token or public-sign flag alone is insufficient for .NET Framework consumers.");
+        Assert.That(
+            VerifySignature(image),
+            Is.True,
+            "A public key token or public-sign flag alone is insufficient for .NET Framework consumers."
+        );
     }
 
     [TestCase(false)]
     [TestCase(true)]
-    public void SignatureVerificationRejectsUnsignedOrModifiedPayload(bool modifyMethodBody)
+    public async Task SignatureVerificationRejectsUnsignedOrModifiedPayload(bool modifyMethodBody)
     {
-        var image = ReadOriginalSignedAssembly().ToArray();
+        var image = (await ReadOriginalSignedAssemblyAsync()).ToArray();
         using var pe = new PEReader(new MemoryStream(image, writable: false));
         var corHeader = pe.PEHeaders.CorHeader ?? throw new InvalidDataException("Missing CLR header.");
         if (modifyMethodBody)
@@ -58,22 +59,21 @@ internal sealed class StrongNameIdentityTests
         }
         else
         {
-            Array.Clear(image, FileOffset(pe.PEHeaders, corHeader.StrongNameSignatureDirectory.RelativeVirtualAddress),
-                corHeader.StrongNameSignatureDirectory.Size);
+            Array.Clear(
+                image,
+                FileOffset(pe.PEHeaders, corHeader.StrongNameSignatureDirectory.RelativeVirtualAddress),
+                corHeader.StrongNameSignatureDirectory.Size
+            );
         }
+
         Assert.That(VerifySignature(image.ToImmutableArray()), Is.False);
     }
 
-    private static ImmutableArray<byte> ReadOriginalSignedAssembly()
+    private static async Task<ImmutableArray<byte>> ReadOriginalSignedAssemblyAsync()
     {
-        // Coverage instrumentation changes the loaded DLL's signed payload. The
-        // resource contains the actual build output captured before instrumentation.
-        using var stream = typeof(StrongNameIdentityTests).Assembly.GetManifestResourceStream(
-            "SharpProof.Attributes.Test.OriginalSignedAttributes") ??
-            throw new InvalidDataException("The original signed Attributes build output was not embedded.");
-        using var copy = new MemoryStream();
-        stream.CopyTo(copy);
-        return ImmutableArray.Create<byte>(copy.GetBuffer().AsSpan(0, checked((int)copy.Length)));
+        return ImmutableArray.CreateRange(
+            await File.ReadAllBytesAsync(typeof(Contract).Assembly.Location, TestContext.CurrentContext.CancellationToken)
+        );
     }
 
     private static bool VerifySignature(ImmutableArray<byte> image)
@@ -97,8 +97,6 @@ internal sealed class StrongNameIdentityTests
         var signatureOffset = FileOffset(headers, signatureDirectory.RelativeVirtualAddress);
         var signature = image.Skip(signatureOffset).Take(signatureDirectory.Size).Reverse().ToImmutableArray();
 
-        // Strong-name hashing omits header alignment padding and the signature
-        // blob. PE checksum/certificate directory fields are hashed as zero.
         var signedImageBuilder = image.ToBuilder();
         for (var index = 0; index < 4; index++)
         {
@@ -111,8 +109,12 @@ internal sealed class StrongNameIdentityTests
         }
         var signedImage = signedImageBuilder.ToImmutable();
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
-        hash.AppendData(signedImage.AsSpan(0,
-            headers.PEHeaderStartOffset + headers.CoffHeader.SizeOfOptionalHeader + headers.SectionHeaders.Length * 40));
+        hash.AppendData(
+            signedImage.AsSpan(
+                0,
+                headers.PEHeaderStartOffset + headers.CoffHeader.SizeOfOptionalHeader + headers.SectionHeaders.Length * 40
+            )
+        );
         foreach (var section in headers.SectionHeaders)
         {
             var start = section.PointerToRawData;
@@ -120,8 +122,9 @@ internal sealed class StrongNameIdentityTests
             if (signatureOffset >= start && signatureOffset < end)
             {
                 hash.AppendData(signedImage.AsSpan(start, signatureOffset - start));
-                hash.AppendData(signedImage.AsSpan(signatureOffset + signatureDirectory.Size,
-                    end - signatureOffset - signatureDirectory.Size));
+                hash.AppendData(
+                    signedImage.AsSpan(signatureOffset + signatureDirectory.Size, end - signatureOffset - signatureDirectory.Size)
+                );
             }
             else
             {
@@ -136,8 +139,10 @@ internal sealed class StrongNameIdentityTests
         ArgumentNullException.ThrowIfNull(headers);
         foreach (var section in headers.SectionHeaders)
         {
-            if (relativeVirtualAddress >= section.VirtualAddress &&
-                relativeVirtualAddress < section.VirtualAddress + Math.Max(section.VirtualSize, section.SizeOfRawData))
+            if (
+                relativeVirtualAddress >= section.VirtualAddress
+                && relativeVirtualAddress < section.VirtualAddress + Math.Max(section.VirtualSize, section.SizeOfRawData)
+            )
             {
                 return section.PointerToRawData + relativeVirtualAddress - section.VirtualAddress;
             }

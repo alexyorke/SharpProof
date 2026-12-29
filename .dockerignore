@@ -1,14 +1,3 @@
-**/bin
-**/obj
-**/TestResults
-.vs
-.vscode/*.user
-.env
-artifacts
-.baseline-check
-*.binlog
-*.coverage
-*.coveragexml
-*.nupkg
-*.snupkg
-*.trx
+**
+!src/SharpProof.Host/toolchain.json
+!tests/Shared/container-contract.json

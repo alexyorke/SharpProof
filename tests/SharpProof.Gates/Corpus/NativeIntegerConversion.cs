@@ -8,8 +8,6 @@ internal static class NativeIntegerConversion
     internal static bool TryRuntimeValue(Type type, BigInteger numeric, out object? result)
     {
         result = null;
-        // Explicit BigInteger conversions throw on overflow; an out-of-range
-        // witness value is not concrete for this parameter type.
         if (!NativeIntegerRange.FitsRuntimeType(type, numeric))
         { return false; }
         result = type == typeof(sbyte) ? (object)(sbyte)numeric : type == typeof(byte) ? (byte)numeric :
@@ -22,8 +20,6 @@ internal static class NativeIntegerConversion
 
     internal static bool TryCompilerValue(ITypeSymbol type, BigInteger numeric, out object? result)
     {
-        // Explicit BigInteger conversions throw on overflow; an out-of-range
-        // witness value is not concrete for this parameter type.
         if (!NativeIntegerRange.FitsCompilerType(type.SpecialType, numeric))
         { result = null; return false; }
         result = type.SpecialType switch

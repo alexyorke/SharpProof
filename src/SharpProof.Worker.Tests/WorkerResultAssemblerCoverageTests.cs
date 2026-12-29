@@ -13,24 +13,31 @@ public sealed class WorkerResultAssemblerCoverageTests
         var response = new WorkerVerifyResponse { Summary = null! };
 
         Assert.That(
-            (Action)(() => WorkerResultAssembler.ApplyRequestContext(
-                response,
-                "request-hash",
-                new WorkerBudgets(),
-                new WorkerVersionSummary(),
-                WorkerCacheStatus.Disabled,
-                0)),
-            Throws.TypeOf<InvalidDataException>());
+            (Action)(
+                () =>
+                    WorkerResultAssembler.ApplyRequestContext(
+                        response,
+                        "request-hash",
+                        new WorkerBudgets(),
+                        new WorkerVersionSummary(),
+                        WorkerCacheStatus.Disabled,
+                        0
+                    )
+            ),
+            Throws.TypeOf<InvalidDataException>()
+        );
     }
 
     [Test]
     public void ProtocolErrorWithNullCodeDoesNotProjectRunState()
     {
         var projected = WorkerResultAssembler.TryProjectRunState(
-            [], [],
+            [],
+            [],
             [new WorkerProtocolError { Code = null!, Message = "missing code" }],
             out var status,
-            out var failure);
+            out var failure
+        );
 
         using (Assert.EnterMultipleScope())
         {

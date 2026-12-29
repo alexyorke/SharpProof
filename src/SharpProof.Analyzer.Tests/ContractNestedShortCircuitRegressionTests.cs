@@ -3,7 +3,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// SP-REQ-002: a nested decisive Boolean must keep an unreachable helper out of a clause.
 [TestFixture]
 public sealed class ContractNestedShortCircuitRegressionTests
 {
@@ -39,26 +38,40 @@ public sealed class ContractNestedShortCircuitRegressionTests
             return ((1 / divisor == 0) || true) || SideEffectFalse();
         }
 
-        Assert.Throws<DivideByZeroException>(new Action(() => { _ = Evaluate(0); }));
+        Assert.Throws<DivideByZeroException>(
+            new Action(() =>
+            {
+                _ = Evaluate(0);
+            })
+        );
         Assert.That(calls, Is.Zero);
     }
+
     [TestCase("(flag && false) && SideEffectFalse()", true)]
     [TestCase("(flag || true) || SideEffectFalse()", false)]
     [TestCase("(flag && true) && SideEffectFalse()", false)]
     [TestCase("(flag || false) || SideEffectFalse()", false)]
     public async Task NestedBooleanControlsCallPrecondition(string clause, bool violation)
     {
-        System.ArgumentNullException.ThrowIfNull(clause);
+        ArgumentNullException.ThrowIfNull(clause);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            "using SharpProof.Attributes; public static class Subject { " +
-            "private static int calls; " +
-            "private static bool SideEffectFalse() { calls++; return false; } " +
-            "private static bool Need(bool flag) { Contract.Requires(" + clause + "); return flag; } " +
-            "public static bool Caller(bool flag) { return Need(flag); } }",
-            "contracts", ["SP0027"]);
+            "using SharpProof.Attributes; public static class Subject { "
+                + "private static int calls; "
+                + "private static bool SideEffectFalse() { calls++; return false; } "
+                + "private static bool Need(bool flag) { Contract.Requires("
+                + clause
+                + "); return flag; } "
+                + "public static bool Caller(bool flag) { return Need(flag); } }",
+            "contracts",
+            ["SP0027"]
+        );
         var expected = "Call to 'Need' violates precondition '" + clause + "'";
-        Assert.That(diagnostics.Select(static diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
-            violation ? Is.EqualTo([expected]) : Is.Empty);
+
+        Assert.That(
+            diagnostics.Select(static diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
+            violation ? Is.EqualTo([expected]) : Is.Empty
+        );
     }
 
     [TestCase(0, true)]
@@ -67,13 +80,22 @@ public sealed class ContractNestedShortCircuitRegressionTests
     {
         const string clause = "((1 / divisor == 0) || true) || SideEffectFalse()";
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            "using SharpProof.Attributes; public static class Subject { " +
-            "private static bool SideEffectFalse() { throw new System.InvalidOperationException(); } " +
-            "private static bool Need(int divisor) { Contract.Requires(" + clause + "); return true; } " +
-            "public static bool Caller() { return Need(" + divisor + "); } }",
-            "contracts", ["SP0027"]);
+            "using SharpProof.Attributes; public static class Subject { "
+                + "private static bool SideEffectFalse() { throw new System.InvalidOperationException(); } "
+                + "private static bool Need(int divisor) { Contract.Requires("
+                + clause
+                + "); return true; } "
+                + "public static bool Caller() { return Need("
+                + divisor
+                + "); } }",
+            "contracts",
+            ["SP0027"]
+        );
         const string expected = "Call to 'Need' violates precondition '" + clause + "'";
-        Assert.That(diagnostics.Select(static diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
-            violation ? Is.EqualTo([expected]) : Is.Empty);
+
+        Assert.That(
+            diagnostics.Select(static diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
+            violation ? Is.EqualTo([expected]) : Is.Empty
+        );
     }
 }

@@ -4,8 +4,6 @@ internal static class WorkerProjections
 {
     internal static (string Kind, string Value) FormatTotalValue(IrValue value)
     {
-        // The protocol requires a nonblank display value. A quoted string also
-        // preserves empty strings, whitespace, control characters and UTF-16.
         if (value.Kind != IrValueKind.String)
         { return FormatValue(value); }
         var display = new System.Text.StringBuilder().Append('"');
@@ -33,7 +31,6 @@ internal static class WorkerProjections
             IrValueKind.String => (nameof(IrValueKind.String), value.String),
             IrValueKind.Null => (nameof(IrValueKind.Null), "null"),
             IrValueKind.Reference => (nameof(IrValueKind.Reference), "<opaque>"),
-            // The remaining current owned kind is Sequence; kind extensions require a producer-domain review.
             _ => (nameof(IrValueKind.Sequence), "<opaque>")
         };
     }

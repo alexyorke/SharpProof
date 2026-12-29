@@ -3,8 +3,6 @@ using SharpProof.Frontend.Host;
 
 namespace SharpProof.Compiler.Semantics;
 
-// Compilation-bound facts shared by diagnostics and final-compilation capture.
-// This session has no activation policy, diagnostic state, or advisory execution.
 internal sealed class CompilerSemanticSession
 {
     private readonly CancellationToken _cancellationToken;
@@ -141,7 +139,7 @@ internal sealed class CompilerSemanticSession
     {
         internal DirectCallReachability(
             bool hasDirectPrecondition,
-            ImmutableArray<IMethodSymbol> /* SPINT001: all values valid - callers pass initialized arrays */ sourceCallees)
+            ImmutableArray<IMethodSymbol> sourceCallees)
         {
             HasDirectPrecondition = hasDirectPrecondition;
             SourceCallees = sourceCallees;
@@ -151,14 +149,11 @@ internal sealed class CompilerSemanticSession
         internal ImmutableArray<IMethodSymbol> SourceCallees { get; }
     }
 
-    // Whether the callable or any same-assembly source body it may inline
-    // reaches a callee with potential preconditions. False proves advisory
-    // lowering cannot emit any SP0027 call precondition markers.
     internal bool MayReachCallPrecondition(
         IMethodSymbol method,
         SyntaxNode declaration,
         CancellationToken cancellationToken,
-        ImmutableArray<IOperation> /* SPINT001: all values valid - default falls back to SemanticModel.GetOperation */ operationBlocks = default)
+        ImmutableArray<IOperation> operationBlocks = default)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
@@ -177,8 +172,6 @@ internal sealed class CompilerSemanticSession
             _mayReachCallPrecondition[normalized] = true;
             return true;
         }
-        // Every node in visited was explored completely without reaching any
-        // precondition, so the entire closed subgraph is precondition-free.
         foreach (var item in visited)
         { _mayReachCallPrecondition[item] = false; }
         return false;
@@ -301,8 +294,6 @@ internal sealed class CompilerSemanticSession
             if (!(checkedOwners ??= []).Add(owner))
             { continue; }
 
-            // We enumerate the root's own trees. A source reference can
-            // reuse one of them with different symbols and binding options.
             model ??= CompilationModelProvider.GetRootSemanticModel(Compilation, tree);
             var declared = model.GetDeclaredSymbol(owner, _cancellationToken);
             var symbol = declared is IPropertySymbol propertySymbol
@@ -583,7 +574,6 @@ internal sealed class CompilerSemanticSession
             cancellationToken: _cancellationToken);
     }
 
-    // The companion member a ContractFor companion declares for method, if any.
     internal IMethodSymbol? ResolveCompanionMember(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));

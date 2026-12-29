@@ -30,8 +30,6 @@ internal sealed record NativeTaskCarrierStorageCheck(ResourceExpression? DirectU
         ? throw new ArgumentException("State fields must be initialized.", nameof(AsyncBoxStateFields)) : AsyncBoxStateFields;
 }
 
-// Conditional compiler-owned carriers only. Runtime Task/async-box objects,
-// execution-context effects and lifetime composition are separate obligations.
 internal static class NativeTaskCarrierStorageVerifier
 {
     internal const string Model = WorkerResourceModels.TaskCompilerCarrierModel;
@@ -41,11 +39,6 @@ internal static class NativeTaskCarrierStorageVerifier
 
     internal const string OwnedSourceFrameModel = "coreclr8-x64-owned-callback-source-unwind-frames-v1";
 
-    // Same ordinary-JIT/unwind premise as the direct-source component. The
-    // checked forwarder has no handlers and calls its owned child once, so its
-    // active invocation adds at most one frame; inlining/tail calls can remove
-    // it. This counts only the owned source and wrapper in one completed pass
-    // for one active callback, not other tasks or helper/framework frames.
     internal static NativeTaskOwnedSourceFrameCheck CheckOwnedSourceFrames(CompilerTaskCarrierShapes shapes,
         CompilerForkJoinProjection projection, CompilerTotalEntryPreparation root,
         ResourceRuntimeLayoutContext layout, CancellationToken cancellation)
@@ -58,21 +51,11 @@ internal static class NativeTaskCarrierStorageVerifier
         var source = CheckDirectSourceFrames(shapes, projection, root, layout, cancellation);
         if (source.FramesPerPassUpper is not { } count)
         { return new(null, source.UnknownReason); }
-        // Direct-source admission already checked the complete forwarder map.
-        // Both terms are derived bounded counts, not caller-supplied caps.
         return new(count + shapes.CallbackActivations!.Activations!.WrapperActivationsUpper, null);
     }
 
     internal const string DirectSourceFrameModel = "coreclr8-x64-direct-source-unwind-frame-v1";
 
-    // Conditional on ordinary execution of the exact emitted module by the
-    // pinned standard JIT/unwind ABI, without rewriting or external reentry.
-    // One active call-free, handler-free source invocation contributes at most
-    // one direct source frame in one completed unwind pass. Inlining can remove
-    // it. OSR's unwind records include the inherited Tier0 saves/stack, so they
-    // unwind the continuation and inherited area to the original caller.
-    // Helper/framework frames, repeated/failed passes and trace allocation are
-    // separate obligations. This result has no root byte-proof authority.
     internal static NativeTaskDirectSourceFrameCheck CheckDirectSourceFrames(CompilerTaskCarrierShapes shapes,
         CompilerForkJoinProjection projection, CompilerTotalEntryPreparation root,
         ResourceRuntimeLayoutContext layout, CancellationToken cancellation)
@@ -86,8 +69,6 @@ internal static class NativeTaskCarrierStorageVerifier
         return source.DirectSourceActivationsUpper is { } count ? new(count, null) : new(null, source.UnknownReason);
     }
 
-    // One entered source body, with no source callees. Runtime helper frames,
-    // initialization, external reentry and unwind behavior are separate premises.
     internal static NativeTaskSourceBodyCheck CheckSourceBodies(CompilerTaskCarrierShapes shapes,
         CompilerForkJoinProjection projection, CompilerTotalEntryPreparation root,
         ResourceRuntimeLayoutContext layout, CancellationToken cancellation)
@@ -156,8 +137,6 @@ internal static class NativeTaskCarrierStorageVerifier
     private static bool MethodToken(int token)
     { return token >> 24 == 6 && (token & 0x00ffffff) != 0; }
 
-    // This binds a collector fact to its source carriers. It does not establish
-    // a physical CLR frame count or a bound on runtime exception allocations.
     internal static string? CheckExceptionBoundary(CompilerTaskCarrierShapes shapes,
         CompilerForkJoinProjection projection, CompilerTotalEntryPreparation root,
         ResourceRuntimeLayoutContext layout, CancellationToken cancellation)
@@ -208,12 +187,6 @@ internal static class NativeTaskCarrierStorageVerifier
         }
         if (shapes.StateMachine is { } machine && !Valid(machine, ref remaining, cancellation))
         { return Unknown("TaskCompilerCarrierShapeUnsupported"); }
-        // Every extent and field count below is a bounded constant. Validation
-        // above admits only layout-supported fields; after the array establishes
-        // context compatibility, the remaining fixed shapes cannot fail layout
-        // or expression budgets.
-        // One source params array and at most one delegate per emitted callback.
-        // Shared frames/caches are deliberately overcounted.
         var array = ResourceRuntimeLayout.Bound(ResourceAllocationShape.Array(ResourceStorageKind.Reference,
             ResourceExpression.Literal(projection.Children.Length)), layout, cancellation);
         if (array.Bounds == null)

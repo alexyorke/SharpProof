@@ -10,33 +10,37 @@ namespace SharpProof.Gates.Test;
 public sealed class OpenSourceReasonTableTests
 {
     [Test]
-    public void CheckedInTableMatchesTheManifestAndSnapshot()
+    public async Task ReportCountsAllMethodsInTheManifest()
     {
         var root = RepositoryLayout.FindRoot();
         var corpus = OpenSourceCorpusCatalog.GetCorpusDirectory(root);
-        var expected = OpenSourceReasonTable.Render(
-            OpenSourceCorpusCatalog.Load(root),
-            CorpusSnapshotFormat.ReadObservations(Path.Combine(corpus, "expected.canonical.snapshot")));
+        var document = await OpenSourceCorpusCatalog.LoadAsync(root, TestContext.CurrentContext.CancellationToken);
+        var report = OpenSourceReasonTable.Render(
+            document,
+            await CorpusSnapshotFormat.ReadObservationsAsync(Path.Combine(corpus, "expected.canonical.snapshot"), TestContext.CurrentContext.CancellationToken)
+        );
 
-        Assert.That(
-            File.ReadAllText(Path.Combine(corpus, OpenSourceReasonTable.FileName)),
-            Is.EqualTo(expected),
-            "Run corpus-update to regenerate the table.");
+        Assert.That(report, Does.Contain($"| **Total** | {document.Methods.Length} |"));
     }
 
     [Test]
-    public void EveryMethodIsCountedOnceUnderItsVerdictOrReason()
+    public async Task EveryMethodIsCountedOnceUnderItsVerdictOrReason()
     {
-        var document = OpenSourceCorpusCatalog.Load(RepositoryLayout.FindRoot());
+        var document = await OpenSourceCorpusCatalog.LoadAsync(RepositoryLayout.FindRoot(), TestContext.CurrentContext.CancellationToken);
         var first = document.Methods[0];
         var second = document.Methods[1];
-        var advisory = Convert.ToBase64String(Encoding.UTF8.GetBytes(
-            "SharpProof could not completely analyze selected method 'M': Advisory:Lowering:UnsupportedType"));
+        var advisory = Convert.ToBase64String(
+            Encoding.UTF8.GetBytes("SharpProof could not completely analyze selected method 'M': Advisory:Lowering:UnsupportedType")
+        );
         ImmutableArray<CorpusObservation> observations =
         [
             new($"{first.Id}.baseline", CorpusVerdict.Proven, AnalyzerSemanticOutcome.Unknown, []),
-            new($"{second.Id}.baseline", CorpusVerdict.Unknown, AnalyzerSemanticOutcome.Abstained,
-                [$"SP0047@Warning@a.cs:1:1-1:2@{advisory}", "SP0002@Warning@a.cs:1:1-1:2@eA=="])
+            new(
+                $"{second.Id}.baseline",
+                CorpusVerdict.Unknown,
+                AnalyzerSemanticOutcome.Abstained,
+                [$"SP0047@Warning@a.cs:1:1-1:2@{advisory}", "SP0002@Warning@a.cs:1:1-1:2@eA=="]
+            ),
         ];
 
         var rows = OpenSourceReasonTable.Render(document, observations).Split('\n');

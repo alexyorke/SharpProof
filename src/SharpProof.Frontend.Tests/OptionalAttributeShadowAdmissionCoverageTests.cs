@@ -14,22 +14,32 @@ public sealed class OptionalAttributeShadowAdmissionCoverageTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void ActualOptionalWithoutExplicitDefaultStaysOutsideShadowAdmission(bool optionalAttribute)
+    public async Task ActualOptionalWithoutExplicitDefaultStaysOutsideShadowAdmission(bool optionalAttribute)
     {
-        using var subject = TypedProgramSubject.Create("int Target() => Helper(); public static int Helper(" +
-            (optionalAttribute ? "[System.Runtime.InteropServices.Optional] int value" : "int value = 0") +
-            ") => value + 17;");
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => Helper(); public static int Helper("
+                + (optionalAttribute ? "[System.Runtime.InteropServices.Optional] int value" : "int value = 0")
+                + ") => value + 17;"
+        );
+
         Assert.That(subject.Invoke([]), Is.EqualTo(17));
+
         var tree = subject.Compilation.SyntaxTrees.Single();
         var model = subject.Compilation.GetSemanticModel(tree);
-        var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
+        var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .ToImmutableArray();
         var targetSyntax = methods.Single(m => m.Identifier.ValueText == "Target");
         var helperSyntax = methods.Single(m => m.Identifier.ValueText == "Helper");
         var invocation = (IInvocationOperation)model.GetOperation(targetSyntax.ExpressionBody!.Expression)!;
+
         Assert.That(invocation.Instance, Is.Null);
         Assert.That(invocation.Arguments, Has.Length.EqualTo(1));
+
         var argument = invocation.Arguments[0];
         var parameter = invocation.TargetMethod.Parameters.Single();
+
         Assert.That(parameter.RefKind, Is.EqualTo(RefKind.None));
         Assert.That(parameter.Type.SpecialType, Is.EqualTo(SpecialType.System_Int32));
         Assert.That(parameter.IsOptional, Is.True);
@@ -39,16 +49,17 @@ public sealed class OptionalAttributeShadowAdmissionCoverageTests
         Assert.That(SymbolEqualityComparer.Default.Equals(argument.Parameter.ContainingSymbol, invocation.TargetMethod), Is.True);
         Assert.That(argument.Value.Type!.SpecialType, Is.EqualTo(SpecialType.System_Int32));
         Assert.That(argument.Value.ConstantValue.HasValue, Is.True);
-        Assert.That(argument.Value.ConstantValue.Value, Is.EqualTo(0));
+        Assert.That(argument.Value.ConstantValue.Value, Is.Zero);
+
         var policyCalls = 0;
         bool PreserveActualHelper(IMethodSymbol method)
         {
-            System.ArgumentNullException.ThrowIfNull(method);
+            ArgumentNullException.ThrowIfNull(method);
             policyCalls++;
             return SymbolEqualityComparer.Default.Equals(method, invocation.TargetMethod.OriginalDefinition);
         }
-        var shadow = RoslynProgramLowering.LowerShadowSourceBody(subject.Graph, subject.Context,
-            PreserveActualHelper, default);
+        var shadow = RoslynProgramLowering.LowerShadowSourceBody(subject.Graph, subject.Context, PreserveActualHelper, default);
+
         Assert.That(shadow.IsShadowCallSkeleton, Is.True);
         Assert.That(shadow.IsExact, Is.False);
         Assert.That(shadow.ConstructionLimitExceeded, Is.False);
@@ -62,12 +73,23 @@ public sealed class OptionalAttributeShadowAdmissionCoverageTests
         var helperContext = new TotalLoweringContext(subject.Factory, invocation.TargetMethod);
         var helperGraph = ControlFlowGraph.Create(helperSyntax, model)!;
         var direct = RoslynProgramLowering.LowerCandidate(helperGraph, helperContext);
+
         Assert.That(direct.IsExact, Is.True);
         Assert.That(direct.ConstructionLimitExceeded, Is.False);
-        var replay = new IrProgramInterpreter(subject.Factory).Execute(direct.Program,
-            ImmutableDictionaryCapture.Create(helperContext.Parameters, p => p.Entry,
-                p => subject.Factory.CreateIntegerValue(subject.Factory.GetVariableInfo(p.Entry).Type,
-                    (int)argument.Value.ConstantValue.Value!)));
+
+        var replay = new IrProgramInterpreter(subject.Factory).Execute(
+            direct.Program,
+            ImmutableDictionaryCapture.Create(
+                helperContext.Parameters,
+                p => p.Entry,
+                p =>
+                    subject.Factory.CreateIntegerValue(
+                        subject.Factory.GetVariableInfo(p.Entry).Type,
+                        (int)argument.Value.ConstantValue.Value!
+                    )
+            )
+        );
+
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ConsumedApproximation, Is.False);
         Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(17)));

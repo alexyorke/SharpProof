@@ -12,20 +12,32 @@ public sealed class TotalAttributeAdmissionTests
     [TestCase(true)]
     public void AnActualCompilationWithoutAnnotationsRetainsTheApiUnavailableBoundary(bool requiresOnly)
     {
-        var compilation = TestCompilation.Create("Pr275MissingContractApi",
-            "public static class Subject { public static int Target(int value) => value; }",
-            includeSharpProofReference: false).WithReferences(TestMetadataReferences.WithoutSharpProof);
-        TestCompilation.AssertNoErrors(compilation);
+        var compilation = TestCompilation
+            .Create(
+                "Pr275MissingContractApi",
+                "public static class Subject { public static int Target(int value) => value; }",
+                includeSharpProofReference: false
+            )
+            .WithReferences(TestMetadataReferences.WithoutSharpProof);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
+
         Assert.That(compilation.Emit(image).Success, Is.True);
         Assert.That(compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract"), Is.Null);
-        var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target")
-            .OfType<Microsoft.CodeAnalysis.IMethodSymbol>().Single();
+
+        var target = compilation
+            .GetTypeByMetadataName("Subject")!
+            .GetMembers("Target")
+            .OfType<Microsoft.CodeAnalysis.IMethodSymbol>()
+            .Single();
+
         Assert.That(target.ContainingAssembly, Is.SameAs(compilation.Assembly));
+
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
         var binder = new TotalContractBinder(compilation, factory);
         var binding = requiresOnly ? binder.BindTotalRequires(context) : binder.BindTotal(context);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(binding.IsSuccess, Is.False);

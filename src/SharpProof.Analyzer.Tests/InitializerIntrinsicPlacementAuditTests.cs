@@ -27,7 +27,9 @@ public sealed class InitializerIntrinsicPlacementAuditTests
     public async Task ResultInBaseInitializerReportsPlacementDiagnostic()
     {
         var compilation = AnalyzerTestHost.CreateCompilation(Source, []);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        CompilationAssert.NoErrors(compilation);
+
         var image = AnalyzerTestHost.EmitImage(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
@@ -46,20 +48,32 @@ public sealed class InitializerIntrinsicPlacementAuditTests
             runtimeFailure = exception.InnerException!.Message;
             Assert.That(runtimeFailure, Is.EqualTo("Contract.Result<T>() is valid only inside Contract.Ensures(...)."));
         }
-        finally { runtime.Unload(); }
+        finally
+        {
+            runtime.Unload();
+        }
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
-        var observed = string.Join("\n", diagnostics.Select(diagnostic =>
-            $"{diagnostic.Id}@{diagnostic.Location.SourceSpan}:{diagnostic.GetMessage(CultureInfo.InvariantCulture)}"));
-        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(ExpectedDiagnosticIds),
-            $"Same-compilation emit succeeded; CLR construction threw InvalidOperationException: {runtimeFailure}\n" +
-            $"intrinsic={operation.Kind};ownerKind={owner?.Kind};owner={owner};span={invocation.Span}\nActual diagnostics: {observed}");
+        var observed = string.Join(
+            "\n",
+            diagnostics.Select(diagnostic =>
+                $"{diagnostic.Id}@{diagnostic.Location.SourceSpan}:{diagnostic.GetMessage(CultureInfo.InvariantCulture)}"
+            )
+        );
+
+        Assert.That(
+            diagnostics.Select(diagnostic => diagnostic.Id),
+            Is.EqualTo(ExpectedDiagnosticIds),
+            $"Same-compilation emit succeeded; CLR construction threw InvalidOperationException: {runtimeFailure}\n"
+                + $"intrinsic={operation.Kind};ownerKind={owner?.Kind};owner={owner};span={invocation.Span}\nActual diagnostics: {observed}"
+        );
         using (Assert.EnterMultipleScope())
         {
             Assert.That(diagnostics[0].Location.SourceSpan, Is.EqualTo(invocation.Span));
-            Assert.That(diagnostics[0].GetMessage(CultureInfo.InvariantCulture),
-                Does.Contain("Contract.Result").And.Contain("<placement>")
-                    .And.Contain("expected use inside Contract.Ensures"));
+            Assert.That(
+                diagnostics[0].GetMessage(CultureInfo.InvariantCulture),
+                Does.Contain("Contract.Result").And.Contain("<placement>").And.Contain("expected use inside Contract.Ensures")
+            );
         }
     }
 }

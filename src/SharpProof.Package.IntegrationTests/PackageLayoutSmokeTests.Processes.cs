@@ -19,154 +19,114 @@ namespace SharpProof.Package.Test;
 
 public sealed partial class PackageLayoutSmokeTests
 {
-    private static async Task<ProcessResult> BuildOkAsync(
-        Task<ProcessResult> resultTask)
+    private static async Task<ProcessResult> BuildOkAsync(Task<ProcessResult> resultTask)
     {
-        System.ArgumentNullException.ThrowIfNull(resultTask);
+        ArgumentNullException.ThrowIfNull(resultTask);
         var result = await resultTask;
         Assert.That(result.ExitCode, Is.Zero, result.Output);
         return result;
     }
 
-    private static Task<ProcessResult> RunDotNetAsync(
-        string workingDirectory,
-        ImmutableArray<string> arguments)
+    private static Task<ProcessResult> RunDotNetAsync(string workingDirectory, ImmutableArray<string> arguments)
     {
         if (arguments.IsDefault)
-        { throw new ArgumentNullException(nameof(arguments)); }
-        System.ArgumentNullException.ThrowIfNull(workingDirectory);
-        var effectiveArguments = BoundNestedMsBuildParallelism(arguments);
-        return RunProcessAsync(workingDirectory, "dotnet", effectiveArguments);
-    }
-
-    private static ImmutableArray<string> BoundNestedMsBuildParallelism(
-        ImmutableArray<string> arguments)
-    {
-        if (arguments.IsDefaultOrEmpty ||
-            arguments[0] is not ("build" or "msbuild" or "restore" or "pack" or "publish") ||
-            arguments.Any(static argument =>
-                argument.StartsWith("/m", StringComparison.OrdinalIgnoreCase) ||
-                argument.StartsWith("-m", StringComparison.OrdinalIgnoreCase) ||
-                argument.StartsWith("/maxcpucount", StringComparison.OrdinalIgnoreCase) ||
-                argument.StartsWith("-maxcpucount", StringComparison.OrdinalIgnoreCase)))
         {
-            return arguments;
+            throw new ArgumentNullException(nameof(arguments));
         }
-
-        return arguments.Add("/m:1");
+        ArgumentNullException.ThrowIfNull(workingDirectory);
+        return RunProcessAsync(workingDirectory, "dotnet", arguments);
     }
 
-    private static async Task<ProcessResult> RunProcessAsync(
-        string workingDirectory,
-        string fileName,
-        ImmutableArray<string> arguments)
+    private static async Task<ProcessResult> RunProcessAsync(string workingDirectory, string fileName, ImmutableArray<string> arguments)
     {
         if (arguments.IsDefault)
-        { throw new ArgumentNullException(nameof(arguments)); }
-        System.ArgumentNullException.ThrowIfNull(fileName);
-        System.ArgumentNullException.ThrowIfNull(workingDirectory);
-        var startInfo = ProcessRunner.CreateStartInfo(
-            workingDirectory,
-            fileName,
-            arguments);
-        startInfo.Environment["SharedCompilationId"] =
-            s_sharedCompilationServerId;
+        {
+            throw new ArgumentNullException(nameof(arguments));
+        }
+        ArgumentNullException.ThrowIfNull(fileName);
+        ArgumentNullException.ThrowIfNull(workingDirectory);
+        var startInfo = ProcessRunner.CreateStartInfo(workingDirectory, fileName, arguments);
 
-        var result = await ProcessRunner.RunCapturedAsync(
-            startInfo,
-            TestContext.CurrentContext.CancellationToken);
-        return new ProcessResult(
-            result.ExitCode,
-            result.Output + Environment.NewLine + result.Error);
+        var result = await ProcessRunner.RunCapturedAsync(startInfo, TestContext.CurrentContext.CancellationToken);
+        return new ProcessResult(result.ExitCode, result.Output + Environment.NewLine + result.Error);
     }
 
-    private static ImmutableArray<string> GetEvaluatedItemIdentities(
-        string output,
-        string itemName,
-        string? requiredMetadata = null)
+    private static ImmutableArray<string> GetEvaluatedItemIdentities(string output, string itemName, string? requiredMetadata = null)
     {
-        System.ArgumentNullException.ThrowIfNull(itemName);
-        System.ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(itemName);
+        ArgumentNullException.ThrowIfNull(output);
         using var document = JsonDocument.Parse(output);
-        return [.. document.RootElement
-            .GetProperty("Items")
-            .GetProperty(itemName)
-            .EnumerateArray()
-            .Where(item => requiredMetadata == null ||
-                item.TryGetProperty(requiredMetadata, out _))
-            .Select(static item =>
-                ((item.ValueKind == System.Text.Json.JsonValueKind.Undefined) ? throw new System.ArgumentException("Value must be initialized.", nameof(item)) : (item.GetProperty("Identity").GetString() ?? string.Empty)))];
+        return
+        [
+            .. document
+                .RootElement.GetProperty("Items")
+                .GetProperty(itemName)
+                .EnumerateArray()
+                .Where(item => requiredMetadata == null || item.TryGetProperty(requiredMetadata, out _))
+                .Select(static item =>
+                    (
+                        (item.ValueKind == System.Text.Json.JsonValueKind.Undefined)
+                            ? throw new System.ArgumentException("Value must be initialized.", nameof(item))
+                            : (item.GetProperty("Identity").GetString() ?? string.Empty)
+                    )
+                ),
+        ];
     }
 
     private static string EscapeMsBuildImportPath(string path)
     {
-        System.ArgumentNullException.ThrowIfNull(path);
-        return SecurityElement.Escape(path)?.Replace(
-            ";",
-            "%3B",
-            StringComparison.Ordinal) ?? string.Empty;
+        ArgumentNullException.ThrowIfNull(path);
+        return SecurityElement.Escape(path)?.Replace(";", "%3B", StringComparison.Ordinal) ?? string.Empty;
     }
 
     private static void AssertPackagedAnalyzerItems(
         ImmutableArray<PackagedAnalyzerItem> items,
         bool includePortable,
         bool includeCollector,
-        bool includeCodeFix = false)
+        bool includeCodeFix = false
+    )
     {
         if (items.IsDefault)
-        { throw new ArgumentNullException(nameof(items)); }
+        {
+            throw new ArgumentNullException(nameof(items));
+        }
         Assert.That(
             items.Where(static item => item.Role == "CodeFix").Select(static item => item.FileName),
-            includeCodeFix ? Is.EquivalentTo(ExpectedCodeFixEntryFileNames) : Is.Empty);
+            includeCodeFix ? Is.EquivalentTo(ExpectedCodeFixEntryFileNames) : Is.Empty
+        );
+        Assert.That(items.Select(static item => item.FileName), Is.Unique);
         Assert.That(
-            items.Select(static item => item.FileName),
-            Is.Unique);
+            items.Where(static item => item.Role == "EntryPoint").Select(static item => item.FileName),
+            includePortable ? Is.EquivalentTo(ExpectedAnalyzerEntryFileNames) : Is.Empty
+        );
         Assert.That(
-            items.Where(static item => item.Role == "EntryPoint")
-                .Select(static item => item.FileName),
-            includePortable
-                ? Is.EquivalentTo(ExpectedAnalyzerEntryFileNames)
-                : Is.Empty);
+            items.Where(static item => item.Role == "Generator").Select(static item => item.FileName),
+            includePortable ? Is.EquivalentTo(ExpectedGeneratorEntryFileNames) : Is.Empty
+        );
         Assert.That(
-            items.Where(static item => item.Role == "Generator")
-                .Select(static item => item.FileName),
-            includePortable
-                ? Is.EquivalentTo(ExpectedGeneratorEntryFileNames)
-                : Is.Empty);
+            items.Where(static item => item.Role == "Dependency").Select(static item => item.FileName),
+            includePortable ? Is.EquivalentTo(ExpectedAnalyzerDependencyFileNames) : Is.Empty
+        );
         Assert.That(
-            items.Where(static item => item.Role == "Dependency")
-                .Select(static item => item.FileName),
-            includePortable
-                ? Is.EquivalentTo(ExpectedAnalyzerDependencyFileNames)
-                : Is.Empty);
+            items.Where(static item => item.Role == "Collector").Select(static item => item.FileName),
+            includeCollector ? Is.EquivalentTo(ExpectedCollectorEntryFileNames) : Is.Empty
+        );
         Assert.That(
-            items.Where(static item => item.Role == "Collector")
-                .Select(static item => item.FileName),
-            includeCollector
-                ? Is.EquivalentTo(ExpectedCollectorEntryFileNames)
-                : Is.Empty);
-        Assert.That(
-            items.Where(static item => item.Role == "CollectorDependency")
-                .Select(static item => item.FileName),
-            includeCollector
-                ? Is.EquivalentTo(ExpectedCollectorDependencyFileNames)
-                : Is.Empty);
+            items.Where(static item => item.Role == "CollectorDependency").Select(static item => item.FileName),
+            includeCollector ? Is.EquivalentTo(ExpectedCollectorDependencyFileNames) : Is.Empty
+        );
         Assert.That(
             items.Select(static item => item.Role),
             Has.All.Matches<string>(role =>
-                role is
-                    "EntryPoint" or
-                    "CodeFix" or
-                    "Generator" or
-                    "Dependency" or
-                    "Collector" or
-                    "CollectorDependency"));
+                role is "EntryPoint" or "CodeFix" or "Generator" or "Dependency" or "Collector" or "CollectorDependency"
+            )
+        );
     }
 
     private static Task WriteUtf8Async(string path, string contents)
     {
-        System.ArgumentNullException.ThrowIfNull(contents);
-        System.ArgumentNullException.ThrowIfNull(path);
-        return File.WriteAllTextAsync(path, contents, new UTF8Encoding(false));
+        ArgumentNullException.ThrowIfNull(contents);
+        ArgumentNullException.ThrowIfNull(path);
+        return File.WriteAllTextAsync(path, contents, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
     }
 }

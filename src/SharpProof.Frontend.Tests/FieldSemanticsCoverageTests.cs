@@ -4,7 +4,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// Which statics a store may reach after the type's initializer runs, and which structs are modeled as values.
 [TestFixture]
 internal sealed class FieldSemanticsCoverageTests
 {
@@ -50,6 +49,7 @@ internal sealed class FieldSemanticsCoverageTests
     {
         var (compilation, _) = Compile();
         var field = compilation.GetTypeByMetadataName("Holder")!.GetMembers(name).OfType<IFieldSymbol>().Single();
+
         Assert.That(CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, compilation.Assembly), Is.EqualTo(expected));
     }
 
@@ -60,7 +60,11 @@ internal sealed class FieldSemanticsCoverageTests
     {
         var (compilation, _) = Compile();
         var field = compilation.GetTypeByMetadataName("Holder")!.GetMembers(name).OfType<IFieldSymbol>().Single();
-        Assert.That(CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, compilation.Assembly, simpleAssignment: true), Is.EqualTo(expected));
+
+        Assert.That(
+            CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, compilation.Assembly, simpleAssignment: true),
+            Is.EqualTo(expected)
+        );
     }
 
     [Test]
@@ -68,13 +72,20 @@ internal sealed class FieldSemanticsCoverageTests
     {
         var (compilation, _) = Compile();
         var inStruct = compilation.GetTypeByMetadataName("StructHolder")!.GetMembers("Plain").OfType<IFieldSymbol>().Single();
+
         Assert.That(CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(inStruct, compilation.Assembly), Is.False);
-        var library = CSharpCompilation.Create("Other", [CSharpSyntaxTree.ParseText("public class Other { public static int Plain; }")], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        var library = CSharpCompilation.Create(
+            "Other",
+            [CSharpSyntaxTree.ParseText("public class Other { public static int Plain; }")],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         var otherField = library.GetTypeByMetadataName("Other")!.GetMembers("Plain").OfType<IFieldSymbol>().Single();
+
         Assert.That(CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(otherField, compilation.Assembly), Is.False);
     }
 
-    // A primary constructor's parameters can be state no declared field holds, unless the struct is readonly.
     [TestCase("Boxed", true, true)]
     [TestCase("Declared", true, true)]
     [TestCase("WithPrimary", false, false)]
@@ -83,6 +94,7 @@ internal sealed class FieldSemanticsCoverageTests
     {
         var (compilation, _) = Compile();
         var type = compilation.GetTypeByMetadataName(name)!;
+
         Assert.That(CSharpOperationSemantics.IsModeledStruct(type), Is.EqualTo(modeled));
         Assert.That(CSharpOperationSemantics.IsMutableModeledStruct(type), Is.EqualTo(mutable));
     }
@@ -91,8 +103,16 @@ internal sealed class FieldSemanticsCoverageTests
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var tree = CSharpSyntaxTree.ParseText(Source, new CSharpParseOptions(LanguageVersion.CSharp12), cancellationToken: token);
-        var compilation = CSharpCompilation.Create("FieldSemantics", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var compilation = CSharpCompilation.Create(
+            "FieldSemantics",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        Assert.That(
+            compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
+            Is.Empty
+        );
         return (compilation, tree);
     }
 }

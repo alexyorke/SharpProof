@@ -14,24 +14,24 @@ internal sealed class SetupInitializerFiles
     internal SetupInitializerFiles(CancellationToken cancellationToken)
     { _cancellationToken = cancellationToken; }
 
-    internal string? Read(string path)
+    internal async Task<string?> ReadAsync(string path, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         path = Path.GetFullPath(path);
         if (!_observed.TryGetValue(path, out var original))
         {
-            original = ReadCurrent(path);
+            original = await ReadCurrentAsync(path, cancellationToken == default ? _cancellationToken : cancellationToken).ConfigureAwait(false);
             _observed.Add(path, original);
         }
         return original;
     }
 
-    internal void Add(string path, string content)
+    internal async Task AddAsync(string path, string content, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(content);
         path = Path.GetFullPath(path);
-        var original = Read(path);
+        var original = await ReadAsync(path, cancellationToken).ConfigureAwait(false);
         if (original?.StartsWith('\uFEFF') == true && !content.StartsWith('\uFEFF'))
         { content = "\uFEFF" + content; }
         if (original?.Contains("\r\n", StringComparison.Ordinal) == true)
@@ -67,7 +67,7 @@ internal sealed class SetupInitializerFiles
         ArgumentNullException.ThrowIfNull(stagedCallback);
         ArgumentNullException.ThrowIfNull(committedCallback);
         cancellationToken.ThrowIfCancellationRequested();
-        VerifyObserved();
+        await VerifyObservedAsync(cancellationToken).ConfigureAwait(false);
         var staged = new List<(string Temporary, string Target, string? Backup)>();
         var committed = new List<(string Target, string? Backup)>();
         var retainedBackups = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -84,31 +84,28 @@ internal sealed class SetupInitializerFiles
                 staged.Add((temporary, change.Key, backup));
                 if (backup != null)
                 {
-                    // Reserve a private recovery path before replacing the original file.
                     await using var backupStream = CreateStage(backup, change.Key).ConfigureAwait(false);
                 }
                 var stream = CreateStage(temporary, change.Key);
                 await using var streamLifetime = stream.ConfigureAwait(false);
-                var writer = new StreamWriter(stream, new UTF8Encoding(false), 4096, leaveOpen: true);
+                var writer = new StreamWriter(stream, ToolDefaults.Utf8NoBom, 4096, leaveOpen: true);
                 await using var writerLifetime = writer.ConfigureAwait(false);
                 await writer.WriteAsync(change.Value.AsMemory(), cancellationToken).ConfigureAwait(false);
                 await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
             await stagedCallback(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            VerifyObserved();
-            // Recheck after staging and at each commit; never overwrite a newly created target.
+            await VerifyObservedAsync(cancellationToken).ConfigureAwait(false);
             foreach (var file in staged)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                Verify(file.Target);
+                await VerifyAsync(file.Target, cancellationToken).ConfigureAwait(false);
                 if (_observed[file.Target] == null)
                 {
                     File.Move(file.Temporary, file.Target, overwrite: false);
                     committed.Add((file.Target, file.Backup));
                     if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
                     {
-                        // New generated configuration is credential-free and readable by the container user.
                         File.SetUnixFileMode(file.Target, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
                     }
                 }
@@ -135,19 +132,15 @@ internal sealed class SetupInitializerFiles
                 var file = committed[index];
                 try
                 {
-                    // Recovery must finish after cancellation, without overwriting a later edit.
-#pragma warning disable SPINT003, SPINT005 // Bounded recovery reads must finish after the initialization token is canceled.
-                    var current = ReadCurrent(file.Target, CancellationToken.None);
-#pragma warning restore SPINT003, SPINT005
+                    using var rollback = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                    var current = await ReadCurrentAsync(file.Target, rollback.Token).ConfigureAwait(false);
                     if (!string.Equals(current, _changes[file.Target], StringComparison.Ordinal))
                     { throw new IOException("A committed initializer file changed before rollback: " + file.Target); }
                     if (file.Backup == null)
                     { File.Delete(file.Target); }
                     else
                     {
-#pragma warning disable SPINT003, SPINT005 // Validate the recovery copy even when initialization was canceled.
-                        var original = ReadCurrent(file.Backup, CancellationToken.None);
-#pragma warning restore SPINT003, SPINT005
+                        var original = await ReadCurrentAsync(file.Backup, rollback.Token).ConfigureAwait(false);
                         _ = string.Equals(original, _observed[file.Target], StringComparison.Ordinal)
                             ? true : throw new IOException("An initializer recovery copy changed before rollback: " + file.Backup);
                         File.Replace(file.Backup, file.Target, destinationBackupFileName: null);
@@ -187,32 +180,26 @@ internal sealed class SetupInitializerFiles
         var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None, Options = FileOptions.Asynchronous };
         if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
         { options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite; }
-        // ReplaceFile preserves the DACL, but the staged file must already have the original owner.
         return OperatingSystem.IsWindows() && _observed[target] != null
             ? new FileInfo(temporary).Create(FileMode.CreateNew, FileSystemRights.FullControl, FileShare.None, 4096, FileOptions.Asynchronous,
                 new FileInfo(target).GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner))
             : new FileStream(temporary, options);
     }
 
-    private void VerifyObserved()
+    private async Task VerifyObservedAsync(CancellationToken cancellationToken)
     {
         foreach (var path in _observed.Keys)
-        { Verify(path); }
+        { await VerifyAsync(path, cancellationToken).ConfigureAwait(false); }
     }
 
-    private void Verify(string path)
+    private async Task VerifyAsync(string path, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
-        if (!string.Equals(_observed[path], ReadCurrent(path), StringComparison.Ordinal))
+        var ct = cancellationToken == default ? _cancellationToken : cancellationToken;
+        if (!string.Equals(_observed[path], await ReadCurrentAsync(path, ct).ConfigureAwait(false), StringComparison.Ordinal))
         { throw new IOException("Setup configuration changed after inspection; preview again before applying."); }
     }
-    private string? ReadCurrent(string path)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(path);
-        return ReadCurrent(path, _cancellationToken);
-    }
-
-    private static string? ReadCurrent(string path, CancellationToken cancellationToken)
+    private static async Task<string?> ReadCurrentAsync(string path, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         cancellationToken.ThrowIfCancellationRequested();
@@ -227,7 +214,7 @@ internal sealed class SetupInitializerFiles
             if (!directory.Exists && File.Exists(directory.FullName))
             { throw new InvalidOperationException("A file collides with an initializer directory."); }
         }
-        return File.Exists(path) ? EvidenceSet.ReadBounded(path, 1024 * 1024, cancellationToken) : null;
+        return File.Exists(path) ? await EvidenceSet.ReadBoundedAsync(path, 1024 * 1024, cancellationToken).ConfigureAwait(false) : null;
     }
 
     internal static XDocument Xml(string? content, string rootName)

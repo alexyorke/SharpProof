@@ -141,19 +141,19 @@ internal static class CollectCommand
         var serialized = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken);
 
         Directory.CreateDirectory(Path.GetDirectoryName(fullOutput)!);
-        await File.WriteAllTextAsync(fullOutput, serialized, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
+        await File.WriteAllTextAsync(fullOutput, serialized, ToolDefaults.Utf8NoBom, cancellationToken).ConfigureAwait(false);
 
         if (!string.IsNullOrWhiteSpace(contractsExportPath))
         {
             var fullExport = Path.GetFullPath(contractsExportPath);
             Directory.CreateDirectory(Path.GetDirectoryName(fullExport)!);
             var export = CompilerContractsExportProducer.Create(compilation, targetFramework ?? string.Empty, cancellationToken);
-            await File.WriteAllTextAsync(fullExport, CompilerContractsExportJson.Serialize(export), new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
+            await File.WriteAllTextAsync(fullExport, CompilerContractsExportJson.Serialize(export), ToolDefaults.Utf8NoBom, cancellationToken).ConfigureAwait(false);
         }
 
         if (invocation != null)
         {
-            await File.WriteAllTextAsync(captureRequest + ".completed", invocation, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
+            await File.WriteAllTextAsync(captureRequest + ".completed", invocation, ToolDefaults.Utf8NoBom, cancellationToken).ConfigureAwait(false);
         }
 
         await output.WriteLineAsync(string.Create(CultureInfo.InvariantCulture,

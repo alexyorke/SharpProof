@@ -17,8 +17,6 @@ internal sealed record NativeCorpusVerdict(SyntaxNode? Declaration, IMethodSymbo
     public IMethodSymbol Method { get; init; } = Method ?? throw new System.ArgumentNullException(nameof(Method));
 }
 
-// Z3 decides the corpus's claims as it does in a build: the compiler collector
-// declares them and the worker verifies the artifact in process.
 internal static class NativeCorpusVerifier
 {
     internal static async Task<ImmutableArray<NativeCorpusVerdict>> VerifyAsync(CSharpCompilation compilation,
@@ -42,7 +40,7 @@ internal static class NativeCorpusVerifier
                 Cache = new WorkerCacheOptions { Enabled = false, Directory = Path.Combine(directory.FullName, "cache") },
                 Budgets = budgets ?? CorpusExecutionDefaults.ResolveDefaultWorkerBudgets()
             };
-            ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+            await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, cancellationToken).ConfigureAwait(false);
             using var worker = SharpProofWorker.Create(request.Budgets);
             var response = await worker.VerifyAsync(request, cancellationToken).ConfigureAwait(false);
             EnsureComplete(response, request.Budgets, request.CompilerManifest.Sha256);
@@ -77,7 +75,6 @@ internal static class NativeCorpusVerifier
         }
     }
 
-    // Capture actual native state for diagnostics; the caller decides whether it is a failure.
     internal static string CaptureWorkerDiagnostics(WorkerVerifyResponse response, WorkerBudgets budgets)
     {
         System.ArgumentNullException.ThrowIfNull(budgets);
@@ -103,8 +100,6 @@ internal static class NativeCorpusVerifier
         });
     }
 
-    // A callable is refuted by any refuted claim and proven only when every
-    // claim is proven.
     private static WorkerClaimOutcome Combine(IEnumerable<WorkerClaimOutcome> outcomes)
     {
         System.ArgumentNullException.ThrowIfNull(outcomes);

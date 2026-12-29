@@ -7,7 +7,7 @@ internal static class SetupInitializerContainer
     private static readonly string[] ComposeNames = ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"];
     private const string Guard = "'$(SHARPPROOF_CONTAINER)' == '1'";
 
-    internal static void Plan(SetupInitializerFiles files, string directory, string? consumerImage)
+    internal static async Task PlanAsync(SetupInitializerFiles files, string directory, string? consumerImage, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(files);
         ArgumentException.ThrowIfNullOrEmpty(directory);
@@ -25,7 +25,7 @@ internal static class SetupInitializerContainer
         if (candidates.Length > 1)
         { throw new InvalidOperationException("Multiple compose files make container initialization ambiguous."); }
         var composePath = candidates.Length == 0 ? Path.Combine(directory, "compose.yaml") : candidates[0];
-        var existing = files.Read(composePath);
+        var existing = await files.ReadAsync(composePath, cancellationToken).ConfigureAwait(false);
         if (existing != null)
         {
             var lines = Lines(existing);
@@ -39,16 +39,16 @@ internal static class SetupInitializerContainer
             if (!SetupInitializer.IsPinnedConsumerImage(image) || consumerImage != null && consumerImage != image ||
                 !block.SequenceEqual(Service(Lines(Compose(image))), StringComparer.Ordinal) || !HasVolumes(lines))
             { throw new InvalidOperationException("Existing compose verification settings conflict with the qualified starter layout."); }
-            files.Add(composePath, existing);
+            await files.AddAsync(composePath, existing, cancellationToken).ConfigureAwait(false);
         }
         else
         {
             if (consumerImage == null)
             { throw new ArgumentException("Container initialization requires --consumer-image unless an existing compatible immutable compose file supplies it."); }
-            files.Add(composePath, Compose(consumerImage));
+            await files.AddAsync(composePath, Compose(consumerImage), cancellationToken).ConfigureAwait(false);
         }
         var propsPath = Path.Combine(directory, "Directory.Build.props");
-        var propsText = files.Read(propsPath);
+        var propsText = await files.ReadAsync(propsPath, cancellationToken).ConfigureAwait(false);
         if (propsText == null && SetupInitializerFiles.AncestorFile(Path.GetDirectoryName(directory) ?? directory, "Directory.Build.props") != null)
         { throw new InvalidOperationException("Container output isolation would shadow inherited Directory.Build.props; configure that inheritance manually."); }
         var props = SetupInitializerFiles.Xml(propsText, "Project");
@@ -56,7 +56,7 @@ internal static class SetupInitializerContainer
         Isolation(props.Root!, "SharpProofProjectOutputKey", "$([MSBuild]::MakeRelative('$(MSBuildThisFileDirectory)', '$(MSBuildProjectDirectory)'))/$(MSBuildProjectName)");
         Isolation(props.Root!, "BaseIntermediateOutputPath", "$(MSBuildThisFileDirectory).sharpproof-obj/$(SharpProofProjectOutputKey)/");
         Isolation(props.Root!, "BaseOutputPath", "$(MSBuildThisFileDirectory).sharpproof-bin/$(SharpProofProjectOutputKey)/");
-        files.Add(propsPath, SetupInitializerFiles.Serialize(props));
+        await files.AddAsync(propsPath, SetupInitializerFiles.Serialize(props), cancellationToken).ConfigureAwait(false);
     }
 
     internal static string Compose(string image)

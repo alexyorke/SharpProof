@@ -1,4 +1,3 @@
-// Semantic claim identities are sealed by the build-time collector.
 namespace SharpProof.CompilerCollector;
 
 internal static partial class SemanticClaimIdentity
@@ -204,9 +203,6 @@ internal static partial class SemanticClaimIdentity
         context = RepositoryParameterGuard.ValidateInitialized(context, context.Target is null || context.Source is null, nameof(context), "Value must be initialized.");
         if (depth >= MaximumFingerprintDepth)
         {
-            // Truncation is deterministic, and claim identity also carries a
-            // duplicate rank (ClaimManifestBuilder.NextRank), so two claims whose
-            // fingerprints truncate to the same value still receive distinct ids.
             writer.Add("depth-limit");
             return;
         }
@@ -379,8 +375,6 @@ internal static partial class SemanticClaimIdentity
         if (forCallableIdentity && method.MethodKind is MethodKind.AnonymousFunction or MethodKind.LocalFunction ||
             context.Intrinsics is { } intrinsics && (intrinsics.IsResult(method) || intrinsics.IsOld(method) || intrinsics.IsValueAtReturn(method)))
         {
-            // Nested callable identity is supplied by its ancestor and sibling
-            // slot. Synthesized names must not make it depend on source trivia.
             WriteReferenceId(writer, method);
         }
         else if (method.MethodKind is MethodKind.AnonymousFunction or MethodKind.LocalFunction)
@@ -389,8 +383,6 @@ internal static partial class SemanticClaimIdentity
         }
         else
         {
-            // Roslyn's reference IDs do not identify method symbols. Preserve
-            // named targets even when their signatures need structural encoding.
             writer.Add(method.MetadataName);
             WriteType(writer, method.ContainingType, context);
             writer.Add(DocumentationCommentId.CreateDeclarationId(
@@ -508,9 +500,6 @@ internal static partial class SemanticClaimIdentity
                 if (operation is IAnonymousFunctionOperation anonymous &&
                     SymbolEqualityComparer.Default.Equals(anonymous.Symbol.OriginalDefinition, method.OriginalDefinition))
                 {
-                    // Both positions come from the actual owning syntax and bound
-                    // query tree; neither range-variable spelling nor a guessed
-                    // declaration is used to identify the generated method.
                     writer.Add("query-generated-method").Add(syntaxPath.Count);
                     foreach (var ordinal in syntaxPath.ToImmutable().Reverse())
                     { writer.Add(ordinal); }
@@ -551,8 +540,6 @@ internal static partial class SemanticClaimIdentity
             WriteFunctionPointerType(writer, functionPointer, context);
             return;
         }
-        // Documentation IDs omit nested function-pointer signatures. Encode
-        // their wrappers recursively while preserving other type encodings.
         if (type is IArrayTypeSymbol array && ContainsFunctionPointer(array.ElementType))
         {
             writer.Add("array").Add(array.Rank).Add(array.IsSZArray);
@@ -621,7 +608,7 @@ internal static partial class SemanticClaimIdentity
              type != null;
              type = type.ContainingType)
         {
-            if (type.IsFileLocal || SharpProof.Frontend.RoslynVersionCompatibility.IsExtension(type))
+            if (type.IsFileLocal || type.IsExtension)
             {
                 return true;
             }
@@ -661,7 +648,7 @@ internal static partial class SemanticClaimIdentity
              type != null;
              type = type.ContainingType)
         {
-            if (type.IsFileLocal || SharpProof.Frontend.RoslynVersionCompatibility.IsExtension(type))
+            if (type.IsFileLocal || type.IsExtension)
             {
                 types.Add(type);
             }
@@ -672,9 +659,9 @@ internal static partial class SemanticClaimIdentity
         {
             var type = types[types.Count - 1];
             types.RemoveAt(types.Count - 1);
-            var isExtension = SharpProof.Frontend.RoslynVersionCompatibility.IsExtension(type);
+            var isExtension = type.IsExtension;
             writer.Add(type.MetadataName).Add(type.IsFileLocal).Add(isExtension);
-            if (isExtension && SharpProof.Frontend.RoslynVersionCompatibility.ExtensionParameter(type)?.Type is { } receiver)
+            if (isExtension && type.ExtensionParameter?.Type is { } receiver)
             {
                 writer.Add(DocumentationCommentId.CreateReferenceId(receiver));
             }
@@ -758,10 +745,6 @@ internal static partial class SemanticClaimIdentity
         }
         else
         {
-            // Roslyn represents an ill-formed array argument with a default
-            // Values array.  Treat it as an empty array for identity purposes;
-            // fingerprinting must never turn a compiler diagnostic into an
-            // exception while walking metadata.
             var values = constant.Values.IsDefault
                 ? ImmutableArray<TypedConstant>.Empty
                 : constant.Values;
@@ -791,10 +774,6 @@ internal static partial class SemanticClaimIdentity
                     : "ill-formed-utf16");
                 break;
             case char codeUnit when char.IsSurrogate(codeUnit):
-                // Legal char constants need not form a Unicode scalar value.
-                // Preserve their exact UTF-16 unit without passing it through
-                // the strict UTF-8 string encoder. Other char identities stay
-                // byte-identical to the established string representation.
                 writer.Add((int)codeUnit);
                 break;
             case ITypeSymbol type:

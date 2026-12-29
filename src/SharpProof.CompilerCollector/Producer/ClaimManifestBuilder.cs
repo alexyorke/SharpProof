@@ -1,5 +1,3 @@
-
-// This builder runs only in the build-time compiler collector.
 namespace SharpProof.CompilerCollector;
 
 internal sealed partial class ClaimManifestBuilder(
@@ -7,8 +5,6 @@ internal sealed partial class ClaimManifestBuilder(
     WorkerFeatureSet enabledFeatures,
     CancellationToken cancellationToken)
 {
-    // The builder captures the token in lazy work; its token retains the bounded source.
-#pragma warning disable CA2000
     internal ClaimManifestBuilder(CSharpCompilation compilation,
         WorkerFeatureSet enabledFeatures = WorkerFeatureSet.All)
         : this(compilation, enabledFeatures, new CancellationTokenSource(TimeSpan.FromMinutes(SharpProof.Ir.AnalysisDefaults.OperationTimeoutMinutes)))
@@ -24,13 +20,9 @@ internal sealed partial class ClaimManifestBuilder(
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
     }
 
-#pragma warning restore CA2000
 
-    // The accepted contract exports of referenced projects in this build.
     internal CompilerContractExports ContractExports { get; init; } = CompilerContractExports.Empty;
 
-    // SharpProofTrustExceptionMessages: each callable with an effect claim
-    // declares the exception-message trust assumption (initially unused).
     internal bool TrustExceptionMessages { get; init; }
 
     private const string TopLevelMainCallableId =
@@ -38,7 +30,6 @@ internal sealed partial class ClaimManifestBuilder(
 
     private readonly CSharpCompilation _compilation =
         InitializeCompilation((compilation ?? throw new System.ArgumentNullException(nameof(compilation))), cancellationToken);
-    // Optional source guards must run before any semantic inventory is created.
     private readonly Lazy<ContractClauseInventoryBuilder> _lazyClauses =
         new(() => ContractClauseInventoryBuilder.ForCompilation(compilation));
     private readonly Lazy<ContractSelectionInventory> _lazyAttributes =
@@ -100,8 +91,6 @@ internal sealed partial class ClaimManifestBuilder(
             SymbolEqualityComparer.Default), allowReferenceOwners);
     }
 
-    // Separate source census: it must not change mandatory manifest membership
-    // or the selected nested callable ordinal stream.
     private CompilerPotentialCallInventory DiscoverPotentialCallShadow(
         ImmutableDictionary<IMethodSymbol, ManifestCallableTarget> published, bool allowReferenceOwners = false)
     {
@@ -123,8 +112,6 @@ internal sealed partial class ClaimManifestBuilder(
             if (!TryCollectPotentialSyntax(root, ref remainingSyntaxNodes, out var nodes))
             {
                 gaps.Add(new(treeOrdinal++, root.SpanStart, root.Span.Length, "SyntaxBudget"));
-                // Contract screening may bind source targets or companions in
-                // any tree. No optional binding occurs unless every tree passed.
                 return new([], gaps.ToImmutable());
             }
             guarded.Add((tree, nodes));
@@ -163,7 +150,6 @@ internal sealed partial class ClaimManifestBuilder(
                 }
                 if (declaration.Body == null && declaration.ExpressionBody == null)
                 {
-                    // Partial definition declarations do not execute a body.
                     continue;
                 }
                 model ??= SharpProof.Frontend.Host.CompilationModelProvider.GetSemanticModel(_compilation, tree);
@@ -204,8 +190,6 @@ internal sealed partial class ClaimManifestBuilder(
         return new(owners.ToImmutable(), gaps.ToImmutable());
     }
 
-    // The explicit calls and constructions whose target may have a
-    // precondition, in source order.
     private static ImmutableArray<PotentialRequiresCallSite> PotentialCalls(IMethodSymbol owner, IOperation body,
         Func<IMethodSymbol, bool> hasPreconditions)
     {
@@ -337,8 +321,6 @@ internal sealed partial class ClaimManifestBuilder(
         var inventory = resolution.Inventory;
         var usesCompanion = resolution.UsesCompanion;
         var trustedAttributes = TrustedAttributes(target).ToImmutableArray();
-        // An unmatched metadata overload cannot inherit a companion's clauses.
-        // Keep claims selected by the overload's own attributes on binding failure.
         var selection = _attributes.Select(
             target,
             resolution.HasSelectedContractIntent && (!external || usesCompanion),
@@ -377,9 +359,6 @@ internal sealed partial class ClaimManifestBuilder(
             EffectsEnabled &&
             (analyzerSelection &
              ContractSelectionFeatures.Effects) != 0;
-        // The worker decides whether a body is supported; here only the
-        // callable's shape is classified. A trusted bodyless contract needs
-        // no body.
         var selectedSubset = !(analyzerContractsSelected || analyzerEffectsSelected) ||
             (seed.Method.IsAbstract || seed.Method.IsExtern) && analyzerEffectsSelected && !analyzerContractsSelected &&
                 _effectSession.ResolveEffectContract(seed.Method).Kind == EffectContractResolutionKind.Valid ||
@@ -403,7 +382,6 @@ internal sealed partial class ClaimManifestBuilder(
             ? CreateEffectClaims(
                 EffectClaimDeclarations.Declare(target, _effectSession, cancellationToken),
                 target, callableId, postconditions.Length,
-                // A store to an out parameter is lowered as an argument write.
                 supported,
                 CompanionDeclarationLocation(resolution))
             : [];
@@ -708,12 +686,6 @@ candidate = RepositoryParameterGuard.ValidateInitialized(candidate, candidate.Fi
                     attribute.ApplicationSyntaxReference?.Span.Start ?? int.MaxValue)
                 .ToImmutableArray();
 
-            // AllowedExceptions attributes are unioned by the analyzer, so
-            // publishing one claim per attribute would make every claim appear
-            // to prove a constraint that its own attribute may not satisfy.
-            // Keep one authoritative claim for the combined constraint and use
-            // all attribute identities so adding or removing an occurrence also
-            // changes the claim identity.
             if (evaluation.Kind == EffectEvaluationContractKind.AllowedExceptions &&
                 attributes.Length > 1)
             {
@@ -870,9 +842,6 @@ candidate = RepositoryParameterGuard.ValidateInitialized(candidate, candidate.Fi
         foreach (var tree in _compilation.SyntaxTrees)
         {
             var root = tree.GetRoot(cancellationToken);
-            // Semantic-model creation binds every nested local function. Skip
-            // trees with no SharpProof syntax so an unrelated deeply nested
-            // tree cannot exhaust Roslyn's binder stack during discovery.
             if (!assemblySelected && !selectedTrees.Contains(tree) && !MayContainSharpProofSyntax(root))
             {
                 continue;
@@ -892,10 +861,6 @@ candidate = RepositoryParameterGuard.ValidateInitialized(candidate, candidate.Fi
                     cancellationToken.ThrowIfCancellationRequested();
                     switch (node)
                     {
-                        // Outside a trusted or rejected scope, a lambda or local
-                        // function is selected only by its own attributes or
-                        // clause calls. One with neither has no manifest identity,
-                        // ordinal or target, so it is not bound for its symbol.
                         case LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax
                             when !scoped && !MaySelectNestedCallable(node):
                             break;
@@ -989,8 +954,6 @@ candidate = RepositoryParameterGuard.ValidateInitialized(candidate, candidate.Fi
 
         static bool MayContainSharpProofSyntax(SyntaxNode root)
         {
-            // An alias declared in another tree can name any attribute. Let
-            // semantic selection decide whether attributed trees are relevant.
             if (root.DescendantNodesAndSelf().Any(static node => node is AttributeSyntax))
             { return true; }
             foreach (var token in root.DescendantTokens())
@@ -1091,8 +1054,6 @@ candidate = RepositoryParameterGuard.ValidateInitialized(candidate, candidate.Fi
     private ImmutableDictionary<IMethodSymbol, string> CreateCallableIds(
         ImmutableArray<CallableSeed> callables)
     {
-        // Identity ancestry is required even when the ancestor has no claims.
-        // Keep its membership separate from callable publication.
 
         RepositoryParameterGuard.RequireInitialized(callables.IsDefault, nameof(callables), "Array must be initialized.");
         var required = ImmutableHashSet.CreateBuilder<IMethodSymbol>(SymbolEqualityComparer.Default);
@@ -1123,12 +1084,6 @@ candidate = RepositoryParameterGuard.ValidateInitialized(candidate, candidate.Fi
             }
         }
         var ordinals = ImmutableDictionary.CreateBuilder<IMethodSymbol, int>(SymbolEqualityComparer.Default);
-        // Callables without contract or effect claims do not
-        // participate in the manifest identity. Excluding them
-        // keeps an unrelated sibling from renumbering the
-        // callables that do. Use the semantic selection inventory
-        // so effect-only callables participate without treating
-        // comments or string literals as contract clauses.
         foreach (var group in callables
                      .Where(static seed => seed.Method.MethodKind is
                          MethodKind.AnonymousFunction or MethodKind.LocalFunction)
@@ -1147,8 +1102,6 @@ candidate = RepositoryParameterGuard.ValidateInitialized(candidate, candidate.Fi
             }
         }
 
-        // Preserve all existing selected-sibling slots. Append the required
-        // plain ancestors and trust-only siblings; unrelated siblings use none.
         foreach (var group in requiredOrder.ToImmutable()
                      .Where(static method => method.MethodKind is
                          MethodKind.AnonymousFunction or MethodKind.LocalFunction)
@@ -1227,8 +1180,6 @@ candidate = RepositoryParameterGuard.ValidateInitialized(candidate, candidate.Fi
                 cancellationToken.ThrowIfCancellationRequested();
                 var nested = unresolved[unresolved.Count - 1];
                 unresolved.RemoveAt(unresolved.Count - 1);
-                // Unneeded clause-free callables do not participate in published
-                // identity. Required ancestors already have distinct ordinals.
                 var ordinal = ordinalMap.TryGetValue(nested, out var value)
                     ? value
                     : 0;
@@ -1268,8 +1219,6 @@ candidate = RepositoryParameterGuard.ValidateInitialized(candidate, candidate.Fi
             return Location.None;
         }
 
-        // The matched companion declares this metadata target's contract. Only
-        // its declaration in the current compilation can anchor inherited claims.
         return resolution.Source.DeclaringSyntaxReferences
             .Where(reference => _compilation.SyntaxTrees.Contains(reference.SyntaxTree))
             .Select(reference => reference.GetSyntax(cancellationToken))

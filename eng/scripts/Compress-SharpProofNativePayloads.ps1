@@ -130,11 +130,7 @@ if ($pending.Count -eq 0) {
 }
 
 $stopwatch = [Diagnostics.Stopwatch]::StartNew()
-$throttle = [Math]::Max(1, [Math]::Min($pending.Count, [Environment]::ProcessorCount))
-$results = @($pending | ForEach-Object -Parallel {
-        $ErrorActionPreference = 'Stop'
-        Set-StrictMode -Version Latest
-        $item = $_
+$results = @(foreach ($item in $pending) {
 
         # Always verify the pinned source payload first so a cache entry can
         # never mask a tampered or mismatched native binary.
@@ -217,7 +213,8 @@ $results = @($pending | ForEach-Object -Parallel {
                 [IO.File]::Copy($item.CachePath, $tempPath, $false)
                 [IO.File]::Move($tempPath, $item.TargetPath, $true)
                 [IO.File]::WriteAllText($item.StampPath, $item.Sha256 + "`n", [Text.UTF8Encoding]::new($false))
-                return [pscustomobject]@{ Rid = $item.Rid; Status = 'cached' }
+                [pscustomobject]@{ Rid = $item.Rid; Status = 'cached' }
+                continue
             }
 
             $bytes = [IO.File]::ReadAllBytes($item.SourcePath)
@@ -270,8 +267,8 @@ $results = @($pending | ForEach-Object -Parallel {
             }
         }
 
-        return [pscustomobject]@{ Rid = $item.Rid; Status = 'compressed' }
-    } -ThrottleLimit $throttle)
+        [pscustomobject]@{ Rid = $item.Rid; Status = 'compressed' }
+    })
 
 $stopwatch.Stop()
 $cachedCount = @($results | Where-Object { $_.Status -ceq 'cached' }).Count

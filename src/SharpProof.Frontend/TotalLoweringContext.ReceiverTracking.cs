@@ -14,18 +14,11 @@ internal sealed partial class TotalLoweringContext
     private List<ISymbol>? _entryNullableDefaultComparerOrder;
     private List<ITypeSymbol>? _receiverElementOrder;
 
-    // Whether the caller attached any type, array, comparer, or collection
-    // specialization to this frame.
     internal bool HasCallerSpecialization { get; private set; }
 
-    // These are representation facts, not interface contracts. Every definition
-    // must have the same scalar SZ-array representation. Joins with an unknown
-    // implementation, cycles, ref escapes and captured mutable storage abstain.
     internal void TrackArrayReceivers(ControlFlowGraph graph)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
-        // Every resolution ends at a scalar array value or at a receiver
-        // already known; with neither, the pass would record nothing.
         if (!TrackingBases(graph).Arrays && (_arrayReceivers == null || _arrayReceivers.Count == 0) &&
             (_arrayCaptures == null || _arrayCaptures.Count == 0))
         { return; }
@@ -38,8 +31,6 @@ internal sealed partial class TotalLoweringContext
         var excluded = EmptySymbolSet.Default.ToBuilder();
         foreach (var operation in facts.Original)
         {
-            // Source writes also guard assignments whose CFG target is captured.
-            // Deconstruction can hide several storage targets: abstain for them.
             if (operation is IConditionalOperation { IsRef: true } conditional)
             {
                 foreach (var reference in conditional.DescendantsAndSelf())
@@ -128,7 +119,6 @@ internal sealed partial class TotalLoweringContext
             {
                 if (excluded.Contains(symbol))
                 { return null; }
-                // A later assignment does not describe the parameter's entry value.
                 if (symbol is IParameterSymbol)
                 { return ConcreteArray(operation); }
                 if (definitions.TryGetValue(symbol, out var values))
@@ -143,13 +133,9 @@ internal sealed partial class TotalLoweringContext
     private HashSet<ISymbol>? _defaultComparers;
     private HashSet<CaptureId>? _defaultComparerCaptures;
 
-    // Default comparer identity is immutable. All definitions must prove it;
-    // unknown implementations, escaping storage and cycles fail closed.
     internal void TrackDefaultComparers(ControlFlowGraph graph)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
-        // Resolution bottoms out at a default getter, a null constant or a
-        // comparer supplied by this caller. Cycles alone establish nothing.
         if ((_defaultComparers == null || _defaultComparers.Count == 0) &&
             (_entryNullableDefaultComparers == null || _entryNullableDefaultComparers.Count == 0) &&
             !TrackingBases(graph).Comparers)
@@ -163,8 +149,6 @@ internal sealed partial class TotalLoweringContext
         var excluded = EmptySymbolSet.Default.ToBuilder();
         foreach (var operation in facts.Original)
         {
-            // Source writes also guard assignments whose CFG target is captured.
-            // Deconstruction can hide several storage targets: abstain for them.
             if (operation is IConditionalOperation { IsRef: true } conditional)
             {
                 foreach (var reference in conditional.DescendantsAndSelf())
@@ -222,9 +206,6 @@ internal sealed partial class TotalLoweringContext
             { (_defaultComparerCaptures ??= []).Add(pair.Key); }
         }
 
-        // A known null/default entry and every write must preserve the same
-        // domain. Mutable parameters require this invariant, not a claim that
-        // their entry value is their value at every use.
         var resolvingNullable = EmptySymbolSet.Default.ToBuilder();
         if (_entryNullableDefaultComparerOrder != null)
         {
@@ -255,8 +236,6 @@ internal sealed partial class TotalLoweringContext
             var entryKnown = _entryNullableDefaultComparers != null && _entryNullableDefaultComparers.Contains(symbol);
             if (symbol is IParameterSymbol && !entryKnown)
             { return false; }
-            // Only a parameter with an independently proven entry domain can
-            // close a self-reference in the invariant's write definitions.
             if (!resolvingNullable.Add(symbol))
             { return entryKnown; }
             var result = definitions.TryGetValue(symbol, out var writes)
@@ -419,7 +398,6 @@ internal sealed partial class TotalLoweringContext
             Type(named.TypeArguments[0]) == Type(array.ElementType);
     }
 
-    // Outside Substitute: a lambda over its argument there would allocate on each call.
     private static INamedTypeSymbol SameMember(INamedTypeSymbol owner, INamedTypeSymbol member)
     {
         return owner.GetTypeMembers(member.Name, member.Arity).Single(candidate =>
@@ -429,8 +407,6 @@ internal sealed partial class TotalLoweringContext
     internal ITypeSymbol? SpecializeSourceType(ITypeSymbol? type)
     { return SubstituteSourceType(type, runtimeIdentity: false); }
 
-    // A class argument can use the declaration's reference representation,
-    // but a generic singleton still belongs to its closed runtime type.
     internal void BindRuntimeTypeArgument(ITypeParameterSymbol parameter, ITypeSymbol argument)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
@@ -456,9 +432,6 @@ internal sealed partial class TotalLoweringContext
         {
             if (depth > 64 || --remaining < 0)
             { throw new FrontendLoweringRejectionException(FrontendAbstention.UnsupportedType); }
-            // A representation such as Box<U> can still be open even though
-            // the callee knows the runtime argument for Box<T>. Rebuild
-            // compound types from their arguments before consulting that view.
             var direct = runtimeIdentity && value is not ITypeParameterSymbol ? value :
                 runtimeIdentity && value is ITypeParameterSymbol parameter &&
                     _runtimeTypeArguments != null && _runtimeTypeArguments.TryGetValue(parameter, out var actual)
@@ -476,8 +449,6 @@ internal sealed partial class TotalLoweringContext
                 {
                     definition = SameMember(actualOwner, named);
                 }
-                // An argument that substitutes to itself is the same symbol, so nothing is allocated
-                // for a type none of whose arguments change.
                 var typeArguments = named.TypeArguments;
                 ITypeSymbol[]? substituted = null;
                 for (var index = 0; index < typeArguments.Length; index++)
@@ -511,9 +482,6 @@ internal sealed partial class TotalLoweringContext
         { return type; }
         if (_receiverElements.TryGetValue(type, out var concrete))
         { return concrete; }
-        // Roslyn clones local-function type parameters for its CFG. Match only
-        // the same source declaration and ordinal in the same assembly; a name
-        // or ordinal alone cannot establish a generic argument's representation.
         if (type is not ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Method } parameter ||
             parameter.ContainingSymbol is not IMethodSymbol { MethodKind: MethodKind.LocalFunction, DeclaringSyntaxReferences.Length: 1 } owner ||
             _receiverElementOrder == null)
@@ -547,14 +515,6 @@ internal sealed partial class TotalLoweringContext
         return CSharpOperationSemantics.IsValueDomain(known) ? known : null;
     }
 
-    // The type a generic source callee's type parameter stands for when its
-    // values cannot reach the declaration by a reference cast: a scalar, a
-    // string, object, a single-dimensional array, or a struct. The frame then
-    // maps the parameter to that type. A class, interface, delegate or open
-    // type-parameter argument already shares the declaration's reference
-    // domain (CSharpOperationSemantics.SharesValueDomain) and keeps it. A
-    // nullable value type can be null while boxed, and a ref struct cannot be
-    // held, so neither is specialized.
     internal ITypeSymbol? KnownSourceSpecialization(ITypeSymbol? type)
     {
         return (type == null ? null : SpecializeReceiverElement(type)) switch
@@ -568,8 +528,6 @@ internal sealed partial class TotalLoweringContext
         };
     }
 
-    // default(T) for a type parameter this frame maps to a reference type or a
-    // modeled struct, whose default the IR writes as null.
     internal bool SpecializesToNullDefault(ITypeSymbol? type)
     {
         return type is ITypeParameterSymbol && SpecializeReceiverElement(type) is { } known &&
@@ -614,15 +572,11 @@ internal sealed partial class TotalLoweringContext
 
     internal void RefreshSourceBindingTypes()
     {
-        // A local function can inherit array element types without declaring
-        // any type parameters of its own.
         if (!HasCallerSpecialization && _runtimeTypeArguments == null && (_arrayReceivers == null || _arrayReceivers.Count == 0))
         { return; }
         Parameters = [.. Parameters.Select(binding =>
         {
             binding = RepositoryParameterGuard.NotNull(binding, nameof(binding));
-            // Concrete array provenance already refines an interface parameter.
-            // Preserve it when refreshing compound types dependent on an owner.
             var type = Type(_arrayReceivers != null && _arrayReceivers.TryGetValue(binding.Parameter, out var array) ? array : binding.Parameter.Type);
             return Factory.GetVariableInfo(binding.Entry).Type == type ? binding :
                 new TotalParameterBinding(binding.Parameter, Factory.CreateVariable(EntryName(binding.Parameter.Ordinal), type),
@@ -699,9 +653,6 @@ internal sealed partial class TotalLoweringContext
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
         var sourceType = value.Type;
-        // Transport admits sequence-to-object, string-to-object and
-        // reference-to-reference identities. Keep both steps when an opaque
-        // interface stores an array or string.
         if (Factory.GetTypeInfo(sourceType).Kind is IrTypeKind.Sequence or IrTypeKind.String &&
             Factory.GetTypeInfo(type).Kind == IrTypeKind.Reference && type != Factory.ObjectType)
         {
@@ -712,7 +663,6 @@ internal sealed partial class TotalLoweringContext
             return value;
         }
 
-        // A cast the IR does not admit is an abstention, not a crash: the region stays incomplete.
         if (!Factory.CanCast(type, value))
         {
             throw new FrontendLoweringRejectionException(FrontendAbstention.UnsupportedType);

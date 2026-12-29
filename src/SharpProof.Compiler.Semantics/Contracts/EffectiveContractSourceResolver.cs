@@ -36,10 +36,7 @@ internal sealed class EffectiveContractSourceResolver
         cancellationToken.ThrowIfCancellationRequested();
         compilation = ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         _clauses = ArgumentNullGuard.NotNull(clauses, nameof(clauses));
-        _cache = new(
-            Environment.ProcessorCount,
-            Math.Max(31, clauses.TreeCount * 4),
-            SymbolEqualityComparer.IncludeNullability);
+        _cache = new(SymbolEqualityComparer.IncludeNullability);
         _companions = ContractForSymbolMatcher.DiscoverCompanions(
             compilation,
             cancellationToken: cancellationToken);
@@ -82,7 +79,6 @@ internal sealed class EffectiveContractSourceResolver
         target = ArgumentNullGuard.NotNull(target, nameof(target));
 
         target = ContractClauseInventoryBuilder.NormalizeCallable(target);
-        // An anonymous function is not kept; see ContractClauseInventoryBuilder.Create.
         return implementationBody == null && target.MethodKind != MethodKind.AnonymousFunction
             ? _cache.GetOrAdd(target, value => ResolveUncached(value, cancellationToken))
             : ResolveCore(target, implementationBody, cancellationToken);

@@ -28,7 +28,7 @@ internal static class CorpusFileTransaction
         var capturedUpdates = updates;
         transactionRoot = Path.GetFullPath(transactionRoot);
         Directory.CreateDirectory(transactionRoot);
-        Recover(transactionRoot);
+        await RecoverAsync(transactionRoot, cancellationToken).ConfigureAwait(false);
         if (capturedUpdates.Length == 0)
         {
             return;
@@ -121,7 +121,8 @@ internal static class CorpusFileTransaction
         {
             if (markerPublished)
             {
-                Restore(entries);
+                using var restore = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                await RestoreAsync(entries, restore.Token).ConfigureAwait(false);
                 File.Delete(markerPath);
                 markerPublished = false;
             }
@@ -136,7 +137,7 @@ internal static class CorpusFileTransaction
         }
     }
 
-    internal static void Recover(string transactionRoot)
+    internal static async Task RecoverAsync(string transactionRoot, CancellationToken cancellationToken)
     {
         transactionRoot = Path.GetFullPath(transactionRoot);
         var markerPath = Path.Combine(transactionRoot, MarkerName);
@@ -147,7 +148,7 @@ internal static class CorpusFileTransaction
         OpenSourceCorpusCatalog.EnsureContained(transactionRoot, markerPath);
 
         var marker = JsonSerializer.Deserialize<TransactionMarker>(
-            File.ReadAllText(markerPath, Utf8)) ??
+            await File.ReadAllTextAsync(markerPath, Utf8, cancellationToken).ConfigureAwait(false)) ??
             throw new InvalidDataException(
                 "The corpus transaction marker is empty.");
         if (marker.SchemaVersion != SchemaVersion ||
@@ -186,7 +187,7 @@ internal static class CorpusFileTransaction
                 throw new InvalidDataException("A corpus transaction backup is unavailable.");
             }
         }
-        Restore(marker.Entries);
+        await RestoreAsync(marker.Entries, cancellationToken).ConfigureAwait(false);
         File.Delete(markerPath);
         Cleanup(marker.Entries);
     }
@@ -230,34 +231,29 @@ internal static class CorpusFileTransaction
 
     private static async Task WriteDurablyAsync(
         string path,
-        ReadOnlyMemory<byte> /* SPINT001: all values valid - empty content creates an empty durable file */ content,
+        ReadOnlyMemory<byte> content,
         CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(path);
-        using var stream = OpenDurableFile(path, asynchronous: true);
+        await using var stream = OpenDurableFile(path);
         await stream.WriteAsync(content, cancellationToken)
             .ConfigureAwait(false);
         await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private static FileStream OpenDurableFile(string path, bool asynchronous)
+    private static FileStream OpenDurableFile(string path)
     {
         System.ArgumentNullException.ThrowIfNull(path);
-        var options = FileOptions.WriteThrough;
-        if (asynchronous)
-        {
-            options |= FileOptions.Asynchronous;
-        }
         return new FileStream(
             path,
             FileMode.CreateNew,
             FileAccess.Write,
             FileShare.None,
             4096,
-            options);
+            FileOptions.WriteThrough | FileOptions.Asynchronous);
     }
 
-    private static void Restore(IEnumerable<TransactionEntry> entries)
+    private static async Task RestoreAsync(IEnumerable<TransactionEntry> entries, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(entries);
         foreach (var entry in entries)
@@ -273,12 +269,11 @@ internal static class CorpusFileTransaction
                     Guid.NewGuid().ToString("N") + ".restore";
                 try
                 {
-                    var content = File.ReadAllBytes(entry.BackupPath).ToImmutableArray();
-                    using (var stream = OpenDurableFile(
-                        restore,
-                        asynchronous: false))
+                    var content = await File.ReadAllBytesAsync(entry.BackupPath, cancellationToken).ConfigureAwait(false);
+                    await using (var stream = OpenDurableFile(restore))
                     {
-                        stream.Write(content.AsSpan());
+                        await stream.WriteAsync(content, cancellationToken).ConfigureAwait(false);
+                        await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
                         stream.Flush(flushToDisk: true);
                     }
                     File.Move(
@@ -333,7 +328,7 @@ internal static class CorpusFileTransaction
 
     private sealed record TransactionEntry(
         string DestinationPath,
-        string /* SPINT001: all values valid - raw journal paths are validated before mutation */ StagedPath,
+        string StagedPath,
         string BackupPath,
         [property: System.Text.Json.Serialization.JsonRequired] bool DestinationExisted)
     {

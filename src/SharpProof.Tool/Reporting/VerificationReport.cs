@@ -30,8 +30,6 @@ internal sealed record ExplainFilter(
             return true;
         }
 
-        // Only documentation IDs contain a qualified method name. Its signature
-        // starts at the parameter list or, for parameterless methods, the return type.
         if (!claim.CallableId.StartsWith("M:", StringComparison.Ordinal))
         {
             return false;

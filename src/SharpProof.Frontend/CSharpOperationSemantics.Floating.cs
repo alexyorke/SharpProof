@@ -7,8 +7,6 @@ internal static partial class CSharpOperationSemantics
         return type?.SpecialType is SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal;
     }
 
-    // Built-in integer conversions to these types round or preserve the value
-    // without overflow. Widening float to double is also nonthrowing.
     internal static bool IsOpaqueFloatingConversion(IConversionOperation conversion)
     {
         conversion = RepositoryParameterGuard.NotNull(conversion, nameof(conversion));
@@ -20,9 +18,6 @@ internal static partial class CSharpOperationSemantics
                 source.SpecialType == SpecialType.System_Single && conversion.Type!.SpecialType == SpecialType.System_Double);
     }
 
-    // A built-in conversion from float, double or decimal whose result the IR
-    // cannot derive, to an integer, an enum or another of those types; or from
-    // an enum to one of them.
     internal static bool IsValueChangingConversion(IConversionOperation conversion)
     {
         conversion = RepositoryParameterGuard.NotNull(conversion, nameof(conversion));
@@ -34,9 +29,6 @@ internal static partial class CSharpOperationSemantics
                 IsEnum(source) && IsFloatingPoint(target));
     }
 
-    // A conversion to decimal from float or double throws for a value out of
-    // range, and one from decimal to an integer does so in every context. One
-    // from float or double to an integer throws only in a checked context.
     internal static bool ConversionMayOverflow(ITypeSymbol source, ITypeSymbol target, bool isChecked)
     {
         source = RepositoryParameterGuard.NotNull(source, nameof(source));
@@ -46,14 +38,11 @@ internal static partial class CSharpOperationSemantics
             : !IsFloatingPoint(target) && (isChecked || source.SpecialType == SpecialType.System_Decimal);
     }
 
-    // IEEE 754 operations never throw, in a checked context too. Decimal ones can, so decimal is not among them.
     internal static bool IsIeeeFloatingPoint(ITypeSymbol? type)
     {
         return type?.SpecialType is SpecialType.System_Single or SpecialType.System_Double;
     }
 
-    // A built-in operator on two float or two double values. The result is
-    // unknown to the IR, so nothing is assumed about NaN, rounding or order.
     internal static bool IsFloatingBinary(IBinaryOperation binary)
     {
         binary = RepositoryParameterGuard.NotNull(binary, nameof(binary));
@@ -81,8 +70,6 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsFloatingCompound(ICompoundAssignmentOperation compound, bool allowLifted)
     {
         compound = RepositoryParameterGuard.NotNull(compound, nameof(compound));
-        // A lifted IEEE operation is also non-throwing. Its result includes
-        // the unknown presence of the nullable value.
         var result = compound.IsLifted && allowLifted ? CompilerIdentityBridge.GetNullableUnderlyingType(compound.Type) : compound.Type;
         var target = compound.IsLifted && allowLifted ? CompilerIdentityBridge.GetNullableUnderlyingType(compound.Target.Type) : compound.Target.Type;
         return compound.OperatorMethod == null && IsIeeeFloatingPoint(result) && IsIeeeFloatingPoint(target) &&
@@ -91,7 +78,6 @@ internal static partial class CSharpOperationSemantics
                 BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder;
     }
 
-    // Constants, relations and their combinations only compare the value: no member is read and nothing is bound.
     internal static bool IsFloatingValuePattern(IPatternOperation pattern, int depth)
     {
         pattern = RepositoryParameterGuard.NotNull(pattern, nameof(pattern));

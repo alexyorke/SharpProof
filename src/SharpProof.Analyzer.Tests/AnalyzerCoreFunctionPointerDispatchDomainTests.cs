@@ -29,26 +29,38 @@ public sealed class AnalyzerCoreFunctionPointerDispatchDomainTests
     {
         var compilation = AnalyzerTestHost.CreateCompilation(Source, ["SP0024"]);
         compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        CompilationAssert.NoErrors(compilation);
+
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
+
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
         Assert.That(image.Length, Is.GreaterThan(0));
 
         var factory = new RecordingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts", analyzer: new SharpProofAnalyzer(factory));
+
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0024"]);
         Assert.That(factory.CreateCount, Is.EqualTo(1));
         Assert.That(factory.Session, Is.Not.Null);
+
         var session = factory.Session!;
+
         Assert.That(session.Configuration.ContractsEnabled, Is.True);
+
         var actual = session.Compilation;
         var owner = actual.GetTypeByMetadataName("SignatureHolder")!.GetMembers("Shape").OfType<IMethodSymbol>().Single();
+
         Assert.That(owner.DeclaringSyntaxReferences, Has.Length.EqualTo(1));
         Assert.That(SymbolEqualityComparer.Default.Equals(owner.ContainingAssembly, actual.Assembly), Is.True);
+
         var pointer = owner.Parameters.Single().Type as IFunctionPointerTypeSymbol;
+
         Assert.That(pointer, Is.Not.Null);
+
         var signature = pointer!.Signature;
+
         Assert.That(signature.MethodKind, Is.EqualTo(MethodKind.FunctionPointerSignature));
         Assert.That(signature.OverriddenMethod, Is.Null);
         Assert.That(signature.ContainingType, Is.Null);
@@ -57,6 +69,7 @@ public sealed class AnalyzerCoreFunctionPointerDispatchDomainTests
 
         var reportsBuilder = ImmutableArray.CreateBuilder<Diagnostic>();
         OverridePreconditionDiagnostics.Validate(signature, session, reportsBuilder.Add, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(reportsBuilder.Count, Is.Zero);
         foreach (var (typeName, expected) in DispatchControls)
         {
@@ -78,6 +91,7 @@ public sealed class AnalyzerCoreFunctionPointerDispatchDomainTests
             }
         }
         var reports = reportsBuilder.ToImmutable();
+
         Assert.That(reports, Is.Empty);
     }
 }

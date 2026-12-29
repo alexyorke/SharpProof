@@ -24,32 +24,44 @@ internal sealed partial class WorkerTests
             """;
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var preparation = preparations.Single();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(preparation.Entry.ClaimIds, Has.Length.EqualTo(2));
             Assert.That(preparation.EffectClaims, Has.Length.EqualTo(1));
             Assert.That(preparation.TotalEntry == null, Is.EqualTo(decimalEntry));
             Assert.That(preparation.IsSuccess, Is.EqualTo(!decimalEntry));
-            Assert.That(preparation.FailureReason, Is.EqualTo(decimalEntry
-                ? WorkerClaimReason.UnsupportedBody : WorkerClaimReason.None));
+            Assert.That(preparation.FailureReason, Is.EqualTo(decimalEntry ? WorkerClaimReason.UnsupportedBody : WorkerClaimReason.None));
         }
 
-        using var project = TestProject.Create(source);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(source);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
             Assert.That(response.Errors, Is.Empty);
             Assert.That(response.Manifest.Claims, Has.Length.EqualTo(2));
             Assert.That(response.ClaimResults, Has.Length.EqualTo(2));
-            Assert.That(response.ClaimResults.Select(result => result.Outcome), Is.All.EqualTo(decimalEntry
-                ? WorkerClaimOutcome.Unknown : WorkerClaimOutcome.Proven), WorkerProtocolJson.SerializeResponse(response));
-            Assert.That(response.ClaimResults.Select(result => result.Reason), Is.All.EqualTo(decimalEntry
-                ? WorkerClaimReason.UnsupportedBody : WorkerClaimReason.None));
+            Assert.That(
+                response.ClaimResults.Select(result => result.Outcome),
+                Is.All.EqualTo(decimalEntry ? WorkerClaimOutcome.Unknown : WorkerClaimOutcome.Proven),
+                WorkerProtocolJson.SerializeResponse(response)
+            );
+            Assert.That(
+                response.ClaimResults.Select(result => result.Reason),
+                Is.All.EqualTo(decimalEntry ? WorkerClaimReason.UnsupportedBody : WorkerClaimReason.None)
+            );
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
         }
     }

@@ -21,9 +21,6 @@ internal sealed record CompilerTaskEmittedFaultBody(int MethodToken, ImmutableAr
         ? throw new ArgumentException("Array type operands must be initialized.", nameof(ArrayTypeOperands)) : ArrayTypeOperands;
 }
 
-// Complete emitted bytes from the same owned PE as the source/forwarder facts.
-// Hashes check identity/corruption inside the trusted compiler envelope; they
-// do not authenticate arbitrary supplied bytes independently of that envelope.
 internal sealed record CompilerTaskEmittedFaultBodyInventory(string RootCallableId, string ModuleSha256,
     string CompilerIdentity, string FrameworkAssemblyIdentity, ImmutableArray<CompilerTaskEmittedFaultBody> Bodies)
 {

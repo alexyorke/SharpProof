@@ -19,9 +19,6 @@ internal static class CSharpPreprocessorSymbols
         var defined = options.PreprocessorSymbolNames
             .ToImmutableHashSet(StringComparer.Ordinal)
             .ToBuilder();
-        // C# permits #define and #undef only before the first token, so the
-        // first token's leading trivia is the complete directive inventory.
-        // Avoid walking every trivia node in an otherwise unannotated build.
         foreach (var trivia in tree.GetRoot(cancellationToken).GetLeadingTrivia())
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -86,8 +83,6 @@ internal static class CSharpPreprocessorSymbols
 
 internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
 {
-    // Analyzer callbacks share these pure caches; atomic publication retains
-    // concurrent entries without exposing mutable collection state.
     private readonly Compilation _compilation = ArgumentNullGuard.NotNull(compilation, nameof(compilation));
     private ImmutableDictionary<SyntaxTree, ImmutableHashSet<string>>
         _definedPreprocessorSymbols = ImmutableDictionary<SyntaxTree, ImmutableHashSet<string>>.Empty;
@@ -102,9 +97,6 @@ internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
         var sourceSyntax = (operation is IExpressionStatementOperation statement ? statement.Operation : operation).Syntax;
         if (OwningInvocation(operation) is not { } invocation)
         { return false; }
-        // A collection initializer can introduce a nested statement call in
-        // an omitted argument. Only the recovered owning invocation ends
-        // that argument subgraph during compiler-elision continuation scans.
         if (requireOwningInvocation && (sourceSyntax.SyntaxTree != invocation.Syntax.SyntaxTree ||
             sourceSyntax.Span != invocation.Syntax.Span))
         { return false; }
@@ -156,9 +148,6 @@ internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
         ArgumentNullGuard.NotNull(operation, nameof(operation));
         if (operation is IExpressionStatementOperation statement)
         { operation = statement.Operation; }
-        // CFG lowering separates receivers and branching arguments from their
-        // invocation. Recover the enclosing source call so they are omitted
-        // together, without crossing into an enclosing callable's body.
         var sourceSyntax = operation.Syntax;
         SyntaxNode? callSyntax = null;
         IInvocationOperation? omittedAdd = null;
@@ -168,9 +157,6 @@ internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
             {
                 callSyntax = syntax;
             }
-            // A collection initializer's Add has no invocation syntax. Its
-            // argument can span several CFG blocks, all of which disappear
-            // along with the call when the conditional symbol is absent.
             if (syntax is ExpressionSyntax { Parent: InitializerExpressionSyntax initializer } element &&
                 initializer.IsKind(SyntaxKind.CollectionInitializerExpression) &&
                 SharpProof.Frontend.Host.CompilationModelProvider.GetSemanticModel(_compilation, initializer.SyntaxTree)
@@ -178,8 +164,6 @@ internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
                 collection.Initializers.FirstOrDefault(item => item.Syntax.Span == element.Span) is
                     IInvocationOperation { IsImplicit: true, TargetMethod.Name: "Add" } add && IsInvocationElided(add))
             { omittedAdd = add; }
-            // A lowered delegate creation can use the lambda's own syntax;
-            // only operations inside its body establish a callable boundary.
             if (syntax is StatementSyntax or MemberDeclarationSyntax ||
                 syntax is AnonymousFunctionExpressionSyntax &&
                 !(ReferenceEquals(syntax, operation.Syntax) &&
@@ -206,8 +190,6 @@ internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
         {
             return omittedAdd;
         }
-        // An omitted enclosing call owns the whole initializer. Otherwise
-        // the omitted element still owns its nested expressions.
         return omittedAdd != null && !IsInvocationElided(invocation) ? omittedAdd : invocation;
     }
 
@@ -230,8 +212,6 @@ internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
                         syntax.ArgumentList?.Arguments.Count(argument => argument.NameEquals == null) != 1 ||
                         attribute.ConstructorArguments.IsDefaultOrEmpty)
                     { continue; }
-                    // Source early decoding counts supplied arguments, even when
-                    // the bound constructor has object or optional parameters.
                     var argument = attribute.ConstructorArguments[0];
                     if (argument.Kind == TypedConstantKind.Primitive &&
                         argument.Type?.SpecialType == SpecialType.System_String && argument.Value is string symbol)
@@ -257,8 +237,6 @@ internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
 
     private static void AddMetadataConditionalSymbols(IMethodSymbol method, ImmutableArray<string>.Builder symbols)
     {
-        // Borrow the original declaring module; no compilation-owned metadata
-        // is disposed. Unavailable authority must propagate, not guess emission.
         symbols = RepositoryParameterGuard.NotNull(symbols, nameof(symbols));
         var metadata = method.ContainingModule.GetMetadata() ??
             throw new InvalidOperationException("Conditional method metadata is unavailable.");

@@ -1,6 +1,6 @@
-using System.Collections.Immutable;
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Threading;
 using NUnit.Framework;
 
@@ -16,11 +16,7 @@ public sealed class BulkSmtGenericInputTests
         ImmutableArray<NullToStringDisposable> core = [expression];
         var meter = new SmtQueryResourceMeter(100, TestContext.CurrentContext.CancellationToken);
 
-        var result = CallableSolverSession.DecodeCore(
-            core,
-            ImmutableDictionary<string, int>.Empty,
-            "g-current",
-            meter);
+        var result = CallableSolverSession.DecodeCore(core, ImmutableDictionary<string, int>.Empty, "g-current", meter);
 
         Assert.That(result.Status, Is.EqualTo(BackendCheckStatus.Unknown));
         Assert.That(result.FailureReason, Is.EqualTo(BackendFailureReason.MalformedResult));

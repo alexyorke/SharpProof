@@ -12,7 +12,6 @@ internal readonly struct CSharpOperationDecision(TotalOperationAdmission admissi
 
 internal static partial class CSharpOperationSemantics
 {
-    // Frozen decisions for the distinct Roslyn 4.14 operation values. Aliases share a row.
     internal static readonly ImmutableDictionary<OperationKind, CSharpOperationDecision> Operations =
         CreateOperations();
 

@@ -5,22 +5,22 @@ using Microsoft.CodeAnalysis.CSharp;
 
 namespace SharpProof.Frontend.Test;
 
-// Snapshot locations by token spelling and occurrence, independent of trivia.
-// Keep exact boundary checks so an incorrectly widened/narrowed span still fails.
 internal sealed class GoldenSourceAnchors
 {
     private readonly string _document;
     private readonly ImmutableArray<SyntaxToken> _tokens;
     private readonly ImmutableDictionary<int, int> _starts;
     private readonly ImmutableDictionary<int, int> _ends;
-    private readonly ImmutableDictionary<(int Start, int Length), string>.Builder _anchors = ImmutableDictionary.CreateBuilder<(int Start, int Length), string>();
+    private readonly ImmutableDictionary<(int Start, int Length), string>.Builder _anchors = ImmutableDictionary.CreateBuilder<
+        (int Start, int Length),
+        string
+    >();
 
     internal GoldenSourceAnchors(SyntaxTree tree)
     {
         ArgumentNullException.ThrowIfNull(tree);
         _document = tree.FilePath;
-        _tokens = tree.GetRoot().DescendantTokens()
-            .Where(token => token.Span.Length != 0).ToImmutableArray();
+        _tokens = tree.GetRoot().DescendantTokens().Where(token => token.Span.Length != 0).ToImmutableArray();
         var starts = ImmutableDictionary.CreateBuilder<int, int>();
         var ends = ImmutableDictionary.CreateBuilder<int, int>();
         for (var index = 0; index < _tokens.Length; index++)
@@ -39,9 +39,13 @@ internal sealed class GoldenSourceAnchors
         {
             throw new ArgumentException("Source span belongs to a different fixture document.", nameof(document));
         }
-        if (length <= 0 || !_starts.TryGetValue(start, out var first) ||
-            (long)start + length > int.MaxValue ||
-            !_ends.TryGetValue(start + length, out var last) || last < first)
+        if (
+            length <= 0
+            || !_starts.TryGetValue(start, out var first)
+            || (long)start + length > int.MaxValue
+            || !_ends.TryGetValue(start + length, out var last)
+            || last < first
+        )
         {
             throw new ArgumentException("Source span must cover complete fixture tokens.", nameof(start));
         }
@@ -57,8 +61,7 @@ internal sealed class GoldenSourceAnchors
             var matches = true;
             for (var offset = 0; offset < count; offset++)
             {
-                if (!string.Equals(_tokens[candidate + offset].Text,
-                    _tokens[first + offset].Text, StringComparison.Ordinal))
+                if (!string.Equals(_tokens[candidate + offset].Text, _tokens[first + offset].Text, StringComparison.Ordinal))
                 {
                     matches = false;
                     break;
@@ -75,8 +78,8 @@ internal sealed class GoldenSourceAnchors
         {
             spellings.Add(SymbolDisplay.FormatLiteral(_tokens[first + offset].Text, quote: true));
         }
-        var anchor = document + ":tokens[" + string.Join(",", spellings.ToImmutable()) + "]#" +
-            occurrence.ToString(CultureInfo.InvariantCulture);
+        var anchor =
+            document + ":tokens[" + string.Join(",", spellings.ToImmutable()) + "]#" + occurrence.ToString(CultureInfo.InvariantCulture);
         _anchors.Add((start, length), anchor);
         return anchor;
     }
@@ -89,10 +92,10 @@ internal sealed class GoldenSourceAnchors
         {
             return description;
         }
-        // Operation descriptions encode only a starting position, not a span.
-        // Preserve that precision by anchoring the token starting there.
-        if (!int.TryParse(description.AsSpan(separator + 1), NumberStyles.None,
-                CultureInfo.InvariantCulture, out var start) || !_starts.TryGetValue(start, out var token))
+        if (
+            !int.TryParse(description.AsSpan(separator + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var start)
+            || !_starts.TryGetValue(start, out var token)
+        )
         {
             throw new ArgumentException("Operation description must identify a fixture token.", nameof(description));
         }

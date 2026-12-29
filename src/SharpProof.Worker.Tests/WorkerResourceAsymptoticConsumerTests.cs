@@ -9,25 +9,39 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task CheckedExpectedCostsReachCacheAndSarifAndRejectMalformedRecords()
     {
-        using var project = TestProject.Create("using SharpProof.Attributes; public static class Subject { " +
-            "[ResourceUpperBound(ResourceMetric.AllocatedElements,0,nameof(n),7)] public static void Target(int n,[ResourceBooleanInput(1,3)] bool selected) { " +
-            "for(int i=0;i<n;i++) { if(selected) {var a=new int[7];} else {var b=new int[2];} } } }");
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(
+            "using SharpProof.Attributes; public static class Subject { "
+                + "[ResourceUpperBound(ResourceMetric.AllocatedElements,0,nameof(n),7)] public static void Target(int n,[ResourceBooleanInput(1,3)] bool selected) { "
+                + "for(int i=0;i<n;i++) { if(selected) {var a=new int[7];} else {var b=new int[2];} } } }"
+        );
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var second = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         AssertClaimVerdict(first, WorkerClaimOutcome.Proven);
         AssertClaimVerdict(second, WorkerClaimOutcome.Proven);
+
         Assert.That(second.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Hit));
         bool Valid()
         {
-            return WorkerProtocolJson.ValidateForRequest(second, WorkerProtocolJson.ComputeRequestHash(request), second.InputHash,
-                second.Manifest, request, second.Summary.Versions).IsValid;
+            return WorkerProtocolJson
+                .ValidateForRequest(
+                    second,
+                    WorkerProtocolJson.ComputeRequestHash(request),
+                    second.InputHash,
+                    second.Manifest,
+                    request,
+                    second.Summary.Versions
+                )
+                .IsValid;
         }
+
         Assert.That(Valid(), Is.True);
+
         var claim = second.ClaimResults.Single();
         var bound = claim.ResourceBound!;
         var original = bound.Expected!;
+
         Assert.That(original.Model, Is.EqualTo(WorkerResourceModels.Expected));
         Assert.That(original.UnknownReason, Is.Null);
         Assert.That(original.TrueWeight, Is.EqualTo(1));
@@ -36,12 +50,18 @@ internal sealed partial class WorkerTests
         Assert.That(original.InputName, Is.EqualTo("selected"));
         Assert.That(original.FalseUpperBound, Is.Not.EqualTo(original.TrueUpperBound));
         Assert.That(original.UpperBound, Is.Not.EqualTo(bound.InferredUpperBound));
+
         using var sarif = JsonDocument.Parse(Launcher.SarifProjection.Serialize(request, second, project.DirectoryPath));
-        var row = sarif.RootElement.GetProperty("runs")[0].GetProperty("results").EnumerateArray()
+        var row = sarif
+            .RootElement.GetProperty("runs")[0]
+            .GetProperty("results")
+            .EnumerateArray()
             .Single(item => item.GetProperty("ruleId").GetString() == "SharpProof.Proven");
         var expected = row.GetProperty("properties").GetProperty("result").GetProperty("resourceBound").GetProperty("expected");
+
         Assert.That(expected.GetProperty("upperBound").GetString(), Is.EqualTo(original.UpperBound));
         Assert.That(expected.GetProperty("model").GetString(), Is.EqualTo(original.Model));
+
         var payload = JsonSerializer.SerializeToUtf8Bytes(original, WorkerProtocolJson.Options);
         var core = claim.ProofCore;
         for (var mutation = 0; mutation < 21; mutation++)
@@ -98,42 +118,69 @@ internal sealed partial class WorkerTests
                     break;
             }
             if (mutation != 12)
-            { bound = bound with { Expected = evidence }; }
+            {
+                bound = bound with { Expected = evidence };
+            }
             second = second with { ClaimResults = [claim with { ResourceBound = bound }] };
             Assert.That(Valid(), Is.False, "mutation " + mutation);
         }
         bound = bound with { Expected = original };
         claim.ProofCore = core;
         second = second with { ClaimResults = [claim with { ResourceBound = bound }] };
+
         Assert.That(Valid(), Is.True);
     }
 
     [Test]
     public async Task CheckedAccountingReachesValidatedCacheAndSarifAndRejectsMalformedRecords()
     {
-        using var project = TestProject.Create("using SharpProof.Attributes; public static class Subject { " +
-            "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,0,nameof(n),2)] public static void Target(int n,bool flush) { " +
-            "int credit=0; for(int i=0;i<n;i++) { credit++; if(flush) { while(credit>0) {credit--;} } } } }");
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(
+            "using SharpProof.Attributes; public static class Subject { "
+                + "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,0,nameof(n),2)] public static void Target(int n,bool flush) { "
+                + "int credit=0; for(int i=0;i<n;i++) { credit++; if(flush) { while(credit>0) {credit--;} } } } }"
+        );
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var second = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         AssertClaimVerdict(first, WorkerClaimOutcome.Proven);
         AssertClaimVerdict(second, WorkerClaimOutcome.Proven);
+
         Assert.That(second.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Hit));
-        Assert.That(WorkerProtocolJson.ValidateForRequest(second, WorkerProtocolJson.ComputeRequestHash(request), second.InputHash,
-            second.Manifest, request, second.Summary.Versions).IsValid, Is.True);
+        Assert.That(
+            WorkerProtocolJson
+                .ValidateForRequest(
+                    second,
+                    WorkerProtocolJson.ComputeRequestHash(request),
+                    second.InputHash,
+                    second.Manifest,
+                    request,
+                    second.Summary.Versions
+                )
+                .IsValid,
+            Is.True
+        );
+
         var claim = second.ClaimResults.Single();
         var bound = claim.ResourceBound!;
+
         Assert.That(bound.Accounting, Has.Length.EqualTo(1));
+
         var original = bound.Accounting[0];
+
         Assert.That(original.MaximumSpend, Is.EqualTo("max(0, n)"));
+
         using var sarif = JsonDocument.Parse(Launcher.SarifProjection.Serialize(request, second, project.DirectoryPath));
-        var row = sarif.RootElement.GetProperty("runs")[0].GetProperty("results").EnumerateArray()
+        var row = sarif
+            .RootElement.GetProperty("runs")[0]
+            .GetProperty("results")
+            .EnumerateArray()
             .Single(item => item.GetProperty("ruleId").GetString() == "SharpProof.Proven");
         var accounting = row.GetProperty("properties").GetProperty("result").GetProperty("resourceBound").GetProperty("accounting")[0];
+
         Assert.That(accounting.GetProperty("model").GetString(), Is.EqualTo(WorkerResourceModels.Accounting));
         Assert.That(accounting.GetProperty("maximumSpend").GetString(), Is.EqualTo("max(0, n)"));
+
         var payload = JsonSerializer.SerializeToUtf8Bytes(original, WorkerProtocolJson.Options);
         var core = claim.ProofCore;
         for (var mutation = 0; mutation < 13; mutation++)
@@ -183,13 +230,16 @@ internal sealed partial class WorkerTests
                     break;
             }
             if (mutation is not (10 or 11))
-            { bound = bound with { Accounting = [evidence] }; }
+            {
+                bound = bound with { Accounting = [evidence] };
+            }
             second = second with { ClaimResults = [claim with { ResourceBound = bound }] };
             Assert.That(WorkerProtocolJson.Validate(second).IsValid, Is.False, "mutation " + mutation);
         }
         claim.ProofCore = core;
         bound = bound with { Accounting = [original] };
         second = second with { ClaimResults = [claim with { ResourceBound = bound }] };
+
         Assert.That(WorkerProtocolJson.Validate(second).IsValid, Is.True);
     }
 
@@ -198,26 +248,53 @@ internal sealed partial class WorkerTests
     public async Task NativeLowerGrowthReachesValidatedCacheAndSarifWithoutInventingTightness(bool dependent)
     {
         var inner = dependent ? "i" : "n";
-        using var project = TestProject.Create("using SharpProof.Attributes; public static class Subject { " +
-            "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,long.MaxValue)] public static void Target(int n) { " +
-            "for(int i=0;i<n;i++) { for(int j=0;j<" + inner + ";j++) {} } } }");
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(
+            "using SharpProof.Attributes; public static class Subject { "
+                + "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,long.MaxValue)] public static void Target(int n) { "
+                + "for(int i=0;i<n;i++) { for(int j=0;j<"
+                + inner
+                + ";j++) {} } } }"
+        );
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var second = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         AssertClaimVerdict(first, WorkerClaimOutcome.Proven);
         AssertClaimVerdict(second, WorkerClaimOutcome.Proven);
+
         Assert.That(second.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Hit));
-        Assert.That(WorkerProtocolJson.ValidateForRequest(second, WorkerProtocolJson.ComputeRequestHash(request), second.InputHash,
-            second.Manifest, request, second.Summary.Versions).IsValid, Is.True);
+        Assert.That(
+            WorkerProtocolJson
+                .ValidateForRequest(
+                    second,
+                    WorkerProtocolJson.ComputeRequestHash(request),
+                    second.InputHash,
+                    second.Manifest,
+                    request,
+                    second.Summary.Versions
+                )
+                .IsValid,
+            Is.True
+        );
+
         var lower = second.ClaimResults.Single().ResourceBound!.Asymptotic!.Lower!;
+
         Assert.That(lower.LowerBound, Is.EqualTo(dependent ? "Omega(n)" : "Omega(n^2)"), lower.UnknownReason);
         Assert.That(lower.TightBound, Is.EqualTo(dependent ? null : "Theta(n^2)"));
         Assert.That(lower.TightUnknownReason, Is.EqualTo(dependent ? "ResourceTightnessUnproved" : null));
+
         using var sarif = JsonDocument.Parse(Launcher.SarifProjection.Serialize(request, second, project.DirectoryPath));
-        var row = sarif.RootElement.GetProperty("runs")[0].GetProperty("results").EnumerateArray()
+        var row = sarif
+            .RootElement.GetProperty("runs")[0]
+            .GetProperty("results")
+            .EnumerateArray()
             .Single(result => result.GetProperty("ruleId").GetString() == "SharpProof.Proven");
-        var record = row.GetProperty("properties").GetProperty("result").GetProperty("resourceBound").GetProperty("asymptotic").GetProperty("lower");
+        var record = row.GetProperty("properties")
+            .GetProperty("result")
+            .GetProperty("resourceBound")
+            .GetProperty("asymptotic")
+            .GetProperty("lower");
+
         Assert.That(record.GetProperty("model").GetString(), Is.EqualTo(WorkerResourceModels.NormalDomain));
         Assert.That(record.GetProperty("lowerBound").GetString(), Is.EqualTo(lower.LowerBound));
         Assert.That(record.GetProperty("tightBound").GetString(), Is.EqualTo(lower.TightBound));
@@ -226,14 +303,16 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task NativeLowerGrowthProtocolRejectsContradictoryAndRecursiveRecords()
     {
-        using var project = TestProject.Create(AsymptoticConsumerSource(0));
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(AsymptoticConsumerSource(0));
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         AssertClaimVerdict(response, WorkerClaimOutcome.Proven);
         var bound = response.ClaimResults.Single().ResourceBound!;
         var original = bound.Asymptotic!;
+
         Assert.That(original.Lower!.UnknownReason, Is.Null);
+
         var payload = JsonSerializer.SerializeToUtf8Bytes(original, WorkerProtocolJson.Options);
         for (var mutation = 0; mutation < 17; mutation++)
         {
@@ -295,13 +374,16 @@ internal sealed partial class WorkerTests
                     break;
             }
             if (mutation != 0)
-            { parent = parent with { Lower = lower }; }
+            {
+                parent = parent with { Lower = lower };
+            }
             bound = bound with { Asymptotic = parent };
             response = response with { ClaimResults = [response.ClaimResults.Single() with { ResourceBound = bound }] };
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.False, "mutation " + mutation);
         }
         bound = bound with { Asymptotic = original };
         response = response with { ClaimResults = [response.ClaimResults.Single() with { ResourceBound = bound }] };
+
         Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
     }
 
@@ -317,23 +399,43 @@ internal sealed partial class WorkerTests
     public async Task NativeAsymptoticUpperEvidenceReachesValidatedCacheAndSarif(int kind, string expected)
     {
         ArgumentNullException.ThrowIfNull(expected);
-        using var project = TestProject.Create(AsymptoticConsumerSource(kind));
-        var request = project.CreateRequest(cacheEnabled: true);
+
+        using var project = await TestProject.CreateAsync(AsymptoticConsumerSource(kind));
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var second = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         AssertClaimVerdict(first, WorkerClaimOutcome.Proven);
         AssertClaimVerdict(second, WorkerClaimOutcome.Proven);
+
         Assert.That(second.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Hit));
-        Assert.That(WorkerProtocolJson.ValidateForRequest(second, WorkerProtocolJson.ComputeRequestHash(request), second.InputHash,
-            second.Manifest, request, second.Summary.Versions).IsValid, Is.True);
+        Assert.That(
+            WorkerProtocolJson
+                .ValidateForRequest(
+                    second,
+                    WorkerProtocolJson.ComputeRequestHash(request),
+                    second.InputHash,
+                    second.Manifest,
+                    request,
+                    second.Summary.Versions
+                )
+                .IsValid,
+            Is.True
+        );
+
         var growth = second.ClaimResults.Single().ResourceBound!.Asymptotic!;
+
         Assert.That(growth.UpperBound, Is.EqualTo(expected));
         Assert.That(growth.UnknownReason, Is.Null);
+
         using var sarif = JsonDocument.Parse(Launcher.SarifProjection.Serialize(request, second, project.DirectoryPath));
-        var row = sarif.RootElement.GetProperty("runs")[0].GetProperty("results").EnumerateArray()
+        var row = sarif
+            .RootElement.GetProperty("runs")[0]
+            .GetProperty("results")
+            .EnumerateArray()
             .Single(result => result.GetProperty("ruleId").GetString() == "SharpProof.Proven");
         var record = row.GetProperty("properties").GetProperty("result").GetProperty("resourceBound").GetProperty("asymptotic");
+
         Assert.That(record.GetProperty("upperBound").GetString(), Is.EqualTo(expected));
         Assert.That(record.GetProperty("model").GetString(), Is.EqualTo(WorkerResourceModels.Asymptotic));
     }
@@ -341,12 +443,14 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task NativeGrowthProtocolRejectsMalformedAndContradictoryKnownRecords()
     {
-        using var project = TestProject.Create(AsymptoticConsumerSource(0));
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await TestProject.CreateAsync(AsymptoticConsumerSource(0));
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         AssertClaimVerdict(response, WorkerClaimOutcome.Proven);
+
         Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
+
         var bound = response.ClaimResults.Single().ResourceBound!;
         var original = bound.Asymptotic!;
         var payload = JsonSerializer.SerializeToUtf8Bytes(original, WorkerProtocolJson.Options);
@@ -416,27 +520,36 @@ internal sealed partial class WorkerTests
                     break;
             }
             if (mutation != 0)
-            { bound = bound with { Asymptotic = growth }; }
+            {
+                bound = bound with { Asymptotic = growth };
+            }
             response = response with { ClaimResults = [response.ClaimResults.Single() with { ResourceBound = bound }] };
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.False, "mutation " + mutation);
         }
         bound = bound with { Asymptotic = original };
         response = response with { ClaimResults = [response.ClaimResults.Single() with { ResourceBound = bound }] };
+
         Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
     }
 
     [Test]
     public async Task NativeUnknownGrowthKeepsNumericProofAndRejectsPartialOrders()
     {
-        using var project = TestProject.Create("using SharpProof.Attributes; public static class C { [ResourceUpperBound(ResourceMetric.LoopBodyEntries,long.MaxValue)] public static void Target(int n,int m) { for(int i=0;i<n;i++) {} for(int j=0;j<m;j++) {} } }");
-        var request = project.CreateRequest(cacheEnabled: true);
+        using var project = await TestProject.CreateAsync(
+            "using SharpProof.Attributes; public static class C { [ResourceUpperBound(ResourceMetric.LoopBodyEntries,long.MaxValue)] public static void Target(int n,int m) { for(int i=0;i<n;i++) {} for(int j=0;j<m;j++) {} } }"
+        );
+        var request = await project.CreateRequestAsync(cacheEnabled: true);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         AssertClaimVerdict(response, WorkerClaimOutcome.Proven);
+
         Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
+
         var bound = response.ClaimResults.Single().ResourceBound!;
         var original = bound.Asymptotic!;
+
         Assert.That(original.UnknownReason, Is.EqualTo("AsymptoticMultipleInputs"));
+
         var payload = JsonSerializer.SerializeToUtf8Bytes(original, WorkerProtocolJson.Options);
         for (var mutation = 0; mutation < 8; mutation++)
         {
@@ -474,6 +587,7 @@ internal sealed partial class WorkerTests
         }
         bound = bound with { Asymptotic = original };
         response = response with { ClaimResults = [response.ClaimResults.Single() with { ResourceBound = bound }] };
+
         Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
     }
 
@@ -490,11 +604,19 @@ internal sealed partial class WorkerTests
             6 => "for(int i=0;i<n;i++) {}",
             7 => "for(int i=0;i<text.Length;i++) {}",
             8 => "for(int i=0;i<values.Length;i++) {}",
-            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
         var metric = kind == 4 ? "ArrayAllocations" : "LoopBodyEntries";
-        var parameters = kind == 7 ? "string text" : kind == 8 ? "int[] values" : "int n";
-        return "using SharpProof.Attributes; public static class C { [ResourceUpperBound(ResourceMetric." +
-            metric + ",long.MaxValue)] public static void Target(" + parameters + ") { " + body + " } }";
+        var parameters =
+            kind == 7 ? "string text"
+            : kind == 8 ? "int[] values"
+            : "int n";
+        return "using SharpProof.Attributes; public static class C { [ResourceUpperBound(ResourceMetric."
+            + metric
+            + ",long.MaxValue)] public static void Target("
+            + parameters
+            + ") { "
+            + body
+            + " } }";
     }
 }

@@ -1,7 +1,5 @@
 namespace SharpProof.Analyzer;
 
-// Which effect sites could violate a claim, with the same site goals the
-// worker gives Z3. A site reported here is a may-violation; the build decides.
 internal static class AdvisoryEffectClaims
 {
     private const EffectContractKind AnyStateWrites = EffectContractKind.WritesReceiverState | EffectContractKind.WritesArgumentState |
@@ -24,9 +22,6 @@ internal static class AdvisoryEffectClaims
         {
             if (Violation(kind, constraint, site, compilation) is { } detail)
             {
-                // A modeled operation can expose conservative reads before its
-                // mutation/call summary. Keep the first diagnostic location,
-                // preferring that summary at the same location when available.
                 if (firstRead is not { } read)
                 {
                     if (kind != EffectEvaluationContractKind.EffectContract || site.Kind != AdvisoryEffectSiteKind.Read)
@@ -46,7 +41,7 @@ internal static class AdvisoryEffectClaims
         switch (kind)
         {
             case EffectEvaluationContractKind.ResourceUpperBound:
-                return null; // Quantitative claims use the native resource-program checker.
+                return null;
             case EffectEvaluationContractKind.ZeroAllocations:
                 return site.Kind is AdvisoryEffectSiteKind.Allocation or AdvisoryEffectSiteKind.Lock or AdvisoryEffectSiteKind.Throw ||
                     site.Kind == AdvisoryEffectSiteKind.Call && (site.Effects & IrOpaqueCallEffects.Allocates) != 0
@@ -63,11 +58,8 @@ internal static class AdvisoryEffectClaims
                 return site.Escapes ? "may throw " + ThrownName(site) : null;
             case EffectEvaluationContractKind.AllowedExceptions:
                 return site.Escapes && !Allowed(site, constraint.ExceptionTypes, compilation) ? "may throw " + ThrownName(site) : null;
-            // Declare supplies the six defined claim kinds; the remaining kind is EffectContract.
             default:
                 var effects = Effects(site) & ~constraint.Effects;
-                // Declaring Throws permits only the listed exception types;
-                // masking the effect bit must not erase that separate check.
                 if (site.Escapes && !Allowed(site, constraint.ExceptionTypes, compilation))
                 { effects |= EffectContractKind.Throws; }
                 var capabilities = Capabilities(site) & ~constraint.Capabilities;
@@ -94,12 +86,10 @@ internal static class AdvisoryEffectClaims
                 IrWriteRegion.Static => EffectContractKind.WritesStaticState,
                 _ => AnyStateWrites
             },
-            // Analyze supplies the six defined site kinds; the remaining kind is Call.
             _ => CallEffects(site.Effects)
         };
     }
 
-    // An unspecified call may have every effect.
     private static EffectContractKind CallEffects(IrOpaqueCallEffects call)
     {
         if (call == IrOpaqueCallEffects.All)
@@ -126,7 +116,6 @@ internal static class AdvisoryEffectClaims
         return effects;
     }
 
-    // A lock synchronizes; an unspecified call may use any capability.
     private static EffectContractCapabilityKind Capabilities(AdvisoryEffectSite site)
     {
         if (site.Kind == AdvisoryEffectSiteKind.Lock)
@@ -151,8 +140,6 @@ internal static class AdvisoryEffectClaims
         return capabilities;
     }
 
-    // An explicit throw is allowed when its static type derives from a listed
-    // type; a runtime fault when its exception type does.
     private static bool Allowed(AdvisoryEffectSite site, ImmutableArray<INamedTypeSymbol> allowed, Compilation compilation)
     {
         if (site.Exception == IrExceptionKind.Explicit)

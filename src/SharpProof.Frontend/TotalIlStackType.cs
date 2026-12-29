@@ -1,7 +1,5 @@
 namespace SharpProof.Frontend;
 
-// An opaque value from the admitted CLI stack domain. Callers cannot supply a
-// category tag or an encoded width; producers use fixed type/opcode factories.
 internal readonly struct TotalIlStackType : IEquatable<TotalIlStackType>
 {
     private const int BooleanCompatibleI4Value = -32;
@@ -19,7 +17,6 @@ internal readonly struct TotalIlStackType : IEquatable<TotalIlStackType>
     internal bool IsBooleanCompatibleI4 => _value == BooleanCompatibleI4Value;
     internal bool IsNullReference => _value == NullReferenceValue;
     internal bool IsReference => _value is ObjectReferenceValue or StringReferenceValue or NullReferenceValue;
-    // This is only an integer-stack width. References and null have width zero.
     internal int NumericWidth => _value is BooleanCompatibleI4Value or Integer32Value ? 32
         : _value == Integer64Value ? 64 : 0;
 
@@ -42,8 +39,6 @@ internal readonly struct TotalIlStackType : IEquatable<TotalIlStackType>
         return shape.IsValid;
     }
 
-    // Precondition: the same special type has already passed Supported during
-    // whole-body local admission. This preserves the former no-failure Ldloc map.
     internal static TotalIlStackType FromSupportedSpecialType(SpecialType type)
     { return MapSpecialType(type); }
 
@@ -119,8 +114,6 @@ internal readonly struct TotalIlStackType : IEquatable<TotalIlStackType>
         };
     }
 
-    // Current scalar support is the fixed 8/16/32/64-bit C# integer catalogue.
-    // CIL normalizes 8/16/32 to I4 and retains I8 as 64 bits.
     internal static int NumericWidthFor(SpecialType type)
     {
         return type == SpecialType.System_Boolean ? 32 :

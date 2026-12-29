@@ -7,8 +7,7 @@ public sealed class EffectSummaryOperationsCoverageTests
     public void RemapRejectsDefaultArgumentArrayForNonBottomSummary()
     {
         var summary = EffectSummaryOperations.Read(EffectRegionSet.Empty);
-        Assert.That(
-            (Action)(() => EffectSummaryOperations.Remap(summary, EffectRegionSet.Empty, default)),
-            Throws.ArgumentNullException);
+
+        Assert.That((Action)(() => EffectSummaryOperations.Remap(summary, EffectRegionSet.Empty, default)), Throws.TypeOf<ArgumentNullException>());
     }
 }

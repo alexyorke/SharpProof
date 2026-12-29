@@ -31,16 +31,11 @@ internal static partial class CallableVerificationPolicy
         var claims = target.Entry.ClaimIds.Select((claimId, index) =>
             claimId is null ? throw new System.ArgumentNullException(nameof(claimId)) : (effectClaims.TryGetValue(claimId, out var evidence) && NativeEffectClaims.IsNative(evidence.ContractKind) &&
                 evidence.Certainty != WorkerEffectEvidenceCertainty.TrustedCompleteBoundary
-                // Without a Total program no native goal exists.
                 ? NativeEffectClaims.Unknown(target, claimId, target.FailureReason)
                 : effectClaims.TryGetValue(claimId, out evidence)
                 ? EffectClaimResultAssembler.Assemble(
                     target,
                     evidence,
-                    // A failed lowering does not establish that a required
-                    // entry is reachable. Keep compiler-proven summaries,
-                    // but do not publish a replayed violation from an
-                    // unverified entry.
                     hasRequires && evidence.Outcome == WorkerClaimOutcome.Refuted
                         ? CallableEntryFeasibility.Unknown(target.FailureReason)
                         : CallableEntryFeasibility.Feasible,

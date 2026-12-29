@@ -25,36 +25,62 @@ internal sealed class NativeTaskEmittedFaultSiteTests
     [TestCase(OptimizationLevel.Debug, true)]
     [TestCase(OptimizationLevel.Release, true)]
     public async Task ActualCompilerArtifactCarriesCompleteLoopSitesToTheCumulativeUnknownConsumer(
-        OptimizationLevel optimization, bool configured)
+        OptimizationLevel optimization,
+        bool configured
+    )
     {
-        var target = Prepare(optimization, configured,
-            "for(int i=0;i<n;i++){int sum=checked(i+n);var values=new int[2];}");
+        var target = Prepare(optimization, configured, "for(int i=0;i<n;i++){int sum=checked(i+n);var values=new int[2];}");
         var projection = target.ForkJoinProjection!;
         var inventory = Inventory(target);
+
         Assert.That(projection.Children, Has.Length.EqualTo(2));
         Assert.That(inventory.Bodies, Has.Length.EqualTo(1), "Repeated callbacks share one emitted source body.");
+
         var check = Check(target);
+
         Assert.That(check.UnknownReason, Is.Null);
         Assert.That(check.RequiredCompilerModel, Is.EqualTo("owned-emitted-primitive-fault-sites-v1"));
-        var expected = inventory.Bodies.SelectMany(body => DecodeIndependently(body.Code)
-            .Where(static instruction => ExpectedFaults(instruction.OpCode) != CompilerTaskPrimitiveFaultKind.None)
-            .Select(instruction => (body.MethodToken, instruction.Offset, instruction.OpCode, ExpectedFaults(instruction.OpCode))))
+
+        var expected = inventory
+            .Bodies.SelectMany(body =>
+                DecodeIndependently(body.Code)
+                    .Where(static instruction => ExpectedFaults(instruction.OpCode) != CompilerTaskPrimitiveFaultKind.None)
+                    .Select(instruction => (body.MethodToken, instruction.Offset, instruction.OpCode, ExpectedFaults(instruction.OpCode)))
+            )
             .ToArray();
         var sites = check.Sites!.Value;
-        Assert.That(sites.Select(static site => (site.MethodToken, site.IlOffset, site.OpCode, site.Faults)),
-            Is.EqualTo(expected));
+
+        Assert.That(sites.Select(static site => (site.MethodToken, site.IlOffset, site.OpCode, site.Faults)), Is.EqualTo(expected));
         Assert.That(sites.Count(static site => site.Faults == CompilerTaskPrimitiveFaultKind.NewArray), Is.EqualTo(1));
         Assert.That(sites.Any(static site => site.Faults == CompilerTaskPrimitiveFaultKind.Overflow), Is.True);
+
         var bodyCode = DecodeIndependently(inventory.Bodies.Single().Code);
-        Assert.That(bodyCode.Any(static instruction => instruction.TargetOffset >= 0 && instruction.TargetOffset < instruction.Offset),
-            Is.True, "The fixture must retain a loop; static site count is not an execution count.");
-        var routes = NativeTaskPrimitiveHelperRouteVerifier.Check(projection, target.TotalEntry!, Layout(),
-            TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(
+            bodyCode.Any(static instruction => instruction.TargetOffset >= 0 && instruction.TargetOffset < instruction.Offset),
+            Is.True,
+            "The fixture must retain a loop; static site count is not an execution count."
+        );
+
+        var routes = NativeTaskPrimitiveHelperRouteVerifier.Check(
+            projection,
+            target.TotalEntry!,
+            Layout(),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(routes.UnprovedAlternatives, Does.Contain(NativeTaskPrimitiveHelperAlternative.NewArrayDirect));
         Assert.That(routes.UnprovedAlternatives, Does.Contain(NativeTaskPrimitiveHelperAlternative.NewArrayValueDynamic));
         Assert.That(routes.UnprovedAlternatives, Does.Contain(NativeTaskPrimitiveHelperAlternative.ReadyToRunNewArray));
-        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(),
-            TestContext.CurrentContext.CancellationToken)).Single();
+
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
         AssertUnknown(result, "TaskPrimitiveHelperDynamicArrayRouteUnproved");
     }
 
@@ -66,6 +92,7 @@ internal sealed class NativeTaskEmittedFaultSiteTests
     {
         var target = Prepare(optimization, configured, "");
         var check = Check(target);
+
         Assert.That(check.UnknownReason, Is.Null);
         Assert.That(check.Sites, Is.Not.Null);
         Assert.That(check.Sites!.Value, Is.Empty);
@@ -79,12 +106,17 @@ internal sealed class NativeTaskEmittedFaultSiteTests
     {
         var target = Prepare(optimization, false, "int quotient=n/(n-1);", "var values=new int[1];");
         var inventory = Inventory(target);
+
         Assert.That(inventory.Bodies, Has.Length.EqualTo(2));
         Assert.That(inventory.Bodies.Select(static body => body.MethodToken), Is.Ordered.Ascending);
+
         var check = Check(target);
+
         Assert.That(check.UnknownReason, Is.Null);
-        Assert.That(check.Sites!.Value.Select(static site => site.MethodToken).Distinct(),
-            Is.EquivalentTo(inventory.Bodies.Select(static body => body.MethodToken)));
+        Assert.That(
+            check.Sites!.Value.Select(static site => site.MethodToken).Distinct(),
+            Is.EquivalentTo(inventory.Bodies.Select(static body => body.MethodToken))
+        );
         foreach (var body in inventory.Bodies)
         {
             Assert.That(body.CodeSha256, Is.EqualTo(WorkerProtocolJson.ComputeSha256(body.Code)));
@@ -119,8 +151,11 @@ internal sealed class NativeTaskEmittedFaultSiteTests
     public void NativeOwnershipOrLaterBodyFailureIsAtomicAtTheActualRootConsumer(string mutation)
     {
         ArgumentNullException.ThrowIfNull(mutation);
+
         var target = Prepare(OptimizationLevel.Release, false, "int quotient=n/(n-1);", "var values=new int[1];");
+
         Assert.That(Check(target).Sites!.Value, Has.Length.GreaterThan(1));
+
         var projection = target.ForkJoinProjection!;
         var shapes = projection.Carriers!.Shapes!;
         var sourceInventory = shapes.SourceBodies!.Inventory!;
@@ -161,35 +196,49 @@ internal sealed class NativeTaskEmittedFaultSiteTests
             case "invalid-source-token":
                 shapes = shapes with
                 {
-                    SourceBodies = new(sourceInventory with
-                    { MethodTokens = sourceInventory.MethodTokens.SetItem(1, 0x0a000001) }, null)
+                    SourceBodies = new(sourceInventory with { MethodTokens = sourceInventory.MethodTokens.SetItem(1, 0x0a000001) }, null),
                 };
                 break;
             case "duplicate-source-token":
                 shapes = shapes with
                 {
-                    SourceBodies = new(sourceInventory with
-                    { MethodTokens = sourceInventory.MethodTokens.SetItem(1, sourceInventory.MethodTokens[0]) }, null)
+                    SourceBodies = new(
+                        sourceInventory with
+                        {
+                            MethodTokens = sourceInventory.MethodTokens.SetItem(1, sourceInventory.MethodTokens[0]),
+                        },
+                        null
+                    ),
                 };
                 break;
             case "invalid-forwarder-token":
                 shapes = shapes with
                 {
-                    CallbackActivations = new(callbacks with
-                    { Forwarders = callbacks.Forwarders.SetItem(1, callbacks.Forwarders[1] with { MethodToken = 0x0a000001 }) }, null)
+                    CallbackActivations = new(
+                        callbacks with
+                        {
+                            Forwarders = callbacks.Forwarders.SetItem(1, callbacks.Forwarders[1] with { MethodToken = 0x0a000001 }),
+                        },
+                        null
+                    ),
                 };
                 break;
             case "invalid-forwarder-target-token":
                 shapes = shapes with
                 {
-                    CallbackActivations = new(callbacks with
-                    { Forwarders = callbacks.Forwarders.SetItem(1, callbacks.Forwarders[1] with { ChildMethodToken = 0x0a000001 }) }, null)
+                    CallbackActivations = new(
+                        callbacks with
+                        {
+                            Forwarders = callbacks.Forwarders.SetItem(1, callbacks.Forwarders[1] with { ChildMethodToken = 0x0a000001 }),
+                        },
+                        null
+                    ),
                 };
                 break;
             case "source-forwarder-target-mismatch":
                 shapes = shapes with
                 {
-                    SourceBodies = new(sourceInventory with { MethodTokens = sourceInventory.MethodTokens.RemoveAt(1) }, null)
+                    SourceBodies = new(sourceInventory with { MethodTokens = sourceInventory.MethodTokens.RemoveAt(1) }, null),
                 };
                 break;
             case "missing-later-body":
@@ -215,7 +264,10 @@ internal sealed class NativeTaskEmittedFaultSiteTests
                 break;
             case "later-truncated-newarr":
                 var allocation = DecodeIndependently(later.Code).Single(static instruction => instruction.OpCode == 0x8d);
-                changed = inventory with { Bodies = bodies.SetItem(1, WithCode(later, later.Code.Take(allocation.Offset + 1).ToImmutableArray())) };
+                changed = inventory with
+                {
+                    Bodies = bodies.SetItem(1, WithCode(later, later.Code.Take(allocation.Offset + 1).ToImmutableArray())),
+                };
                 break;
             case "later-call":
                 var callCode = later.Code.ToArray();
@@ -227,17 +279,35 @@ internal sealed class NativeTaskEmittedFaultSiteTests
                 throw new ArgumentOutOfRangeException(nameof(mutation));
         }
         if (!ReferenceEquals(changed, inventory))
-        { shapes = shapes with { EmittedFaultBodies = new(changed, null) }; }
+        {
+            shapes = shapes with { EmittedFaultBodies = new(changed, null) };
+        }
         target = WithShapes(target, shapes);
         var rejected = Check(target);
+
         Assert.That(rejected.UnknownReason, Is.Not.Null.And.Not.Empty, mutation);
-        if (mutation is "invalid-source-token" or "duplicate-source-token" or "invalid-forwarder-token" or
-            "invalid-forwarder-target-token" or "source-forwarder-target-mismatch")
-        { Assert.That(rejected.UnknownReason, Is.EqualTo("TaskEmittedFaultBodyCoverageInvalid"), mutation); }
+        if (
+            mutation
+            is "invalid-source-token"
+                or "duplicate-source-token"
+                or "invalid-forwarder-token"
+                or "invalid-forwarder-target-token"
+                or "source-forwarder-target-mismatch"
+        )
+        {
+            Assert.That(rejected.UnknownReason, Is.EqualTo("TaskEmittedFaultBodyCoverageInvalid"), mutation);
+        }
+
         Assert.That(rejected.Sites, Is.Null, mutation);
         Assert.That(rejected.RequiredCompilerModel, Is.Null, mutation);
-        var routes = NativeTaskPrimitiveHelperRouteVerifier.Check(target.ForkJoinProjection!, target.TotalEntry!, Layout(),
-            TestContext.CurrentContext.CancellationToken);
+
+        var routes = NativeTaskPrimitiveHelperRouteVerifier.Check(
+            target.ForkJoinProjection!,
+            target.TotalEntry!,
+            Layout(),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(routes.UnprovedAlternatives, Is.Empty);
         AssertUnknown(VerifyRoot(target), rejected.UnknownReason!);
     }
@@ -248,9 +318,12 @@ internal sealed class NativeTaskEmittedFaultSiteTests
     {
         var target = Prepare(optimization, false, "int quotient=n/(n-1);", "var values=new byte[1];");
         var capture = target.ForkJoinProjection!.Carriers!.Shapes!.EmittedFaultBodies!;
+
         Assert.That(capture.Inventory, Is.Null);
         Assert.That(capture.UnknownReason, Is.EqualTo("TaskSourceBodyArrayTypeUnsupported"));
+
         var rejected = Check(target);
+
         Assert.That(rejected.Sites, Is.Null);
         Assert.That(rejected.RequiredCompilerModel, Is.Null);
         AssertUnknown(VerifyRoot(target), capture.UnknownReason!);
@@ -267,6 +340,7 @@ internal sealed class NativeTaskEmittedFaultSiteTests
     public void ArrayOperandOwnershipCannotBeReplacedByAnEarlierValidSite(string mutation)
     {
         ArgumentNullException.ThrowIfNull(mutation);
+
         var target = Prepare(OptimizationLevel.Release, false, "int quotient=n/(n-1);", "var values=new int[1];");
         var inventory = Inventory(target);
         var later = inventory.Bodies[1];
@@ -281,10 +355,11 @@ internal sealed class NativeTaskEmittedFaultSiteTests
             "element" => later with { ArrayTypeOperands = [fact with { ElementKind = (CompilerTaskEmittedArrayElementKind)999 }] },
             "default" => later with { ArrayTypeOperands = default },
             "type-definition" => ReplaceArrayToken(later, fact, 0x02000001),
-            _ => throw new ArgumentOutOfRangeException(nameof(mutation))
+            _ => throw new ArgumentOutOfRangeException(nameof(mutation)),
         };
         target = WithInventory(target, inventory with { Bodies = inventory.Bodies.SetItem(1, changed) });
         var rejected = Check(target);
+
         Assert.That(rejected.UnknownReason, Is.EqualTo("TaskEmittedFaultBodyEvidenceInvalid"));
         Assert.That(rejected.Sites, Is.Null);
         Assert.That(rejected.RequiredCompilerModel, Is.Null);
@@ -295,44 +370,79 @@ internal sealed class NativeTaskEmittedFaultSiteTests
     [TestCase(OptimizationLevel.Release)]
     public void ScannerClassifiesActualEmittedPrimitiveFamiliesUsingIndependentInstructionBoundaries(OptimizationLevel optimization)
     {
-        var code = CompileProbe(optimization, "public static int Probe(int n,int[] values){values[0]=n;var owned=new int[n];" +
-            "return checked(n+1)+n/(n-1)+n%(n-1)+(int)((uint)n/(uint)(n-1))+(int)((uint)n%(uint)(n-1))+owned.Length+values[n];}");
+        var code = CompileProbe(
+            optimization,
+            "public static int Probe(int n,int[] values){values[0]=n;var owned=new int[n];"
+                + "return checked(n+1)+n/(n-1)+n%(n-1)+(int)((uint)n/(uint)(n-1))+(int)((uint)n%(uint)(n-1))+owned.Length+values[n];}"
+        );
         var independent = DecodeIndependently(code);
         var scan = CompilerTaskPrimitiveIlScanner.Scan(code, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(scan.UnknownReason, Is.Null);
+
         var instructions = scan.Instructions!.Value;
-        Assert.That(instructions.Select(static instruction => (instruction.Offset, instruction.OpCode, instruction.NextOffset)),
-            Is.EqualTo(independent.Select(static instruction => (instruction.Offset, instruction.OpCode, instruction.NextOffset))));
+
+        Assert.That(
+            instructions.Select(static instruction => (instruction.Offset, instruction.OpCode, instruction.NextOffset)),
+            Is.EqualTo(independent.Select(static instruction => (instruction.Offset, instruction.OpCode, instruction.NextOffset)))
+        );
         foreach (var instruction in instructions)
-        { Assert.That(instruction.Faults, Is.EqualTo(ExpectedFaults(instruction.OpCode)), "IL offset " + instruction.Offset); }
+        {
+            Assert.That(instruction.Faults, Is.EqualTo(ExpectedFaults(instruction.OpCode)), "IL offset " + instruction.Offset);
+        }
         foreach (var opcode in new[] { 0xd6, 0x5b, 0x5c, 0x5d, 0x5e, 0x8d, 0x8e, 0x94, 0x9e })
-        { Assert.That(independent.Any(instruction => instruction.OpCode == opcode), Is.True, "Missing emitted opcode " + opcode); }
+        {
+            Assert.That(independent.Any(instruction => instruction.OpCode == opcode), Is.True, "Missing emitted opcode " + opcode);
+        }
     }
 
     [Test]
     public void ScannerPreservesWideLocalSlotsFromActualCompilerEmission()
     {
         const int lastLocal = byte.MaxValue + 1;
-        var declarations = string.Concat(Enumerable.Range(0, lastLocal + 1).Select(static index =>
-            "int local" + index.ToString(System.Globalization.CultureInfo.InvariantCulture) + "=0;"));
-        // Debug emission retains all initialized locals, forcing the final
-        // local's read and write to use the unsigned 16-bit slot encoding.
-        var code = CompileProbe(OptimizationLevel.Debug,
-            "public static int Probe(int n){" + declarations + "local256=n;return local256;}");
+        var declarations = string.Concat(
+            Enumerable
+                .Range(0, lastLocal + 1)
+                .Select(static index => "int local" + index.ToString(System.Globalization.CultureInfo.InvariantCulture) + "=0;")
+        );
+        var code = CompileProbe(OptimizationLevel.Debug, "public static int Probe(int n){" + declarations + "local256=n;return local256;}");
         var independent = DecodeIndependently(code);
-        var expected = independent.Where(static instruction => instruction.OpCode is 0xfe0c or 0xfe0e)
-            .Select(instruction => (instruction.Offset, instruction.OpCode, instruction.NextOffset,
-                    Operand: (int)BinaryPrimitives.ReadUInt16LittleEndian(code.AsSpan(instruction.Offset + 2, 2)))).ToArray();
-        Assert.That(expected.Any(static instruction => instruction.OpCode == 0xfe0c && instruction.Operand == lastLocal), Is.True,
-            "The emitted fixture must load local slot 256 with the full ldloc encoding.");
-        Assert.That(expected.Any(static instruction => instruction.OpCode == 0xfe0e && instruction.Operand == lastLocal), Is.True,
-            "The emitted fixture must store local slot 256 with the full stloc encoding.");
-        Assert.That(expected.All(static instruction => instruction.NextOffset == instruction.Offset + 4), Is.True,
-            "Each full local instruction must consume its two-byte opcode and two-byte operand.");
+        var expected = independent
+            .Where(static instruction => instruction.OpCode is 0xfe0c or 0xfe0e)
+            .Select(instruction =>
+                (
+                    instruction.Offset,
+                    instruction.OpCode,
+                    instruction.NextOffset,
+                    Operand: (int)BinaryPrimitives.ReadUInt16LittleEndian(code.AsSpan(instruction.Offset + 2, 2))
+                )
+            )
+            .ToArray();
+
+        Assert.That(
+            expected.Any(static instruction => instruction.OpCode == 0xfe0c && instruction.Operand == lastLocal),
+            Is.True,
+            "The emitted fixture must load local slot 256 with the full ldloc encoding."
+        );
+        Assert.That(
+            expected.Any(static instruction => instruction.OpCode == 0xfe0e && instruction.Operand == lastLocal),
+            Is.True,
+            "The emitted fixture must store local slot 256 with the full stloc encoding."
+        );
+        Assert.That(
+            expected.All(static instruction => instruction.NextOffset == instruction.Offset + 4),
+            Is.True,
+            "Each full local instruction must consume its two-byte opcode and two-byte operand."
+        );
+
         var scan = CompilerTaskPrimitiveIlScanner.Scan(code, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(scan.UnknownReason, Is.Null);
-        Assert.That(scan.Instructions!.Value.Where(static instruction => instruction.OpCode is 0xfe0c or 0xfe0e)
-            .Select(static instruction => (instruction.Offset, instruction.OpCode, instruction.NextOffset, instruction.Operand)), Is.EqualTo(expected));
+        Assert.That(
+            scan.Instructions!.Value.Where(static instruction => instruction.OpCode is 0xfe0c or 0xfe0e)
+                .Select(static instruction => (instruction.Offset, instruction.OpCode, instruction.NextOffset, instruction.Operand)),
+            Is.EqualTo(expected)
+        );
     }
 
     [TestCase("public static int Probe(int n)=>System.Math.Abs(n);", "TaskEmittedFaultBodyCallUnsupported")]
@@ -342,8 +452,12 @@ internal sealed class NativeTaskEmittedFaultSiteTests
     {
         ArgumentNullException.ThrowIfNull(declaration);
         ArgumentNullException.ThrowIfNull(reason);
-        var scan = CompilerTaskPrimitiveIlScanner.Scan(CompileProbe(OptimizationLevel.Debug, declaration),
-            TestContext.CurrentContext.CancellationToken);
+
+        var scan = CompilerTaskPrimitiveIlScanner.Scan(
+            CompileProbe(OptimizationLevel.Debug, declaration),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(scan.UnknownReason, Is.EqualTo(reason));
         Assert.That(scan.Instructions, Is.Null);
     }
@@ -354,8 +468,11 @@ internal sealed class NativeTaskEmittedFaultSiteTests
     public void TruncationAndInteriorBranchTargetsRejectTheWholeEmittedStream(string mutation)
     {
         ArgumentNullException.ThrowIfNull(mutation);
-        var code = CompileProbe(OptimizationLevel.Debug,
-            "public static int Probe(int n){int value=0;for(int i=0;i<n;i++){var owned=new int[2];value+=owned.Length;}return value>0?value:0;}");
+
+        var code = CompileProbe(
+            OptimizationLevel.Debug,
+            "public static int Probe(int n){int value=0;for(int i=0;i<n;i++){var owned=new int[2];value+=owned.Length;}return value>0?value:0;}"
+        );
         var independent = DecodeIndependently(code);
         var allocation = independent.Single(static instruction => instruction.OpCode == 0x8d);
         var bytes = code.ToArray();
@@ -365,7 +482,9 @@ internal sealed class NativeTaskEmittedFaultSiteTests
             bytes = bytes.Take(instruction.Offset + 1).ToArray();
         }
         else if (mutation == "operand")
-        { bytes = bytes.Take(allocation.Offset + 2).ToArray(); }
+        {
+            bytes = bytes.Take(allocation.Offset + 2).ToArray();
+        }
         else
         {
             var branch = independent.First(static instruction => instruction.TargetOffset >= 0);
@@ -376,9 +495,12 @@ internal sealed class NativeTaskEmittedFaultSiteTests
                 bytes[branch.Offset + 1] = unchecked((byte)(sbyte)displacement);
             }
             else
-            { BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(branch.Offset + 1, 4), displacement); }
+            {
+                BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(branch.Offset + 1, 4), displacement);
+            }
         }
         var scan = CompilerTaskPrimitiveIlScanner.Scan([.. bytes], TestContext.CurrentContext.CancellationToken);
+
         Assert.That(scan.UnknownReason, Is.EqualTo("TaskEmittedFaultBodyInstructionUnsupported"));
         Assert.That(scan.Instructions, Is.Null);
     }
@@ -394,9 +516,12 @@ internal sealed class NativeTaskEmittedFaultSiteTests
     public void DetachedCodecRejectsMalformedFaultBodyEvidenceWithoutPublishingAPartialProjection(string mutation)
     {
         ArgumentNullException.ThrowIfNull(mutation);
+
         var target = Prepare(OptimizationLevel.Release, false, "int quotient=n/(n-1);", "var values=new int[1];");
         var cancellation = TestContext.CurrentContext.CancellationToken;
-        var json = JsonNode.Parse(CompilerForkJoinProjectionCodec.Encode(target.ForkJoinProjection!, target.TotalEntry!, cancellation))!.AsObject();
+        var json = JsonNode
+            .Parse(CompilerForkJoinProjectionCodec.Encode(target.ForkJoinProjection!, target.TotalEntry!, cancellation))!
+            .AsObject();
         var shapes = json["carriers"]!["shapes"]!.AsObject();
         var capture = shapes["faultBodies"]!.AsObject();
         var value = capture["value"]!.AsObject();
@@ -430,19 +555,32 @@ internal sealed class NativeTaskEmittedFaultSiteTests
         }
         var text = json.ToJsonString();
         if (mutation == "duplicate-property")
-        { text = text.Replace("\"faultBodies\":", "\"faultBodies\":null,\"faultBodies\":", StringComparison.Ordinal); }
-        Action decode = () => { _ = CompilerForkJoinProjectionCodec.Decode(Encoding.UTF8.GetBytes(text), target.TotalEntry!, cancellation); };
+        {
+            text = text.Replace("\"faultBodies\":", "\"faultBodies\":null,\"faultBodies\":", StringComparison.Ordinal);
+        }
+        Action decode = () =>
+        {
+            _ = CompilerForkJoinProjectionCodec.Decode(Encoding.UTF8.GetBytes(text), target.TotalEntry!, cancellation);
+        };
+
         Assert.Throws<InvalidDataException>(decode);
     }
 
     [Test]
-    public void CancellationDoesNotTurnAnEmittedInventoryIntoEmptySuccess()
+    public async Task CancellationDoesNotTurnAnEmittedInventoryIntoEmptySuccess()
     {
         var target = Prepare(OptimizationLevel.Release, false, "var values=new int[1];");
         using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
-        Action scan = () => { _ = CompilerTaskPrimitiveIlScanner.Scan(Inventory(target).Bodies.Single().Code, canceled.Token); };
-        Action check = () => { _ = NativeTaskEmittedFaultSiteVerifier.Check(target.ForkJoinProjection!, target.TotalEntry!, Layout(), canceled.Token); };
+        await canceled.CancelAsync();
+        Action scan = () =>
+        {
+            _ = CompilerTaskPrimitiveIlScanner.Scan(Inventory(target).Bodies.Single().Code, canceled.Token);
+        };
+        Action check = () =>
+        {
+            _ = NativeTaskEmittedFaultSiteVerifier.Check(target.ForkJoinProjection!, target.TotalEntry!, Layout(), canceled.Token);
+        };
+
         Assert.Throws<OperationCanceledException>(scan);
         Assert.Throws<OperationCanceledException>(check);
     }
@@ -450,19 +588,37 @@ internal sealed class NativeTaskEmittedFaultSiteTests
     private static CompilerCallablePreparation Prepare(OptimizationLevel optimization, bool configured, string first, string? second = null)
     {
         ArgumentNullException.ThrowIfNull(first);
-        var source = "using SharpProof.Attributes;using System.Threading.Tasks;public static class C{" +
-            "[ResourceUpperBound(ResourceMetric.AllocatedBytes,100000)]public static " + (configured ? "async " : "") +
-            "Task Target(int n)=>" + (configured ? "await " : "") + "Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>" +
-            (second is null ? "Child" : "Other") + "(3)))" + (configured ? ".ConfigureAwait(false)" : "") +
-            ";static void Child(int n){" + first + "}" + (second is null ? "" : "static void Other(int n){" + second + "}") + "}";
+        var source =
+            "using SharpProof.Attributes;using System.Threading.Tasks;public static class C{"
+            + "[ResourceUpperBound(ResourceMetric.AllocatedBytes,100000)]public static "
+            + (configured ? "async " : "")
+            + "Task Target(int n)=>"
+            + (configured ? "await " : "")
+            + "Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>"
+            + (second is null ? "Child" : "Other")
+            + "(3)))"
+            + (configured ? ".ConfigureAwait(false)" : "")
+            + ";static void Child(int n){"
+            + first
+            + "}"
+            + (second is null ? "" : "static void Other(int n){" + second + "}")
+            + "}";
         var initial = TestCompilation.Create("EmittedFaultSites", [("Subject.cs", source)]);
-        var compilation = initial.WithReferences(ReviewedRuntimeReferences.Net8)
+        var compilation = initial
+            .WithReferences(ReviewedRuntimeReferences.Net8)
             .WithOptions(initial.Options.WithPlatform(Platform.X64).WithOptimizationLevel(optimization));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var discovery = new ClaimManifestBuilder(compilation, WorkerFeatureSet.All, cancellation).Build();
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net8.0", WorkerFeatureSet.All,
-            discovery, WorkerBudgets.DefaultMaximumExpressionDepth, cancellation);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net8.0",
+            WorkerFeatureSet.All,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            cancellation
+        );
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellation);
         CompilerManifestArtifactJson.DeserializePrepared(json, out var preparations, cancellation);
         var target = preparations.Single();
@@ -484,8 +640,12 @@ internal sealed class NativeTaskEmittedFaultSiteTests
     private static NativeTaskEmittedFaultSiteCheck Check(CompilerCallablePreparation target)
     {
         ArgumentNullException.ThrowIfNull(target);
-        return NativeTaskEmittedFaultSiteVerifier.Check(target.ForkJoinProjection!, target.TotalEntry!, Layout(),
-            TestContext.CurrentContext.CancellationToken);
+        return NativeTaskEmittedFaultSiteVerifier.Check(
+            target.ForkJoinProjection!,
+            target.TotalEntry!,
+            Layout(),
+            TestContext.CurrentContext.CancellationToken
+        );
     }
 
     private static WorkerClaimResult VerifyRoot(CompilerCallablePreparation target)
@@ -519,7 +679,10 @@ internal sealed class NativeTaskEmittedFaultSiteTests
         return target with { ForkJoinProjection = projection with { Carriers = projection.Carriers! with { Shapes = shapes } } };
     }
 
-    private static CompilerCallablePreparation WithInventory(CompilerCallablePreparation target, CompilerTaskEmittedFaultBodyInventory inventory)
+    private static CompilerCallablePreparation WithInventory(
+        CompilerCallablePreparation target,
+        CompilerTaskEmittedFaultBodyInventory inventory
+    )
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(inventory);
@@ -530,12 +693,17 @@ internal sealed class NativeTaskEmittedFaultSiteTests
     {
         ArgumentNullException.ThrowIfNull(body);
         if (code.IsDefault)
-        { throw new ArgumentNullException(nameof(code)); }
+        {
+            throw new ArgumentNullException(nameof(code));
+        }
         return body with { Code = code, CodeSha256 = WorkerProtocolJson.ComputeSha256(code) };
     }
 
-    private static CompilerTaskEmittedFaultBody ReplaceArrayToken(CompilerTaskEmittedFaultBody body,
-        CompilerTaskEmittedArrayTypeOperand fact, int token)
+    private static CompilerTaskEmittedFaultBody ReplaceArrayToken(
+        CompilerTaskEmittedFaultBody body,
+        CompilerTaskEmittedArrayTypeOperand fact,
+        int token
+    )
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(fact);
@@ -554,29 +722,31 @@ internal sealed class NativeTaskEmittedFaultSiteTests
         ArgumentNullException.ThrowIfNull(declaration);
         var initial = TestCompilation.Create("PrimitiveFaultProbe", "public static class ProbeOwner{" + declaration + "}");
         var compilation = initial.WithOptions(initial.Options.WithOptimizationLevel(optimization));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var stream = new MemoryStream();
         var emitted = compilation.Emit(stream, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         using var image = new PEReader(new MemoryStream(stream.ToArray(), false));
         var metadata = image.GetMetadataReader();
-        var method = metadata.MethodDefinitions.Select(metadata.GetMethodDefinition)
+        var method = metadata
+            .MethodDefinitions.Select(metadata.GetMethodDefinition)
             .Single(value => metadata.GetString(value.Name) == "Probe");
         return [.. image.GetMethodBody(method.RelativeVirtualAddress).GetILBytes()!];
     }
 
     private sealed record IndependentInstruction(int Offset, int OpCode, int NextOffset, int TargetOffset);
 
-    // Reflection.Emit's ECMA operand metadata supplies an independent decoder;
-    // this does not call either production scanner or the collector's decoder.
     private static ImmutableArray<IndependentInstruction> DecodeIndependently(ImmutableArray<byte> code)
     {
         if (code.IsDefault)
-        { throw new ArgumentNullException(nameof(code)); }
-        var opcodes = typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
+        {
+            throw new ArgumentNullException(nameof(code));
+        }
+        var opcodes = typeof(OpCodes)
+            .GetFields(BindingFlags.Public | BindingFlags.Static)
             .Where(static field => field.FieldType == typeof(OpCode))
             .Select(static field => (OpCode)field.GetValue(null)!)
-            .ToDictionary(static opcode /* SPINT001: all values valid - all opcode values, including default nop, can be inspected */ => unchecked((ushort)opcode.Value));
+            .ToDictionary(static opcode => unchecked((ushort)opcode.Value));
         var instructions = ImmutableArray.CreateBuilder<IndependentInstruction>();
         var offset = 0;
         while (offset < code.Length)
@@ -584,21 +754,32 @@ internal sealed class NativeTaskEmittedFaultSiteTests
             var start = offset;
             var value = (int)code[offset++];
             if (value == 0xfe)
-            { value = (value << 8) | code[offset++]; }
+            {
+                value = (value << 8) | code[offset++];
+            }
             var opcode = opcodes[(ushort)value];
             var width = opcode.OperandType switch
             {
                 OperandType.InlineNone => 0,
                 OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar => 1,
                 OperandType.InlineVar => 2,
-                OperandType.InlineBrTarget or OperandType.InlineI or OperandType.InlineType or OperandType.InlineMethod or
-                    OperandType.InlineField or OperandType.InlineString or OperandType.InlineTok or OperandType.InlineSig or OperandType.ShortInlineR => 4,
+                OperandType.InlineBrTarget
+                or OperandType.InlineI
+                or OperandType.InlineType
+                or OperandType.InlineMethod
+                or OperandType.InlineField
+                or OperandType.InlineString
+                or OperandType.InlineTok
+                or OperandType.InlineSig
+                or OperandType.ShortInlineR => 4,
                 OperandType.InlineI8 or OperandType.InlineR => 8,
-                _ => throw new InvalidDataException("The emitted fixture uses an unhandled operand encoding.")
+                _ => throw new InvalidDataException("The emitted fixture uses an unhandled operand encoding."),
             };
             var next = offset + width;
-            var target = opcode.OperandType == OperandType.ShortInlineBrTarget ? next + unchecked((sbyte)code[offset]) :
-                opcode.OperandType == OperandType.InlineBrTarget ? next + BinaryPrimitives.ReadInt32LittleEndian(code.AsSpan(offset, 4)) : -1;
+            var target =
+                opcode.OperandType == OperandType.ShortInlineBrTarget ? next + unchecked((sbyte)code[offset])
+                : opcode.OperandType == OperandType.InlineBrTarget ? next + BinaryPrimitives.ReadInt32LittleEndian(code.AsSpan(offset, 4))
+                : -1;
             instructions.Add(new(start, value, next, target));
             offset = next;
         }
@@ -610,14 +791,30 @@ internal sealed class NativeTaskEmittedFaultSiteTests
     {
         return opcode switch
         {
-            0xd6 or 0xd7 or 0xd8 or 0xd9 or 0xda or 0xdb or 0x82 or 0x83 or 0x84 or 0x86 or 0x87 or 0x88 or
-                0xb3 or 0xb4 or 0xb5 or 0xb6 or 0xb7 or 0xb8 => CompilerTaskPrimitiveFaultKind.Overflow,
+            0xd6
+            or 0xd7
+            or 0xd8
+            or 0xd9
+            or 0xda
+            or 0xdb
+            or 0x82
+            or 0x83
+            or 0x84
+            or 0x86
+            or 0x87
+            or 0x88
+            or 0xb3
+            or 0xb4
+            or 0xb5
+            or 0xb6
+            or 0xb7
+            or 0xb8 => CompilerTaskPrimitiveFaultKind.Overflow,
             0x5b or 0x5d => CompilerTaskPrimitiveFaultKind.DivideByZero | CompilerTaskPrimitiveFaultKind.Overflow,
             0x5c or 0x5e => CompilerTaskPrimitiveFaultKind.DivideByZero,
             0x8d => CompilerTaskPrimitiveFaultKind.NewArray,
             0x8e => CompilerTaskPrimitiveFaultKind.NullReference,
             0x94 or 0x9e => CompilerTaskPrimitiveFaultKind.NullReference | CompilerTaskPrimitiveFaultKind.RangeCheck,
-            _ => CompilerTaskPrimitiveFaultKind.None
+            _ => CompilerTaskPrimitiveFaultKind.None,
         };
     }
 }

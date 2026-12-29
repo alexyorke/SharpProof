@@ -1,9 +1,5 @@
 namespace SharpProof.Frontend;
 
-// Built-in float and double operators. IEEE 754 operations never throw and run
-// no user code, so once their operands are evaluated in order the result is an
-// unknown value. Equality was lowered before the rest and stays admitted
-// everywhere; the others are admitted like any newer extension.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     private static bool IsNonThrowingOpaqueOperator(IOperation operation)
@@ -17,8 +13,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         };
     }
 
-    // A direct getter can read a floating-point element of its own inline
-    // storage. Its value is opaque, but the index and bounds fault are not.
     private TotalBodyValue? InlineArrayRead(IInlineArrayAccessOperation access, IrBlockId block, int depth)
     {
         if (!AllowOpaqueCalls || RootBody?.Invoke() != true || InConstructionInitializer?.Invoke() == true ||
@@ -45,7 +39,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(Unknown(access, normal, _context.Type(access.Type)), normal, FrontendSubsetClassification.Exact);
     }
 
-    // A fresh value of the type, about which nothing is assumed.
     private IrVariableTerm Unknown(IOperation operation, IrBlockId block, IrTypeId type)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -75,8 +68,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             : CSharpOperationSemantics.Compound(_factory, operation, old, right, _context.Compilation?.Options.CheckOverflow);
     }
 
-    // `x is < 0 or > 1` over a float, a double or a decimal, whose comparisons
-    // never throw: the value is evaluated and the match is unknown.
     private TotalBodyValue? FloatingPattern(IIsPatternOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
