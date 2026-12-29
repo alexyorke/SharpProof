@@ -202,9 +202,12 @@ public sealed class BlockerCensusTests
     [TestCase("public static void M(ref System.DateTime d, in int? n) { }", "(lowers exactly)")]
     [TestCase("public static void M(bool flag, out int? n) { n = flag ? 1 : null; }", "(lowers exactly)")]
     [TestCase("public static int M(ref int? n) { n ??= 1; return n.GetValueOrDefault(); }", "(lowers exactly)")]
+    [TestCase("public struct Cell { public int N; } public static void M(in Cell? value) { }", "(lowers exactly)")]
+    [TestCase("public struct Cell { public int N; } public static int M(in Cell? value) => value.GetValueOrDefault().N;", "(lowers exactly)")]
+    [TestCase("public struct Cell { public int N; } public static void M(ref Cell? value) => value = null;", "(lowers exactly)")]
     [TestCase(
-        "public struct Cell { public int N; } public static void M(in Cell? value) { }",
-        "ContractBinding: UnsupportedTarget: In parameter of nullable"
+        "public readonly struct Area { public readonly int Row; } public static bool M(out Area? result) { result = null; return false; }",
+        "(lowers exactly)"
     )]
     [TestCase("public static int? M() => new int?();", "(lowers exactly)")]
     [TestCase("public static int? M(int n) => new System.Nullable<int>(n);", "(lowers exactly)")]
