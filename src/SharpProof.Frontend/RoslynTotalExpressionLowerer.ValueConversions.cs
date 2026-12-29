@@ -13,8 +13,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var fromNative = source.SpecialType is SpecialType.System_IntPtr or SpecialType.System_UIntPtr;
         var toNative = target.SpecialType is SpecialType.System_IntPtr or SpecialType.System_UIntPtr;
         if (!fromNative && !toNative ||
-            !fromNative && !CSharpOperationSemantics.TryGetScalarInteger(source.SpecialType, out _) ||
-            !toNative && !CSharpOperationSemantics.TryGetScalarInteger(target.SpecialType, out _))
+            !fromNative && !CSharpOperationSemantics.TryGetScalarInteger(CSharpOperationSemantics.ScalarSpecialType(source), out _) ||
+            !toNative && !CSharpOperationSemantics.TryGetScalarInteger(CSharpOperationSemantics.ScalarSpecialType(target), out _))
+        { return null; }
+        var check = CSharpOperationSemantics.IsEnum(source) || CSharpOperationSemantics.IsEnum(target)
+            ? ConversionChecked(conversion) : conversion.IsChecked;
+        if (check is not { } isChecked)
         { return null; }
 
         // A native input is opaque. Its signed or unsigned 64-bit range includes both possible pointer widths.
@@ -23,14 +27,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
             : input;
         if (!toNative)
         {
-            var rule = CSharpOperationSemantics.ConvertInteger(_factory, number, _context.Type(target), conversion.IsChecked);
+            var rule = CSharpOperationSemantics.ConvertInteger(_factory, number, _context.Type(target), isChecked);
             return ApplyClassifiedRule(conversion, rule, block);
         }
 
         // A conversion to a native integer must keep the overflow paths of both 32-bit and 64-bit executions.
         var signed = target.SpecialType == SpecialType.System_IntPtr;
-        var narrow = CSharpOperationSemantics.ConvertInteger(_factory, number, _factory.GetOrCreateIntegerType(32, signed), conversion.IsChecked);
-        var wide = CSharpOperationSemantics.ConvertInteger(_factory, number, _factory.GetOrCreateIntegerType(64, signed), conversion.IsChecked);
+        var narrow = CSharpOperationSemantics.ConvertInteger(_factory, number, _factory.GetOrCreateIntegerType(32, signed), isChecked);
+        var wide = CSharpOperationSemantics.ConvertInteger(_factory, number, _factory.GetOrCreateIntegerType(64, signed), isChecked);
         if (!narrow.Classification.IsExact || !wide.Classification.IsExact)
         { return Approximate(conversion, block, FrontendAbstention.ConversionMayChangeValue); }
         var value = Unknown(conversion, block, _context.Type(target));

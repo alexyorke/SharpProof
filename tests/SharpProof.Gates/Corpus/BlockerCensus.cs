@@ -335,7 +335,7 @@ internal static class BlockerCensus
         else
         {
             var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, cancellationToken, checkExpressionTree: !anonymous,
-                anonymousContext: context);
+                standaloneContext: context);
             if (graph == null && declaration is LocalFunctionStatementSyntax local)
             {
                 graph = CapturedLocalGraph(local, method, model, context, cancellationToken);
