@@ -1566,6 +1566,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var dispatched = method.IsVirtual || method.IsAbstract || method.IsOverride || method.ContainingType.TypeKind == TypeKind.Interface;
         var recordClone = IsRecordClone(method);
         if (!AllowOpaqueCalls || !method.DeclaringSyntaxReferences.IsEmpty && !dispatched && !sourceAccessor && !recordClone ||
+            method.MethodKind == MethodKind.Constructor &&
+                SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _context.Target.ContainingAssembly) ||
             IsSharpProofApi(method.ContainingNamespace) ||
             method.ReturnsByRef || method.ReturnsByRefReadonly || method.IsStatic != (instance == null) ||
             instance != null && !CSharpOperationSemantics.IsValueDomain(instance.Type) ||
@@ -2639,7 +2641,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             WriteFieldEffect(block, site, receiver);
             return true;
         }
-        if (FieldMember(field) is not { } member || _factory.GetMemberInfo(member).ReturnType != value.Type)
+        if (FieldMember(field) is not { } member)
+        { return false; }
+        var storedType = _factory.GetMemberInfo(member).ReturnType;
+        if (storedType != value.Type && value is IrNullTerm && CSharpOperationSemantics.IsReferenceDomain(field.Type))
+        { value = _factory.Null(storedType); }
+        if (storedType != value.Type)
         { return false; }
         _builder!.FieldStore(block, site, IrWriteRegion.Field, AsObject(receiver), member, value);
         return true;
@@ -2665,6 +2672,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         // write without inventing a value for later reads.
         return !field.IsStatic && field.ContainingType.IsReferenceType &&
             (CSharpOperationSemantics.ModeledNullableUnderlying(field.Type) != null ||
+                field is { IsVolatile: false, Type: ITypeParameterSymbol { AllowsRefLikeType: false } } ||
                 field is { IsVolatile: false, Type: { TypeKind: TypeKind.Struct, IsRefLikeType: false, IsUnmanagedType: true } } &&
                 CSharpOperationSemantics.IsOpaqueDomain(field.Type) && !CSharpOperationSemantics.IsModeledStruct(field.Type)) &&
             CSharpOperationSemantics.HasIndependentFieldStorage(field);
