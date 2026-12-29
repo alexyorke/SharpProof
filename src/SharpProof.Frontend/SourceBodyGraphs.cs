@@ -48,6 +48,12 @@ internal static class SourceBodyGraphs
             ConstructorDeclarationSyntax or LocalFunctionStatementSyntax;
     }
 
+    internal static bool HasEventAccessorBody(SyntaxNode? declaration)
+    {
+        return declaration is AccessorDeclarationSyntax { Parent.Parent: EventDeclarationSyntax } accessor &&
+            (accessor.Body != null || accessor.ExpressionBody != null);
+    }
+
     internal static bool IsReadOnlyFieldAddress(IMethodSymbol method, SyntaxNode declaration, SemanticModel model,
         CancellationToken cancellationToken)
     {
@@ -102,7 +108,7 @@ internal static class SourceBodyGraphs
 
     internal static ControlFlowGraph? CreateGraph(SyntaxNode declaration, IMethodSymbol method, SemanticModel model,
         CancellationToken cancellationToken, bool shareOwnerStorage = false, bool checkExpressionTree = true,
-        TotalLoweringContext? anonymousContext = null)
+        TotalLoweringContext? standaloneContext = null)
     {
         declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -120,7 +126,11 @@ internal static class SourceBodyGraphs
                         ? ControlFlowGraph.Create(constructor, model, cancellationToken) : null;
                 case LocalFunctionStatementSyntax local:
                     if (model.GetOperation(local, cancellationToken) is not { } operation ||
-                        !shareOwnerStorage && Captures(operation, method, cancellationToken))
+                        !shareOwnerStorage && Captures(operation, method, cancellationToken) &&
+                            (standaloneContext == null || method.RefKind != RefKind.None ||
+                                method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
+                                local.DescendantNodes().Any(static node => node is YieldStatementSyntax) ||
+                                !BindStableInputs(operation, method, model, standaloneContext, cancellationToken)))
                     { return null; }
                     var owner = local.Ancestors().FirstOrDefault(node => node is LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax ||
                         IsBodyDeclaration(node));
@@ -130,7 +140,7 @@ internal static class SourceBodyGraphs
                     return owner is null or AnonymousFunctionExpressionSyntax || ownerSymbol == null ? null
                         : CreateGraph(owner, ownerSymbol, model, cancellationToken)?.GetLocalFunctionControlFlowGraph(method, cancellationToken);
                 case AnonymousFunctionExpressionSyntax anonymous:
-                    return CreateAnonymousFunctionGraph(anonymous, model, checkExpressionTree, anonymousContext, cancellationToken);
+                    return CreateAnonymousFunctionGraph(anonymous, model, checkExpressionTree, standaloneContext, cancellationToken);
                 default:
                     return ControlFlowGraph.Create(declaration, model, cancellationToken);
             }
@@ -146,41 +156,51 @@ internal static class SourceBodyGraphs
                 (checkExpressionTree || QuotedLambdaBody.Conversion(model, anonymous, cancellationToken) == null) ||
             model.GetOperation(anonymous, cancellationToken) is not IAnonymousFunctionOperation operation)
         { return null; }
-        if (Captures(operation, operation.Symbol, cancellationToken))
-        {
-            var captures = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-            if (operation.Symbol.IsStatic || context is not { AdmitsAnonymousFunction: true } ||
-                !SymbolEqualityComparer.Default.Equals(context.Target, operation.Symbol) ||
-                Captures(operation, operation.Symbol, cancellationToken, inputs: captures) ||
-                !checkExpressionTree && IsInExpressionTree(anonymous, model, cancellationToken))
-            { return null; }
-            var owner = operation.Symbol.ContainingSymbol as IMethodSymbol;
-            if (captures.Count != 0 && (owner == null || !captures.All(variable => StableCapture(variable, owner, model, cancellationToken))))
-            { return null; }
-            if (operation.Descendants().Any(static use => use is IInstanceReferenceOperation
-                { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }))
-            {
-                if (operation.Symbol.ContainingType.TypeKind != TypeKind.Class)
-                { return null; }
-                context.ModelReceiver();
-                if (context.Receiver == null)
-                { return null; }
-            }
-            if (captures.Count != 0)
-            {
-                context.ModelCaptureInputs(owner!, [.. captures.OrderBy(static symbol => symbol.Locations.FirstOrDefault()?.SourceSpan.Start)]);
-            }
-        }
+        if (Captures(operation, operation.Symbol, cancellationToken) &&
+            (context is not { AdmitsAnonymousFunction: true } ||
+                !BindStableInputs(operation, operation.Symbol, model, context, cancellationToken)))
+        { return null; }
         IOperation root = operation;
         while (root.Parent is { } parent)
         { root = parent; }
         return FindAnonymousFunctionGraph(ControlFlowGraph.Create(root.Syntax, model, cancellationToken), anonymous, cancellationToken);
     }
 
-    // Bind an enclosing cell once at delegate entry only if it cannot change.
-    // A write in a sibling closure can run between reads, even across an await.
-    private static bool StableCapture(ISymbol variable, IMethodSymbol owner, SemanticModel model, CancellationToken cancellationToken)
+    // This is a standalone analysis. Inlined calls use the caller's actual frame
+    // via shareOwnerStorage and must never manufacture independent inputs.
+    private static bool BindStableInputs(IOperation operation, IMethodSymbol method, SemanticModel model,
+        TotalLoweringContext context, CancellationToken cancellationToken)
     {
+        var captures = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        if (method.IsStatic || !SymbolEqualityComparer.Default.Equals(context.Target, method) ||
+            Captures(operation, method, cancellationToken, inputs: captures))
+        { return false; }
+        var owner = method.ContainingSymbol as IMethodSymbol;
+        if (captures.Count != 0 && (owner == null || !captures.All(variable => StableCapture(variable, owner, model, cancellationToken))))
+        { return false; }
+        if (operation.Descendants().Any(static use => use is IInstanceReferenceOperation
+            { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }))
+        {
+            if (method.ContainingType.TypeKind != TypeKind.Class)
+            { return false; }
+            context.ModelReceiver();
+            if (context.Receiver == null)
+            { return false; }
+        }
+        if (captures.Count != 0)
+        {
+            context.ModelCaptureInputs(owner!, [.. captures.OrderBy(static symbol => symbol.Locations.FirstOrDefault()?.SourceSpan.Start)]);
+        }
+        return true;
+    }
+
+    // Bind an enclosing cell once at function entry only if it cannot change.
+    // A write in a sibling closure can run between reads, even across an await.
+    internal static bool StableCapture(ISymbol variable, IMethodSymbol owner, SemanticModel model, CancellationToken cancellationToken)
+    {
+        variable = RepositoryParameterGuard.NotNull(variable, nameof(variable));
+        owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
+        model = RepositoryParameterGuard.NotNull(model, nameof(model));
         if (!SymbolEqualityComparer.Default.Equals(variable.ContainingSymbol, owner))
         { return false; }
         if (variable is IParameterSymbol { RefKind: RefKind.None, IsThis: false } parameter &&
@@ -226,7 +246,9 @@ internal static class SourceBodyGraphs
         static bool IsInputType(ITypeSymbol type)
         {
             return CSharpOperationSemantics.IsScalar(type) || CSharpOperationSemantics.IsReferenceDomain(type) ||
-                CSharpOperationSemantics.IsFloatingPoint(type);
+                CSharpOperationSemantics.IsFloatingPoint(type) ||
+                type is INamedTypeSymbol
+                    { IsUnmanagedType: true, IsRefLikeType: false, IsReadOnly: true, DeclaringSyntaxReferences.IsEmpty: true };
         }
     }
 
@@ -297,8 +319,8 @@ internal static class SourceBodyGraphs
         {
             ILocalReferenceOperation local => NeedsFrame(local, local.Local),
             IParameterReferenceOperation parameter => NeedsFrame(parameter, parameter.Parameter),
-            IInstanceReferenceOperation instance => method.MethodKind != MethodKind.AnonymousFunction ||
-                inputs == null && instance.ReferenceKind == InstanceReferenceKind.ContainingTypeInstance,
+            IInstanceReferenceOperation instance => inputs == null && (method.MethodKind != MethodKind.AnonymousFunction ||
+                instance.ReferenceKind == InstanceReferenceKind.ContainingTypeInstance),
             ILocalFunctionOperation => true,
             IAnonymousFunctionOperation nested => inputs != null ||
                 method is not { MethodKind: MethodKind.AnonymousFunction, ContainingSymbol: IMethodSymbol } ||
