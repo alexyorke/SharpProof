@@ -2,6 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using NUnit.Framework;
+using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
@@ -11,10 +12,13 @@ public sealed class DynamicArrayTypeTestApiCoverageTests
     [TestCase("int Target(params dynamic[] values) => values.Length;", true)]
     [TestCase("bool Target(dynamic[] values) => values == null;", true)]
     [TestCase("dynamic[] Target(dynamic[] values) => values;", true)]
+    [TestCase("dynamic[][] Target(dynamic[][] values) => values;", true)]
+    [TestCase("int Target(dynamic[][][] values) => values.Length;", true)]
     [TestCase("object[] Target(dynamic[] values) => values;", true)]
     [TestCase("dynamic[] Target(object[] values) => values;", true)]
     [TestCase("int Target(dynamic[] values) => Length(values); static int Length(dynamic[] values) => values.Length;", true)]
     [TestCase("int Target(dynamic[,] values) => values.Length;", false)]
+    [TestCase("int Target(dynamic[][,] values) => values.Length;", false)]
     [TestCase("int Target(dynamic[] values) => values[0].Count();", false)]
     public void DynamicVectorAdmissionUsesStaticArrayOperations(string method, bool exact)
     {
@@ -23,6 +27,26 @@ public sealed class DynamicArrayTypeTestApiCoverageTests
         using var subject = TypedProgramSubject.Create(method);
         var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: false);
         Assert.That(lowered.IsExact, Is.EqualTo(exact), lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("dynamic")]
+    [TestCase("dynamic[]")]
+    [TestCase("dynamic[][]")]
+    public void EmptyDynamicVectorsKeepTheirElementTypeAndLength(string element)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+
+        using var subject = TypedProgramSubject.Create(element + "[] Target() => System.Array.Empty<" + element + ">();");
+        var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: false);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowered, []);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.Elements, Is.Empty);
+        var type = replay.ReturnValue.Type;
+        while (subject.Factory.GetTypeInfo(type).ElementType is { } child)
+        { type = child; }
+        Assert.That(type, Is.EqualTo(subject.Factory.ObjectType));
     }
 
     [TestCase("dynamic[] first, object[] second")]

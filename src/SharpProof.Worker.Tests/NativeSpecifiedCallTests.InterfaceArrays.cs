@@ -25,6 +25,21 @@ internal sealed partial class NativeSpecifiedCallTests
         await CheckInterfaceArrayEffectsAsync("[DoesNotThrow]", "dynamic[] values", "return values.Length;", false, null, null);
     }
 
+    [Test]
+    public async Task EmptyDynamicArrayHasZeroLength()
+    {
+        await CheckInterfaceArrayContractAsync(
+            "",
+            "Contract.Ensures(Contract.Result<int>() == 0); return System.Array.Empty<dynamic>().Length;",
+            WorkerClaimOutcome.Proven
+        );
+        await CheckInterfaceArrayContractAsync(
+            "",
+            "Contract.Ensures(Contract.Result<int>() != 0); return System.Array.Empty<dynamic>().Length;",
+            WorkerClaimOutcome.Refuted
+        );
+    }
+
     [TestCase("ICollection")]
     [TestCase("IList")]
     public async Task ArrayBackedCollectionCountProvesLengthAndEffectClaims(string collection)
