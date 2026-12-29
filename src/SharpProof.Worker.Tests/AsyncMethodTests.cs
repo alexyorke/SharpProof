@@ -21,6 +21,13 @@ public sealed class AsyncMethodTests
             public Box Value;
             public async Task Bump() { Value.F++; }
         }
+        public struct Cursor<T>
+        {
+            public T Item;
+            public Box Shared;
+            public async Task Advance() { Shared.F++; }
+            public async ValueTask<T> Read() { await Task.Yield(); return Item; }
+        }
         public static class Inner
         {
             public static int S;
@@ -44,6 +51,9 @@ public sealed class AsyncMethodTests
     [TestCase("[EnforcePure] public static async Task<dynamic> M(dynamic value) { await Task.CompletedTask; return value; }")]
     [TestCase("[EnforcePure] public static async ValueTask<dynamic> M(string text) => text;")]
     [TestCase("[EnforcePure] public static async Task<byte[][]> M() { await Task.CompletedTask; return null; }")]
+    [TestCase(
+        "[EnforcePure] public static async Task<bool> M(int[][] rows) { var local = rows; await Task.CompletedTask; return local == rows; }"
+    )]
     [TestCase("[EnforcePure] public static async ValueTask<int> M(int x) => x * 2;")]
     [TestCase(
         "[EnforcePure, System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder<>))] public static async ValueTask<int> M(int x) => x * 2;"
@@ -93,6 +103,9 @@ public sealed class AsyncMethodTests
     [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) { Inner.S = 2; return value; }")]
     [TestCase("[EnforcePure] public static async Task<dynamic> M(dynamic value) { Inner.S = 2; return value; }")]
     [TestCase("[EnforcePure] public static async Task<byte[][]> M() { Inner.S = 2; return null; }")]
+    [TestCase(
+        "[EnforcePure] public static async Task<bool> M(int[][] rows) { var local = rows; await Task.CompletedTask; Inner.S = 2; return local == rows; }"
+    )]
     [TestCase("[EnforcePure] public static async Task M(Box b) { if (b != null) { b.F = 1; } }")]
     [TestCase("[EnforcePure] public static async Task M() { await Inner.Store(); }")]
     [TestCase("[EnforcePure] public static async Task M() { await Inner.Nothing(); Inner.S = 3; }")]
@@ -114,6 +127,9 @@ public sealed class AsyncMethodTests
         "[EnforcePure] public static async Task<dynamic> M(string text) { var json = System.Text.Json.JsonSerializer.Deserialize<dynamic>(text, options: null); return json; }"
     )]
     [TestCase("[EnforcePure] public static async Task<byte[][]> M(Task<byte[][]> t) => await t;")]
+    [TestCase(
+        "[EnforcePure] public static async Task<int> M(Task<byte[][]> t) { var local = await t; return local.Length; }"
+    )]
     [TestCase("[EnforcePure] public static async Task<byte[][]> M(System.Collections.Generic.List<byte[]> rows) => rows.ToArray();")]
     [TestCase("[EnforcePure] public static async Task M(Task t) { await t.ConfigureAwait(false); }")]
     [TestCase("[EnforcePure] public static async Task<int> M(ValueTask<int> t) { return await t; }")]
@@ -336,6 +352,93 @@ public sealed class AsyncMethodTests
         var result = await ResultAsync(member, requireTotal: true, structReceiver: true);
 
         Assert.That(result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), result.Reason.ToString());
+    }
+
+    [TestCase("[EnforcePure] public static async Task M(Cursor<int> cursor) { await cursor.Advance(); }")]
+    [TestCase("[DoesNotThrow] public static async Task<int> M(Cursor<int> cursor) => await cursor.Read();")]
+    public async Task AwaitingAnOpaqueStructMemberKeepsItsUnknownEffects(string member)
+    {
+        var result = await ResultAsync(member, requireTotal: true);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [TestCase("[DoesNotThrow]", "return new Box { F = a[0] }.F;")]
+    [TestCase("[EnforcePure]", "a[0]++; return new Box { F = 1 }.F;")]
+    public async Task AwaitedLocalCallsDoNotHideFaultsOrWrites(string claim, string body)
+    {
+        var result = await ResultAsync(
+            claim + " public static async Task<int> M(int[] a) { return await Read().ConfigureAwait(false); "
+                + "async Task<int> Read() { await Task.Yield(); " + body + " } }",
+            requireTotal: true
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [TestCase("[DoesNotThrow]", "return new Box { F = items[0] }.F;")]
+    [TestCase("[EnforcePure]", "items[0]++; return new Box { F = 1 }.F;")]
+    public async Task StableCapturedLocalBindingsDoNotImplyStableHeapStorage(string claim, string body)
+    {
+        var result = await ResultAsync(
+            claim + " public static async Task<int> M(int[] input) { var items = input; return await Read(); "
+                + "async Task<int> Read() { await Task.Yield(); " + body + " } }",
+            requireTotal: true
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [TestCase("[DoesNotThrow]", "return new Box { F = input[position + offset] }.F;")]
+    [TestCase("[EnforcePure]", "input[position + offset]++; return new Box { F = 1 }.F;")]
+    public async Task CallerUpdatesBeforeAwaitDoNotHideCapturedEffects(string claim, string body)
+    {
+        var result = await ResultAsync(
+            claim + " public static async Task<int> M(int[] input, int position) { position++; int offset = 1; return await Read(); "
+                + "async Task<int> Read() { await Task.Yield(); " + body + " } }",
+            requireTotal: true
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [TestCase("[DoesNotThrow]")]
+    [TestCase("[EnforcePure]")]
+    public async Task FirstAwaitCannotHideImplicitInitializationFaultsOrEffects(string claim)
+    {
+        var result = await ResultAsync(
+            claim + " public static async Task<int> M(int key) => await Helper.Read(key); "
+                + "private static class Helper { private static readonly int N = int.Parse(System.Environment.MachineName); "
+                + "public static async Task<int> Read(int value) { await Task.Yield(); return N + value; } }",
+            requireTotal: true
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [TestCase("Task")]
+    [TestCase("ValueTask")]
+    public async Task AwaitedMethodsWithAnUnrelatedInitializerStillHaveUnknownEffects(string task)
+    {
+        var result = await ResultAsync(
+            "[EnforcePure] public static async Task<int> M(int[] a) => await Helper.Write(a); "
+                + "private static class Helper { private static readonly int N = System.Environment.TickCount; public static async "
+                + task + "<int> Write(int[] a) { await Task.Yield(); return ++a[0]; } }",
+            requireTotal: true
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [TestCase("[DoesNotThrow]")]
+    [TestCase("[EnforcePure]")]
+    public async Task TupleReferenceWideningDoesNotHideAwaitEffects(string claim)
+    {
+        var result = await ResultAsync(
+            claim + " public static async Task<(object Item, string Error)> M(Task<(Box Value, string Error)> source) => await source;",
+            requireTotal: true
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member, bool requireTotal = false, bool structReceiver = false)

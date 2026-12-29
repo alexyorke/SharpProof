@@ -301,6 +301,7 @@ internal static class BlockerCensus
             AdmitsUnknownInitializerCalls = !anonymous,
             AdmitsAnonymousFunction = anonymous,
             AdmitsDestructor = destructor,
+            BindsEventAccessorContract = SourceBodyGraphs.HasEventAccessorBody(declaration),
             ApproximationObserver = approximated.Add,
             FirstAbstentionObserver = abstention => beforeLimit ??= abstention
         };
@@ -344,7 +345,7 @@ internal static class BlockerCensus
             var graph = method.MethodKind == MethodKind.StaticConstructor
                 ? StaticConstructorGraph(declaration, method, model, cancellationToken)
                 : SourceBodyGraphs.CreateGraph(declaration, method, model, cancellationToken, checkExpressionTree: !anonymous,
-                    anonymousContext: context);
+                    standaloneContext: context);
             if (graph == null && declaration is LocalFunctionStatementSyntax local)
             {
                 graph = CapturedLocalGraph(local, method, model, context, cancellationToken);

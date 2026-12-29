@@ -136,7 +136,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
                     block = AskObject(element, lowered.Value, block);
                 }
-                if (CSharpOperationSemantics.IsJaggedVector(operation.Type) &&
+                if (CSharpOperationSemantics.IsNestedVector(operation.Type) &&
                     _factory.GetTypeInfo(type).ElementType == lowered.Value.Type ||
                     operation is IArrayCreationOperation
                     {
@@ -277,17 +277,23 @@ internal sealed partial class RoslynTotalExpressionLowerer
         const string boundary = "expression-tree";
         var site = _context.OpaqueCallSite(tree, IrOpaqueCallEffects.All, boundary);
         var throws = _context.Temporary(_factory.BooleanType);
-        if (!ShadowCallSkeleton)
+        var type = _context.Type(tree.Type);
+        var value = _context.Temporary(type);
+        if (ShadowCallSkeleton)
+        {
+            // A skeleton has no call to identify a paired outcome.
+            _builder!.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, throws);
+            _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
+        }
+        else
         {
             var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
-                IrOpaqueCallSite.MemberName(boundary), _factory.BooleanType, true);
+                IrOpaqueCallSite.MemberName(boundary), type, true);
             _builder!.Call(block, site, null, member, null);
+            _builder.Havoc(block, _context.Site(tree), IrHavocKind.Variables, IrHavocOrigin.Approximation, throws, value);
         }
-        var value = _context.Temporary(_context.Type(tree.Type));
-        _builder!.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, throws);
-        _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
-        return ApplyRule(tree, new TotalScalarRule(_factory.Variable(value), [new(IrExceptionKind.Unknown, _factory.Variable(throws))],
-            FrontendSubsetClassification.Exact), block);
+        var normal = ApplyFaults(tree, [new(IrExceptionKind.Unknown, _factory.Variable(throws))], block);
+        return new(_factory.Variable(value), normal, FrontendSubsetClassification.Exact);
     }
 
     private bool IsOpaqueBoxing(IConversionOperation conversion)
@@ -338,6 +344,44 @@ internal sealed partial class RoslynTotalExpressionLowerer
             !kind.IsTupleConversion)
         { return null; }
         return LowerBodyValue(conversion.Operand, block, depth + 1);
+    }
+
+    private bool CanWidenTuple(IConversionOperation conversion)
+    {
+        if (!AllowOpaqueCalls || conversion.Operand is ITupleOperation || conversion is not
+            {
+                OperatorMethod: null, IsTryCast: false, Conversion: { IsImplicit: true, IsUserDefined: false },
+                Operand.Type: INamedTypeSymbol { IsTupleType: true } source,
+                Type: INamedTypeSymbol { IsTupleType: true } target
+            } ||
+            !conversion.Conversion.IsIdentity && !Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(conversion).IsTupleConversion ||
+            _context.Compilation is not Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation)
+        { return false; }
+        return CanCopyElements(source, target, 0);
+
+        // A tuple conversion can hide per-element operators, casts or boxing.
+        // Only identity and implicit reference conversions need no further evaluation.
+        bool CanCopyElements(INamedTypeSymbol input, INamedTypeSymbol output, int depth)
+        {
+            if (depth > 32 || !CSharpOperationSemantics.IsFrameworkTupleType(input) ||
+                !CSharpOperationSemantics.IsFrameworkTupleType(output) || input.TupleElements.Length != output.TupleElements.Length)
+            { return false; }
+            for (var i = 0; i < input.TupleElements.Length; i++)
+            {
+                Spend?.Invoke();
+                var from = input.TupleElements[i].Type;
+                var to = output.TupleElements[i].Type;
+                if (SymbolEqualityComparer.Default.Equals(from, to))
+                { continue; }
+                if (from is INamedTypeSymbol { IsTupleType: true } nestedInput &&
+                    to is INamedTypeSymbol { IsTupleType: true } nestedOutput && CanCopyElements(nestedInput, nestedOutput, depth + 1))
+                { continue; }
+                if (!from.IsReferenceType || !to.IsReferenceType ||
+                    compilation.ClassifyConversion(from, to) is not { IsImplicit: true, IsReference: true, IsUserDefined: false })
+                { return false; }
+            }
+            return true;
+        }
     }
 
     private static ITypeSymbol UnwrapTupleUnderlying(ITypeSymbol type)

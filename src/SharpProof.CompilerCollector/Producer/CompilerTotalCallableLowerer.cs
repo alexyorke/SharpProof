@@ -90,6 +90,7 @@ internal static class CompilerTotalCallableLowerer
         {
             AdmitsAsync = true,
             CaptureCallFrames = true,
+            BindsEventAccessorContract = SourceBodyGraphs.HasEventAccessorBody(declaration),
             AdmitsOutParameters = true,
             AdmitsReferenceParameters = true,
             AdmitsUnknownInitializerCalls = true,

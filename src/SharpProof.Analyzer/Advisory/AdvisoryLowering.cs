@@ -86,7 +86,7 @@ internal static class AdvisoryLowering
             if (anonymous && !clauses.IsEmpty ||
                 context.ProjectsReferenceAddress && clauses.Any(static clause => clause.Kind == BoundContractKind.Ensures))
             { return (null, "UnsupportedCallable"); }
-            var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, cancellationToken, anonymousContext: context);
+            var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, cancellationToken, standaloneContext: context);
             lowering = graph == null ? null : TotalBodyLowering.Lower(compilation, graph, context, cancellationToken, opaqueCalls: true, stopAtFirstAbstention: stopAtFirstAbstention);
         }
         cancellationToken.ThrowIfCancellationRequested();

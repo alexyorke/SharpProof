@@ -388,6 +388,7 @@ internal sealed partial class TotalLoweringContext
         }
         CaptureOwner = frame;
         CaptureInputs = inputs.MoveToImmutable();
+        _hasCapturedString = captures.Any(IsStringStorage);
     }
 
     internal ImmutableArray<TotalInputBinding> Inputs
@@ -443,10 +444,31 @@ internal sealed partial class TotalLoweringContext
         (ReturnsDynamicReference || ReturnedType() is not { } returned || CSharpOperationSemantics.IsValueDomain(returned) ||
             IsAsyncJaggedResult(returned) || CSharpOperationSemantics.HasJaggedReturn(Target));
 
-    internal bool IsJaggedResult(ITypeSymbol? type)
+    internal bool SupportsNestedVector(IOperation operation)
     {
-        return IsAsyncJaggedResult(type) || CSharpOperationSemantics.HasJaggedReturn(Target) &&
-            SymbolEqualityComparer.Default.Equals(type, Target.ReturnType);
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        var type = operation.Type;
+        if (Target.IsAsync && CSharpOperationSemantics.IsNestedVector(ReturnedType()))
+        { return IsAsyncJaggedResult(type); }
+        if (!CSharpOperationSemantics.IsNestedVector(type))
+        { return false; }
+        // Locals and branch temporaries copy a reference independently of the
+        // enclosing result type. A direct argument is checked by the callee.
+        var parent = operation.Parent;
+        while (parent is IConversionOperation { OperatorMethod: null, IsImplicit: true })
+        { parent = parent.Parent; }
+        if (operation is IFlowCaptureReferenceOperation || parent is IFlowCaptureOperation ||
+            parent is ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation target } &&
+                CSharpOperationSemantics.IsNestedVectorLocal(target.Local))
+        { return true; }
+        if (!CSharpOperationSemantics.HasJaggedReturn(Target))
+        { return false; }
+        for (var current = Target.ReturnType; current is IArrayTypeSymbol array; current = array.ElementType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(type, current))
+            { return true; }
+        }
+        return false;
     }
 
     internal bool IsAsyncJaggedResult(ITypeSymbol? type)
@@ -465,8 +487,6 @@ internal sealed partial class TotalLoweringContext
         IsAsync: true, MethodKind: MethodKind.Ordinary, ReturnType: INamedTypeSymbol { Name: "Task", Arity: 0 } task
     } && IsTaskType(task);
 
-    internal bool UsesAsyncDynamicStorage => Target.IsAsync && ReturnsDynamicReference || AdmitsDynamicCommand;
-
     internal bool AdmitsOutParameters { get; set; }
 
     internal bool AdmitsReferenceParameters { get; set; }
@@ -478,9 +498,6 @@ internal sealed partial class TotalLoweringContext
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
         return parameter is { RefKind: RefKind.Out, Type.TypeKind: TypeKind.Dynamic } && IsWritableRootReference(parameter);
     }
-
-    internal bool AcceptsDynamicResult => ReturnsDynamicReference ||
-        AdmitsReferenceParameters && Parameters.Any(binding => IsDynamicOutput(binding.Parameter));
 
     internal bool IsWritableRootReference(IParameterSymbol parameter)
     {
@@ -615,7 +632,9 @@ internal sealed partial class TotalLoweringContext
 
     internal IrTypeId Type(ITypeSymbol? type)
     {
-        if (type?.TypeKind == TypeKind.Dynamic && UsesAsyncDynamicStorage)
+        // Dynamic is an annotation on object storage. Dynamic operations
+        // still have to pass the expression lowerer's own admission checks.
+        if (type?.TypeKind == TypeKind.Dynamic)
         { return Factory.ObjectType; }
         return _types.GetTypeId(type is IArrayTypeSymbol && _runtimeTypeArguments != null ? RuntimeType(type) : type);
     }
@@ -635,6 +654,7 @@ internal sealed partial class TotalLoweringContext
                 : calls.CapturedStorage(Target, charge);
             if (!_ownerCapturedStorage.IsDefault)
             {
+                _hasCapturedString |= _ownerCapturedStorage.Any(IsStringStorage);
                 _capturedScalarStorage = new HashSet<ISymbol>(_ownerCapturedStorage.Where(static symbol => CSharpOperationSemantics.IsScalar(
                     symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type)), SymbolEqualityComparer.Default);
             }
@@ -667,7 +687,7 @@ internal sealed partial class TotalLoweringContext
     }
 
     internal bool HasAnyForgottenCells =>
-        !CaptureInputs.IsEmpty || _capturedScalarStorage is { Count: > 0 } ||
+        !CaptureInputs.IsEmpty || _hasCapturedString || _capturedScalarStorage is { Count: > 0 } ||
         _forgottenReferences is { Count: > 0 } ||
         CaptureOwner?.HasAnyForgottenCells == true;
 

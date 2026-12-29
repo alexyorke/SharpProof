@@ -16,7 +16,7 @@ public sealed class ExpressionBoundaryTests
         "async System.Threading.Tasks.Task<int> Target(int x) { await System.Threading.Tasks.Task.Delay((int)(double?)x); return 1; }"
     )]
     [TestCase("string Target(object o) => $\"a{o}\";")]
-    [TestCase("int Target() { try { int[][] rows = null; return rows == null ? 0 : 1; } catch { return 2; } }")]
+    [TestCase("int Target(object input) { try { int[][] rows = (int[][])input; return rows == null ? 0 : 1; } catch { return 2; } }")]
     [TestCase("int[] Target(int x) => new[] { x, (int)(double?)x };")]
     public void TheExpressionIsNotExact(string members)
     {

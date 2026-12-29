@@ -24,6 +24,8 @@ public sealed class UnknownInitializerCallTests
         }
         public class FieldsOnly {
             public static readonly int s_start = Explicit.One();
+            public FieldsOnly() { if (s_start > 0 && Box.Shared != null) Box.Shared.Value++; }
+            public FieldsOnly(int value) { if (s_start > value) { Run(); } }
             public static void Run() { }
             public static int Read() => s_start;
         }
@@ -33,6 +35,8 @@ public sealed class UnknownInitializerCallTests
     [TestCase("Explicit.Run(); return 1;")]
     [TestCase("FieldsOnly.Run(); return 1;")]
     [TestCase("var value = FieldsOnly.s_start; return 1;")]
+    [TestCase("_ = new FieldsOnly(); return 1;")]
+    [TestCase("var item = new FieldsOnly(5); return 1;")]
     [TestCase("var one = Explicit.One(); return 1;")]
     [TestCase("var v = Explicit.AutoValue; return 1;")]
     [TestCase("Explicit.AutoValue = 3; return 1;")]
@@ -48,6 +52,7 @@ public sealed class UnknownInitializerCallTests
     }
 
     [TestCase("int before = b.Value; Explicit.Run(); return before == b.Value ? 1 : 0;")]
+    [TestCase("int before = b.Value; _ = new FieldsOnly(); return before == b.Value ? 1 : 0;")]
     [TestCase("int before = b.Value; var v = Explicit.AutoValue; return before == b.Value ? 1 : 0;")]
     [TestCase("return Explicit.One();")]
     [TestCase("return FieldsOnly.s_start;")]
@@ -62,6 +67,23 @@ public sealed class UnknownInitializerCallTests
         var result = await VerifyAsync(body);
 
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+    }
+
+    // The runtime may run a beforefieldinit initializer before the constructor
+    // that first needs it, and so before anything the caller did earlier.
+    [TestCase("int before = b.Value; _ = new FieldsOnly(); return before;")]
+    [TestCase("int before = b.Value; var item = new FieldsOnly(0); return before;")]
+    [TestCase("int before = b.Value; if (before == 1) { _ = new FieldsOnly(); } return before;")]
+    [TestCase("int before = 0; _ = new FieldsOnly(before = b.Value); return before;")]
+    [TestCase("int step = 0; try { step = 1; _ = new FieldsOnly(); } catch (System.Exception) { return step; } return 1;")]
+    public async Task AnImplicitInitializerIsNotPlacedAfterEarlierObservations(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        var result = await VerifyAsync(body, "Contract.Requires(b.Value == 1); ");
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
     [TestCase("FieldsOnly.Read(); return 1;")]
@@ -98,12 +120,12 @@ public sealed class UnknownInitializerCallTests
         Assert.That(response.ClaimResults.Select(static result => result.Outcome), Does.Not.Contain(WorkerClaimOutcome.Refuted));
     }
 
-    private static async Task<WorkerClaimResult> VerifyAsync(string body)
+    private static async Task<WorkerClaimResult> VerifyAsync(string body, string requires = "")
     {
         var source =
             Declarations
             + "public static class C { public static int M(Box b) { "
-            + "Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); "
+            + "Contract.Requires(b != null); " + requires + "Contract.Ensures(Contract.Result<int>() == 1); "
             + body
             + " } }";
         using var project = await ShadowTestProject.CreateAsync(source);

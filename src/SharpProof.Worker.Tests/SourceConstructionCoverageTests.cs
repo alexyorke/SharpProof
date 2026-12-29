@@ -27,12 +27,12 @@ public sealed class SourceConstructionCoverageTests
         public sealed record TaggedRecord([Tag] int Value);
         public sealed class FloatInitializerImplicit
         {
-            public float Rate = 1.5f;
+            public volatile float Rate = 1.5f;
             public int Value = 7;
         }
         public sealed class FloatInitializerDeclared
         {
-            public float Rate = 1.5f;
+            public volatile float Rate = 1.5f;
             public int Value;
             public FloatInitializerDeclared(int value) { Value = value; }
         }
@@ -55,6 +55,31 @@ public sealed class SourceConstructionCoverageTests
             public BaseWithPrecondition() { Contract.Requires(false); }
         }
         public sealed class DerivedFloatOverPrecondition : BaseWithPrecondition
+        {
+            public volatile float Rate = 1.5f;
+        }
+        public sealed class RateImplicit
+        {
+            public float Rate = 1.5f;
+            public int Value = 7;
+        }
+        public sealed class RateDeclared
+        {
+            public float Rate = 1.5f;
+            public int Value;
+            public RateDeclared(int value) { Value = value; }
+        }
+        public sealed class RateFromImpureCall
+        {
+            public float Rate = Next();
+            private static float Next() { System.Console.WriteLine(); return 1.5f; }
+        }
+        public sealed class RateThatThrows
+        {
+            public float Rate = Divide(0);
+            private static float Divide(int by) { return 1 / by; }
+        }
+        public sealed class DerivedRateOverPrecondition : BaseWithPrecondition
         {
             public float Rate = 1.5f;
         }
@@ -108,14 +133,24 @@ public sealed class SourceConstructionCoverageTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("m.Line")]
+    [TestCase("p.Value")]
+    public async Task DirectConstructionPreservesTheReadonlyArgumentAndInitializesItsField(string read)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        var result = await ResultAsync(
+            "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); " +
+                "var m = new Mark(x); var p = new PlainInStruct(in m); return " + read + "; }"
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return new Box<int>(x).N; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return new Primary(x).Value; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 7); return new FloatInitializerImplicit().Value; }")]
     [TestCase(
         "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return new FloatInitializerDeclared(x).Value; }"
-    )]
-    [TestCase(
-        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); var m = new Mark(x); var p = new PlainInStruct(in m); return m.Line; }"
     )]
     [TestCase("[EnforcePure] public static object M(int x) { return new Box<int>(x); }")]
     [TestCase("[EnforcePure] public static object M(int x) { return new Primary(x); }")]
@@ -141,17 +176,75 @@ public sealed class SourceConstructionCoverageTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    // The float has no field slot, but its initializer still runs and the
+    // remaining fields keep their values.
+    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 7); return new RateImplicit().Value; }", "Proven")]
+    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 8); return new RateImplicit().Value; }", "Refuted")]
+    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return new RateDeclared(x).Value; }", "Proven")]
+    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 0); return new RateDeclared(x).Value; }", "Refuted")]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 1); return new RateImplicit().Rate == 0f ? 1 : 0; }",
+        "Unknown"
+    )]
+    [TestCase("[EnforcePure] public static object M(int x) { return new RateImplicit(); }", "Proven")]
+    [TestCase("[EnforcePure] public static object M(int x) { return new RateDeclared(x); }", "Proven")]
+    [TestCase("[EnforcePure] public static object M(int x) { return new RateFromImpureCall(); }", "Unknown")]
+    [TestCase("[DoesNotThrow] public static object M(int x) { return new RateThatThrows(); }", "Refuted")]
+    [TestCase("[ZeroAllocations] public static object M(int x) { return new RateImplicit(); }", "Refuted")]
+    public async Task AFloatInitializerKeepsItsEffectsAndTheOtherFields(string member, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(outcome);
+
+        var result = await ResultAsync(member);
+
+        Assert.That(result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), result.Reason.ToString());
+    }
+
+    [TestCase("x + 1", "Proven")]
+    [TestCase("x + 2", "Refuted")]
+    public async Task ConstructionOverAViolatedBasePreconditionStillReportsTheViolation(string returned, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(returned);
+        ArgumentNullException.ThrowIfNull(outcome);
+
+        var results = await ResultsAsync(
+            "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); "
+                + "var d = new DerivedRateOverPrecondition(); return " + returned + "; }"
+        );
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(
+                results.Single(static item => item.Kind == WorkerClaimKind.CallPrecondition).Result.Outcome,
+                Is.EqualTo(WorkerClaimOutcome.Refuted)
+            );
+            Assert.That(
+                results.Single(static item => item.Kind == WorkerClaimKind.Postcondition).Result.Outcome,
+                Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome))
+            );
+        }
+    }
+
     private static async Task<WorkerClaimResult> ResultAsync(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var results = await ResultsAsync(member);
+        return results.Single(static item => item.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect).Result;
+    }
+
+    private static async Task<(WorkerClaimKind Kind, WorkerClaimResult Result)[]> ResultsAsync(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Types + "\npublic static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-        var claim = response.Manifest.Claims.Single(static claim =>
-            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
-            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
-        );
-        return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
+        return
+        [
+            .. response.Manifest.Claims
+                .Where(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal))
+                .Select(claim => (claim.Kind, response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId)))
+        ];
     }
 }

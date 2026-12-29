@@ -149,6 +149,20 @@ public sealed class AsyncLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
+    [TestCase("async System.Threading.Tasks.Task<int> Target(int[][] rows) { var copy = rows; await System.Threading.Tasks.Task.CompletedTask; return copy.Length; }")]
+    [TestCase("async System.Threading.Tasks.Task<int> Target(double[][][] rows) { await System.Threading.Tasks.Task.CompletedTask; var plane = rows[0]; return plane.Length; }")]
+    [TestCase("async System.Threading.Tasks.Task<int> Target(int[][] rows) { var values = Collect(rows); return values[0].Length; } static int[][] Collect(int[][] rows) => rows;")]
+    [TestCase("async System.Threading.Tasks.Task Target(System.Collections.Generic.List<int[]> rows) { var values = rows.ToArray(); if (values.Length == 0) return; await System.Threading.Tasks.Task.CompletedTask; }")]
+    [TestCase("async System.Threading.Tasks.Task<int> Target(int n) { var rows = new int[n][]; return rows.Length; }")]
+    public void AsyncBodiesCanCarryTypedNestedVectorLocals(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
     [TestCase("async System.Threading.Tasks.Task<byte[][]> Target(Cache cache) => await cache.Read();", true)]
     [TestCase(
         "async System.Threading.Tasks.Task<byte[][]> Target(System.Threading.Tasks.Task<byte[][]> task) => await task.ConfigureAwait(false);",
@@ -199,6 +213,7 @@ public sealed class AsyncLoweringTests
         "async System.Threading.Tasks.Task<byte[][]> Target(System.Threading.Tasks.Task<byte[][]> task) { var rows = await task; rows[0][0] = 1; return rows; }"
     )]
     [TestCase("async System.Threading.Tasks.Task<byte> Target(System.Threading.Tasks.Task<byte[][]> task) => (await task)[0][0];")]
+    [TestCase("async System.Threading.Tasks.Task<int> Target(System.Threading.Tasks.Task<byte[][]> task) { var rows = await task; return rows.Length; }")]
     [TestCase("async System.Threading.Tasks.Task<byte[][][]> Target() => null;")]
     [TestCase("async System.Threading.Tasks.Task<byte[]> Target(System.Collections.Generic.List<byte[]> rows) => rows.ToArray()[0];")]
     public void JaggedResultsDoNotOpenNestedAccess(string member)
@@ -645,6 +660,274 @@ public sealed class AsyncLoweringTests
 
         Assert.That(TotalLoweringContext.IsAdmittedAsync(method), Is.False);
         Assert.That(new TotalLoweringContext(new IrFactory(), method) { AdmitsAsync = true }.HasScalarSignature, Is.False);
+    }
+
+    [TestCase("return await item.Read();", "Read")]
+    [TestCase("return await item.Peek().ConfigureAwait(false);", "Peek")]
+    [TestCase("await item.Advance(); return 1;", "Advance")]
+    [TestCase("try { return await item.Read(); } catch { return 0; }", "Read")]
+    public void AnUnmodeledStructAwaitRetainsTheCallAndItsContinuation(string body, string member)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<int> Target(Cursor<int> item) { " + body + " }",
+            """
+            public struct Cursor<T>
+            {
+                public T Value;
+                public int Position;
+                public async System.Threading.Tasks.Task<int> Read() => ++Position;
+                public async System.Threading.Tasks.ValueTask<int> Peek() => Position;
+                public async System.Threading.Tasks.Task Advance() { ++Position; }
+            }
+            """,
+            admitsAsync: true,
+            admitsUnknownCalls: true
+        );
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var calls = OpaqueMembers(subject, lowering);
+        Assert.That(calls.Count(name => name.Contains("." + member, StringComparison.Ordinal)), Is.EqualTo(1), string.Join(", ", calls));
+        Assert.That(calls.Count(static name => name == "await"), Is.EqualTo(1));
+        var storage = subject.Context.Parameters.Single().Current;
+        var havocs = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrHavocInstruction>();
+        Assert.That(havocs.Any(instruction => instruction.Variables.Contains(storage)), Is.False);
+    }
+
+    [Test]
+    public void AnUnmodeledReceiverCannotBypassTheCustomBuilderRestriction()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<int> Target(Cursor<int> item) => await item.Read();",
+            """
+            public readonly struct Cursor<T>
+            {
+                [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncTaskMethodBuilder<>))]
+                public async System.Threading.Tasks.Task<int> Read() => 1;
+            }
+            """,
+            admitsAsync: true,
+            admitsUnknownCalls: true
+        );
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [TestCase("return await Read();")]
+    [TestCase("return await Read().ConfigureAwait(false);")]
+    [TestCase("return existing ?? await Read().ConfigureAwait(false);")]
+    public void AwaitedLocalCallsRetainTheUnknownCallAndAwait(string body)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<string> Target(string existing, string[] items) { " + body +
+            " async System.Threading.Tasks.Task<string> Read() { await System.Threading.Tasks.Task.Yield(); return new Reply { Text = items[0] }.Text; } }",
+            "public sealed class Reply { public string Text { get; set; } }",
+            admitsAsync: true,
+            admitsUnknownCalls: true
+        );
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var calls = OpaqueMembers(subject, lowering);
+        Assert.That(calls.Count(name => name.Contains("Read", StringComparison.Ordinal)), Is.EqualTo(1), string.Join(", ", calls));
+        Assert.That(calls.Count(static name => name == "await"), Is.EqualTo(1));
+    }
+
+    [TestCase("", true)]
+    [TestCase("items = null;", false)]
+    [TestCase("Reset(ref items);", false)]
+    public void AwaitedLocalCallsPermitOnlyStableCapturedLocalBindings(string assignment, bool admitted)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<string> Target(string[] source) { var items = source; return await Read(); "
+                + "async System.Threading.Tasks.Task<string> Read() { await System.Threading.Tasks.Task.Yield(); "
+                + assignment + " return new Reply { Text = items[0] }.Text; } } "
+                + "static void Reset(ref string[] arg) { arg = null; }",
+            "public sealed class Reply { public string Text { get; set; } }",
+            admitsAsync: true,
+            admitsUnknownCalls: true
+        );
+
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
+    }
+
+    [TestCase("offset++;", "", true)]
+    [TestCase("Advance(ref offset);", "", true)]
+    [TestCase("", "offset++;", false)]
+    [TestCase("", "index++;", false)]
+    [TestCase("", "Advance(ref index);", false)]
+    public void AwaitedLocalCallsDistinguishCallerUpdatesFromNestedWrites(string before, string inside, bool admitted)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<int> Target(int offset) { " + before
+                + " int index = 1; return await Read(); async System.Threading.Tasks.Task<int> Read() { "
+                + "await System.Threading.Tasks.Task.Yield(); " + inside
+                + " return new Reply { Data = offset + index }.Data; } } static void Advance(ref int x) => x++;",
+            "public sealed class Reply { public int Data { get; set; } }",
+            admitsAsync: true,
+            admitsUnknownCalls: true
+        );
+
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(OpaqueMembers(subject, lowering).Any(name => name.Contains("Read", StringComparison.Ordinal)), Is.True);
+        }
+    }
+
+    [TestCase("items = null;")]
+    [TestCase("Reset();")]
+    public void AwaitedLocalCallsDeclineReassignedCaptures(string assignment)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<string> Target(string[] items) { return await Read(); "
+                + "async System.Threading.Tasks.Task<string> Read() { await System.Threading.Tasks.Task.Yield(); "
+                + assignment + " return new Reply { Text = items[0] }.Text; } "
+                + (assignment == "Reset();" ? "void Reset() => items = null;" : "") + " }",
+            "public sealed class Reply { public string Text { get; set; } }",
+            admitsAsync: true,
+            admitsUnknownCalls: true
+        );
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [TestCase("ValueTask", "", true)]
+    [TestCase("Task", "", true)]
+    [TestCase("ValueTask", "static int N = System.Environment.TickCount;", false)]
+    public void AsyncExtensionBlocksKeepAnOpaqueCallAndAwait(string task, string initializer, bool admitted)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<string> Target(ISource<int> input) { return await input.ReadAsync(\"data\").ConfigureAwait(false); }",
+            "public interface ISource<T> { } public static class Extensions { " + initializer
+                + " extension<T>(ISource<T> input) { public async System.Threading.Tasks." + task
+                + "<U> ReadAsync<U>(U value) { await System.Threading.Tasks.Task.Yield(); return new U[,] { { value } }[0, 0]; } } }",
+            admitsAsync: true,
+            admitsUnknownCalls: true,
+            languageVersion: Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview
+        );
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var calls = OpaqueMembers(subject, lowering);
+            Assert.That(calls.Count(name => name.Contains("ReadAsync", StringComparison.Ordinal)), Is.EqualTo(1), string.Join(", ", calls));
+            Assert.That(calls.Count(static name => name == "await"), Is.EqualTo(1));
+        }
+    }
+
+    [TestCase("Task")]
+    [TestCase("ValueTask")]
+    public void AsyncExtensionBlocksDoNotIntroduceAnAwaitForTaskForwarding(string task)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "System.Threading.Tasks." + task + "<int> Target(Node n) => n.ReadAsync();",
+            "public class Node { } public static class Extensions { extension(Node n) { public async System.Threading.Tasks."
+                + task + "<int> ReadAsync() { await System.Threading.Tasks.Task.Yield(); return new int[,] { { 1 } }[0, 0]; } } }",
+            admitsAsync: true,
+            admitsUnknownCalls: true,
+            languageVersion: Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview
+        );
+
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(OpaqueMembers(subject, lowering), Has.None.EqualTo("await"));
+    }
+
+    [TestCase("Task", "", true)]
+    [TestCase("ValueTask", "", true)]
+    [TestCase("Task", "_ = State;", false)]
+    [TestCase("ValueTask", "_ = State;", false)]
+    [TestCase("ValueTask", "void Refresh() { _ = factory(); } Refresh();", true)]
+    [TestCase("ValueTask", "void Refresh() { _ = State; } Refresh();", false)]
+    public void AwaitedStaticMethodsRequireAnIndependentInitializer(string task, string access, bool admitted)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<string> Target(System.Func<string> create) { return await Helpers.Use(create).ConfigureAwait(false); }",
+            "public static class Helpers { static readonly int State = System.Environment.TickCount; public static async System.Threading.Tasks."
+                + task + "<T> Use<T>(System.Func<T> factory) { await System.Threading.Tasks.Task.Yield(); "
+                + access + " return factory(); } }",
+            admitsAsync: true,
+            admitsUnknownCalls: true
+        );
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var calls = OpaqueMembers(subject, lowering);
+            Assert.That(calls.Any(name => name.Contains("Use", StringComparison.Ordinal)), Is.True);
+            Assert.That(calls, Does.Contain("await"));
+        }
+    }
+
+    [TestCase("return await Helper.Read(key);", true)]
+    [TestCase("var item = await Helper.Read(key).ConfigureAwait(false); return item;", true)]
+    [TestCase("return await Helper.Read(1);", true)]
+    [TestCase("return await Helper.Read(values[0]);", false)]
+    [TestCase("values[0]++; return await Helper.Read(key);", false)]
+    [TestCase("try { return await Helper.Read(key); } catch { return 0; }", false)]
+    public void ALeadingAwaitCanIncludeImplicitInitialization(string body, bool admitted)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<int> Target(int key, int[] values) { " + body + " }",
+            """
+            public static class Helper
+            {
+                private static readonly int State = System.Environment.TickCount;
+                public static async System.Threading.Tasks.Task<int> Read(int key)
+                {
+                    await System.Threading.Tasks.Task.Yield();
+                    return State + key;
+                }
+            }
+            """,
+            admitsAsync: true,
+            admitsUnknownCalls: true
+        );
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var calls = OpaqueMembers(subject, lowering);
+            Assert.That(calls.Any(name => name.Contains("Read", StringComparison.Ordinal)), Is.True);
+            Assert.That(calls, Does.Contain("await"));
+            Assert.That(lowering.HasUncheckedStaticInitializer, Is.True);
+            Assert.That(lowering.SourceInitializationEffectsComplete, Is.False);
+        }
+    }
+
+    [TestCase("Derived", "Base", true)]
+    [TestCase("Derived", "IValue", true)]
+    [TestCase("Derived", "object", true)]
+    [TestCase("(Derived Item, bool Enabled)", "(Base Data, bool Active)", true)]
+    [TestCase("(Derived Item, bool Enabled)", "(Derived Data, bool Active)", true)]
+    [TestCase("(Converted Item, bool Enabled)", "(Base Data, bool Active)", false)]
+    [TestCase("Converted", "Base", false)]
+    [TestCase("int", "object", false)]
+    public void TupleElementConversionsPreserveAwaitAndRequireBuiltInWidening(string input, string output, bool admitted)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<(" + output + " Item, string Error)> Target(System.Threading.Tasks.Task<("
+                + input + " Value, string Message)> source) => await source;",
+            """
+            public interface IValue { }
+            public class Base { }
+            public sealed class Derived : Base, IValue { }
+            public sealed class Converted
+            {
+                public static implicit operator Base(Converted item) => throw new System.Exception();
+            }
+            """,
+            admitsAsync: true,
+            admitsUnknownCalls: true
+        );
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(OpaqueMembers(subject, lowering).Count(static name => name == "await"), Is.EqualTo(1));
+        }
     }
 
     [TestCase("Run")]

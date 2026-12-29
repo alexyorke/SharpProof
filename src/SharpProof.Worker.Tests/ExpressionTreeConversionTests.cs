@@ -9,6 +9,7 @@ public sealed class ExpressionTreeConversionTests
     private const string Types =
         "using System;\nusing System.Linq.Expressions;\nusing SharpProof.Attributes;\n"
         + "public static class Trees { public static int Count; public static void Keep(object tree) { } "
+        + "public static int Take(Expression<Func<int, bool>> tree) { Console.WriteLine(tree); return 0; } "
         + "public static Expression<Func<int, bool>> Pick(bool b) { if (b) { return null; } return x => x > 0; } "
         + "public static Expression<Func<int, bool>> Over(bool b, int least) { if (b) { return null; } return x => x > least; } }\n";
 
@@ -35,6 +36,22 @@ public sealed class ExpressionTreeConversionTests
     )]
     [TestCase(
         "public static int M(int x) { Contract.Requires(x == 1); Contract.Ensures(Contract.Result<int>() == 1); var before = x; Expression<Func<int, bool>> e = y => y > x; return before; }",
+        "Proven"
+    )]
+    [TestCase(
+        "public static string M(string s) { Contract.Requires(s == \"aaaa\"); Contract.Ensures(Contract.Result<string>() == \"aaaa\"); Expression<Func<int, bool>> e = y => y > s.Length; Trees.Keep(e); return s; }",
+        "Unknown"
+    )]
+    [TestCase(
+        "public static string M(string s) { Contract.Requires(s == \"aaaa\"); Contract.Ensures(Contract.Result<string>() == \"aaaa\"); Trees.Take(y => y > s.Length); return s; }",
+        "Unknown"
+    )]
+    [TestCase(
+        "public static bool M(string s) { Contract.Requires(s == \"aaaa\"); Contract.Ensures(Contract.Result<bool>()); bool before = s == \"aaaa\"; Expression<Func<int, bool>> e = y => y > s.Length; return before; }",
+        "Proven"
+    )]
+    [TestCase(
+        "public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 1); Trees.Take(y => y > s.Length); return 1; }",
         "Proven"
     )]
     public async Task ClaimsOverAnExpressionTree(string member, string outcome)
