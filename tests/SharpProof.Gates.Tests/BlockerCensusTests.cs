@@ -1208,6 +1208,31 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
     }
 
+    [Test]
+    public void AwaitedStructCallsKeepTheResultOfAGenericTask()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System;
+            using System.Threading.Tasks;
+            public readonly record struct Item<T>(T Value)
+            {
+                public async Task<U> Transform<U>(Func<T, Task<U>> callback) => await callback(Value);
+            }
+            public static class Pipeline
+            {
+                public static async Task<U> Run<T,U>(Task<Item<T>> input, Func<T,Task<U>> callback)
+                {
+                    var item = await input.ConfigureAwait(false);
+                    return await item.Transform(callback).ConfigureAwait(false);
+                }
+            }
+            """
+        );
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
     [TestCase("public struct S { public int N; public async System.Threading.Tasks.Task<int> T() { N++; return N; } }", "(lowers exactly)")]
     [TestCase(
         "public struct S { public int N; public async System.Threading.Tasks.ValueTask<int> T() { await System.Threading.Tasks.ValueTask.CompletedTask; return ++N; } }",
@@ -1248,6 +1273,21 @@ public sealed class BlockerCensusTests
     )]
     [TestCase(
         "public struct S { public int N; public async void Fire() { await System.Threading.Tasks.Task.CompletedTask; ++N; } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        """
+        using System;
+        using System.Threading.Tasks;
+        public readonly record struct Result<T>(T Value)
+        {
+            public async Task<Result<T>> Inspect(Func<T, Task> inspect)
+            {
+                await inspect(Value).ConfigureAwait(false);
+                return this;
+            }
+        }
+        """,
         "(lowers exactly)"
     )]
     public void AsyncStructMembersUseTheirStateMachineReceiver(string source, string label)
@@ -1470,6 +1510,148 @@ public sealed class BlockerCensusTests
             "public static class C { public static void Pass(System.AsyncCallback input) { "
                 + "System.GC.KeepAlive(new System.AsyncCallback(input)); } }"
         );
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
+    public void AwaitedLocalResponseCanFollowAMissingValue()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System.Threading.Tasks;
+            public sealed class Response
+            {
+                public string Content { get; set; }
+                public static async Task<Response> Get(Response existing, string[] parts)
+                {
+                    return existing ?? await Read().ConfigureAwait(false);
+                    async Task<Response> Read()
+                    {
+                        await Task.Yield();
+                        return new Response { Content = parts[0] };
+                    }
+                }
+            }
+            """
+        );
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
+    public void AValueCopyAfterAnAsyncDelegateArgumentPrecedesItsInvocation()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System;
+            using System.Threading.Tasks;
+            public struct Counter { public int Value; public void Bump() { Value++; } }
+            public static class C
+            {
+                static Task Run(Func<Task> action, Counter copy) => action();
+                public static async Task M(Counter counter)
+                {
+                    await Run(async () => { await Task.Yield(); counter.Bump(); }, counter);
+                }
+            }
+            """
+        );
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
+    public void AsyncExtensionBlocksCanAwaitAGenericOverload()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            public static class Extensions
+            {
+                extension<T>(IAsyncEnumerable<T> source)
+                {
+                    public async ValueTask<U> ReadAsync<U>(Func<T, int, ValueTask<U>> read)
+                    {
+                        await Task.Yield();
+                        return default(U);
+                    }
+                    public async ValueTask<U> ReadAsync<U>(Func<T, U> read) =>
+                        await source.ReadAsync((item, _) => new ValueTask<U>(read(item))).ConfigureAwait(false);
+                }
+            }
+            """,
+            LanguageVersion.Preview
+        );
+        CompilationAssert.NoErrors(compilation);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
+    public void AwaitedLocalReadsAnInitializedReferenceLocal()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            public sealed class Response
+            {
+                public string Value { get; set; }
+                public static async Task<IReadOnlyList<Response>> Get(string[] input)
+                {
+                    var items = input;
+                    return await Read().ConfigureAwait(false);
+                    async Task<IReadOnlyList<Response>> Read()
+                    {
+                        await Task.Yield();
+                        return new[] { new Response { Value = items[0] } };
+                    }
+                }
+            }
+            """
+        );
+        CompilationAssert.NoErrors(compilation);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
+    public void AwaitedFactoryCanHaveAnUnrelatedStaticInitializer()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System;
+            using System.Threading.Tasks;
+            public static class Helpers
+            {
+                private static readonly int Delay = Environment.TickCount;
+                public static async ValueTask<T> Create<T>(Func<T> factory) where T : class
+                {
+                    await Task.Yield();
+                    T result = null;
+                    Refresh();
+                    return result;
+
+                    void Refresh() { result = factory(); }
+                }
+            }
+            public interface IFactory { ValueTask<object> Create(); }
+            public sealed class Factory : IFactory
+            {
+                private object Build() => new object();
+                async ValueTask<object> IFactory.Create() => await Helpers.Create(Build).ConfigureAwait(false);
+            }
+            """
+        );
+        CompilationAssert.NoErrors(compilation);
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
