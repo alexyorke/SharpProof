@@ -303,6 +303,10 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     if (argument.Parameter?.RefKind == RefKind.Out &&
                         argument.Value is IDiscardOperation or IDeclarationExpressionOperation { Expression: ILocalReferenceOperation { Local.RefKind: RefKind.None } })
                     { continue; }
+                    // Passing the address of a value parameter to a constructor reads nothing.
+                    if (operation is IObjectCreationOperation && argument.Parameter?.RefKind == RefKind.Ref &&
+                        argument.Value is IParameterReferenceOperation { Parameter.RefKind: RefKind.None })
+                    { continue; }
                     return argument.Value;
                 }
                 if (IsEntryInput(argument.Value))
