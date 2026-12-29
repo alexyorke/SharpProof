@@ -461,6 +461,11 @@ public sealed class BlockerCensusTests
         "(lowers exactly)"
     )]
     [TestCase("public static void M(dynamic value) { }", "(lowers exactly)")]
+    [TestCase(
+        "public sealed class Builder { public class Template { public Template(Builder owner, string sql, dynamic parameters) { } } " +
+            "public Template M(string sql, dynamic parameters = null) => new Template(this, sql, (object)parameters); }",
+        "(lowers exactly)"
+    )]
     [TestCase("public class Box { public dynamic Value; public void M(object input) { Value = input; } }", "(lowers exactly)")]
     [TestCase("public sealed class Box { public dynamic Value { get; set; } } public static Box M(string[] input) => new Box { Value = input };", "(lowers exactly)")]
     [TestCase("public sealed class Box { public dynamic Value { get; init; } } public static Box M(object input) => new Box { Value = input };", "(lowers exactly)")]
