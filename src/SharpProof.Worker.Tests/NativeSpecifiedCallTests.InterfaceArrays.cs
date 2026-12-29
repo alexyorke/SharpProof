@@ -7,6 +7,24 @@ namespace SharpProof.Worker.Test;
 
 internal sealed partial class NativeSpecifiedCallTests
 {
+    [Test]
+    public async Task DynamicArrayReferencesKeepObjectVectorAliasesAndNullChecks()
+    {
+        const string parameters = "dynamic[] values, object[] alias";
+        const string requirement = "Contract.Requires(values != null && values == alias); ";
+        await CheckInterfaceArrayContractAsync(
+            parameters,
+            requirement + "Contract.Ensures(Contract.Result<int>() == alias.Length); return values.Length;",
+            WorkerClaimOutcome.Proven
+        );
+        await CheckInterfaceArrayContractAsync(
+            parameters,
+            requirement + "Contract.Ensures(Contract.Result<int>() != alias.Length); return values.Length;",
+            WorkerClaimOutcome.Refuted
+        );
+        await CheckInterfaceArrayEffectsAsync("[DoesNotThrow]", "dynamic[] values", "return values.Length;", false, null, null);
+    }
+
     [TestCase("ICollection")]
     [TestCase("IList")]
     public async Task ArrayBackedCollectionCountProvesLengthAndEffectClaims(string collection)
