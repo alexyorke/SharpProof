@@ -52,11 +52,12 @@ public sealed class VolatileFieldReadLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
     }
 
-    [TestCase("void Target(Cell c) { c.V = 1; }")]
     [TestCase("void Target(Cell c) { c.V++; }")]
     [TestCase("int Target(Cell c) { ref int r = ref c.V; return r; }")]
     [TestCase("int Target(Pair p) { return p.V; }")]
+    [TestCase("void Target(Pair p) { p.V = 1; }")]
     [TestCase("int Target() { return Started.S; }")]
+    [TestCase("void Target() { Started.S = 1; }")]
     [TestCase("int Target() { return Started.Instance.V; }")]
     public void OtherVolatileAccessesStayRefused(string members)
     {
