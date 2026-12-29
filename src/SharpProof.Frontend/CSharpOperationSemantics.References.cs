@@ -19,15 +19,16 @@ internal static partial class CSharpOperationSemantics
 
     internal static bool IsFrameworkTupleType(ITypeSymbol? type)
     {
-        return type is INamedTypeSymbol { IsTupleType: true, TupleElements.Length: >= 2 and <= 7 } tuple &&
-            IsFrameworkSymbol(tuple.OriginalDefinition);
+        return type is INamedTypeSymbol { IsTupleType: true, TupleElements.Length: >= 2 } tuple &&
+            IsFrameworkTupleConstruction(tuple);
     }
 
     internal static bool IsReferenceDomain(ITypeSymbol? type)
     {
         return type?.SpecialType is SpecialType.System_Object or SpecialType.System_String ||
             type?.TypeKind is TypeKind.Class or TypeKind.Interface or TypeKind.Delegate ||
-            type is IArrayTypeSymbol array && array.ElementType is not IArrayTypeSymbol && IsValueDomain(array.ElementType);
+            type is IArrayTypeSymbol array && array.ElementType is not IArrayTypeSymbol &&
+                (IsValueDomain(array.ElementType) || array.IsSZArray && array.ElementType.TypeKind == TypeKind.Dynamic);
     }
 
     internal static IConversionOperation? ReferenceUpcast(IOperation operation)
