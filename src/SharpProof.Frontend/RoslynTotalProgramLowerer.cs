@@ -70,10 +70,10 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         var vector = element.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true };
         if (element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression)
         { return vector && IsCoalescingArrayElement(element.Type); }
-        var underlying = CompilerIdentityBridge.GetNullableUnderlyingType(element.Type);
+        var valueType = CompilerIdentityBridge.GetNullableUnderlyingType(element.Type) ?? (vector ? element.Type : null);
         return element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression &&
-            (vector && element.Type?.SpecialType is SpecialType.System_String or SpecialType.System_Byte or SpecialType.System_Int32 ||
-                CSharpOperationSemantics.IsScalar(underlying) || CSharpOperationSemantics.IsFloatingPoint(underlying));
+            (valueType?.SpecialType == SpecialType.System_String || CSharpOperationSemantics.IsScalar(valueType) ||
+                CSharpOperationSemantics.IsFloatingPoint(valueType));
     }
 
     private bool IsRootBody()
@@ -81,13 +81,14 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         return _calls?.IsRoot(_context.Target) != false;
     }
 
+    private IInvocationOperation? _leadingAwaitedCall;
+
     // A beforefieldinit initializer can run at any point up to the first
-    // access. Only move its unknown effects to a read or construction that is
-    // itself the first observable evaluation. This runs only on the ordinary
-    // CFG path, outside protected regions and inlined callees.
-    private IOperation? LeadingInitialization(ControlFlowGraph graph)
+    // access. Only move its unknown effects to the first observable evaluation.
+    // This runs on the ordinary CFG path, outside protected regions and inlined callees.
+    private IOperation? LeadingOperation(ControlFlowGraph graph)
     {
-        if (_calls?.UnknownInitializerCalls != true || !IsRootBody() || _context.Target.IsAsync ||
+        if (_calls?.UnknownInitializerCalls != true || !IsRootBody() ||
             _context.Target.MethodKind == MethodKind.StaticConstructor ||
             _context.Target.MethodKind == MethodKind.Constructor &&
                 !CSharpOperationSemantics.ChainsToThis(_context.Target, _cancellationToken) &&
@@ -95,7 +96,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     !CSharpOperationSemantics.IsPlainConstructor(_context.Target, _cancellationToken)) ||
             graph.Blocks[0].FallThroughSuccessor?.Destination is not { Predecessors.Length: 1 } first)
         { return null; }
-        IOperation? current = first.BranchValue;
+        var current = first.BranchValue;
         foreach (var operation in first.Operations)
         {
             var expression = operation is IExpressionStatementOperation statement ? statement.Operation : operation;
@@ -120,7 +121,23 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 }
             } assignment)
         { current = assignment.Value; }
-        return LeadingInitialization(current);
+        return current;
+    }
+
+    // A directly awaited opaque call can include the initializer's effects
+    // when argument evaluation only copies scalars already held at entry.
+    private static IInvocationOperation? LeadingAwaitedCall(IOperation? current)
+    {
+        if (current is ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } } assignment)
+        { current = assignment.Value; }
+        return current is IAwaitOperation awaited &&
+            RoslynTotalExpressionLowerer.WithoutConfigureAwait(awaited.Operation) is IInvocationOperation
+            {
+                Instance: null, TargetMethod: { MethodKind: MethodKind.Ordinary, IsStatic: true, IsAsync: true }
+            } call && call.Arguments.All(static argument => argument.Parameter is { RefKind: RefKind.None } &&
+                CSharpOperationSemantics.IsScalar(argument.Value.Type) &&
+                (argument.Value.ConstantValue.HasValue || argument.Value is IParameterReferenceOperation { Parameter.RefKind: RefKind.None }))
+            ? call : null;
     }
 
     private static IOperation? LeadingInitialization(IOperation? current)
@@ -424,6 +441,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             rootClosureFrame = _context.Factory.Variable(frame);
             rootClosureFields = fields.ToImmutable();
         }
+        var leading = LeadingOperation(graph);
+        _leadingAwaitedCall = _context.Target.IsAsync ? LeadingAwaitedCall(leading) : null;
         _expressions = new(_context, _builder, exceptionalExit)
         {
             RootClosure = closure,
@@ -438,7 +457,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             SourceOperator = InlineSourceOperator,
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
             UnknownStaticInitializer = type => _calls?.TryTakeUnknownInitializer(type),
-            LeadingInitialization = LeadingInitialization(graph),
+            LeadingInitialization = _context.Target.IsAsync ? null : LeadingInitialization(leading),
             AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
             RootBody = IsRootBody,
             InConstructionInitializer = InConstructionInitializer,
@@ -831,7 +850,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 _context.RecordFieldCapture(staticFieldCapture.Id, staticField);
                 return block;
             case IFlowCaptureOperation { Value: IFieldReferenceOperation field } fieldCapture
-                when CSharpOperationSemantics.IsSupportedFieldRead(field.Field) && _expressions.IsImplicitThis(field.Instance) &&
+                when (CSharpOperationSemantics.IsSupportedFieldRead(field.Field) && _expressions.IsImplicitThis(field.Instance) ||
+                    _context.IsStoreTargetCapture(fieldCapture.Id) && CSharpOperationSemantics.IsOpenStructConstructor(_context.Target) &&
+                    CSharpOperationSemantics.IsConstructorReadOnlyStore(field.Field, field.Instance, _context.Target, _context.Target.ContainingAssembly)) &&
                     !_context.IsManagedValueReceiverCapture(fieldCapture.Id) && _mergedCaptures?.Contains(fieldCapture.Id) != true:
                 _context.RecordFieldCapture(fieldCapture.Id, field);
                 return block;

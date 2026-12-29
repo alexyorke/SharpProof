@@ -129,14 +129,13 @@ public sealed class BaseConstructorChainAdmissionTests
     }
 
     [Test]
-    public void SynthesizedCopiesAndPositionalRecordConstructorsRemainOutsideTheDirectPath()
+    public void PositionalRecordsNeedTheInitializerPathAndSynthesizedCopiesRemainOutsideIt()
     {
         var token = TestContext.CurrentContext.CancellationToken;
-        var copy = Type("Rec").InstanceConstructors.Single(static method => !method.Parameters.IsEmpty);
-        foreach (var constructor in Type("PositionalRecord").InstanceConstructors.Append(copy))
+        foreach (var constructor in Type("PositionalRecord").InstanceConstructors)
         {
             Assert.That(CSharpOperationSemantics.IsPlainConstructor(constructor, token), Is.False);
-            Assert.That(CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, token), Is.False);
+            Assert.That(CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, token), Is.EqualTo(!constructor.IsImplicitlyDeclared));
         }
     }
 
