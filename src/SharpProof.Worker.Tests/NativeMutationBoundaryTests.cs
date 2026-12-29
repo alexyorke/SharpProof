@@ -12,9 +12,11 @@ internal sealed class NativeMutationBoundaryTests
     [TestCase("System.Action<string>", false, "")]
     [TestCase("System.Action", true, "")]
     [TestCase("string", true, "")]
+    [TestCase("object[][]", false, "")]
+    [TestCase("string[][]", true, "")]
     [TestCase("Carrier<object>.Producer", false, "public interface Carrier<out T> { public delegate T Producer(); }")]
     [TestCase("Holder<object>.Producer", true, "public class Holder<T> { public delegate T Producer(); }")]
-    public async Task DelegateArrayStoreRetainsRuntimeCovariance(string element, bool exact, string additionalSource)
+    public async Task ArrayStoreRetainsRuntimeCovariance(string element, bool exact, string additionalSource)
     {
         ArgumentNullException.ThrowIfNull(additionalSource);
         ArgumentNullException.ThrowIfNull(element);

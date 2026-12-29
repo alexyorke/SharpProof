@@ -17,7 +17,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (ShadowCallSkeleton)
             { return null; }
             var initializer = UnknownStaticInitializer?.Invoke(owner);
-            if (initializer == null && read == LeadingStaticMember)
+            if (initializer == null && read == LeadingInitialization)
             {
                 initializer = Calls?.TryTakeLeadingInitializer(owner);
                 if (initializer != null)

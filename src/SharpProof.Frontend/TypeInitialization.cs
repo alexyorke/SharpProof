@@ -927,7 +927,8 @@ internal static class TypeInitialization
             {
                 IFieldReferenceOperation
                 {
-                    Field.IsStatic: false, Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver }
+                    Field: { IsStatic: false, IsVolatile: false },
+                    Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver }
                 } field => IsOwnerOrSourceBase(createdType, field.Field.ContainingType),
                 IPropertyReferenceOperation
                 {

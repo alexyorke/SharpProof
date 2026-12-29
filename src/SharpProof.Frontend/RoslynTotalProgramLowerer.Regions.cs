@@ -84,7 +84,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 { throw new RegionIncompleteException(detail: "ref local"); }
                 if (!CSharpOperationSemantics.IsValueDomain(local.Type) &&
                     !CSharpOperationSemantics.IsJaggedPatternLocal(local) &&
-                    !CSharpOperationSemantics.IsJaggedResultLocal(local) &&
+                    !CSharpOperationSemantics.IsNestedVectorLocal(local) &&
                     !(local.Type.TypeKind == TypeKind.Dynamic && local.RefKind == RefKind.None))
                 { throw new RegionIncompleteException(detail: "local of " + CompilerIdentityBridge.CreateSymbolDisplay(local.Type.OriginalDefinition)); }
             }
@@ -143,7 +143,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             SourceOperator = InlineSourceOperator,
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
             UnknownStaticInitializer = type => _calls?.TryTakeUnknownInitializer(type),
-            LeadingStaticMember = LeadingStaticRead(graph),
+            LeadingInitialization = _context.Target.IsAsync ? null : LeadingInitialization(LeadingOperation(graph)),
             AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
             RootBody = IsRootBody,
             InConstructionInitializer = InConstructionInitializer,

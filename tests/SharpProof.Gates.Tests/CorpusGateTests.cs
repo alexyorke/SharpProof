@@ -519,12 +519,10 @@ public sealed class CorpusGateTests
         };
         await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(document), TestContext.CurrentContext.CancellationToken);
 
-        Assert.That(
-            (await Assert.ThrowsAsync<InvalidDataException>(
-                async () => await OpenSourceCorpusCatalog.LoadAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken)
-            ))!.Message,
-            Does.Contain(message)
+        var error = await Assert.ThrowsAsync<InvalidDataException>(
+            async () => await OpenSourceCorpusCatalog.LoadAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken)
         );
+        Assert.That(error!.Message, Does.Contain(message));
     }
 
     [Test]
@@ -1162,11 +1160,11 @@ public sealed class CorpusGateTests
                 Is.EquivalentTo(
                     ImmutableDictionaryCapture.Create(
                         ImmutableArray.Create(
-                            new KeyValuePair<string, int>("SP0002", 318),
+                            new KeyValuePair<string, int>("SP0002", 319),
                             new KeyValuePair<string, int>("SP0016", 18),
                             new KeyValuePair<string, int>("SP0045", 9),
                             new KeyValuePair<string, int>("SP0046", 9),
-                            new KeyValuePair<string, int>("SP0047", 77)
+                            new KeyValuePair<string, int>("SP0047", 76)
                         ),
                         static pair => pair.Key,
                         static pair => pair.Value,
