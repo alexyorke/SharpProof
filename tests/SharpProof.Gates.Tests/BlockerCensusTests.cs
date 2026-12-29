@@ -2112,6 +2112,23 @@ public sealed class BlockerCensusTests
     }
 
     [Test]
+    public void ForwardingConstructorUsesThePositionalRecordProperties()
+    {
+        var (compilation, _) = Compile(
+            """
+            public sealed record Point(int X, int Y)
+            {
+                public Point(int n) : this(n, n + 1) { }
+                public int Difference() => Y - X;
+            }
+            """
+        );
+        var entries = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(entries.Single(static entry => entry.Kind == "constructor").Labels, Is.EqualTo(ExactRow));
+    }
+
+    [Test]
     public void RecordConstructorsLowerInstanceInitializersAndChainedCalls()
     {
         var (compilation, _) = Compile(

@@ -324,9 +324,14 @@ internal static partial class CSharpOperationSemantics
             (sourceBase || type.IsRecord) && !HasSourceBaseChain(type, cancellationToken) ||
             type.IsRecord && constructor.IsImplicitlyDeclared && !constructor.Parameters.IsEmpty)
         { return false; }
+        var positional = includeInitializers && type is { TypeKind: TypeKind.Class, IsRecord: true, IsGenericType: false } &&
+            !sourceBase && type.DeclaringSyntaxReferences.Length == 1;
         foreach (var reference in constructor.DeclaringSyntaxReferences)
         {
-            if (reference.GetSyntax(cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax syntax ||
+            var node = reference.GetSyntax(cancellationToken);
+            if (positional && node is Microsoft.CodeAnalysis.CSharp.Syntax.RecordDeclarationSyntax { ParameterList: not null })
+            { continue; }
+            if (node is not Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax syntax ||
                 syntax.Initializer is { } initializer &&
                 !initializer.ThisOrBaseKeyword.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.ThisKeyword) &&
                 initializer.ArgumentList.Arguments.Count != 0 && !sourceBase)
@@ -335,7 +340,8 @@ internal static partial class CSharpOperationSemantics
         foreach (var reference in type.DeclaringSyntaxReferences)
         {
             if (reference.GetSyntax(cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration ||
-                declaration.ParameterList != null || !includeInitializers && HasInstanceMemberInitializer(declaration.Members))
+                declaration.ParameterList != null && !positional ||
+                (!includeInitializers || declaration.ParameterList != null) && HasInstanceMemberInitializer(declaration.Members))
             { return false; }
         }
         return true;
