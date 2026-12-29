@@ -86,8 +86,9 @@ public sealed class CapturedStoreReceiverLoweringTests
     [TestCase("void Target(K k, K c, bool x) { var p = k; p.Q = ((p = c) != null && x) ? 1 : 2; }", true)]
     [TestCase("void Target(bool x) { Held.I.Q = x ? 1 : 2; }", true)]
     [TestCase("void Target(bool x) { Held.I.Z = x ? 1 : 2; }", true)]
-    [TestCase("void Target(bool x) { BeforeFieldInitHeld.I.Q = x ? 1 : 2; }", false)]
-    [TestCase("void Target(bool x) { BeforeFieldInitHeld.I.Z = x ? 1 : 2; }", false)]
+    [TestCase("void Target(bool x) { BeforeFieldInitHeld.I.Q = x ? 1 : 2; }", true, true)]
+    [TestCase("void Target(bool x) { BeforeFieldInitHeld.I.Z = x ? 1 : 2; }", true, true)]
+    [TestCase("void Target(bool x) { System.Console.WriteLine(); BeforeFieldInitHeld.I.Q = x ? 1 : 2; }", false)]
     [TestCase("void Target(System.Func<K> f, bool x) { f().Q = x ? 1 : 2; }", true)]
     [TestCase("void Target(System.Func<K> f, bool x) { f().Z = x ? 1 : 2; }", true)]
     [TestCase("void Target(K k, K j, bool x, bool y) { (x ? k : j).Q = y ? 1 : 2; }", true)]
@@ -97,13 +98,14 @@ public sealed class CapturedStoreReceiverLoweringTests
     [TestCase("void Target(System.Collections.Generic.List<K> d, int i, K j, bool x) { d[i + 1] = x ? j : null; }", true)]
     [TestCase("void Target(System.Collections.Generic.Dictionary<string, K> d, string k, K j) { d[k] ??= j; }", true)]
     [TestCase("void Target(System.ArraySegment<K> s, K j, bool x) { s[0] = x ? j : null; }", false)]
-    [TestCase("void Target(bool x) { BeforeFieldInitHeld.I[0] = x ? 1 : 2; }", false)]
+    [TestCase("void Target(bool x) { BeforeFieldInitHeld.I[0] = x ? 1 : 2; }", true, true)]
     [TestCase(
         "void Target(System.Collections.Generic.Dictionary<K, K> d, K j, bool x) { d[BeforeFieldInitHeld.I] = x ? j : null; }",
         false
     )]
     [TestCase("void Target(K k, bool x) { k.Q += x ? 1 : 2; }", false)]
-    public void AReceiverOfABranchingStoreLowersOnlyWhenItHoldsAReference(string member, bool admitted)
+    public void AReceiverOfABranchingStoreLowersOnlyWhenItHoldsAReference(
+        string member, bool admitted, bool leadingInitialization = false)
     {
         ArgumentNullException.ThrowIfNull(member);
 
@@ -123,6 +125,18 @@ public sealed class CapturedStoreReceiverLoweringTests
         );
 
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (leadingInitialization)
+        {
+            var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions)
+                .OrderBy(static instruction => instruction.Id.Value).ToArray();
+            var initializer = instructions.OfType<IrCallInstruction>().First();
+            var read = instructions.OfType<IrHavocInstruction>().Single(havoc => IrOperationSites.ReadsStaticField(subject.Factory, havoc.Operation));
+            Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, initializer.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(initializer.Id.Value, Is.LessThan(read.Id.Value));
+            Assert.That(instructions.OfType<IrBranchInstruction>().Any(branch => branch.Id.Value > read.Id.Value), Is.True);
+        }
     }
 
     [Test]
