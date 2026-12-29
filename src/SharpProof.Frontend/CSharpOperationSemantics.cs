@@ -20,6 +20,11 @@ internal readonly struct TotalScalarRule(IrTerm value, ImmutableArray<TotalThrow
 
 internal static partial class CSharpOperationSemantics
 {
+    internal static bool IsReadOnlyParameter(this RefKind kind)
+    {
+        return kind is RefKind.In or RefKind.RefReadOnlyParameter;
+    }
+
     internal static bool IsScalar(ITypeSymbol? type)
     {
         return type != null && (type.SpecialType == SpecialType.System_Boolean || TryGetScalarInteger(ScalarSpecialType(type), out _));
