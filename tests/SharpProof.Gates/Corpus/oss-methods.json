@@ -9507,8 +9507,8 @@
       "declarationSha256": "63617faaadd28c932d37f8f9c225606397372a6aa42eeb7bb13f57e619380739",
       "methodName": "IsAndSplitNeeded",
       "mode": "effects",
-      "expectedVerdict": "Unknown",
-      "support": "IntentionallyUnsupported"
+      "expectedVerdict": "Proven",
+      "support": "Supported"
     },
     {
       "id": "OSS0480",
