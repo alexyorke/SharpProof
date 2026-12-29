@@ -660,7 +660,7 @@ internal static partial class CSharpOperationSemantics
         if (compilation == null || creation.Type is not INamedTypeSymbol { DelegateInvokeMethod: { } invoke } ||
             creation.Target is not IMethodReferenceOperation
             {
-                Instance: null, Method: { IsExtensionMethod: true, IsStatic: true, IsExtern: false, ReducedFrom: null } method
+                Instance: null, Method: { IsExtensionMethod: true, IsStatic: true, ReducedFrom: null } method
             } reference || method.Parameters.Length != invoke.Parameters.Length + 1 ||
             method.Parameters[0] is not { RefKind: RefKind.None, Type.IsReferenceType: true } ||
             !compilation.ContainsSyntaxTree(reference.Syntax.SyntaxTree))
@@ -669,10 +669,30 @@ internal static partial class CSharpOperationSemantics
         var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, reference.Syntax.SyntaxTree);
         return model.GetOperation(reference.Syntax) is IMethodReferenceOperation { Instance: { } receiver } original &&
             SymbolEqualityComparer.Default.Equals(method, original.Method) && IsReferenceDomain(receiver.Type) &&
-            receiver is IParameterReferenceOperation or ILocalReferenceOperation or IInstanceReferenceOperation or
-                IFieldReferenceOperation or IPropertyReferenceOperation or IInvocationOperation or
-                IConversionOperation { ConstantValue: { HasValue: true, Value: null } }
+            IsAdmittedExtensionReceiver(receiver, depth: 0)
             ? receiver : null;
+    }
+
+    private static bool IsAdmittedExtensionReceiver(IOperation receiver, int depth)
+    {
+        if (depth > 8)
+        { return false; }
+        return receiver switch
+        {
+            IParameterReferenceOperation or ILocalReferenceOperation or IInstanceReferenceOperation or
+                IFieldReferenceOperation or IPropertyReferenceOperation or IInvocationOperation or
+                IObjectCreationOperation or IArrayElementReferenceOperation or IArrayCreationOperation or
+                ILiteralOperation => true,
+            IParenthesizedOperation parenthesized => IsAdmittedExtensionReceiver(parenthesized.Operand, depth + 1),
+            IConversionOperation { ConstantValue: { HasValue: true, Value: null } } => true,
+            IConversionOperation { OperatorMethod: null, IsTryCast: false } conversion =>
+                IsAdmittedExtensionReceiver(conversion.Operand, depth + 1),
+            ICoalesceOperation coalesce => IsReferenceDomain(coalesce.Value.Type) &&
+                IsReferenceDomain(coalesce.WhenNull.Type) &&
+                IsAdmittedExtensionReceiver(coalesce.Value, depth + 1) &&
+                IsAdmittedExtensionReceiver(coalesce.WhenNull, depth + 1),
+            _ => false
+        };
     }
 
     internal static bool IsInstanceMethodGroupConversion(IDelegateCreationOperation creation)
@@ -682,10 +702,24 @@ internal static partial class CSharpOperationSemantics
             creation.Target is IMethodReferenceOperation
             {
                 Instance: { Type: { IsReferenceType: true } receiverType } receiver,
-                Method: { MethodKind: MethodKind.Ordinary, IsStatic: false, IsExtern: false, IsAbstract: false, IsVirtual: false, IsOverride: false }
+                Method: { IsStatic: false } method
             } &&
-            (receiver is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } ||
-                receiverType.TypeKind is TypeKind.Class or TypeKind.Array or TypeKind.TypeParameter);
+            (method.MethodKind == MethodKind.DelegateInvoke && receiverType.TypeKind == TypeKind.Delegate ||
+                method is { MethodKind: MethodKind.Ordinary, IsAbstract: false, IsVirtual: false, IsOverride: false } &&
+                    (receiver is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } ||
+                        receiverType.TypeKind is TypeKind.Class or TypeKind.Array or TypeKind.TypeParameter or TypeKind.Interface or TypeKind.Delegate));
+    }
+
+    internal static bool IsValueTypeMethodGroupConversion(IDelegateCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } &&
+            creation.Target is IMethodReferenceOperation
+            {
+                Instance: { Type: { IsValueType: true, IsRefLikeType: false } receiverType },
+                Method: { MethodKind: MethodKind.Ordinary, IsStatic: false }
+            } &&
+            receiverType.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
     }
 
     internal static bool IsStaticMethodGroupConversion(IDelegateCreationOperation creation)
@@ -696,7 +730,7 @@ internal static partial class CSharpOperationSemantics
             creation.Target is IMethodReferenceOperation
             {
                 Instance: null,
-                Method: { MethodKind: MethodKind.Ordinary or MethodKind.LocalFunction, IsStatic: true, IsExtern: false, ReducedFrom: null } method
+                Method: { MethodKind: MethodKind.Ordinary or MethodKind.LocalFunction, IsStatic: true, ReducedFrom: null } method
             } &&
             IsUnboundMethodGroup(creation, method);
     }

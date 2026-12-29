@@ -1205,6 +1205,61 @@ public sealed class AnonymousFunctionCreationBranchTests
     }
 
     [Test]
+    public async Task NestedLambdaWithMultiLevelStableCapturesReplaysExactValue()
+    {
+        var (compilation, tree) = Compile(
+            "public static class C { public static int Target(int a) { System.Func<int, System.Func<int, int>> f = x => y => a * 100 + x * 10 + y; return f(2)(3); } }"
+        );
+        var model = compilation.GetSemanticModel(tree);
+        var inner = (await tree.GetRootAsync(Token)).DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().Last();
+        var method = SourceBodyGraphs.BodySymbol(inner, model, Token)!;
+        var factory = new IrFactory();
+        var context = new TotalLoweringContext(factory, method) { Compilation = compilation, AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(inner, method, model, Token, standaloneContext: context);
+
+        Assert.That(graph, Is.Not.Null);
+        Assert.That(context.Inputs, Has.Length.EqualTo(3));
+        Assert.That(context.EntryVariables.Distinct().Count(), Is.EqualTo(3));
+
+        var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, Token, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public async Task LocalFunctionInsideALambdaCreatesItsOwnControlFlowGraph()
+    {
+        var (compilation, tree) = Compile(
+            "public static class C { public static System.Func<int, int> Target() => x => { static int Double(int y) => y + y; return Double(x); }; }"
+        );
+        var model = compilation.GetSemanticModel(tree);
+        var local = (await tree.GetRootAsync(Token)).DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single();
+        var method = SourceBodyGraphs.BodySymbol(local, model, Token)!;
+        var context = new TotalLoweringContext(new IrFactory(), method) { Compilation = compilation };
+        var graph = SourceBodyGraphs.CreateGraph(local, method, model, Token, standaloneContext: context);
+
+        Assert.That(graph, Is.Not.Null);
+        Assert.That(RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, Token, opaqueCalls: true).IsExact, Is.True);
+    }
+
+    [Test]
+    public async Task EventAccessorWithALambdaLowersExactly()
+    {
+        var (compilation, tree) = Compile(
+            "public sealed class C { private System.Action _e; public event System.Action E { add { _e = () => System.GC.KeepAlive(value); } remove { } } }"
+        );
+        var model = compilation.GetSemanticModel(tree);
+        var accessor = (await tree.GetRootAsync(Token)).DescendantNodes().OfType<AccessorDeclarationSyntax>().First();
+        var method = SourceBodyGraphs.BodySymbol(accessor, model, Token)!;
+        var context = new TotalLoweringContext(new IrFactory(), method) { Compilation = compilation, BindsEventAccessorContract = true };
+        context.ModelReceiver();
+        var graph = SourceBodyGraphs.CreateGraph(accessor, method, model, Token, standaloneContext: context);
+
+        Assert.That(graph, Is.Not.Null);
+        Assert.That(RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, Token, opaqueCalls: true).IsExact, Is.True);
+    }
+
+    [Test]
     public async Task LoweringContextRefusesStorageReadAfterItsDelegateIsExposed()
     {
         var (compilation, tree) = Compile(

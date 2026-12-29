@@ -215,6 +215,128 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(allocated.Value, block, allocated.Classification);
     }
 
+    private TotalBodyValue? TryLowerDelegateCreation(IOperation operation, IDelegateCreationOperation creation, IrBlockId block, int depth)
+    {
+        if (RootClosure?.Matches(creation) == true)
+        {
+            if (_context.OwnerCapturedStorage(Spend, Calls).IsDefault)
+            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+            return RootClosureFrame is { } frame ? AllocateCapturedDelegate(operation, frame, block) : AllocateValue(operation, block);
+        }
+        if (AnonymousFunctionCreation.Captures(creation, _context.Compilation, default, out var newShape, out var writesCaptures,
+            out var unreadWrites, out var referenceWrites) is { } captures)
+        {
+            var storage = _context.OwnerCapturedStorage(Spend, Calls);
+            var unresolvedReferenceWrites = referenceWrites.IsEmpty ? ImmutableArray<ISymbol>.Empty
+                : _context.ForgetsCapturedReferences
+                    ? referenceWrites.Where(symbol => !_context.HasForgottenCell(symbol)).ToImmutableArray()
+                    : referenceWrites;
+            var mustBeUnread = unreadWrites.IsEmpty ? unresolvedReferenceWrites
+                : unresolvedReferenceWrites.IsEmpty ? unreadWrites
+                : unreadWrites.AddRange(unresolvedReferenceWrites);
+            if (storage.IsDefault ||
+                !mustBeUnread.IsEmpty && !_context.StorageUnreadAfterExposure(mustBeUnread, storage, Spend) ||
+                captures && !AdmitsCapturedStorage(storage) && !_context.ForgetsCapturedReferences &&
+                !_context.ReferenceStorageUnreadAfterExposure(storage, Spend) &&
+                (writesCaptures || newShape || !AnonymousFunctionCreation.IsUnexposedImmediateReturn(creation, _context.Target, Spend, default)))
+            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+            return LowerAnonymousFunctionCreation(operation, creation, captures, block);
+        }
+        if (_context.CaptureOwner == null &&
+            AnonymousFunctionCreation.LocalFunctionGroupCaptures(creation, _context.Target, _context.Compilation,
+                () => Spend?.Invoke(), default) is { } localCaptures)
+        {
+            var storage = _context.OwnerCapturedStorage(Spend, Calls);
+            return storage.IsDefault || localCaptures && !AdmitsCapturedStorage(storage) &&
+                !_context.ForgetsCapturedReferences && !_context.ReferenceStorageUnreadAfterExposure(storage, Spend)
+                ? Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind)
+                : LowerAnonymousFunctionCreation(operation, creation, localCaptures, block, "method-group");
+        }
+        if (CSharpOperationSemantics.ClosedExtensionReceiver(creation, _context.Compilation) is { } extensionReceiver)
+        {
+            var extMethod = ((IMethodReferenceOperation)creation.Target).Method;
+            var extOwner = extMethod.ContainingType;
+            var bound = DelegateBinding?.Invoke(extMethod) == true;
+            var noInit = bound || extOwner.StaticConstructors.Length == 0 ||
+                !ShadowCallSkeleton && TypeInitializationFree?.Invoke(extOwner) == true;
+            if (noInit || AllowOpaqueCalls && !ShadowCallSkeleton)
+            {
+                var receiver = LowerExtensionReceiver(extensionReceiver, block, depth + 1);
+                if (!receiver.Classification.IsExact)
+                { return Approximate(operation, receiver.Continuation, receiver.Classification.Abstention); }
+                if (!noInit)
+                { return LowerInitializingMethodGroup(operation, creation, receiver.Continuation); }
+                return CSharpOperationSemantics.DelegateValueIsErased(creation, _context.Compilation)
+                    ? new(_factory.Null(_context.Type(operation.Type)), receiver.Continuation, receiver.Classification)
+                    : AllocateCapturedDelegate(operation, receiver.Value, receiver.Continuation);
+            }
+        }
+        if (CSharpOperationSemantics.IsValueTypeMethodGroupConversion(creation))
+        { return LowerValueTypeDelegateCreation(operation, creation, block, depth); }
+        if (CSharpOperationSemantics.IsExplicitDelegateCreation(creation) ||
+            CSharpOperationSemantics.IsInstanceMethodGroupConversion(creation) ||
+            CSharpOperationSemantics.IsDispatchedMethodGroupConversion(creation) ||
+            creation is { Type.TypeKind: TypeKind.Delegate, Syntax: Microsoft.CodeAnalysis.CSharp.Syntax.BaseObjectCreationExpressionSyntax } &&
+                SymbolEqualityComparer.Default.Equals(creation.Type, creation.Target.Type))
+        { return LowerExplicitDelegateCreation(operation, creation, block, depth); }
+        if (CSharpOperationSemantics.IsStaticMethodGroupConversion(creation) &&
+            ((IMethodReferenceOperation)creation.Target).Method is var groupMethod &&
+            groupMethod.ContainingType is var groupOwner)
+        {
+            if (!groupMethod.IsAbstract && !groupMethod.IsVirtual &&
+                (groupOwner.StaticConstructors.Length == 0 || !ShadowCallSkeleton && TypeInitializationFree?.Invoke(groupOwner) == true))
+            { return LowerAnonymousFunctionCreation(operation, creation, captures: false, block, "method-group"); }
+            if (AllowOpaqueCalls && !ShadowCallSkeleton)
+            { return LowerInitializingMethodGroup(operation, creation, block); }
+        }
+        return null;
+    }
+
+    private TotalBodyValue LowerExtensionReceiver(IOperation receiver, IrBlockId block, int depth)
+    {
+        if (receiver is IParenthesizedOperation parenthesized)
+        { return LowerExtensionReceiver(parenthesized.Operand, block, depth + 1); }
+        if (receiver is ICoalesceOperation coalesce)
+        {
+            var left = LowerExtensionReceiver(coalesce.Value, block, depth + 1);
+            if (!left.Classification.IsExact)
+            { return left; }
+            var site = _context.Site(coalesce);
+            var type = _context.Type(coalesce.Type);
+            var merged = _context.Temporary(type);
+            var nonNull = _builder!.CreateBlock("coalesce:value");
+            var whenNull = _builder.CreateBlock("coalesce:null");
+            var join = _builder.CreateBlock("coalesce:join");
+            _builder.Branch(left.Continuation, site,
+                _factory.Binary(IrBinaryOperator.Equal, left.Value, _factory.Null(left.Value.Type)), whenNull, nonNull);
+            _builder.Assign(nonNull, site, merged, left.Value.Type == type ? left.Value : _factory.Cast(type, left.Value));
+            _builder.Goto(nonNull, site, join);
+            var right = LowerExtensionReceiver(coalesce.WhenNull, whenNull, depth + 1);
+            if (!right.Classification.IsExact)
+            { return right; }
+            _builder.Assign(right.Continuation, site, merged, right.Value.Type == type ? right.Value : _factory.Cast(type, right.Value));
+            _builder.Goto(right.Continuation, site, join);
+            return new(_factory.Variable(merged), join, FrontendSubsetClassification.Exact);
+        }
+        return LowerBodyValue(receiver, block, depth + 1);
+    }
+
+    private TotalBodyValue LowerValueTypeDelegateCreation(IOperation operation, IDelegateCreationOperation delegateCreation, IrBlockId block, int depth)
+    {
+        var target = (IMethodReferenceOperation)delegateCreation.Target;
+        var instance = target.Instance!;
+        if (instance is not IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
+        {
+            var receiver = LowerBodyValue(instance, block, depth + 1);
+            if (!receiver.Classification.IsExact)
+            { return Approximate(operation, receiver.Continuation, receiver.Classification.Abstention); }
+            block = receiver.Continuation;
+        }
+        return CSharpOperationSemantics.DelegateValueIsErased(delegateCreation, _context.Compilation)
+            ? new(_factory.Null(_context.Type(operation.Type)), block, FrontendSubsetClassification.Exact)
+            : AllocateValue(operation, block);
+    }
+
     private TotalBodyValue LowerExplicitDelegateCreation(IOperation operation, IDelegateCreationOperation delegateCreation, IrBlockId block, int depth)
     {
         var erased = CSharpOperationSemantics.DelegateValueIsErased(delegateCreation, _context.Compilation);
