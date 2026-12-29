@@ -2,8 +2,10 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    private static bool IsNonThrowingOpaqueOperator(IOperation operation)
+    private bool IsNonThrowingOpaqueOperator(IOperation operation)
     {
+        if (AllowOpaqueCalls && CSharpOperationSemantics.IsNativeBitwiseOperation(operation))
+        { return true; }
         return operation switch
         {
             IBinaryOperation binary => CSharpOperationSemantics.IsFloatingBinary(binary) ||
@@ -51,6 +53,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalScalarRule IncrementRule(IIncrementOrDecrementOperation operation, IrTerm old, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (AllowOpaqueCalls && operation is
+            {
+                IsLifted: false, OperatorMethod: null,
+                Type: { IsNativeIntegerType: true, SpecialType: SpecialType.System_IntPtr or SpecialType.System_UIntPtr } type,
+                Target.Type: { IsNativeIntegerType: true } target
+            } && type.SpecialType == target.SpecialType && old.Type == _context.Type(type))
+        {
+            // The opaque value may be at an endpoint on either supported pointer width.
+            ImmutableArray<TotalThrow> faults = operation.IsChecked
+                ? [new(IrExceptionKind.Overflow, Unknown(operation, block))]
+                : [];
+            return new(Unknown(operation, block, old.Type), faults, FrontendSubsetClassification.Exact);
+        }
         if (CSharpOperationSemantics.IsDecimalIncrement(operation))
         { return DecimalRule(operation, old.Type, [IrExceptionKind.Overflow], block); }
         return CSharpOperationSemantics.IsFloatingIncrement(operation)
