@@ -68,6 +68,10 @@ internal sealed class TypeInitializerEffectTests
     [TestCase(
         "private static readonly System.Collections.ObjectModel.ReadOnlyDictionary<int, int> Map = new(new System.Collections.Generic.Dictionary<int, int> { { 1, 2 } });"
     )]
+    [TestCase("private static readonly System.Threading.Tasks.TaskScheduler DefaultScheduler = System.Threading.Tasks.TaskScheduler.Default;")]
+    [TestCase("private static readonly System.Net.Http.HttpMethod Verb = System.Net.Http.HttpMethod.Get;")]
+    [TestCase("private static readonly System.Net.IPAddress Loopback = System.Net.IPAddress.Loopback;")]
+    [TestCase("private static readonly System.Guid Id = new System.Guid(\"01234567-89ab-cdef-0123-456789abcdef\");")]
     [TestCase(
         "private static readonly System.Collections.Immutable.ImmutableHashSet<string> Names = System.Collections.Immutable.ImmutableHashSet.Create(System.StringComparer.Ordinal, \"a\");"
     )]
