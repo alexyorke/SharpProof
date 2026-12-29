@@ -527,6 +527,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     }
 
     [Test]
+    [NonParallelizable]
     public async Task LauncherDistinguishesValidFailedAndMalformedResponses()
     {
         var manifest = new WorkerClaimManifest();

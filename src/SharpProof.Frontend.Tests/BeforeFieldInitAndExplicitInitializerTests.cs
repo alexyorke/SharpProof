@@ -238,6 +238,14 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             public int CallWithStatic(int x) { _ = s_token; return Virt(ref x); }
         }
 
+        public sealed class SafeBeforeInitBuilder
+        {
+            private static readonly int s_token = Side.Touch();
+            public int Value { get; }
+            public SafeBeforeInitBuilder(int value) { Value = value; }
+            public SafeBeforeInitBuilder WithValue(int value) => value == Value ? this : new SafeBeforeInitBuilder(value);
+        }
+
         public struct ExplicitInitStruct
         {
             static ExplicitInitStruct() { Side.Touch(); }
@@ -323,15 +331,19 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         }
     }
 
+    [TestCase("SafeBeforeInitBuilder Target(int[] a, SafeBeforeInitBuilder s, int x) { int n = a[0]; return s.WithValue(x + n); }", true)]
     [TestCase("int Target(BeforeInitClass c, int x) => c.PlainMethod(x);", true)]
     [TestCase("int Target(BeforeInitClass c) => c.UnmodeledMethod();", true)]
     [TestCase("int Target(BeforeInitClass c, int x) => c.PartialMethod(x);", true)]
-    [TestCase("int Target(BeforeInitClass c) => c.CallsStaticField();", false)]
+    [TestCase("int Target(BeforeInitClass c) => c.CallsStaticField();", true)]
+    [TestCase("int Target(BeforeInitClass c, int[] a) { int n = a[0]; return n + c.CallsStaticField(); }", false)]
     [TestCase("int Target(BeforeInitStruct s, int x) => s.Compute(x);", true)]
     [TestCase("int Target(BeforeInitStruct s) => s.UnmodeledCompute();", true)]
-    [TestCase("int Target(BeforeInitStruct s) => s.ReadStatic();", false)]
+    [TestCase("int Target(BeforeInitStruct s) => s.ReadStatic();", true)]
+    [TestCase("int Target(BeforeInitStruct s, int[] a) { int n = a[0]; return n + s.ReadStatic(); }", false)]
     [TestCase("int Target(UnmodeledBeforeInitStruct s) => s.Compute();", true)]
-    [TestCase("int Target(UnmodeledBeforeInitStruct s) => s.ReadStatic();", false)]
+    [TestCase("int Target(UnmodeledBeforeInitStruct s) => s.ReadStatic();", true)]
+    [TestCase("int Target(UnmodeledBeforeInitStruct s, int[] a) { int n = a[0]; return n + s.ReadStatic(); }", false)]
     [TestCase("int Target(ref BeforeInitRefStruct s) => s.Compute();", true)]
     [TestCase("int Target(ref BeforeInitRefStruct s) => s.ReadStatic();", false)]
     [TestCase("System.Threading.Tasks.Task<int> Target(BeforeInitClass c) => c.DetachedSafeAsync();", true)]
@@ -438,6 +450,15 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             public static ExplicitConstruction Create() => new ExplicitConstruction();
         }
 
+        public sealed class SafeExplicitConstruction
+        {
+            private static readonly int s_token = Side.Touch();
+            public int Value { get; }
+            public SafeExplicitConstruction(int value) { Value = value; }
+            public SafeExplicitConstruction WithValue(int value) => value == Value ? this : new SafeExplicitConstruction(value);
+            public static SafeExplicitConstruction Create(int value) => new SafeExplicitConstruction(value);
+        }
+
         public static class ExplicitHelpers
         {
             static ExplicitHelpers() { Side.Touch(); }
@@ -461,8 +482,10 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target(string s) => s.Extension();", true)]
     [TestCase("int Target(int x) => StaticHelpers.Count(x, 2);", true)]
     [TestCase("int Target() => StaticHelpers.ReadsField();", true)]
-    [TestCase("int Target() => StaticHelpers.WritesField();", false)]
-    [TestCase("int Target() => StaticHelpers.ReadsAuto();", false)]
+    [TestCase("int Target(int[] a) { int n = a[0]; return n + StaticHelpers.WritesField(); }", false)]
+    [TestCase("int Target(int[] a) { int n = a[0]; return n + StaticHelpers.ReadsAuto(); }", false)]
+    [TestCase("int Target() => StaticHelpers.WritesField();", true)]
+    [TestCase("int Target() => StaticHelpers.ReadsAuto();", true)]
     [TestCase("int Target() => StaticHelpers.Auto;", true)]
     [TestCase("int Target() => StaticHelpers.ReadsProperty;", true)]
     [TestCase("int Target() => StaticHelpers.FreeGetter;", true)]
@@ -470,12 +493,17 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target(int x) => StaticHelpers.CallsSameType(x);", true)]
     [TestCase("int Target(int x) => StaticHelpers.CallsAcrossTypes(x);", true)]
     [TestCase("Factory Target(int x) => Factory.Create(x);", true)]
-    [TestCase("Factory Target() => Factory.ReadStatic();", false)]
-    [TestCase("Initializer Target() => Initializer.Create();", false)]
-    [TestCase("ExplicitConstruction Target() => ExplicitConstruction.Create();", false)]
-    [TestCase("int Target() => StaticHelpers.CallsViaFieldReader();", false)]
-    [TestCase("int Target() => StaticHelpers.CallsExplicit();", false)]
-    [TestCase("int Target(int x) => StaticHelpers.Repeats(x);", false)]
+    [TestCase("Factory Target(int[] a) { _ = a[0]; return Factory.ReadStatic(); }", false)]
+    [TestCase("Initializer Target(int[] a) { _ = a[0]; return Initializer.Create(); }", false)]
+    [TestCase("ExplicitConstruction Target(int[] a) { _ = a[0]; return ExplicitConstruction.Create(); }", false)]
+    [TestCase("SafeExplicitConstruction Target(int[] a, int x) { int n = a[0]; return SafeExplicitConstruction.Create(x + n); }", true)]
+    [TestCase("int Target(int[] a) { int n = a[0]; return n + StaticHelpers.CallsViaFieldReader(); }", false)]
+    [TestCase("int Target(int[] a) { int n = a[0]; return n + StaticHelpers.CallsExplicit(); }", false)]
+    [TestCase("int Target(int[] a, int x) { int n = a[0]; return n + StaticHelpers.Repeats(x); }", false)]
+    [TestCase("int Target() => StaticHelpers.CallsViaFieldReader();", true)]
+    [TestCase("int Target() => StaticHelpers.CallsExplicit();", true)]
+    [TestCase("int Target(int x) => StaticHelpers.Repeats(x);", true)]
+    [TestCase("int Target(int x) { int y = StaticHelpers.WritesField(); if (y < 0) throw new System.InvalidOperationException(); return y + x; }", true)]
     [TestCase("int Target(int x) => Enclosing.Nested.Plain(x);", false)]
     public void BeforeFieldInitStaticMethodsLowerWhenTheyReachNoStaticState(string member, bool admitted)
     {
@@ -713,39 +741,39 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         }
     }
 
-    [TestCase("int Target(BeforeInitClass c, int x) => c.PlainMethod(x);", true)]
-    [TestCase("int Target(BeforeInitClass c, int x) => c.PartialMethod(x);", true)]
-    [TestCase("int Target(BeforeInitClass c) => c.CallsBasePropSafe();", true)]
-    [TestCase("int Target(BeforeInitClass c) => c.CallsBasePropUnsafe();", false)]
-    [TestCase("int Target(BeforeInitClass c) => c.CallsMethodGroupSafe();", true)]
-    [TestCase("int Target(BeforeInitClass c) => c.CallsMethodGroupUnsafe();", false)]
-    [TestCase("int Target(BeforeInitClass c, CompoundOpStruct s) => c.UsesCompoundOperator(s);", false)]
-    [TestCase("int Target(BeforeInitClass c, CompoundOpStruct s) => c.UsesIncrementOperator(s);", false)]
-    [TestCase("int Target(BeforeInitClass c) => c.UsesCoalesceSafe();", true)]
-    [TestCase("int Target(BeforeInitClass c) => c.UsesCoalesceUnsafe();", false)]
-    [TestCase("int Target(BeforeInitClass c) => c.UsesRefPropWrite();", true)]
-    [TestCase("int Target(BeforeInitClass c, System.Action h) => c.UsesFieldEvent(h);", true)]
-    [TestCase("int Target(BeforeInitClass c, System.Action h) => c.UsesCustomSafeEvent(h);", true)]
-    [TestCase("int Target(BeforeInitClass c, System.Action h) => c.UsesCustomUnsafeEvent(h);", false)]
-    [TestCase("int Target(BeforeInitClass c, SafeEnumStruct e) => c.UsesForEachSafe(e);", true)]
-    [TestCase("int Target(BeforeInitClass c, UnsafeEnumStruct e) => c.UsesForEachUnsafe(e);", false)]
-    [TestCase("int Target(BeforeInitClass c, int[] a) => c.UsesForEachArray(a);", true)]
-    [TestCase("System.Threading.Tasks.Task<int> Target(BeforeInitClass c, SafeAwaiter a) => c.UsesAwaitSafe(a);", true)]
-    [TestCase("System.Threading.Tasks.Task<int> Target(BeforeInitClass c, UnsafeAwaiter a) => c.UsesAwaitUnsafe(a);", false)]
-    [TestCase("int Target(BeforeInitClass c, SafeDisposable d) => c.UsesUsingSafe(d);", true)]
-    [TestCase("int Target(BeforeInitClass c, UnsafeDisposable d) => c.UsesUsingUnsafe(d);", false)]
-    [TestCase("int Target(BeforeInitClass c) => c.UsesUsingDeclSafe();", true)]
-    [TestCase("int Target(BeforeInitClass c, UnsafeDisposable d) => c.UsesUsingDeclUnsafe(d);", false)]
-    [TestCase("int Target(BeforeInitClass c, System.IDisposable d) => c.UsesUsingClass(d);", true)]
-    [TestCase("int Target(BeforeInitClass c, SafeDeconstructable d) => c.UsesPatternDeconstructSafe(d);", true)]
-    [TestCase("int Target(BeforeInitClass c, UnsafeDeconstructable d) => c.UsesPatternDeconstructUnsafe(d);", false)]
-    [TestCase("int Target(BeforeInitClass c) => c.UsesTupleDeconstruct();", true)]
-    [TestCase("int Target(BeforeInitClass c, SafeDeconstructable d) => c.UsesCustomDeconstruct(d);", false)]
-    [TestCase("int Target(BeforeInitClass c, SafeIndexerHost h, string s, int[] a) => c.UsesImplicitIndexerSafe(h, s, a);", true)]
-    [TestCase("int Target(BeforeInitClass c, UnsafeIndexerHost h) => c.UsesImplicitIndexerUnsafe(h);", false)]
-    [TestCase("int Target(BeforeInitClass c) => c.UsesNewTypeParam<object>();", false)]
-    [TestCase("int Target(BeforeInitClass c, QueryBox a) => c.UsesQuery(a);", false)]
-    [TestCase("int Target(BeforeInitClass c) => c.CallsExternProp;", false)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c, int x) { int n = arr[0]; return n + c.PlainMethod(x); }", true)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c, int x) { int n = arr[0]; return n + c.PartialMethod(x); }", true)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c) { int n = arr[0]; return n + c.CallsBasePropSafe(); }", true)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c) { int n = arr[0]; return n + c.CallsBasePropUnsafe(); }", false)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c) { int n = arr[0]; return n + c.CallsMethodGroupSafe(); }", true)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c) { int n = arr[0]; return n + c.CallsMethodGroupUnsafe(); }", false)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c, CompoundOpStruct s) { int n = arr[0]; return n + c.UsesCompoundOperator(s); }", false)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c, CompoundOpStruct s) { int n = arr[0]; return n + c.UsesIncrementOperator(s); }", false)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c) { int n = arr[0]; return n + c.UsesCoalesceSafe(); }", true)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c) { int n = arr[0]; return n + c.UsesCoalesceUnsafe(); }", false)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c) { int n = arr[0]; return n + c.UsesRefPropWrite(); }", true)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c, System.Action h) { int n = arr[0]; return n + c.UsesFieldEvent(h); }", true)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c, System.Action h) { int n = arr[0]; return n + c.UsesCustomSafeEvent(h); }", true)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c, System.Action h) { int n = arr[0]; return n + c.UsesCustomUnsafeEvent(h); }", false)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c, SafeEnumStruct e) { int n = arr[0]; return n + c.UsesForEachSafe(e); }", true)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c, UnsafeEnumStruct e) { int n = arr[0]; return n + c.UsesForEachUnsafe(e); }", false)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c, int[] a) { int n = arr[0]; return n + c.UsesForEachArray(a); }", true)]
+    [TestCase("System.Threading.Tasks.Task<int> Target(int[] arr, BeforeInitClass c, SafeAwaiter a) { _ = arr[0]; return c.UsesAwaitSafe(a); }", true)]
+    [TestCase("System.Threading.Tasks.Task<int> Target(int[] arr, BeforeInitClass c, UnsafeAwaiter a) { _ = arr[0]; return c.UsesAwaitUnsafe(a); }", false)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c, SafeDisposable d) { int n = arr[0]; return n + c.UsesUsingSafe(d); }", true)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c, UnsafeDisposable d) { int n = arr[0]; return n + c.UsesUsingUnsafe(d); }", false)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c) { int n = arr[0]; return n + c.UsesUsingDeclSafe(); }", true)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c, UnsafeDisposable d) { int n = arr[0]; return n + c.UsesUsingDeclUnsafe(d); }", false)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c, System.IDisposable d) { int n = arr[0]; return n + c.UsesUsingClass(d); }", true)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c, SafeDeconstructable d) { int n = arr[0]; return n + c.UsesPatternDeconstructSafe(d); }", true)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c, UnsafeDeconstructable d) { int n = arr[0]; return n + c.UsesPatternDeconstructUnsafe(d); }", false)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c) { int n = arr[0]; return n + c.UsesTupleDeconstruct(); }", true)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c, SafeDeconstructable d) { int n = arr[0]; return n + c.UsesCustomDeconstruct(d); }", false)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c, SafeIndexerHost h, string s, int[] a) { int n = arr[0]; return n + c.UsesImplicitIndexerSafe(h, s, a); }", true)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c, UnsafeIndexerHost h) { int n = arr[0]; return n + c.UsesImplicitIndexerUnsafe(h); }", false)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c) { int n = arr[0]; return n + c.UsesNewTypeParam<object>(); }", false)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c, QueryBox a) { int n = arr[0]; return n + c.UsesQuery(a); }", false)]
+    [TestCase("int Target(int[] arr, BeforeInitClass c) { int n = arr[0]; return n + c.CallsExternProp; }", false)]
     public void HardenedBeforeFieldInitScanChecksEveryImplicitOperation(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
