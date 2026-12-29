@@ -76,7 +76,8 @@ internal static partial class CSharpOperationSemantics
         return HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
             field.ContainingType.IsReferenceType && !field.IsVolatile && (!field.IsReadOnly || initializing) && !field.IsConst &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsFloatingPoint(field.Type) ||
-                simpleAssignment && IsStructFieldType(field.Type) && !IsModeledStruct(field.Type)) &&
+                simpleAssignment && IsStructFieldType(field.Type) &&
+                    (!IsModeledStruct(field.Type) || !field.IsStatic && field.Type is INamedTypeSymbol { IsReadOnly: true })) &&
             (!field.IsStatic || field.ContainingType.StaticConstructors.Length == 0);
     }
 
@@ -119,7 +120,7 @@ internal static partial class CSharpOperationSemantics
                 Name: "StructLayoutAttribute", ContainingNamespace: { Name: "InteropServices" }
             }))
         { return false; }
-        if ((!named.IsReadOnly || named.IsRecord) && named.DeclaringSyntaxReferences.Any(static reference =>
+        if (!named.IsReadOnly && named.DeclaringSyntaxReferences.Any(static reference =>
             reference.GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax { ParameterList: null }))
         { return false; }
         foreach (var member in named.GetMembers())

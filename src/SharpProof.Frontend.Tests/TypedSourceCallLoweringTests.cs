@@ -60,6 +60,17 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(writes, Has.Exactly(1).Items);
     }
 
+    [TestCase("public readonly record struct Box(int Value);", "return new Box(7).Value;", 7)]
+    [TestCase(
+        "public readonly record struct Box(int Value); public sealed class Holder { public Box Item; public Holder(int n) { Item = new(n); } }",
+        "var holder = new Holder(3); var before = holder.Item; holder.Item = new Box(4); return before.Value * 10 + holder.Item.Value;",
+        34
+    )]
+    [TestCase(
+        "public readonly record struct Box(int Left, int Right) { public Box(int n) : this(Right: n++, Left: n++) { } }",
+        "var box = new Box(3); return box.Left * 10 + box.Right;",
+        43
+    )]
     [TestCase("public readonly record struct Box { public int Value { get; } public Box(int x) { Value=x; } }", "return new Box(6).Value;", 6)]
     [TestCase(
         "public readonly record struct Box { public int Value { get; } = 2; public Box(Box source) { Value = Value + source.Value; } }",

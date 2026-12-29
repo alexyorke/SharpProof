@@ -594,6 +594,10 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private ImmutableArray<IFieldSymbol> PositionalFields(IMethodSymbol method)
     {
+        // Delegated struct construction must account for every storage slot.
+        if (method.ContainingType.TypeKind == TypeKind.Struct &&
+            method.ContainingType.GetMembers().Count(static member => member is IFieldSymbol { IsStatic: false }) != method.Parameters.Length)
+        { return default; }
         var fields = ImmutableArray.CreateBuilder<IFieldSymbol>(method.Parameters.Length);
         foreach (var parameter in method.Parameters)
         {

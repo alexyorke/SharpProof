@@ -324,8 +324,8 @@ internal static partial class CSharpOperationSemantics
             (sourceBase || type is { IsRecord: true, TypeKind: TypeKind.Class }) && !HasBaseChain(type, cancellationToken, allowMetadataBase) ||
             type.IsRecord && constructor.IsImplicitlyDeclared && !constructor.Parameters.IsEmpty)
         { return false; }
-        var positional = includeInitializers && type is { TypeKind: TypeKind.Class, IsRecord: true, IsGenericType: false } &&
-            !sourceBase && type.DeclaringSyntaxReferences.Length == 1;
+        var positional = includeInitializers && type is { IsRecord: true, IsGenericType: false } &&
+            (type.TypeKind == TypeKind.Class || type.IsReadOnly) && !sourceBase && type.DeclaringSyntaxReferences.Length == 1;
         foreach (var reference in constructor.DeclaringSyntaxReferences)
         {
             var node = reference.GetSyntax(cancellationToken);
