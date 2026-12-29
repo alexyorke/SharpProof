@@ -574,6 +574,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
         {
             ArgumentNullException.ThrowIfNull(arguments);
             var startInfo = ProcessRunner.CreateStartInfo(_root, "dotnet", arguments);
+            startInfo.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+            startInfo.Environment["DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER"] = "1";
             var result = await ProcessRunner.RunCapturedAsync(startInfo, TestContext.CurrentContext.CancellationToken);
             return new BuildResult(result.ExitCode, result.CombinedOutput);
         }
@@ -663,6 +665,11 @@ public sealed partial class WorkerMsBuildIntegrationTests
                   </Target>
                 </Project>
                 """;
+        }
+
+        internal static Task WarmUpAsync()
+        {
+            return s_projectTemplate.Value;
         }
 
         internal static void DisposeSharedCompilerPayload()

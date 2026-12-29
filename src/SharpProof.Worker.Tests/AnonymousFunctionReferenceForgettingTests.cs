@@ -44,6 +44,12 @@ public sealed class AnonymousFunctionReferenceForgettingTests
         "Contract.Result<int>() == 0"
     )]
     [TestCase("bool", "int? maybe = 1; Action a = () => GC.KeepAlive(maybe); num(a); return maybe == 1;", "Contract.Result<bool>()")]
+    [TestCase("bool", "var box = new Box(); Action a = () => { box = null; }; num(a); return box != null;", "Contract.Result<bool>()")]
+    [TestCase(
+        "bool",
+        "var box = new Box(); int Local(int y) => box == null ? y : 0; Func<int, int> f = Local; num(() => f(1)); return box != null;",
+        "Contract.Result<bool>()"
+    )]
     [TestCase("bool", "return Make(num, true) != null;", "Contract.Result<bool>()")]
     [TestCase("bool", ExposedLocal + "var first = box; num(Use); return first == box;", "Contract.Result<bool>()")]
     [TestCase("int", ExposedLocal + "box.Value = 0; num(Use); return box.Value;", "Contract.Result<int>() == 0")]

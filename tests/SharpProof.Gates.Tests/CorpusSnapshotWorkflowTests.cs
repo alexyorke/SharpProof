@@ -6,7 +6,7 @@ using SharpProof.Gates.Corpus;
 namespace SharpProof.Gates.Test;
 
 [TestFixture]
-[NonParallelizable]
+[Parallelizable(ParallelScope.Children)]
 public sealed class CorpusSnapshotWorkflowTests
 {
     [Test]
@@ -59,6 +59,7 @@ public sealed class CorpusSnapshotWorkflowTests
     }
 
     [Test]
+    [NonParallelizable]
     public async Task SnapshotUpdateReproducesTheReviewedCanonicalSnapshot()
     {
         using var temporary = new TempDirectory("SharpProof-snapshot-update-");

@@ -15,9 +15,15 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Package.Test;
 
 [TestFixture]
-[NonParallelizable]
+[Parallelizable(ParallelScope.Children)]
 public sealed partial class WorkerMsBuildIntegrationTests
 {
+    [OneTimeSetUp]
+    public Task WarmUpSharedCompilerPayloadAsync()
+    {
+        return ConsumerProject.WarmUpAsync();
+    }
+
     [OneTimeTearDown]
     public void DisposeSharedCompilerPayload()
     {
@@ -375,6 +381,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     }
 
     [Test]
+    [NonParallelizable]
     public async Task InheritedStartupHookCannotRunInsideWorker()
     {
         await RequireContainerWorkerAsync();

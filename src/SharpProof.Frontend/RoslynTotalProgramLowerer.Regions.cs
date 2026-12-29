@@ -132,6 +132,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         _compilerElision.RestoreCompilerElidedReachability(filterRegions.ToImmutable());
         _regionExceptionalExit = RegionBlock("exceptional:exit");
         EmitRootExceptionalExit(_regionExceptionalExit, structural, graph.OriginalOperation);
+        var leading = LeadingOperation(graph);
+        _leadingAwaitedCall = _context.Target.IsAsync ? LeadingAwaitedCall(leading) : null;
         _expressions = new(_context, _builder, _regionExceptionalExit)
         {
             ElementAliasLocals = aliases,
@@ -143,8 +145,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             SourceOperator = InlineSourceOperator,
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
             UnknownStaticInitializer = type => _calls?.TryTakeUnknownInitializer(type),
-            // Constructions keep the ordinary-path rule; only a static access leads here.
-            LeadingInitialization = _context.Target.IsAsync ? null : LeadingInitialization(LeadingOperation(graph)) as IMemberReferenceOperation,
+            LeadingInitialization = _context.Target.IsAsync ? null : LeadingInitialization(leading),
             AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
             RootBody = IsRootBody,
             InConstructionInitializer = InConstructionInitializer,

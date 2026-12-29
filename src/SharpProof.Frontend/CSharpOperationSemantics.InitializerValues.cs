@@ -34,6 +34,9 @@ internal static partial class CSharpOperationSemantics
         "M:System.DateTime.#ctor(System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32)",
         "M:System.DateTime.#ctor(System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.DateTimeKind)",
         DateTimeOffsetConstructor,
+        "M:System.Guid.#ctor(System.String)",
+        "M:System.Guid.#ctor(System.Int32,System.Int16,System.Int16,System.Byte,System.Byte,System.Byte,System.Byte,System.Byte,System.Byte,System.Byte,System.Byte)",
+        "M:System.Guid.#ctor(System.UInt32,System.UInt16,System.UInt16,System.Byte,System.Byte,System.Byte,System.Byte,System.Byte,System.Byte,System.Byte,System.Byte)",
         "M:System.Version.#ctor(System.String)",
         "M:System.Net.Http.HttpMethod.#ctor(System.String)",
         "M:System.Net.Http.HttpRequestOptionsKey`1.#ctor(System.String)",
@@ -72,8 +75,35 @@ internal static partial class CSharpOperationSemantics
             case IPropertyReferenceOperation { Instance: null, Arguments.IsEmpty: true, Property: { IsStatic: true, Name: "None" } property }
                 when IsBoundFrameworkType(property.ContainingType, "System.Threading.CancellationToken", compilation):
                 return InitializationEffect.FreshValues;
+            case IPropertyReferenceOperation
+            {
+                Instance.ConstantValue: { HasValue: true, Value: string },
+                Arguments.IsEmpty: true,
+                Property: { IsStatic: false, Name: "Length", ContainingType.SpecialType: SpecialType.System_String }
+            }:
+                return InitializationEffect.None;
+            case IPropertyReferenceOperation
+            {
+                Instance: IFieldReferenceOperation { Instance: null, Field: { IsStatic: true } dateField },
+                Arguments.IsEmpty: true,
+                Property: { IsStatic: false, Name: "Date" } dateProperty
+            } when IsBoundFrameworkType(dateProperty.ContainingType, "System.DateTime", compilation) &&
+                IsFrameworkSentinelField(dateField, compilation):
+                return InitializationEffect.None;
             case IPropertyReferenceOperation { Instance: null, Arguments.IsEmpty: true, Property: { IsStatic: true, Name: "CompletedTask" } property }
                 when IsBoundFrameworkType(property.ContainingType, "System.Threading.Tasks.Task", compilation):
+                return InitializationEffect.FreshValues;
+            case IPropertyReferenceOperation { Instance: null, Arguments.IsEmpty: true, Property: { IsStatic: true, Name: "CompletedTask" } property }
+                when IsBoundFrameworkType(property.ContainingType, "System.Threading.Tasks.ValueTask", compilation):
+                return InitializationEffect.None;
+            case IPropertyReferenceOperation { Instance: null, Arguments.IsEmpty: true, Property: { IsStatic: true, Name: "Default" } property }
+                when IsBoundFrameworkType(property.ContainingType, "System.Threading.Tasks.TaskScheduler", compilation):
+                return InitializationEffect.FreshValues;
+            case IPropertyReferenceOperation
+            {
+                Instance: null, Arguments.IsEmpty: true,
+                Property: { IsStatic: true, Name: "Get" or "Post" or "Put" or "Delete" or "Head" or "Options" or "Trace" or "Patch" or "Connect" } property
+            } when IsBoundFrameworkType(property.ContainingType, "System.Net.Http.HttpMethod", compilation):
                 return InitializationEffect.FreshValues;
             case IFieldReferenceOperation { Instance: null, Field: { IsStatic: true } field }
                 when IsFrameworkSentinelField(field, compilation):
@@ -200,6 +230,8 @@ internal static partial class CSharpOperationSemantics
                 : parameter.Type.SpecialType == SpecialType.System_Boolean ? constant is bool
                 : parameter.Type.SpecialType == SpecialType.System_Int64 ? constant is int or long
                 : parameter.Type.SpecialType == SpecialType.System_String ? constant is string
+                : parameter.Type.SpecialType is SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Byte or SpecialType.System_UInt32
+                    ? constant is short or ushort or byte or uint
                 : constant is int;
             if (!accepted)
             { return false; }
@@ -250,6 +282,8 @@ internal static partial class CSharpOperationSemantics
             var parts = texts[0].Split('.');
             return parts.Length is >= 2 and <= 4 && parts.All(static part => part.Length is >= 1 and <= 9 && part.All(static c => c is >= '0' and <= '9'));
         }
+        if (id.StartsWith("M:System.Guid.", StringComparison.Ordinal))
+        { return Guid.TryParse(texts[0], out _); }
         if (id.StartsWith("M:System.Net.Http.HttpMethod.", StringComparison.Ordinal))
         { return texts[0].Length > 0 && texts[0].All(static c => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' || "!#$%&'*+-.^_`|~".IndexOf(c) >= 0); }
         return true;
@@ -337,6 +371,10 @@ internal static partial class CSharpOperationSemantics
             "UnixEpoch" => IsBoundFrameworkType(field.ContainingType, "System.DateTime", compilation) ||
                 IsBoundFrameworkType(field.ContainingType, "System.DateTimeOffset", compilation),
             "Empty" => IsBoundFrameworkType(field.ContainingType, "System.Guid", compilation),
+            "InfiniteTimeSpan" => IsBoundFrameworkType(field.ContainingType, "System.Threading.Timeout", compilation),
+            "InfiniteMatchTimeout" => IsBoundRegex(field.ContainingType, compilation),
+            "Any" or "Loopback" or "Broadcast" or "None" or "IPv6Any" or "IPv6Loopback" or "IPv6None" =>
+                IsBoundFrameworkType(field.ContainingType, "System.Net.IPAddress", compilation),
             _ => false
         };
     }
@@ -396,6 +434,24 @@ internal static partial class CSharpOperationSemantics
             IsFrameworkSymbol(type);
     }
 
+    internal static bool IsFrameworkAsyncVoidBuilder(INamedTypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        return type is
+        {
+            Name: "AsyncVoidMethodBuilder",
+            Arity: 0,
+            TypeKind: TypeKind.Struct,
+            ContainingType: null,
+            ContainingAssembly.Name: "System.Threading.Tasks",
+            ContainingNamespace:
+            {
+                Name: "CompilerServices",
+                ContainingNamespace: { Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+            }
+        } && IsFrameworkSymbol(type);
+    }
+
     private static bool IsFrameworkSymbol(ISymbol symbol)
     {
         if (!symbol.DeclaringSyntaxReferences.IsEmpty)
@@ -408,7 +464,7 @@ internal static partial class CSharpOperationSemantics
             "System.Threading.Thread" when symbol is INamedTypeSymbol thread && MetadataFullName(thread) == identity.Name =>
                 identity.PublicKeyToken.SequenceEqual(MicrosoftToken),
             "System.Runtime" or "System.Linq" or "System.Collections" or "System.Collections.Concurrent" or "System.Threading" or "System.Net.Http" or
-                "System.Threading.Tasks" or
+                "System.Net.Primitives" or "System.Threading.Tasks" or
                 "System.Text.Encoding.Extensions" =>
                 identity.PublicKeyToken.SequenceEqual(MicrosoftToken),
             "System.Memory" or "System.Text.Json" or "netstandard" => identity.PublicKeyToken.SequenceEqual(NetStandardToken),

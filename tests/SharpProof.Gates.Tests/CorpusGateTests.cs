@@ -10,10 +10,11 @@ using SharpProof.Ir;
 namespace SharpProof.Gates.Test;
 
 [TestFixture]
-[NonParallelizable]
+[Parallelizable(ParallelScope.Children)]
 public sealed class CorpusGateTests
 {
     [Test]
+    [NonParallelizable]
     public async Task ResourceCallbackCorrectionRetainsPinnedGreatestCommonDivisorSource()
     {
         var document = await OpenSourceCorpusCatalog.LoadAsync(RepositoryLayout.FindRoot(), TestContext.CurrentContext.CancellationToken);
@@ -1285,7 +1286,7 @@ public sealed class CorpusGateTests
 }
 
 [TestFixture]
-[NonParallelizable]
+[Parallelizable(ParallelScope.Children)]
 public sealed class IndependentPinnedRequiresCensusTests
 {
     private sealed record Row(
