@@ -6,21 +6,38 @@ internal static partial class CSharpOperationSemantics
     {
         symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
         var method = symbol as IMethodSymbol ?? (symbol as IPropertySymbol)?.GetMethod;
-        return method is { ContainingType.Name: "ICollection" } && IsFrameworkCollectionMember(method) &&
-            symbol.OriginalDefinition.GetDocumentationCommentId() is
-                "M:System.Collections.Generic.ICollection`1.Add(`0)" or "M:System.Collections.Generic.ICollection`1.Contains(`0)" or
-                "M:System.Collections.Generic.ICollection`1.Remove(`0)" or "P:System.Collections.Generic.ICollection`1.Count";
+        if (method == null || method.IsStatic || !IsFrameworkCollectionMember(method) ||
+            !IsFrameworkGenericInterface(method.ContainingType, "ICollection`1", 1))
+        { return false; }
+        var element = method.ContainingType.TypeArguments[0];
+        if (symbol is IPropertySymbol property)
+        { return property.Name == "Count" && property.Parameters.IsEmpty && property.Type.SpecialType == SpecialType.System_Int32; }
+        if (method.AssociatedSymbol is IPropertySymbol associated)
+        { return IsHashSetInterfaceStateDeclaration(associated); }
+        return method.Parameters.Length == 1 && method.Parameters[0].RefKind == RefKind.None &&
+            SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, element) &&
+            (method.Name == "Add" && method.ReturnsVoid ||
+                method.Name is "Contains" or "Remove" && method.ReturnType.SpecialType == SpecialType.System_Boolean);
     }
 
     internal static bool IsHashSetStateDeclaration(ISymbol symbol)
     {
         symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
         var method = symbol as IMethodSymbol ?? (symbol as IPropertySymbol)?.GetMethod;
-        return method is { ContainingType.Name: "HashSet" } && IsFrameworkCollectionMember(method) &&
-            symbol.OriginalDefinition.GetDocumentationCommentId() is
-                "M:System.Collections.Generic.HashSet`1.#ctor" or "M:System.Collections.Generic.HashSet`1.#ctor(System.Int32)" or
-                "M:System.Collections.Generic.HashSet`1.Add(`0)" or "M:System.Collections.Generic.HashSet`1.Contains(`0)" or
-                "M:System.Collections.Generic.HashSet`1.Remove(`0)" or "P:System.Collections.Generic.HashSet`1.Count";
+        if (method == null || method.IsStatic || !IsFrameworkCollectionMember(method) ||
+            !IsFrameworkSetType(method.ContainingType))
+        { return false; }
+        var element = method.ContainingType.TypeArguments[0];
+        if (symbol is IPropertySymbol property)
+        { return property.Name == "Count" && property.Parameters.IsEmpty && property.Type.SpecialType == SpecialType.System_Int32; }
+        if (method.MethodKind == MethodKind.Constructor)
+        { return IsParameterlessOrIntCapacityConstructor(method); }
+        if (method.AssociatedSymbol is IPropertySymbol associated)
+        { return IsHashSetStateDeclaration(associated); }
+        return method.Parameters.Length == 1 && method.Parameters[0].RefKind == RefKind.None &&
+            SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, element) &&
+            method.ReturnType.SpecialType == SpecialType.System_Boolean &&
+            method.Name is "Add" or "Contains" or "Remove";
     }
 
     internal static bool IsHashSetStateMember(IMethodSymbol method, ITypeSymbol? knownElement = null)
@@ -30,7 +47,6 @@ internal static partial class CSharpOperationSemantics
         var throughInterface = IsHashSetInterfaceStateDeclaration(declaration);
         return (throughInterface || IsHashSetStateDeclaration(declaration)) && !method.IsStatic && (!method.IsVirtual || throughInterface) &&
             method.ContainingType is { TypeArguments.Length: 1 } type &&
-            type.OriginalDefinition.GetDocumentationCommentId() == (throughInterface ? "T:System.Collections.Generic.ICollection`1" : "T:System.Collections.Generic.HashSet`1") &&
             (method.MethodKind == MethodKind.Constructor || method.AssociatedSymbol is IPropertySymbol { Name: "Count" } ||
                 IsHashSetPrimitiveElement(knownElement ?? type.TypeArguments[0]));
     }
@@ -47,44 +63,25 @@ internal static partial class CSharpOperationSemantics
 
 internal sealed partial class TotalLoweringContext
 {
-    private HashSet<ISymbol>? _defaultHashSetOrigins;
-    private HashSet<CaptureId>? _defaultHashSetOriginCaptures;
-
     internal static bool IsHashSetReceiverType(ITypeSymbol? type)
     {
-        return type is INamedTypeSymbol { Name: "HashSet" or "ICollection", Arity: 1 } named &&
-            named.OriginalDefinition.GetDocumentationCommentId() is "T:System.Collections.Generic.HashSet`1" or "T:System.Collections.Generic.ICollection`1" &&
-            named.GetMembers("Count").Any(member => CSharpOperationSemantics.IsHashSetStateDeclaration(member) || CSharpOperationSemantics.IsHashSetInterfaceStateDeclaration(member));
+        return CSharpOperationSemantics.IsFrameworkSetType(type) ||
+            CSharpOperationSemantics.IsFrameworkGenericInterface(type, "ICollection`1", 1);
     }
 
     internal void SpecializeHashSetOriginParameter(IParameterSymbol parameter)
     {
-        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        HasCallerSpecialization = true;
-        (_defaultHashSetOrigins ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(parameter);
+        SpecializeCollectionOriginParameter(CollectionOriginKind.DefaultSetOrigin, parameter);
     }
 
     internal void TrackDefaultHashSets(ControlFlowGraph graph)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
-        TrackFreshCollections(graph, false, hashSetOrigins: true);
+        TrackFreshCollections(graph, CollectionOriginKind.DefaultSetOrigin);
     }
 
     internal bool IsDefaultHashSetOrigin(IOperation operation)
     {
-        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        while (true)
-        {
-            if (operation is IConversionOperation { OperatorMethod: null } conversion &&
-                (conversion.Conversion.IsIdentity || conversion.Conversion.IsReference && conversion.Conversion.IsImplicit))
-            { operation = conversion.Operand; }
-            else if (operation is ISimpleAssignmentOperation { IsRef: false } assignment)
-            { operation = assignment.Value; }
-            else
-            { break; }
-        }
-        return CSharpOperationSemantics.IsEmptyDefaultHashSetCreation(operation) ||
-            _defaultHashSetOrigins != null && Symbol(operation) is { } symbol && _defaultHashSetOrigins.Contains(symbol) ||
-            _defaultHashSetOriginCaptures != null && operation is IFlowCaptureReferenceOperation capture && _defaultHashSetOriginCaptures.Contains(capture.Id);
+        return IsTrackedCollectionOrigin(operation, CollectionOriginKind.DefaultSetOrigin, CSharpOperationSemantics.IsEmptyDefaultHashSetCreation);
     }
 }

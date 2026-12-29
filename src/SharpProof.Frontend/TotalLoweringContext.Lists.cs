@@ -6,13 +6,35 @@ internal static partial class CSharpOperationSemantics
     {
         symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
         var method = symbol as IMethodSymbol ?? (symbol as IPropertySymbol)?.GetMethod;
-        return method is { ContainingType.Name: "List" or "IList" or "ICollection" } && IsFrameworkCollectionMember(method) && symbol.OriginalDefinition.GetDocumentationCommentId() is
-            "M:System.Collections.Generic.List`1.#ctor" or "M:System.Collections.Generic.List`1.Add(`0)" or
-            "M:System.Collections.Generic.List`1.Insert(System.Int32,`0)" or "M:System.Collections.Generic.IList`1.Insert(System.Int32,`0)" or
-            "M:System.Collections.Generic.List`1.GetRange(System.Int32,System.Int32)" or
-            "P:System.Collections.Generic.List`1.Count" or "P:System.Collections.Generic.List`1.Item(System.Int32)" or
-            "M:System.Collections.Generic.ICollection`1.Add(`0)" or "P:System.Collections.Generic.ICollection`1.Count" or
-            "P:System.Collections.Generic.IList`1.Item(System.Int32)";
+        if (method == null || method.IsStatic || !IsFrameworkCollectionMember(method) ||
+            method.ContainingType is not { TypeArguments.Length: 1 } type)
+        { return false; }
+        var isConcrete = IsFrameworkSequenceType(type);
+        var isListInterface = IsFrameworkGenericInterface(type, "IList`1", 1);
+        var isCollectionInterface = IsFrameworkGenericInterface(type, "ICollection`1", 1);
+        if (!isConcrete && !isListInterface && !isCollectionInterface)
+        { return false; }
+        var element = type.TypeArguments[0];
+        if (symbol is IPropertySymbol property)
+        {
+            return property.Name == "Count" && property.Parameters.IsEmpty && property.Type.SpecialType == SpecialType.System_Int32 ||
+                (isConcrete || isListInterface) && property.IsIndexer && property.Parameters.Length == 1 &&
+                property.Parameters[0].RefKind == RefKind.None && property.Parameters[0].Type.SpecialType == SpecialType.System_Int32 &&
+                SymbolEqualityComparer.Default.Equals(property.Type, element);
+        }
+        if (method.MethodKind == MethodKind.Constructor)
+        { return isConcrete && method.Parameters.IsEmpty; }
+        if (method.AssociatedSymbol is IPropertySymbol associated)
+        { return IsListStateDeclaration(associated); }
+        return method.Name == "Add" && method.ReturnsVoid && method.Parameters.Length == 1 &&
+                method.Parameters[0].RefKind == RefKind.None && SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, element) ||
+            (isConcrete || isListInterface) && method.Name == "Insert" && method.ReturnsVoid && method.Parameters.Length == 2 &&
+                method.Parameters[0].RefKind == RefKind.None && method.Parameters[0].Type.SpecialType == SpecialType.System_Int32 &&
+                method.Parameters[1].RefKind == RefKind.None && SymbolEqualityComparer.Default.Equals(method.Parameters[1].Type, element) ||
+            isConcrete && method.Name == "GetRange" && method.Parameters.Length == 2 &&
+                method.Parameters[0].RefKind == RefKind.None && method.Parameters[0].Type.SpecialType == SpecialType.System_Int32 &&
+                method.Parameters[1].RefKind == RefKind.None && method.Parameters[1].Type.SpecialType == SpecialType.System_Int32 &&
+                SymbolEqualityComparer.Default.Equals(method.ReturnType, type);
     }
 
     internal static bool IsListStateMember(IMethodSymbol method, ITypeSymbol? knownElement = null)
@@ -28,7 +50,7 @@ internal static partial class CSharpOperationSemantics
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         return IsListStateMember(method, knownElement) && !method.IsVirtual && method.MethodKind != MethodKind.Constructor &&
-            method.ContainingType.OriginalDefinition.GetDocumentationCommentId() == "T:System.Collections.Generic.List`1";
+            IsFrameworkSequenceType(method.ContainingType);
     }
 
     internal static bool IsEmptyListCreation(IOperation operation)
@@ -40,47 +62,26 @@ internal static partial class CSharpOperationSemantics
 
 internal sealed partial class TotalLoweringContext
 {
-    private HashSet<ISymbol>? _exactLists;
-    private HashSet<CaptureId>? _exactListCaptures;
-
     internal void TrackFreshLists(ControlFlowGraph graph)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
-        TrackFreshCollections(graph, true);
+        TrackFreshCollections(graph, CollectionOriginKind.ExactSequence);
     }
 
     internal bool IsExactList(IOperation operation)
-    { return IsKnownList(RepositoryParameterGuard.NotNull(operation, nameof(operation)), _exactLists, _exactListCaptures); }
+    {
+        return IsTrackedCollectionOrigin(operation, CollectionOriginKind.ExactSequence,
+            static op => CSharpOperationSemantics.IsEmptyListCreation(op) || IsListRangeAllocation(op));
+    }
 
     internal static bool IsListReceiverType(ITypeSymbol? type)
     {
-        return IsArrayInterface(type) || type is INamedTypeSymbol { Name: "List", Arity: 1 } named &&
-            named.OriginalDefinition.GetDocumentationCommentId() == "T:System.Collections.Generic.List`1" &&
-            named.GetMembers().Any(CSharpOperationSemantics.IsListStateDeclaration);
+        return IsArrayInterface(type) || CSharpOperationSemantics.IsFrameworkSequenceType(type);
     }
 
     internal void SpecializeListParameter(IParameterSymbol parameter)
     {
-        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        HasCallerSpecialization = true;
-        (_exactLists ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(parameter);
-    }
-
-    private static bool IsKnownList(IOperation operation, HashSet<ISymbol>? symbols, HashSet<CaptureId>? captures)
-    {
-        while (true)
-        {
-            if (operation is IConversionOperation { OperatorMethod: null } conversion &&
-                (conversion.Conversion.IsIdentity || conversion.Conversion.IsReference && conversion.Conversion.IsImplicit))
-            { operation = conversion.Operand; }
-            else if (operation is ISimpleAssignmentOperation { IsRef: false } assignment)
-            { operation = assignment.Value; }
-            else
-            { break; }
-        }
-        return CSharpOperationSemantics.IsEmptyListCreation(operation) || IsListRangeAllocation(operation) ||
-            symbols != null && Symbol(operation) is { } symbol && symbols.Contains(symbol) ||
-            captures != null && operation is IFlowCaptureReferenceOperation capture && captures.Contains(capture.Id);
+        SpecializeCollectionOriginParameter(CollectionOriginKind.ExactSequence, parameter);
     }
 
     private static bool IsListRangeAllocation(IOperation operation)
