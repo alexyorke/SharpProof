@@ -2338,6 +2338,32 @@ public sealed class BlockerCensusTests
     }
 
     [Test]
+    public void EventAccessorBodiesAreLoweredIndividually()
+    {
+        var (compilation, _) = Compile(
+            """
+            public sealed class E
+            {
+                private System.Action? handlers;
+                public event System.Action Changed
+                {
+                    add { handlers = value; }
+                    remove => handlers = null;
+                }
+                public bool HasHandlers() => handlers != null;
+            }
+            """
+        );
+        var entries = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken)
+            .Where(static entry => entry.Kind == "accessor").ToArray();
+        Assert.That(entries, Has.Length.EqualTo(2));
+        foreach (var entry in entries)
+        {
+            Assert.That(entry.Labels, Is.EqualTo(ExactRow));
+        }
+    }
+
+    [Test]
     public void NonMethodEntriesAreClassifiedByKind()
     {
         var cancellationToken = TestContext.CurrentContext.CancellationToken;
