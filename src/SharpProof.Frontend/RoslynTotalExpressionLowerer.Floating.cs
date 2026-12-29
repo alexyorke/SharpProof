@@ -61,11 +61,49 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalScalarRule CompoundRule(ICompoundAssignmentOperation operation, IrTerm old, IrTerm right, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (AllowOpaqueCalls && NativeCompoundRule(operation, old, right, block) is { } native)
+        { return native; }
         if (CSharpOperationSemantics.IsDecimalCompound(operation, AllowOpaqueCalls))
         { return DecimalRule(operation, old.Type, CSharpOperationSemantics.DecimalFaults(operation.OperatorKind, operation.Value), block); }
         return CSharpOperationSemantics.IsFloatingCompound(operation, AllowOpaqueCalls)
             ? new(Unknown(operation, block, old.Type), [], FrontendSubsetClassification.Exact)
             : CSharpOperationSemantics.Compound(_factory, operation, old, right, _context.Compilation?.Options.CheckOverflow);
+    }
+
+    private TotalScalarRule? NativeCompoundRule(ICompoundAssignmentOperation operation, IrTerm old, IrTerm right, IrBlockId block)
+    {
+        if (operation is not
+            {
+                IsLifted: false, OperatorMethod: null, InConversion.IsIdentity: true, OutConversion.IsIdentity: true,
+                Target.Type: { IsNativeIntegerType: true, SpecialType: SpecialType.System_IntPtr or SpecialType.System_UIntPtr } target,
+                Value.Type: { } operand
+            } || operation.Type?.SpecialType != target.SpecialType || old.Type != _context.Type(target) ||
+            right.Type != _context.Type(operand) || (CSharpOperationSemantics.IsShift(operation.OperatorKind)
+                ? operand.SpecialType != SpecialType.System_Int32
+                : operand.SpecialType != target.SpecialType))
+        { return null; }
+
+        // The native operands are opaque, so preserve each possible fault before writing the updated value.
+        ImmutableArray<TotalThrow> faults;
+        switch (operation.OperatorKind)
+        {
+            case BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply:
+                faults = operation.IsChecked ? [new(IrExceptionKind.Overflow, Unknown(operation, block))] : [];
+                break;
+            case BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder:
+                var zero = new TotalThrow(IrExceptionKind.DivideByZero, Unknown(operation, block));
+                faults = target.SpecialType == SpecialType.System_IntPtr
+                    ? [zero, new(IrExceptionKind.Overflow, Unknown(operation, block))]
+                    : [zero];
+                break;
+            case BinaryOperatorKind.And or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr:
+            case BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift or BinaryOperatorKind.UnsignedRightShift:
+                faults = [];
+                break;
+            default:
+                return null;
+        }
+        return new(Unknown(operation, block, old.Type), faults, FrontendSubsetClassification.Exact);
     }
 
     private TotalBodyValue? FloatingPattern(IIsPatternOperation operation, IrBlockId block, int depth)
