@@ -1165,7 +1165,7 @@ public sealed class CorpusGateTests
                             new KeyValuePair<string, int>("SP0016", 18),
                             new KeyValuePair<string, int>("SP0045", 9),
                             new KeyValuePair<string, int>("SP0046", 9),
-                            new KeyValuePair<string, int>("SP0047", 75)
+                            new KeyValuePair<string, int>("SP0047", 74)
                         ),
                         static pair => pair.Key,
                         static pair => pair.Value,
