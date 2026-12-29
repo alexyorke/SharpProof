@@ -7,6 +7,7 @@ namespace SharpProof.Worker.Test;
 internal sealed partial class WorkerTests
 {
     [TestCase("none")]
+    [NonParallelizable]
     public async Task PublicationPreservesPrivateInputsAndPublishesDistinctMembers(string alias)
     {
         ArgumentNullException.ThrowIfNull(alias);

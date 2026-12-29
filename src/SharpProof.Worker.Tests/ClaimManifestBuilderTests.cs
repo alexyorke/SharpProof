@@ -15,7 +15,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-[NonParallelizable]
+[Parallelizable(ParallelScope.Children)]
 public sealed class ClaimManifestBuilderTests
 {
     private static readonly ImmutableArray<int> DenseOrdinals = [0, 1];
@@ -1040,6 +1040,7 @@ public sealed class ClaimManifestBuilderTests
     }
 
     [Test]
+    [NonParallelizable]
     public void AttributeClaimOrderingIsCultureInvariant()
     {
         const string definition =

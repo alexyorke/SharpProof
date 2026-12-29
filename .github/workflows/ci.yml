@@ -32,8 +32,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
       - name: Build test container image
-        run: docker build -t sharpproof-ci .
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: sharpproof-ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/nuget-cache
+          key: nuget-linux-${{ hashFiles('Directory.Packages.props', '**/packages.lock.json') }}
+          restore-keys: |
+            nuget-linux-
       - name: Run ${{ matrix.lane }} in container
         run: |
           mkdir -p "${{ runner.temp }}/nuget-cache"
@@ -48,9 +63,9 @@ jobs:
               if [[ "$LANE" == hm-inference-* ]]; then
                 exec bash src/SharpProof.HmInference/verify.sh "${LANE##*-}/3"
               fi
-              dotnet build SharpProof.slnx -c Release
               case "$LANE" in
                 core-tests)
+                  dotnet build SharpProof.slnx -c Release
                   for proj in \
                     src/SharpProof.Attributes.Tests \
                     src/SharpProof.Dataflow.Tests \
@@ -68,15 +83,23 @@ jobs:
                   done
                   ;;
                 worker-tests)
+                  dotnet build src/SharpProof.Worker.Tests -c Release
                   dotnet test src/SharpProof.Worker.Tests -c Release --no-build
                   ;;
                 gates-tests)
+                  dotnet build src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release -f netstandard2.0
+                  dotnet build tests/SharpProof.Gates.Tests -c Release
                   dotnet test tests/SharpProof.Gates.Tests -c Release --no-build
                   ;;
                 fuzz-tests)
+                  dotnet build tests/SharpProof.Fuzz.Tests -c Release
                   dotnet test tests/SharpProof.Fuzz.Tests -c Release --no-build --filter "FullyQualifiedName!~FuzzConsoleCancellationTests"
                   ;;
                 package-tests-*)
+                  dotnet build src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release
+                  dotnet build src/SharpProof.Verifier/SharpProof.Verifier.csproj -c Release
+                  dotnet build src/SharpProof.Package/SharpProof.Package.csproj -c Release
+                  dotnet build src/SharpProof.Package.IntegrationTests/SharpProof.Package.IntegrationTests.csproj -c Release
                   native_root=/opt/sharpproof/native
                   br_root="/tmp/native-br"
                   pkg_dir="/tmp/packages"
