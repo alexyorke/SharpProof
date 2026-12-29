@@ -286,6 +286,19 @@ public sealed class AnonymousFunctionCreationTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("Run(() => value = null, value);")]
+    [TestCase("Run(() => value = null, value); if (value == null) return;")]
+    public async Task PassingACopyDoesNotProtectTheCapturedCell(string body)
+    {
+        var result = await ResultAsync(
+            "public static class C { static void Run(System.Action action, string copy) => action(); "
+                + "public static void M(string value) { Contract.Requires(value != null); Contract.Ensures(value != null); "
+                + body + " } }"
+        );
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     private static async Task<WorkerClaimResult> ResultAsync(string source)
     {
         ArgumentNullException.ThrowIfNull(source);

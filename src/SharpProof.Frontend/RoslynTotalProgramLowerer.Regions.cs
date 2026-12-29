@@ -85,7 +85,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 if (!CSharpOperationSemantics.IsValueDomain(local.Type) &&
                     !CSharpOperationSemantics.IsJaggedPatternLocal(local) &&
                     !CSharpOperationSemantics.IsJaggedResultLocal(local) &&
-                    !(local.Type.TypeKind == TypeKind.Dynamic && _context.UsesAsyncDynamicStorage))
+                    !(local.Type.TypeKind == TypeKind.Dynamic && local.RefKind == RefKind.None))
                 { throw new RegionIncompleteException(detail: "local of " + CompilerIdentityBridge.CreateSymbolDisplay(local.Type.OriginalDefinition)); }
             }
             if (region.Kind == ControlFlowRegionKind.Catch)

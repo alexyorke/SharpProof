@@ -8,6 +8,34 @@ public sealed class OpaqueStructReferenceTests
 {
     private const string OpaqueCell = "public struct Cell<T> { public int Number; }";
 
+    [TestCase("var a = new Tiny(x); return Tiny.Combine(in a, Tiny.Next(a));")]
+    [TestCase("var a = new Tiny(x); return Tiny.Combine(a, a = new Tiny(7));")]
+    [TestCase("return Tiny.Combine(new Tiny(x), new Tiny(5));")]
+    [TestCase("return new Tiny(x).CombineWith(new Tiny(3));")]
+    public void ReadonlyArgumentsToSourceMethodsReplayAsCompiled(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        const string tiny = """
+            public readonly struct Tiny {
+                public readonly int Number;
+                public Tiny(int n) { Number = n; }
+                public static int Combine(in Tiny a, in Tiny b) => a.Number * 10 + b.Number;
+                public static Tiny Next(in Tiny value) => new Tiny(value.Number + 1);
+                public int CombineWith(Tiny other) => Combine(this, other);
+            }
+            """;
+        using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " }", tiny);
+        var lowering = subject.LowerSourceCalls();
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        foreach (var x in new[] { -3, 0, 5 })
+        {
+            var replay = subject.Execute(lowering, [x]);
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger((int)subject.Invoke([x])!)));
+        }
+    }
+
     [Test]
     public void ReplacingAnOpaqueFieldInvalidatesAReferenceIntoIt()
     {

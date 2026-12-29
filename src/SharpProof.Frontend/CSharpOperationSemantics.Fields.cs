@@ -77,6 +77,7 @@ internal static partial class CSharpOperationSemantics
             (field.IsStatic ? field.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct : field.ContainingType.IsReferenceType) &&
             !field.IsVolatile && (!field.IsReadOnly || initializing) && !field.IsConst &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsFloatingPoint(field.Type) ||
+                simpleAssignment && !field.IsStatic && field.Type.TypeKind == TypeKind.Dynamic ||
                 simpleAssignment && IsStructFieldType(field.Type) && !IsModeledStruct(field.Type)) &&
             (!field.IsStatic || field.ContainingType.StaticConstructors.Length == 0);
     }
@@ -86,7 +87,7 @@ internal static partial class CSharpOperationSemantics
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
         sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
         return field is { IsStatic: false, IsVolatile: false, IsConst: false, ContainingType.IsReferenceType: true } &&
-            (!field.IsReadOnly || readOnlyStore) && (field.Type is ITypeParameterSymbol || IsModeledStruct(field.Type)) &&
+            (!field.IsReadOnly || readOnlyStore) && (field.Type is ITypeParameterSymbol or IDynamicTypeSymbol || IsModeledStruct(field.Type)) &&
             HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly);
     }
 
@@ -145,6 +146,7 @@ internal static partial class CSharpOperationSemantics
             instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
             HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsModeledStruct(field.Type) ||
+                field.Type.TypeKind == TypeKind.Dynamic && field.ContainingType.IsReferenceType ||
                 IsStructFieldType(field.Type) && field.ContainingType.IsReferenceType) &&
             (field.ContainingType.IsReferenceType || IsModeledStruct(field.ContainingType));
     }

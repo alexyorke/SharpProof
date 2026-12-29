@@ -12,6 +12,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return type is { IsReferenceType: true } && type.TypeKind != TypeKind.Dynamic;
     }
 
+    // C# tests the stored object for a type pattern. Unlike a cast from
+    // dynamic, the test never asks the runtime binder for a conversion.
+    private ITypeSymbol? PatternInputType(ITypeSymbol? type)
+    { return type?.TypeKind == TypeKind.Dynamic ? _context.Compilation?.ObjectType : type; }
+
     private static bool IsOpaqueStructPatternTarget(ITypeSymbol? type)
     {
         return type is { TypeKind: TypeKind.Struct, IsRefLikeType: false } &&
@@ -123,13 +128,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
                         IsOpaqueStructPatternTarget(opaqueAsValue)):
                 return TryCast(operation, tryCast, block, depth);
             case IIsTypeOperation { ValueOperand: var tested, TypeOperand: var typeOperand } isType when
-                IsReferenceInput(tested.Type) && TypeTestTarget(typeOperand) is { } matched:
+                PatternInputType(tested.Type) is { IsReferenceType: true } testedType && TypeTestTarget(typeOperand) is { } matched:
                 {
                     var value = LowerBodyValue(tested, block, depth + 1);
                     if (!value.Classification.IsExact)
                     { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
                     var current = value.Continuation;
-                    var test = EvaluatePatternTypeTest(operation, tested, tested.Type, matched, value.Value, ref current);
+                    var test = EvaluatePatternTypeTest(operation, tested, testedType, matched, value.Value, ref current);
                     if (test == null)
                     { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
                     return Capture(operation, new(isType.IsNegated ? Not(test) : test, current, FrontendSubsetClassification.Exact));
@@ -144,16 +149,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
             case IIsPatternOperation { Value: var varInput, Pattern: IDeclarationPatternOperation { MatchesNull: true } varDeclaration } when
                 CSharpOperationSemantics.IsValueDomain(varInput.Type):
                 return VarPattern(operation, varDeclaration, varInput, block, depth);
-            case IIsPatternOperation { Value: var input } pattern when IsReferenceInput(input.Type) && TypePatternCore(pattern.Pattern).Core != null:
-                return TypePattern(operation, pattern, input, block, depth);
+            case IIsPatternOperation { Value: var input } pattern when
+                PatternInputType(input.Type) is { IsReferenceType: true } inputType && TypePatternCore(pattern.Pattern).Core != null:
+                return TypePattern(operation, pattern, input, inputType, block, depth);
             case IIsPatternOperation { Value: { Type: ITypeParameterSymbol { IsReferenceType: false, AllowsRefLikeType: false } tp } tpInput } tpPattern
                 when AllowOpaqueCalls && !IsSpecialized(tp) &&
                     (TypePatternCore(tpPattern.Pattern).Core != null || tpPattern.Pattern is IBinaryPatternOperation { LeftPattern: IDeclarationPatternOperation }):
                 return TypeParameterTypePattern(operation, tpPattern, tpInput, tp, block, depth);
             case IIsPatternOperation { Value: var tested } combined when IsCombinedTypePattern(tested.Type, combined.Pattern):
                 return CombinedTypePattern(operation, combined, tested, block, depth);
-            case IIsPatternOperation { Value: var propertyInput } property when IsRecursivePatternCandidate(propertyInput.Type, property.Pattern):
-                return RecursivePattern(operation, property, propertyInput, block, depth);
+            case IIsPatternOperation { Value: var propertyInput } property when
+                PatternInputType(propertyInput.Type) is { } propertyType && IsRecursivePatternCandidate(propertyType, property.Pattern):
+                return RecursivePattern(operation, property, propertyInput, propertyType, block, depth);
             case IInvocationOperation { Instance: { Type: { } receiverType } receiver, TargetMethod: { Name: "Equals", Parameters.Length: 1 } method, Arguments.Length: 1 } equals when
                 CSharpOperationSemantics.IsScalar(receiverType) && !CSharpOperationSemantics.IsEnum(receiverType) &&
                 method.Parameters[0].Type.SpecialType == SpecialType.System_Object &&
@@ -372,21 +379,21 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return matched != null;
     }
 
-    private TotalBodyValue? TypePattern(IOperation operation, IIsPatternOperation pattern, IOperation input, IrBlockId block, int depth)
+    private TotalBodyValue? TypePattern(IOperation operation, IIsPatternOperation pattern, IOperation input, ITypeSymbol inputType, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (!TryExtractTypePattern(pattern.Pattern, out var matched, out var declared, out var negated) ||
-            !CanMatchPatternType(input.Type, matched, declared))
+            !CanMatchPatternType(inputType, matched, declared))
         { return null; }
         var value = LowerBodyValue(input, block, depth + 1);
         if (!value.Classification.IsExact)
         { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
         var current = value.Continuation;
-        var test = EvaluatePatternTypeTest(operation, input, input.Type, matched, value.Value, ref current);
+        var test = EvaluatePatternTypeTest(operation, input, inputType, matched, value.Value, ref current);
         if (test == null)
         { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
         if (declared != null)
-        { BindNarrowedPatternLocal(operation, input.Type, matched, declared, value.Value, test, ref current); }
+        { BindNarrowedPatternLocal(operation, inputType, matched, declared, value.Value, test, ref current); }
         return Capture(operation, new(negated ? Not(test) : test, current, FrontendSubsetClassification.Exact));
     }
 
