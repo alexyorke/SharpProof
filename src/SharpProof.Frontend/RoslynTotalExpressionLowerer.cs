@@ -582,6 +582,28 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private TotalBodyValue? TryLowerConversionAndCall(IOperation operation, IrBlockId block, int depth)
     {
+        if (depth < 256 && AllowOpaqueCalls && !ShadowCallSkeleton)
+        {
+            if (operation is IDynamicInvocationOperation dynamicCall)
+            { return LowerDynamicInvocation(dynamicCall, block, depth); }
+            if (operation is IConversionOperation
+                {
+                    Conversion.IsIdentity: true, OperatorMethod: null, Type.SpecialType: SpecialType.System_Object,
+                    Operand: IDynamicInvocationOperation dynamicResult
+                })
+            { return LowerBodyValue(dynamicResult, block, depth + 1); }
+            if (operation is IUnaryOperation
+                {
+                    OperatorKind: UnaryOperatorKind.True or UnaryOperatorKind.False, OperatorMethod: null,
+                    Operand.Type.TypeKind: TypeKind.Dynamic, Type.SpecialType: SpecialType.System_Boolean
+                } truth)
+            {
+                var operand = LowerBodyValue(truth.Operand, block, depth + 1);
+                return operand.Classification.IsExact
+                    ? EmitUnknownRuntimeCall(truth, operand.Value, truth.Type, operand.Continuation, "dynamic-truth")
+                    : Approximate(truth, operand.Continuation, operand.Classification.Abstention);
+            }
+        }
         if (depth < 256 && AllowOpaqueCalls && operation is IConversionOperation
             {
                 IsTryCast: false, OperatorMethod: null, Operand.Type.TypeKind: TypeKind.Dynamic,
@@ -978,7 +1000,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && CSharpOperationSemantics.OpaqueTypeTestOperand(operation) is { } typeTestOperand)
         { return LowerOpaqueTypeTest(operation, typeTestOperand, block, depth); }
         if (depth < 256 && operation is IFieldReferenceOperation fieldRead &&
-            CSharpOperationSemantics.IsSupportedFieldRead(fieldRead.Field))
+            (CSharpOperationSemantics.IsSupportedFieldRead(fieldRead.Field) ||
+                AllowOpaqueCalls && !ShadowCallSkeleton && fieldRead is
+                {
+                    Field: { Type.TypeKind: TypeKind.Dynamic, ContainingType.IsReferenceType: true, IsStatic: false, IsVolatile: false },
+                    Instance: not null
+                } && CSharpOperationSemantics.HasIndependentFieldStorage(fieldRead.Field)))
         { return FieldRead(operation, fieldRead.Field, fieldRead.Instance, block, depth); }
         if (depth < 256 && operation is IFieldReferenceOperation { Field.IsVolatile: true } volatileField &&
             VolatileFieldRead(volatileField, block, depth) is { } acquired)
