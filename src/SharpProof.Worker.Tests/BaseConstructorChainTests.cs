@@ -334,6 +334,49 @@ public sealed class BaseConstructorChainTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
+    [TestCase(
+        "public record Parent(int Seed); public sealed record Child(int Seed, int Extra) : Parent(Seed) { [DoesNotThrow] public Child(int seed) : this(seed, 1) { } }",
+        false
+    )]
+    [TestCase(
+        "public record Parent(int Seed); public sealed record Child(int Seed, int Extra) : Parent(Seed) { [DoesNotThrow] public Child(Child other) : base(other) { } }",
+        false
+    )]
+    [TestCase(
+        "public class Grand : System.EventArgs { protected Grand() { Contract.Requires(false); } } public class Mid : Grand { } public sealed class Child : Mid { [DoesNotThrow] public Child() { } }",
+        true
+    )]
+    [TestCase(
+        "public class Base { protected Base() { Init(); } protected virtual void Init() { } } public sealed class Child : Base { [EnforcePure] public Child() { } }",
+        false
+    )]
+    [TestCase(
+        "public record Base { protected Base(Base other) { Contract.Requires(false); } } public record Mid : Base { } public sealed record Child : Mid { [DoesNotThrow] public Child(Child other) : base(other) { } }",
+        false
+    )]
+    public async Task DerivedAndRecordConstructorSoundnessBoundariesHoldEndToEnd(string declarations, bool expectRefuted)
+    {
+        ArgumentNullException.ThrowIfNull(declarations);
+
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes;\n" + declarations);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), string.Join("; ", response.Errors));
+
+        var results = response.ClaimResults
+            .Where(result => response.Manifest.Claims.Any(claim =>
+                claim.ClaimId == result.ClaimId && claim.CallableId.Contains("Child.", StringComparison.Ordinal)))
+            .ToArray();
+
+        Assert.That(results, Is.Not.Empty);
+        Assert.That(results, Has.None.Property(nameof(WorkerClaimResult.Outcome)).EqualTo(WorkerClaimOutcome.Proven));
+        if (expectRefuted)
+        {
+            Assert.That(results, Has.Some.Property(nameof(WorkerClaimResult.Outcome)).EqualTo(WorkerClaimOutcome.Refuted));
+        }
+    }
+
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

@@ -218,7 +218,6 @@ public sealed class MetadataConversionCallLoweringTests
     }
 
     [TestCase("object Target(int? n) { Wrapper w = n; return w; }")]
-    [TestCase("object Target(int? n) { System.Index? i = n; return i; }")]
     [TestCase("int Target(string s) { System.ReadOnlySpan<char> span = s; return span.Length; }")]
     public void AnotherConversionIsNotAMetadataCall(string members)
     {
@@ -233,6 +232,19 @@ public sealed class MetadataConversionCallLoweringTests
         Assert.That(
             OpaqueMembers(subject, lowering).Where(static member => member.Contains("op_Implicit", StringComparison.Ordinal)),
             Is.Empty
+        );
+    }
+
+    [Test]
+    public void ALiftedMetadataStructConversionRunsOnlyOnThePresentBranch()
+    {
+        using var subject = TypedProgramSubject.Create("object Target(int? n) { System.Index? i = n; return i; }");
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(
+            OpaqueMembers(subject, lowering).Where(static member => member.Contains("op_Implicit", StringComparison.Ordinal)).ToArray(),
+            Has.Length.EqualTo(1)
         );
     }
 

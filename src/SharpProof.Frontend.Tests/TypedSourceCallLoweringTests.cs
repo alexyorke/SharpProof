@@ -1855,7 +1855,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("box[0]", true)]
     [TestCase("box.Alias", false)]
     [TestCase("box.ReadOnlyAlias", false)]
-    [TestCase("address", false)]
+    [TestCase("address", true)]
     [TestCase("Alias(ref address)", false)]
     public void AConversionTakingAReadonlyArgumentNeedsATemporary(string operand, bool admitted)
     {
