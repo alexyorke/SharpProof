@@ -425,7 +425,9 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         if (constructor.IsImplicitlyDeclared)
         {
-            if (!creation.Arguments.IsEmpty || _calls == null || !_calls.HasNoTypeInitialization(constructor.ContainingType))
+            if (!creation.Arguments.IsEmpty || _calls == null ||
+                !_calls.HasNoTypeInitialization(constructor.ContainingType) &&
+                    !(_context.UncheckedTypeInitialization && _calls.IsStaticFreeConstruction(_context.Target, constructor)))
             { return null; }
             if (constructor.ContainingType.BaseType?.SpecialType == SpecialType.System_Object)
             {
@@ -1100,7 +1102,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                     readOnlyArguments: opaqueConstructor ? unknownConstructorReads : readOnly != null,
                     copyResult: copyResult,
                     sharedReferences: opaqueConstructor && !unknownConstructorReads ? default : sharedArguments, awaited: awaited,
-                    detached: detached, opaqueTask: opaqueTask, chainedConstructor: constructedReceiver != null && invocation is IInvocationOperation) &&
+                    detached: detached, opaqueTask: opaqueTask, chainedConstructor: constructedReceiver != null && invocation is IInvocationOperation,
+                    initializedOwner: _initializedCallOwner) &&
                 !(_expressions.AllowOpaqueCalls && writeBack == null && (
                     !opaqueConstructor && !awaited && references == null &&
                     _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null, contractOnly: true,
