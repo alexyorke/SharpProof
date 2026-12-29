@@ -1992,6 +1992,27 @@ public sealed class BlockerCensusTests
     }
 
     [Test]
+    public void LambdaPassesItsOwnValueParameterByReference()
+    {
+        const string source = """
+            public struct Input { public int Number; }
+            public class C
+            {
+                private static void Process(ref Input value) => value.Number++;
+                public static System.Action<Input> Create() => value => Process(ref value);
+            }
+            """;
+        var (compilation, declaration) = Compile(source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        var lambda = declaration.DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, token);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
     public void LambdaForwardsCallerStateToAnInterface()
     {
         const string source = """
