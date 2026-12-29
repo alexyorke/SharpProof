@@ -51,7 +51,9 @@ public sealed class BlockerCensusTests
         "lambda = (lowers exactly)",
         "anonymous method = (lowers exactly)",
         "lambda = (lowers exactly)",
-        "lambda = ContractBinding: UnsupportedTarget: by-reference parameters in a combination not admitted",
+        "lambda = (lowers exactly)",
+        "lambda = (lowers exactly)",
+        "lambda = (lowers exactly)",
         "accessor = ContractBinding: UnsupportedTarget: declaration has no body",
         "constructor = (lowers exactly)",
         "constructor = (lowers exactly)",
@@ -202,9 +204,12 @@ public sealed class BlockerCensusTests
     [TestCase("public static void M(ref System.DateTime d, in int? n) { }", "(lowers exactly)")]
     [TestCase("public static void M(bool flag, out int? n) { n = flag ? 1 : null; }", "(lowers exactly)")]
     [TestCase("public static int M(ref int? n) { n ??= 1; return n.GetValueOrDefault(); }", "(lowers exactly)")]
+    [TestCase("public struct Cell { public int N; } public static void M(in Cell? value) { }", "(lowers exactly)")]
+    [TestCase("public struct Cell { public int N; } public static int M(in Cell? value) => value.GetValueOrDefault().N;", "(lowers exactly)")]
+    [TestCase("public struct Cell { public int N; } public static void M(ref Cell? value) => value = null;", "(lowers exactly)")]
     [TestCase(
-        "public struct Cell { public int N; } public static void M(in Cell? value) { }",
-        "ContractBinding: UnsupportedTarget: In parameter of nullable"
+        "public readonly struct Area { public readonly int Row; } public static bool M(out Area? result) { result = null; return false; }",
+        "(lowers exactly)"
     )]
     [TestCase("public static int? M() => new int?();", "(lowers exactly)")]
     [TestCase("public static int? M(int n) => new System.Nullable<int>(n);", "(lowers exactly)")]
@@ -461,6 +466,8 @@ public sealed class BlockerCensusTests
         "(lowers exactly)"
     )]
     [TestCase("public static void M(dynamic value) { }", "(lowers exactly)")]
+    [TestCase("public static bool M(out dynamic value) { value = null; return false; }", "(lowers exactly)")]
+    [TestCase("public static void M(out dynamic value, object input) { value = input; }", "(lowers exactly)")]
     [TestCase("public static object M(dynamic value) => value;", "(lowers exactly)")]
     [TestCase("static int Read(int n, dynamic state = null) => n; public static int M() => Read(1);", "(lowers exactly)")]
     [TestCase(
@@ -1720,6 +1727,10 @@ public sealed class BlockerCensusTests
                 public System.Func<System.Threading.Tasks.Task<int>> Capture(int k) => async () => k;
                 public delegate void Change(ref int value);
                 public Change Writer() => (ref int value) => value++;
+                public delegate bool Sample(ref System.ArraySegment<byte> options);
+                public Sample Read() => (ref System.ArraySegment<byte> options) => true;
+                public delegate void Create(out System.DateTime value);
+                public Create Factory() => (out System.DateTime value) => value = default;
             }
             public interface IBox { int Size { get; } }
             public sealed class Initial { private int n = 1; public Initial() { n++; } }
@@ -2317,6 +2328,32 @@ public sealed class BlockerCensusTests
         {
             Assert.That(constructor.Labels, Is.EqualTo(ExactRow));
         }
+    }
+
+    [Test]
+    public void ARecordStructConstructorInitializesItsGetOnlyProperties()
+    {
+        var (compilation, _) = Compile(
+            """
+            public enum Category { Data, Validation }
+            public readonly record struct Issue
+            {
+                public string Message { get; }
+                public Category Kind { get; }
+                public int Code { get; }
+                public Issue(string message, Category kind)
+                {
+                    Message = message;
+                    Kind = kind;
+                    Code = (int)kind;
+                }
+                public int GetCode() => Code;
+            }
+            """
+        );
+        var entries = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(entries.Single(static entry => entry.Kind == "constructor").Labels, Is.EqualTo(ExactRow));
     }
 
     [Test]
