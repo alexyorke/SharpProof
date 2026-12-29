@@ -85,7 +85,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     // access. Only move its unknown effects to a read that is itself the
     // first observable evaluation. This runs only on the ordinary CFG path,
     // outside protected regions and inlined callees.
-    private IFieldReferenceOperation? LeadingStaticRead(ControlFlowGraph graph)
+    private IMemberReferenceOperation? LeadingStaticRead(ControlFlowGraph graph)
     {
         if (_calls?.UnknownInitializerCalls != true || !IsRootBody() || _context.Target.IsAsync ||
             _context.Target.MethodKind is MethodKind.Constructor or MethodKind.StaticConstructor ||
@@ -102,8 +102,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         }
         while (current != null)
         {
-            if (current is IFieldReferenceOperation { Field.IsStatic: true } field)
-            { return field; }
+            if (current is IMemberReferenceOperation { Member.IsStatic: true } reference)
+            { return reference; }
             current = current switch
             {
                 ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } } store => store.Value,
@@ -335,7 +335,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             SourceOperator = InlineSourceOperator,
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
             UnknownStaticInitializer = type => _calls?.TryTakeUnknownInitializer(type),
-            LeadingStaticField = LeadingStaticRead(graph),
+            LeadingStaticMember = LeadingStaticRead(graph),
             AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
             RootBody = IsRootBody,
             InConstructionInitializer = InConstructionInitializer,
