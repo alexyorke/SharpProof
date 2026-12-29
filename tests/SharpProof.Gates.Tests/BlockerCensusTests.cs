@@ -2112,6 +2112,34 @@ public sealed class BlockerCensusTests
     }
 
     [Test]
+    public void RecordConstructorsLowerInstanceInitializersAndChainedCalls()
+    {
+        var (compilation, _) = Compile(
+            """
+            public record Base
+            {
+                protected int value = 1;
+                protected Base(int initial) { value += initial; }
+            }
+            public sealed record Box : Base
+            {
+                public Box() : this(2) { value++; }
+                private Box(int n) : base(n) { }
+                public int GetValue() => value;
+            }
+            """
+        );
+        var entries = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken);
+        var constructors = entries.Where(static entry => entry.Kind == "constructor").ToArray();
+
+        Assert.That(constructors, Has.Length.EqualTo(3));
+        foreach (var constructor in constructors)
+        {
+            Assert.That(constructor.Labels, Is.EqualTo(ExactRow));
+        }
+    }
+
+    [Test]
     public void ARecordConstructorWithOnlyItsOwnBodyLowersExactly()
     {
         var (compilation, _) = Compile(
