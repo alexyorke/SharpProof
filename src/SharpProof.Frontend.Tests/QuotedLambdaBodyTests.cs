@@ -86,6 +86,35 @@ public sealed class QuotedLambdaBodyTests
         Assert.That(context.CaptureInputs, Is.Empty);
     }
 
+    [TestCase("System.Collections.Generic.List<int>", "values => values.Contains(3)")]
+    [TestCase("string", "value => value.StartsWith(\"v\")")]
+    public async Task QuotedLibraryCallsRemainOpaqueAndDeferred(string input, string predicate)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(predicate);
+        using var subject = TypedProgramSubject.Create(
+            "System.Linq.Expressions.Expression<System.Func<" + input + ", bool>> Target() => " + predicate + ";"
+        );
+        var owner = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(owner.IsExact, Is.True);
+        var construction = owner.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOperationSites.Describe(subject.Factory, construction.Operation),
+            Is.EqualTo(IrOpaqueCallSite.Describe(IrOpaqueCallEffects.All, "expression-tree")));
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var lambda = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var method = SourceBodyGraphs.BodySymbol(lambda, model, token)!;
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, checkExpressionTree: false);
+        Assert.That(graph, Is.Not.Null);
+        var context = new TotalLoweringContext(subject.Factory, method) { Compilation = subject.Compilation, AdmitsAnonymousFunction = true };
+        var projection = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(projection.IsExact, Is.True);
+        var call = projection.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
     [Test]
     public async Task ReadingTheProjectedMemberIsDeferredUntilInvocation()
     {

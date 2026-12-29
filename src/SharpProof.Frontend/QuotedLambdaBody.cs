@@ -34,7 +34,8 @@ internal static class QuotedLambdaBody
         foreach (var operation in value.DescendantsAndSelf())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (operation is ILiteralOperation { Type: null, ConstantValue: { HasValue: true, Value: null } })
+            if (operation is ILiteralOperation { Type: null, ConstantValue: { HasValue: true, Value: null } } ||
+                operation is IArgumentOperation { Parent: IInvocationOperation, ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None })
             { continue; }
             if (!SupportedType(operation.Type) || !IsProjection(operation, function.Symbol))
             { return null; }
@@ -65,7 +66,10 @@ internal static class QuotedLambdaBody
                 property.Property.ContainingType.IsAnonymousType ||
                 property.Property.GetMethod is { RefKind: RefKind.None } getter && getter.Locations.Any(static location => location.IsInMetadata),
             IAnonymousObjectCreationOperation => true,
-            IObjectCreationOperation { Constructor.IsImplicitlyDeclared: true, Arguments.IsEmpty: true } => true,
+            IObjectCreationOperation { Constructor: { } constructor, Arguments.IsEmpty: true } =>
+                constructor.IsImplicitlyDeclared || constructor.Locations.Any(static location => location.IsInMetadata),
+            IInvocationOperation { TargetMethod: { MethodKind: MethodKind.Ordinary, RefKind: RefKind.None } method } =>
+                method.Locations.Any(static location => location.IsInMetadata),
             IObjectOrCollectionInitializerOperation { Parent: IObjectCreationOperation } => true,
             ISimpleAssignmentOperation { IsRef: false, Parent: IAnonymousObjectCreationOperation or IObjectOrCollectionInitializerOperation } => true,
             IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver } => true,

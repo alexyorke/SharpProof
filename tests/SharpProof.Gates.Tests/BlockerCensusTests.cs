@@ -2395,6 +2395,14 @@ public sealed class BlockerCensusTests
     [TestCase("public static Expression<Func<Row, bool>> M() => row => row.Parent != null;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<Row, string>> M(Row owner) => row => owner.Name;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<Row, int>> M() => row => row.Mutating;", "UnsupportedCallable: expression tree")]
+    [TestCase(
+        "public static Expression<Func<Row, bool>> M(System.Collections.Generic.List<Guid> skip) => x => !skip.Contains(x.Tag);",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static Expression<Func<Row, System.Text.StringBuilder>> M() => x => new System.Text.StringBuilder { Capacity = x.Count };",
+        "(lowers exactly)"
+    )]
     [TestCase("public static Expression<Func<int, bool>> M() => x => Probe(x);", "UnsupportedCallable: expression tree")]
     [TestCase("public static Expression<Func<int, bool>> M(int n) => x => x > n;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<int, bool>> M() => x => x != 0 && 100 / x > 1;", "(lowers exactly)")]
