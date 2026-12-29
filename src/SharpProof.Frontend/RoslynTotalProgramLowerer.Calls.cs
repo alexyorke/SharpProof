@@ -609,7 +609,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         // the same opaque boundary used for construction by new.
         if (receiver != null && _expressions.AllowOpaqueCalls &&
             CSharpOperationSemantics.IsPrimaryConstructor(constructor, _cancellationToken) &&
-            !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken))
+            (baseChain || !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken)))
         {
             return InlineSourceMember(invocation, constructor, null, invocation.Arguments, block, depth,
                 constructedReceiver: () => receiver, opaqueConstructor: true);
