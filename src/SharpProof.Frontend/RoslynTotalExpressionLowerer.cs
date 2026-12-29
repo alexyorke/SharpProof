@@ -591,6 +591,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             if (operation is IDynamicInvocationOperation dynamicCall)
             { return LowerDynamicInvocation(dynamicCall, block, depth); }
+            if (operation is IDynamicObjectCreationOperation construction)
+            { return LowerDynamicConstruction(construction, block, depth); }
+            if (operation is IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation or
+                ISimpleAssignmentOperation { Target: IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation })
+            { return DynamicAccess(operation, block, depth); }
             if (operation is IUnaryOperation
                 {
                     OperatorKind: UnaryOperatorKind.True or UnaryOperatorKind.False, OperatorMethod: null,
@@ -1040,7 +1045,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             BodyGetterField(propertyRead) is { } getterField)
         { return FieldRead(operation, getterField, propertyRead.Instance, block, depth); }
         if (depth < 256 && operation is IIsNullOperation { Operand: var nullable } &&
-            (CSharpOperationSemantics.IsReferenceDomain(nullable.Type) || CSharpOperationSemantics.IsJaggedReference(nullable)))
+            (CSharpOperationSemantics.IsReferenceDomain(nullable.Type) || CSharpOperationSemantics.IsJaggedReference(nullable) ||
+                AllowOpaqueCalls && nullable.Type?.TypeKind == TypeKind.Dynamic))
         {
             var value = LowerBodyValue(nullable, block, depth + 1);
             return value.Classification.IsExact
@@ -2028,7 +2034,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         var site = _context.Site(operation);
-        var resultType = method.ReturnsVoid ? _factory.BooleanType : _context.Type(method.ReturnType);
+        var resultType = method.ReturnsVoid ? _factory.BooleanType :
+            method.ReturnType.TypeKind == TypeKind.Dynamic ? _factory.ObjectType : _context.Type(method.ReturnType);
         var primitive = CSharpOperationSemantics.DefaultComparerElement(operation) is { } element ? _context.RuntimeType(element) : null;
         if (CSharpOperationSemantics.IsComparisonIntegerType(primitive))
         { site = _factory.CreateOperation(IrOpaqueCallSite.DefaultComparerReplay(primitive!.SpecialType.ToString()), _factory.GetOperationInfo(site).SourceSpan); }
@@ -3381,6 +3388,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             operation is IParameterReferenceOperation output && _context.IsDynamicOutput(output.Parameter) ||
             operation is ISimpleAssignmentOperation { IsRef: false, Target: IParameterReferenceOperation target } &&
                 _context.IsDynamicOutput(target.Parameter) ||
+            AllowOpaqueCalls && operation is IFlowCaptureReferenceOperation { Type.TypeKind: TypeKind.Dynamic } capture &&
+                !_context.IsStoreTargetCapture(capture.Id) ||
             type?.TypeKind == TypeKind.Dynamic && AllowOpaqueCalls &&
                 operation is ILocalReferenceOperation { Local.RefKind: RefKind.None } or
                     ISimpleAssignmentOperation { IsRef: false, Target: IFieldReferenceOperation } or

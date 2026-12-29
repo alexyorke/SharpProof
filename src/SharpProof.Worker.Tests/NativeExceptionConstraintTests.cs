@@ -129,6 +129,7 @@ internal sealed class NativeExceptionConstraintTests
     [TestCase("public static class C { [DoesNotThrow] public static object Target(dynamic node) => node; }")]
     [TestCase("public static class C { [DoesNotThrow] public static object Target(dynamic node) => (object)node; }")]
     [TestCase("public static class C { [DoesNotThrow] public static object Target(object value) { dynamic x = value; return x; } }")]
+    [TestCase("public static class C { [DoesNotThrow] public static dynamic Target(dynamic node, dynamic fallback) => node ?? fallback; }")]
     public async Task ReadingDynamicStorageAsObjectCannotThrow(string declaration)
     {
         ArgumentNullException.ThrowIfNull(declaration);
@@ -149,6 +150,10 @@ internal sealed class NativeExceptionConstraintTests
     [TestCase("public static class C { [DoesNotThrow] public static dynamic Target(dynamic x) => x + 1; }")]
     [TestCase("public static class C { [DoesNotThrow] public static dynamic Target(dynamic x) => x == null; }")]
     [TestCase("public static class C { [DoesNotThrow] public static object Target(object value) { dynamic x = value; return x.Member; } }")]
+    [TestCase("public static class C { [DoesNotThrow] public static System.Version Target(dynamic node) => new System.Version(1, node); }")]
+    [TestCase("public static class C { [DoesNotThrow] public static int Target(dynamic node) => (int)(node.id ?? node.Id); }")]
+    [TestCase("public static class C { [DoesNotThrow] public static object Target(dynamic node) => node.Value; }")]
+    [TestCase("public static class C { [DoesNotThrow] public static void Target(dynamic node) { node[0] = 42; } }")]
     [TestCase("public static class C { [DoesNotThrow] public static bool Target(dynamic node) => (bool)node; }")]
     [TestCase("public static class C<T> { [DoesNotThrow] public static int Target(int x) => System.Environment.TickCount; }")]
     public async Task UnsupportedGenericDomainsAndOperationsRemainUnknown(string declaration)
