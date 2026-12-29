@@ -285,10 +285,6 @@ internal static class BlockerCensus
         {
             return (["UnsupportedCallable"], []);
         }
-        if (destructor && HasUnmodeledBaseFinalizer(method, cancellationToken))
-        {
-            return (["UnsupportedCallable: base finalizer"], []);
-        }
         var documents = Documents.GetValue(compilation, static value => new DocumentMaps(value));
         var paths = documents.Paths;
         var approximated = new List<IOperation>();
@@ -338,10 +334,8 @@ internal static class BlockerCensus
         }
         else
         {
-            var graph = method.MethodKind == MethodKind.StaticConstructor
-                ? StaticConstructorGraph(declaration, method, model, cancellationToken)
-                : SourceBodyGraphs.CreateGraph(declaration, method, model, cancellationToken, checkExpressionTree: !anonymous,
-                    anonymousContext: context);
+            var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, cancellationToken, checkExpressionTree: !anonymous,
+                anonymousContext: context);
             if (graph == null && declaration is LocalFunctionStatementSyntax local)
             {
                 graph = CapturedLocalGraph(local, method, model, context, cancellationToken);
@@ -383,21 +377,6 @@ internal static class BlockerCensus
             : (blockers, [.. described.Where(static item => item.Site != null).Select(static item => item.Site!)]);
     }
 
-    private static ControlFlowGraph? StaticConstructorGraph(SyntaxNode declaration, IMethodSymbol method,
-        SemanticModel model, CancellationToken cancellationToken)
-    {
-        if (declaration is not ConstructorDeclarationSyntax { Initializer: null } constructor ||
-            method.IsExtern || method.IsImplicitlyDeclared ||
-            SourceBodyGraphs.StaticInitializerClauses(method.ContainingType, cancellationToken).IsDefault)
-        { return null; }
-        try
-        {
-            return ControlFlowGraph.Create(constructor, model, cancellationToken);
-        }
-        catch (ArgumentException)
-        { return null; }
-    }
-
     private static ControlFlowGraph? CapturedLocalGraph(LocalFunctionStatementSyntax local, IMethodSymbol method,
         SemanticModel model, TotalLoweringContext context, CancellationToken cancellationToken)
     {
@@ -432,25 +411,6 @@ internal static class BlockerCensus
             ConstructorDeclarationSyntax constructor => "UnsupportedCallable: " + ConstructorBlocker(constructor, method, cancellationToken),
             _ => "UnsupportedCallable",
         };
-    }
-
-    private static bool HasUnmodeledBaseFinalizer(IMethodSymbol method, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(method);
-        var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
-        for (var ancestor = method.ContainingType.BaseType; ancestor != null; ancestor = ancestor.BaseType)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (ancestor.SpecialType == SpecialType.System_Object)
-            { return !ancestor.DeclaringSyntaxReferences.IsEmpty; }
-            if (ancestor.TypeKind != TypeKind.Class || !seen.Add(ancestor) ||
-                ancestor.DeclaringSyntaxReferences.IsEmpty ||
-                !SymbolEqualityComparer.Default.Equals(ancestor.ContainingAssembly, method.ContainingAssembly) ||
-                ancestor.GetMembers().Any(static member => member is IMethodSymbol { MethodKind: MethodKind.Destructor } or
-                    IMethodSymbol { Name: "Finalize", IsStatic: false, Parameters.IsEmpty: true }))
-            { return true; }
-        }
-        return true;
     }
 
     private static string ConstructorBlocker(ConstructorDeclarationSyntax declaration, IMethodSymbol constructor,

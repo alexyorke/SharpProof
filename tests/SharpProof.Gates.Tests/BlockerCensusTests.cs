@@ -1481,10 +1481,10 @@ public sealed class BlockerCensusTests
     [TestCase("class C { int value; ~C() { var saved = value; value = __refvalue(__makeref(saved), int); } }", "InvalidOperation")]
     [TestCase(
         "class B { static int value; ~B() { value = 1; } } class I : B { } class C : I { ~C() { } }",
-        "UnsupportedCallable: base finalizer"
+        "(lowers exactly)"
     )]
-    [TestCase("class C : System.IO.MemoryStream { ~C() { } }", "UnsupportedCallable: base finalizer")]
-    [TestCase("class B { protected new virtual void Finalize() { } } class C : B { ~C() { } }", "UnsupportedCallable: base finalizer")]
+    [TestCase("class C : System.IO.MemoryStream { ~C() { } }", "(lowers exactly)")]
+    [TestCase("class B { protected new virtual void Finalize() { } } class C : B { ~C() { } }", "(lowers exactly)")]
     public async Task DestructorCensusAccountsForImplicitBaseFinalization(string source, string label)
     {
         var token = TestContext.CurrentContext.CancellationToken;
@@ -1582,16 +1582,20 @@ public sealed class BlockerCensusTests
     [TestCase("public class C { static readonly int X = 1, Y = X + 2; static C() { } }", "(lowers exactly)")]
     [TestCase(
         "public class C { public static event System.Action Handler = delegate { }; static C() { } }",
-        "UnsupportedCallable: static constructor"
+        "(lowers exactly)"
     )]
     [TestCase(
         "public partial class C { static C() { } } public partial class C { private static int x = 3; }",
-        "UnsupportedCallable: static constructor"
+        "(lowers exactly)"
     )]
     [TestCase(
         "public partial class C { static C() { } public static partial int X { get; } "
             + "public static partial int X { get => field; } = 1; }",
-        "UnsupportedCallable: static constructor"
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public partial class C { private static int a = 1; static C() { } } public partial class C { private static int b = 2; }",
+        "(lowers exactly)"
     )]
     public async Task StaticConstructorsRequireTheEntireInitializerBody(string source, string expected)
     {
@@ -2363,6 +2367,12 @@ public sealed class BlockerCensusTests
     [TestCase("public class C(int n) { int v = n; public C() : this(true) { v = 3; } public C(bool b) : this(b ? 1 : 2) { } }")]
     [TestCase("public abstract class Parent(string value) { protected string Value { get; } = value; } public class C : Parent { public C(string s) : base(s) { } }")]
     [TestCase("public class Parent<T>(T value) { public T Value = value; } public class C : Parent<string> { public C() : base(string.Empty) { } }")]
+    [TestCase("public struct S(int n) { public int Value = n; public S() : this(3) { } }")]
+    [TestCase("public readonly record struct S(int Value) { public S() : this(3) { } }")]
+    [TestCase("public record R(int Value) { public R() : this(3) { } }")]
+    [TestCase("public record R(int Value) { protected R(R other) { Value = other.Value; } }")]
+    [TestCase("public record Base(int X); public record Derived(int X, int Y) : Base(X) { public Derived(int x) : this(x, 0) { } }")]
+    [TestCase("public record Base(int X); public record Derived : Base { public Derived(int x) : base(x) { } }")]
     public void SecondaryClassConstructorsLowerWithThePrimaryCall(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
