@@ -112,6 +112,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     }
 
     internal Func<IOperation, IMethodSymbol, ImmutableArray<IOperation>, IrBlockId, int, TotalBodyValue?>? SourceOperator { get; init; }
+    internal Func<IOperation, IMethodSymbol, IOperation, Func<IrTerm, IrBlockId, TotalBodyValue>, IrBlockId, int, TotalBodyValue?>? SourceConvertedOperator { get; init; }
 
     internal Func<IFieldSymbol, InitializedValue?>? InitializedStatic { get; init; }
 
@@ -1086,44 +1087,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false, Target: IImplicitIndexerReferenceOperation builderTarget } builderStore &&
             StringBuilderFromEndStore(builderStore, builderTarget, block, depth) is { } storedCharacter)
         { return storedCharacter; }
-        if (depth < 256 && AllowOpaqueCalls && SourceOperator != null && operation is IConversionOperation
-            {
-                IsTryCast: false, Conversion: { IsUserDefined: true, IsNullable: false },
-                OperatorMethod:
-                {
-                    DeclaringSyntaxReferences.IsEmpty: false, IsStatic: true, ContainingType.TypeKind: TypeKind.Class or TypeKind.Struct,
-                    Parameters.Length: 1, ReturnType: { IsRefLikeType: false } returnType
-                } convert,
-                Operand.Type: { IsRefLikeType: false } operandType
-            } sourceConversion &&
-            CSharpOperationSemantics.IsValueDomain(operandType) && CSharpOperationSemantics.IsValueDomain(returnType) &&
-            SymbolEqualityComparer.Default.Equals(operandType, convert.Parameters[0].Type) &&
-            SymbolEqualityComparer.Default.Equals(sourceConversion.Type, returnType) &&
-            SourceOperator(operation, convert, [sourceConversion.Operand], block, depth) is { } userConversionCall)
-        { return userConversionCall; }
-        if (depth < 256 && SourceOperator != null && operation is IBinaryOperation
-            {
-                OperatorMethod: { DeclaringSyntaxReferences.IsEmpty: false } sourceBinary,
-                OperatorKind: not (BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr)
-            } binaryOperator &&
-            SourceOperator(operation, sourceBinary, [binaryOperator.LeftOperand, binaryOperator.RightOperand], block, depth) is { } sourceBinaryCall)
-        { return sourceBinaryCall; }
-        if (depth < 256 && SourceOperator != null && operation is IUnaryOperation
-            {
-                OperatorMethod: { DeclaringSyntaxReferences.IsEmpty: false } sourceUnary, IsLifted: false
-            } unaryOperator &&
-            SourceOperator(operation, sourceUnary, [unaryOperator.Operand], block, depth) is { } sourceUnaryCall)
-        { return sourceUnaryCall; }
-        if (depth < 256 && operation is IBinaryOperation { OperatorMethod: { } operatorMethod, IsLifted: false } userOperator &&
-            !CSharpOperationSemantics.IsUnmodeledDelegateEquality(userOperator) &&
-            MetadataOperatorCall(userOperator, operatorMethod, block, depth) is { } operatorCall)
-        { return operatorCall; }
-        if (depth < 256 && operation is IConversionOperation
-            {
-                IsTryCast: false, Conversion: { IsUserDefined: true, IsNullable: false }, OperatorMethod: { } conversionMethod
-            } userConversion &&
-            MetadataConversionCall(userConversion, conversionMethod, block, depth) is { } metadataConversion)
-        { return metadataConversion; }
+        if (depth < 256 && TryLowerUserOperator(operation, block, depth) is { } userOperatorResult)
+        { return userOperatorResult; }
         if (depth < 256 && operation is IParameterReferenceOperation primaryRead &&
             CapturedPrimaryParameter(primaryRead, block) is { } primaryValue)
         { return primaryValue; }
@@ -1902,6 +1867,61 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return new(_factory.Variable(target), block, FrontendSubsetClassification.Exact);
     }
 
+    private bool TryMetadataReadOnlyExposure(IOperation operand, IParameterSymbol parameter,
+        out (int Ordinal, IrVarId? Local)? exposure)
+    {
+        exposure = null;
+        if (parameter.RefKind == RefKind.None)
+        { return true; }
+        if (!parameter.RefKind.IsReadOnlyParameter() || parameter.Type.IsRefLikeType || ShadowCallSkeleton)
+        { return false; }
+        if (operand is ILocalReferenceOperation or IParameterReferenceOperation)
+        {
+            if (!TryReferenceArgumentStorage(operand, out var storage))
+            { return false; }
+            exposure = (parameter.Ordinal, storage);
+            return true;
+        }
+        if (operand is IInstanceReferenceOperation && IsImplicitThis(operand) && _context.Receiver is { } receiver)
+        {
+            exposure = (parameter.Ordinal, receiver.Current);
+            return true;
+        }
+        if (operand is IFlowCaptureReferenceOperation capture)
+        {
+            if (_context.CapturedStorage(capture) is { } capturedStorage)
+            {
+                exposure = (parameter.Ordinal, capturedStorage);
+                return true;
+            }
+            if (_context.IsThisCapture(capture.Id) && _context.Receiver is { } capturedReceiver)
+            {
+                exposure = (parameter.Ordinal, capturedReceiver.Current);
+                return true;
+            }
+            if (capture.Type != null && _context.CapturedField(capture) == null &&
+                _context.CapturedArrayElement(capture) == null && _context.CapturedProperty(capture) == null &&
+                !capture.IsInitialization)
+            {
+                exposure = (parameter.Ordinal, _context.Capture(capture.Id, capture.Type));
+                return true;
+            }
+            return false;
+        }
+        var unwrapped = operand;
+        while (unwrapped is IConversionOperation { Conversion.IsIdentity: true } identity)
+        { unwrapped = identity.Operand; }
+        if (unwrapped.Kind == OperationKind.None || unwrapped is IFlowCaptureReferenceOperation or IInlineArrayAccessOperation or
+                IImplicitIndexerReferenceOperation or IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation or
+                IInvocationOperation { TargetMethod.RefKind: not RefKind.None } or
+                IPropertyReferenceOperation { Property.RefKind: not RefKind.None } or
+                IConditionalOperation { IsRef: true } or ISimpleAssignmentOperation { IsRef: true } ||
+            unwrapped is IFieldReferenceOperation { Field: { IsStatic: false, ContainingType.IsReferenceType: false } })
+        { return false; }
+        exposure = (parameter.Ordinal, null);
+        return true;
+    }
+
     private TotalBodyValue? MetadataOperatorCall(IBinaryOperation operation, IMethodSymbol method, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -1919,10 +1939,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             method.MethodKind != MethodKind.UserDefinedOperator || !method.IsStatic || method.IsAbstract || method.IsVirtual ||
             !method.DeclaringSyntaxReferences.IsEmpty || IsSharpProofApi(method.ContainingNamespace) ||
             method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Length != 2 ||
-            method.Parameters.Any(parameter => parameter.RefKind != RefKind.None || !CSharpOperationSemantics.IsValueDomain(parameter.Type)) ||
-            !CSharpOperationSemantics.IsValueDomain(method.ReturnType))
+            method.Parameters.Any(parameter => parameter.Type.IsRefLikeType || !CSharpOperationSemantics.IsValueDomain(parameter.Type)) ||
+            method.ReturnType.IsRefLikeType || !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
+            !TryMetadataReadOnlyExposure(left, method.Parameters[0], out var leftExposure) ||
+            !TryMetadataReadOnlyExposure(right, method.Parameters[1], out var rightExposure))
         { return null; }
-        var preconditions = callee?.Invoke(method);
+        var hasExposure = leftExposure != null || rightExposure != null;
+        var preconditions = hasExposure ? null : callee?.Invoke(method);
+        if (hasExposure && callee?.Invoke(method) != null)
+        { return null; }
         var values = ImmutableArray.CreateBuilder<IrTerm>(2);
         foreach (var operand in (ImmutableArray<IOperation>)[left, right])
         {
@@ -1935,8 +1960,43 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var arguments = values.MoveToImmutable();
         if (preconditions != null)
         { MetadataPreconditions!(operation, preconditions, arguments, block); }
-        return EmitOpaqueCall(operation, method, arguments, block, null,
-            OpaqueEffects?.Invoke(method) ?? IrOpaqueCallEffects.All);
+        ImmutableArray<(int Ordinal, IrVarId? Local)> exposed = hasExposure
+            ? [.. new[] { leftExposure, rightExposure }.Where(static item => item != null).Select(static item => item!.Value)]
+            : default;
+        var effects = hasExposure ? IrOpaqueCallEffects.All : OpaqueEffects?.Invoke(method) ?? IrOpaqueCallEffects.All;
+        return EmitOpaqueCall(operation, method, arguments, block, null, effects, exposedOutputs: exposed);
+    }
+
+    private TotalBodyValue? MetadataUnaryOperatorCall(IUnaryOperation operation, IMethodSymbol method, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (!AllowOpaqueCalls || operation.IsLifted ||
+            method.MethodKind != MethodKind.UserDefinedOperator || !method.IsStatic || method.IsAbstract || method.IsVirtual ||
+            !method.DeclaringSyntaxReferences.IsEmpty || IsSharpProofApi(method.ContainingNamespace) ||
+            method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Length != 1 ||
+            method.Parameters[0].Type is not { IsRefLikeType: false } parameterType ||
+            method.ReturnType.IsRefLikeType ||
+            operation.Operand.Type is not { IsRefLikeType: false } operandType ||
+            operation.Type is not { IsRefLikeType: false } resultType ||
+            !CSharpOperationSemantics.IsValueDomain(parameterType) || !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
+            !CSharpOperationSemantics.IsValueDomain(operandType) || !CSharpOperationSemantics.IsValueDomain(resultType) ||
+            !TryMetadataReadOnlyExposure(operation.Operand, method.Parameters[0], out var exposure))
+        { return null; }
+        var exactInput = SymbolEqualityComparer.Default.Equals(operandType, parameterType);
+        var exactOutput = SymbolEqualityComparer.Default.Equals(resultType, method.ReturnType);
+        if (MetadataCallee?.Invoke(method) != null)
+        { return null; }
+        var lowered = LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(operation.Operand), block, depth + 1);
+        if (!lowered.Classification.IsExact)
+        { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
+        var argument = exactInput ? lowered.Value : Fresh(operation, _context.Type(parameterType), lowered.Continuation);
+        var effects = exactInput && exactOutput && exposure == null
+            ? OpaqueEffects?.Invoke(method) ?? IrOpaqueCallEffects.All
+            : IrOpaqueCallEffects.All;
+        ImmutableArray<(int Ordinal, IrVarId? Local)> exposed = exposure is { } item ? [item] : default;
+        var called = EmitOpaqueCall(operation, method, [argument], lowered.Continuation, null, effects, exposedOutputs: exposed);
+        return exactOutput ? called
+            : Capture(operation, new(Fresh(operation, _context.Type(resultType), called.Continuation), called.Continuation, FrontendSubsetClassification.Exact));
     }
 
     private TotalBodyValue? MetadataConversionCall(IConversionOperation operation, IMethodSymbol method, IrBlockId block, int depth)
@@ -1946,7 +2006,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             method.MethodKind != MethodKind.Conversion || !method.IsStatic || method.IsAbstract || method.IsVirtual ||
             !method.DeclaringSyntaxReferences.IsEmpty || IsSharpProofApi(method.ContainingNamespace) ||
             method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Length != 1 ||
-            method.Parameters[0] is not { RefKind: RefKind.None, Type: { IsRefLikeType: false } parameterType } ||
+            method.Parameters[0] is not { Type: { IsRefLikeType: false } parameterType } parameter ||
             method.ReturnType.IsRefLikeType ||
             operation.Operand.Type is not { IsRefLikeType: false } operandType ||
             operation.Type is not { IsRefLikeType: false } resultType ||
@@ -1954,14 +2014,25 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             !CSharpOperationSemantics.IsValueDomain(parameterType) || !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
             !CSharpOperationSemantics.IsValueDomain(operandType) || !CSharpOperationSemantics.IsValueDomain(resultType))
         { return null; }
+        var exactInput = SymbolEqualityComparer.Default.Equals(operandType, parameterType);
+        (int Ordinal, IrVarId? Local)? exposure = null;
+        if (exactInput)
+        {
+            if (!TryMetadataReadOnlyExposure(operation.Operand, parameter, out exposure))
+            { return null; }
+        }
+        else if (parameter.RefKind != RefKind.None && !parameter.RefKind.IsReadOnlyParameter())
+        { return null; }
         var lowered = LowerBodyValue(operation.Operand, block, depth + 1);
         if (!lowered.Classification.IsExact)
         { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
-        var exactInput = SymbolEqualityComparer.Default.Equals(operandType, parameterType);
         var exactOutput = SymbolEqualityComparer.Default.Equals(resultType, method.ReturnType);
         var argument = exactInput ? lowered.Value : Fresh(operation, _context.Type(parameterType), lowered.Continuation);
-        var effects = exactInput && exactOutput ? OpaqueEffects?.Invoke(method) ?? IrOpaqueCallEffects.All : IrOpaqueCallEffects.All;
-        var called = EmitOpaqueCall(operation, method, [argument], lowered.Continuation, null, effects);
+        var effects = exactInput && exactOutput && exposure == null
+            ? OpaqueEffects?.Invoke(method) ?? IrOpaqueCallEffects.All
+            : IrOpaqueCallEffects.All;
+        ImmutableArray<(int Ordinal, IrVarId? Local)> exposed = exposure is { } item ? [item] : default;
+        var called = EmitOpaqueCall(operation, method, [argument], lowered.Continuation, null, effects, exposedOutputs: exposed);
         return exactOutput ? called
             : Capture(operation, new(Fresh(operation, _context.Type(resultType), called.Continuation), called.Continuation, FrontendSubsetClassification.Exact));
     }
@@ -3196,6 +3267,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (operation.OperatorMethod != null || operation.IsLifted)
         {
+            if (AllowOpaqueCalls && !ShadowCallSkeleton && !operation.IsLifted &&
+                operation.OperatorMethod is { } combine &&
+                LazyUserOperator(operation, combine, block, depth) is { } userLazy)
+            { return userLazy; }
             return Approximate(operation, block, FrontendAbstention.UserDefinedOperator);
         }
         var left = LowerBodyValue(operation.LeftOperand, block, depth + 1);

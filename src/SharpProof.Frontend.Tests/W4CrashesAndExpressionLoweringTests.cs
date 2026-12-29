@@ -608,9 +608,10 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase("bool Target(System.Guid? a, nint x) => a == ((int)(x + 1) == 0 ? (System.Guid?)null : null);")]
     [TestCase("bool Target(System.Guid? a, object o) => a == ((System.Guid?[][])o)[0][0];")]
     [TestCase(
-        "SrcOp? Target(SrcOp? a, SrcOp? b) => a + b; public readonly struct SrcOp { public static SrcOp operator +(SrcOp x, SrcOp y) => x; }"
+        "SrcOp? Target(SrcOp? a, SrcOp? b) => a + b; public readonly struct SrcOp { public static SrcOp operator +(SrcOp x, SrcOp y) => x; }",
+        false
     )]
-    [TestCase("nint? Target(int? x) => x;")]
+    [TestCase("nint? Target(int? x) => x;", false)]
     [TestCase("double? Target(double? a, nint x) => a + (double)(int)(x + 1);")]
     [TestCase("double? Target(double? a, nint x) => (double)(int)(x + 1) + a;")]
     [TestCase("int Target(nint x) => (int)(double?)(int)(x + 1);")]
@@ -666,13 +667,13 @@ public sealed class W4CrashesAndExpressionLoweringTests
         "async System.Threading.Tasks.Task Target(System.Func<decimal?, System.Threading.Tasks.Task> f, decimal? x) { await f(x++); }"
     )]
     [TestCase(
-        "async System.Threading.Tasks.Task Target(System.Func<System.Index?, System.Threading.Tasks.Task> f, int? x) { await f(x); }"
+        "async System.Threading.Tasks.Task Target(System.Func<nint, System.Threading.Tasks.Task> f, nint x) { await f(x + 1); }"
     )]
     [TestCase(
         "async System.Threading.Tasks.Task<decimal?> Target(decimal? x) { return await System.Threading.Tasks.Task.FromResult(x++); }"
     )]
     [TestCase(
-        "async System.Threading.Tasks.Task<System.Index?> Target(int? x) { return await System.Threading.Tasks.Task.FromResult<System.Index?>(x); }"
+        "async System.Threading.Tasks.Task<nint> Target(nint x) { return await System.Threading.Tasks.Task.FromResult(x + 1); }"
     )]
     public void AwaitedUnsupportedOperandsPropagateAbstention(string member)
     {

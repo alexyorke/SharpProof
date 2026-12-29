@@ -914,6 +914,49 @@ public sealed class BlockerCensusTests
         "public class Composite { public Composite(System.IDisposable[] items) { } } public static Composite M(System.IDisposable a, System.IDisposable b) => new Composite(new[] { a, b });",
         "(lowers exactly)"
     )]
+    [TestCase("public static int M(nint? x) => (int)x;", "(lowers exactly)")]
+    [TestCase("public static long M(nint? x) => checked((long)x);", "(lowers exactly)")]
+    [TestCase("public static uint M(nuint? x) => (uint)x;", "(lowers exactly)")]
+    [TestCase("public static ulong M(nuint? x) => checked((ulong)x);", "(lowers exactly)")]
+    [TestCase("public enum Kind : byte { A } public static Kind M(nint? x) => (Kind)x;", "(lowers exactly)")]
+    [TestCase("public static nint M(double x) => checked((nint)x);", "(lowers exactly)")]
+    [TestCase("public static double M(nint x) => (double)x;", "(lowers exactly)")]
+    [TestCase("public static bool? M<T>(T value) => value as bool?;", "(lowers exactly)")]
+    [TestCase("public static ulong? M<T>(T value) => value as ulong?;", "(lowers exactly)")]
+    [TestCase("public static T M<T>(int value) => (T)(object)value;", "(lowers exactly)")]
+    [TestCase(
+        "public class Base { public static implicit operator bool(Base b) => b != null; public static explicit operator int(Base b) => 1; } "
+            + "public sealed class Derived : Base { } public sealed class Holder { public Derived Item { get; } } "
+            + "public static bool M(Holder h) => h.Item;",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public class Base { public static explicit operator int(Base b) => 1; } public sealed class Derived : Base { } "
+            + "public static int M(Derived d) => (int)d;",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public readonly struct Token { public static implicit operator uint(Token t) => 1u; } "
+            + "public static ulong M(Token t) => (ulong)t;",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public readonly struct Value { public static implicit operator bool(in Value v) => false; } "
+            + "public static bool M(Value v) { var local = v; return local && v; }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public readonly struct Flag { public static implicit operator bool(in Flag f) => true; } "
+            + "public static bool M(Flag? f) => (bool)f;",
+        "(lowers exactly)"
+    )]
+    [TestCase("public static System.TimeSpan M(System.TimeSpan t) => -t;", "(lowers exactly)")]
+    [TestCase("public static System.Numerics.BigInteger M(System.Numerics.BigInteger x) => ~x;", "(lowers exactly)")]
+    [TestCase(
+        "public readonly struct Flag { public static bool operator true(Flag x) => true; public static bool operator false(Flag x) => false; public static Flag operator &(Flag x, Flag y) => x; } "
+            + "public static Flag M(Flag a, Flag b) => a && b;",
+        "(lowers exactly)"
+    )]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
         ArgumentNullException.ThrowIfNull(member);

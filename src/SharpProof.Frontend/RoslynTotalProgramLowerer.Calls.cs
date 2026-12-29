@@ -294,7 +294,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         return overridden != null;
     }
 
-    private readonly record struct OperatorOperands(ImmutableArray<IOperation> Operations, ImmutableArray<IrTerm> Lifted = default);
+    private readonly record struct OperatorOperands(ImmutableArray<IOperation> Operations, ImmutableArray<IrTerm> Lifted = default,
+        Func<IrTerm, IrBlockId, TotalBodyValue>? Adapt = null);
 
     private TotalBodyValue? InlineSourceOperator(IOperation operation, IMethodSymbol method, ImmutableArray<IOperation> operands,
         IrBlockId block, int depth)
@@ -310,6 +311,17 @@ internal sealed partial class RoslynTotalProgramLowerer
                 InlineSourceMember(operation, method, null, [], present, depth, operands: new(operands, values)));
         }
         return InlineSourceMember(operation, method, null, [], block, depth, operands: new(operands));
+    }
+
+    private TotalBodyValue? InlineSourceConvertedOperator(IOperation operation, IMethodSymbol method, IOperation operand,
+        Func<IrTerm, IrBlockId, TotalBodyValue> adapt, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        operand = RepositoryParameterGuard.NotNull(operand, nameof(operand));
+        adapt = RepositoryParameterGuard.NotNull(adapt, nameof(adapt));
+        if (_preserveSourceCall != null)
+        { return null; }
+        return InlineSourceMember(operation, method, null, [], block, depth, operands: new([operand], Adapt: adapt));
     }
 
     private TotalBodyValue? InlineSourceConstruction(IObjectCreationOperation creation, IrBlockId block, int depth)
@@ -783,6 +795,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 SourceCall = InlineSourceCall,
                 AwaitedSourceCall = InlineAwaitedSourceCall,
                 SourceOperator = InlineSourceOperator,
+                SourceConvertedOperator = InlineSourceConvertedOperator,
                 TypeInitializationFree = calls.HasNoTypeInitialization,
                 AdmitsArrayWidening = calls.UnknownInitializerCalls,
                 RootBody = IsRootBody,
@@ -1101,8 +1114,9 @@ internal sealed partial class RoslynTotalProgramLowerer
         var references = ReferenceArguments(callArguments, shared, allowOpaqueStorage: _expressions.AllowOpaqueCalls,
             allowHeapOutputs: _expressions.AllowOpaqueCalls && method.MethodKind == MethodKind.Ordinary && !method.DeclaringSyntaxReferences.IsEmpty);
         var protectedOutputs = references != null && !OutsideProtectedRegions();
-        var readOnly = method.MethodKind == MethodKind.UserDefinedOperator && !operands.IsDefault
-            ? ReadOnlyOperatorOperands(invocation, method, operands)
+        var readOnly = method.MethodKind is MethodKind.UserDefinedOperator or MethodKind.Conversion && !operands.IsDefault
+            ? ReadOnlyOperatorOperands(invocation, method, operands, operatorOperands.Adapt != null,
+                allowHeapStorage: expansionFailed && _expressions.AllowOpaqueCalls)
             : ReadOnlyArguments(callArguments, references, shared);
         var protectedInputs = readOnly != null && !OutsideProtectedRegions();
         IrVarId? liveReceiver = null;
@@ -1359,6 +1373,13 @@ internal sealed partial class RoslynTotalProgramLowerer
             block = value.Continuation;
             if (!value.Classification.IsExact)
             { return new(marker, block, value.Classification); }
+            if (operatorOperands.Adapt != null)
+            {
+                value = operatorOperands.Adapt(value.Value, block);
+                block = value.Continuation;
+                if (!value.Classification.IsExact)
+                { return new(marker, block, value.Classification); }
+            }
             argumentBuffer[ordinal] = callee.UsesCallSiteArguments
                 ? value.Value : Bridge(value.Value, _context.Factory.GetVariableInfo(callee.Parameters[ordinal].Entry).Type);
         }
@@ -1900,7 +1921,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     }
 
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReadOnlyOperatorOperands(IOperation invocation,
-        IMethodSymbol method, ImmutableArray<IOperation> operands)
+        IMethodSymbol method, ImmutableArray<IOperation> operands, bool adapted, bool allowHeapStorage)
     {
         if (method.Parameters.Length != operands.Length)
         { return null; }
@@ -1911,13 +1932,19 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (parameter.RefKind == RefKind.None)
             { continue; }
             var operand = operands[ordinal];
-            if (invocation is IBinaryOperation { IsLifted: true } && parameter.RefKind == RefKind.In)
+            if (invocation is IBinaryOperation { IsLifted: true } && parameter.RefKind.IsReadOnlyParameter())
             {
                 (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((ordinal, null));
                 continue;
             }
-            if (parameter.RefKind != RefKind.In || parameter.Type.IsRefLikeType ||
-                !SymbolEqualityComparer.Default.Equals(parameter.Type, operand.Type))
+            if (!parameter.RefKind.IsReadOnlyParameter() || parameter.Type.IsRefLikeType)
+            { return null; }
+            if (adapted)
+            {
+                (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((ordinal, null));
+                continue;
+            }
+            if (!SymbolEqualityComparer.Default.Equals(parameter.Type, operand.Type))
             { return null; }
             IrVarId? local = null;
             if (operand is ILocalReferenceOperation or IParameterReferenceOperation)
@@ -1928,7 +1955,21 @@ internal sealed partial class RoslynTotalProgramLowerer
             }
             else if (operand is IInstanceReferenceOperation && _expressions.IsImplicitThis(operand) && _context.Receiver is { } receiver)
             { local = receiver.Current; }
-            else if (!IsUnchangingPlace(operand))
+            else if (allowHeapStorage && operand is IFlowCaptureReferenceOperation capture && !capture.IsInitialization)
+            {
+                if (_context.CapturedStorage(capture) is { } capturedStorage)
+                { local = capturedStorage; }
+                else if (_context.IsThisCapture(capture.Id) && _context.Receiver is { } capturedReceiver)
+                { local = capturedReceiver.Current; }
+                else if (capture.Type != null && _context.CapturedField(capture) == null &&
+                    _context.CapturedArrayElement(capture) == null && _context.CapturedProperty(capture) == null)
+                { local = _context.Capture(capture.Id, capture.Type); }
+                else
+                { return null; }
+            }
+            else if (!IsUnchangingPlace(operand) &&
+                !(allowHeapStorage && operand is IFieldReferenceOperation { Field: { IsStatic: true } or { ContainingType.IsReferenceType: true } } or
+                    IArrayElementReferenceOperation))
             { return null; }
             (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((ordinal, local));
         }
