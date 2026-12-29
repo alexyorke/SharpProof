@@ -80,8 +80,27 @@ public sealed class AnonymousFunctionCreationBranchTests
         Assert.That(((IrCastTerm)write.Target!).Operand, Is.EqualTo(context.ReceiverValue()));
     }
 
+    [Test]
+    public async Task StableCapturedParameterFollowsTheReceiver()
+    {
+        var (compilation, tree) = Compile("public class C { public int N; public System.Func<int, int> Target(int k) => x => this.N + k; }");
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = (await tree.GetRootAsync(Token)).DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().Single();
+        var owner = SourceBodyGraphs.BodySymbol(syntax, model, Token)!;
+        var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, anonymousContext: context);
+
+        Assert.That(graph, Is.Not.Null);
+        Assert.That(context.Inputs, Has.Length.EqualTo(3));
+        Assert.That(context.Inputs[1], Is.EqualTo(context.Receiver));
+        Assert.That(context.EntryVariables.Distinct().Count(), Is.EqualTo(3));
+        Assert.That(RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, Token, opaqueCalls: true).IsExact, Is.True);
+    }
+
     [TestCase("static x => this.N + x", false)]
-    [TestCase("x => this.N + k", false)]
+    [TestCase("static x => k", false)]
+    [TestCase("x => this.N + ++k", false)]
+    [TestCase("x => this.N + k", true)]
     [TestCase("x => { System.Func<int> f = () => N; return f(); }", false)]
     [TestCase("x => this.N + x", true)]
     public async Task UnavailableSharedOrQuotedReceiversRemainUnbound(string lambda, bool quoted)
