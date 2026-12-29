@@ -52,6 +52,12 @@ public sealed class LambdaEffectTests
         new[] { "SP0002" }
     )]
     [TestCase(
+        "public ref struct State { public int Count; } public interface ISink { void Write(ref State state); } "
+            + "public static class Subject { public static void Configure(ISink sink) { "
+            + "var f = [EnforcePure] (ref State state) => sink.Write(ref state); } }",
+        new[] { "SP0002" }
+    )]
+    [TestCase(
         "public static class Subject { public static void Configure() { var f = [ZeroAllocations] static () => new object(); } }",
         new[] { "SP0045" }
     )]

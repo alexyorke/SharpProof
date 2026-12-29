@@ -864,6 +864,45 @@ internal sealed partial class RoslynTotalExpressionLowerer
             : null;
     }
 
+    internal TotalBodyValue? LiftedSourceComparison(IBinaryOperation binary, IMethodSymbol method, IrBlockId block, int depth,
+        Func<IrBlockId, ImmutableArray<IrTerm>, TotalBodyValue?> call)
+    {
+        binary = RepositoryParameterGuard.NotNull(binary, nameof(binary));
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        call = RepositoryParameterGuard.NotNull(call, nameof(call));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (binary.Type?.SpecialType != SpecialType.System_Boolean || method.ReturnType.SpecialType != SpecialType.System_Boolean ||
+            binary.OperatorKind is not (BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals) && !IsComparison(binary.OperatorKind) ||
+            method.Parameters.Length != 2 ||
+            !SymbolEqualityComparer.Default.Equals(CSharpOperationSemantics.ModeledNullableUnderlying(binary.LeftOperand.Type), method.Parameters[0].Type) ||
+            !SymbolEqualityComparer.Default.Equals(CSharpOperationSemantics.ModeledNullableUnderlying(binary.RightOperand.Type), method.Parameters[1].Type))
+        { return null; }
+
+        return WithParts(binary, binary.LeftOperand, block, depth, (left, afterLeft) =>
+            WithParts(binary, binary.RightOperand, afterLeft, depth, (right, current) =>
+            {
+                var site = _context.Site(binary);
+                var result = _context.Temporary(_factory.BooleanType);
+                var present = _builder!.CreateBlock("nullable:compare");
+                var absent = _builder.CreateBlock("nullable:compare-null");
+                var join = _builder.CreateBlock("nullable:compare-join");
+                _builder.Branch(current, site, And(left.HasValue, right.HasValue), present, absent);
+                var comparison = call(present, [left.Value, right.Value]) ??
+                    Approximate(binary, present, FrontendAbstention.UnsupportedOperationKind);
+                _builder.Assign(comparison.Continuation, site, result, comparison.Value);
+                _builder.Goto(comparison.Continuation, site, join);
+                var fallback = binary.OperatorKind switch
+                {
+                    BinaryOperatorKind.Equals => And(Not(left.HasValue), Not(right.HasValue)),
+                    BinaryOperatorKind.NotEquals => Or(left.HasValue, right.HasValue),
+                    _ => _factory.Boolean(false)
+                };
+                _builder.Assign(absent, site, result, fallback);
+                _builder.Goto(absent, site, join);
+                return new TotalBodyValue(_factory.Variable(result), join, comparison.Classification);
+            }) ?? Approximate(binary, afterLeft, FrontendAbstention.UnsupportedOperationKind));
+    }
+
     private TotalBodyValue? LiftedBinary(IBinaryOperation binary, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));

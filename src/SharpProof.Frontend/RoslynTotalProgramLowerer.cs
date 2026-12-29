@@ -88,7 +88,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private IMemberReferenceOperation? LeadingStaticRead(ControlFlowGraph graph)
     {
         if (_calls?.UnknownInitializerCalls != true || !IsRootBody() || _context.Target.IsAsync ||
-            _context.Target.MethodKind is MethodKind.Constructor or MethodKind.StaticConstructor ||
+            _context.Target.MethodKind == MethodKind.StaticConstructor ||
+            _context.Target.MethodKind == MethodKind.Constructor &&
+                !CSharpOperationSemantics.ChainsToThis(_context.Target, _cancellationToken) ||
             graph.Blocks[0].FallThroughSuccessor?.Destination is not { Predecessors.Length: 1 } first)
         { return null; }
         IOperation? current = first.BranchValue;
@@ -100,6 +102,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             current = expression;
             break;
         }
+        return LeadingStaticRead(current);
+    }
+
+    private static IMemberReferenceOperation? LeadingStaticRead(IOperation? current)
+    {
         while (current != null)
         {
             if (current is IMemberReferenceOperation { Member.IsStatic: true } reference)
@@ -126,11 +133,82 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         {
             foreach (var input in operation.ChildOperations)
             {
+                // A delegating constructor evaluates its arguments before any
+                // member initializer. Capturing this does not read a field.
+                if (operation is IInvocationOperation { TargetMethod.MethodKind: MethodKind.Constructor } &&
+                    input is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
+                { continue; }
                 var value = input is IArgumentOperation argument ? argument.Value : input;
                 if (!value.ConstantValue.HasValue && value is not IParameterReferenceOperation { Parameter.RefKind: RefKind.None })
                 { return value; }
             }
             return null;
+        }
+    }
+
+    private INamedTypeSymbol? _initializedCallOwner;
+
+    // A return that always selects storage on the same type has a single
+    // initialization boundary. Only cross inputs already available at entry.
+    // Keep the call itself in the ordinary source lowering path.
+    private IrBlockId InitializeLeadingCall(IOperation operation, IrBlockId entry)
+    {
+        if (_calls?.UnknownInitializerCalls != true || !_expressions.AllowOpaqueCalls || !IsRootBody() ||
+            _context.Target.MethodKind != MethodKind.Ordinary || _context.Target.IsAsync ||
+            _context.Compilation is not { } compilation || SingleReturn(operation) is not { } returned)
+        { return entry; }
+        IInvocationOperation? leading = returned as IInvocationOperation;
+        IInvocationOperation? alternate = null;
+        if (returned is IConditionalOperation { WhenTrue: IInvocationOperation left, WhenFalse: IInvocationOperation right } choice &&
+            EntryInput(choice.Condition) && SymbolEqualityComparer.Default.Equals(left.TargetMethod.ContainingType, right.TargetMethod.ContainingType))
+        { leading = left; alternate = right; }
+        if (leading?.TargetMethod is not { IsStatic: true, ContainingType: { TypeKind: TypeKind.Class } owner } ||
+            owner.StaticConstructors.Length != 1 || !owner.StaticConstructors[0].IsImplicitlyDeclared ||
+            SymbolEqualityComparer.Default.Equals(owner, _context.Target.ContainingType) ||
+            !SelectsStorage(leading) || alternate != null && !SelectsStorage(alternate) ||
+            _calls.HasNoTypeInitialization(owner) || _calls.TryTakeLeadingInitializer(owner) is not { } initializer)
+        { return entry; }
+        _initializedCallOwner = owner;
+        return _expressions.EmitOpaqueCall(returned, initializer, [], entry, null, IrOpaqueCallEffects.All).Continuation;
+
+        bool SelectsStorage(IInvocationOperation call)
+        {
+            var method = call.TargetMethod;
+            if (method is not { IsStatic: true, MethodKind: MethodKind.Ordinary, IsGenericMethod: false, IsAsync: false, RefKind: RefKind.None } ||
+                method.ContainingType.IsGenericType || method.PartialDefinitionPart != null || method.PartialImplementationPart != null ||
+                method.DeclaringSyntaxReferences.Length != 1 || CSharpOperationSemantics.HasSynchronizedEntry(method) ||
+                !method.GetAttributes().IsEmpty || call.Arguments.Any(static argument =>
+                    argument.Parameter?.RefKind != RefKind.None || !argument.InConversion.IsIdentity || !EntryInput(argument.Value)))
+            { return false; }
+            var syntax = method.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken);
+            if (!compilation.ContainsSyntaxTree(syntax.SyntaxTree))
+            { return false; }
+            var model = Host.CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree);
+            var value = SingleReturn(model.GetOperation(syntax, _cancellationToken));
+            return ReadsOwnStorage(value) ||
+                value is IConditionalOperation conditional && EntryInput(conditional.Condition) &&
+                    ReadsOwnStorage(conditional.WhenTrue) && ReadsOwnStorage(conditional.WhenFalse);
+
+            bool ReadsOwnStorage(IOperation? field) =>
+                field is IFieldReferenceOperation { Field: { IsStatic: true, IsConst: false } storage } &&
+                SymbolEqualityComparer.Default.Equals(storage.ContainingType, method.ContainingType) &&
+                CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(storage);
+        }
+
+        static IOperation? SingleReturn(IOperation? body) =>
+            body is IMethodBodyOperation method && (method.BlockBody ?? method.ExpressionBody) is
+                { Operations.Length: 1 } block && block.Operations[0] is IReturnOperation result ? result.ReturnedValue : null;
+
+        static bool EntryInput(IOperation value)
+        {
+            if (value is IUnaryOperation { OperatorKind: UnaryOperatorKind.Not, OperatorMethod: null, Type.SpecialType: SpecialType.System_Boolean } negate)
+            { value = negate.Operand; }
+            return value.ConstantValue.HasValue || value is IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
+                IFieldReferenceOperation
+                {
+                    Field: { IsReadOnly: true, IsVolatile: false, RefKind: RefKind.None, IsStatic: false },
+                    Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true }
+                };
         }
     }
 
@@ -365,6 +443,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         if (graph.OriginalOperation.Language != LanguageNames.VisualBasic)
         {
             var continuation = LowerRootConstructionInitializers(entry, graph.OriginalOperation);
+            continuation = InitializeLeadingCall(graph.OriginalOperation, continuation);
             _builder.Goto(continuation, structural, _blocks[graph.Blocks[0]]);
         }
         EmitAsyncEntry(_blocks[graph.Blocks[0]], graph.OriginalOperation);

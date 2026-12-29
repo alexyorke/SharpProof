@@ -110,7 +110,7 @@ public sealed class UnmodeledStructAndConstructorBodyTests
     public async Task UnmodeledStructPartialInitializersAndUnsupportedFieldsAbstainSoundly()
     {
         var partialWithInit = await LowerPublicConstructorAsync(
-            "public partial struct Split { public double A = 1.0; } public partial struct Split { public Split() { } }",
+            "public partial struct Split { public double A = 1.0; } public partial struct Split { public double B = 2.0; public Split() { } }",
             opaqueCalls: true
         );
         Assert.That(partialWithInit.Lowered.IsExact, Is.False);
@@ -180,7 +180,7 @@ public sealed class UnmodeledStructAndConstructorBodyTests
         false
     )]
     [TestCase(
-        "public partial class Base { int seed = 1; public Base() { } } public partial class Base { int other; } "
+        "public partial class Base { int seed = 1; public Base() { } } public partial class Base { int other = 2; } "
             + "public sealed class Derived : Base { int x = 1; public Derived() { x = 2; } }",
         false,
         false
