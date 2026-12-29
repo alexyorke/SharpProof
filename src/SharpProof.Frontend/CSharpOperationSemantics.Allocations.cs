@@ -389,7 +389,7 @@ internal static partial class CSharpOperationSemantics
             if (ancestor is not { TypeKind: TypeKind.Class } || ++depth > 16 || HasFinalizer(ancestor))
             { return false; }
             var sameAssembly = SymbolEqualityComparer.Default.Equals(ancestor.ContainingAssembly, type.ContainingAssembly);
-            if (allowMetadataBase && !ancestor.IsRecord && !sameAssembly && ancestor.DeclaringSyntaxReferences.IsEmpty)
+            if (allowMetadataBase && !sameAssembly && ancestor.DeclaringSyntaxReferences.IsEmpty)
             { continue; }
             if (!sameAssembly || ancestor.DeclaringSyntaxReferences.IsEmpty)
             { return false; }
