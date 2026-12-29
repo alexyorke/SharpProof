@@ -165,6 +165,42 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
         Assert.That(IrWriteSites.IsObservable(context.Factory, write), Is.False);
     }
 
+    [TestCase("Read")]
+    [TestCase("new System.Func<int>(this.Read)")]
+    public async Task ConstructorMethodGroupsRetainTheActualReceiverAndAllowEscape(string group)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+        var (context, lowered) = await LowerConstructorAsync(
+            "public class C { public System.Func<int> Callback { get; } public int Value; " +
+            "int Read() => Value; public C() { Callback = " + group + "; Value = 7; } }",
+            modelReceiver: true
+        );
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var factory = context.Factory;
+        var receiver = context.Receiver!.Entry;
+        var instance = new object();
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty.Add(
+            receiver,
+            factory.CreateReferenceValue(factory.GetVariableInfo(receiver).Type, instance)
+        );
+        var writes = new List<IrWriteInstruction>();
+        var replay = new IrProgramInterpreter(factory).Execute(
+            lowered.Program,
+            inputs,
+            1000,
+            new IrProgramReplayOptions(static _ => null) { WriteObserver = writes.Add },
+            TestContext.CurrentContext.CancellationToken
+        );
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(writes, Has.Count.EqualTo(3));
+        var fields = replay.Heap!.Fields;
+        var callback = fields[(instance, writes[1].Field!.Value)].Reference;
+        Assert.That(fields[(callback, writes[0].Field!.Value)].Reference, Is.SameAs(instance));
+        Assert.That(fields[(instance, writes[2].Field!.Value)].Integer, Is.EqualTo(7));
+        Assert.That(IrWriteSites.IsObservable(factory, writes[0]), Is.False);
+        Assert.That(IrWriteSites.IsObservable(factory, writes[2]), Is.True);
+    }
+
     [Test]
     public async Task ImplicitStructChainZeroesFieldsBeforeItsSingleInitializerAndBody()
     {
@@ -416,13 +452,29 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
         }
         """;
 
+    [TestCase("TypePair Target(System.Type a, System.Type b) => new TypePair(a, b);", 2)]
+    [TestCase("TypePair Target(System.Type a, System.Type b) => new(a, b);", 2)]
+    [TestCase("TypePair Target() => new TypePair();", 0)]
+    public void PositionalStructConstructionStoresTheArgumentsWithoutAnOpaqueCall(string member, int initializedFields)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, SourceStructs, languageVersion: LanguageVersion.CSharp13);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: false);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        var stores = instructions.OfType<IrWriteInstruction>().Where(static write => write.IsFieldStore).ToArray();
+        Assert.That(stores.Select(static store => store.Field).Distinct().Count(), Is.EqualTo(initializedFields));
+        Assert.That(stores.Count(static store => store.Value is not IrNullTerm), Is.EqualTo(initializedFields));
+    }
+
     [TestCase("MutableDouble Target() => new MutableDouble();", true)]
     [TestCase("MutableDouble Target() => new();", true)]
     [TestCase("MutableGeneric<string> Target() => new MutableGeneric<string>();", true)]
     [TestCase("MutableGeneric<string> Target() => new();", true)]
     [TestCase("System.Span<int> Target() => new System.Span<int>();", true)]
     [TestCase("System.ReadOnlySpan<byte> Target() => new();", true)]
-    [TestCase("TypePair Target() => new TypePair();", true)]
     public void ImplicitParameterlessStructCreationsEmitOnlyApproximationHavoc(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -487,8 +539,6 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
         Assert.That(lowered.IsExact, Is.False);
     }
 
-    [TestCase("TypePair Target(System.Type a, System.Type b) => new TypePair(a, b);", true)]
-    [TestCase("TypePair Target(System.Type a, System.Type b) => new(a, b);", true)]
     [TestCase("MutableRecord Target(int id, double w) => new MutableRecord(id, w);", true)]
     [TestCase("PrimaryStruct Target(int x, double y) => new PrimaryStruct(x, y);", true)]
     [TestCase("PrimaryStruct Target(int x, double y) => new(x, y);", true)]

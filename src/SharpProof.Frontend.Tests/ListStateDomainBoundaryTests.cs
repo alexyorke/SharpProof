@@ -47,7 +47,7 @@ public sealed class ListStateDomainBoundaryTests
     [TestCase("int Target(System.Collections.Generic.IList<int> data) => data[^1]++;", false)]
     [TestCase("long Target(System.Collections.Generic.List<long> data) => data[^1]++;", false)]
     [TestCase(
-        "int Target(System.Collections.Generic.List<int> data) => ((System.Collections.Generic.List<int>)((dynamic)data).GetList())[^1]++;",
+        "int Target(System.Collections.Generic.List<int> data) => ((System.Collections.Generic.List<int>)((dynamic)data).GetList(ref data))[^1]++;",
         false
     )]
     public void LastItemIncrementRequiresAConcreteIntList(string member, bool exact)
