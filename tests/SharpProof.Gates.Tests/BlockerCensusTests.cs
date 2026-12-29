@@ -44,13 +44,13 @@ public sealed class BlockerCensusTests
         "lambda = (lowers exactly)",
         "lambda = (lowers exactly)",
         "anonymous method = (lowers exactly)",
-        "lambda = UnsupportedCallable: captures state or nests a function",
-        "lambda = UnsupportedCallable: captures state or nests a function",
+        "lambda = (lowers exactly)",
+        "lambda = (lowers exactly)",
         "lambda = (lowers exactly)",
         "lambda = (lowers exactly)",
         "lambda = (lowers exactly)",
         "anonymous method = (lowers exactly)",
-        "lambda = UnsupportedCallable: captures state or nests a function",
+        "lambda = (lowers exactly)",
         "lambda = ContractBinding: UnsupportedTarget: by-reference parameters in a combination not admitted",
         "accessor = ContractBinding: UnsupportedTarget: declaration has no body",
         "constructor = (lowers exactly)",
@@ -2142,6 +2142,27 @@ public sealed class BlockerCensusTests
         var symbol = compilation.GetTypeByMetadataName("C")!.GetMembers("_value").OfType<IFieldSymbol>().Single();
 
         Assert.That(CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(symbol), Is.EqualTo(admitted));
+    }
+
+    [TestCase("public Box(dynamic value) { object stored = value; }")]
+    [TestCase("public dynamic Value { get; set; }")]
+    [TestCase("public dynamic this[dynamic value] => value;")]
+    [TestCase("public System.Func<dynamic, object> Identity() => value => value;")]
+    [TestCase("public System.Func<object, dynamic> Identity() => value => value;")]
+    [TestCase("public void Outer() { static dynamic Identity(dynamic value) => value; }")]
+    public void DynamicSignatureStorageLowersAcrossCallableKinds(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var (compilation, _) = Compile("public sealed class Box { " + member + " public void Marker() { } }");
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        var entries = BlockerCensus.NonMethodEntries(compilation, token);
+        Assert.That(entries, Is.Not.Empty);
+        foreach (var entry in entries)
+        {
+            Assert.That(entry.Labels, Is.EqualTo(ExactRow), entry.Kind + " " + string.Join(", ", entry.Labels));
+        }
     }
 
     [Test]

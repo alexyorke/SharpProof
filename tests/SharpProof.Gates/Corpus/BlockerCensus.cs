@@ -417,7 +417,7 @@ internal static class BlockerCensus
         var graph = SourceBodyGraphs.CreateGraph(local, method, model, cancellationToken, shareOwnerStorage: true);
         if (graph != null)
         {
-            context.ModelAuditCaptures(owner, captures);
+            context.ModelCaptureInputs(owner, captures);
         }
         return graph;
     }

@@ -37,22 +37,44 @@ public sealed class IrCSharpDifferentialOracleTests
     {
         var factory = new IrFactory();
         var oracle = new IrCSharpDifferentialOracle(factory);
-        var before = CountGeneratedOracleAssemblies();
-
-        for (var index = 0; index < 20; index++)
+        // Compare loads synchronously. Parallel fixtures can load other oracles
+        // with the same names, so follow only the ones created on this thread.
+        var thread = Environment.CurrentManagedThreadId;
+        var assemblies = new List<WeakReference<Assembly>>();
+        void ObserveLoad(object? sender, AssemblyLoadEventArgs args)
         {
-            var term = factory.Integer(index);
-            var result = oracle.Compare(term, global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty);
-            Assert.That(result.Status, Is.EqualTo(DifferentialStatus.Agreement));
+            if (Environment.CurrentManagedThreadId == thread &&
+                args.LoadedAssembly.GetName().Name?.StartsWith("SharpProofOracle_", StringComparison.Ordinal) == true)
+            {
+                assemblies.Add(new(args.LoadedAssembly));
+            }
         }
 
+        const int count = 20;
+        AppDomain.CurrentDomain.AssemblyLoad += ObserveLoad;
+        try
+        {
+            for (var index = 0; index < count; index++)
+            {
+                var term = factory.Integer(index);
+                var result = oracle.Compare(term, ImmutableDictionary<IrVarId, IrValue>.Empty);
+                Assert.That(result.Status, Is.EqualTo(DifferentialStatus.Agreement));
+            }
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.AssemblyLoad -= ObserveLoad;
+        }
+
+        Assert.That(assemblies, Has.Count.EqualTo(count));
         for (var attempt = 0; attempt < 3; attempt++)
         {
             GC.Collect();
             GC.WaitForPendingFinalizers();
         }
 
-        Assert.That(CountGeneratedOracleAssemblies(), Is.LessThanOrEqualTo(before));
+        Assert.That(assemblies.Count(static assembly => assembly.TryGetTarget(out _)), Is.Zero);
+        GC.KeepAlive(oracle);
     }
 
     [Test]
@@ -292,12 +314,5 @@ public sealed class IrCSharpDifferentialOracleTests
         Null,
         Boolean,
         Text,
-    }
-
-    private static int CountGeneratedOracleAssemblies()
-    {
-        return AppDomain
-            .CurrentDomain.GetAssemblies()
-            .Count(static assembly => assembly.GetName().Name?.StartsWith("SharpProofOracle_", StringComparison.Ordinal) == true);
     }
 }
