@@ -384,6 +384,74 @@ public sealed class BaseConstructorChainAdmissionTests
         Assert.That(fields[outer], Is.EqualTo(10));
     }
 
+    [TestCase("struct", false)]
+    [TestCase("record struct", false)]
+    [TestCase("record struct", true)]
+    public async Task OpenStructConstructorsKeepWritesOnlyWhenInitializerOrderIsKnown(string kind, bool splitInitializers)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        const string code = "private readonly int _code = System.Console.Read();";
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            $$"""
+            public readonly partial {{kind}} Option<T> {
+                private readonly T _value = default;
+                {{(splitInitializers ? "" : code)}}
+            }
+            public readonly partial {{kind}} Option<T> {
+                {{(splitInitializers ? code : "")}}
+                public Option(T value) => _value = value;
+            }
+            """
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        var type = subject.Compilation.GetTypeByMetadataName("Option`1")!;
+        var constructor = type.InstanceConstructors.Single(static member => member.Parameters.Length == 1);
+        var syntax = await constructor.DeclaringSyntaxReferences.Single().GetSyntaxAsync(token);
+        var model = subject.Compilation.GetSemanticModel(syntax.SyntaxTree);
+        var graph = SourceBodyGraphs.CreateGraph(syntax, constructor, model, token)!;
+        var context = new TotalLoweringContext(subject.Factory, constructor) { AdmitsUnknownInitializerCalls = true };
+        context.ModelReceiver();
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(!splitInitializers), lowered.Classification.Abstention.ToString());
+        if (splitInitializers)
+        { return; }
+
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var writes = instructions.OfType<IrWriteInstruction>().Where(static write => write.Region == IrWriteRegion.Field).ToArray();
+        var names = instructions.OfType<IrCallInstruction>()
+            .Select(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name));
+
+        Assert.That(names.Count(static name => name.Contains("Read", StringComparison.Ordinal)), Is.EqualTo(1));
+        Assert.That(writes, Has.Length.EqualTo(5));
+        Assert.That(writes.All(static write => !write.IsFieldStore), Is.True);
+    }
+
+    [TestCase("public struct Option<T> { public Option(T value) { } }")]
+    [TestCase("public readonly ref struct Option<T> { public Option(T value) { } }")]
+    [TestCase("public readonly struct Option<T> { public Option(T value) : this() { } }")]
+    [TestCase("""
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)]
+        public readonly struct Option<T> {
+            [System.Runtime.InteropServices.FieldOffset(0)] readonly int _one;
+            [System.Runtime.InteropServices.FieldOffset(0)] readonly int _two;
+            public Option(T value) { _one = 1; _two = 2; }
+        }
+        """)]
+    public async Task UnsupportedOpenStructStorageDoesNotGetAConstructorGraph(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var type = subject.Compilation.GetTypeByMetadataName("Option`1")!;
+        var constructor = type.InstanceConstructors.Single(static member => member.Parameters.Length == 1);
+        var syntax = await constructor.DeclaringSyntaxReferences.Single().GetSyntaxAsync(token);
+        var model = subject.Compilation.GetSemanticModel(syntax.SyntaxTree);
+
+        Assert.That(SourceBodyGraphs.CreateGraph(syntax, constructor, model, token), Is.Null);
+    }
+
     private static readonly CSharpCompilation Compilation = CSharpCompilation.Create(
         "Chains",
         [CSharpSyntaxTree.ParseText(Source, new CSharpParseOptions(LanguageVersion.CSharp12))],

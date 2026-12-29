@@ -821,20 +821,35 @@ internal sealed partial class RoslynTotalProgramLowerer
                 Parameters.Length: 1 } definition && definition.Parameters[0].RefKind == RefKind.None &&
             SymbolEqualityComparer.Default.Equals(definition.Parameters[0].Type, recordType))
         { return true; }
-        if (CSharpOperationSemantics.IsDirectObjectConstructor(constructor, false, _cancellationToken, allowSourceBase, allowMetadataBase) ||
+        var openStruct = IsRootBody() && SymbolEqualityComparer.Default.Equals(constructor, _context.Target) &&
+            CSharpOperationSemantics.IsOpenStructConstructor(constructor);
+        if (!openStruct && (CSharpOperationSemantics.IsDirectObjectConstructor(constructor, false, _cancellationToken, allowSourceBase, allowMetadataBase) ||
             CSharpOperationSemantics.ChainsToThis(constructor, _cancellationToken) ||
-            !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken, allowMetadataBase: allowMetadataBase))
+            !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken, allowMetadataBase: allowMetadataBase)))
         { return true; }
         var type = constructor.ContainingType;
-        if (_calls is not { } calls || _context.Compilation is not { } compilation || type.IsGenericType ||
-            type.DeclaringSyntaxReferences.Length != 1 ||
-            type.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration)
+        if (_calls is not { } calls || _context.Compilation is not { } compilation ||
+            !openStruct && (type.IsGenericType || type.DeclaringSyntaxReferences.Length != 1))
         { return false; }
-        var model = CompilationModelProvider.GetSemanticModel(compilation, declaration.SyntaxTree);
-        return TryConsumeConstructionInitializerValues(type, Harvest(), _cancellationToken, out initializers);
-
-        IEnumerable<(bool IsField, IOperation? Operation, IPropertySymbol? Property)> Harvest()
+        foreach (var reference in type.DeclaringSyntaxReferences)
         {
+            if (reference.GetSyntax(_cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration ||
+                openStruct && declaration.ParameterList != null ||
+                !TryConsumeConstructionInitializerValues(type, Harvest(declaration), _cancellationToken, out var part))
+            { return false; }
+            if (part.IsEmpty)
+            { continue; }
+            // The language does not order initializers across partial declarations.
+            if (!initializers.IsEmpty)
+            { return false; }
+            initializers = part;
+        }
+        return true;
+
+        IEnumerable<(bool IsField, IOperation? Operation, IPropertySymbol? Property)> Harvest(
+            Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration)
+        {
+            var model = CompilationModelProvider.GetSemanticModel(compilation, declaration.SyntaxTree);
             foreach (var member in declaration.Members)
             {
                 _cancellationToken.ThrowIfCancellationRequested();

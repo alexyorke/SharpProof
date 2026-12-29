@@ -133,6 +133,23 @@ internal static partial class CSharpOperationSemantics
         return true;
     }
 
+    // A constructor body can retain writes to a generic struct without deciding
+    // how a particular instantiation will store, copy, or read the value.
+    internal static bool IsOpenStructConstructor(IMethodSymbol method)
+    {
+        return method is { MethodKind: MethodKind.Constructor, IsStatic: false, IsImplicitlyDeclared: false,
+            ContainingType: { TypeKind: TypeKind.Struct, IsReadOnly: true, IsRefLikeType: false, IsGenericType: true,
+                IsDefinition: true } owner } &&
+            owner.TypeParameters.All(static parameter => !parameter.AllowsRefLikeType);
+    }
+
+    internal static bool CanLowerOpenStructConstructor(IMethodSymbol method)
+    {
+        return IsOpenStructConstructor(method) && method.ContainingType.GetMembers().OfType<IFieldSymbol>().All(static field =>
+            field.IsStatic || field is { IsReadOnly: true, IsFixedSizeBuffer: false, IsVolatile: false, RefKind: RefKind.None } &&
+                HasIndependentFieldStorage(field) && IsValueDomain(field.Type));
+    }
+
     internal static bool IsConstructorReadOnlyStore(IFieldSymbol field, IOperation? instance, IMethodSymbol target, IAssemblySymbol sourceAssembly)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
@@ -145,8 +162,9 @@ internal static partial class CSharpOperationSemantics
             instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
             HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsModeledStruct(field.Type) ||
+                field.Type is ITypeParameterSymbol { AllowsRefLikeType: false } && IsOpenStructConstructor(target) ||
                 IsStructFieldType(field.Type) && field.ContainingType.IsReferenceType) &&
-            (field.ContainingType.IsReferenceType || IsModeledStruct(field.ContainingType));
+            (field.ContainingType.IsReferenceType || IsModeledStruct(field.ContainingType) || IsOpenStructConstructor(target));
     }
 
     internal static IFieldSymbol? GetOnlyAutoPropertyField(IPropertySymbol property)
