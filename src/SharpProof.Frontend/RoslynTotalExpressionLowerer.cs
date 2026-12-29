@@ -1956,7 +1956,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         ImmutableArray<TotalThrow> faults = [];
         // A chained receiver's fresh result and throw flag are independent choices
         // at one site. Share one havoc and pass the fresh variable to the next call.
-        var chaining = !method.ReturnsVoid && IsChainReceiver(operation);
+        var chaining = !method.ReturnsVoid && exposedOutputs.IsDefaultOrEmpty && IsChainReceiver(operation);
         IrVarId? throws = (effects & IrOpaqueCallEffects.Throws) != 0 ? _context.Temporary(_factory.BooleanType) : null;
         if (throws is { } flag)
         {
