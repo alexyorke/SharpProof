@@ -7,38 +7,66 @@ namespace SharpProof.Frontend;
 internal static class SourceBodyGraphs
 {
     // Roslyn's graph for the explicit static constructor omits the initializers
-    // that run immediately before its body. Keep source order, including the
-    // order of variables in a declaration. Order across partial types is unspecified.
+    // that run immediately before its body. Keep declaration order across parts
+    // and variables in a declaration, matching Roslyn's emitted .cctor order.
     internal static ImmutableArray<(IPropertySymbol? Property, EqualsValueClauseSyntax Clause)> StaticInitializerClauses(
         INamedTypeSymbol type, CancellationToken cancellationToken)
     {
-        var clauses = ImmutableArray.CreateBuilder<(IPropertySymbol? Property, EqualsValueClauseSyntax Clause)>();
-        foreach (var member in type.GetMembers())
+        var parts = new Dictionary<SyntaxNode, int>(type.DeclaringSyntaxReferences.Length);
+        for (var index = 0; index < type.DeclaringSyntaxReferences.Length; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            parts[type.DeclaringSyntaxReferences[index].GetSyntax(cancellationToken)] = index;
+        }
+        var members = type.GetMembers();
+        var clauses = ImmutableArray.CreateBuilder<(int Part, IPropertySymbol? Property, EqualsValueClauseSyntax Clause)>();
+        foreach (var member in members)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!member.IsStatic || member.IsImplicitlyDeclared ||
                 member is not (IFieldSymbol { IsConst: false } or IPropertySymbol or IEventSymbol))
             { continue; }
-            // The implementing declaration may have its own initializer.
-            if (member is IPropertySymbol { PartialImplementationPart: not null } or
-                IEventSymbol { PartialImplementationPart: not null })
-            { return default; }
-            foreach (var reference in member.DeclaringSyntaxReferences)
+            if (member is IPropertySymbol { PartialDefinitionPart: not null } or
+                IEventSymbol { PartialDefinitionPart: not null })
+            { continue; }
+            ISymbol? partialImplementation = member switch
             {
-                var clause = reference.GetSyntax(cancellationToken) switch
+                IPropertySymbol { PartialImplementationPart: { } propertyImplementation } => propertyImplementation,
+                IEventSymbol { PartialImplementationPart: { } eventImplementation } => eventImplementation,
+                _ => null
+            };
+            var foundForMember = false;
+            if (!Collect(member, ref foundForMember) ||
+                partialImplementation != null && !Collect(partialImplementation, ref foundForMember))
+            { return default; }
+
+            bool Collect(ISymbol source, ref bool found)
+            {
+                foreach (var reference in source.DeclaringSyntaxReferences)
                 {
-                    VariableDeclaratorSyntax variable => variable.Initializer,
-                    PropertyDeclarationSyntax property => property.Initializer,
-                    _ => null
-                };
-                if (clause == null)
-                { continue; }
-                if (member is IEventSymbol || type.DeclaringSyntaxReferences.Length != 1)
-                { return default; }
-                clauses.Add((member as IPropertySymbol, clause));
+                    var clause = MemberInitializer(reference.GetSyntax(cancellationToken));
+                    if (clause == null)
+                    { continue; }
+                    if (partialImplementation != null && found)
+                    { return false; }
+                    var container = clause.FirstAncestorOrSelf<TypeDeclarationSyntax>();
+                    if (container == null || !parts.TryGetValue(container, out var part))
+                    { return false; }
+                    clauses.Add((part, member as IPropertySymbol, clause));
+                    found = true;
+                }
+                return true;
             }
         }
-        return [.. clauses.OrderBy(static item => item.Clause.SpanStart)];
+        return [.. clauses.OrderBy(static item => item.Part).ThenBy(static item => item.Clause.SpanStart)
+            .Select(static item => (item.Property, item.Clause))];
+
+        static EqualsValueClauseSyntax? MemberInitializer(SyntaxNode node) => node switch
+        {
+            VariableDeclaratorSyntax variable => variable.Initializer,
+            PropertyDeclarationSyntax property => property.Initializer,
+            _ => null
+        };
     }
 
     internal static bool IsBodyDeclaration(SyntaxNode? declaration)
@@ -122,6 +150,12 @@ internal static class SourceBodyGraphs
             switch (declaration)
             {
                 case ConstructorDeclarationSyntax constructor:
+                    if (method.MethodKind == MethodKind.StaticConstructor)
+                    {
+                        return constructor.Initializer == null && !method.IsExtern && !method.IsImplicitlyDeclared &&
+                            !StaticInitializerClauses(method.ContainingType, cancellationToken).IsDefault
+                            ? ControlFlowGraph.Create(constructor, model, cancellationToken) : null;
+                    }
                     return CSharpOperationSemantics.IsDirectObjectConstructor(method, true, cancellationToken, allowMetadataBase: true) ||
                         constructor.Initializer == null && CSharpOperationSemantics.CanLowerOpenStructConstructor(method) ||
                         CSharpOperationSemantics.IsDelegatingOpaqueStructConstructor(method, cancellationToken)
