@@ -111,7 +111,7 @@ internal static partial class CSharpOperationSemantics
     {
         if (depth > 8 || type is not INamedTypeSymbol
             {
-                TypeKind: TypeKind.Struct, IsRefLikeType: false, IsRecord: false, IsGenericType: false,
+                TypeKind: TypeKind.Struct, IsRefLikeType: false, IsGenericType: false,
                 SpecialType: SpecialType.None, IsUnmanagedType: var _
             } named ||
             named.DeclaringSyntaxReferences.IsEmpty || named.ContainingType is { IsGenericType: true } ||
@@ -120,8 +120,8 @@ internal static partial class CSharpOperationSemantics
                 Name: "StructLayoutAttribute", ContainingNamespace: { Name: "InteropServices" }
             }))
         { return false; }
-        if (!named.IsReadOnly && named.DeclaringSyntaxReferences.Any(static reference =>
-            reference.GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.StructDeclarationSyntax { ParameterList: null }))
+        if ((!named.IsReadOnly || named.IsRecord) && named.DeclaringSyntaxReferences.Any(static reference =>
+            reference.GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax { ParameterList: null }))
         { return false; }
         foreach (var member in named.GetMembers())
         {

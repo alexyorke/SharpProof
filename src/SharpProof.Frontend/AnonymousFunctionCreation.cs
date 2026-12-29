@@ -360,7 +360,8 @@ internal static partial class AnonymousFunctionCreation
                 { (queryReferenced ??= new(SymbolEqualityComparer.Default)).Add(parameter.Parameter); }
             }
         }
-        var flow = RegionDataFlow.Analyze(model, expression)!;
+        if (RegionDataFlow.Analyze(model, expression) is not { Succeeded: true } flow)
+        { return null; }
         var captured = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         bool? primaryDelegateSafe = null;
         foreach (var capture in flow.CapturedInside)

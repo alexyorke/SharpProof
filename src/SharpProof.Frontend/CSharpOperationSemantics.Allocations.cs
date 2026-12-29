@@ -321,7 +321,7 @@ internal static partial class CSharpOperationSemantics
         var type = constructor.ContainingType;
         var sourceBase = type.TypeKind == TypeKind.Class && type.BaseType?.SpecialType != SpecialType.System_Object;
         if (sourceBase && !includeInitializers && !allowSourceBase ||
-            (sourceBase || type.IsRecord) && !HasBaseChain(type, cancellationToken, allowMetadataBase) ||
+            (sourceBase || type is { IsRecord: true, TypeKind: TypeKind.Class }) && !HasBaseChain(type, cancellationToken, allowMetadataBase) ||
             type.IsRecord && constructor.IsImplicitlyDeclared && !constructor.Parameters.IsEmpty)
         { return false; }
         foreach (var reference in constructor.DeclaringSyntaxReferences)
