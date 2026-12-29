@@ -9,7 +9,7 @@ internal sealed partial class TotalLoweringContext
         if (UncheckedTypeInitialization || CaptureOwner != null || CaptureCallFrames || CaptureShadowCallAncestry || _sharedReferences is { Count: > 0 } ||
             !SourceCallPreconditions.IsEmpty || !MetadataCallPreconditions.IsEmpty || !ExportedCallPreconditions.IsEmpty ||
             _arrayReceivers is { Count: > 0 } || _defaultComparers is { Count: > 0 } || _entryNullableDefaultComparers is { Count: > 0 } ||
-            _exactLists is { Count: > 0 } || _defaultDictionaryOrigins is { Count: > 0 } || _defaultHashSetOrigins is { Count: > 0 })
+            HasCollectionOriginSpecialization())
         { return null; }
         var flags = 0;
         var bit = 0;

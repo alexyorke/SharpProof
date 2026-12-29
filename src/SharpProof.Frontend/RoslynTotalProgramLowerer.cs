@@ -72,8 +72,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { return vector && IsCoalescingArrayElement(element.Type); }
         var valueType = CompilerIdentityBridge.GetNullableUnderlyingType(element.Type) ?? (vector ? element.Type : null);
         return element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression &&
-            (valueType?.SpecialType == SpecialType.System_String || CSharpOperationSemantics.IsScalar(valueType) ||
-                CSharpOperationSemantics.IsFloatingPoint(valueType));
+            (CSharpOperationSemantics.IsReferenceDomain(valueType) || CSharpOperationSemantics.IsNestedVector(valueType) ||
+                CSharpOperationSemantics.IsScalar(valueType) || CSharpOperationSemantics.IsFloatingPoint(valueType));
     }
 
     private bool IsRootBody()
@@ -190,17 +190,26 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
     private INamedTypeSymbol? _initializedCallOwner;
 
-    // A return that always selects storage on the same type has a single
-    // initialization boundary. Only cross inputs already available at entry.
+    // An expression that always selects storage on the same type has a single
+    // initialization boundary. Never move it across an observable effect.
     // Keep the call itself in the ordinary source lowering path.
     private IrBlockId InitializeLeadingCall(IOperation operation, IrBlockId entry)
     {
         if (_calls?.UnknownInitializerCalls != true || !_expressions.AllowOpaqueCalls || !IsRootBody() ||
             _context.Target.MethodKind != MethodKind.Ordinary || _context.Target.IsAsync ||
-            _context.Compilation is not { } compilation || SingleReturn(operation) is not { } returned)
+            _context.Compilation is not { } compilation || SingleExpression(operation) is not { } returned)
         { return entry; }
         IInvocationOperation? leading = returned as IInvocationOperation;
         IInvocationOperation? alternate = null;
+        IFieldSymbol? unorderedReceiver = null;
+        if (leading is { Arguments.IsEmpty: false } outer &&
+            outer.Arguments[0] is { ArgumentKind: ArgumentKind.Explicit, Value: IInvocationOperation argument })
+        {
+            if (outer.TargetMethod.MethodKind != MethodKind.Ordinary || _emission?.IsInvocationElided(outer) != false ||
+                !AdmitReceiver(outer.Instance, out unorderedReceiver))
+            { return entry; }
+            leading = argument;
+        }
         if (returned is IConditionalOperation { WhenTrue: IInvocationOperation left, WhenFalse: IInvocationOperation right } choice &&
             EntryInput(choice.Condition) && SymbolEqualityComparer.Default.Equals(left.TargetMethod.ContainingType, right.TargetMethod.ContainingType))
         { leading = left; alternate = right; }
@@ -211,7 +220,27 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             _calls.HasNoTypeInitialization(owner) || _calls.TryTakeLeadingInitializer(owner) is not { } initializer)
         { return entry; }
         _initializedCallOwner = owner;
+        _expressions.UnorderedInitializerReceiver = unorderedReceiver;
         return _expressions.EmitOpaqueCall(returned, initializer, [], entry, null, IrOpaqueCallEffects.All).Continuation;
+
+        static bool AdmitReceiver(IOperation? receiver, out IFieldSymbol? unordered)
+        {
+            unordered = null;
+            if (receiver == null || receiver is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true } ||
+                receiver is IParameterReferenceOperation { Parameter.RefKind: RefKind.None, Type.IsReferenceType: true })
+            { return true; }
+            if (receiver is not IFieldReferenceOperation
+                {
+                    Field: { IsStatic: false, IsVolatile: false, RefKind: RefKind.None, Type.IsReferenceType: true } field,
+                    Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true }
+                })
+            { return false; }
+            // Reading this field has no effects, but a mutable receiver may
+            // have been read on either side of the implicit initializer.
+            if (!field.IsReadOnly)
+            { unordered = field.OriginalDefinition; }
+            return true;
+        }
 
         bool SelectsStorage(IInvocationOperation call)
         {
@@ -226,7 +255,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             if (!compilation.ContainsSyntaxTree(syntax.SyntaxTree))
             { return false; }
             var model = Host.CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree);
-            var value = SingleReturn(model.GetOperation(syntax, _cancellationToken));
+            var value = SingleExpression(model.GetOperation(syntax, _cancellationToken));
             return ReadsOwnStorage(value) ||
                 value is IConditionalOperation conditional && EntryInput(conditional.Condition) &&
                     ReadsOwnStorage(conditional.WhenTrue) && ReadsOwnStorage(conditional.WhenFalse);
@@ -237,9 +266,18 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(storage);
         }
 
-        static IOperation? SingleReturn(IOperation? body) =>
-            body is IMethodBodyOperation method && (method.BlockBody ?? method.ExpressionBody) is
-                { Operations.Length: 1 } block && block.Operations[0] is IReturnOperation result ? result.ReturnedValue : null;
+        static IOperation? SingleExpression(IOperation? body)
+        {
+            if (body is not IMethodBodyOperation method || (method.BlockBody ?? method.ExpressionBody) is not
+                { Operations.Length: 1 } block)
+            { return null; }
+            return block.Operations[0] switch
+            {
+                IReturnOperation result => result.ReturnedValue,
+                IExpressionStatementOperation statement => statement.Operation,
+                _ => null
+            };
+        }
 
         static bool EntryInput(IOperation value)
         {
@@ -379,6 +417,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { _builder.SetEntry(entry); }
         else
         { _frame = createFrame(entry); }
+        if (_context.HasScalarSignature && _context.OwnsBody(graph.OriginalOperation))
+        { PrepareBaseFinalizer(graph.OriginalOperation); }
         if (_context.HasScalarSignature && _context.OwnsBody(graph.OriginalOperation) &&
             (HasUnsupportedRegion(graph.Root) || graph.Blocks.Any(block =>
                 block.FallThroughSuccessor?.Semantics is ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow)))
@@ -498,7 +538,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             var block = _blocks[source];
             if (!source.IsReachable && !_captureShadowCallAncestry && _preserveSourceCall == null)
             {
-                Return(block, structural, ImpossibleResult(source));
+                Return(block, structural, ImpossibleResult(source), unreachable: true);
                 continue;
             }
             foreach (var operation in source.Operations)
@@ -639,13 +679,34 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         Return(entry, site, _context.Factory.Variable(result));
     }
 
-    private void Return(IrBlockId block, OperationId site, IrTerm? value = null)
+    private void Return(IrBlockId block, OperationId site, IrTerm? value = null, bool unreachable = false)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
         if (_frame == null)
         {
-            if (_asyncVoidCompletion is { } completion)
+            if (!unreachable && _baseFinalizerSite is { } finalizerSite && _baseFinalizerMember is { } finalizerMember)
+            {
+                if (_baseFinalizerNormalExit.IsDefault)
+                {
+                    SpendRegion();
+                    var callBlock = _builder.CreateBlock("base-finalizer:return");
+                    var thrown = _builder.CreateBlock("base-finalizer:throw");
+                    var returned = _builder.CreateBlock("base-finalizer:done");
+                    var rawExit = _builder.CreateBlock("base-finalizer:exceptional-exit");
+                    _builder.ExceptionalExit(rawExit, _regionStructural ?? site);
+                    _builder.Call(callBlock, finalizerSite, null, finalizerMember, null);
+                    var flag = _context.Temporary(_context.Factory.BooleanType);
+                    _builder.Havoc(callBlock, finalizerSite, IrHavocKind.Variables, IrHavocOrigin.Approximation, flag);
+                    _builder.Branch(callBlock, finalizerSite, _context.Factory.Variable(flag), thrown, returned);
+                    _builder.Throw(thrown, finalizerSite, IrExceptionKind.Unknown, rawExit);
+                    _builder.Return(returned, site, value);
+                    _baseFinalizerNormalExit = callBlock;
+                }
+                _builder.Goto(block, site, _baseFinalizerNormalExit);
+                return;
+            }
+            if (!unreachable && _asyncVoidCompletion is { } completion)
             { EmitAsyncCall(block, completion, AsyncVoidCompleteMember); }
             _builder.Return(block, site, value);
         }

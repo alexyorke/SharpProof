@@ -68,15 +68,14 @@ internal sealed partial class ClaimManifestBuilder(
                 targets.Add(seed.Method, target);
             }
         }
-        var ordered = targets.Values
-            .OrderBy(static target => target.Entry.CallableId, StringComparer.Ordinal)
-            .ToImmutableArray();
+        var ordered = AttachEquivalenceClaims(targets);
         var manifest = new WorkerClaimManifest
         {
             Callables = [.. ordered.Select(static target => target.Entry)],
             Claims = [.. ordered.SelectMany(static target =>
                 target.Claims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Entry))
-                    .Concat(target.EffectClaims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Entry))))]
+                    .Concat(target.EffectClaims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Entry)))
+                    .Concat(target.EquivalenceClaims))]
         };
         WorkerProtocolJson.SealManifest(manifest);
         var result = WithContractCalls(new ClaimManifestBuildResult(manifest, targets.ToImmutable()));
@@ -980,6 +979,7 @@ candidate = RepositoryParameterGuard.ValidateInitialized(candidate, candidate.Fi
                     "InRange" or
                     "SharpProofSuppress" or
                     "SharpProofTrusted" or
+                    "EquivalentTo" or
                     "ContractForAttribute" or
                     "EnforcePureAttribute" or
                     "ZeroAllocationsAttribute" or
@@ -992,7 +992,8 @@ candidate = RepositoryParameterGuard.ValidateInitialized(candidate, candidate.Fi
                     "PositiveAttribute" or
                     "InRangeAttribute" or
                     "SharpProofSuppressAttribute" or
-                    "SharpProofTrustedAttribute")
+                    "SharpProofTrustedAttribute" or
+                    "EquivalentToAttribute")
                 {
                     return true;
                 }

@@ -338,7 +338,7 @@ internal static partial class AnonymousFunctionCreation
         { return null; }
         var owner = symbol.ContainingSymbol as IMethodSymbol;
         var initializer = original != null && delegateType != null && expression is AnonymousFunctionExpressionSyntax &&
-            symbol.ContainingSymbol is IFieldSymbol { IsStatic: false } or IPropertySymbol { IsStatic: false };
+            symbol.ContainingSymbol is IFieldSymbol or IPropertySymbol or IEventSymbol;
         var nestedDelegate = delegateType != null && expression is AnonymousFunctionExpressionSyntax &&
             owner is { MethodKind: MethodKind.AnonymousFunction, ContainingSymbol: IMethodSymbol };
         // Static constructors have no receiver or parameters. Only reuse the
