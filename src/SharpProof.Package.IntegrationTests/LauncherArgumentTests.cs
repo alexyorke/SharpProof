@@ -207,7 +207,7 @@ internal sealed class LauncherArgumentTests
 
     [TestCase(0)]
     [TestCase(300_001)]
-    public void TerminationGraceIsBoundedBeforeWorkerStarts(int graceMilliseconds)
+    public async Task TerminationGraceIsBoundedBeforeWorkerStarts(int graceMilliseconds)
     {
         ImmutableArray<string> arguments =
         [
@@ -218,7 +218,7 @@ internal sealed class LauncherArgumentTests
 
         Assert.That(LauncherArguments.TryParse(arguments, out var parsed), Is.True);
 
-        Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await parsed.ValidatePreflightAsync(TestContext.CurrentContext.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await parsed.ValidatePreflightAsync(TestContext.CurrentContext.CancellationToken));
     }
 
     [Test]

@@ -189,9 +189,10 @@ internal static partial class AnonymousFunctionCreation
             }
             if (at.FirstAncestorOrSelf<CatchFilterClauseSyntax>() != null)
             { return false; }
-            if (at.SpanStart < exposure)
+            var start = at == node && node is AnonymousFunctionExpressionSyntax ? DelegateExposure(node) : at.SpanStart;
+            if (start < exposure)
             {
-                exposure = at.SpanStart;
+                exposure = start;
                 exposedBy = node;
                 exposedAt = at;
             }
@@ -199,6 +200,8 @@ internal static partial class AnonymousFunctionCreation
         var exposureLoop = exposedBy == null ? null : OutermostLoop(exposedBy) ?? OutermostLoop(exposedAt!);
         if (model.GetOperation(body, cancellationToken) is not { } root)
         { return false; }
+        var priorRead = false;
+        var copiedArgument = false;
         foreach (var operation in root.DescendantsAndSelf())
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -217,8 +220,41 @@ internal static partial class AnonymousFunctionCreation
                 exposureLoop != null && exposureLoop.Span.Contains(operation.Syntax.Span) ||
                 operation.Parent is IArgumentOperation { Parameter.RefKind: not RefKind.None })
             { return false; }
+            if (exposedBy == exposedAt && exposedBy != null && exposure > exposedBy.SpanStart)
+            {
+                // A preceding use can be a postcondition that observes the cell at exit.
+                // Relax the exposure boundary only when the copies are the sole uses.
+                priorRead |= operation.Syntax.Span.End <= exposedBy.SpanStart;
+                copiedArgument |= operation.Syntax.Span.End > exposedBy.SpanStart;
+            }
         }
-        return true;
+        return !priorRead || !copiedArgument;
+
+        int DelegateExposure(SyntaxNode function)
+        {
+            // A later argument can copy the captured value before the callee gets its delegate.
+            // Require direct by-value copies, since conversions or argument handlers can run code.
+            if (function.Parent is not ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax call } list } argument ||
+                model.GetOperation(call, cancellationToken) is not IInvocationOperation invocation)
+            { return function.SpanStart; }
+            var direct = false;
+            foreach (var input in invocation.Arguments)
+            {
+                spend?.Invoke();
+                if (--remaining < 0 || input.IsImplicit)
+                { return function.SpanStart; }
+                if (input.Syntax == argument)
+                {
+                    direct = input.Value is IDelegateCreationOperation { Target: IAnonymousFunctionOperation } &&
+                        input.Parameter?.RefKind == RefKind.None && input.InConversion.IsIdentity;
+                }
+                else if (input.Syntax.SpanStart > argument.SpanStart &&
+                    (input.Value is not (IParameterReferenceOperation or ILocalReferenceOperation) ||
+                     input.Parameter?.RefKind != RefKind.None || !input.InConversion.IsIdentity))
+                { return function.SpanStart; }
+            }
+            return direct ? list.Span.End : function.SpanStart;
+        }
 
         bool DeclaresWatched(VariableDeclarationSyntax variables)
         {
@@ -303,13 +339,17 @@ internal static partial class AnonymousFunctionCreation
         ExpressionSyntax? expression = syntax is AnonymousFunctionExpressionSyntax anonymousSyntax
             ? anonymousSyntax
             : syntax == null ? null : OutermostQuery(syntax);
-        if (symbol == null || expression == null ||
-            compilation == null || !compilation.ContainsSyntaxTree(expression.SyntaxTree) ||
-            symbol.ContainingSymbol is not IMethodSymbol owner || owner.DeclaringSyntaxReferences.Length != 1)
+        if (symbol == null || expression == null || compilation == null || !compilation.ContainsSyntaxTree(expression.SyntaxTree))
         { return null; }
+        var owner = symbol.ContainingSymbol as IMethodSymbol;
+        var initializer = original != null && delegateType != null && expression is AnonymousFunctionExpressionSyntax &&
+            symbol.ContainingSymbol is IFieldSymbol { IsStatic: false } or IPropertySymbol { IsStatic: false };
         var nestedDelegate = delegateType != null && expression is AnonymousFunctionExpressionSyntax &&
             owner is { MethodKind: MethodKind.AnonymousFunction, ContainingSymbol: IMethodSymbol };
-        if (!nestedDelegate && !IsAdmittedOwner(owner))
+        // Static constructors have no receiver or parameters. Only reuse the
+        // delegate creation path when their lambdas need no closure storage.
+        var requireNoClosure = nestedDelegate || owner?.MethodKind == MethodKind.StaticConstructor;
+        if (!initializer && (owner == null || owner.DeclaringSyntaxReferences.Length != 1 || !requireNoClosure && !IsAdmittedOwner(owner)))
         { return null; }
         var model = CompilationModelProvider.GetSemanticModel(compilation, expression.SyntaxTree);
         var remaining = MaximumWork;
@@ -360,7 +400,12 @@ internal static partial class AnonymousFunctionCreation
                 { (queryReferenced ??= new(SymbolEqualityComparer.Default)).Add(parameter.Parameter); }
             }
         }
-        var flow = RegionDataFlow.Analyze(model, expression)!;
+        if (RegionDataFlow.Analyze(model, expression) is not { Succeeded: true } flow)
+        { return null; }
+        // Field and property initializers have no enclosing method frame.
+        // Without captures there is no storage to bind to that frame.
+        if (owner == null)
+        { return !usesThis && flow.CapturedInside.IsEmpty ? false : null; }
         var captured = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         bool? primaryDelegateSafe = null;
         foreach (var capture in flow.CapturedInside)
@@ -387,7 +432,7 @@ internal static partial class AnonymousFunctionCreation
             captured.Add(capture);
         }
         if (!flow.Succeeded || usesThis && owner.MethodKind == MethodKind.Constructor ||
-            nestedDelegate && (usesThis || captured.Count != 0))
+            requireNoClosure && (usesThis || captured.Count != 0))
         { return null; }
         if (captured.Count != 0)
         {
@@ -623,6 +668,23 @@ internal static partial class AnonymousFunctionCreation
             { return true; }
         }
         return false;
+    }
+
+    internal static bool HasStableLocalBindings(IOperation body, ImmutableArray<ISymbol> captures, Func<bool> spend,
+        CancellationToken cancellationToken)
+    {
+        body = RepositoryParameterGuard.NotNull(body, nameof(body));
+        spend = RepositoryParameterGuard.NotNull(spend, nameof(spend));
+        RepositoryParameterGuard.RequireInitialized(captures.IsDefault, nameof(captures), "Array must be initialized.");
+        var watched = new HashSet<ISymbol>(captures, SymbolEqualityComparer.Default);
+        foreach (var operation in body.Descendants())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!spend() || operation is ILocalReferenceOperation reference && watched.Contains(reference.Local) &&
+                (reference.Local.RefKind != RefKind.None || !reference.Local.Type.IsReferenceType || MayChange(reference, 0)))
+            { return false; }
+        }
+        return true;
     }
 
     private static bool MayChange(IOperation use, int depth)

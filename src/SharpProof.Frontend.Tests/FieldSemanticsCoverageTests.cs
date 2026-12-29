@@ -30,6 +30,10 @@ internal sealed class FieldSemanticsCoverageTests
         public struct WithPrimary(int x) { public int F = x; }
         public readonly struct ReadonlyPrimary(int x) { public int F { get; } = x; }
         public struct Declared { public int F; public Declared(int x) { F = x; } }
+        public readonly record struct Immutable { public int F { get; } public Immutable(int x) { F = x; } }
+        public record struct Mutable { public int F; public Mutable(int x) { F = x; } }
+        public readonly record struct Positional(int F);
+        public record struct MutablePositional(int F);
         """;
 
     [TestCase("Plain", true)]
@@ -90,7 +94,11 @@ internal sealed class FieldSemanticsCoverageTests
     [TestCase("Declared", true, true)]
     [TestCase("WithPrimary", false, false)]
     [TestCase("ReadonlyPrimary", true, false)]
-    public void AStructWithAPrimaryConstructorIsModeledOnlyWhenReadonly(string name, bool modeled, bool mutable)
+    [TestCase("Immutable", true, false)]
+    [TestCase("Mutable", true, true)]
+    [TestCase("Positional", false, false)]
+    [TestCase("MutablePositional", false, false)]
+    public void StructStorageRequiresIndependentFieldsAndSupportedConstruction(string name, bool modeled, bool mutable)
     {
         var (compilation, _) = Compile();
         var type = compilation.GetTypeByMetadataName(name)!;
