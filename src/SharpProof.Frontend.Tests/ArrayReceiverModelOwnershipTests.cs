@@ -15,7 +15,11 @@ public sealed class ArrayReceiverModelOwnershipTests
     [TestCase("int Target(int[][] rows) => rows.Length;", true)]
     [TestCase("int Target(object[][] rows) => rows.Length;", true)]
     [TestCase("int Target(ref int[][] rows) => rows.Length;", false)]
-    [TestCase("int Target(int[][][] rows) => rows.Length;", false)]
+    [TestCase("int Target(int[][][] rows) => rows.Length;", true)]
+    [TestCase("int Target(double[][][] outputs, int i) => outputs[i].Length;", true)]
+    [TestCase("int Target(int[][][][] rows) => rows[0][1].Length;", true)]
+    [TestCase("int Target(int[][][,] rows) => rows.Length;", false)]
+    [TestCase("int Target(ref int[][][] rows) => rows.Length;", false)]
     [TestCase("int Target(int[,][] rows) => rows.Length;", false)]
     [TestCase("int[][] Target(int[][] rows) => rows;", true)]
     public void JaggedArrayAdmissionIsLimitedToByValueVectors(string members, bool expected)
@@ -82,7 +86,12 @@ public sealed class ArrayReceiverModelOwnershipTests
     [TestCase("int[][] Target() => null;", true)]
     [TestCase("int[][] Target() => [];", true)]
     [TestCase("int[][] Target(bool use, int[][] rows) => use ? rows : new int[1][];", true)]
-    [TestCase("int[][][] Target() => new int[1][][];", false)]
+    [TestCase("int[][][] Target() => new int[1][][];", true)]
+    [TestCase("int[][][] Target(int[][] rows) => new[] { rows, rows };", true)]
+    [TestCase("int[][][] Target(int x, int y, int z) { var rows = new int[x][][]; for (int i = 0; i < x; i++) { rows[i] = new int[y][]; for (int j = 0; j < y; j++) rows[i][j] = new int[z]; } return rows; }", true)]
+    [TestCase("T[][][] Target<T>(int x, int y) { var rows = new T[x][][]; for (int i = 0; i < rows.Length; i++) { T[][] row = new T[y][]; rows[i] = row; } return rows; }", true)]
+    [TestCase("int[][][][] Target(int[][][][] rows) => rows;", true)]
+    [TestCase("int[][][] Target(ref int[][][] rows) => rows;", false)]
     [TestCase("int[][] Target(bool use, int[][] rows) { if (use) return rows; return new int[1][]; }", true)]
     public void JaggedArrayResultsPreserveByValueReferencesAndAllocations(string members, bool expected)
     {
@@ -93,6 +102,16 @@ public sealed class ArrayReceiverModelOwnershipTests
         Assert.That(subject.Context.HasScalarSignature, Is.EqualTo(expected));
         var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.EqualTo(expected), lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("int Target(Storage box) => box.Rows.Length;")]
+    [TestCase("int Target(Storage box, int i) => box.Rows[i].Length;")]
+    [TestCase("int[][][] Target(Storage box) => box.Rows;")]
+    public void NestedArrayFieldsUseTheDeclaredVectorType(string method)
+    {
+        using var subject = TypedProgramSubject.Create(method, "public class Storage { public int[][][] Rows; }");
+        var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
     [TestCase("new int[][] { first, second, first }")]

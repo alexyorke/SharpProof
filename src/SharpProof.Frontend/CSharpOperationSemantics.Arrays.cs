@@ -41,12 +41,24 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsJaggedArrayInput(IParameterSymbol parameter)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        return parameter.RefKind == RefKind.None && IsJaggedVector(parameter.Type);
+        return parameter.RefKind == RefKind.None && IsNestedVector(parameter.Type);
     }
 
     internal static bool IsVectorValue(ITypeSymbol? type)
     {
-        return type is IArrayTypeSymbol { IsSZArray: true } && (IsReferenceDomain(type) || IsJaggedVector(type));
+        var depth = 1;
+        while (type is IArrayTypeSymbol { IsSZArray: true } array)
+        {
+            if (++depth > IrTypeInfo.MaximumDepth)
+            { return false; }
+            type = array.ElementType;
+        }
+        return depth > 1 && type is not IArrayTypeSymbol && IsValueDomain(type);
+    }
+
+    internal static bool IsNestedVector(ITypeSymbol? type)
+    {
+        return type is IArrayTypeSymbol { ElementType: IArrayTypeSymbol } && IsVectorValue(type);
     }
 
     internal static bool IsJaggedVector(ITypeSymbol? type)
@@ -58,26 +70,25 @@ internal static partial class CSharpOperationSemantics
         } && IsReferenceDomain(row);
     }
 
-    // The mapper, artifact reader and verifier represent a vector of vectors
-    // as nested sequences. Passing one by value copies its outer reference.
+    // Passing a nested sequence by value copies its outer reference.
     internal static bool HasJaggedReturn(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return !method.IsAsync && method.RefKind == RefKind.None && IsJaggedVector(method.ReturnType) &&
+        return !method.IsAsync && method.RefKind == RefKind.None && IsNestedVector(method.ReturnType) &&
             method.Parameters.All(static parameter => parameter.RefKind == RefKind.None);
     }
 
     internal static bool IsJaggedResultLocal(ILocalSymbol local)
     {
         local = RepositoryParameterGuard.NotNull(local, nameof(local));
-        return local.RefKind == RefKind.None && IsJaggedVector(local.Type) &&
+        return local.RefKind == RefKind.None && IsNestedVector(local.Type) &&
             local.ContainingSymbol is IMethodSymbol owner && HasJaggedReturn(owner);
     }
 
     internal static bool IsJaggedResultExpression(IOperation? operation)
     {
         return operation is IInvocationOperation { TargetMethod.Name: ContractApiMetadata.ResultMethodName, Arguments.IsEmpty: true } &&
-            IsJaggedVector(operation.Type);
+            IsNestedVector(operation.Type);
     }
 
     internal static bool IsJaggedPatternLocal(ILocalSymbol local)
@@ -105,6 +116,8 @@ internal static partial class CSharpOperationSemantics
         return operation switch
         {
             IParameterReferenceOperation parameter => IsJaggedArrayInput(parameter.Parameter),
+            IArrayElementReferenceOperation element => IsNestedVector(element.Type) && IsModeledElementAccess(element),
+            IFieldReferenceOperation field => IsNestedVectorField(field.Field),
             ILocalReferenceOperation local => IsJaggedPatternLocal(local.Local) || IsJaggedResultLocal(local.Local),
             IConversionOperation conversion => IsJaggedObjectCast(conversion),
             IInvocationOperation invocation => IsJaggedResultExpression(invocation),
@@ -198,13 +211,17 @@ internal static partial class CSharpOperationSemantics
     {
         access = RepositoryParameterGuard.NotNull(access, nameof(access));
         return access.ArrayReference.Type is IArrayTypeSymbol array && array.Rank == access.Indices.Length &&
-            IsValueDomain(array.ElementType) && access.Indices.All(index =>
+            (IsValueDomain(array.ElementType) || IsNestedVector(array)) && access.Indices.All(index =>
                 index.Type?.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int16 or SpecialType.System_SByte or
                     SpecialType.System_Byte or SpecialType.System_UInt16 or SpecialType.System_Char or SpecialType.System_UInt32);
     }
 
     internal static bool ArrayStoreNeedsCompatibility(ITypeSymbol element)
     {
+        // Array types are sealed, but a nested row can still be a covariant
+        // view. The runtime may require a narrower element at the leaf.
+        while (element is IArrayTypeSymbol array)
+        { element = array.ElementType; }
         if (element.IsValueType)
         { return false; }
         if (!element.IsSealed)

@@ -26,6 +26,8 @@ internal sealed partial class NativeSpecifiedCallTests
 
     [TestCase("int[][]")]
     [TestCase("object[][]")]
+    [TestCase("int[][][]")]
+    [TestCase("double[][][][]")]
     public async Task JaggedArrayInputsExposeTheOuterLength(string input)
     {
         ArgumentNullException.ThrowIfNull(input);

@@ -435,8 +435,17 @@ internal sealed partial class TotalLoweringContext
 
     internal bool IsJaggedResult(ITypeSymbol? type)
     {
-        return IsAsyncJaggedResult(type) || CSharpOperationSemantics.HasJaggedReturn(Target) &&
-            SymbolEqualityComparer.Default.Equals(type, Target.ReturnType);
+        if (Target.IsAsync)
+        { return IsAsyncJaggedResult(type); }
+        if (type is not IArrayTypeSymbol { ElementType: IArrayTypeSymbol } || !CSharpOperationSemantics.HasJaggedReturn(Target))
+        { return false; }
+        // A result can be built one level at a time, including through a row local.
+        for (var current = Target.ReturnType; current is IArrayTypeSymbol array; current = array.ElementType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(type, current))
+            { return true; }
+        }
+        return false;
     }
 
     internal bool IsAsyncJaggedResult(ITypeSymbol? type)
