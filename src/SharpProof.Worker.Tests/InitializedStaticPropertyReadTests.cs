@@ -24,6 +24,7 @@ public sealed class InitializedStaticPropertyReadTests
         public static class Eager
         {
             public static int Count { get; set; } = Touch();
+            public static int Constant => 3;
             private static int Touch() { System.Console.WriteLine(); return 1; }
         }
         public sealed class Box { public int Value; }
@@ -48,6 +49,8 @@ public sealed class InitializedStaticPropertyReadTests
     [TestCase(
         "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Loud.Count >= 0 ? x + 1 : x + 1; }"
     )]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var ignored = Eager.Count; return 3; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); return Eager.Constant; }")]
     public async Task AdmittedInitializerStaticPropertiesAreRead(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -73,6 +76,13 @@ public sealed class InitializedStaticPropertyReadTests
     [TestCase(
         "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Eager.Count >= 0 ? x + 1 : x + 1; }"
     )]
+    [TestCase("[DoesNotThrow] public static int M() => Eager.Count;")]
+    [TestCase("[DoesNotThrow] public static int M() => Eager.Constant;")]
+    [TestCase("[EnforcePure] public static int M() => Eager.Constant;")]
+    [TestCase("[ZeroAllocations] public static int M() => Eager.Constant;")]
+    [TestCase("[EnforcePure] public static int M() => Eager.Count;")]
+    [TestCase("[ZeroAllocations] public static int M() => Eager.Count;")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); return Eager.Count; }")]
     public async Task TheReadStaysConservative(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
