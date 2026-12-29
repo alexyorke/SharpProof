@@ -21,7 +21,7 @@ public sealed partial class BlockerCensusTests
         var compilation = CSharpCompilation.Create(
             "census",
             [tree],
-            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
+            TrustedPlatformAssemblyPaths.References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
         );
         var declaration = tree.GetRoot(token).DescendantNodes().OfType<ArrowExpressionClauseSyntax>().Single();
