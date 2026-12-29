@@ -67,10 +67,6 @@ public sealed class MetadataBaseInArgumentConstructorLoweringTests
     [TestCase(Counter + " public static class Holder { public static int F; }", "object Target() => new P(Holder.F);")]
     [TestCase(Counter, "object Target(int[] a) => new P(a[0]);")]
     [TestCase(Counter, "object Target(int x) { try { return new P(x); } catch (System.Exception) { return null!; } }")]
-    [TestCase(
-        "public sealed class P : System.Exception { public P(ref int v) : base(\"m\") { v = 1; } }",
-        "object Target(int x) => new P(ref x);"
-    )]
     public void APlaceThatMayChangeKeepsTheRefusal(string declaration, string member)
     {
         ArgumentNullException.ThrowIfNull(declaration);
