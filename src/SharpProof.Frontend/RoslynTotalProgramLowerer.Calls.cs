@@ -988,7 +988,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 }
                 if (part == null)
                 { continue; }
-                if (!allowRootInventory)
+                if (!allowRootInventory || type.TypeKind != TypeKind.Class)
                 {
                     if (effectfulPart != null)
                     { throw new ConstructionInitializerHarvestRejectedException(); }
