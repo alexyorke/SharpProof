@@ -62,6 +62,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 {
                     if (IsUnsafeNullRef(invocation.TargetMethod) && MetadataCallee?.Invoke(invocation.TargetMethod) == null)
                     { return new(_factory.Boolean(true), block, FrontendSubsetClassification.Exact); }
+                    if (InterlockedOrUnsafeRefReturn(invocation, block, depth) is { } frameworkRef)
+                    { return frameworkRef; }
                     if (SourceReferenceReturn?.Invoke(invocation, invocation.TargetMethod, invocation.Instance, invocation.Arguments, block, depth) is { } source)
                     { return source; }
                     if (OpaqueCall(invocation, invocation.TargetMethod, invocation.Instance, invocation.Arguments, block, depth, allowReferenceReturn: true) is { } opaque)
