@@ -160,6 +160,16 @@ public sealed class TypedSourceCallLoweringTests
         7
     )]
     [TestCase("public sealed record Box { public int Value=7; public event System.Action Changed; public Box() { } }", "return new Box().Value;", 7)]
+    [TestCase(
+        "public sealed class Box { public int Value { get; } public Box(bool first) { Value = first ? 7 : 9; } }",
+        "return new Box(true).Value;",
+        7
+    )]
+    [TestCase(
+        "public sealed class Box { public int Value { get; } public Box(bool first) { this.Value = first ? 7 : 9; } }",
+        "return new Box(false).Value;",
+        9
+    )]
     public void ConstructionInitializersAndBodyPreserveCompiledFieldValues(string declaration, string body, int expected)
     {
         ArgumentNullException.ThrowIfNull(declaration);

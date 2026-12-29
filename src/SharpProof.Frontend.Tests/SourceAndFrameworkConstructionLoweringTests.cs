@@ -126,6 +126,21 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
         Assert.That(IrOpaqueCallSite.Effects(context.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.Allocates));
     }
 
+    [TestCase("Value = input ?? throw new System.ArgumentNullException(nameof(input));")]
+    [TestCase("this.Value = input ?? fallback;")]
+    public async Task ConstructorStoresToTheGetOnlyPropertyAcrossAFlowCapture(string assignment)
+    {
+        ArgumentNullException.ThrowIfNull(assignment);
+        var (context, lowered) = await LowerConstructorAsync(
+            "public interface IValue { } public class C { public IValue Value { get; } public C(IValue input, IValue fallback) { " + assignment + " } }",
+            modelReceiver: true
+        );
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var write = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>().Single();
+        Assert.That(write.IsFieldStore, Is.True);
+        Assert.That(IrWriteSites.IsObservable(context.Factory, write), Is.False);
+    }
+
     [Test]
     public async Task ImplicitStructChainZeroesFieldsBeforeItsSingleInitializerAndBody()
     {
