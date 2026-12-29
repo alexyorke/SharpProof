@@ -35,11 +35,13 @@ public sealed class ExplicitAccessorAdmissionCoverageTests
         }
     }
 
-    [Test]
-    public async Task InlineArrayGetterRetainsTheDynamicConversionOfItsIndex()
+    [TestCase("return this[(int)(dynamic)1];")]
+    [TestCase("return this[(int)((dynamic)1).Read()];")]
+    public async Task InlineArrayGetterRetainsTheDynamicConversionOfItsIndex(string body)
     {
+        ArgumentNullException.ThrowIfNull(body);
         var factory = new IrFactory();
-        var lowered = await LowerInlineGetterAsync(factory, "return this[(int)(dynamic)1];");
+        var lowered = await LowerInlineGetterAsync(factory, body);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>();
         Assert.That(calls.Select(call => factory.GetString(factory.GetMemberInfo(call.Member).Name)),
@@ -47,7 +49,7 @@ public sealed class ExplicitAccessorAdmissionCoverageTests
     }
 
     [TestCase("return this[^1];", "")]
-    [TestCase("return this[(int)((dynamic)1).Read()];", "")]
+    [TestCase("return this[(int)((dynamic)1).Index];", "")]
     [TestCase(
         "return this[0];",
         "namespace System.Runtime.CompilerServices { public sealed class InlineArrayAttribute : System.Attribute { public InlineArrayAttribute(int length) { } } }"
