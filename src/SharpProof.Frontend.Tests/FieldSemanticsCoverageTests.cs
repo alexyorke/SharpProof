@@ -72,12 +72,12 @@ internal sealed class FieldSemanticsCoverageTests
     }
 
     [Test]
-    public void AStaticOfAStructIsNotAdmittedAndNeitherIsOneFromAnotherAssembly()
+    public void AStaticOfAStructIsAdmittedButOneFromAnotherAssemblyIsNot()
     {
         var (compilation, _) = Compile();
         var inStruct = compilation.GetTypeByMetadataName("StructHolder")!.GetMembers("Plain").OfType<IFieldSymbol>().Single();
 
-        Assert.That(CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(inStruct, compilation.Assembly), Is.False);
+        Assert.That(CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(inStruct, compilation.Assembly), Is.True);
 
         var library = CSharpCompilation.Create(
             "Other",

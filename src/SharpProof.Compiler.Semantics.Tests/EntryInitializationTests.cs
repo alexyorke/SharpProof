@@ -158,6 +158,10 @@ public sealed class EntryInitializationTests
         "public static class Subject { private static System.Collections.Generic.Dictionary<int, int> map; "
             + "static Subject() { map = new System.Collections.Generic.Dictionary<int, int> { [1] = 2 }; } }"
     )]
+    [TestCase(
+        "public sealed class Counter { public int Value { get; set; } } "
+            + "public static class Subject { private static readonly Counter Instance = new Counter { Value = 1 }; }"
+    )]
     public void FreshValuesAreAdmitted(string source)
     {
         AssertClassified(source, (int)InitializationEffect.FreshValues);
@@ -215,7 +219,7 @@ public sealed class EntryInitializationTests
     )]
     [TestCase(
         "public sealed class Counter { public int Value { get; set; } } "
-            + "public static class Subject { private static readonly Counter Instance = new Counter { Value = 1 }; }"
+            + "public static class Subject { private static readonly Counter Instance = new Counter { Value = System.Environment.ProcessorCount }; }"
     )]
     [TestCase(
         "public sealed class Handle { ~Handle() { } } public static class Subject { private static readonly Handle Instance = new Handle(); }"
