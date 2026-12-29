@@ -334,16 +334,17 @@ internal static partial class AnonymousFunctionCreation
         ExpressionSyntax? expression = syntax is AnonymousFunctionExpressionSyntax anonymousSyntax
             ? anonymousSyntax
             : syntax == null ? null : OutermostQuery(syntax);
-        if (symbol == null || expression == null ||
-            compilation == null || !compilation.ContainsSyntaxTree(expression.SyntaxTree) ||
-            symbol.ContainingSymbol is not IMethodSymbol owner || owner.DeclaringSyntaxReferences.Length != 1)
+        if (symbol == null || expression == null || compilation == null || !compilation.ContainsSyntaxTree(expression.SyntaxTree))
         { return null; }
+        var owner = symbol.ContainingSymbol as IMethodSymbol;
+        var initializer = original != null && delegateType != null && expression is AnonymousFunctionExpressionSyntax &&
+            symbol.ContainingSymbol is IFieldSymbol { IsStatic: false } or IPropertySymbol { IsStatic: false };
         var nestedDelegate = delegateType != null && expression is AnonymousFunctionExpressionSyntax &&
             owner is { MethodKind: MethodKind.AnonymousFunction, ContainingSymbol: IMethodSymbol };
         // Static constructors have no receiver or parameters. Only reuse the
         // delegate creation path when their lambdas need no closure storage.
-        var requireNoClosure = nestedDelegate || owner.MethodKind == MethodKind.StaticConstructor;
-        if (!requireNoClosure && !IsAdmittedOwner(owner))
+        var requireNoClosure = nestedDelegate || owner?.MethodKind == MethodKind.StaticConstructor;
+        if (!initializer && (owner == null || owner.DeclaringSyntaxReferences.Length != 1 || !requireNoClosure && !IsAdmittedOwner(owner)))
         { return null; }
         var model = CompilationModelProvider.GetSemanticModel(compilation, expression.SyntaxTree);
         var remaining = MaximumWork;
@@ -396,6 +397,10 @@ internal static partial class AnonymousFunctionCreation
         }
         if (RegionDataFlow.Analyze(model, expression) is not { Succeeded: true } flow)
         { return null; }
+        // Field and property initializers have no enclosing method frame.
+        // Without captures there is no storage to bind to that frame.
+        if (owner == null)
+        { return !usesThis && flow.CapturedInside.IsEmpty ? false : null; }
         var captured = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         bool? primaryDelegateSafe = null;
         foreach (var capture in flow.CapturedInside)

@@ -34,7 +34,8 @@ internal static class QuotedLambdaBody
         foreach (var operation in value.DescendantsAndSelf())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (operation is ILiteralOperation { Type: null, ConstantValue: { HasValue: true, Value: null } })
+            if (operation is ILiteralOperation { Type: null, ConstantValue: { HasValue: true, Value: null } } ||
+                operation is IArgumentOperation { Parent: IInvocationOperation, ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None })
             { continue; }
             if (!SupportedType(operation.Type) || !IsProjection(operation, function.Symbol))
             { return null; }
@@ -52,20 +53,31 @@ internal static class QuotedLambdaBody
         return operation switch
         {
             ILiteralOperation { ConstantValue.HasValue: true } => true,
-            IParameterReferenceOperation reference => SymbolEqualityComparer.Default.Equals(reference.Parameter.ContainingSymbol, function),
+            // BindStableInputs checks storage in the enclosing method before
+            // an independent body can read it. Quoting a value never reads it.
+            IParameterReferenceOperation { Parameter.RefKind: RefKind.None } reference =>
+                SymbolEqualityComparer.Default.Equals(reference.Parameter.ContainingSymbol, function) ||
+                SymbolEqualityComparer.Default.Equals(reference.Parameter.ContainingSymbol, function.ContainingSymbol),
+            ILocalReferenceOperation { Local.RefKind: RefKind.None } local =>
+                SymbolEqualityComparer.Default.Equals(local.Local.ContainingSymbol, function.ContainingSymbol),
             IFieldReferenceOperation { Instance: not null, Field.IsStatic: false } field => CSharpOperationSemantics.IsSupportedFieldRead(field.Field),
             IPropertyReferenceOperation { Instance: not null, Property.IsStatic: false, Arguments.IsEmpty: true } property =>
                 CSharpOperationSemantics.GetterField(property.Property) != null || CSharpOperationSemantics.IsLength(property) ||
                 property.Property.ContainingType.IsAnonymousType ||
                 property.Property.GetMethod is { RefKind: RefKind.None } getter && getter.Locations.Any(static location => location.IsInMetadata),
             IAnonymousObjectCreationOperation => true,
-            IObjectCreationOperation { Constructor.IsImplicitlyDeclared: true, Arguments.IsEmpty: true } => true,
+            IObjectCreationOperation { Constructor: { } constructor, Arguments.IsEmpty: true } =>
+                constructor.IsImplicitlyDeclared || constructor.Locations.Any(static location => location.IsInMetadata),
+            IInvocationOperation { TargetMethod: { MethodKind: MethodKind.Ordinary, RefKind: RefKind.None } method } =>
+                method.Locations.Any(static location => location.IsInMetadata),
             IObjectOrCollectionInitializerOperation { Parent: IObjectCreationOperation } => true,
             ISimpleAssignmentOperation { IsRef: false, Parent: IAnonymousObjectCreationOperation or IObjectOrCollectionInitializerOperation } => true,
             IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver } => true,
             IConditionalOperation { IsRef: false, WhenFalse: not null } => true,
             IConversionOperation { OperatorMethod: null, Conversion: { Exists: true, IsUserDefined: false } } => true,
-            IBinaryOperation { OperatorMethod: null, IsLifted: false } binary => CSharpOperationSemantics.TryGetBinary(binary.OperatorKind, out _),
+            IBinaryOperation { IsLifted: false } binary =>
+                (binary.OperatorMethod == null || binary.OperatorMethod.Locations.Any(static location => location.IsInMetadata)) &&
+                CSharpOperationSemantics.TryGetBinary(binary.OperatorKind, out _),
             IUnaryOperation { OperatorMethod: null, IsLifted: false } unary => CSharpOperationSemantics.TryGetUnary(unary.OperatorKind, out _),
             _ => false
         };

@@ -37,14 +37,23 @@ public sealed class OssAuditFrameworkFacadeTests
     [TestCase("netstandard1.3-extra", false)]
     [TestCase("netstandard2.0", false)]
     [TestCase("net8.0", false)]
-    public void OnlyEarlyNetStandardTargetsSelectTheRuntimeFacade(string framework, bool expected)
+    [TestCase("netcoreapp1.0", true)]
+    [TestCase("NETCOREAPP1.1", true)]
+    [TestCase("netcoreapp1.2", false)]
+    [TestCase("netcoreapp1.0-extra", false)]
+    [TestCase("netcoreapp2.0", false)]
+    public void OnlyEarlyRuntimeTargetsSelectTheRuntimeFacade(string framework, bool expected)
     {
-        Assert.That(OssAudit.IsEarlyNetStandardTarget(framework), Is.EqualTo(expected));
+        Assert.That(OssAudit.IsRuntimeFacadeTarget(framework), Is.EqualTo(expected));
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task EarlyNetStandardResolvesOnlyTheRealConditionalAttribute(bool shadowConditional)
+    [TestCase("netstandard1.3", false)]
+    [TestCase("netstandard1.3", true)]
+    [TestCase("netcoreapp1.0", false)]
+    [TestCase("netcoreapp1.0", true)]
+    [TestCase("netcoreapp1.1", false)]
+    [TestCase("netcoreapp1.1", true)]
+    public async Task EarlyRuntimeResolvesOnlyTheRealConditionalAttribute(string framework, bool shadowConditional)
     {
         using var directory = new TempDirectory("oss-standard-facade-");
         var corePath = Path.Combine(AppContext.BaseDirectory, "ReferencePacks", "netstandard1.3", "System.Runtime.dll");
@@ -73,7 +82,7 @@ public sealed class OssAuditFrameworkFacadeTests
         var dump = new OssAudit.ProjectDump
         {
             AssemblyName = "StandardAudit",
-            TargetFramework = "netstandard1.3",
+            TargetFramework = framework,
             Compile = [input],
             References = [reference],
         };
