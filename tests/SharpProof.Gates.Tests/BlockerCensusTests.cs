@@ -1131,7 +1131,7 @@ public sealed class BlockerCensusTests
             private static readonly int Seed = System.Environment.ProcessorCount;
             public static int Leaf(int x) { return x + Seed; }
         }
-        public static class C { public static int M(int x) { return D.Leaf(x); } }
+        public static class C { public static int M(int[] a, int x) { int n = a[0]; return n + D.Leaf(x); } }
         """,
         "(callee type initializer)"
     )]
@@ -3386,5 +3386,62 @@ public sealed class BlockerCensusTests
         {
             Assert.That(constructor.Labels, Is.EqualTo(ExactRow), string.Join(", ", constructor.Labels));
         }
+    }
+
+    [TestCase(
+        "public static class D { static readonly int Seed = System.Environment.ProcessorCount; public static int Compute(int x) => x + Seed; } public static class C { public static int M(int x) => D.Compute(x + 1); }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class D { static readonly int Seed = System.Environment.ProcessorCount; public static T Echo<T>(T x) { _ = Seed; return x; } } public static class C { public static int M(int x) => D.Echo(x); }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class D { static D() { System.Console.WriteLine(); } public static T Echo<T>(T x) => x; } public static class C { public static int M(int[] a, int x) { int n = a[0]; return n + D.Echo(x); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class D { static readonly int Seed = System.Environment.ProcessorCount; public static int Checked(int x) { if (x < Seed) throw new System.InvalidOperationException(); return x; } } public static class C { public static int M(int x) { int y = D.Checked(x); if (y == 0) throw new System.ArgumentException(); return y; } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public sealed class Opt { static readonly int Seed = System.Environment.ProcessorCount; public int Value { get; } public Opt(int v) { Value = v; } public Opt With(int v) => v == Value ? this : new Opt(v); } public static class C { public static Opt M(int[] a, Opt o, int v) { int n = a[0]; return o.With(v + n); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public readonly struct Token { static readonly int Seed = System.Environment.ProcessorCount; public int Value { get; } public Token(int v) { Value = v; } public int Read() => Value + Seed; } public static class C { public static int M(Token t) => t.Read(); }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public readonly struct UnmodeledToken { static UnmodeledToken() { System.Console.WriteLine(); } public System.Guid Id { get; } public int Read() => Id.GetHashCode(); } public static class C { public static int M(int[] a, UnmodeledToken t) { int n = a[0]; return n + t.Read(); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class D { static readonly int Len = \"hello\".Length; static readonly System.DateTime MaxDate = System.DateTime.MaxValue.Date; static readonly System.Threading.Tasks.TaskScheduler Sched = System.Threading.Tasks.TaskScheduler.Default; public static int Read(int x) => x + Len; } public static class C { public static int M(int[] a, int x) { int n = a[0]; return n + D.Read(x); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class D { static readonly System.Collections.Generic.Dictionary<char, System.Func<int, int>> Map = new() { { 'a', Make(n => n + 1) } }; static System.Func<int, int> Make(System.Func<int, int> f) { return x => f(x); } public static int Read(int x) => Map['a'](x); } public static class C { public static int M(int[] a, int x) { int n = a[0]; return n + D.Read(x); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class D { static readonly int Seed = System.Environment.ProcessorCount; public static int Compute(int x) => x + Seed; } public static class C { public static int M(int[] a, int x) { int n = a[0]; return n + D.Compute(x); } }",
+        "UnsupportedOperationKind: call source class static [type-initializer]"
+    )]
+    [TestCase(
+        "public readonly struct Token { static readonly int Seed = System.Environment.ProcessorCount; public int Value { get; } public Token(int v) { Value = v; } public int Read() => Value + Seed; } public static class C { public static int M(int[] a, Token t) { int n = a[0]; return n + t.Read(); } }",
+        "UnsupportedOperationKind: call source struct instance [type-initializer]"
+    )]
+    public void TypeInitializerCallsFollowLeadingConstructorAndAdmissionRules(string source, string expected)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(expected);
+
+        var (compilation, declaration) = Compile(source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        CompilationAssert.NoErrors(compilation);
+        var labels = BlockerCensus.Blockers(compilation, declaration, token);
+
+        Assert.That(labels, Is.EqualTo(new[] { expected }), string.Join(" ; ", labels));
     }
 }
