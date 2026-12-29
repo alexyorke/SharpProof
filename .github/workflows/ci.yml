@@ -22,7 +22,9 @@ jobs:
           - worker-tests
           - gates-tests
           - fuzz-tests
-          - package-tests
+          - package-tests-msbuild
+          - package-tests-layout
+          - package-tests-other
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,7 +69,7 @@ jobs:
                 fuzz-tests)
                   dotnet test tests/SharpProof.Fuzz.Tests -c Release --no-build --filter "FullyQualifiedName!~FuzzConsoleCancellationTests"
                   ;;
-                package-tests)
+                package-tests-*)
                   native_root=/opt/sharpproof/native
                   br_root="/tmp/native-br"
                   pkg_dir="/tmp/packages"
@@ -103,9 +105,22 @@ jobs:
                     -p:SharpProofPackageVersion="$version" \
                     -p:RepositoryCommit="$commit" \
                     -o "$pkg_dir"
+                  case "$LANE" in
+                    package-tests-msbuild)
+                      pkg_filter="FullyQualifiedName~WorkerMsBuildIntegrationTests"
+                      ;;
+                    package-tests-layout)
+                      pkg_filter="FullyQualifiedName~PackageLayoutSmokeTests"
+                      ;;
+                    package-tests-other)
+                      pkg_filter="FullyQualifiedName!~WorkerMsBuildIntegrationTests&FullyQualifiedName!~PackageLayoutSmokeTests"
+                      ;;
+                  esac
                   SHARPPROOF_PACKAGE_SOURCE="$pkg_dir" \
                   SHARPPROOF_CI_LINUX_ONLY_FEED=1 \
-                    dotnet test src/SharpProof.Package.IntegrationTests -c Release --no-build
+                    dotnet test src/SharpProof.Package.IntegrationTests -c Release --no-build \
+                      --blame-hang-timeout 3m \
+                      --filter "$pkg_filter"
                   ;;
               esac
             '

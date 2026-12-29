@@ -30,11 +30,11 @@ internal static class PackageAssemblyResolver
         {
             return;
         }
-        if (RegisteredContexts.TryGetValue(context, out _))
+        var marker = new object();
+        if (!ReferenceEquals(RegisteredContexts.GetValue(context, _ => marker), marker))
         {
             return;
         }
-        RegisteredContexts.Add(context, new object());
         context.Resolving += (loadContext, assemblyName) =>
         {
             var path = ResolveSharedAssemblyPath(toolsDirectory, assemblyName.Name);

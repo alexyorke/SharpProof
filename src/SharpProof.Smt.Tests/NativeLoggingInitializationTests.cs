@@ -4,6 +4,7 @@ using Microsoft.Z3;
 namespace SharpProof.Smt.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed class NativeLoggingInitializationTests
 {
     [Test]
