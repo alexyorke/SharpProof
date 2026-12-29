@@ -177,11 +177,20 @@ internal sealed partial class TotalLoweringContext
     internal static bool IsAdmittedAsync(IMethodSymbol method, bool allowRootBuilders = false)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        var ordinaryReceiver = method.IsStatic || method.ContainingType.IsReferenceType;
-        return method.IsAsync && (!HasMethodBuilder(method) || allowRootBuilders && HasPoolingValueTaskBuilder(method)) && (method.ReturnsVoid
-            ? ordinaryReceiver && allowRootBuilders && HasDefaultAsyncVoidBuilder(method)
-            : AsyncResultKind(method.ReturnType) != AsyncReturnKind.None && (ordinaryReceiver ||
-                method.MethodKind == MethodKind.Ordinary && CSharpOperationSemantics.IsModeledStruct(method.ContainingType)));
+        if (!method.IsAsync || HasMethodBuilder(method) && !(allowRootBuilders && HasPoolingValueTaskBuilder(method)))
+        { return false; }
+        // The state machine owns a copy of a struct receiver. At the root an
+        // unmodeled copy can use the ordinary unknown-field-read rules. Inlining
+        // still requires a modeled receiver so we can bind it to the caller.
+        var supportedReceiver = method.IsStatic || method.ContainingType.IsReferenceType ||
+            (allowRootBuilders
+                ? method.MethodKind is MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation &&
+                    method.ContainingType is { TypeKind: TypeKind.Struct, IsRefLikeType: false }
+                : method.MethodKind == MethodKind.Ordinary && CSharpOperationSemantics.IsModeledStruct(method.ContainingType));
+        if (!supportedReceiver)
+        { return false; }
+        return method.ReturnsVoid ? allowRootBuilders && HasDefaultAsyncVoidBuilder(method)
+            : AsyncResultKind(method.ReturnType) != AsyncReturnKind.None;
     }
 
     internal static bool HasPoolingValueTaskBuilder(IMethodSymbol method)
@@ -357,9 +366,9 @@ internal sealed partial class TotalLoweringContext
     internal bool MutatesOwnReceiver => CopiesReceiver && Receiver != null && !Target.IsStatic && !Target.IsReadOnly &&
         Target.MethodKind != MethodKind.Constructor && CSharpOperationSemantics.IsMutableModeledStruct(Target.ContainingType);
 
-    private ImmutableArray<TotalInputBinding> _auditCaptureInputs = [];
+    internal ImmutableArray<TotalInputBinding> CaptureInputs { get; private set; } = [];
 
-    internal void ModelAuditCaptures(IMethodSymbol owner, ImmutableArray<ISymbol> captures)
+    internal void ModelCaptureInputs(IMethodSymbol owner, ImmutableArray<ISymbol> captures)
     {
         owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
         RepositoryParameterGuard.ThrowIfInvalid(captures.IsDefaultOrEmpty, nameof(captures));
@@ -378,14 +387,14 @@ internal sealed partial class TotalLoweringContext
                 Factory.CreateVariable(OldName(inputs.Count), type)));
         }
         CaptureOwner = frame;
-        _auditCaptureInputs = inputs.MoveToImmutable();
+        CaptureInputs = inputs.MoveToImmutable();
     }
 
     internal ImmutableArray<TotalInputBinding> Inputs
     {
         get
         {
-            var count = Parameters.Length + (Receiver == null ? 0 : 1) + _auditCaptureInputs.Length;
+            var count = Parameters.Length + (Receiver == null ? 0 : 1) + CaptureInputs.Length;
             if (count == 0)
             { return []; }
             var inputs = ImmutableArray.CreateBuilder<TotalInputBinding>(count);
@@ -393,7 +402,7 @@ internal sealed partial class TotalLoweringContext
             { inputs.Add(Parameters[index].Input); }
             if (Receiver != null)
             { inputs.Add(Receiver); }
-            inputs.AddRange(_auditCaptureInputs);
+            inputs.AddRange(CaptureInputs);
             return inputs.MoveToImmutable();
         }
     }
@@ -418,7 +427,7 @@ internal sealed partial class TotalLoweringContext
         Target.PartialImplementationPart == null &&
         (ProjectsReadOnlyFieldAddress || CopiesReferenceResult || !Target.ReturnsByRef && !Target.ReturnsByRefReadonly) &&
         Parameters.All(binding => (binding.Parameter.RefKind == RefKind.None || IsReadOnlyReference(binding.Parameter) ||
-                ForgetsReferenceOutputs && binding.Parameter.RefKind == RefKind.In ||
+                ForgetsReferenceOutputs && binding.Parameter.RefKind.IsReadOnlyParameter() ||
                 WritesBackReferences && binding.Parameter.RefKind is RefKind.Ref or RefKind.Out &&
                     (ForgetsReferenceOutputs || CSharpOperationSemantics.IsScalar(binding.Parameter.Type) ||
                         CSharpOperationSemantics.IsReferenceDomain(binding.Parameter.Type)) ||
@@ -427,8 +436,9 @@ internal sealed partial class TotalLoweringContext
                 IsCallerStorageReference(binding.Parameter)) &&
             (CSharpOperationSemantics.IsValueDomain(binding.Parameter.Type) ||
                 CSharpOperationSemantics.IsJaggedArrayInput(binding.Parameter) ||
-                binding.Parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } &&
-                    (UsesCallSiteArguments || Target is { MethodKind: MethodKind.Ordinary, IsAsync: false }) ||
+                // A by-value dynamic slot stores an object in every callable. Operations
+                // that need the runtime binder still require their own lowering.
+                binding.Parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } ||
                 UsesCallSiteArguments && binding.Parameter is { RefKind: RefKind.None, Type: IArrayTypeSymbol, HasExplicitDefaultValue: true, ExplicitDefaultValue: null })) &&
         (ReturnsDynamicReference || ReturnedType() is not { } returned || CSharpOperationSemantics.IsValueDomain(returned) ||
             IsAsyncJaggedResult(returned) || CSharpOperationSemantics.HasJaggedReturn(Target));
@@ -468,7 +478,6 @@ internal sealed partial class TotalLoweringContext
 
     internal bool ReturnsDynamicReference => Target is
     {
-        MethodKind: MethodKind.Ordinary or MethodKind.PropertyGet,
         ReturnsByRef: false, ReturnsByRefReadonly: false
     } && (!Target.IsAsync || AdmitsAsync) && ReturnedType()?.TypeKind == TypeKind.Dynamic;
 
@@ -536,11 +545,12 @@ internal sealed partial class TotalLoweringContext
 
     private bool IsReadOnlyReference(IParameterSymbol parameter)
     {
-        var root = AdmitsReferenceParameters && !WritesBackReferences &&
-            SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, Target);
-        if (parameter.RefKind is not (RefKind.Ref or RefKind.In) || Target.DeclaringSyntaxReferences.Length != 1 ||
+        var readOnly = parameter.RefKind.IsReadOnlyParameter();
+        var root = (AdmitsReferenceParameters || readOnly && AdmitsAnonymousFunction && Target.MethodKind == MethodKind.AnonymousFunction) &&
+            !WritesBackReferences && SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, Target);
+        if (parameter.RefKind != RefKind.Ref && !readOnly || Target.DeclaringSyntaxReferences.Length != 1 ||
             !CSharpOperationSemantics.IsScalar(parameter.Type) && !CSharpOperationSemantics.IsReferenceDomain(parameter.Type) &&
-            !(root && parameter.RefKind == RefKind.In && IsRootStructOrTypeParameter(parameter.Type)))
+            !(root && readOnly && IsRootStructOrTypeParameter(parameter.Type)))
         { return false; }
         var name = parameter.Name;
         bool Names(Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax? expression)
@@ -552,8 +562,12 @@ internal sealed partial class TotalLoweringContext
         return !Target.DeclaringSyntaxReferences[0].GetSyntax().DescendantNodes().Any(node => node switch
         {
             Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax assignment => Names(assignment.Left),
-            Microsoft.CodeAnalysis.CSharp.Syntax.PrefixUnaryExpressionSyntax prefix => Names(prefix.Operand),
-            Microsoft.CodeAnalysis.CSharp.Syntax.PostfixUnaryExpressionSyntax postfix => Names(postfix.Operand),
+            Microsoft.CodeAnalysis.CSharp.Syntax.PrefixUnaryExpressionSyntax prefix => Names(prefix.Operand) &&
+                (!readOnly || prefix.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.AddressOfExpression) ||
+                    prefix.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.PreIncrementExpression) ||
+                    prefix.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.PreDecrementExpression)),
+            Microsoft.CodeAnalysis.CSharp.Syntax.PostfixUnaryExpressionSyntax postfix => Names(postfix.Operand) &&
+                !(readOnly && postfix.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.SuppressNullableWarningExpression)),
             Microsoft.CodeAnalysis.CSharp.Syntax.ArgumentSyntax argument => !argument.RefKindKeyword.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.None) &&
                 !(root && argument.RefKindKeyword.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.InKeyword)) &&
                 Names(argument.Expression),
@@ -648,7 +662,7 @@ internal sealed partial class TotalLoweringContext
     }
 
     internal bool HasAnyForgottenCells =>
-        _capturedScalarStorage is { Count: > 0 } ||
+        !CaptureInputs.IsEmpty || _capturedScalarStorage is { Count: > 0 } ||
         _forgottenReferences is { Count: > 0 } ||
         CaptureOwner?.HasAnyForgottenCells == true;
 

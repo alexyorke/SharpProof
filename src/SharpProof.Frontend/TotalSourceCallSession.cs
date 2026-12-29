@@ -59,6 +59,20 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return type.StaticConstructors.First(static constructor => !constructor.IsImplicitlyDeclared);
     }
 
+    internal IMethodSymbol? TryTakeLeadingInitializer(INamedTypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        if (!OpaqueCalls || !UnknownInitializerCalls || type.TypeKind != TypeKind.Class ||
+            !SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _compilation.Assembly) ||
+            type.StaticConstructors.Length != 1 || !type.StaticConstructors[0].IsImplicitlyDeclared)
+        { return null; }
+        // A beforefieldinit initializer may already have run before entry.
+        // Even a handler for the read would not cover every possible fault.
+        HasUncheckedStaticInitializer = true;
+        SourceInitializationEffectsComplete = false;
+        return type.StaticConstructors[0];
+    }
+
     private static bool MayBeRefLike(ITypeSymbol type)
     {
         return type.IsRefLikeType || type is ITypeParameterSymbol { AllowsRefLikeType: true };
@@ -74,7 +88,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return current is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } ||
             current is IParameterReferenceOperation { Parameter.ScopedKind: ScopedKind.None } input &&
             SymbolEqualityComparer.Default.Equals(input.Parameter.ContainingSymbol, Root) &&
-            (!callerStorageOnly || input.Parameter.RefKind is RefKind.Ref or RefKind.In);
+            (!callerStorageOnly || input.Parameter.RefKind == RefKind.Ref || input.Parameter.RefKind.IsReadOnlyParameter());
     }
 
     private bool HasNonLocalReturnReceiver(IMethodSymbol method, IOperation? instance, TotalLoweringContext caller)
@@ -183,9 +197,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         { return false; }
         if (readsReferences && writesReferences
             ? dispatchedReferences || method.IsExtern || method.Parameters.Any(static p =>
-                p.RefKind is not (RefKind.None or RefKind.In or RefKind.Out or RefKind.Ref))
-            : readsReferences ? method.Parameters.Any(static p => p.RefKind is not (RefKind.None or RefKind.In))
-                : writesReferences && method.Parameters.Any(static p => p.RefKind == RefKind.In))
+                p.RefKind is not (RefKind.None or RefKind.Out or RefKind.Ref) && !p.RefKind.IsReadOnlyParameter())
+            : readsReferences ? method.Parameters.Any(static p => p.RefKind != RefKind.None && !p.RefKind.IsReadOnlyParameter())
+                : writesReferences && method.Parameters.Any(static p => p.RefKind.IsReadOnlyParameter()))
         { return false; }
         if ((writesReferences || readsReferences) && (!invokesDelegate && (method.MethodKind != MethodKind.Ordinary ||
             method.ContainingType.TypeKind != TypeKind.Class && !structInstance &&
@@ -676,7 +690,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var opaqueMethod = contractOnly && unexpanded && method.MethodKind == MethodKind.Ordinary;
         var opaqueConstructor = contractOnly && method.MethodKind == MethodKind.Constructor &&
             method.ContainingType.TypeKind == TypeKind.Class;
-        var opaqueCallable = opaqueMethod || opaqueConstructor || contractOnly && (unexpanded || unknownInitializer) &&
+        var opaqueCallable = opaqueMethod || opaqueConstructor || conversion || contractOnly && (unexpanded || unknownInitializer) &&
             method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet;
         var vectorCall = method.MethodKind is MethodKind.Ordinary or MethodKind.LocalFunction && !method.IsAsync && !method.IsExtern;
         var extension = opaqueMethod && instance != null && method.ContainingType.IsExtension;
@@ -729,7 +743,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             !CSharpOperationSemantics.SharesValueDomain(method.ReturnType, method.OriginalDefinition.ReturnType) && !valueReturnSpecialization && !opaqueCallable ||
             method.Parameters.Any(parameter => parameter.RefKind != RefKind.None &&
                     !(referenceArguments && parameter.RefKind is RefKind.Ref or RefKind.Out) &&
-                    !(readOnlyArguments && parameter.RefKind == RefKind.In) ||
+                    !(readOnlyArguments && parameter.RefKind.IsReadOnlyParameter()) ||
                 parameter.IsParams && parameter.Type is not IArrayTypeSymbol { IsSZArray: true } &&
                     !(opaqueCallable && parameter.Type is INamedTypeSymbol { IsReferenceType: true }) ||
                 !CSharpOperationSemantics.IsValueDomain(parameter.Type) &&
@@ -744,7 +758,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         bool HasCompatibleStructStorage(IParameterSymbol parameter)
         {
             return opaqueMethod && referenceArguments &&
-                (parameter.RefKind == RefKind.Ref || readOnlyArguments && parameter.RefKind == RefKind.In && !parameter.Type.IsRefLikeType) &&
+                (parameter.RefKind == RefKind.Ref || readOnlyArguments && parameter.RefKind.IsReadOnlyParameter() && !parameter.Type.IsRefLikeType) &&
                 parameter.Type is INamedTypeSymbol { TypeKind: TypeKind.Struct } actual &&
                 method.OriginalDefinition.Parameters[parameter.Ordinal].Type is INamedTypeSymbol declared &&
                 SymbolEqualityComparer.Default.Equals(actual.OriginalDefinition, declared.OriginalDefinition) &&

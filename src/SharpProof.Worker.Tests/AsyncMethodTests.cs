@@ -41,6 +41,7 @@ public sealed class AsyncMethodTests
     [TestCase("[EnforcePure] public static async Task<int> M(int x) { return x + 1; }")]
     [TestCase("[EnforcePure] public static async Task M() { }")]
     [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) { await Task.CompletedTask; return value; }")]
+    [TestCase("[EnforcePure] public static async Task<dynamic> M(dynamic value) { await Task.CompletedTask; return value; }")]
     [TestCase("[EnforcePure] public static async ValueTask<dynamic> M(string text) => text;")]
     [TestCase("[EnforcePure] public static async Task<byte[][]> M() { await Task.CompletedTask; return null; }")]
     [TestCase(
@@ -93,6 +94,7 @@ public sealed class AsyncMethodTests
         "[EnforcePure, System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder))] public static async ValueTask M() { Inner.S = 2; }"
     )]
     [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) { Inner.S = 2; return value; }")]
+    [TestCase("[EnforcePure] public static async Task<dynamic> M(dynamic value) { Inner.S = 2; return value; }")]
     [TestCase("[EnforcePure] public static async Task<byte[][]> M() { Inner.S = 2; return null; }")]
     [TestCase(
         "[EnforcePure] public static async Task<bool> M(int[][] rows) { var local = rows; await Task.CompletedTask; Inner.S = 2; return local == rows; }"
@@ -113,6 +115,7 @@ public sealed class AsyncMethodTests
 
     [TestCase("[EnforcePure] public static async Task M(Task t) { await t; }")]
     [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) => ((dynamic)value).Read();")]
+    [TestCase("[EnforcePure] public static async Task<dynamic> M(dynamic value) => value.Read();")]
     [TestCase(
         "[EnforcePure] public static async Task<dynamic> M(string text) { var json = System.Text.Json.JsonSerializer.Deserialize<dynamic>(text, options: null); return json; }"
     )]
@@ -332,12 +335,14 @@ public sealed class AsyncMethodTests
     [TestCase("public int N; [EnforcePure] public async Task M() { N++; }", "Proven")]
     [TestCase("public int N; [EnforcePure] public async ValueTask<int> M() { await ValueTask.CompletedTask; return ++N; }", "Proven")]
     [TestCase("public Box Item; [EnforcePure] public async Task M() { Item.F++; }", "Unknown")]
+    [TestCase("public int N; [EnforcePure] public async void M() { N++; }", "Unknown")]
+    [TestCase("public int N; [DoesNotThrow] public async void M() { await Task.CompletedTask; N++; }", "Unknown")]
     public async Task AStructRootOwnsItsReceiverButSharesTheObjectsItHolds(string member, string outcome)
     {
         ArgumentNullException.ThrowIfNull(member);
         ArgumentNullException.ThrowIfNull(outcome);
 
-        var result = await ResultAsync(member, structReceiver: true);
+        var result = await ResultAsync(member, requireTotal: true, structReceiver: true);
 
         Assert.That(result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), result.Reason.ToString());
     }
