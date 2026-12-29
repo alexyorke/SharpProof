@@ -361,7 +361,36 @@ public sealed class StaticFieldLoweringTests
         }
     }
 
-    [TestCase("int Target() { return BeforeFieldInit.Value; }", true)]
+    [TestCase("int Target() => BeforeFieldInit.Value;", 1)]
+    [TestCase("int Target() => BeforeFieldInit.Value + BeforeFieldInit.Value;", 2)]
+    [TestCase("int Target() { var first = BeforeFieldInit.Value; return first + BeforeFieldInit.Value; }", 2)]
+    public void LeadingReadOfImplicitlyInitializedTypeHasAnUnknownInitializer(string members, int count)
+    {
+        using var subject = TypedProgramSubject.Create(members, ExtraTypes);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsUnknownInitializerCalls = true };
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            subject.Graph, context, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true
+        );
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        var reads = instructions.OfType<IrHavocInstruction>()
+            .Where(havoc => IrOperationSites.ReadsStaticField(subject.Factory, havoc.Operation)).ToArray();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(lowering.SourceInitializationEffectsComplete, Is.False);
+            Assert.That(lowering.HasUncheckedStaticInitializer, Is.True);
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(instructions.OfType<IrThrowInstruction>().Single().ExceptionKind, Is.EqualTo(IrExceptionKind.Unknown));
+            Assert.That(reads, Has.Length.EqualTo(count));
+            Assert.That(reads.All(read => read.Id.Value > call.Id.Value), Is.True);
+        }
+    }
+
+    [TestCase("int Target() { return BeforeFieldInit.Value; }", false)]
+    [TestCase("int Target() { System.Console.WriteLine(); return BeforeFieldInit.Value; }", true)]
+    [TestCase("int Target(bool flag) => flag ? BeforeFieldInit.Value : 0;", true)]
+    [TestCase("int Target() => System.Environment.ProcessorCount + BeforeFieldInit.Value;", true)]
     [TestCase("int Target() { return ExplicitInit.Value; }", false)]
     [TestCase("int Target() { try { return BeforeFieldInit.Value; } catch { return -1; } }", true)]
     public void BeforeFieldInitAndDisallowedUnknownInitializerCrossTypeReadsStayRefused(string members, bool admitUnknownInitializers)

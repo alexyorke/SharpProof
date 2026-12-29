@@ -44,6 +44,11 @@ internal static partial class CSharpOperationSemantics
         return parameter.RefKind == RefKind.None && IsJaggedVector(parameter.Type);
     }
 
+    internal static bool IsVectorValue(ITypeSymbol? type)
+    {
+        return type is IArrayTypeSymbol { IsSZArray: true } && (IsReferenceDomain(type) || IsJaggedVector(type));
+    }
+
     internal static bool IsJaggedVector(ITypeSymbol? type)
     {
         return type is IArrayTypeSymbol
@@ -53,43 +58,20 @@ internal static partial class CSharpOperationSemantics
         } && IsReferenceDomain(row);
     }
 
-    internal static bool HasFreshJaggedReturn(IMethodSymbol method)
+    // The mapper, artifact reader and verifier represent a vector of vectors
+    // as nested sequences. Passing one by value copies its outer reference.
+    internal static bool HasJaggedReturn(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        if (method is not { MethodKind: MethodKind.Ordinary, IsAsync: false, RefKind: RefKind.None } ||
-            !IsJaggedVector(method.ReturnType) || method.DeclaringSyntaxReferences.Length != 1 ||
-            method.Parameters.Any(parameter => parameter.RefKind != RefKind.None) ||
-            method.DeclaringSyntaxReferences[0].GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax declaration)
-        { return false; }
-        if (declaration.ExpressionBody != null)
-        { return declaration.ExpressionBody.Expression is Microsoft.CodeAnalysis.CSharp.Syntax.ArrayCreationExpressionSyntax { Initializer: null }; }
-        if (declaration.Body is not { Statements.Count: > 0 } body ||
-            body.Statements[body.Statements.Count - 1] is not Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax returned ||
-            body.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax>().Take(2).Count() != 1)
-        { return false; }
-        if (returned.Expression is Microsoft.CodeAnalysis.CSharp.Syntax.ArrayCreationExpressionSyntax { Initializer: null })
-        { return true; }
-        return returned.Expression is Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax name &&
-            body.Statements.OfType<Microsoft.CodeAnalysis.CSharp.Syntax.LocalDeclarationStatementSyntax>()
-                .SelectMany(statement => statement.Declaration.Variables)
-                .Any(variable => variable.Identifier.ValueText == name.Identifier.ValueText &&
-                    variable.Initializer?.Value is Microsoft.CodeAnalysis.CSharp.Syntax.ArrayCreationExpressionSyntax { Initializer: null });
+        return !method.IsAsync && method.RefKind == RefKind.None && IsJaggedVector(method.ReturnType) &&
+            method.Parameters.All(static parameter => parameter.RefKind == RefKind.None);
     }
 
-    internal static bool IsFreshJaggedResultLocal(ILocalSymbol local)
+    internal static bool IsJaggedResultLocal(ILocalSymbol local)
     {
         local = RepositoryParameterGuard.NotNull(local, nameof(local));
         return local.RefKind == RefKind.None && IsJaggedVector(local.Type) &&
-            local.ContainingSymbol is IMethodSymbol owner && HasFreshJaggedReturn(owner) &&
-            local.DeclaringSyntaxReferences.Length == 1 &&
-            local.DeclaringSyntaxReferences[0].GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.VariableDeclaratorSyntax
-            {
-                Initializer.Value: Microsoft.CodeAnalysis.CSharp.Syntax.ArrayCreationExpressionSyntax { Initializer: null },
-                Parent.Parent: Microsoft.CodeAnalysis.CSharp.Syntax.LocalDeclarationStatementSyntax { Parent: Microsoft.CodeAnalysis.CSharp.Syntax.BlockSyntax body }
-            } && body.Statements[body.Statements.Count - 1] is Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax
-            {
-                Expression: Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax name
-            } && name.Identifier.ValueText == local.Name;
+            local.ContainingSymbol is IMethodSymbol owner && HasJaggedReturn(owner);
     }
 
     internal static bool IsJaggedResultExpression(IOperation? operation)
@@ -123,7 +105,7 @@ internal static partial class CSharpOperationSemantics
         return operation switch
         {
             IParameterReferenceOperation parameter => IsJaggedArrayInput(parameter.Parameter),
-            ILocalReferenceOperation local => IsJaggedPatternLocal(local.Local) || IsFreshJaggedResultLocal(local.Local),
+            ILocalReferenceOperation local => IsJaggedPatternLocal(local.Local) || IsJaggedResultLocal(local.Local),
             IConversionOperation conversion => IsJaggedObjectCast(conversion),
             IInvocationOperation invocation => IsJaggedResultExpression(invocation),
             _ => false

@@ -61,6 +61,8 @@ public sealed class RootReferenceParameterTests
     [TestCase("[DoesNotThrow] public static int M(ref Cell x, Cell y) { x = y; return x.Number; }")]
     [TestCase("[DoesNotThrow] public static int M(ref Cell x) { x = default; return 1 / (x.Number + 1); }")]
     [TestCase("[DoesNotThrow] public static void M(out Cell x) { x = default; }")]
+    [TestCase("[DoesNotThrow] public static void M(out dynamic x) { x = null; }")]
+    [TestCase("[DoesNotThrow] public static object M(out dynamic x, object value) { x = value; return x; }")]
     [TestCase("[DoesNotThrow] public static void M(out Cell x, Cell y) { x = y; }")]
     [TestCase("[DoesNotThrow] public static int M(out Cell x) { x = default; return 1 / (x.Number + 1); }")]
     [TestCase("[DoesNotThrow] public static int M(int v, out Cell x) { x = new Cell(v); return v; }")]
@@ -118,6 +120,8 @@ public sealed class RootReferenceParameterTests
     )]
     [TestCase("[DoesNotThrow] public static int M(out Cell x, System.Action a) { x = new Cell(1); a(); return 1 / x.Number; }")]
     [TestCase("[EnforcePure] public static void M(out Cell x) { x = default; }")]
+    [TestCase("[EnforcePure] public static void M(out dynamic x, object value) { x = value; }")]
+    [TestCase("[DoesNotThrow] public static int M(ref object other, out dynamic x) { other = new object(); x = null; return other.GetHashCode(); }")]
     [TestCase("[EnforcePure] public static void M(int v, out Cell x) { S.TryCell(v, out x); }")]
     public async Task ModeledOutStoresAreNotProven(string member)
     {

@@ -244,6 +244,13 @@ public sealed class OpaqueStructReferenceTests
     }
 
     [TestCase("int Target(in Cell value) => value.Number;", ModeledCell)]
+    [TestCase("int Target(in Cell value) => value!.Number;", ModeledCell)]
+    [TestCase("int Target(ref readonly Cell value) => value.Number;", ModeledCell)]
+    [TestCase("Cell<int> Target(ref readonly Cell<int> value) => value;", OpaqueCell)]
+    [TestCase("T Target<T>(ref readonly T value) => value;", "")]
+    [TestCase("bool Target(ref readonly bool value) => !value;", "")]
+    [TestCase("int Target(ref readonly int value) => Other(in value); static int Other(in int item) => item;", "")]
+    [TestCase("int Target(in int value) => Other(in value); static int Other(ref readonly int item) => item;", "")]
     [TestCase("Cell<int> Target(in Cell<int> value) => value;", OpaqueCell)]
     [TestCase("T Target<T>(in T value) => value;", "")]
     [TestCase("int Target(in int value) => Other(in value); static int Other(in int item) => item;", "")]
@@ -259,10 +266,11 @@ public sealed class OpaqueStructReferenceTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    [Test]
-    public void AWriteForgetsAReadOnlyStructReference()
+    [TestCase("in")]
+    [TestCase("ref readonly")]
+    public void AWriteForgetsAReadOnlyStructReference(string modifier)
     {
-        using var subject = TypedProgramSubject.Create("void Target(in Cell cell, ref int field) { field = 1; }", ModeledCell);
+        using var subject = TypedProgramSubject.Create($"void Target({modifier} Cell cell, ref int field) {{ field = 1; }}", ModeledCell);
         subject.Context.AdmitsReferenceParameters = true;
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
 
@@ -286,6 +294,8 @@ public sealed class OpaqueStructReferenceTests
 
     [TestCase("int Target(in Cell value) => value.Get();")]
     [TestCase("void Target(in Cell value) => value.Bump();")]
+    [TestCase("int Target(ref readonly Cell value) => value.Get();")]
+    [TestCase("void Target(ref readonly Cell value) => value.Bump();")]
     public void MembersOnAReadOnlyStructReferenceAbstain(string member)
     {
         using var subject = TypedProgramSubject.Create(member, ModeledCell);
@@ -321,6 +331,8 @@ public sealed class OpaqueStructReferenceTests
     [TestCase("void Target(ref Cell? value) { value = null; }", ModeledCell)]
     [TestCase("void Target(out Cell? value) { value = default; }", ModeledCell)]
     [TestCase("void Target(in Cell? value) { }", ModeledCell)]
+    [TestCase("void Target(ref readonly Cell? value) { }", ModeledCell)]
+    [TestCase("ref readonly Cell Target(ref readonly Cell value) => ref value;", ModeledCell)]
     [TestCase("ref Cell<int> Target(ref Cell<int> value) => ref value;", OpaqueCell)]
     public void NullableReferencesAndReferenceReturnsStayRefused(string member, string type)
     {
