@@ -51,9 +51,11 @@ internal static partial class CSharpOperationSemantics
         {
             if (++depth > IrTypeInfo.MaximumDepth)
             { return false; }
+            if (array.ElementType is not IArrayTypeSymbol)
+            { return IsReferenceDomain(array); }
             type = array.ElementType;
         }
-        return depth > 1 && type is not IArrayTypeSymbol && IsValueDomain(type);
+        return false;
     }
 
     internal static bool IsNestedVector(ITypeSymbol? type)
