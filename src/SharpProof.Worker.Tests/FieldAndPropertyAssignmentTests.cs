@@ -1,0 +1,173 @@
+using NUnit.Framework;
+using SharpProof.Worker.Protocol;
+
+namespace SharpProof.Worker.Test;
+
+[TestFixture]
+public sealed class FieldAndPropertyAssignmentTests
+{
+    private const string Types = """
+        public struct Point
+        {
+            public int X;
+            public int Y;
+        }
+
+        public sealed class Box<T>
+        {
+            public T Value;
+            public int Tag;
+        }
+
+        public sealed class ReadOnlyBox<T>
+        {
+            public readonly T Value;
+            public readonly int Tag;
+
+            public ReadOnlyBox(T value)
+            {
+                Tag = 1;
+                Value = value;
+            }
+        }
+
+        public sealed class StructHolder
+        {
+            public Point P;
+            public int N;
+            public Point AutoPoint { get; set; }
+        }
+
+        public sealed class VolatileFlag
+        {
+            public int Plain;
+            public volatile bool Disposed;
+            public static volatile bool GlobalDisposed;
+
+            public void MarkDisposed()
+            {
+                Disposed = true;
+            }
+
+            public bool MarkAndReturn(bool value)
+            {
+                return Disposed = value;
+            }
+        }
+
+        public sealed class ExplicitProps
+        {
+            public string Name { get; }
+            public VolatileFlag Target { get; }
+
+            public ExplicitProps(string? name, VolatileFlag? target)
+            {
+                Name = name ?? throw new System.ArgumentNullException(nameof(name));
+                Target = target ?? throw new System.ArgumentNullException(nameof(target));
+            }
+        }
+        """;
+
+    [TestCase(
+        "public static bool M(StructHolder h, Point p) { Contract.Requires(h != null); Contract.Ensures(Contract.Result<bool>()); h.P = p; return h.P.X == p.X; }",
+        "Proven"
+    )]
+    [TestCase(
+        "public static bool M(StructHolder h, Point p) { Contract.Requires(h != null); Contract.Ensures(Contract.Result<bool>()); h.N = 7; h.P = p; return h.N == 7; }",
+        "Proven"
+    )]
+    [TestCase(
+        "public static bool M(StructHolder h) { Contract.Requires(h != null); Contract.Ensures(Contract.Result<bool>()); h.P = default; return h.P.X == 0; }",
+        "Proven"
+    )]
+    [TestCase(
+        "public static bool M(StructHolder h, Point p) { Contract.Requires(h != null); Contract.Ensures(Contract.Result<bool>()); var x = h.P.X; h.P = p; return h.P.X == x; }",
+        "Refuted"
+    )]
+    [TestCase(
+        "public static bool M<T>(Box<T> b, T v) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<bool>()); b.Value = v; var x = 1; return x == 1; }",
+        "Proven"
+    )]
+    [TestCase(
+        "public static bool M<T>(Box<T> a, Box<int> b, T v) { Contract.Requires(a != null && b != null); Contract.Ensures(Contract.Result<bool>()); b.Value = 1; a.Value = v; return b.Value == 1; }",
+        "Unknown"
+    )]
+    [TestCase(
+        "public static bool M<T>(T v) { Contract.Ensures(Contract.Result<bool>()); var b = new ReadOnlyBox<T>(v); return b.Tag == 1; }",
+        "Unknown"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static void M(VolatileFlag f) { Contract.Requires(f != null); f.MarkDisposed(); }",
+        "Proven"
+    )]
+    [TestCase("[DoesNotThrow] public static void M(VolatileFlag f) { f.MarkDisposed(); }", "Refuted")]
+    [TestCase("[DoesNotThrow] public static void M(bool v) { VolatileFlag.GlobalDisposed = v; }", "Proven")]
+    [TestCase(
+        "[ZeroAllocations] public static void M(VolatileFlag f, bool v) { Contract.Requires(f != null); f.Disposed = v; VolatileFlag.GlobalDisposed = v; }",
+        "Proven"
+    )]
+    [TestCase(
+        "public static bool M(VolatileFlag f, bool v) { Contract.Requires(f != null); Contract.Ensures(Contract.Result<bool>() == v); return f.MarkAndReturn(v); }",
+        "Proven"
+    )]
+    [TestCase(
+        "public static int M(VolatileFlag f) { Contract.Requires(f != null); Contract.Ensures(Contract.Result<int>() == 1); f.Plain = 1; f.Disposed = true; return f.Plain; }",
+        "Unknown"
+    )]
+    [TestCase(
+        "public static int M(VolatileFlag f) { Contract.Requires(f != null); Contract.Ensures(Contract.Result<int>() == 1); var a = new int[1]; a[0] = 1; f.Disposed = true; return a[0]; }",
+        "Unknown"
+    )]
+    [TestCase(
+        "public static bool M(VolatileFlag f) { Contract.Requires(f != null); Contract.Ensures(Contract.Result<bool>()); f.Disposed = true; return f.Disposed; }",
+        "Unknown"
+    )]
+    [TestCase(
+        "public static bool M(VolatileFlag f) { Contract.Requires(f != null); Contract.Ensures(Contract.Result<bool>()); var e = new ExplicitProps(\"ok\", f); return e.Name == \"ok\" && e.Target == f; }",
+        "Proven"
+    )]
+    [TestCase("[DoesNotThrow] public static ExplicitProps M(VolatileFlag f) { Contract.Requires(f != null); return new ExplicitProps(null, f); }", "Refuted")]
+    public async Task FieldAndPropertyAssignmentsVerifySoundly(string member, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(outcome);
+
+        var expected = Enum.Parse<WorkerClaimOutcome>(outcome);
+        var result = await VerifySingleClaimAsync(member, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(result.Outcome, Is.EqualTo(expected), result.Reason.ToString());
+    }
+
+    [TestCase("[EnforcePure] public static void M(StructHolder h, Point p) { Contract.Requires(h != null); h.P = p; }")]
+    [TestCase("[EnforcePure] public static void M<T>(Box<T> b, T v) { Contract.Requires(b != null); b.Value = v; }")]
+    [TestCase("[EnforcePure] public static void M(VolatileFlag f) { Contract.Requires(f != null); f.Disposed = true; }")]
+    [TestCase("[EnforcePure] public static void M() { var f = new VolatileFlag(); f.Disposed = true; }")]
+    [TestCase("[EnforcePure] public static void M(bool v) { VolatileFlag.GlobalDisposed = v; }")]
+    [TestCase("[AllowedCapabilities(SharpProofCapability.None)] public static void M(VolatileFlag f) { Contract.Requires(f != null); f.Disposed = true; }")]
+    public async Task ObservableWriteAndSynchronizationEffectsAreNotProvenPure(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var result = await VerifySingleClaimAsync(member, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    private static async Task<WorkerClaimResult> VerifySingleClaimAsync(string member, CancellationToken cancellationToken)
+    {
+        using var project = await ShadowTestProject.CreateAsync(
+            "using SharpProof.Attributes;\n" + Types + "\npublic static class Subject { " + member + " }\n"
+        );
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, cancellationToken);
+
+        Assert.That(response.Errors, Is.Empty);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+
+        var claim = response.Manifest.Claims.Single(static item =>
+            item.CallableId.Contains("Subject.M", StringComparison.Ordinal)
+            && item.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
+        return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
+    }
+}

@@ -76,7 +76,7 @@ internal static partial class CSharpOperationSemantics
         return HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
             field.ContainingType.IsReferenceType && !field.IsVolatile && (!field.IsReadOnly || initializing) && !field.IsConst &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsFloatingPoint(field.Type) ||
-                simpleAssignment && IsStructFieldType(field.Type) && !IsModeledStruct(field.Type)) &&
+                simpleAssignment && (IsStructFieldType(field.Type) || field.Type is ITypeParameterSymbol { AllowsRefLikeType: false })) &&
             (!field.IsStatic || field.ContainingType.StaticConstructors.Length == 0);
     }
 
@@ -144,7 +144,8 @@ internal static partial class CSharpOperationSemantics
             instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
             HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsModeledStruct(field.Type) ||
-                IsStructFieldType(field.Type) && field.ContainingType.IsReferenceType) &&
+                (IsStructFieldType(field.Type) || field.Type is ITypeParameterSymbol { AllowsRefLikeType: false }) &&
+                    field.ContainingType.IsReferenceType) &&
             (field.ContainingType.IsReferenceType || IsModeledStruct(field.ContainingType));
     }
 
@@ -219,7 +220,7 @@ internal static partial class CSharpOperationSemantics
         return field is { IsStatic: true, IsVolatile: false, IsReadOnly: false, IsConst: false } &&
             SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsFloatingPoint(field.Type) ||
-                simpleAssignment && IsStructFieldType(field.Type)) && field.ContainingType.IsReferenceType &&
+                simpleAssignment && (IsStructFieldType(field.Type) || field.Type is ITypeParameterSymbol { AllowsRefLikeType: false })) && field.ContainingType.IsReferenceType &&
             !field.GetAttributes().Any(static attribute => attribute.AttributeClass is
             {
                 Name: "ThreadStaticAttribute",

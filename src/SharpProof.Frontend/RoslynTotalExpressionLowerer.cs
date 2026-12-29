@@ -970,6 +970,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         if (depth < 256 && _context.CapturedProperty(operation) is { } capturedPropertyRead)
         { return LowerBodyValue(capturedPropertyRead, block, depth + 1); }
+        if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } volatileStore &&
+            (volatileStore.Target as IFieldReferenceOperation ?? _context.CapturedField(volatileStore.Target)) is { Field.IsVolatile: true } volatileTarget &&
+            VolatileFieldWrite(volatileStore, volatileTarget, block, depth, captured: volatileStore.Target is not IFieldReferenceOperation) is { } volatileWritten)
+        { return volatileWritten; }
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } capturedStore &&
             _context.CapturedField(capturedStore.Target) is { } capturedTarget &&
             (CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(capturedTarget.Field), _context.Target.ContainingAssembly, simpleAssignment: true) ||
@@ -1161,8 +1165,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     CSharpOperationSemantics.IsConstructorReadOnlyStore(BoundField(field.Field), field.Instance, _context.Target,
                         _context.Target.ContainingAssembly):
                 return FieldWrite(assignment, field, block, depth);
-            case ISimpleAssignmentOperation { IsRef: false, Target: IPropertyReferenceOperation { Arguments.Length: 0 } property } assignment
-                when (CSharpOperationSemantics.GetOnlyAutoPropertyField(property.Property) ??
+            case ISimpleAssignmentOperation { IsRef: false } assignment
+                when StoredProperty(assignment) is { Arguments.Length: 0 } property &&
+                    (CSharpOperationSemantics.GetOnlyAutoPropertyField(property.Property) ??
                         CSharpOperationSemantics.StructAutoPropertyField(property.Property)) is { } backing &&
                     CSharpOperationSemantics.IsConstructorReadOnlyStore(BoundField(backing), property.Instance, _context.Target,
                         _context.Target.ContainingAssembly):
