@@ -540,7 +540,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 () => Spend?.Invoke(), default) is { } localCaptures)
         {
             var storage = _context.OwnerCapturedStorage(Spend, Calls);
-            return storage.IsDefault || localCaptures && !AdmitsCapturedStorage(storage)
+            return storage.IsDefault || localCaptures && !AdmitsCapturedStorage(storage) && !_context.ForgetsCapturedReferences
                 ? Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind)
                 : LowerAnonymousFunctionCreation(operation, localGroup, localCaptures, block, "method-group");
         }

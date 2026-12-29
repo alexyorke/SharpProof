@@ -264,7 +264,6 @@ public sealed class MethodGroupRefusalRegressionTests
 
     [TestCase("int Target(Shape s) { System.Func<int, int> f = s.Twice; return 1; }")]
     [TestCase("int Target<T>(T s) where T : IShape { System.Func<int, int> f = s.Area; return 1; }")]
-    [TestCase("int Target(string s) { int Local(int y) { return s.Length + y; } System.Func<int, int> f = Local; return 1; }")]
     [TestCase("int Target(int x) { int Local(int y) { x++; return y; } System.Func<int, int> f = Local; return 1; }")]
     public void OtherMethodGroupsStillStop(string members)
     {
@@ -274,13 +273,14 @@ public sealed class MethodGroupRefusalRegressionTests
     }
 
     [TestCase("int Target(int x) { int Local(int y) { return x + y; } System.Func<int, int> f = Local; return 1; }")]
+    [TestCase("int Target(string s) { int Local(int y) { return s.Length + y; } System.Func<int, int> f = Local; return 1; }")]
     [TestCase(
         "int Target() { int Local(int y) { int z = y; System.Func<int> g = () => z; return g(); } System.Func<int, int> f = Local; return 1; }"
     )]
     [TestCase(
         "int Target() { int Local(int y) { System.Func<int, int> g = Local; return g(y); } System.Func<int, int> f = Local; return 1; }"
     )]
-    public void ScalarLocalFunctionGroupsLower(string members)
+    public void LocalFunctionGroupsLower(string members)
     {
         using var subject = TypedProgramSubject.Create(members, InstanceTargets);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
