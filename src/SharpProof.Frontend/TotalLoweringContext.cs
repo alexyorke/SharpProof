@@ -487,8 +487,6 @@ internal sealed partial class TotalLoweringContext
         IsAsync: true, MethodKind: MethodKind.Ordinary, ReturnType: INamedTypeSymbol { Name: "Task", Arity: 0 } task
     } && IsTaskType(task);
 
-    internal bool UsesAsyncDynamicStorage => Target.IsAsync && ReturnsDynamicReference || AdmitsDynamicCommand;
-
     internal bool AdmitsOutParameters { get; set; }
 
     internal bool AdmitsReferenceParameters { get; set; }
@@ -500,9 +498,6 @@ internal sealed partial class TotalLoweringContext
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
         return parameter is { RefKind: RefKind.Out, Type.TypeKind: TypeKind.Dynamic } && IsWritableRootReference(parameter);
     }
-
-    internal bool AcceptsDynamicResult => ReturnsDynamicReference ||
-        AdmitsReferenceParameters && Parameters.Any(binding => IsDynamicOutput(binding.Parameter));
 
     internal bool IsWritableRootReference(IParameterSymbol parameter)
     {
@@ -621,7 +616,9 @@ internal sealed partial class TotalLoweringContext
 
     internal IrTypeId Type(ITypeSymbol? type)
     {
-        if (type?.TypeKind == TypeKind.Dynamic && UsesAsyncDynamicStorage)
+        // Dynamic is an annotation on object storage. Dynamic operations
+        // still have to pass the expression lowerer's own admission checks.
+        if (type?.TypeKind == TypeKind.Dynamic)
         { return Factory.ObjectType; }
         return _types.GetTypeId(type is IArrayTypeSymbol && _runtimeTypeArguments != null ? RuntimeType(type) : type);
     }
