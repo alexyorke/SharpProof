@@ -95,7 +95,7 @@ public sealed class CorpusTransactionWorkflowTests
         var markerPath = Path.Combine(temporary.FullName, ".sharpproof-corpus-transaction.json");
         await File.WriteAllTextAsync(markerPath, marker, TestContext.CurrentContext.CancellationToken);
 
-        var error = Assert.ThrowsAsync<InvalidDataException>(
+        var error = await Assert.ThrowsAsync<InvalidDataException>(
             async () => await CorpusFileTransaction.RecoverAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken)
         );
         Assert.That(error!.Message, Is.EqualTo(message));

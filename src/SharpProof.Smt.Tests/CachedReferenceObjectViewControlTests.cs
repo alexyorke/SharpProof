@@ -30,7 +30,7 @@ public sealed class CachedReferenceObjectViewControlTests
 
         var model = ((RefutedOutcome)outcome).Model.Assignments;
 
-        Assert.That(model[view].Reference, Is.SameAs(array ? model[typed] : model[typed].String));
+        Assert.That(model[view].Reference, Is.SameAs<object>(array ? model[typed] : model[typed].String));
     }
 
     [Test]

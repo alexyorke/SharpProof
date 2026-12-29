@@ -28,7 +28,7 @@ public sealed class OrdinaryDirectoryAccessWorkflowTests
                 directory,
                 originalMode & ~(UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)
             );
-            Assert.ThrowsAsync<UnauthorizedAccessException>(async () => await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(async () => await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken));
 
             Assert.That(OpenSourceCorpusCatalog.ResolvePath(path), Is.EqualTo(fullPath));
             Assert.DoesNotThrow(() => OpenSourceCorpusCatalog.EnsureContained(temporary.FullName, path));
