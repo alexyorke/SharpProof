@@ -54,7 +54,7 @@ public sealed class BlockerCensusTests
         "lambda = ContractBinding: UnsupportedTarget: by-reference parameters in a combination not admitted",
         "accessor = ContractBinding: UnsupportedTarget: declaration has no body",
         "constructor = (lowers exactly)",
-        "constructor = UnsupportedCallable: constructor of a derived class",
+        "constructor = (lowers exactly)",
         "constructor = (lowers exactly)",
         "constructor = (lowers exactly)",
         "constructor = (lowers exactly)",
@@ -1580,6 +1580,39 @@ public sealed class BlockerCensusTests
         var declaration = (await tree.GetRootAsync(token)).DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single();
 
         Assert.That(BlockerCensus.Blockers(compilation, declaration, token), Is.EqualTo(ExactRow));
+    }
+
+    [TestCase("public sealed class Derived : System.EventArgs { public Derived() { } }")]
+    [TestCase("""
+        public class Derived : System.Exception
+        {
+            public Derived() : base() { }
+            public Derived(string message) : base(message) { }
+            public Derived(string message, System.Exception inner) : base(message, inner) { }
+            protected Derived(System.Runtime.Serialization.SerializationInfo info, System.Runtime.Serialization.StreamingContext context)
+                : base(info, context) { }
+        }
+        """)]
+    [TestCase("public class Derived : System.Collections.Generic.List<int> { public Derived(int n) : base(n) { } }")]
+    [TestCase("public class Derived : System.EventArgs { private int n = 1; public Derived() : this(2) { } private Derived(int m) { n = m; } }")]
+    [TestCase("public class Parent : System.EventArgs { public Parent() { } } public class Derived : Parent { public Derived() { } }")]
+    public void ConstructorsWithAnExternalBaseRetainTheBaseCall(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var compilation = CSharpCompilation.Create(
+            "derived",
+            [CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.CurrentContext.CancellationToken)],
+            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        var constructors = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken)
+            .Where(static entry => entry.Kind == "constructor").ToArray();
+
+        Assert.That(constructors, Is.Not.Empty);
+        foreach (var constructor in constructors)
+        {
+            Assert.That(constructor.Labels, Is.EqualTo(ExactRow), string.Join(", ", constructor.Labels));
+        }
     }
 
     [Test]
