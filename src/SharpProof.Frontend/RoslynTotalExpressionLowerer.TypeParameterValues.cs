@@ -43,7 +43,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (!conversion.Conversion.IsImplicit)
         {
             var faults = ImmutableArray.CreateBuilder<TotalThrow>();
-            if (!target.IsReferenceType && nullable == null)
+            var sourceCanBeNull = !source.IsValueType || CompilerIdentityBridge.GetNullableUnderlyingType(source) != null;
+            if (!target.IsReferenceType && nullable == null && sourceCanBeNull)
             {
                 var unboxesNull = isNull == null ? Unknown(conversion, current) :
                     target.IsValueType ? isNull : And(isNull, Unknown(conversion, current));
@@ -63,7 +64,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         if (underlying == null)
         { return (source is ITypeParameterSymbol || target is ITypeParameterSymbol) && IsConvertibleSide(target); }
-        return conversion.IsTryCast && source is ITypeParameterSymbol ||
+        return source is ITypeParameterSymbol && !underlying.IsRefLikeType && CSharpOperationSemantics.IsValueDomain(underlying) ||
             source.IsReferenceType && underlying is ITypeParameterSymbol { AllowsRefLikeType: false };
     }
 
@@ -76,7 +77,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         return type is ITypeParameterSymbol { AllowsRefLikeType: false } ||
             type is { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Delegate } ||
-            type is IArrayTypeSymbol && CSharpOperationSemantics.IsReferenceDomain(type);
+            type is IArrayTypeSymbol && CSharpOperationSemantics.IsReferenceDomain(type) ||
+            type is { IsValueType: true, IsRefLikeType: false } && CSharpOperationSemantics.IsValueDomain(type);
     }
 
     private TotalBodyValue? TypeParameterCreation(ITypeParameterObjectCreationOperation creation, IrBlockId block)

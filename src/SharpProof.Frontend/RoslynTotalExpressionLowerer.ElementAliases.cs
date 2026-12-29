@@ -492,7 +492,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             validated = storage;
         }
         var called = OpaqueCall(target, method, instance, arguments, block, depth,
-            validatedReferences: validated, allowRefReturn: true);
+            validatedReferences: validated, allowReferenceReturn: true);
         if (called == null)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
         if (!called.Value.Classification.IsExact)

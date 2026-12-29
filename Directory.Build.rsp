@@ -1,0 +1,3 @@
+# Stop MSBuild and the C# compiler server from staying in memory after a build.
+-nodeReuse:false
+-p:UseSharedCompilation=false

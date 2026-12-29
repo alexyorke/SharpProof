@@ -182,7 +182,11 @@ internal sealed partial class TotalLoweringContext
         // The state machine owns a copy of a struct receiver. At the root an
         // unmodeled copy can use the ordinary unknown-field-read rules. Inlining
         // still requires a modeled receiver so we can bind it to the caller.
+        // An async local or anonymous function inside a struct cannot access
+        // `this` in C#, so it never depends on the struct receiver.
         var supportedReceiver = method.IsStatic || method.ContainingType.IsReferenceType ||
+            method.MethodKind is MethodKind.LocalFunction or MethodKind.AnonymousFunction &&
+                method.ContainingType.TypeKind == TypeKind.Struct ||
             (allowRootBuilders
                 ? method.MethodKind is MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation &&
                     method.ContainingType is { TypeKind: TypeKind.Struct, IsRefLikeType: false }
@@ -196,7 +200,7 @@ internal sealed partial class TotalLoweringContext
     internal static bool HasPoolingValueTaskBuilder(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        if (method.MethodKind != MethodKind.Ordinary ||
+        if (method.MethodKind is not (MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation or MethodKind.LocalFunction or MethodKind.AnonymousFunction) ||
             method.ReturnType is not INamedTypeSymbol { Name: "ValueTask", TypeKind: TypeKind.Struct, ContainingAssembly: { } core } task ||
             !SymbolEqualityComparer.Default.Equals(core, core.GetTypeByMetadataName("System.Object")?.ContainingAssembly))
         { return false; }
@@ -222,10 +226,23 @@ internal sealed partial class TotalLoweringContext
     private static bool HasDefaultAsyncVoidBuilder(IMethodSymbol method)
     {
         const string builderName = "System.Runtime.CompilerServices.AsyncVoidMethodBuilder";
-        return method.ReturnsVoid &&
-            method.MethodKind is MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation or MethodKind.LocalFunction or MethodKind.AnonymousFunction &&
-            method.ReturnType.ContainingAssembly?.GetTypeByMetadataName(builderName) is { } coreBuilder &&
-            method.ContainingAssembly.GetTypeByMetadataName(builderName) == null &&
+        if (!method.ReturnsVoid ||
+            method.MethodKind is not (MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation or MethodKind.LocalFunction or MethodKind.AnonymousFunction) ||
+            method.ContainingAssembly.GetTypeByMetadataName(builderName) != null)
+        { return false; }
+        var coreBuilder = method.ReturnType.ContainingAssembly?.GetTypeByMetadataName(builderName);
+        if (coreBuilder == null)
+        {
+            foreach (var assembly in method.ContainingModule.ReferencedAssemblySymbols)
+            {
+                if (assembly.GetTypeByMetadataName(builderName) is not { } candidate)
+                { continue; }
+                if (!CSharpOperationSemantics.IsFrameworkAsyncVoidBuilder(candidate))
+                { return false; }
+                coreBuilder ??= candidate;
+            }
+        }
+        return coreBuilder != null &&
             !method.ContainingModule.ReferencedAssemblySymbols.Any(assembly =>
                 assembly.GetTypeByMetadataName(builderName) is { } builder && !SymbolEqualityComparer.Default.Equals(builder, coreBuilder));
     }
@@ -316,8 +333,10 @@ internal sealed partial class TotalLoweringContext
     internal void ModelReceiver()
     {
         if (Receiver != null || Target.IsStatic || Target.ContainingType.IsExtension ||
+            Target.IsAsync && Target.MethodKind is MethodKind.LocalFunction or MethodKind.AnonymousFunction &&
+                Target.ContainingType.TypeKind == TypeKind.Struct ||
             !Target.ContainingType.IsReferenceType && !CSharpOperationSemantics.IsModeledStruct(Target.ContainingType) &&
-            !CSharpOperationSemantics.IsOpenStructConstructor(Target) &&
+            !CSharpOperationSemantics.CanLowerOpenStructConstructor(Target) &&
             !CSharpOperationSemantics.IsDelegatingOpaqueStructConstructor(Target, default))
         { return; }
         var ordinal = Parameters.Length;
@@ -374,10 +393,27 @@ internal sealed partial class TotalLoweringContext
     {
         owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
         RepositoryParameterGuard.ThrowIfInvalid(captures.IsDefaultOrEmpty, nameof(captures));
-        var frame = new TotalLoweringContext(Factory, owner, _document);
+        var frames = new Dictionary<IMethodSymbol, TotalLoweringContext>(SymbolEqualityComparer.Default);
+        var owners = new List<IMethodSymbol>();
+        for (var current = owner; current != null; current = current.ContainingSymbol as IMethodSymbol)
+        {
+            if (SymbolEqualityComparer.Default.Equals(current, owner) ||
+                captures.Any(capture => SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, current)))
+            { owners.Add(current); }
+        }
+        TotalLoweringContext? chain = null;
+        for (var index = owners.Count - 1; index >= 0; index--)
+        {
+            var enclosing = owners[index];
+            var next = new TotalLoweringContext(Factory, enclosing, _document) { CaptureOwner = chain };
+            frames[enclosing] = next;
+            chain = next;
+        }
         var inputs = ImmutableArray.CreateBuilder<TotalInputBinding>(captures.Length);
         foreach (var capture in captures)
         {
+            var frame = capture.ContainingSymbol is IMethodSymbol containing && frames.TryGetValue(containing, out var found)
+                ? found : frames[owner];
             if (capture is IParameterSymbol parameter)
             {
                 inputs.Add(frame.Parameters[parameter.Ordinal].Input);
@@ -388,7 +424,7 @@ internal sealed partial class TotalLoweringContext
             inputs.Add(new TotalInputBinding(Factory.CreateVariable(EntryName(inputs.Count), type), current,
                 Factory.CreateVariable(OldName(inputs.Count), type)));
         }
-        CaptureOwner = frame;
+        CaptureOwner = chain;
         CaptureInputs = inputs.MoveToImmutable();
         _hasCapturedString = captures.Any(IsStringStorage);
     }
@@ -428,7 +464,7 @@ internal sealed partial class TotalLoweringContext
         (Target.Arity == 0 && (!Target.ContainingType.IsGenericType || _allowGenericContainer) ||
             SymbolEqualityComparer.Default.Equals(Target, Target.OriginalDefinition)) &&
         Target.PartialImplementationPart == null &&
-        (ProjectsReadOnlyFieldAddress || CopiesReferenceResult || !Target.ReturnsByRef && !Target.ReturnsByRefReadonly) &&
+        (ProjectsReferenceAddress || CopiesReferenceResult || !Target.ReturnsByRef && !Target.ReturnsByRefReadonly) &&
         Parameters.All(binding => (binding.Parameter.RefKind == RefKind.None || IsReadOnlyReference(binding.Parameter) ||
                 ForgetsReferenceOutputs && binding.Parameter.RefKind.IsReadOnlyParameter() ||
                 WritesBackReferences && binding.Parameter.RefKind is RefKind.Ref or RefKind.Out &&
@@ -476,8 +512,11 @@ internal sealed partial class TotalLoweringContext
 
     internal bool IsAsyncJaggedResult(ITypeSymbol? type)
     {
-        return AdmitsAsync && Target is { IsAsync: true, MethodKind: MethodKind.Ordinary } &&
-            CSharpOperationSemantics.IsJaggedVector(type) && SymbolEqualityComparer.Default.Equals(type, ReturnedType());
+        return AdmitsAsync && Target is
+        {
+            IsAsync: true,
+            MethodKind: MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation or MethodKind.LocalFunction or MethodKind.AnonymousFunction
+        } && CSharpOperationSemantics.IsJaggedVector(type) && SymbolEqualityComparer.Default.Equals(type, ReturnedType());
     }
 
     internal bool ReturnsDynamicReference => Target is
@@ -523,11 +562,24 @@ internal sealed partial class TotalLoweringContext
 
     internal bool ProjectsReadOnlyFieldAddress { get; private set; }
 
+    internal bool ProjectsReferenceReturn { get; private set; }
+
+    internal bool ProjectsReferenceAddress => ProjectsReadOnlyFieldAddress || ProjectsReferenceReturn;
+
     internal void ProjectReadOnlyFieldAddress(SyntaxNode declaration, SemanticModel model, CancellationToken cancellationToken)
     {
         if (!SourceBodyGraphs.IsReadOnlyFieldAddress(Target, declaration, model, cancellationToken))
         { return; }
         ProjectsReadOnlyFieldAddress = true;
+        Result = null;
+    }
+
+    internal void ProjectReferenceReturn()
+    {
+        if (!Target.ReturnsByRef && !Target.ReturnsByRefReadonly ||
+            !CSharpOperationSemantics.IsValueDomain(Target.ReturnType))
+        { return; }
+        ProjectsReferenceReturn = true;
         Result = null;
     }
 
@@ -574,7 +626,9 @@ internal sealed partial class TotalLoweringContext
         }
         return !Target.DeclaringSyntaxReferences[0].GetSyntax().DescendantNodes().Any(node => node switch
         {
-            Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax assignment => Names(assignment.Left),
+            Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax assignment =>
+                assignment.Parent is not Microsoft.CodeAnalysis.CSharp.Syntax.InitializerExpressionSyntax &&
+                Names(assignment.Left),
             Microsoft.CodeAnalysis.CSharp.Syntax.PrefixUnaryExpressionSyntax prefix => Names(prefix.Operand) &&
                 (!readOnly || prefix.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.AddressOfExpression) ||
                     prefix.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.PreIncrementExpression) ||
@@ -582,9 +636,10 @@ internal sealed partial class TotalLoweringContext
             Microsoft.CodeAnalysis.CSharp.Syntax.PostfixUnaryExpressionSyntax postfix => Names(postfix.Operand) &&
                 !(readOnly && postfix.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.SuppressNullableWarningExpression)),
             Microsoft.CodeAnalysis.CSharp.Syntax.ArgumentSyntax argument => !argument.RefKindKeyword.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.None) &&
-                !(root && argument.RefKindKeyword.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.InKeyword)) &&
+                !(root && (argument.RefKindKeyword.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.InKeyword) ||
+                    readOnly && argument.RefKindKeyword.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.RefKeyword))) &&
                 Names(argument.Expression),
-            Microsoft.CodeAnalysis.CSharp.Syntax.RefExpressionSyntax reference => !readOnly && Names(reference.Expression),
+            Microsoft.CodeAnalysis.CSharp.Syntax.RefExpressionSyntax reference => !(root && readOnly) && Names(reference.Expression),
             _ => false
         });
     }
@@ -690,7 +745,7 @@ internal sealed partial class TotalLoweringContext
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
         return OwnsParameter(parameter) || parameter.RefKind == RefKind.None &&
-            CSharpOperationSemantics.IsScalar(parameter.Type) && CaptureOwner?.OwnsParameter(parameter) == true;
+            CSharpOperationSemantics.IsScalar(parameter.Type) && CaptureOwner?.HasParameterStorage(parameter) == true;
     }
 
     internal IrVarId Variable(ISymbol symbol, TotalParameterState state = TotalParameterState.Current)

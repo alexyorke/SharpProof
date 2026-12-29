@@ -295,7 +295,6 @@ internal sealed class NativePurityEffectTests
         Assert.Throws<System.Text.Json.JsonException>(new Action(() => Prepare(artifact)));
     }
 
-    [TestCase("public static volatile int State;", "State = x; return x;")]
     [TestCase("[System.ThreadStatic] public static object State = new object();", "return x;")]
     public async Task UnmodeledEffectsAndInitializationRemainUnknown(string members, string body)
     {
@@ -351,13 +350,15 @@ internal sealed class NativePurityEffectTests
         Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
 
-    [TestCase("State = x; return x;")]
-    [TestCase("State = x; return State;")]
-    public async Task SourceStaticFieldStoreRefutesPurity(string body)
+    [TestCase("State = x; return x;", "public static int State;")]
+    [TestCase("State = x; return State;", "public static int State;")]
+    [TestCase("State = x; return x;", "public static volatile int State;")]
+    public async Task SourceStaticFieldStoreRefutesPurity(string body, string field)
     {
         ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(field);
 
-        var preparation = Prepare(CompilerTotalCallableArtifactTests.CreateArtifact(Source(body, "public static int State;")));
+        var preparation = Prepare(CompilerTotalCallableArtifactTests.CreateArtifact(Source(body, field)));
         var result = await NativeEffectSiteVerifier.VerifyPurityAsync(
             preparation,
             new WorkerBudgets(),
@@ -1042,7 +1043,7 @@ internal sealed class NativePurityEffectTests
     }
 
     [TestCase("public static volatile int State;", "State++; return x;")]
-    [TestCase("public static int State;", "_ = (System.Index?)(int?)State++; return x;")]
+    [TestCase("public static int State;", "_ = ((nint)State++) + 1; return x;")]
     public async Task UnsupportedStaticFieldMutationSlicesRemainUnknown(string members, string body)
     {
         ArgumentNullException.ThrowIfNull(body);

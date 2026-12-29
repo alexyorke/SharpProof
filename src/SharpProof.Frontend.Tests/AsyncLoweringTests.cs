@@ -845,7 +845,7 @@ public sealed class AsyncLoweringTests
     public void AwaitedStaticMethodsRequireAnIndependentInitializer(string task, string access, bool admitted)
     {
         using var subject = TypedProgramSubject.Create(
-            "async System.Threading.Tasks.Task<string> Target(System.Func<string> create) { return await Helpers.Use(create).ConfigureAwait(false); }",
+            "async System.Threading.Tasks.Task<string> Target(int[] values, System.Func<string> create) { _ = values[0]; return await Helpers.Use(create).ConfigureAwait(false); }",
             "public static class Helpers { static readonly int State = System.Environment.TickCount; public static async System.Threading.Tasks."
                 + task + "<T> Use<T>(System.Func<T> factory) { await System.Threading.Tasks.Task.Yield(); "
                 + access + " return factory(); } }",
@@ -863,6 +863,8 @@ public sealed class AsyncLoweringTests
     }
 
     [TestCase("return await Helper.Read(key);", true)]
+    [TestCase("return await Helper.Read(key + 1);", true)]
+    [TestCase("return await Helper.ReadText(text);", true)]
     [TestCase("var item = await Helper.Read(key).ConfigureAwait(false); return item;", true)]
     [TestCase("return await Helper.Read(1);", true)]
     [TestCase("return await Helper.Read(values[0]);", false)]
@@ -871,7 +873,7 @@ public sealed class AsyncLoweringTests
     public void ALeadingAwaitCanIncludeImplicitInitialization(string body, bool admitted)
     {
         using var subject = TypedProgramSubject.Create(
-            "async System.Threading.Tasks.Task<int> Target(int key, int[] values) { " + body + " }",
+            "async System.Threading.Tasks.Task<int> Target(int key, string text, int[] values) { " + body + " }",
             """
             public static class Helper
             {
@@ -880,6 +882,11 @@ public sealed class AsyncLoweringTests
                 {
                     await System.Threading.Tasks.Task.Yield();
                     return State + key;
+                }
+                public static async System.Threading.Tasks.Task<int> ReadText(string text)
+                {
+                    await System.Threading.Tasks.Task.Yield();
+                    return State + text.Length;
                 }
             }
             """,
@@ -972,6 +979,151 @@ public sealed class AsyncLoweringTests
 
         Assert.That(members, Does.Contain("await"));
         Assert.That(members.Any(member => member.Contains("Pooled." + name, StringComparison.Ordinal)), Is.True);
+    }
+
+    [TestCase(
+        "public struct S : System.IAsyncDisposable { int n; [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder))] async System.Threading.Tasks.ValueTask System.IAsyncDisposable.DisposeAsync() { n++; } }",
+        "S",
+        true
+    )]
+    [TestCase(
+        "public interface IReader { System.Threading.Tasks.ValueTask<int> ReadAsync(int x); } public struct S : IReader { [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder<>))] async System.Threading.Tasks.ValueTask<int> IReader.ReadAsync(int x) => x + 1; }",
+        "S",
+        true
+    )]
+    public async Task PoolingBuildersCoverExplicitInterfaceAsyncRoots(string source, string typeName, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(typeName);
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", source);
+        var method = subject
+            .Compilation.GetTypeByMetadataName(typeName)!
+            .GetMembers()
+            .OfType<IMethodSymbol>()
+            .Single(static candidate => candidate.IsAsync);
+
+        Assert.That(TotalLoweringContext.IsAdmittedAsync(method, allowRootBuilders: true), Is.EqualTo(admitted));
+        Assert.That(TotalLoweringContext.IsAdmittedAsync(method, allowRootBuilders: false), Is.False);
+
+        var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAsync = true };
+        context.ModelReceiver();
+        var declaration = await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(token);
+        var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);
+        var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, token)!;
+        var lowering = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(OpaqueMembers(subject, lowering), Does.Contain("async-task"));
+        }
+    }
+
+    [TestCase("public struct S { public int N; public void Run() { async System.Threading.Tasks.Task Core() { await System.Threading.Tasks.Task.CompletedTask; } _ = Core(); } }", false)]
+    [TestCase("public struct S { public int N; public void Run() { async void Core() { await System.Threading.Tasks.Task.CompletedTask; } Core(); } }", true)]
+    [TestCase("public ref struct S { public void Run() { async System.Threading.Tasks.Task Core() { await System.Threading.Tasks.Task.CompletedTask; } _ = Core(); } }", false)]
+    [TestCase("public ref struct S { public void Run() { async void Core() { await System.Threading.Tasks.Task.CompletedTask; } Core(); } }", true)]
+    public async Task AsyncLocalFunctionsInsideStructsLowerWithoutAStructReceiver(string source, bool returnsVoid)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", source);
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var local = (await tree.GetRootAsync(token))
+            .DescendantNodes()
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.LocalFunctionStatementSyntax>()
+            .Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var method = (IMethodSymbol)model.GetDeclaredSymbol(local, token)!;
+
+        Assert.That(method.IsStatic, Is.False);
+        Assert.That(TotalLoweringContext.IsAdmittedAsync(method, allowRootBuilders: true), Is.True);
+        Assert.That(TotalLoweringContext.IsAdmittedAsync(method, allowRootBuilders: false), Is.EqualTo(!returnsVoid));
+
+        var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAsync = true };
+        context.ModelReceiver();
+
+        Assert.That(context.Receiver, Is.Null);
+        Assert.That(context.HasScalarSignature, Is.True);
+
+        var graph = SourceBodyGraphs.CreateGraph(local, method, model, token)!;
+        var lowering = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        if (returnsVoid)
+        {
+            Assert.That(OpaqueMembers(subject, lowering), Does.Contain("async-void-start").And.Contain("async-void-complete"));
+        }
+        else
+        {
+            Assert.That(OpaqueMembers(subject, lowering), Does.Contain("async-task"));
+        }
+    }
+
+    [TestCase("public struct S { public int N; public async System.Threading.Tasks.Task<int> Run(int x) { return await Core(x); async System.Threading.Tasks.Task<int> Core(int y) => y + 1; } }")]
+    public async Task StructAsyncMethodCanAwaitNonCapturingAsyncLocalFunction(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", source);
+        var method = subject.Compilation.GetTypeByMetadataName("S")!.GetMembers("Run").OfType<IMethodSymbol>().Single();
+        var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAsync = true, AdmitsUnknownInitializerCalls = true };
+        context.ModelReceiver();
+        var declaration = await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(token);
+        var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);
+        var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, token)!;
+        var lowering = SharpProof.Compiler.Semantics.TotalBodyLowering.Lower(
+            (Microsoft.CodeAnalysis.CSharp.CSharpCompilation)subject.Compilation,
+            graph,
+            context,
+            token,
+            opaqueCalls: true
+        );
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
+    [TestCase(
+        "public interface IReader { System.Threading.Tasks.Task<byte[][]> ReadAsync(); } public sealed class Reader : IReader { async System.Threading.Tasks.Task<byte[][]> IReader.ReadAsync() { await System.Threading.Tasks.Task.CompletedTask; return null!; } }",
+        "Reader",
+        true
+    )]
+    [TestCase(
+        "public interface IReader { System.Threading.Tasks.Task<byte[][][]> ReadAsync(); } public sealed class Reader : IReader { async System.Threading.Tasks.Task<byte[][][]> IReader.ReadAsync() { await System.Threading.Tasks.Task.CompletedTask; return null!; } }",
+        "Reader",
+        false
+    )]
+    public async Task ExplicitInterfaceAsyncJaggedResultsFollowTheTwoDimensionalBoundary(string source, string typeName, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(typeName);
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", source);
+        var method = subject
+            .Compilation.GetTypeByMetadataName(typeName)!
+            .GetMembers()
+            .OfType<IMethodSymbol>()
+            .Single(static candidate => candidate.IsAsync);
+        var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAsync = true };
+        context.ModelReceiver();
+
+        Assert.That(context.HasScalarSignature, Is.EqualTo(admitted));
+        if (!admitted)
+        {
+            return;
+        }
+
+        var declaration = await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(token);
+        var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);
+        var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, token)!;
+        var lowering = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
     private static ImmutableHashSet<IrBlockId> Reachable(IrProgram program)

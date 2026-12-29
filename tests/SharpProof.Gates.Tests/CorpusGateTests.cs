@@ -10,10 +10,11 @@ using SharpProof.Ir;
 namespace SharpProof.Gates.Test;
 
 [TestFixture]
-[NonParallelizable]
+[Parallelizable(ParallelScope.Children)]
 public sealed class CorpusGateTests
 {
     [Test]
+    [NonParallelizable]
     public async Task ResourceCallbackCorrectionRetainsPinnedGreatestCommonDivisorSource()
     {
         var document = await OpenSourceCorpusCatalog.LoadAsync(RepositoryLayout.FindRoot(), TestContext.CurrentContext.CancellationToken);
@@ -1088,7 +1089,7 @@ public sealed class CorpusGateTests
                 );
             }
             Assert.That(document.Methods, Has.Length.EqualTo(gateSources.Sum(static source => source.MethodQuota)));
-            Assert.That(document.Methods.Count(static method => method.Support == CorpusSupport.Supported), Is.EqualTo(105));
+            Assert.That(document.Methods.Count(static method => method.Support == CorpusSupport.Supported), Is.EqualTo(106));
             Assert.That(document.Methods.Select(static method => method.Support), Has.None.EqualTo(CorpusSupport.Unspecified));
             Assert.That(
                 document.Methods.Select(static method => method.DeclarationSha256).Distinct(StringComparer.Ordinal).Count(),
@@ -1152,19 +1153,19 @@ public sealed class CorpusGateTests
                 )
             );
             Assert.That(result.SupportedUnknownCount, Is.Zero);
-            Assert.That(result.UnknownCount, Is.EqualTo(431));
+            Assert.That(result.UnknownCount, Is.EqualTo(430));
             Assert.That(result.SilentUnknownCount, Is.Zero);
-            Assert.That(result.TotalUnknownCount, Is.EqualTo(431));
+            Assert.That(result.TotalUnknownCount, Is.EqualTo(430));
             Assert.That(
                 ImmutableDictionaryCapture.Create(result.UnknownReasons, static item => item.Reason, static item => item.Count),
                 Is.EquivalentTo(
                     ImmutableDictionaryCapture.Create(
                         ImmutableArray.Create(
-                            new KeyValuePair<string, int>("SP0002", 319),
+                            new KeyValuePair<string, int>("SP0002", 320),
                             new KeyValuePair<string, int>("SP0016", 18),
                             new KeyValuePair<string, int>("SP0045", 9),
                             new KeyValuePair<string, int>("SP0046", 9),
-                            new KeyValuePair<string, int>("SP0047", 76)
+                            new KeyValuePair<string, int>("SP0047", 74)
                         ),
                         static pair => pair.Key,
                         static pair => pair.Value,
@@ -1285,7 +1286,7 @@ public sealed class CorpusGateTests
 }
 
 [TestFixture]
-[NonParallelizable]
+[Parallelizable(ParallelScope.Children)]
 public sealed class IndependentPinnedRequiresCensusTests
 {
     private sealed record Row(

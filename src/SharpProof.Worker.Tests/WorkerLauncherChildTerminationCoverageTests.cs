@@ -8,6 +8,7 @@ namespace SharpProof.Worker.Test;
 internal sealed partial class WorkerTests
 {
     [Test]
+    [NonParallelizable]
     public async Task IsolatedLauncherTerminationPublishesActualCanceledResponse()
     {
         const string childVariable = "SHARPPROOF_WORKER_TERMINATION_CHILD";

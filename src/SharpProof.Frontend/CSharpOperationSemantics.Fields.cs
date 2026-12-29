@@ -74,11 +74,11 @@ internal static partial class CSharpOperationSemantics
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
         sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
         return HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
-            field.ContainingType.IsReferenceType && !field.IsVolatile && (!field.IsReadOnly || initializing) && !field.IsConst &&
+            (field.IsStatic ? field.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct : field.ContainingType.IsReferenceType) &&
+            !field.IsVolatile && (!field.IsReadOnly || initializing) && !field.IsConst &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsFloatingPoint(field.Type) ||
                 simpleAssignment && !field.IsStatic && field.Type.TypeKind == TypeKind.Dynamic ||
-                simpleAssignment && (IsPointerType(field.Type) || IsStructFieldType(field.Type) &&
-                    (!IsModeledStruct(field.Type) || !field.IsStatic && field.Type is INamedTypeSymbol { IsReadOnly: true }))) &&
+                simpleAssignment && (IsPointerType(field.Type) || IsStructFieldType(field.Type) || field.Type is ITypeParameterSymbol { AllowsRefLikeType: false })) &&
             (!field.IsStatic || field.ContainingType.StaticConstructors.Length == 0);
     }
 
@@ -163,9 +163,9 @@ internal static partial class CSharpOperationSemantics
             instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
             HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsModeledStruct(field.Type) ||
-                field.Type is ITypeParameterSymbol { AllowsRefLikeType: false } && IsOpenStructConstructor(target) ||
-                field.Type.TypeKind == TypeKind.Dynamic && field.ContainingType.IsReferenceType ||
-                (IsStructFieldType(field.Type) || IsPointerType(field.Type)) && field.ContainingType.IsReferenceType) &&
+                (field.Type.TypeKind == TypeKind.Dynamic || IsStructFieldType(field.Type) || IsPointerType(field.Type) ||
+                    field.Type is ITypeParameterSymbol { AllowsRefLikeType: false }) && field.ContainingType.IsReferenceType ||
+                field.Type is ITypeParameterSymbol { AllowsRefLikeType: false } && IsOpenStructConstructor(target)) &&
             (field.ContainingType.IsReferenceType || IsModeledStruct(field.ContainingType) || IsOpenStructConstructor(target));
     }
 
@@ -196,6 +196,25 @@ internal static partial class CSharpOperationSemantics
         static bool IsCompilerAccessor(IMethodSymbol accessor)
         {
             accessor = RepositoryParameterGuard.NotNull(accessor, nameof(accessor));
+            return accessor.DeclaringSyntaxReferences.Length == 1 &&
+                accessor.DeclaringSyntaxReferences[0].GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax { Body: null, ExpressionBody: null };
+        }
+    }
+
+    internal static IFieldSymbol? UnmodeledStructAutoPropertyField(IPropertySymbol property)
+    {
+        property = RepositoryParameterGuard.NotNull(property, nameof(property));
+        if (property.IsStatic || property.IsIndexer || property.IsAbstract || property.IsExtern ||
+            property.ContainingType.TypeKind != TypeKind.Struct || IsModeledStruct(property.ContainingType) ||
+            property.GetMethod is not { } getter || HasSynchronizedEntry(getter) ||
+            !IsCompilerAccessor(getter))
+        { return null; }
+        if (property.SetMethod is { } setter && (HasSynchronizedEntry(setter) || !IsCompilerAccessor(setter)))
+        { return null; }
+        return BackingField(property);
+
+        static bool IsCompilerAccessor(IMethodSymbol accessor)
+        {
             return accessor.DeclaringSyntaxReferences.Length == 1 &&
                 accessor.DeclaringSyntaxReferences[0].GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax { Body: null, ExpressionBody: null };
         }
@@ -247,7 +266,8 @@ internal static partial class CSharpOperationSemantics
         return field is { IsStatic: true, IsVolatile: false, IsReadOnly: false, IsConst: false } &&
             SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsFloatingPoint(field.Type) ||
-                simpleAssignment && (IsStructFieldType(field.Type) || IsPointerType(field.Type))) && field.ContainingType.IsReferenceType &&
+                simpleAssignment && (IsStructFieldType(field.Type) || IsPointerType(field.Type) || field.Type is ITypeParameterSymbol { AllowsRefLikeType: false })) &&
+            field.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct &&
             !field.GetAttributes().Any(static attribute => attribute.AttributeClass is
             {
                 Name: "ThreadStaticAttribute",
@@ -355,7 +375,7 @@ internal static partial class CSharpOperationSemantics
             admits(field) ? field : null;
     }
 
-    internal static IOperation? UnmodeledStructReadReceiver(IOperation operation)
+    internal static IOperation? UnmodeledStructReadReceiver(IOperation operation, INamedTypeSymbol? initializedOwner = null)
     {
         return operation switch
         {
@@ -365,7 +385,8 @@ internal static partial class CSharpOperationSemantics
                 Instance: { } receiver, Arguments.Length: 0,
                 Property: { IsStatic: false, IsIndexer: false, IsAbstract: false, IsExtern: false, GetMethod: { } getter } property
             } when HasUnmodeledContents(property.ContainingType) && !HasSynchronizedEntry(getter) &&
-                property.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) &&
+                (property.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) ||
+                    initializedOwner != null && SymbolEqualityComparer.Default.Equals(property.ContainingType, initializedOwner)) &&
                 ReturnedField(property, getter, BackingField(property), IsUnmodeledStructField) != null => receiver,
             _ => null
         };
