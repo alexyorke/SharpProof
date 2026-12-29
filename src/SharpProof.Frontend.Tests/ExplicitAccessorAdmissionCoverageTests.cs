@@ -37,6 +37,7 @@ public sealed class ExplicitAccessorAdmissionCoverageTests
 
     [TestCase("return this[(int)(dynamic)1];")]
     [TestCase("return this[(int)((dynamic)1).Read()];")]
+    [TestCase("return this[(int)((dynamic)1).Index];")]
     public async Task InlineArrayGetterRetainsTheDynamicConversionOfItsIndex(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -49,7 +50,7 @@ public sealed class ExplicitAccessorAdmissionCoverageTests
     }
 
     [TestCase("return this[^1];", "")]
-    [TestCase("return this[(int)((dynamic)1).Index];", "")]
+    [TestCase("int i = 0; return this[(int)((dynamic)1).Read(ref i)];", "")]
     [TestCase(
         "return this[0];",
         "namespace System.Runtime.CompilerServices { public sealed class InlineArrayAttribute : System.Attribute { public InlineArrayAttribute(int length) { } } }"
