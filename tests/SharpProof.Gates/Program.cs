@@ -1,5 +1,4 @@
 using SharpProof.Worker;
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using SharpProof.Gates.Audit;
 using SharpProof.Gates.Corpus;
@@ -11,18 +10,6 @@ namespace SharpProof.Gates;
 internal static class Program
 {
     private static RepositoryLogger Log => new(Console.Out, Console.Error);
-    [SuppressMessage(
-        "Design",
-        "CA1031:Do not catch general exception types",
-        Justification = "The executable boundary converts unexpected gate failures into a stable exit code and diagnostic.")]
-    [SuppressMessage(
-        "Globalization",
-        "CA1303:Do not pass literals as localized parameters",
-        Justification = "This developer-facing repository gate is not localized.")]
-    [SuppressMessage(
-        "Performance",
-        "CA1849:Call async methods when in an async method",
-        Justification = "The gate writes short logger diagnostics synchronously before returning its process exit code.")]
     private static async Task<int> Main(string[] args)
     {
         using var cancellation = new ConsoleCancellationScope();
@@ -33,7 +20,6 @@ internal static class Program
             var command = args.Length == 0 ? "corpus" : args[0];
             if (command is "exception-oracle" or "allocation-oracle" or "purity-oracle" or "capability-oracle" or "effectcontract-oracle")
             {
-                // --source widens one pinned source to every method it declares.
                 var wholeSource = args.Length == 3 && args[1] == "--source" ? args[2] : null;
                 var maximumMethods = args.Length == 1 || wholeSource != null ? 0 : args.Length == 3 && args[1] == "--limit"
                     ? int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture)
@@ -44,7 +30,6 @@ internal static class Program
                     summary: command == "effectcontract-oracle", wholeSource: wholeSource).ConfigureAwait(false);
                 if (wholeSource != null)
                 {
-                    // Thousands of rows would bury the summary.
                     result = result with { Rows = [.. result.Rows.Where(static row => row.RuntimeOracle == "Contradiction")] };
                 }
                 Log.Info(JsonSerializer.Serialize(result, SharpProofJsonDefaults.Indented));
@@ -73,7 +58,6 @@ internal static class Program
             }
             if (command == "library-build")
             {
-                // library-build --source <source-id> --feed <directory> [--output <directory>]
                 string? Option(string name)
                 {
                     var index = Array.IndexOf(args, name);
@@ -88,7 +72,6 @@ internal static class Program
             }
             if (command == "oss-audit")
             {
-                // Optional repository ids from tests/oss-corpus/sources.json; none audits every repository.
                 return await OssAudit.RunAsync(root, args.Skip(1).ToArray(), Log, cancellation.Token).ConfigureAwait(false);
             }
             if (command is "blocker-census" or "effect-census" or "oss-census")
@@ -100,7 +83,7 @@ internal static class Program
 
                 var document = command == "oss-census"
                     ? await CensusSourceLoader.LoadAsync(root, cancellation.Token).ConfigureAwait(false)
-                    : OpenSourceCorpusCatalog.Load(root);
+                    : await OpenSourceCorpusCatalog.LoadAsync(root, cancellation.Token).ConfigureAwait(false);
                 if (command is "blocker-census" or "oss-census")
                 {
                     await WriteCensusAsync(root, document, effects: false, cancellation.Token).ConfigureAwait(false);
@@ -119,27 +102,10 @@ internal static class Program
                     : args.Length == 1 ? Path.Combine(root, "artifacts", "perf")
                     : throw new ArgumentException("Use perf-baseline [--output <directory>].", nameof(args));
                 var report = await PerfBaseline.MeasureAsync(root, cancellation.Token).ConfigureAwait(false);
-                var (verdict, failed) = PerfBaseline.Compare(root, report);
+                var (verdict, failed) = await PerfBaseline.CompareAsync(root, report, cancellation.Token).ConfigureAwait(false);
                 await PerfBaseline.WriteAsync(output, report, PerfBaseline.Summarize(report, verdict), cancellation.Token).ConfigureAwait(false);
                 Log.Info(verdict);
                 return failed ? 1 : 0;
-            }
-            if (command == "perf-self")
-            {
-                var perf = args.Length == 3 && args[1] == "--perf" ? args[2]
-                    : args.Length == 1 ? Path.Combine(root, "artifacts", "perf")
-                    : throw new ArgumentException("Use perf-self [--perf <directory>].", nameof(args));
-                var projects = PerfSelf.Load(Path.Combine(perf, "self"), Path.Combine(perf, "self-builds.json"));
-                var summary = PerfSelf.Summarize(projects);
-                await File.WriteAllTextAsync(Path.Combine(perf, "self-summary.md"), summary, cancellation.Token).ConfigureAwait(false);
-                Log.Info(summary);
-                // Outcomes never fail this advisory step; no result at all means the lane itself is broken.
-                if (projects.All(static project => project.Response == null))
-                {
-                    Log.Error("perf-self found no published worker result; the self-verification lane is broken.");
-                    return 1;
-                }
-                return 0;
             }
             if (command == "corpus-update")
             {
@@ -148,7 +114,7 @@ internal static class Program
                 Log.Info("Updated the canonical corpus snapshot.");
                 return 0;
             }
-            Log.Error("Usage: SharpProof.Gates [corpus|corpus-update|blocker-census|effect-census|oss-census|oss-audit [repository-id...]|library-build|perf-baseline|perf-self|contract-oracle|exception-oracle|allocation-oracle|purity-oracle|" +
+            Log.Error("Usage: SharpProof.Gates [corpus|corpus-update|blocker-census|effect-census|oss-census|oss-audit [repository-id...]|library-build|perf-baseline|contract-oracle|exception-oracle|allocation-oracle|purity-oracle|" +
                 "capability-oracle|effectcontract-oracle] [--limit <method-count> | --source <source-id>]");
             return 2;
         }

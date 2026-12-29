@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -81,9 +80,9 @@ internal static class NetFrameworkTaskHost
 
             var taskArgs = "--msbuild-task " + Quote(taskName) + " " + Quote(requestPath) + " " + Quote(responsePath);
             var bundledWorker = ResolveBundledWorkerPath(toolsRoot ?? assemblyDir);
-            var preferBundled = string.Equals(Environment.GetEnvironmentVariable("SHARPPROOF_PREFER_BUNDLED_WORKER"), "1", StringComparison.Ordinal);
+            var preferBundled = string.Equals(Environment.GetEnvironmentVariable(SharpProof.Host.HostEnvironmentVariables.PreferBundledWorker), "1", StringComparison.Ordinal);
 
-            var dotnetHost = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
+            var dotnetHost = Environment.GetEnvironmentVariable(SharpProof.Host.HostEnvironmentVariables.DotNetHostPath);
             if (string.IsNullOrWhiteSpace(dotnetHost) && Environment.Is64BitOperatingSystem && !Environment.Is64BitProcess)
             {
                 var programFiles64 = Environment.GetEnvironmentVariable("ProgramW6432");
@@ -118,7 +117,6 @@ internal static class NetFrameworkTaskHost
             }
             catch (System.ComponentModel.Win32Exception) when (!preferBundled && bundledWorker != null)
             {
-                // Zero-dependency bundled worker fallback when no host dotnet runtime is installed.
                 process.StartInfo = CreateStartInfo(bundledWorker, taskArgs);
                 started = process.Start();
             }
@@ -128,14 +126,15 @@ internal static class NetFrameworkTaskHost
                 return false;
             }
             onProcessStarted?.Invoke(process);
-            var stdout = process.StandardOutput.ReadToEnd();
-            var stderr = process.StandardError.ReadToEnd();
+            var output = process.StandardOutput.ReadToEndAsync();
+            var errors = process.StandardError.ReadToEndAsync();
             process.WaitForExit();
+            var streams = System.Threading.Tasks.Task.WhenAll(output, errors).GetAwaiter().GetResult();
 
             if (!File.Exists(responsePath))
             {
                 task.Log.LogError(BuildTaskResources.GetString(nameof(BuildTaskResources.NetFramework_TaskFailed)),
-                    taskName, process.ExitCode, stdout.Trim(), stderr.Trim());
+                    taskName, process.ExitCode, streams[0].Trim(), streams[1].Trim());
                 return false;
             }
 
@@ -214,7 +213,7 @@ internal static class NetFrameworkTaskHost
 
     private static string? ResolveBundledWorkerPath(string toolsRoot)
     {
-        var overridePath = Environment.GetEnvironmentVariable("SHARPPROOF_BUNDLED_WORKER_PATH");
+        var overridePath = Environment.GetEnvironmentVariable(SharpProof.Host.HostEnvironmentVariables.BundledWorkerPath);
         if (!string.IsNullOrWhiteSpace(overridePath) && File.Exists(overridePath))
         {
             return overridePath;
@@ -272,20 +271,18 @@ internal static class NetFrameworkTaskHost
 
 public sealed class RunVerifier : Microsoft.Build.Utilities.Task, ICancelableTask
 {
-    private readonly object _gate = new();
     private Process? _active;
 
     [Required]
     public string Executable { get; set; } = string.Empty;
 
     [Required]
-    [SuppressMessage("Performance", "CA1819:Properties should not return arrays", Justification = "MSBuild task item parameters use ITaskItem arrays.")]
     public ITaskItem[] Arguments { get; set; } = [];
 
     [Required]
     public string WorkingDirectory { get; set; } = string.Empty;
 
-    public int ProjectWallTimeMilliseconds { get; set; } = 300_000;
+    public int ProjectWallTimeMilliseconds { get; set; } = 0;
 
     public int TerminationGraceMilliseconds { get; set; } = 1_000;
 
@@ -313,15 +310,9 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task, ICancelableTas
         };
         var ok = NetFrameworkTaskHost.ExecuteOutOfProcess(this, nameof(RunVerifier), props, items, out var outputs, p =>
         {
-            lock (_gate)
-            {
-                _active = p;
-            }
+            _active = p;
         });
-        lock (_gate)
-        {
-            _active = null;
-        }
+        _active = null;
         if (outputs.TryGetValue(nameof(ExitCode), out var code) && int.TryParse(code, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
         {
             ExitCode = parsed;
@@ -333,15 +324,12 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task, ICancelableTas
 
     public void Cancel()
     {
-        lock (_gate)
+        try
         {
-            try
-            {
-                _active?.Kill();
-            }
-            catch (InvalidOperationException)
-            {
-            }
+            _active?.Kill();
+        }
+        catch (InvalidOperationException)
+        {
         }
     }
 }
@@ -362,9 +350,7 @@ public sealed class InvalidatePublishedResult : Microsoft.Build.Utilities.Task, 
     [Required] public string LauncherPath { get; set; } = string.Empty;
     [Required] public string WorkerProtocolPath { get; set; } = string.Empty;
     public string? CachePath { get; set; }
-    [SuppressMessage("Performance", "CA1819:Properties should not return arrays", Justification = "MSBuild task item parameters use ITaskItem arrays.")]
     public ITaskItem[] CompilerOutputPaths { get; set; } = [];
-    [SuppressMessage("Performance", "CA1819:Properties should not return arrays", Justification = "MSBuild task item parameters use ITaskItem arrays.")]
     public ITaskItem[] CompilerInputPaths { get; set; } = [];
 
     public override bool Execute()

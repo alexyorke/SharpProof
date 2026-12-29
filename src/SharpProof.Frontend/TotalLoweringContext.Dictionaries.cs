@@ -20,8 +20,6 @@ internal static partial class CSharpOperationSemantics
             type.OriginalDefinition.GetDocumentationCommentId() == "T:System.Collections.Generic.Dictionary`2" &&
             (IsComparisonIntegerType(knownKey ?? type.TypeArguments[0]) || method.MethodKind == MethodKind.Constructor ||
                 method.AssociatedSymbol is IPropertySymbol { Name: "Count" }) &&
-            // Empty construction, Count and key membership do not inspect values.
-            // Contents are stored without interpreting opaque values.
             (method.MethodKind == MethodKind.Constructor || method.Name == "ContainsKey" ||
                 method.AssociatedSymbol is IPropertySymbol { Name: "Count" } ||
                 IsValueDomain(knownValue ?? type.TypeArguments[1]));
@@ -41,8 +39,6 @@ internal sealed partial class TotalLoweringContext
     private HashSet<ISymbol>? _defaultDictionaryOrigins;
     private HashSet<CaptureId>? _defaultDictionaryOriginCaptures;
 
-    // The comparer is a constructor-established invariant. A dictionary-typed
-    // incoming value, callback, ref escape or cyclic definition supplies no proof.
     internal void TrackDefaultDictionaries(ControlFlowGraph graph)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
@@ -72,8 +68,6 @@ internal sealed partial class TotalLoweringContext
         (_defaultDictionaryOrigins ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(parameter);
     }
 
-    // Constructor lineage identifies the storage, not its current comparer.
-    // After publication, the modeled heap predicate gates primitive operations.
     internal bool IsDefaultDictionaryOrigin(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));

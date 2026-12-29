@@ -12,7 +12,8 @@ public sealed class ConditionalElisionReceiverMutationTests
     [Test]
     public void OmittedReceiverThrowPreservesFollowingRuntimeMutation()
     {
-        using var subject = TypedProgramSubject.Create("""
+        using var subject = TypedProgramSubject.Create(
+            """
             int Target(string value)
             {
                 int result = 7;
@@ -20,33 +21,47 @@ public sealed class ConditionalElisionReceiverMutationTests
                 result += 3;
                 return result;
             }
-            """, additionalSource: """
+            """,
+            additionalSource: """
             public sealed class Sink
             {
                 [System.Diagnostics.Conditional("ABSENT")]
                 public void Log(bool value) { }
             }
-            """);
+            """
+        );
+
         Assert.That(subject.Context.OwnsBody(subject.Graph.OriginalOperation), Is.True);
         Assert.That(subject.Graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(subject.Compilation));
+
         var inputs = ImmutableArray.Create<string?>(null, "word", "");
         foreach (var input in inputs)
-        { Assert.That(subject.Invoke([input!]), Is.EqualTo(10)); }
-        var mutation = subject.Graph.Blocks.SelectMany(block => block.Operations)
+        {
+            Assert.That(subject.Invoke([input!]), Is.EqualTo(10));
+        }
+        var mutation = subject
+            .Graph.Blocks.SelectMany(block => block.Operations)
             .Select(operation => operation is IExpressionStatementOperation statement ? statement.Operation : operation)
-            .OfType<ICompoundAssignmentOperation>().Single();
+            .OfType<ICompoundAssignmentOperation>()
+            .Single();
         var emission = new CSharpInvocationEmissionPolicy(subject.Compilation);
+
         Assert.That(emission.IsElided(mutation), Is.False);
+
         var lowered = subject.Lower();
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         Assert.That(lowered.ConstructionLimitExceeded, Is.False);
+
         var parameter = subject.Context.Parameters.Single().Entry;
         var type = subject.Factory.GetVariableInfo(parameter).Type;
         foreach (var input in inputs)
         {
             var value = input == null ? subject.Factory.CreateNullValue(type) : subject.Factory.CreateStringValue(input);
-            var replay = new IrProgramInterpreter(subject.Factory).Execute(lowered.Program,
-                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(parameter, value));
+            var replay = new IrProgramInterpreter(subject.Factory).Execute(
+                lowered.Program,
+                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(parameter, value)
+            );
             Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(10)));
             Assert.That(replay.ConsumedApproximation, Is.False);

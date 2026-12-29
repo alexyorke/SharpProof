@@ -10,30 +10,49 @@ internal sealed class WorkerVcDefaultFieldTests
     [TestCase("public bool Value;", "return cell.Value ? 1 : 0;", 0, 0, WorkerClaimOutcome.Proven)]
     [TestCase("public int Value;", "cell.Value = 7; return cell.Value;", 7, 7, WorkerClaimOutcome.Proven)]
     [TestCase("public int Value;", "return cell.Value;", 1, 0, WorkerClaimOutcome.Refuted)]
-    public async Task FreshFieldsRespectRuntimeInitialization(string field, string body, int contractResult,
-        int runtimeResult, WorkerClaimOutcome expected)
+    public async Task FreshFieldsRespectRuntimeInitialization(
+        string field,
+        string body,
+        int contractResult,
+        int runtimeResult,
+        WorkerClaimOutcome expected
+    )
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(field);
-        var source = "using SharpProof.Attributes; public sealed class Cell { " + field +
-            " } public static class Subject { public static int Target() { " +
-            "Contract.Ensures(Contract.Result<int>() == " + contractResult + "); " +
-            "var cell = new Cell(); " + body + " } }";
-        var runtimeSource = "public sealed class Cell { " + field +
-            " } public static class Subject { public static int Target() { " +
-            "var cell = new Cell(); " + body + " } }";
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(field);
+
+        var source =
+            "using SharpProof.Attributes; public sealed class Cell { "
+            + field
+            + " } public static class Subject { public static int Target() { "
+            + "Contract.Ensures(Contract.Result<int>() == "
+            + contractResult
+            + "); "
+            + "var cell = new Cell(); "
+            + body
+            + " } }";
+        var runtimeSource =
+            "public sealed class Cell { "
+            + field
+            + " } public static class Subject { public static int Target() { "
+            + "var cell = new Cell(); "
+            + body
+            + " } }";
         AssertRuntimeResult(runtimeSource, runtimeResult);
-        using var project = new ShadowTestProject(source, cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.Errors, Is.Empty);
+
         var claim = response.ClaimResults.Single();
+
         Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
     }
 
     private static void AssertRuntimeResult(string source, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var image = new MemoryStream();
         Assert.That(TestCompilation.Create("DefaultFieldRuntime", source).Emit(image).Success, Is.True);
         image.Position = 0;
@@ -43,6 +62,9 @@ internal sealed class WorkerVcDefaultFieldTests
             var type = context.LoadFromStream(image).GetType("Subject")!;
             Assert.That(type.GetMethod("Target")!.Invoke(null, null), Is.EqualTo(expected));
         }
-        finally { context.Unload(); }
+        finally
+        {
+            context.Unload();
+        }
     }
 }

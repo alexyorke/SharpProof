@@ -3,10 +3,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace SharpProof.Frontend;
 
-// Entry points that lower one callable body under its TotalLoweringContext.
 internal static class RoslynProgramLowering
 {
-    // How many times the region budget a session and its callees each get.
     private const int BudgetScale = 8;
 
     public static FrontendProgramLoweringResult LowerCandidate(ControlFlowGraph graph, TotalLoweringContext context)
@@ -23,8 +21,6 @@ internal static class RoslynProgramLowering
         return new RoslynTotalProgramLowerer(context, cancellationToken).Lower(ArgumentNullGuard.NotNull(graph, nameof(graph)));
     }
 
-    // An auto-property accessor only reads or writes its backing field. The
-    // read is an approximation: the IR does not model the field's value.
     internal static FrontendProgramLoweringResult? LowerAutoAccessor(TotalLoweringContext context, AccessorDeclarationSyntax declaration)
     {
         ArgumentNullGuard.NotNull(context, nameof(context));
@@ -98,7 +94,6 @@ internal static class RoslynProgramLowering
         ArgumentNullGuard.NotNull(graph, nameof(graph));
         ArgumentNullGuard.NotNull(context, nameof(context));
         ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
-        // Roslyn retains the original semantic-model operation, including nested CFGs.
         var compilation = graph.OriginalOperation.SemanticModel!.Compilation;
         var calls = CreateCalls(refusesExpansion: false, onlyPlainCalls: false);
         var lowerer = new RoslynTotalProgramLowerer(context, cancellationToken, calls)
@@ -106,13 +101,7 @@ internal static class RoslynProgramLowering
         var result = lowerer.Lower(graph);
         if (lowerer.FirstAbstentionWithinBudget)
         { context.FirstAbstentionObserver?.Invoke(result.Abstentions[0]); }
-        // What an expanded callee leaves in the body can stop it later, or
-        // leave it without room under the instruction limit, which no single
-        // call can foresee. One more pass then expands no source callee that
-        // can run unexpanded, and copies only small ones. A body that
-        // overflowed gets a last pass that copies none and still expands the
-        // calls an unknown call describes less well.
-        if (result.IsExact || !result.ConstructionLimitExceeded && !calls.BoundExpansion)
+        if (result.IsExact || lowerer.AbstainedBeforeExpansion || !result.ConstructionLimitExceeded && !calls.BoundExpansion)
         { return result; }
         var unexpanded = LowerUnexpanded(onlyPlainCalls: false, RoslynTotalProgramLowerer.SecondPassCopyRoom);
         if (unexpanded.IsExact)

@@ -10,21 +10,25 @@ public sealed class SemanticGuardCoverageTests
     [TestCase(false, true, true)]
     [TestCase(true, false, false)]
     [TestCase(true, true, true)]
-    public void GuardAppliesTheConsequenceOnlyWhenItsConditionHolds(
-        bool conditionValue, bool consequenceValue, bool expected)
+    public void GuardAppliesTheConsequenceOnlyWhenItsConditionHolds(bool conditionValue, bool consequenceValue, bool expected)
     {
         var factory = new IrFactory();
         var condition = factory.CreateVariable("condition", factory.BooleanType);
         var consequence = factory.CreateVariable("consequence", factory.BooleanType);
-        var term = IrSemanticTerms.Guard(factory,
-            factory.Variable(condition), factory.Variable(consequence));
-        var result = new IrInterpreter(factory).Evaluate(term,
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(condition, factory.CreateBooleanValue(conditionValue)).SetItem(consequence, factory.CreateBooleanValue(consequenceValue)));
+        var term = IrSemanticTerms.Guard(factory, factory.Variable(condition), factory.Variable(consequence));
+        var result = new IrInterpreter(factory).Evaluate(
+            term,
+            global::System
+                .Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                    condition,
+                    factory.CreateBooleanValue(conditionValue)
+                )
+                .SetItem(consequence, factory.CreateBooleanValue(consequenceValue))
+        );
 
         Assert.That(result.Status, Is.EqualTo(IrEvaluationStatus.Value));
         Assert.That(result.Value!.Boolean, Is.EqualTo(expected));
-        Assert.That(IrTermAnalysis.CollectVariables(term),
-            Is.EquivalentTo(ImmutableArray.Create(condition, consequence)));
+        Assert.That(IrTermAnalysis.CollectVariables(term), Is.EquivalentTo(ImmutableArray.Create(condition, consequence)));
     }
 
     [TestCase("factory")]
@@ -32,12 +36,20 @@ public sealed class SemanticGuardCoverageTests
     [TestCase("consequence")]
     public void GuardNamesItsMissingRequiredArgument(string missing)
     {
-        System.ArgumentNullException.ThrowIfNull(missing);
+        ArgumentNullException.ThrowIfNull(missing);
+
         var factory = new IrFactory();
-        var error = Assert.Throws<ArgumentNullException>((Action)(() =>
-            IrSemanticTerms.Guard(missing == "factory" ? null! : factory,
-                missing == "condition" ? null! : factory.Boolean(true),
-                missing == "consequence" ? null! : factory.Boolean(false))));
+
+        var error = Assert.Throws<ArgumentNullException>(
+            (Action)(
+                () =>
+                    IrSemanticTerms.Guard(
+                        missing == "factory" ? null! : factory,
+                        missing == "condition" ? null! : factory.Boolean(true),
+                        missing == "consequence" ? null! : factory.Boolean(false)
+                    )
+            )
+        );
 
         Assert.That(error!.ParamName, Is.EqualTo(missing));
     }
@@ -45,8 +57,7 @@ public sealed class SemanticGuardCoverageTests
     [Test]
     public void VariableCollectionRequiresAnExpression()
     {
-        var error = Assert.Throws<ArgumentNullException>((Action)(() =>
-            IrTermAnalysis.CollectVariables(null!)));
+        var error = Assert.Throws<ArgumentNullException>((Action)(() => IrTermAnalysis.CollectVariables(null!)));
 
         Assert.That(error!.ParamName, Is.EqualTo("root"));
     }
@@ -57,8 +68,7 @@ public sealed class SemanticGuardCoverageTests
     [TestCase(1, false)]
     [TestCase(7, true)]
     [TestCase(7, false)]
-    public void BooleanCombinationsPreserveEmptySingletonAndMultipleConditions(
-        int count, bool firstValue)
+    public void BooleanCombinationsPreserveEmptySingletonAndMultipleConditions(int count, bool firstValue)
     {
         var factory = new IrFactory();
         var terms = ImmutableArray.CreateBuilder<IrTerm>();

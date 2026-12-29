@@ -238,7 +238,7 @@ public static partial class Inference
             PreserveResultOnly(result, CSharpTypes.Rigid(symbol.ReturnType), inferable);
             CompleteArgumentConversions(inferable);
             ImportConstructedConstraints(symbol.ReturnType, result);
-            ImportNullableConstraints(parameters, result);
+            ImportNullableConstraints(symbol, parameters, result);
             NormalizeConstraints();
             var variables = new Dictionary<HmType, string>();
             var reserved = new HashSet<string>(method.DescendantTokens().Where((SyntaxToken /* SPINT001: all values valid - IsKind accepts every SyntaxToken including default. */ token) => token.IsKind(SyntaxKind.IdentifierToken)).Select((SyntaxToken /* SPINT001: all values valid - Text accepts every SyntaxToken including default. */ token) => token.ValueText));

@@ -34,12 +34,12 @@ internal static class EffectSummaryOperations
         return result;
     }
 
-    internal static EffectSummary Read(EffectRegionSet regions /* SPINT001: all values valid - Empty, Unknown, and every region set are valid */)
+    internal static EffectSummary Read(EffectRegionSet regions)
     {
         return Create(reads: regions);
     }
 
-    internal static EffectSummary Write(EffectRegionSet regions /* SPINT001: all values valid - Empty, Unknown, and every region set are valid */)
+    internal static EffectSummary Write(EffectRegionSet regions)
     {
         return Create(writes: regions);
     }
@@ -50,7 +50,7 @@ internal static class EffectSummaryOperations
     }
 
     internal static EffectSummary Throw(
-        EffectThrowSet exceptions /* SPINT001: all values valid - Empty, Unknown, and every exception set are valid */,
+        EffectThrowSet exceptions,
         EffectUncertainty uncertainty = EffectUncertainty.None)
     {
         return Create(
@@ -64,7 +64,7 @@ internal static class EffectSummaryOperations
             uncertainty: uncertainty);
     }
 
-    internal static EffectSummary WithThrows(EffectSummary summary, EffectThrowSet exceptions /* SPINT001: all values valid - Empty, Unknown, and every exception set are valid */)
+    internal static EffectSummary WithThrows(EffectSummary summary, EffectThrowSet exceptions)
     {
         summary = ArgumentNullGuard.NotNull(summary, nameof(summary));
         if (summary.IsBottom)
@@ -80,7 +80,7 @@ internal static class EffectSummaryOperations
 
     internal static EffectSummary ExceptionConstructionThrow(
         EffectSummary construction,
-        EffectThrowSet exceptions /* SPINT001: all values valid - Empty, Unknown, and every exception set are valid */,
+        EffectThrowSet exceptions,
         EffectUncertainty uncertainty = EffectUncertainty.None)
     {
         construction = RepositoryParameterGuard.NotNull(construction, nameof(construction));
@@ -166,7 +166,7 @@ internal static class EffectSummaryOperations
 
     internal static EffectSummary Remap(
         EffectSummary summary,
-        EffectRegionSet receiver /* SPINT001: all values valid - Empty, Unknown, and every region set are valid */,
+        EffectRegionSet receiver,
         ImmutableArray<EffectRegionSet> arguments)
     {
 
@@ -177,8 +177,8 @@ internal static class EffectSummaryOperations
 
     internal static EffectSummary Remap(
         EffectSummary summary,
-        EffectRegionSet receiver /* SPINT001: all values valid - Empty, Unknown, and every region set are valid */,
-        EffectRegionSet writeReceiver /* SPINT001: all values valid - Empty, Unknown, and every region set are valid */,
+        EffectRegionSet receiver,
+        EffectRegionSet writeReceiver,
         ImmutableArray<EffectRegionSet> arguments)
     {
         summary = ArgumentNullGuard.NotNull(summary, nameof(summary));

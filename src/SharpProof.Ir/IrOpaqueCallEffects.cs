@@ -1,7 +1,5 @@
 namespace SharpProof.Ir;
 
-// What an opaque call may do. The frontend records it in the call site's
-// description; a call without an API specification may do all of it.
 [Flags]
 internal enum IrOpaqueCallEffects
 {
@@ -16,10 +14,7 @@ internal enum IrOpaqueCallEffects
     Nondeterminism = 128,
     Reads = 256,
     All = 511,
-    // Reads ambient state such as a clock or the environment; Reads covers it.
     ReadsAmbient = 512,
-    // A callee whose trusted contract declares its capabilities carries them,
-    // as SharpProofCapability flags, from bit CapabilityShift up.
     DeclaredCapabilities = 1 << 15
 }
 
@@ -34,8 +29,6 @@ internal static class IrOpaqueCallSite
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         RepositoryParameterGuard.ThrowIfInvalid(declared.IsDefault, nameof(declared));
         RepositoryParameterGuard.ThrowIfInvalid(view.IsDefault, nameof(view));
-        // Comparer<T> directly extends Object. Its observed implementation is
-        // not evidence that it belongs to an arbitrary source-defined subtype.
         return view == declared || view == factory.ObjectType || factory.GetImplementedReferenceInterfaces(declared).Contains(view);
     }
 
@@ -211,8 +204,6 @@ internal static class IrOpaqueCallSite
             (IrOpaqueCallEffects)((capabilities & CapabilityMask) << CapabilityShift);
     }
 
-    // Observable purity excludes writes, synchronization, ambient reads, I/O,
-    // native code, reflection, nondeterminism and any capability.
     internal static bool IsObservablyImpure(IrOpaqueCallEffects effects)
     {
         const IrOpaqueCallEffects Impure = IrOpaqueCallEffects.Writes | IrOpaqueCallEffects.Synchronizes |
@@ -221,17 +212,14 @@ internal static class IrOpaqueCallSite
         return effects == IrOpaqueCallEffects.All || (effects & Impure) != 0 || Capabilities(effects) is not (null or 0);
     }
 
-    // The declared capabilities, or null when they follow from the effects.
     internal static int? Capabilities(IrOpaqueCallEffects effects)
     {
         return (effects & IrOpaqueCallEffects.DeclaredCapabilities) != 0
             ? ((int)effects >> CapabilityShift) & CapabilityMask : null;
     }
 
-    // What the site of an array allocation past the largest supported length may do.
     internal const string BeyondMaximumArrayLength = "array:beyond-maximum-length";
 
-    // The name of the member an opaque call calls, which is not a site's text.
     internal static string MemberName(string member)
     { member = RepositoryParameterGuard.NotNull(member, nameof(member)); return Prefix + member; }
 
@@ -248,12 +236,6 @@ internal static class IrOpaqueCallSite
     internal static IrOperationLabel Label(IrOpaqueCallEffects effects, string member)
     { member = RepositoryParameterGuard.NotNull(member, nameof(member)); return new(Prefix, (int)effects, member); }
 
-    // A recursive call to the callable being verified. It may do anything:
-    // every check but purity treats it as an unknown call. Purity alone may
-    // skip it, by induction on recursion depth: if the body is pure whenever
-    // its nested calls are, the first impure step of any execution would sit
-    // in a frame whose nested calls had all been pure, which the proof
-    // excludes.
     private const string InductiveRootMember = "inductive-root:";
     private static readonly string InductiveRootPrefix = Describe(IrOpaqueCallEffects.All, InductiveRootMember);
 
@@ -267,7 +249,6 @@ internal static class IrOpaqueCallSite
         return IrOperationSites.Label(factory, site).StartsWith(InductiveRootPrefix);
     }
 
-    // A call site that does not carry this description may do anything.
     internal static IrOpaqueCallEffects Effects(IrFactory factory, OperationId site)
     {
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
@@ -275,7 +256,6 @@ internal static class IrOpaqueCallSite
         var label = IrOperationSites.Label(factory, site);
         if (!label.StartsWith(Prefix))
         { return IrOpaqueCallEffects.All; }
-        // A lowered site keeps its number; a decoded one has only the text.
         return (label.NumberAfter(Prefix) ?? WrittenEffects(label.Text!)) is { } value &&
             (value & ~((int)IrOpaqueCallEffects.All | (int)IrOpaqueCallEffects.ReadsAmbient |
                 (int)IrOpaqueCallEffects.DeclaredCapabilities | CapabilityMask << CapabilityShift)) == 0

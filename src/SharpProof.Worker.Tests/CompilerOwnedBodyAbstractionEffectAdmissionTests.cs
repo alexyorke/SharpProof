@@ -8,7 +8,6 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class CompilerOwnedBodyAbstractionEffectAdmissionTests
 {
-    // Exact established producers from CompilerBodyAbstractionTests.
     private const string ScalarSource = """
         using SharpProof.Attributes;
         public static class Subject {
@@ -37,20 +36,45 @@ public sealed class CompilerOwnedBodyAbstractionEffectAdmissionTests
     {
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(emptyVoid ? VoidSource : ScalarSource);
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var preparation = preparations.Single();
+
         Assert.That(preparation.Total, Is.Not.Null);
         Assert.That(preparation.Total!.IsBodyAbstraction, Is.True);
         Assert.That(preparation.Total.CallPreconditions, Is.Empty);
+
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation);
+
         Assert.That(candidate, Is.Not.Null);
         Assert.That(candidate!.IsBodyAbstraction, Is.True);
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, failure.ToString());
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate,
+                out var plan,
+                out var failure,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            failure.ToString()
+        );
         Assert.That(plan!.HasBodyAbstraction, Is.True);
+
         var budgets = new WorkerBudgets();
         using var solver = new PassiveCallableSolver(plan, budgets.QueryRlimit, budgets.MethodRlimit);
-        var result = await solver.VerifyEffectSitesAsync(static (_, _) => true, readsViolate: true,
-            locksViolate: true, static _ => true, TestContext.CurrentContext.CancellationToken);
+        var result = await solver.VerifyEffectSitesAsync(
+            static (_, _) => true,
+            readsViolate: true,
+            locksViolate: true,
+            static _ => true,
+            TestContext.CurrentContext.CancellationToken
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Outcome, Is.Null);

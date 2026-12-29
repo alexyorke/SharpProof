@@ -10,13 +10,17 @@ internal sealed partial class WorkerTests
     [TestCase(true, false, WorkerClaimOutcome.Proven)]
     [TestCase(true, true, WorkerClaimOutcome.Refuted)]
     public async Task LoopInvariantDistinguishesForbiddenAndUnreachableSynchronization(
-        bool effectSummary, bool reached, WorkerClaimOutcome expected)
+        bool effectSummary,
+        bool reached,
+        WorkerClaimOutcome expected
+    )
     {
         var annotation = effectSummary
             ? "[EffectContract(SharpProofEffect.Allocates, Complete = true)]"
             : "[AllowedCapabilities(SharpProofCapability.None)]";
         var guard = reached ? "i == 0" : "i < 0";
-        using var project = TestProject.Create($$"""
+        using var project = await TestProject.CreateAsync(
+            $$"""
             using SharpProof.Attributes;
             public static class Subject {
                 {{annotation}}
@@ -29,8 +33,9 @@ internal sealed partial class WorkerTests
                     return total;
                 }
             }
-            """);
-        var request = project.CreateRequest(cacheEnabled: false);
+            """
+        );
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -43,8 +48,7 @@ internal sealed partial class WorkerTests
             if (reached)
             {
                 Assert.That(claim.EffectWitness?.Kind, Is.EqualTo("synchronization-lock"));
-                Assert.That(claim.EffectWitness?.Capabilities,
-                    Is.EqualTo(WorkerEffectCapabilitySet.Synchronization));
+                Assert.That(claim.EffectWitness?.Capabilities, Is.EqualTo(WorkerEffectCapabilitySet.Synchronization));
             }
             else
             {

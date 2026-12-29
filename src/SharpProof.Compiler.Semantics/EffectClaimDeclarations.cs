@@ -1,6 +1,5 @@
 namespace SharpProof.Compiler.Semantics;
 
-// Declared claims and trusted boundaries, independent of diagnostics or advisory execution.
 internal static class EffectClaimDeclarations
 {
     internal static ImmutableArray<EffectClaimDeclaration> Declare(
@@ -8,8 +7,6 @@ internal static class EffectClaimDeclarations
     {
         method = ArgumentNullGuard.NotNull(method, nameof(method));
         session = ArgumentNullGuard.NotNull(session, nameof(session));
-        // A ContractFor companion member may declare effect claims for a
-        // method its author cannot annotate.
         var ownAttributes = ContractSelectionInventory.GetCallableAttributes(method).ToImmutableArray();
         var companionAttributes = session.Attributes.GetCompanionEffectAttributes(session.ResolveCompanionMember(method));
         var attributes = ownAttributes.AddRange(companionAttributes);
@@ -27,8 +24,6 @@ internal static class EffectClaimDeclarations
             established: EffectContractMappings.IsObservablePure(contract.Summary));
         Add(Select(attributes, session.Attributes.ZeroAllocations), EffectEvaluationContractKind.ZeroAllocations, EffectClaimConstraint.Empty,
             established: (declared.Effects & EffectContractKind.Allocates) == 0);
-        // An allowance is decoded per declaration: a companion's allowance is
-        // a separate claim and never widens the target's own.
         foreach (var declaration in (ImmutableArray<AttributeData>[])[ownAttributes, companionAttributes])
         {
             var capabilitiesAttributes = Select(declaration, session.Attributes.AllowedCapabilities);

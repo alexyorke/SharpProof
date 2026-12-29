@@ -10,15 +10,18 @@ public sealed class RuntimeDependencyTests
     [Test]
     public void WorkerAssemblyHasCompilerNeutralRuntimeClosure()
     {
-        var forbidden = ImmutableHashSet.Create(StringComparer.Ordinal,
-            "SharpProof.Analyzer", "SharpProof.Attributes", "SharpProof.Compiler.Semantics",
+        var forbidden = ImmutableHashSet.Create(
+            StringComparer.Ordinal,
+            "SharpProof.Analyzer",
+            "SharpProof.Attributes",
+            "SharpProof.Compiler.Semantics",
             "SharpProof.Frontend"
         );
         var pending = ImmutableQueue<Assembly>.Empty;
         var queued = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
         void Enqueue(Assembly assembly)
         {
-            System.ArgumentNullException.ThrowIfNull(assembly);
+            ArgumentNullException.ThrowIfNull(assembly);
             if (queued.Add(assembly.GetName().Name!))
             {
                 pending = pending.Enqueue(assembly);

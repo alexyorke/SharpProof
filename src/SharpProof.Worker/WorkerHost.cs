@@ -2,13 +2,8 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker;
 
-// Runs one verification request in the current process and always returns a
-// response: cancellation and infrastructure failures become typed results.
 internal static class WorkerHost
 {
-    // After request-null admission, the protected execution scope consumes
-    // and disposes ownedWorker when supplied; a null request does not consume it.
-    // Default callers create their worker inside the same protected using scope.
     internal static async Task<WorkerVerifyResponse> VerifyAsync(
         WorkerVerifyRequest request,
         CancellationToken cancellationToken,
@@ -29,7 +24,6 @@ internal static class WorkerHost
         }
     }
 
-    // VerifyAsync retains the fatal and aggregate catch policy.
     internal static WorkerVerifyResponse Failure(Exception exception, WorkerBudgets budgets)
     {
         System.ArgumentNullException.ThrowIfNull(budgets);

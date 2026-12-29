@@ -35,8 +35,6 @@ internal sealed class SmtQueryResourceMeter(
         RepositoryParameterGuard.ThrowIfInvalid(consumed < 0, nameof(consumed));
 
         _consumed = checked(_consumed + consumed);
-        // Native work has already completed, even if cancellation arrived
-        // before we could publish its charge.
         PollCancellation();
         if (_consumed > _limit)
         {

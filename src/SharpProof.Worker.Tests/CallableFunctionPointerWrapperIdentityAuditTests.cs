@@ -33,20 +33,24 @@ public sealed class CallableFunctionPointerWrapperIdentityAuditTests
                 }
             }
             """;
-        var compilation = TestCompilation.Create("CallableFunctionPointerIdentityAudit",
-            [("Subject.cs", source)], allowUnsafe: true);
-        TestCompilation.AssertNoErrors(compilation);
-        var methods = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target")
-            .OfType<IMethodSymbol>().ToImmutableArray();
+        var compilation = TestCompilation.Create("CallableFunctionPointerIdentityAudit", [("Subject.cs", source)], allowUnsafe: true);
+        CompilationAssert.NoErrors(compilation);
+        var methods = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().ToImmutableArray();
+
         Assert.That(methods, Has.Length.EqualTo(2));
         foreach (var method in methods)
         {
-            TestContext.Out.WriteLine($"array={array}; generic={generic}; parameter={method.Parameters[0].Type.ToDisplayString()}; referenceId={DocumentationCommentId.CreateReferenceId(method.Parameters[0].Type)}; declarationId={DocumentationCommentId.CreateDeclarationId(method)}; callableId={SemanticClaimIdentity.CreateCallableId(method)}");
+            TestContext.Out.WriteLine(
+                $"array={array}; generic={generic}; parameter={method.Parameters[0].Type.ToDisplayString()}; referenceId={DocumentationCommentId.CreateReferenceId(method.Parameters[0].Type)}; declarationId={DocumentationCommentId.CreateDeclarationId(method)}; callableId={SemanticClaimIdentity.CreateCallableId(method)}"
+            );
         }
 
         var result = new ClaimManifestBuilder(compilation).Build();
-        TestContext.Out.WriteLine("manifestCallableIds=" + string.Join(",", result.Manifest.Callables.Select(static entry => entry.CallableId)));
+        TestContext.Out.WriteLine(
+            "manifestCallableIds=" + string.Join(",", result.Manifest.Callables.Select(static entry => entry.CallableId))
+        );
         TestContext.Out.WriteLine("manifestClaimIds=" + string.Join(",", result.Manifest.Claims.Select(static entry => entry.ClaimId)));
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(methods.Select(SemanticClaimIdentity.CreateCallableId).Distinct().Count(), Is.EqualTo(2));

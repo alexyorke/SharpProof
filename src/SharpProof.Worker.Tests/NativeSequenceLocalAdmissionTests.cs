@@ -16,7 +16,7 @@ public sealed class NativeSequenceLocalAdmissionTests
     [TestCase(3, true)]
     public async Task LegalSequenceLocalDefinitionsRespectTheNativeModuleDomain(int depth, bool havoc)
     {
-        await CheckLocalDefinition("integer", depth, havoc);
+        await CheckLocalDefinitionAsync("integer", depth, havoc);
     }
 
     [TestCase("boolean", 1, false)]
@@ -39,10 +39,10 @@ public sealed class NativeSequenceLocalAdmissionTests
     [TestCase("string", 3, true)]
     public async Task RemainingLegalSequenceLeafTypesKeepTheSameLocalAdmissionBoundary(string leaf, int depth, bool havoc)
     {
-        await CheckLocalDefinition(leaf, depth, havoc);
+        await CheckLocalDefinitionAsync(leaf, depth, havoc);
     }
 
-    private static async Task CheckLocalDefinition(string leaf, int depth, bool havoc)
+    private static async Task CheckLocalDefinitionAsync(string leaf, int depth, bool havoc)
     {
         var factory = new IrFactory();
         var element = leaf switch
@@ -51,34 +51,51 @@ public sealed class NativeSequenceLocalAdmissionTests
             "boolean" => factory.BooleanType,
             "reference" => factory.ObjectType,
             "string" => factory.StringType,
-            _ => throw new InvalidOperationException("Undefined fixture leaf.")
+            _ => throw new InvalidOperationException("Undefined fixture leaf."),
         };
         var type = element;
         for (var level = 0; level < depth; level++)
-        { type = factory.GetOrCreateSequenceType(type); }
+        {
+            type = factory.GetOrCreateSequenceType(type);
+        }
         var rejected = depth > 2;
         var builder = new IrProgramBuilder(factory);
         var block = builder.CreateBlock("entry");
         var site = factory.CreateOperation("sequence-local-definition");
         var local = factory.CreateVariable("local", type);
         if (havoc)
-        { builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, local); }
+        {
+            builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, local);
+        }
         else
-        { builder.Assign(block, site, local, factory.Null(type)); }
+        {
+            builder.Assign(block, site, local, factory.Null(type));
+        }
         builder.Return(block, site);
         var program = builder.Build();
-        Assert.That(program.GetBlock(block).Instructions.First(),
-            havoc ? Is.TypeOf<IrHavocInstruction>() : Is.TypeOf<IrAssignInstruction>());
+        Assert.That(
+            program.GetBlock(block).Instructions.First(),
+            havoc ? Is.TypeOf<IrHavocInstruction>() : Is.TypeOf<IrAssignInstruction>()
+        );
         var candidate = new PassiveCallableCandidate("sequence-local-admission", program, [], null, [], []);
-        var accepted = PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var accepted = PassiveCallableVcBuilder.TryBuild(
+            candidate,
+            out var plan,
+            out var failure,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         using (Assert.EnterMultipleScope())
         {
             Assert.That(accepted, Is.EqualTo(!rejected));
             Assert.That(plan == null, Is.EqualTo(rejected));
             Assert.That(failure, Is.EqualTo(rejected ? WorkerClaimReason.UnsupportedBody : WorkerClaimReason.None));
         }
-        var result = await NativeEffectSiteVerifier.VerifyCapabilityProjectionAsync(candidate,
-            WorkerEffectCapabilitySet.None, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var result = await NativeEffectSiteVerifier.VerifyCapabilityProjectionAsync(
+            candidate,
+            WorkerEffectCapabilitySet.None,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Outcome, rejected ? Is.Null : Is.TypeOf<ProvenOutcome>());

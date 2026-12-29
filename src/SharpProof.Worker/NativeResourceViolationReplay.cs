@@ -2,8 +2,6 @@ using System.Numerics;
 
 namespace SharpProof.Worker;
 
-// Search supplies candidates only. Every violation requires an owned, exact
-// execution prefix satisfying the entry constraints, not an envelope estimate.
 internal static class NativeResourceViolationReplay
 {
     private static readonly int[] SampleSizes = [-1, 0, 1, 2, 3, 4, 8, 16, 32, 64, 128];
@@ -32,8 +30,6 @@ internal static class NativeResourceViolationReplay
             IrTermAnalysis.GetDepth(clause.Safe) > budgets.MaximumExpressionDepth) ||
             !PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out _, cancellation))
         { return null; }
-        // Cheap independent candidates cover small executions and constant
-        // thresholds. The same concrete entry validator guards solver models.
         if (owner.Parameters.Length <= 32)
         {
             foreach (var size in SampleSizes)
@@ -51,9 +47,7 @@ internal static class NativeResourceViolationReplay
                 { return result; }
             }
         }
-        // Native feasibility/allocation queries can supply distinct values for
-        // parameters constrained by Requires. Their verdict is not a cost proof.
-        using var solver = new PassiveCallableSolver(plan!, budgets.QueryRlimit, budgets.MethodRlimit, resourceBudget);
+        await using var solver = new PassiveCallableSolver(plan!, budgets.QueryRlimit, budgets.MethodRlimit, resourceBudget);
         var entry = await solver.VerifyEntryAsync(cancellation).ConfigureAwait(false);
         if (entry.Outcome is not RefutedOutcome)
         { return null; }
@@ -83,8 +77,6 @@ internal static class NativeResourceViolationReplay
             void Observe(OperationId operation, BigInteger amount, bool approximation)
             {
                 RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
-                // Unsupported storage is sticky across all resource callbacks:
-                // no later observation can authorize a partial byte prefix.
                 if (approximation || unsupportedByteStorage || site is not null)
                 { return; }
                 observed += amount;
@@ -149,8 +141,6 @@ internal static class NativeResourceViolationReplay
                         Observe(instruction.Operation, frameBytes.GetValueOrDefault(), false);
                         return;
                     }
-                    // Certified delegates have a reviewed fixed footprint. Other
-                    // fresh references contribute only the minimum instance cost.
                     Observe(instruction.Operation, factory.IsDelegateReferenceType(instruction.AllocatedType) ? ResourceRuntimeLayout.DelegateBytes : ResourceRuntimeLayout.MinimumObject, false);
                 }, (instruction, approximation) =>
                 {
@@ -203,8 +193,6 @@ internal static class NativeResourceViolationReplay
         }
     }
 
-    // Shape validation for a solver/sample model against an already owned entry.
-    // Preconditions and entry constraints remain independently checked by Replay.
     internal static bool EntryModelIsOwned(CompilerTotalCallablePreparation owner,
         ImmutableDictionary<IrVarId, IrValue> inputs, CancellationToken cancellation)
     {
@@ -224,8 +212,6 @@ internal static class NativeResourceViolationReplay
         return !owner.HasReceiver || inputs[owner.Parameters[owner.Parameters.Length - 1].Entry].Kind != IrValueKind.Null;
     }
 
-    // Search models remain candidates until both owned entry facts and each
-    // precondition's safety and value have been independently checked.
     internal static bool EntryContractsHold(PassiveCallableCandidate candidate,
         ImmutableDictionary<IrVarId, IrValue> inputs, CancellationToken cancellation)
     {

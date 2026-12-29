@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 4,
+  "worker": {
+    "protocolVersion": 49,
+    "manifestSchemaVersion": 9,
+    "compilerArtifactSchemaVersion": 61,
+    "maximumCompilerReferenceModuleBytes": 268435456,
+    "maximumCompilerReferenceClosureBytes": 1073741824,
+    "maximumCompilerReferenceModules": 4096,
+    "relationalSummarySchemaVersion": 2,
+    "specificationPackSchemaVersion": 1,
+    "maximumExpressionDepth": 64,
+    "queryRlimit": 3000000,
+    "methodRlimit": 20000000,
+    "maximumMethodWallSeconds": 0,
+    "maximumProjectWallSeconds": 0,
+    "cancellationP95Milliseconds": 250,
+    "forcedTerminationMilliseconds": 1000
+  },
+  "cache": {
+    "schemaVersion": 72,
+    "enabledByDefault": true,
+    "maximumMiB": 512
+  }
+}

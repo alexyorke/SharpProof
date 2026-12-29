@@ -1,8 +1,5 @@
 namespace SharpProof.Worker;
 
-// A verification lane calls this backend sequentially. Each new callable
-// factory retires the preceding native session while retaining its resource
-// count, so method meters can use one monotonic reader across the lane.
 internal sealed class NativeCallableBackend : ISmtBackend, IDisposable
 {
     private static int s_nativeProbed;
@@ -15,7 +12,6 @@ internal sealed class NativeCallableBackend : ISmtBackend, IDisposable
     internal NativeCallableBackend(IrSmtBackendOptions options)
     {
         _options = ArgumentNullGuard.NotNull(options, nameof(options));
-        // Match the existing worker's eager native-library availability check once per process.
         if (Volatile.Read(ref s_nativeProbed) == 0)
         {
             using var probe = new Microsoft.Z3.Context();

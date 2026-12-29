@@ -7,7 +7,7 @@ internal sealed partial record WorkerInputSnapshot
 {
     internal const string ManifestUnavailable = "The compiler manifest is unavailable.";
     internal const string ManifestInvalid = "The compiler manifest is invalid.";
-    internal static WorkerInputSnapshot Load(WorkerVerifyRequest request,
+    internal static async Task<WorkerInputSnapshot> LoadAsync(WorkerVerifyRequest request,
         WorkerCacheIdentity cacheIdentity, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -17,9 +17,9 @@ internal sealed partial record WorkerInputSnapshot
         ImmutableArray<byte> manifestBytes;
         try
         {
-            manifestBytes = CompilerManifestArtifactFile.ReadAllBytes(
+            manifestBytes = await CompilerManifestArtifactFile.ReadAllBytesAsync(
                 manifestPath, maximumBytes: CompilerManifestArtifactFile.MaximumBytes,
-                cancellationToken: cancellationToken);
+                cancellationToken: cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
         }
         catch (Exception exception) when (exception is
@@ -52,16 +52,39 @@ internal sealed class WorkerCacheIdentity(
     string apiSpecIdentity, string apiSpecVersion, string apiSpecContentSha256)
 {
     internal const string CurrentToolIdentity = "SharpProof.Worker";
-    internal static WorkerCacheIdentity Current
+    private static WorkerCacheIdentity? s_current;
+
+    internal static async Task<WorkerCacheIdentity> GetCurrentAsync(CancellationToken cancellationToken)
     {
-        get;
-    } = new(
-        CurrentToolIdentity, ReadToolVersion(),
-        WorkerBinaryIdentity.ComputeSha256(
+        if (s_current != null)
+        {
+            return s_current;
+        }
+        using var identityTimeout = cancellationToken.IsCancellationRequested
+            ? new CancellationTokenSource(TimeSpan.FromSeconds(10))
+            : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        return s_current ??= await CreateCurrentAsync(identityTimeout.Token).ConfigureAwait(false);
+    }
+
+    private static async Task<WorkerCacheIdentity> CreateCurrentAsync(CancellationToken cancellationToken)
+    {
+        var z3Sha256 = await ContainerContract.GetZ3LibrarySha256RequiredAsync(cancellationToken).ConfigureAwait(false);
+        var digest = await WorkerBinaryIdentity.ComputeSha256Async(
             typeof(SharpProofWorker).Assembly.Location,
-            ContainerContract.GetZ3LibrarySha256Required()),
-        ApiSpecTable.DefaultTableIdentity, ApiSpecTable.DefaultTableVersion,
-        ApiSpecTable.Default.ContentSha256);
+            cancellationToken,
+            z3Sha256).ConfigureAwait(false);
+        return new WorkerCacheIdentity(CurrentToolIdentity, ReadToolVersion(), digest,
+            ApiSpecTable.DefaultTableIdentity, ApiSpecTable.DefaultTableVersion, ApiSpecTable.Default.ContentSha256);
+    }
+
+    internal WorkerVersionSummary Versions() => new()
+    {
+        WorkerVersion = ToolVersion,
+        ApiSpecVersion = ApiSpecVersion,
+        WorkerBinarySha256 = WorkerBinarySha256,
+        ApiSpecContentSha256 = ApiSpecContentSha256
+    };
+
     internal string ToolIdentity { get; } = Required(toolIdentity, nameof(toolIdentity));
     internal string ToolVersion { get; } = Required(toolVersion, nameof(toolVersion));
     internal string WorkerBinarySha256 { get; } = RequiredSha256(workerBinarySha256, nameof(workerBinarySha256));

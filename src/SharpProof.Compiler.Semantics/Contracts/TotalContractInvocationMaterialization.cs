@@ -1,9 +1,5 @@
 namespace SharpProof.Compiler.Semantics;
 
-// Prepares a compiler-derived source frame and binds raw single-argument
-// clause candidates. Recognition and enrollment remain with the caller.
-// Positive candidates must be canonical when compiler-invocation evidence
-// is published; ordinary raw candidates are useful rejection inputs.
 internal static class TotalContractInvocationMaterialization
 {
     internal static string FormatDiagnosticSourceText(SyntaxNode syntax)
@@ -38,8 +34,6 @@ internal static class TotalContractInvocationMaterialization
         {
             return Fail(ContractBindingFailure.UnsupportedTarget);
         }
-        // A clause-free, intrinsic-free block body owned directly by this
-        // callable needs neither lazy IOperation binding nor expression lowering.
         if (!resolution.UsesCompanion && candidates.IsEmpty &&
             resolution.Inventory.HasFastEmptyOwnedBody(context.Target, out var fastCompilation))
         {
@@ -51,9 +45,6 @@ internal static class TotalContractInvocationMaterialization
         {
             return Fail(ContractBindingFailure.UnsupportedTarget);
         }
-        // OwnsBody authenticates this semantic model against the clause callable.
-        // Resolve actual interceptors while binding clauses, before body lowering
-        // has populated the context's compilation (including companion frames).
         clauseContext.Compilation = resolution.Inventory.ImplementationBody.SemanticModel!.Compilation;
         var replacementsBuilder = ImmutableDictionary.CreateBuilder<IrVarId, IrTerm>();
         if (resolution.UsesCompanion)
@@ -73,8 +64,6 @@ internal static class TotalContractInvocationMaterialization
         var intrinsicFailure = resolution.Inventory.IntrinsicFailure(intrinsics, requiresOnly);
         if (intrinsicFailure != ContractBindingFailure.None)
         { return Fail(intrinsicFailure); }
-        // Even a body without clauses can misuse an intrinsic. Only the
-        // expression lowerer and its variable scope can be skipped here.
         if (candidates.IsEmpty)
         { return new([], ContractBindingFailure.None); }
         RoslynTotalExpressionLowerer lowerer = null!;
@@ -86,7 +75,6 @@ internal static class TotalContractInvocationMaterialization
                     : null
                 : api.IsOld(invocation.TargetMethod) && invocation.Arguments.Length == 1
                     ? lowerer.LowerClause(invocation.Arguments[0].Value, TotalParameterState.PreState)
-                    // An out parameter's value at return is its final value.
                     : api.IsValueAtReturn(invocation.TargetMethod) && invocation.Arguments.Length == 1 &&
                         invocation.Arguments[0].Value is IParameterReferenceOperation { Parameter.RefKind: RefKind.Out }
                         ? lowerer.LowerClause(invocation.Arguments[0].Value, TotalParameterState.Current)

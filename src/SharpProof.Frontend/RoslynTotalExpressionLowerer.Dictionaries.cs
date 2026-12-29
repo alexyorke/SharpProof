@@ -47,9 +47,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var key = LowerClause(argument.Value, state, depth + 1);
         if (!key.Classification.IsExact)
         { return Failed(operation, key.Classification.Abstention); }
-        // This is a modeling guard, not an imported assumption. Source call
-        // preconditions record it as an obligation and still execute the body.
-        // Unknown writers can invalidate the comparer even for a known origin.
         safe = And(safe, And(key.SafeCondition,
             _factory.PureOpaque(DictionaryField("default-comparer", _factory.BooleanType), owner)));
         var present = _factory.PureOpaque(DictionaryField("present", _factory.BooleanType, key.Value.Type), owner, key.Value);
@@ -71,10 +68,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var effects = _builder.CreateBlock("dictionary:framework-initialization");
         var initialized = _builder.CreateBlock("dictionary:initialized");
         _builder.Branch(block, site, _factory.Variable(initialize), effects, initialized);
-        // Primitive runtime initialization can allocate, populate static caches,
-        // synchronize or fail. It cannot mutate an existing dictionary's logical
-        // contents through user equality/hash callbacks. Retain the ambient
-        // uncertainty without invalidating its modeled entries on normal return.
         var member = OpaqueCallMember(method, values, _factory.BooleanType, out var display);
         _builder.CallSnapshot(effects, _context.OpaqueCallSite(operation, IrOpaqueCallEffects.All & ~IrOpaqueCallEffects.Writes,
             display + ":primitive-runtime-initialization"), null, member, null, values);
@@ -94,7 +87,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return null; }
         if (CSharpOperationSemantics.IsEmptyDefaultDictionaryCreation(operation))
         {
-            // An empty `[]` passes no arguments.
             var constructor = CSharpOperationSemantics.EmptyCreationConstructor(operation)!;
             var creationArguments = (operation as IObjectCreationOperation)?.Arguments ?? [];
             var constructorValuesBuilder = ImmutableArray.CreateBuilder<IrTerm>(creationArguments.Length);
@@ -111,18 +103,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
             var constructorValues = constructorValuesBuilder.ToImmutable();
             if (constructorValues.Length != 0)
             {
-                // Capacity evaluation precedes construction. Negative capacity
-                // cannot return normally; runtime initialization, backing arrays
-                // and failure retain their existing conservative effects.
                 block = ListRuntimeEffects(operation, constructor, constructorValues,
                     _factory.Binary(IrBinaryOperator.LessThan, constructorValues[0], _factory.Integer(0)), block, initialization: true);
             }
             var constructorKey = _context.KnownValueType(constructor.ContainingType.TypeArguments[0]) ?? constructor.ContainingType.TypeArguments[0];
             if (!CSharpOperationSemantics.IsComparisonIntegerType(constructorKey))
             {
-                // Default-comparer initialization may allocate, fault or affect
-                // arbitrary existing state. It cannot reach the unpublished result.
-                // Establish fresh logical state only after its normal continuation.
                 block = EmitOpaqueCall(operation, constructor, constructorValues, block, null, IrOpaqueCallEffects.All).Continuation;
             }
             var allocated = AllocateValue(operation, block);
@@ -179,8 +165,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (_context.IsDefaultDictionary(instance))
         { return DefaultDictionaryState(operation, method, owner, values, name, assigned != null, block); }
 
-        // Constructor lineage survives publication, but its comparer does not.
-        // An opaque writer invalidates this heap fact along with the contents.
         var site = _context.Site(operation);
         var primitive = _builder!.CreateBlock("dictionary:default-comparer");
         var custom = _builder.CreateBlock("dictionary:unknown-comparer");
@@ -223,8 +207,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             _builder.Branch(block, site, present, found, missing);
             _builder.Assign(found, site, result, _factory.PureOpaque(contents, owner, key));
             _builder.Goto(found, site, done);
-            // Formatting a missing key can run framework resource/culture code.
-            // Retain its effects and exception uncertainty until modeled separately.
             var opaque = EmitOpaqueCall(operation, method, [owner, key], missing, null, IrOpaqueCallEffects.All);
             _builder.Assign(opaque.Continuation, site, result, opaque.Value);
             _builder.Goto(opaque.Continuation, site, done);
@@ -245,9 +227,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             _builder.FieldStore(existing, site, IrWriteRegion.Field, owner, contents, valueToStore, key);
             _builder.Goto(existing, site, continuation);
         }
-        // Dictionary creation is already an allocation effect. Successful fresh
-        // insertion initializes membership and contents in the same shared heap.
-        // Capacity/growth and exceptional partial mutation remain separate gaps.
         var previousCount = _factory.PureOpaque(count, owner);
         _builder.FieldStore(insert, site, IrWriteRegion.Field, owner, count,
             _factory.Binary(IrBinaryOperator.Add, previousCount, _factory.Integer(1)));

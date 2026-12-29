@@ -6,17 +6,10 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend;
 
-// Casts, type tests and array stores that may ask an object, at run time,
-// whether it implements an interface. Asking runs the object's code, so it is
-// an unknown call that receives the object, and its answer is unknown. A
-// frame that admits no unknown call refuses the operation.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     private const string InterfaceCastMember = "interface-cast";
 
-    // Whether testing `value`, of static type `source`, against `target` may
-    // run the object's code. Where the source converts implicitly, the
-    // compiler emits no runtime check.
     private bool AsksObject(IOperation? value, ITypeSymbol? source, ITypeSymbol? target)
     {
         if (source == null || target == null || !CSharpOperationSemantics.MayBeInterface(_context.SpecializeSourceType(target)!))
@@ -27,9 +20,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 Microsoft.CodeAnalysis.CSharp.CSharpExtensions.ClassifyConversion(csharp, source, target).IsImplicit);
     }
 
-    // Whether storing `value` into an array or collection of `element` may run
-    // the object's code. An array of `object` in a variable may be an array of
-    // an interface; one this code creates is exactly what it says.
     private bool StoreAsksObject(ITypeSymbol element, IOperation value, bool exactArray)
     {
         element = _context.SpecializeSourceType(element)!;
@@ -37,9 +27,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             value.Type is { } type && CSharpOperationSemantics.MayCastDynamically(value, _context.SpecializeSourceType(type));
     }
 
-    // As above for a modeled collection's Add, Insert, Push, Enqueue or
-    // element set, which stores its last value into an array of the element
-    // type that the collection created.
     private bool CollectionStoreAsksObject(IMethodSymbol method, IOperation? assigned, ImmutableArray<IArgumentOperation> arguments)
     {
         return method.Name is "Add" or "Insert" or "Push" or "Enqueue" or "set_Item" &&
@@ -47,8 +34,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 assigned ?? arguments.Single(argument => argument.Parameter!.Ordinal == method.Parameters.Length - 1).Value, exactArray: true);
     }
 
-    // Asking `value`: unless it is null, an unknown call that may or may not
-    // be made, and may do and throw anything.
     private IrBlockId AskObject(IOperation operation, IrTerm value, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -63,7 +48,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return join;
     }
 
-    // The unknown answer of a test that asks: false for null.
     private IrTerm AskedTest(IOperation operation, IrTerm value, ref IrBlockId block)
     {
         block = AskObject(operation, value, block);

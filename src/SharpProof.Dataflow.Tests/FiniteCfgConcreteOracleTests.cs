@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+
 namespace SharpProof.Dataflow.Test;
 
 [TestFixture]
@@ -12,14 +13,9 @@ public sealed class FiniteCfgConcreteOracleTests
         for (var caseIndex = 0; caseIndex < 256; caseIndex++)
         {
             var blockCount = random.Next(2, 8);
-            var transfers = Enumerable.Range(0, blockCount)
-                .Select(_ => (TransferKind)random.Next(4))
-                .ToImmutableArray();
+            var transfers = Enumerable.Range(0, blockCount).Select(_ => (TransferKind)random.Next(4)).ToImmutableArray();
             var blocks = transfers
-                .Select((transfer, blockId) =>
-                    new DataflowBlock<NullnessValue>(
-                        blockId,
-                        value => ApplyAbstract(transfer, value)))
+                .Select((transfer, blockId) => new DataflowBlock<NullnessValue>(blockId, value => ApplyAbstract(transfer, value)))
                 .ToImmutableArray();
             var edges = ImmutableHashSet.CreateBuilder<DataflowEdge>();
             for (var blockId = 1; blockId < blockCount; blockId++)
@@ -40,26 +36,21 @@ public sealed class FiniteCfgConcreteOracleTests
 
             var graph = new DataflowGraph<NullnessValue>(blocks, edges.ToImmutable());
 
-            var abstractResult = ForwardDataflowAnalysis.Analyze(
-                graph,
-                NullnessDomain.Instance,
-                NullnessValue.MaybeNull);
-            var concreteResult = ExecuteConcreteFixpoint(
-                graph,
-                transfers);
+            var abstractResult = ForwardDataflowAnalysis.Analyze(graph, NullnessDomain.Instance, NullnessValue.MaybeNull);
+            var concreteResult = ExecuteConcreteFixpoint(graph, transfers);
 
             for (var blockId = 0; blockId < blockCount; blockId++)
             {
                 Assert.That(
                     ToConcrete(abstractResult.GetInputState(blockId)),
                     Is.EqualTo(concreteResult.Inputs[blockId]),
-                    $"Input mismatch for seed {seed}, case {caseIndex}, " +
-                    $"block {blockId}.");
+                    $"Input mismatch for seed {seed}, case {caseIndex}, " + $"block {blockId}."
+                );
                 Assert.That(
                     ToConcrete(abstractResult.GetOutputState(blockId)),
                     Is.EqualTo(concreteResult.Outputs[blockId]),
-                    $"Output mismatch for seed {seed}, case {caseIndex}, " +
-                    $"block {blockId}.");
+                    $"Output mismatch for seed {seed}, case {caseIndex}, " + $"block {blockId}."
+                );
             }
         }
     }
@@ -84,9 +75,7 @@ public sealed class FiniteCfgConcreteOracleTests
             for (var edgeMask = 0; edgeMask < edgeMaskLimit; edgeMask++)
             {
                 var edges = DecodeEdges(blockCount, edgeMask);
-                for (var entryBlockId = 0;
-                     entryBlockId < blockCount;
-                     entryBlockId++)
+                for (var entryBlockId = 0; entryBlockId < blockCount; entryBlockId++)
                 {
                     for (var initialBits = 0; initialBits < 4; initialBits++)
                     {
@@ -95,24 +84,14 @@ public sealed class FiniteCfgConcreteOracleTests
                         {
                             if (blockCount == 1)
                             {
-                                VerifyFinitePowersetCase(
-                                    edges,
-                                    entryBlockId,
-                                    initial,
-                                    [first],
-                                    edgeMask);
+                                VerifyFinitePowersetCase(edges, entryBlockId, initial, [first], edgeMask);
                                 checkedCases++;
                                 continue;
                             }
 
                             foreach (var second in transfers)
                             {
-                                VerifyFinitePowersetCase(
-                                    edges,
-                                    entryBlockId,
-                                    initial,
-                                    [first, second],
-                                    edgeMask);
+                                VerifyFinitePowersetCase(edges, entryBlockId, initial, [first, second], edgeMask);
                                 checkedCases++;
                             }
                         }
@@ -129,57 +108,54 @@ public sealed class FiniteCfgConcreteOracleTests
         int entryBlockId,
         FiniteSet initial,
         ImmutableArray<FiniteTransfer> transfers,
-        int edgeMask)
+        int edgeMask
+    )
     {
         if (edges.IsDefault)
-        { throw new ArgumentNullException(nameof(edges)); }
+        {
+            throw new ArgumentNullException(nameof(edges));
+        }
         if (transfers.IsDefault)
-        { throw new ArgumentNullException(nameof(transfers)); }
+        {
+            throw new ArgumentNullException(nameof(transfers));
+        }
         var blocks = transfers
-            .Select((transfer, blockId) =>
-                transfer is null ? throw new System.ArgumentNullException(nameof(transfer)) : (new DataflowBlock<FiniteSet>(blockId, transfer.Apply)))
+            .Select(
+                (transfer, blockId) =>
+                    transfer is null
+                        ? throw new System.ArgumentNullException(nameof(transfer))
+                        : (new DataflowBlock<FiniteSet>(blockId, transfer.Apply))
+            )
             .ToImmutableArray();
-        var graph = new DataflowGraph<FiniteSet>(
-            blocks,
-            edges,
-            entryBlockId);
-        var expected = ExecuteFinitePowersetFixpoint(
-            transfers.Length,
-            edges,
-            entryBlockId,
-            initial,
-            transfers);
-        var options = new ForwardDataflowAnalysisOptions(
-            widenAfter: 0,
-            maxIterations: 32);
-        var actual = ForwardDataflowAnalysis.Analyze(
-            graph,
-            FinitePowersetDomain.Instance,
-            initial,
-            options);
+        var graph = new DataflowGraph<FiniteSet>(blocks, edges, entryBlockId);
+        var expected = ExecuteFinitePowersetFixpoint(transfers.Length, edges, entryBlockId, initial, transfers);
+        var options = new ForwardDataflowAnalysisOptions(widenAfter: 0, maxIterations: 32);
+        var actual = ForwardDataflowAnalysis.Analyze(graph, FinitePowersetDomain.Instance, initial, options);
 
         for (var blockId = 0; blockId < transfers.Length; blockId++)
         {
             if (actual.GetInputState(blockId) != expected.Inputs[blockId])
             {
                 Assert.Fail(
-                    $"Input mismatch for blocks={transfers.Length}, " +
-                    $"edges=0x{edgeMask:X}, entry={entryBlockId}, " +
-                    $"initial={initial}, transfers={FormatTransfers(transfers)}, " +
-                    $"block={blockId}: " +
-                    $"expected {expected.Inputs[blockId]}, " +
-                    $"actual {actual.GetInputState(blockId)}.");
+                    $"Input mismatch for blocks={transfers.Length}, "
+                        + $"edges=0x{edgeMask:X}, entry={entryBlockId}, "
+                        + $"initial={initial}, transfers={FormatTransfers(transfers)}, "
+                        + $"block={blockId}: "
+                        + $"expected {expected.Inputs[blockId]}, "
+                        + $"actual {actual.GetInputState(blockId)}."
+                );
             }
 
             if (actual.GetOutputState(blockId) != expected.Outputs[blockId])
             {
                 Assert.Fail(
-                    $"Output mismatch for blocks={transfers.Length}, " +
-                    $"edges=0x{edgeMask:X}, entry={entryBlockId}, " +
-                    $"initial={initial}, transfers={FormatTransfers(transfers)}, " +
-                    $"block={blockId}: " +
-                    $"expected {expected.Outputs[blockId]}, " +
-                    $"actual {actual.GetOutputState(blockId)}.");
+                    $"Output mismatch for blocks={transfers.Length}, "
+                        + $"edges=0x{edgeMask:X}, entry={entryBlockId}, "
+                        + $"initial={initial}, transfers={FormatTransfers(transfers)}, "
+                        + $"block={blockId}: "
+                        + $"expected {expected.Outputs[blockId]}, "
+                        + $"actual {actual.GetOutputState(blockId)}."
+                );
             }
         }
     }
@@ -189,17 +165,26 @@ public sealed class FiniteCfgConcreteOracleTests
         ImmutableArray<DataflowEdge> edges,
         int entryBlockId,
         FiniteSet initial,
-        ImmutableArray<FiniteTransfer> transfers)
+        ImmutableArray<FiniteTransfer> transfers
+    )
     {
         if (blockCount < 0)
-        { throw new System.ArgumentException("Value must be initialized.", nameof(blockCount)); }
+        {
+            throw new System.ArgumentException("Value must be initialized.", nameof(blockCount));
+        }
         if (entryBlockId < 0)
-        { throw new System.ArgumentException("Value must be initialized.", nameof(entryBlockId)); }
+        {
+            throw new System.ArgumentException("Value must be initialized.", nameof(entryBlockId));
+        }
 
         if (edges.IsDefault)
-        { throw new ArgumentNullException(nameof(edges)); }
+        {
+            throw new ArgumentNullException(nameof(edges));
+        }
         if (transfers.IsDefault)
-        { throw new ArgumentNullException(nameof(transfers)); }
+        {
+            throw new ArgumentNullException(nameof(transfers));
+        }
         var inputs = Enumerable.Repeat(FiniteSet.Bottom, blockCount).ToImmutableArray().ToBuilder();
         var outputs = Enumerable.Repeat(FiniteSet.Bottom, blockCount).ToImmutableArray().ToBuilder();
         inputs[entryBlockId] = initial;
@@ -222,9 +207,7 @@ public sealed class FiniteCfgConcreteOracleTests
 
             for (var blockId = 0; blockId < blockCount; blockId++)
             {
-                var incoming = blockId == entryBlockId
-                    ? initial
-                    : FiniteSet.Bottom;
+                var incoming = blockId == entryBlockId ? initial : FiniteSet.Bottom;
                 foreach (var edge in edges)
                 {
                     if (edge.TargetId == blockId)
@@ -253,8 +236,7 @@ public sealed class FiniteCfgConcreteOracleTests
         throw new InvalidOperationException();
     }
 
-    private static ImmutableArray<FiniteTransfer>
-        EnumerateBottomStrictMonotoneTransfers()
+    private static ImmutableArray<FiniteTransfer> EnumerateBottomStrictMonotoneTransfers()
     {
         var result = ImmutableArray.CreateBuilder<FiniteTransfer>();
         for (var encoded = 0; encoded < 64; encoded++)
@@ -275,8 +257,7 @@ public sealed class FiniteCfgConcreteOracleTests
                 {
                     var lowerSet = (FiniteSet)lower;
                     var upperSet = (FiniteSet)upper;
-                    if (!IsSubset(lowerSet, upperSet) ||
-                        IsSubset(outputs[lower], outputs[upper]))
+                    if (!IsSubset(lowerSet, upperSet) || IsSubset(outputs[lower], outputs[upper]))
                     {
                         continue;
                     }
@@ -320,17 +301,19 @@ public sealed class FiniteCfgConcreteOracleTests
     private static string FormatTransfers(ImmutableArray<FiniteTransfer> transfers)
     {
         if (transfers.IsDefault)
-        { throw new ArgumentNullException(nameof(transfers)); }
+        {
+            throw new ArgumentNullException(nameof(transfers));
+        }
         return string.Join("/", transfers.Select(static transfer => transfer.Encoded));
     }
 
-    private static ConcreteFixpoint ExecuteConcreteFixpoint(
-        DataflowGraph<NullnessValue> graph,
-        ImmutableArray<TransferKind> transfers)
+    private static ConcreteFixpoint ExecuteConcreteFixpoint(DataflowGraph<NullnessValue> graph, ImmutableArray<TransferKind> transfers)
     {
-        System.ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(graph);
         if (transfers.IsDefault)
-        { throw new ArgumentNullException(nameof(transfers)); }
+        {
+            throw new ArgumentNullException(nameof(transfers));
+        }
         var inputs = Enumerable.Repeat(ConcreteNullness.Bottom, graph.Blocks.Length).ToImmutableArray().ToBuilder();
         var outputs = Enumerable.Repeat(ConcreteNullness.Bottom, graph.Blocks.Length).ToImmutableArray().ToBuilder();
         inputs[graph.EntryBlockId] = ConcreteNullness.MaybeNull;
@@ -342,9 +325,7 @@ public sealed class FiniteCfgConcreteOracleTests
             changed = false;
             for (var blockId = 0; blockId < graph.Blocks.Length; blockId++)
             {
-                var transferred = ApplyConcrete(
-                    transfers[blockId],
-                    inputs[blockId]);
+                var transferred = ApplyConcrete(transfers[blockId], inputs[blockId]);
                 var output = outputs[blockId] | transferred;
                 if (output == outputs[blockId])
                 {
@@ -362,35 +343,27 @@ public sealed class FiniteCfgConcreteOracleTests
         return new ConcreteFixpoint(inputs.ToImmutable(), outputs.ToImmutable());
     }
 
-    private static NullnessValue ApplyAbstract(
-        TransferKind transfer,
-        NullnessValue value)
+    private static NullnessValue ApplyAbstract(TransferKind transfer, NullnessValue value)
     {
         return transfer switch
         {
             TransferKind.Identity => value,
-            TransferKind.AssumeNull =>
-                NullnessDomain.Instance.AssumeNull(value),
-            TransferKind.AssumeNonNull =>
-                NullnessDomain.Instance.AssumeNonNull(value),
+            TransferKind.AssumeNull => NullnessDomain.Instance.AssumeNull(value),
+            TransferKind.AssumeNonNull => NullnessDomain.Instance.AssumeNonNull(value),
             TransferKind.Havoc => NullnessDomain.Instance.Havoc(value),
-            _ => throw new ArgumentOutOfRangeException(nameof(transfer))
+            _ => throw new ArgumentOutOfRangeException(nameof(transfer)),
         };
     }
 
-    private static ConcreteNullness ApplyConcrete(
-        TransferKind transfer,
-        ConcreteNullness value)
+    private static ConcreteNullness ApplyConcrete(TransferKind transfer, ConcreteNullness value)
     {
         return transfer switch
         {
             TransferKind.Identity => value,
             TransferKind.AssumeNull => value & ConcreteNullness.Null,
             TransferKind.AssumeNonNull => value & ConcreteNullness.NonNull,
-            TransferKind.Havoc => value == ConcreteNullness.Bottom
-                ? ConcreteNullness.Bottom
-                : ConcreteNullness.MaybeNull,
-            _ => throw new ArgumentOutOfRangeException(nameof(transfer))
+            TransferKind.Havoc => value == ConcreteNullness.Bottom ? ConcreteNullness.Bottom : ConcreteNullness.MaybeNull,
+            _ => throw new ArgumentOutOfRangeException(nameof(transfer)),
         };
     }
 
@@ -402,7 +375,7 @@ public sealed class FiniteCfgConcreteOracleTests
             NullnessValue.Null => ConcreteNullness.Null,
             NullnessValue.NonNull => ConcreteNullness.NonNull,
             NullnessValue.MaybeNull => ConcreteNullness.MaybeNull,
-            _ => throw new ArgumentOutOfRangeException(nameof(value))
+            _ => throw new ArgumentOutOfRangeException(nameof(value)),
         };
     }
 
@@ -411,7 +384,7 @@ public sealed class FiniteCfgConcreteOracleTests
         Identity,
         AssumeNull,
         AssumeNonNull,
-        Havoc
+        Havoc,
     }
 
     [Flags]
@@ -420,15 +393,15 @@ public sealed class FiniteCfgConcreteOracleTests
         Bottom = 0,
         Null = 1,
         NonNull = 2,
-        MaybeNull = Null | NonNull
+        MaybeNull = Null | NonNull,
     }
 
-    private sealed record ConcreteFixpoint(
-        ImmutableArray<ConcreteNullness> Inputs,
-        ImmutableArray<ConcreteNullness> Outputs)
+    private sealed record ConcreteFixpoint(ImmutableArray<ConcreteNullness> Inputs, ImmutableArray<ConcreteNullness> Outputs)
     {
-        public ImmutableArray<ConcreteNullness> Inputs { get; init; } = Inputs.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Inputs)) : Inputs;
-        public ImmutableArray<ConcreteNullness> Outputs { get; init; } = Outputs.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Outputs)) : Outputs;
+        public ImmutableArray<ConcreteNullness> Inputs { get; init; } =
+            Inputs.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Inputs)) : Inputs;
+        public ImmutableArray<ConcreteNullness> Outputs { get; init; } =
+            Outputs.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Outputs)) : Outputs;
     }
 
     [Flags]
@@ -437,16 +410,14 @@ public sealed class FiniteCfgConcreteOracleTests
         Bottom = 0,
         First = 1,
         Second = 2,
-        Top = First | Second
+        Top = First | Second,
     }
 
     private sealed class FinitePowersetDomain : IAbstractDomain<FiniteSet>
     {
         public static FinitePowersetDomain Instance { get; } = new();
 
-        private FinitePowersetDomain()
-        {
-        }
+        private FinitePowersetDomain() { }
 
         public FiniteSet Bottom => FiniteSet.Bottom;
         public FiniteSet Top => FiniteSet.Top;
@@ -477,11 +448,10 @@ public sealed class FiniteCfgConcreteOracleTests
         }
     }
 
-    private sealed class FiniteTransfer(
-        int encoded,
-        ImmutableArray<FiniteSet> outputs)
+    private sealed class FiniteTransfer(int encoded, ImmutableArray<FiniteSet> outputs)
     {
-        public int Encoded { get; } = (outputs.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(outputs)) : encoded);
+        public int Encoded { get; } =
+            (outputs.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(outputs)) : encoded);
 
         public FiniteSet Apply(FiniteSet input)
         {
@@ -494,11 +464,11 @@ public sealed class FiniteCfgConcreteOracleTests
         }
     }
 
-    private sealed record FinitePowersetFixpoint(
-        ImmutableArray<FiniteSet> Inputs,
-        ImmutableArray<FiniteSet> Outputs)
+    private sealed record FinitePowersetFixpoint(ImmutableArray<FiniteSet> Inputs, ImmutableArray<FiniteSet> Outputs)
     {
-        public ImmutableArray<FiniteSet> Inputs { get; init; } = Inputs.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Inputs)) : Inputs;
-        public ImmutableArray<FiniteSet> Outputs { get; init; } = Outputs.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Outputs)) : Outputs;
+        public ImmutableArray<FiniteSet> Inputs { get; init; } =
+            Inputs.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Inputs)) : Inputs;
+        public ImmutableArray<FiniteSet> Outputs { get; init; } =
+            Outputs.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Outputs)) : Outputs;
     }
 }

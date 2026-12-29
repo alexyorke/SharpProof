@@ -27,10 +27,6 @@ internal static class SmtNativeUtilities
 
     internal static long ComputeResourceDelta(uint before, uint after)
     {
-        // StatisticsEntry exposes Z3's native rlimit counter as a uint. The
-        // context counter can wrap while a backend remains alive, so subtract
-        // in the counter's unsigned domain instead of allowing a negative
-        // delta to undercharge the query.
         return after >= before
             ? after - before
             : (long)uint.MaxValue + 1 - before + after;
@@ -40,9 +36,6 @@ internal static class SmtNativeUtilities
     {
         solver = RepositoryParameterGuard.NotNull(solver, nameof(solver));
 
-        // Statistics is a caller-owned Z3 object holding a native reference, the
-        // same as a model. A solver session outlives hundreds of
-        // queries per lane, so leaving it to the finalizer accumulates.
         using var statistics = solver.Statistics;
         foreach (var entry in statistics.Entries)
         {
@@ -76,7 +69,6 @@ internal static class SmtNativeUtilities
         }
     }
 
-    // Store admitted integer bits or borrow a bitvector numeral until caller admission.
     internal readonly struct NativeIntegerNumeral(BitVecNum? number, int width, ulong literalBits)
     {
         internal int Width { get; } = width;
@@ -98,7 +90,6 @@ internal static class SmtNativeUtilities
             narrow ? unchecked((uint)value) : unchecked((ulong)value));
     }
 
-    // The caller reuses the actual kind so literal admission adds no native getter.
     internal static IrIntegerTerm? DecodeIntegerLiteral(
         IrFactory factory, Expr expression, out Z3_decl_kind kind)
     {
@@ -122,7 +113,6 @@ internal static class SmtNativeUtilities
         return factory.IntegerBits(type, value.Bits);
     }
 
-    // Admit a native unsigned numeral for a CLR length without allocating a witness.
     internal static int? ReadNonnegativeInt32(Expr expression)
     {
         if (expression is not BitVecNum number || number.UInt64 > int.MaxValue)
@@ -143,8 +133,6 @@ internal static class SmtNativeUtilities
         };
     }
 
-    // Rebuild a native application from its recursively decoded children in Args order.
-    // The caller owns native traversal, terminal/state admission and resource accounting.
     internal static IrTerm? ReconstructHornApplication(
         IrFactory factory, Expr expression, ImmutableArray<IrTerm?> operands)
     {
@@ -206,8 +194,6 @@ internal static class SmtNativeUtilities
         return result;
     }
 
-    // Bitvector comparisons choose their signedness; IR comparisons take
-    // it from their operands' type.
     private static IrTerm Compare(IrFactory factory, IrBinaryOperator @operator, IrTerm left, IrTerm right, bool? signed)
     {
         (left, right) = Unify(factory, left, right);
@@ -225,7 +211,6 @@ internal static class SmtNativeUtilities
         return factory.Conditional(condition, left, right);
     }
 
-    // A literal takes the type of the term it meets.
     private static (IrTerm Left, IrTerm Right) Unify(IrFactory factory, IrTerm left, IrTerm right)
     {
         return left is IrIntegerTerm && right is not IrIntegerTerm ? (Like(factory, left, right.Type), right) : (left, Like(factory, right, left.Type));
@@ -254,8 +239,6 @@ internal static class SmtNativeUtilities
         return result.ToImmutable();
     }
 
-    // This explicitly in-place API retains partial writes on failure, as tested
-    // by ArrayValueOverlayTests. Production witness construction uses copies.
     internal static void ApplyArrayObservations(IrFactory factory, IrTypeId elementType,
         IrValue[] elements, ImmutableArray<KeyValuePair<int, IrValue>> observed)
     {

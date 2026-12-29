@@ -4,7 +4,6 @@ namespace SharpProof.Ir;
 
 internal sealed class IrSourceSpan
 {
-    // Line and column are one-based display positions; zero means unknown.
     public IrSourceSpan(string document, int start, int length, int line = 0, int column = 0)
     {
         if (string.IsNullOrWhiteSpace(document))
@@ -110,12 +109,8 @@ internal sealed class IrHavocRequest(
 internal sealed class IrProgramReplayOptions(Func<IrHavocRequest, IrValue?> havocValueProvider)
 {
     internal ImmutableHashSet<IrVarId> SnapshotVariables { get; init; } = [];
-    // Only a trusted replay host may replace an approximation with an observed framework value.
     internal Func<IrHavocRequest, IrValue?>? ConcreteHavocValueProvider { get; init; }
-    // A trusted host may observe a compiler-owned immutable framework value.
     internal Func<IrOpaqueTerm, IrValue?>? ConcreteOpaqueValueProvider { get; init; }
-    // null preserves ordinary lock-prefix stopping; only a trusted host can
-    // certify completion of a specific framework synchronization operation.
     internal Func<IrLockInstruction, IrValue, bool?>? ConcreteLockCompletionProvider { get; init; }
 
     internal Action<IrInstruction, IrValue?, bool>? CompletedInstructionObserver { get; init; }
@@ -135,8 +130,6 @@ internal sealed class IrProgramReplayOptions(Func<IrHavocRequest, IrValue?> havo
         ArgumentNullGuard.NotNull(havocValueProvider, nameof(havocValueProvider));
 }
 
-// Compiler-owned source semantics, not a user diagnostic label. Only a true
-// edge of an admitted, top-tested source loop guard denotes one body entry.
 internal static class IrSourceLoopEntry
 {
     internal const string GuardMarker = "SharpProof:source-loop-guard:v1";

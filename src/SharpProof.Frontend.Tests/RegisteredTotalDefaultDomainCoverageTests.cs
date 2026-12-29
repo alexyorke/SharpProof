@@ -12,9 +12,20 @@ public sealed class RegisteredTotalDefaultDomainCoverageTests
     {
         var factory = new IrFactory();
         var sequence = factory.GetOrCreateSequenceType(factory.IntegerType);
-        var types = ImmutableArray.Create<IrTypeId>(factory.BooleanType, factory.IntegerType, factory.StringType, factory.ObjectType, sequence);
-        Assert.That(types.Select(type => type.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(type)) : (factory.GetTypeInfo(type).Kind)),
-            Is.EquivalentTo(Enum.GetValues<IrTypeKind>()));
+        var types = ImmutableArray.Create<IrTypeId>(
+            factory.BooleanType,
+            factory.IntegerType,
+            factory.StringType,
+            factory.ObjectType,
+            sequence
+        );
+
+        Assert.That(
+            types.Select(type =>
+                type.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(type)) : (factory.GetTypeInfo(type).Kind)
+            ),
+            Is.EquivalentTo(Enum.GetValues<IrTypeKind>())
+        );
         foreach (var type in types)
         {
             var term = CSharpOperationSemantics.DefaultValue(factory, type);
@@ -23,11 +34,17 @@ public sealed class RegisteredTotalDefaultDomainCoverageTests
             Assert.That(actual.Status, Is.EqualTo(IrEvaluationStatus.Value));
             Assert.That(actual.Value!.Type, Is.EqualTo(type));
             if (type == factory.BooleanType)
-            { Assert.That(actual.Value.Boolean, Is.False); }
+            {
+                Assert.That(actual.Value.Boolean, Is.False);
+            }
             else if (type == factory.IntegerType)
-            { Assert.That(actual.Value.IntegerNumericValue, Is.EqualTo(System.Numerics.BigInteger.Zero)); }
+            {
+                Assert.That(actual.Value.IntegerNumericValue, Is.EqualTo(System.Numerics.BigInteger.Zero));
+            }
             else
-            { Assert.That(actual.Value.Kind, Is.EqualTo(IrValueKind.Null)); }
+            {
+                Assert.That(actual.Value.Kind, Is.EqualTo(IrValueKind.Null));
+            }
         }
     }
 
@@ -44,8 +61,11 @@ public sealed class RegisteredTotalDefaultDomainCoverageTests
         var factory = new IrFactory();
         var type = factory.GetOrCreateIntegerType(width, isSigned);
         var term = CSharpOperationSemantics.DefaultValue(factory, type);
+
         Assert.That(term.Type, Is.EqualTo(type));
+
         var actual = new IrInterpreter(factory).Evaluate(term);
+
         Assert.That(actual.Status, Is.EqualTo(IrEvaluationStatus.Value));
         Assert.That(actual.Value!.Type, Is.EqualTo(type));
         Assert.That(actual.Value.IntegerNumericValue, Is.EqualTo(System.Numerics.BigInteger.Zero));
@@ -57,8 +77,8 @@ public sealed class RegisteredTotalDefaultDomainCoverageTests
     {
         var factory = new IrFactory();
         var type = foreign ? new IrFactory().IntegerType : default;
-        var error = Assert.Throws<ArgumentException>((Action)(() =>
-            _ = CSharpOperationSemantics.DefaultValue(factory, type)));
+
+        var error = Assert.Throws<ArgumentException>((Action)(() => _ = CSharpOperationSemantics.DefaultValue(factory, type)));
         Assert.That(error!.ParamName, Is.EqualTo("id"));
     }
 }

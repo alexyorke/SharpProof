@@ -11,8 +11,6 @@ namespace SharpProof.EditorSuggestions;
 namespace SharpProof.CodeFixes;
 #endif
 
-// This compiler-only boundary is shared by analyzer admission and editor
-// scaffolding. Keep Workspace types and editor services out of this class.
 internal static class CompanionEligibility
 {
     internal static bool IsSupported(INamedTypeSymbol target)

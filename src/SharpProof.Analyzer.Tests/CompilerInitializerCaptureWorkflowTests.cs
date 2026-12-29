@@ -20,6 +20,7 @@ public sealed class CompilerInitializerCaptureWorkflowTests
         var repeated = await CaptureAsync(InitializerCompilation(property, "Work"));
         var renamed = await CaptureAsync(InitializerCompilation(property, "Renamed"));
         var callable = first.Manifest.Callables.Single();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(first.Manifest.Claims, Has.Length.EqualTo(1));
@@ -35,12 +36,16 @@ public sealed class CompilerInitializerCaptureWorkflowTests
     public async Task TopLevelContractPublishesTheCompilerEntryPointAndItsGlobalStatementSpan()
     {
         var compilation = AnalyzerTestHost.CreateCompilation(
-            "using SharpProof.Attributes;\nContract.Ensures(true);", [], filePath: "program.cs");
+            "using SharpProof.Attributes;\nContract.Ensures(true);",
+            [],
+            filePath: "program.cs"
+        );
         compilation = compilation.WithOptions(compilation.Options.WithOutputKind(OutputKind.ConsoleApplication));
         var artifact = await CaptureAsync(compilation);
         var root = await compilation.SyntaxTrees.Single().GetRootAsync();
         var statement = root.DescendantNodes().OfType<GlobalStatementSyntax>().Single();
         var callable = artifact.Manifest.Callables.Single();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(compilation.GetEntryPoint(TestContext.CurrentContext.CancellationToken), Is.Not.Null);
@@ -55,7 +60,7 @@ public sealed class CompilerInitializerCaptureWorkflowTests
 
     private static CSharpCompilation InitializerCompilation(bool property, string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         var declaration = property
             ? $"internal static System.Func<int> {member} {{ get; }} ="
             : $"internal static readonly System.Func<int> {member} =";
@@ -68,13 +73,16 @@ public sealed class CompilerInitializerCaptureWorkflowTests
                     return 1;
                 };
             }
-            """, [], filePath: "initializer.cs");
+            """,
+            [],
+            filePath: "initializer.cs"
+        );
     }
 
     private static async Task<CompilerManifestArtifact> CaptureAsync(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        ArgumentNullException.ThrowIfNull(compilation);
+        CompilationAssert.NoErrors(compilation);
         var directory = Path.Combine(Path.GetTempPath(), "SharpProofInitializerCapture-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
@@ -82,7 +90,7 @@ public sealed class CompilerInitializerCaptureWorkflowTests
             var path = Path.Combine(directory, "manifest.json");
             var request = Path.Combine(directory, "request");
             const string invocation = "00112233445566778899aabbccddeeff";
-            await File.WriteAllTextAsync(request, invocation);
+            await File.WriteAllTextAsync(request, invocation, TestContext.CurrentContext.CancellationToken);
             var options = ImmutableDictionary.CreateBuilder<string, string>();
             options["build_property.SharpProofProfile"] = "advisory";
             options["build_property.SharpProofFeatures"] = "all";
@@ -93,11 +101,17 @@ public sealed class CompilerInitializerCaptureWorkflowTests
             options["build_property._SharpProofProjectDirectory"] = directory;
             options["build_property.SharpProofVerifyMaximumExpressionDepth"] = "64";
             options["build_property._SharpProofCompilerCaptureRequestPath"] = request;
-            var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, options.ToImmutable(),
-                analyzer: new FinalCompilationCollectorAnalyzer());
+            var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+                compilation,
+                options.ToImmutable(),
+                analyzer: new FinalCompilationCollectorAnalyzer()
+            );
             Assert.That(diagnostics, Is.Empty);
-            Assert.That(await File.ReadAllTextAsync(request + ".completed"), Is.EqualTo(invocation));
-            return CompilerManifestArtifactJson.Deserialize(await File.ReadAllTextAsync(path), cancellationToken: TestContext.CurrentContext.CancellationToken);
+            Assert.That(await File.ReadAllTextAsync(request + ".completed", TestContext.CurrentContext.CancellationToken), Is.EqualTo(invocation));
+            return CompilerManifestArtifactJson.Deserialize(
+                await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken),
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            );
         }
         finally
         {

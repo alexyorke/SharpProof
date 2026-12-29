@@ -108,8 +108,6 @@ internal static class AnalyzerGeneratedCodePolicy
         SyntaxTree tree,
         CancellationToken cancellationToken)
     {
-        // Match Roslyn's heuristic by scanning every leading comment for a
-        // generated marker instead of requiring an exact first comment.
         tree = RepositoryParameterGuard.NotNull(tree, nameof(tree));
         foreach (var trivia in tree.GetRoot(cancellationToken)
                      .GetLeadingTrivia())

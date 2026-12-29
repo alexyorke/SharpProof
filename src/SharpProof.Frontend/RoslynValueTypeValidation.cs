@@ -1,7 +1,5 @@
 namespace SharpProof.Frontend;
 
-// Source admission and the IR type after specialization are distinct. Storage
-// and literal values deliberately have different supported type domains.
 internal static class RoslynValueTypeValidation
 {
     internal static IrTypeId ResolveConstantType(

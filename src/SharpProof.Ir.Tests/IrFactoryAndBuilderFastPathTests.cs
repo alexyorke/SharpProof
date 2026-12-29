@@ -35,10 +35,15 @@ public sealed class IrFactoryAndBuilderFastPathTests
         var destBuilder = new IrProgramBuilder(factory);
         var destBlock = destBuilder.CreateCallBodyBlock();
         var clonedLock = destBuilder.CloneValidatedInstruction(destBlock, lockInstr);
+
         Assert.That(clonedLock, Is.InstanceOf<IrLockInstruction>());
+
         var clonedElemStore = destBuilder.CloneValidatedInstruction(destBlock, elemStore);
+
         Assert.That(clonedElemStore, Is.InstanceOf<IrWriteInstruction>());
+
         var clonedWrite = destBuilder.CloneValidatedInstruction(destBlock, namedWrite);
+
         Assert.That(clonedWrite, Is.InstanceOf<IrWriteInstruction>());
         Assert.That(((IrWriteInstruction)clonedWrite).Target, Is.EqualTo(factory.Variable(arrVar)));
         Assert.Throws<ArgumentException>((Action)(() => destBuilder.CloneValidatedInstruction(destBlock, ret)));

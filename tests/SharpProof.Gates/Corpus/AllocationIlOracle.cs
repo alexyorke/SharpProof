@@ -4,17 +4,12 @@ using System.Reflection.Emit;
 
 namespace SharpProof.Gates.Corpus;
 
-// Conservative IL reachability is independent of the frontend and SMT facts.
-// A potential site is a gap, since source preconditions may exclude its edge.
 internal static class AllocationIlOracle
 {
     private static readonly ImmutableDictionary<short, OpCode> Opcodes = typeof(OpCodes)
         .GetFields(BindingFlags.Public | BindingFlags.Static).Where(field => field.FieldType == typeof(OpCode))
-        .Select(field => (OpCode)field.GetValue(null)!).ToImmutableDictionary(opcode /* SPINT001: all values valid - all opcode values, including default nop, can be inspected */ => opcode.Value);
+        .Select(field => (OpCode)field.GetValue(null)!).ToImmutableDictionary(opcode => opcode.Value);
 
-    // The maintained callers supply methods from successful C# compiler emission.
-    // Those bodies have complete operands and instruction-aligned branch/EH targets;
-    // this oracle classifies their reachable allocation sites.
     internal static bool HasPotentialAllocation(MethodInfo method)
     {
         ArgumentNullException.ThrowIfNull(method);

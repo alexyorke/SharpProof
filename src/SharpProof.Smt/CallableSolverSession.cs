@@ -1,20 +1,14 @@
 namespace SharpProof.Smt;
 
-// Total scalar solver. Each query activates its own assumption
-// subset and goal; inactive body facts cannot alter an entry feasibility check.
 internal sealed class CallableSolverSession : ISmtBackend, IDisposable
 {
     private readonly IrFactory _factory;
     private readonly IrSmtBackendOptions _options;
     private readonly SmtNativeRunner _runner;
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "The native runner drains checks and invokes DisposeOwned before releasing its context.")]
     private readonly Solver _solver;
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "The native runner drains checks and invokes DisposeOwned before releasing its context.")]
     private readonly Z3ExpressionOwner _owner = new();
     private readonly BvEncoder _encoder;
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "The native runner drains checks and invokes DisposeOwned before releasing its context.")]
     private readonly Symbol _rlimitSymbol;
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "The native runner drains checks and invokes DisposeOwned before releasing its context.")]
     private readonly Symbol _ctrlCSymbol;
     private readonly Dictionary<Assumption, (BoolExpr Selector, string Name)> _assumptions = [];
     private readonly Dictionary<VerificationQuery, (BoolExpr Selector, string Name)> _goals = [];
@@ -106,9 +100,6 @@ internal sealed class CallableSolverSession : ISmtBackend, IDisposable
             }
             if (status == Status.SATISFIABLE && SmallReferenceWitnesses(query, meter) is { } smallReferences)
             {
-                // Prefer replayable string/array witnesses after the original
-                // query is SAT. A failed preference retries the unbounded
-                // query, so this bound can never prove a claim.
                 selectors.Add(smallReferences);
                 status = Check(selectors, meter);
                 if (status != Status.SATISFIABLE)
@@ -123,9 +114,6 @@ internal sealed class CallableSolverSession : ISmtBackend, IDisposable
                 { return CreateModel(query, meter); }
                 catch (UnsupportedIrEncodingException)
                 {
-                    // Keep already-decodable witnesses unchanged. A rejected
-                    // SAT model may get one metered nominal-membership retry;
-                    // failure of that preference never becomes a proof.
                     if (NominalReferenceWitnesses(query, meter) is { } nominal)
                     {
                         selectors.Add(nominal);
@@ -155,13 +143,11 @@ internal sealed class CallableSolverSession : ISmtBackend, IDisposable
     {
         using var parameters = _runner.Context.MkParams();
         parameters.Add(_rlimitSymbol, meter.GetRemainingBudget());
-        // The host owns SIGINT and forwards cancellation through Context.Interrupt().
         parameters.Add(_ctrlCSymbol, false);
         _solver.Parameters = parameters;
         return SmtNativeCheck.Run(_solver, selectors, meter);
     }
 
-    // A model preference for string and array lengths, inactive in proof checks.
     private BoolExpr? SmallReferenceWitnesses(VerificationQuery query, SmtQueryResourceMeter meter)
     {
         if (_smallReferences.TryGetValue(query, out var existing))
@@ -229,7 +215,6 @@ internal sealed class CallableSolverSession : ISmtBackend, IDisposable
     private BackendCheckResult CreateModel(VerificationQuery query, SmtQueryResourceMeter meter)
     {
         using var model = _solver.Model;
-        // Z3 reports SAT without a retrievable model only on a malformed backend result.
         var values = model is null ? null : _encoder.DecodeModel(query, model, meter);
         return values == null ? BackendCheckResult.Unknown(BackendFailureReason.MalformedResult)
             : BackendCheckResult.Satisfiable(new BackendModel(values));
@@ -250,8 +235,7 @@ internal sealed class CallableSolverSession : ISmtBackend, IDisposable
         }
     }
 
-    public void Dispose()
-    {
-        _runner.Dispose();
-    }
+    public Task DisposeAsync() => _runner.DisposeAsync();
+
+    public void Dispose() => _runner.Dispose();
 }

@@ -1,9 +1,5 @@
 namespace SharpProof.Analyzer;
 
-// The rules a request type's FluentValidation validator declares, which a FastEndpoints endpoint
-// enforces on the request it binds. Present means the request has a validator, which FastEndpoints
-// runs in place of the request's DataAnnotations. Properties holds what each property's rules
-// establish. Unknown means the validator is not read exactly, so no property's rules are used.
 internal sealed class FluentRules
 {
     public FluentRules(ImmutableDictionary<string, DeclaredValidation> properties, bool unknown, bool present)
@@ -33,15 +29,8 @@ internal sealed class FluentRules
     }
 }
 
-// Reads the FluentValidation rules of the validator a request type has. Only a validator whose
-// constructor is a chain of RuleFor calls on the request's properties is read exactly. A rule
-// this reader does not understand makes its property opaque, and anything it cannot attribute to a
-// property, such as a call that is not RuleFor, a validator that inherits rules, or a second
-// validator for the same request, makes every property unknown.
 internal static class FluentValidationRules
 {
-    // Index by the constructed request type once per compilation. A missing
-    // key means no validator, while null means multiple distinct validators.
     private static readonly ConditionalWeakTable<Compilation, Dictionary<ITypeSymbol, INamedTypeSymbol?>> Validators = new();
 
     internal static FluentRules ForRequest(Compilation compilation, ITypeSymbol request)
@@ -75,8 +64,6 @@ internal static class FluentValidationRules
                     continue;
                 }
 
-                // FastEndpoints.Validator<T> can itself derive from AbstractValidator<T>.
-                // Multiple paths and partial declarations of the same class count once.
                 for (var current = type.BaseType; current is not null; current = current.BaseType)
                 {
                     if (current.TypeArguments.Length != 1 || !IsValidatorBase(current))
@@ -106,7 +93,6 @@ internal static class FluentValidationRules
             NamespaceNames.Of(type.ContainingNamespace) is "FluentValidation" or "FastEndpoints";
     }
 
-    // A validator that derives from another validator inherits rules this reader does not read.
     private static bool HasUnknownBase(INamedTypeSymbol validator)
     {
         var current = validator.BaseType;
@@ -124,7 +110,6 @@ internal static class FluentValidationRules
         var unknown = HasUnknownBase(validator);
         foreach (var reference in validator.DeclaringSyntaxReferences)
         {
-            // A declaration this compilation cannot read leaves the validator unknown.
             var read = false;
             if (reference.GetSyntax() is ClassDeclarationSyntax declaration &&
                 AnalyzedTrees.TryGetSemanticModel(compilation, reference.SyntaxTree, out var model) &&
@@ -143,8 +128,6 @@ internal static class FluentValidationRules
         return new FluentRules(rules.ToImmutableDictionary(StringComparer.Ordinal), unknown, present: true);
     }
 
-    // Reads each statement of a constructor. A statement that is neither a rule nor a cascade mode
-    // setting makes the constructor unread, and the validator unknown.
     private static bool ReadConstructor(
         SemanticModel model,
         ConstructorDeclarationSyntax constructor,
@@ -169,7 +152,6 @@ internal static class FluentValidationRules
         return true;
     }
 
-    // A cascade mode decides whether later rules run after a failure, not which values pass them.
     private static bool IsCascadeModeAssignment(StatementSyntax statement)
     {
         return statement is ExpressionStatementSyntax
@@ -178,8 +160,6 @@ internal static class FluentValidationRules
         };
     }
 
-    // Reads one chain, RuleFor(x => x.Property) followed by its methods, into the property's rules.
-    // A chain whose property cannot be read exactly returns false.
     private static bool ReadRule(
         SemanticModel model,
         InvocationExpressionSyntax call,
@@ -216,14 +196,11 @@ internal static class FluentValidationRules
         return true;
     }
 
-    // What one method of a rule chain establishes. A method this reader does not know is opaque,
-    // so the property is not compared.
     private static DeclaredValidation Method(SemanticModel model, InvocationExpressionSyntax call, bool integral)
     {
         var name = CallName(call);
         var arguments = call.ArgumentList.Arguments;
 
-        // These change a rule's message, name, or error code, not the values it admits.
         if (name is "WithMessage" or "WithName" or "OverridePropertyName" or "WithErrorCode")
         {
             return DeclaredValidation.None;
@@ -234,7 +211,6 @@ internal static class FluentValidationRules
             return arguments.Count == 0 ? new DeclaredValidation(true, null, null, false) : DeclaredValidation.Opaque;
         }
 
-        // A numeric rule states bounds only on an integral property; on any other it is not read.
         if (!integral)
         {
             return DeclaredValidation.Opaque;
@@ -287,7 +263,6 @@ internal static class FluentValidationRules
         return true;
     }
 
-    // The method a chain link calls, by its simple name, whether it is called on a receiver or alone.
     private static string? CallName(InvocationExpressionSyntax call)
     {
         return call.Expression switch

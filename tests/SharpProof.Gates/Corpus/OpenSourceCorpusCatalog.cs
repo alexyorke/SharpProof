@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
@@ -28,11 +27,11 @@ internal static class OpenSourceCorpusCatalog
         OpenSourceCorpusDocument,
         ValidationResult> ParsedFiles = new();
 
-    internal static OpenSourceCorpusDocument Load(string repositoryRoot)
+    internal static async Task<OpenSourceCorpusDocument> LoadAsync(string repositoryRoot, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(repositoryRoot);
         var corpusDirectory = GetCorpusDirectory(repositoryRoot);
-        CorpusFileTransaction.Recover(corpusDirectory);
+        await CorpusFileTransaction.RecoverAsync(corpusDirectory, cancellationToken).ConfigureAwait(false);
         var manifestPath = Path.Combine(corpusDirectory, "oss-methods.json");
         if (!File.Exists(manifestPath))
         {
@@ -41,10 +40,10 @@ internal static class OpenSourceCorpusCatalog
         }
 
         var document = JsonSerializer.Deserialize<OpenSourceCorpusDocument>(
-                File.ReadAllText(manifestPath),
+                await File.ReadAllTextAsync(manifestPath, cancellationToken).ConfigureAwait(false),
                 JsonOptions) ??
             throw new InvalidDataException("The OSS corpus manifest is empty.");
-        ParsedFiles.Add(document, Validate(document, corpusDirectory));
+        ParsedFiles.Add(document, await ValidateAsync(document, corpusDirectory, cancellationToken).ConfigureAwait(false));
         return document;
     }
 
@@ -124,7 +123,6 @@ internal static class OpenSourceCorpusCatalog
         return Path.Combine(GetCorpusDirectory(repositoryRoot), "sources.json");
     }
 
-    // Every source's files parse with that source's preprocessor symbols.
     internal static CSharpParseOptions GetParseOptions(
         OpenSourceCorpusCompilationOptions options)
     {
@@ -134,8 +132,6 @@ internal static class OpenSourceCorpusCatalog
             : AnalyzerGateHost.ParseOptions.WithPreprocessorSymbols(options.PreprocessorSymbols);
     }
 
-    // Documents built by tests may omit their source entries; those files
-    // compile with the default options.
     internal static OpenSourceCorpusCompilationOptions GetCompilationOptions(
         OpenSourceCorpusDocument document,
         string sourceId)
@@ -176,9 +172,10 @@ internal static class OpenSourceCorpusCatalog
             .Trim();
     }
 
-    private static ValidationResult Validate(
+    private static async Task<ValidationResult> ValidateAsync(
         OpenSourceCorpusDocument document,
-        string corpusDirectory)
+        string corpusDirectory,
+        CancellationToken cancellationToken)
     {
         if (document.SchemaVersion != SchemaVersion)
         {
@@ -218,7 +215,7 @@ internal static class OpenSourceCorpusCatalog
 
         foreach (var source in document.Sources)
         {
-            ValidateSource(source, corpusDirectory);
+            await ValidateSourceAsync(source, corpusDirectory, cancellationToken).ConfigureAwait(false);
         }
 
         var fileBuilder = ImmutableDictionary.CreateBuilder<string, CompilationUnitSyntax>(StringComparer.Ordinal);
@@ -470,13 +467,10 @@ internal static class OpenSourceCorpusCatalog
         return matches[0];
     }
 
-    [SuppressMessage(
-        "Globalization",
-        "CA1308:Normalize strings to uppercase",
-        Justification = "Checked-in corpus manifests publish SHA-256 values in lowercase hexadecimal.")]
-    private static void ValidateSource(
+    private static async Task ValidateSourceAsync(
         OpenSourceCorpusSource source,
-        string corpusDirectory)
+        string corpusDirectory,
+        CancellationToken cancellationToken)
     {
         if (!Uri.TryCreate(
                 source.Repository,
@@ -502,7 +496,7 @@ internal static class OpenSourceCorpusCatalog
                 $"{string.Join(" and ", AllowedLicenses)} only.");
         }
 
-        ValidateCopiedFile(corpusDirectory, source.Id, "license", source.LicenseFile, source.LicenseSha256);
+        await ValidateCopiedFileAsync(corpusDirectory, source.Id, "license", source.LicenseFile, source.LicenseSha256, cancellationToken).ConfigureAwait(false);
         if (source.NoticeFiles.IsDefault || source.NoticeFiles.Any(static notice => notice is null))
         {
             throw new InvalidDataException(
@@ -511,7 +505,7 @@ internal static class OpenSourceCorpusCatalog
 
         foreach (var notice in source.NoticeFiles)
         {
-            ValidateCopiedFile(corpusDirectory, source.Id, "notice", notice.File, notice.Sha256);
+            await ValidateCopiedFileAsync(corpusDirectory, source.Id, "notice", notice.File, notice.Sha256, cancellationToken).ConfigureAwait(false);
         }
 
         ValidateCompilationOptions(source.Id, source.Compilation);
@@ -534,16 +528,13 @@ internal static class OpenSourceCorpusCatalog
         }
     }
 
-    [SuppressMessage(
-        "Globalization",
-        "CA1308:Normalize strings to uppercase",
-        Justification = "Checked-in corpus manifests publish SHA-256 values in lowercase hexadecimal.")]
-    private static void ValidateCopiedFile(
+    private static async Task ValidateCopiedFileAsync(
         string corpusDirectory,
         string sourceId,
         string kind,
         string relativePath,
-        string expectedSha256)
+        string expectedSha256,
+        CancellationToken cancellationToken)
     {
         ValidateRelativePath(relativePath, $"source {sourceId} {kind}");
         var path = Path.GetFullPath(
@@ -555,7 +546,7 @@ internal static class OpenSourceCorpusCatalog
                 $"OSS corpus source {sourceId} {kind} file is missing.");
         }
 
-        var actualHash = HashEncoding.ComputeSha256Hex((File.ReadAllBytes(path)).ToImmutableArray());
+        var actualHash = HashEncoding.ComputeSha256Hex((await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false)).ToImmutableArray());
         if (!string.Equals(
                 actualHash,
                 expectedSha256,

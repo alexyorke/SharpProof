@@ -1,6 +1,5 @@
 namespace SharpProof.Ir;
 
-// A declaration reference, never a producer-supplied numeric verdict.
 internal sealed class ResourceMetadataReference
 {
     internal string WitnessIdentifier { get; }

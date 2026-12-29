@@ -27,14 +27,9 @@ internal static partial class CSharpOperationSemantics
     {
         return type?.SpecialType is SpecialType.System_Object or SpecialType.System_String ||
             type?.TypeKind is TypeKind.Class or TypeKind.Interface or TypeKind.Delegate ||
-            // Arrays of arrays stay closed. Reads of non-scalar elements, and of
-            // any multidimensional array, are approximations.
             type is IArrayTypeSymbol array && array.ElementType is not IArrayTypeSymbol && IsValueDomain(array.ElementType);
     }
 
-    // An implicit conversion from a class, interface, array or delegate to a base
-    // class or interface (an IEnumerator<T> to IDisposable) keeps the
-    // reference and never throws.
     internal static IConversionOperation? ReferenceUpcast(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
@@ -48,10 +43,6 @@ internal static partial class CSharpOperationSemantics
         } conversion ? conversion : null;
     }
 
-    // `(Derived)value` between class or interface types, including to string
-    // and compiler-generated foreach downcasts, keeps the reference.
-    // A non-null value of another runtime type throws InvalidCastException;
-    // whether the value fits is unknown to the IR, so `fits` is approximated.
     internal static IConversionOperation? ReferenceDowncast(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
@@ -78,11 +69,6 @@ internal static partial class CSharpOperationSemantics
         return new(factory.Cast(type, operand), [new(IrExceptionKind.InvalidCast, fails)], FrontendSubsetClassification.Exact);
     }
 
-    // A constructed signature type may differ from its declaration (a generic
-    // container's type arguments). Class, interface, delegate and
-    // type-parameter values are all references, so a cast bridges them (a
-    // `Func<T, bool>` parameter receives a `Func<int, bool>`); any other type
-    // must match.
     internal static bool SharesValueDomain(ITypeSymbol constructed, ITypeSymbol declared)
     {
         constructed = RepositoryParameterGuard.NotNull(constructed, nameof(constructed));
@@ -97,8 +83,6 @@ internal static partial class CSharpOperationSemantics
         }
     }
 
-    // An implicit reference conversion keeps the same reference. Boxing is a
-    // caller conversion and must remain visible even for an opaque callee.
     internal static IOperation OpaqueArgument(IOperation value)
     {
         if (value is not IConversionOperation { IsImplicit: true, OperatorMethod: null, Conversion.IsImplicit: true } conversion)
@@ -125,24 +109,12 @@ internal static partial class CSharpOperationSemantics
         return IsScalar(type) || IsReferenceDomain(type) || IsOpaqueDomain(type);
     }
 
-    // Type-parameter and non-scalar struct values are opaque: they may be
-    // stored, passed, returned and given to opaque calls, but no operator,
-    // conversion or field read applies without independent compiler evidence.
-    // A reference-constrained T can preserve identity through an implicit CLR
-    // reference conversion; this grants no value-type boxing or user operator.
-    // Opaque-enabled body defaults
-    // produce approximated values without invoking a constructor. Only opaque calls
-    // can observe a struct's contents, so a call that mutates it through
-    // `this` changes nothing the IR can read.
     internal static bool IsOpaqueDomain(ITypeSymbol? type)
     {
         return type is ITypeParameterSymbol ||
             type is { IsValueType: true, TypeKind: TypeKind.Struct or TypeKind.Enum } && !IsScalar(type);
     }
 
-    // A type test on a type-parameter value runs no user code and cannot
-    // throw. Its result is unknown to the IR. A fixed tested type can avoid
-    // boxing, while an open tested type may require a box for a value-type T.
     internal static IOperation? OpaqueTypeTestOperand(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
@@ -175,19 +147,13 @@ internal static partial class CSharpOperationSemantics
         };
     }
 
-    // Only already-admitted type tests participate. A known-reference value
-    // never needs a boxing allocation, regardless of the tested type.
     internal static bool OpaqueTypeTestMayAllocate(IOperation operation, Compilation? compilation, Action? spend = null)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         var test = OpaqueTypeTest(operation);
-        // The boxing check needs a tested type and a type parameter that can hold a value type.
         if (test?.Operand.Type is not ITypeParameterSymbol { IsReferenceType: false } operandType ||
             test.Value.TestedType is not { } testedType)
         { return false; }
-        // When the value converts implicitly to the tested type, the compiler
-        // emits only `box; ldnull; cgt.un`. A Debug build's JIT does not fold
-        // that box, so the test allocates for a value-type T.
         if (compilation is not Microsoft.CodeAnalysis.CSharp.CSharpCompilation csharp ||
             csharp.Options.OptimizationLevel != OptimizationLevel.Release &&
                 csharp.ClassifyConversion(operandType, testedType) is { IsImplicit: true, IsBoxing: true })
@@ -201,8 +167,6 @@ internal static partial class CSharpOperationSemantics
             { return true; }
             if (visited.TryGetValue(current, out var open))
             { return open; }
-            // An unexpected cycle or unclassified type must not prove that
-            // boxing is absent. Completed closed nodes replace this sentinel.
             visited[current] = true;
             open = current switch
             {
@@ -216,8 +180,6 @@ internal static partial class CSharpOperationSemantics
             visited[current] = open;
             return open;
         }
-        // `isinst Nullable<X>` consumes the boxed value, so no JIT folds the
-        // box: a Nullable T with a value allocates even in Release.
         return testedType.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T ||
             ContainsOpenType(testedType, 0);
     }
@@ -237,8 +199,6 @@ internal static partial class CSharpOperationSemantics
         };
     }
 
-    // Total IR models a string or single-dimensional array as a sequence; a
-    // multidimensional array stays an opaque reference without one.
     internal static bool IsLength(IPropertyReferenceOperation property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
@@ -248,7 +208,6 @@ internal static partial class CSharpOperationSemantics
             CompilerIdentityBridge.IsIntrinsicSequenceLength(property);
     }
 
-    // The framework's static string.Equals(string, string): content equality.
     internal static bool IsObjectReferenceEquals(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -270,8 +229,6 @@ internal static partial class CSharpOperationSemantics
                 parameter.Type.SpecialType == SpecialType.System_String);
     }
 
-    // The framework's instance string.Equals(string): content equality, with a
-    // NullReference fault on a null receiver once the argument is evaluated.
     internal static bool IsStringInstanceEqualsCall(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -314,22 +271,14 @@ internal static partial class CSharpOperationSemantics
         return sameReferences || referenceAndNull ? (left, right) : (operation.LeftOperand, operation.RightOperand);
     }
 
-    // A target-typed `new(arguments)` converts the object it creates to the
-    // type it creates: the conversion keeps the reference. With an object
-    // initializer the control-flow graph captures the creation, runs the
-    // initializer's assignments on the capture, and converts the captured
-    // reference instead.
     internal static bool IsTargetTypedCreation(IConversionOperation conversion)
     {
         conversion = RepositoryParameterGuard.NotNull(conversion, nameof(conversion));
-        return conversion.Operand is IObjectCreationOperation or IFlowCaptureReferenceOperation &&
+        return conversion.Operand is IObjectCreationOperation or IDelegateCreationOperation or IFlowCaptureReferenceOperation &&
             Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(conversion).IsObjectCreation &&
             SymbolEqualityComparer.Default.Equals(conversion.Type, conversion.Operand.Type);
     }
 
-    // A target-typed `switch` or `?:` whose arms have no common type converts
-    // each arm to the target; the control-flow graph then puts a conversion of
-    // the merged value to that same type over it, which keeps the reference.
     private static bool IsTargetTypedBranch(IConversionOperation conversion)
     {
         var kind = Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(conversion);
@@ -344,16 +293,12 @@ internal static partial class CSharpOperationSemantics
         if (operation is IPropertyReferenceOperation property && IsLength(property))
         {
             var receiver = operands[0];
-            // A vector's Int32 length widens exactly for Array.LongLength.
             var length = factory.Length(receiver);
             return new(property.Type?.SpecialType == SpecialType.System_Int64
                     ? factory.Cast(factory.GetOrCreateIntegerType(64, true), length) : length,
                 [new(IrExceptionKind.NullReference, factory.Binary(IrBinaryOperator.Equal, receiver, factory.Null(receiver.Type)))],
                 FrontendSubsetClassification.Exact);
         }
-        // A target-typed `new(arguments)` of a modeled struct, or an identity
-        // conversion of one, keeps the value: the same object, or null for
-        // default(S).
         if (operation is IConversionOperation { OperatorMethod: null } structConversion && IsModeledStruct(operation.Type) &&
             (structConversion.Conversion.IsIdentity || IsTargetTypedCreation(structConversion)) &&
             operands[0].Type == new RoslynTypeMapper(factory).GetTypeId(operation.Type))
@@ -361,16 +306,12 @@ internal static partial class CSharpOperationSemantics
         if (operation is IConversionOperation conversion && IsReferenceDomain(operation.Type))
         {
             var target = new RoslynTypeMapper(factory).GetTypeId(operation.Type);
-            // Converting a modeled struct to a reference type boxes it, which
-            // yields a new object even for default(S), modeled as null.
             if (conversion.OperatorMethod == null && (operands[0] is IrNullTerm &&
                     !IsModeledStruct(conversion.Operand.Type) ||
                     (conversion.Conversion.IsIdentity || IsTargetTypedCreation(conversion) || IsTargetTypedBranch(conversion)) && operands[0].Type == target))
             {
                 return Exact(operands[0] is IrNullTerm ? factory.Null(target) : operands[0]);
             }
-            // An implicit CLR reference conversion to object preserves identity,
-            // including array references used by pure ReferenceEquals clauses.
             if (target == factory.ObjectType && conversion is
                 { OperatorMethod: null, Conversion: { IsImplicit: true, IsReference: true } } &&
                 factory.GetTypeInfo(operands[0].Type).Kind is IrTypeKind.Reference or IrTypeKind.Sequence or IrTypeKind.String)
@@ -386,12 +327,8 @@ internal static partial class CSharpOperationSemantics
             { left = factory.Null(right.Type); }
             if (right is IrNullTerm && left.Type != right.Type)
             { right = factory.Null(left.Type); }
-            // Delegate equality compares invocation lists, not object identity.
-            // A comparison with null still tests the delegate reference itself.
             if (IsUnmodeledDelegateEquality(binary) && left is not IrNullTerm && right is not IrNullTerm)
             { return Fail(factory, FrontendAbstention.UnsupportedOperationKind); }
-            // `string == string` compares content; operands typed object
-            // compare references.
             if (!binary.IsLifted && left is not IrNullTerm && right is not IrNullTerm &&
                 binary.OperatorKind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals &&
                 binary.LeftOperand.Type?.SpecialType == SpecialType.System_String &&
@@ -419,9 +356,6 @@ internal static partial class CSharpOperationSemantics
         return null;
     }
 
-    // A clause describes a concatenation's text. Its term cannot distinguish
-    // separate evaluations or the buffered overload's allocation, so it cannot
-    // establish identity even against a non-null operand. Bodies hold results in variables.
     internal static bool ComparesComputedStrings(IrFactory factory, IrTerm left, IrTerm right)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
@@ -434,8 +368,6 @@ internal static partial class CSharpOperationSemantics
             return operand.Type != factory.StringType && CarriesConcat(operand);
         }
 
-        // Only the selected value carries identity. A conditional test can
-        // read concatenated text without returning the concatenation.
         static bool CarriesConcat(IrTerm term)
         {
             return term switch

@@ -2,15 +2,11 @@ using System.Runtime.CompilerServices;
 
 namespace SharpProof.Frontend;
 
-// What mapping a type needs from its symbol alone: whether it is a closed sealed class and
-// the chain of closed classes it derives from. A symbol fixes both, and every method that
-// maps the type asked again, each with its own work budget and timer. One answer per symbol
-// is shared. A check that is cancelled stores nothing, so another request computes it again.
 internal sealed class RoslynTypeShape
 {
     private static readonly ConditionalWeakTable<ITypeSymbol, RoslynTypeShape> s_shapes = new();
 
-    private RoslynTypeShape(bool closedSealed, ImmutableArray<INamedTypeSymbol> /* SPINT001: all values valid - the default array is an empty chain */ chain)
+    private RoslynTypeShape(bool closedSealed, ImmutableArray<INamedTypeSymbol> chain)
     {
         ClosedSealed = closedSealed;
         Chain = chain;
@@ -18,8 +14,6 @@ internal sealed class RoslynTypeShape
 
     internal bool ClosedSealed { get; }
 
-    // From the type up to its first ancestor below object; empty when the type is not a closed
-    // class or the chain is too long, reaches a framework type or has no base.
     internal ImmutableArray<INamedTypeSymbol> Chain { get; }
 
     internal static RoslynTypeShape Of(ITypeSymbol type)

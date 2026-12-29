@@ -22,6 +22,7 @@ internal sealed class IrTypeMetadataAndDefaultControls
             (Type: reference, Kind: IrTypeKind.Reference, Name: "Widget", Element: (IrTypeId?)null, Width: 0, Signed: false),
             (Type: sequence, Kind: IrTypeKind.Sequence, Name: "bool[]", Element: (IrTypeId?)factory.BooleanType, Width: 0, Signed: false)
         );
+
         using (Assert.EnterMultipleScope())
         {
             foreach (var expected in expectations)
@@ -51,13 +52,25 @@ internal sealed class IrTypeMetadataAndDefaultControls
         var factory = new IrFactory();
         var interpreter = new IrInterpreter(factory);
         var boxed = factory.CreateVariable("boxed", factory.ObjectType);
-        var operand = interpreter.Evaluate(factory.Variable(boxed), global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(boxed, factory.CreateReferenceValue(factory.ObjectType, new object())));
+        var operand = interpreter.Evaluate(
+            factory.Variable(boxed),
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                boxed,
+                factory.CreateReferenceValue(factory.ObjectType, new object())
+            )
+        );
         var boolean = interpreter.EvaluateCastValue(factory.BooleanType, operand);
         var integer = interpreter.EvaluateCastValue(factory.IntegerType, operand);
         var strings = factory.GetOrCreateSequenceType(factory.StringType);
         var variable = factory.CreateVariable("empty", strings);
-        var nullable = interpreter.Evaluate(factory.SequenceAccess(factory.Variable(variable), factory.Integer(0)),
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(variable, factory.CreateSequenceValue(strings, ImmutableArray<IrValue>.Empty)));
+        var nullable = interpreter.Evaluate(
+            factory.SequenceAccess(factory.Variable(variable), factory.Integer(0)),
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                variable,
+                factory.CreateSequenceValue(strings, ImmutableArray<IrValue>.Empty)
+            )
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(boolean.Status, Is.EqualTo(IrEvaluationStatus.Value));

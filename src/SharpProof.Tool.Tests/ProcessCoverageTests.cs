@@ -10,34 +10,54 @@ namespace SharpProof.Tool.Test;
 public sealed class ProcessCoverageTests
 {
     [Test]
-    public void ToolProcessRejectsInvalidBoundariesBeforeStartingAProcess()
+    public async Task ToolProcessRejectsInvalidBoundariesBeforeStartingAProcess()
     {
-        Assert.ThrowsAsync<ArgumentNullException>(new Func<Task>(async () =>
-            _ = await ToolProcess.RunAsync(null!, Path.GetTempPath(), TestContext.CurrentContext.CancellationToken)));
-        Assert.ThrowsAsync<ArgumentException>(new Func<Task>(async () =>
-            _ = await ToolProcess.RunAsync(string.Empty, Path.GetTempPath(), TestContext.CurrentContext.CancellationToken)));
-        Assert.ThrowsAsync<ArgumentNullException>(new Func<Task>(async () =>
-            _ = await ToolProcess.RunAsync("must-not-start", null!, TestContext.CurrentContext.CancellationToken)));
-        Assert.ThrowsAsync<ArgumentException>(new Func<Task>(async () =>
-            _ = await ToolProcess.RunAsync("must-not-start", string.Empty, TestContext.CurrentContext.CancellationToken)));
-        Assert.ThrowsAsync<ArgumentNullException>(new Func<Task>(async () =>
-            _ = await ToolProcess.RunAsync("must-not-start", Path.GetTempPath(), TestContext.CurrentContext.CancellationToken, null!)));
+        await Assert.ThatAsync(
+            async () => _ = await ToolProcess.RunAsync(null!, Path.GetTempPath(), TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentNullException>()
+        );
+        await Assert.ThatAsync(
+            async () => _ = await ToolProcess.RunAsync(string.Empty, Path.GetTempPath(), TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentException>()
+        );
+        await Assert.ThatAsync(
+            async () => _ = await ToolProcess.RunAsync("must-not-start", null!, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentNullException>()
+        );
+        await Assert.ThatAsync(
+            async () => _ = await ToolProcess.RunAsync("must-not-start", string.Empty, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentException>()
+        );
+        await Assert.ThatAsync(
+            async () =>
+                _ = await ToolProcess.RunAsync("must-not-start", Path.GetTempPath(), TestContext.CurrentContext.CancellationToken, null!),
+            Throws.TypeOf<ArgumentNullException>()
+        );
     }
 
     [Test]
-    public void UnavailableExecutablePreservesTheLaunchFailure()
+    public async Task UnavailableExecutablePreservesTheLaunchFailure()
     {
         var command = Path.Combine(Path.GetTempPath(), "sharpproof-absent-" + Guid.NewGuid().ToString("N"));
-        Assert.ThrowsAsync<Win32Exception>(new Func<Task>(async () =>
-            _ = await ToolProcess.RunAsync(command, Path.GetTempPath(), TestContext.CurrentContext.CancellationToken)));
+
+        await Assert.ThatAsync(
+            async () => _ = await ToolProcess.RunAsync(command, Path.GetTempPath(), TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<Win32Exception>()
+        );
     }
 
     [Test]
     public async Task NonzeroExitPreservesStdoutWithoutReturningPrivateDiagnostics()
     {
         RequireLinux();
-        var result = await ToolProcess.RunAsync("/bin/sh", Path.GetTempPath(), TestContext.CurrentContext.CancellationToken,
-            "-c", "printf 'ordinary-output'; printf 'synthetic-private-stderr' >&2; exit 7");
+        var result = await ToolProcess.RunAsync(
+            "/bin/sh",
+            Path.GetTempPath(),
+            TestContext.CurrentContext.CancellationToken,
+            "-c",
+            "printf 'ordinary-output'; printf 'synthetic-private-stderr' >&2; exit 7"
+        );
+
         Assert.That(result.ExitCode, Is.EqualTo(7));
         Assert.That(result.Output, Is.EqualTo("ordinary-output").And.Not.Contain("synthetic-private"));
     }
@@ -46,7 +66,14 @@ public sealed class ProcessCoverageTests
     public async Task EmptyStdoutAndStderrAreValidProcessResults()
     {
         RequireLinux();
-        var result = await ToolProcess.RunAsync("/bin/sh", Path.GetTempPath(), TestContext.CurrentContext.CancellationToken, "-c", "exit 0");
+        var result = await ToolProcess.RunAsync(
+            "/bin/sh",
+            Path.GetTempPath(),
+            TestContext.CurrentContext.CancellationToken,
+            "-c",
+            "exit 0"
+        );
+
         Assert.That(result.ExitCode, Is.Zero);
         Assert.That(result.Output, Is.Empty);
     }
@@ -55,8 +82,17 @@ public sealed class ProcessCoverageTests
     public async Task ArgumentsKeepWhitespaceAndShellMetacharactersLiteral()
     {
         RequireLinux();
-        var result = await ToolProcess.RunAsync("/bin/sh", Path.GetTempPath(), TestContext.CurrentContext.CancellationToken,
-            "-c", "printf '%s\\n' \"$1\" \"$2\"", "argument-check", "value with spaces", "$(literal);\"quoted\"");
+        var result = await ToolProcess.RunAsync(
+            "/bin/sh",
+            Path.GetTempPath(),
+            TestContext.CurrentContext.CancellationToken,
+            "-c",
+            "printf '%s\\n' \"$1\" \"$2\"",
+            "argument-check",
+            "value with spaces",
+            "$(literal);\"quoted\""
+        );
+
         Assert.That(result.ExitCode, Is.Zero);
         Assert.That(result.Output, Is.EqualTo("value with spaces\n$(literal);\"quoted\"\n"));
     }
@@ -65,28 +101,45 @@ public sealed class ProcessCoverageTests
     public async Task OutputAtTheExactLimitIsReturnedWithoutTruncation()
     {
         RequireLinux();
-        var result = await ToolProcess.RunAsync("/bin/sh", Path.GetTempPath(), TestContext.CurrentContext.CancellationToken,
-            "-c", "printf '%16777216s' x");
+        var result = await ToolProcess.RunAsync(
+            "/bin/sh",
+            Path.GetTempPath(),
+            TestContext.CurrentContext.CancellationToken,
+            "-c",
+            "printf '%16777216s' x"
+        );
+
         Assert.That(result.ExitCode, Is.Zero);
         Assert.That(result.Output, Has.Length.EqualTo(ToolProcess.MaximumOutputCharacters));
         Assert.That(result.Output[^1], Is.EqualTo('x'));
     }
 
     [Test]
-    public void ToolDeadlineStopsTheChildAndDoesNotExposeStderr()
+    public async Task ToolDeadlineStopsTheChildAndDoesNotExposeStderr()
     {
         RequireLinux();
-        // Exercise the production 30-second deadline rather than replacing it with caller cancellation.
-        var failure = Assert.ThrowsAsync<IOException>(new Func<Task>(async () =>
-            _ = await ToolProcess.RunAsync("/bin/sh", Path.GetTempPath(), TestContext.CurrentContext.CancellationToken,
-                "-c", "printf 'synthetic-private-timeout-detail' >&2; exec sleep 60")));
-        Assert.That(failure!.Message, Does.Contain("did not finish within 30 seconds").And.Not.Contain("synthetic-private"));
+
+        await Assert.ThatAsync(
+            async () =>
+                _ = await ToolProcess.RunAsync(
+                    "/bin/sh",
+                    Path.GetTempPath(),
+                    TestContext.CurrentContext.CancellationToken,
+                    "-c",
+                    "printf 'synthetic-private-timeout-detail' >&2; exec sleep 60"
+                ),
+            Throws
+                .TypeOf<IOException>()
+                .With.Message.Contains("did not finish within 30 seconds")
+                .And.Message.Not.Contains("synthetic-private")
+        );
     }
 
     [Test]
     public async Task ActualSdkDiscoveryUsesTheSelectedDotnetHost()
     {
         var result = await SdkProbe.ReadAsync(TestContext.CurrentContext.CancellationToken);
+
         Assert.That(Version.TryParse(result.Trim().Split('-')[0], out var version), Is.True);
         Assert.That(version, Is.GreaterThanOrEqualTo(new Version(9, 0, 300)));
     }
@@ -97,29 +150,29 @@ public sealed class ProcessCoverageTests
         RequireLinux();
         using var process = new Process
         {
-            StartInfo = new ProcessStartInfo("/bin/sh")
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true
-            }
+            StartInfo = new ProcessStartInfo("/bin/sh") { UseShellExecute = false, CreateNoWindow = true },
         };
         process.StartInfo.ArgumentList.Add("-c");
         process.StartInfo.ArgumentList.Add("exit 0");
+
         Assert.That(process.Start(), Is.True);
         await process.WaitForExitAsync(TestContext.CurrentContext.CancellationToken);
-        ToolProcess.TerminateAndJoin(process);
+        await ToolProcess.TerminateAndJoinAsync(process, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(process.HasExited, Is.True);
     }
 
     [Test]
-    public void CleanupRejectsAnAbsentProcess()
+    public async Task CleanupRejectsAnAbsentProcess()
     {
-        Assert.Throws<ArgumentNullException>(new Action(() => ToolProcess.TerminateAndJoin(null!)));
+        await Assert.ThatAsync(() => ToolProcess.TerminateAndJoinAsync(null!, TestContext.CurrentContext.CancellationToken), Throws.TypeOf<ArgumentNullException>());
     }
 
     private static void RequireLinux()
     {
         if (!OperatingSystem.IsLinux())
-        { Assert.Ignore("The process workflow runs in the canonical Linux container."); }
+        {
+            Assert.Ignore("The process workflow runs in the canonical Linux container.");
+        }
     }
 }

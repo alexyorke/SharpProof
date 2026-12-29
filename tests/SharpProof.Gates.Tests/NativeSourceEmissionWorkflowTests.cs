@@ -14,12 +14,19 @@ public sealed class NativeSourceEmissionWorkflowTests
     {
         var original = AnalyzerGateHost.CreateCompilation(
             "public static class C { public static int Value() => 42; }",
-            "OrdinarySourceEmission", includeExternalEffectsFixture: false);
+            "OrdinarySourceEmission",
+            includeExternalEffectsFixture: false
+        );
         var compilation = original.WithOptions(original.Options.WithOptimizationLevel(optimization));
-        using var image = NativeSourceEmission.EmitImage(compilation,
-            "The source oracle did not compile: ", TestContext.CurrentContext.CancellationToken);
+        using var image = NativeSourceEmission.EmitImage(
+            compilation,
+            "The source oracle did not compile: ",
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(image.Position, Is.Zero);
         Assert.That(image.Length, Is.GreaterThan(0));
+
         var context = new AssemblyLoadContext("ordinary-source-emission-" + Guid.NewGuid().ToString("N"), isCollectible: true);
         try
         {
@@ -37,15 +44,20 @@ public sealed class NativeSourceEmissionWorkflowTests
     [TestCase("The allocation oracle source did not compile: ")]
     public void OrdinaryCompilerErrorKeepsTheExistingOracleDiagnostic(string prefix)
     {
-        System.ArgumentNullException.ThrowIfNull(prefix);
+        ArgumentNullException.ThrowIfNull(prefix);
+
         var compilation = AnalyzerGateHost.CreateCompilation(
             "public static class C { public static int Value() => MissingValue; }",
-            "OrdinarySourceEmissionError", includeExternalEffectsFixture: false);
+            "OrdinarySourceEmissionError",
+            includeExternalEffectsFixture: false
+        );
 
-        var error = Assert.Throws<InvalidDataException>((Action)(() =>
-        {
-            using var image = NativeSourceEmission.EmitImage(compilation, prefix, TestContext.CurrentContext.CancellationToken);
-        }));
+        var error = Assert.Throws<InvalidDataException>(
+            () =>
+                {
+                    using var image = NativeSourceEmission.EmitImage(compilation, prefix, TestContext.CurrentContext.CancellationToken);
+                }
+        );
 
         Assert.That(error!.Message, Does.StartWith(prefix));
         Assert.That(error.Message, Does.Contain("CS0103"));

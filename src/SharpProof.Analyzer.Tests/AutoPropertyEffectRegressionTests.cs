@@ -32,12 +32,12 @@ public sealed class AutoPropertyEffectRegressionTests
             }
             """,
             "effects",
-            []);
+            []
+        );
 
         Assert.That(diagnostics, Is.Empty);
     }
 
-    // A C# 14 `field` getter with a body runs that body.
     [Test]
     public async Task AFieldGetterWithABodyKeepsItsEffects()
     {
@@ -62,7 +62,8 @@ public sealed class AutoPropertyEffectRegressionTests
             }
             """,
             "effects",
-            []);
+            []
+        );
 
         Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(["SP0002", "SP0002"]));
     }

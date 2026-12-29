@@ -3,14 +3,10 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Scalar instance fields of explicit receivers are modeled: stores carry
-// their values, objects are compared by identity, and Contract.Old reads the
-// fields as the callable entered.
 [TestFixture]
 internal sealed class WorkerVcFieldTests
 {
-    private const string Source =
-        """
+    private const string Source = """
         using SharpProof.Attributes;
         public sealed class Box {
             public int Value;
@@ -72,8 +68,8 @@ internal sealed class WorkerVcFieldTests
     [OneTimeSetUp]
     public async Task Verify()
     {
-        using var project = WorkerTests.TestProject.Create(Source);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await WorkerTests.TestProject.CreateAsync(Source);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         s_response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(s_response.Errors, Is.Empty, string.Join("; ", s_response.Errors.Select(error => error.Code + ": " + error.Message)));
@@ -90,17 +86,20 @@ internal sealed class WorkerVcFieldTests
     [TestCase("EvaluationOrder", WorkerClaimOutcome.Proven)]
     public void FieldsAreModeled(string method, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
+
         var claim = Claim(method);
+
         Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
     }
 
     private static WorkerClaimResult Claim(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var response = s_response!;
         var callable = response.Manifest.Callables.Single(callable =>
-            callable.CallableId.Contains("." + method + "(", StringComparison.Ordinal));
+            callable.CallableId.Contains("." + method + "(", StringComparison.Ordinal)
+        );
         return response.ClaimResults.Single(result => callable.ClaimIds.Contains(result.ClaimId));
     }
 }

@@ -2777,12 +2777,36 @@ public static partial class Inference
             return bound;
         }
 
-        private void ImportNullableConstraints(HmType[] parameters, HmType result)
+        private void ImportNullableConstraints(IMethodSymbol method, HmType[] parameters, HmType result)
         {
+            if (method is null)
+            { throw new ArgumentNullException(nameof(method)); }
             if (parameters is null)
             { throw new ArgumentNullException(nameof(parameters)); }
             if (result is null)
             { throw new ArgumentNullException(nameof(result)); }
+            // Reading a declared string? input records its annotation as a
+            // possible default value too, so find the declared ones by position.
+            var declaredAnnotations = new HashSet<HmType>();
+            void FindDeclared(HmType inferred, HmType declared)
+            {
+                if (inferred is null)
+                { throw new ArgumentNullException(nameof(inferred)); }
+                if (declared is null)
+                { throw new ArgumentNullException(nameof(declared)); }
+                inferred = inferred.Root;
+                declared = declared.Root;
+                if (inferred.Name is CSharpTypes.NullableParameter or CSharpTypes.NullableReference && inferred.Name != declared.Name)
+                { FindDeclared(inferred.Arguments[0], declared); return; }
+                if (inferred.Name != declared.Name || inferred.Arguments.Length != declared.Arguments.Length)
+                { return; }
+                if (inferred.Name == CSharpTypes.NullableReference)
+                { declaredAnnotations.Add(inferred); }
+                for (var i = 0; i < inferred.Arguments.Length; i++)
+                { FindDeclared(inferred.Arguments[i], declared.Arguments[i]); }
+            }
+            for (var i = 0; i < parameters.Length; i++)
+            { FindDeclared(parameters[i], CSharpTypes.Erase(method.Parameters[i].Type)); }
             var visited = new HashSet<HmType>();
             void Visit(HmType type)
             {
@@ -2800,7 +2824,7 @@ public static partial class Inference
                     // unconstrained T? in C# 9 and later. Explicit reference
                     // annotations still require a reference-domain constraint.
                     if (element.IsVariable && (type.Name == CSharpTypes.NullableValue
-                        || !defaultValueAnnotations.Contains(type)
+                        || !defaultValueAnnotations.Contains(type) || declaredAnnotations.Contains(type)
                         || model.SyntaxTree.Options is CSharpParseOptions { LanguageVersion: < LanguageVersion.CSharp9 }))
                     { RequireKeyword(element, type.Name == CSharpTypes.NullableReference ? "class" : "struct"); }
                 }

@@ -98,13 +98,12 @@ internal sealed class IrProgramBuilder(IrFactory factory)
     }
 
     public IrAllocationInstruction Allocate(IrBlockId block, OperationId operation, IrTypeId allocatedType, IrVarId? target = null,
-        IrTerm? length = null, ImmutableArray<IrTerm> /* SPINT001: all values valid - default denotes no array initializers */ initialValues = default)
+        IrTerm? length = null, ImmutableArray<IrTerm> initialValues = default)
     { RepositoryParameterGuard.ThrowIfInvalid(allocatedType.IsDefault, nameof(allocatedType)); RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block)); RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation)); return Append(block, new IrAllocationInstruction(NextInstructionId(), operation, allocatedType, target, length, initialValues)); }
 
     public IrWriteInstruction Write(IrBlockId block, OperationId operation, IrWriteRegion region)
     { RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block)); RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation)); return Append(block, new IrWriteInstruction(NextInstructionId(), operation, region)); }
 
-    // An element or field write with a known owner but no modeled value.
     public IrWriteInstruction Write(IrBlockId block, OperationId operation, IrWriteRegion region, IrTerm sequence)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -113,9 +112,6 @@ internal sealed class IrProgramBuilder(IrFactory factory)
         return Append(block, new IrWriteInstruction(NextInstructionId(), operation, region, sequence));
     }
 
-    // Stores one cell, or every cell in [index, index + length). A range uses
-    // Int32 positions and length. The caller guards nullness and the complete
-    // nonnegative in-bounds interval; replay independently rejects invalid IR.
     public IrWriteInstruction ElementStore(IrBlockId block, OperationId operation, IrTerm sequence, IrTerm index, IrTerm value)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -134,8 +130,6 @@ internal sealed class IrProgramBuilder(IrFactory factory)
             ArgumentNullGuard.NotNull(value, nameof(value)), length));
     }
 
-    // Stores value in receiver's field; the caller has already guarded the
-    // receiver's nullness.
     public IrWriteInstruction FieldStore(IrBlockId block, OperationId operation, IrWriteRegion region, IrTerm receiver,
         IrMemberId field, IrTerm value)
     {
@@ -216,10 +210,8 @@ internal sealed class IrProgramBuilder(IrFactory factory)
                 [.. arguments]));
     }
 
-    // Whether any call was added: a call may run code this body does not hold.
     internal bool HasCall { get; private set; }
 
-    // Variables that such a call may write through a reference.
     internal HashSet<IrVarId> CallWritten { get; } = [];
 
     internal IrCallInstruction CallSnapshot(
@@ -292,7 +284,6 @@ internal sealed class IrProgramBuilder(IrFactory factory)
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
         RepositoryParameterGuard.RequireInitialized(variables.IsDefault, nameof(variables), "Array must be initialized.");
-        // Most havocs name one variable, which needs no set or sort.
         var distinct = variables.Length == 0 || variables.Length == 1 && !variables[0].IsDefault ? variables : variables
             .Distinct()
             .OrderBy(static variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (variable.Value))
@@ -369,38 +360,42 @@ internal sealed class IrProgramBuilder(IrFactory factory)
     internal IrInstruction CloneValidatedInstruction(
         IrBlockId block,
         IrInstruction instruction,
-        IrBlockId /* SPINT001: all values valid - default for non-branching instructions */ targetBlock = default,
-        IrBlockId /* SPINT001: all values valid - default for non-branching instructions */ falseBlock = default)
+        IrBlockId targetBlock = default,
+        IrBlockId falseBlock = default,
+        IrInstructionMap? copy = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         instruction = RepositoryParameterGuard.NotNull(instruction, nameof(instruction));
         EnsureMutable();
         var id = NextInstructionId();
+        copy ??= IrInstructionMap.Identity;
+        var site = copy.Site(instruction.Operation);
         IrInstruction cloned = instruction switch
         {
             IrAllocationInstruction allocation =>
-                new IrAllocationInstruction(id, allocation.Operation, allocation.AllocatedType, allocation.Target, allocation.Length, allocation.InitialValues),
+                new IrAllocationInstruction(id, site, allocation.AllocatedType, copy.Variable(allocation.Target),
+                    copy.Optional(allocation.Length), copy.Terms(allocation.InitialValues)),
             IrLockInstruction synchronization =>
-                new IrLockInstruction(id, synchronization.Operation, synchronization.Receiver),
+                new IrLockInstruction(id, site, copy.Term(synchronization.Receiver)),
             IrWriteInstruction { Target: { } stored, Field: null, Index: { } index, Value: { } value } write =>
-                new IrWriteInstruction(id, write.Operation, stored, index, value, write.Length),
+                new IrWriteInstruction(id, site, copy.Term(stored), copy.Term(index), copy.Term(value), copy.Optional(write.Length)),
             IrWriteInstruction { Target: { } storedReceiver, Field: { } field, Value: { } value } write =>
-                new IrWriteInstruction(id, write.Operation, write.Region, storedReceiver, field, value, write.Index),
+                new IrWriteInstruction(id, site, write.Region, copy.Term(storedReceiver), field, copy.Term(value), copy.Optional(write.Index)),
             IrWriteInstruction { Target: { } named, Value: null } write =>
-                new IrWriteInstruction(id, write.Operation, write.Region, named),
+                new IrWriteInstruction(id, site, write.Region, copy.Term(named)),
             IrWriteInstruction write =>
-                new IrWriteInstruction(id, write.Operation, write.Region),
+                new IrWriteInstruction(id, site, write.Region),
             IrHavocInstruction havoc =>
-                new IrHavocInstruction(id, havoc.Operation, havoc.HavocKind, havoc.Variables, havoc.Origin),
+                new IrHavocInstruction(id, site, havoc.HavocKind, copy.Variables(havoc.Variables), havoc.Origin),
             IrCallInstruction call => CloneCall(id, call),
             IrBranchInstruction branch =>
-                new IrBranchInstruction(id, branch.Operation, branch.Condition, targetBlock, falseBlock),
-            IrGotoInstruction go =>
-                new IrGotoInstruction(id, go.Operation, targetBlock),
+                new IrBranchInstruction(id, site, copy.Term(branch.Condition), targetBlock, falseBlock),
+            IrGotoInstruction =>
+                new IrGotoInstruction(id, site, targetBlock),
             IrThrowInstruction thrown =>
-                new IrThrowInstruction(id, thrown.Operation, thrown.ExceptionKind, targetBlock),
-            IrExceptionalExitInstruction exceptional =>
-                new IrExceptionalExitInstruction(id, exceptional.Operation),
+                new IrThrowInstruction(id, site, thrown.ExceptionKind, targetBlock),
+            IrExceptionalExitInstruction =>
+                new IrExceptionalExitInstruction(id, site),
             _ => throw new ArgumentException("Instruction kind cannot be cloned directly.", nameof(instruction))
         };
         return AppendValidated(block, cloned);
@@ -408,7 +403,8 @@ internal sealed class IrProgramBuilder(IrFactory factory)
         IrCallInstruction CloneCall(IrInstructionId instructionId, IrCallInstruction call)
         {
             HasCall = true;
-            return new IrCallInstruction(instructionId, call.Operation, call.Target, call.Member, call.Receiver, call.Arguments);
+            return new IrCallInstruction(instructionId, site, copy.Variable(call.Target), call.Member,
+                copy.Optional(call.Receiver), copy.Terms(call.Arguments));
         }
     }
 
@@ -797,7 +793,6 @@ internal sealed class IrProgramBuilder(IrFactory factory)
     {
         internal IrBlockId Id { get; } = (id.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(id)) : id);
         internal IrStringId? Name { get; } = name;
-        // Most blocks hold a few instructions, fewer than a builder's default room.
         internal ImmutableArray<IrInstruction>.Builder Instructions { get; } = ImmutableArray.CreateBuilder<IrInstruction>(capacity);
 
         internal IrBasicBlock Freeze()
@@ -807,4 +802,45 @@ internal sealed class IrProgramBuilder(IrFactory factory)
                 : Instructions.ToImmutable());
         }
     }
+}
+
+internal sealed class IrInstructionMap
+{
+    internal static readonly IrInstructionMap Identity = new([], [], []);
+
+    private readonly Dictionary<IrVarId, IrVarId> _variables;
+    private readonly Dictionary<OperationId, OperationId> _operations;
+    private readonly Dictionary<IrId, IrTerm> _terms;
+
+    internal IrInstructionMap(Dictionary<IrVarId, IrVarId> variables, Dictionary<OperationId, OperationId> operations,
+        Dictionary<IrId, IrTerm> terms)
+    {
+        _variables = RepositoryParameterGuard.NotNull(variables, nameof(variables));
+        _operations = RepositoryParameterGuard.NotNull(operations, nameof(operations));
+        _terms = RepositoryParameterGuard.NotNull(terms, nameof(terms));
+    }
+
+    internal IrVarId Variable(IrVarId variable)
+    { return _variables.TryGetValue(variable, out var copied) ? copied : variable; }
+
+    internal IrVarId? Variable(IrVarId? variable)
+    { return variable is { } present ? Variable(present) : null; }
+
+    internal IrTerm Term(IrTerm term)
+    {
+        term = RepositoryParameterGuard.NotNull(term, nameof(term));
+        return _terms.TryGetValue(term.Id, out var copied) ? copied : term;
+    }
+
+    internal IrTerm? Optional(IrTerm? term)
+    { return term == null ? null : Term(term); }
+
+    internal ImmutableArray<IrTerm> Terms(ImmutableArray<IrTerm> terms)
+    { return this == Identity || terms.IsDefaultOrEmpty ? terms : [.. terms.Select(Term)]; }
+
+    internal ImmutableArray<IrVarId> Variables(ImmutableArray<IrVarId> variables)
+    { return this == Identity || variables.IsDefaultOrEmpty ? variables : [.. variables.Select(Variable)]; }
+
+    internal OperationId Site(OperationId site)
+    { return _operations.TryGetValue(site, out var copied) ? copied : site; }
 }

@@ -10,44 +10,46 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class RoslynSymbolFactsCompilerSymbolTests
 {
-    private const string CSharpSource = """
-    public class Box<T> { }
-    public sealed class Derived : Box<int> { }
-    public sealed class Other { }
-    public interface IMarker { }
-    public sealed class Implementer : IMarker { }
-    public class Constrained<T> where T : Box<int> { }
-    public static class Probe
-    {
-        public static bool Target() => typeof(Derived).BaseType == typeof(Box<int>) &&
-            !typeof(Box<string>).IsAssignableFrom(typeof(Derived)) &&
-            typeof(IMarker).IsAssignableFrom(typeof(Implementer));
-    }
-    """ + "\n";
+    private const string CSharpSource =
+        """
+            public class Box<T> { }
+            public sealed class Derived : Box<int> { }
+            public sealed class Other { }
+            public interface IMarker { }
+            public sealed class Implementer : IMarker { }
+            public class Constrained<T> where T : Box<int> { }
+            public static class Probe
+            {
+                public static bool Target() => typeof(Derived).BaseType == typeof(Box<int>) &&
+                    !typeof(Box<string>).IsAssignableFrom(typeof(Derived)) &&
+                    typeof(IMarker).IsAssignableFrom(typeof(Implementer));
+            }
+            """ + "\n";
 
-    private const string VisualBasicSource = """
-    Public Class Box(Of T)
-    End Class
-    Public NotInheritable Class Derived
-        Inherits Box(Of Integer)
-    End Class
-    Public NotInheritable Class Other
-    End Class
-    Public Interface IMarker
-    End Interface
-    Public NotInheritable Class Implementer
-        Implements IMarker
-    End Class
-    Public Class Constrained(Of T As Box(Of Integer))
-    End Class
-    Public Class Probe
-        Public Shared Function Target() As Boolean
-            Return GetType(Derived).BaseType Is GetType(Box(Of Integer)) AndAlso
-                Not GetType(Box(Of String)).IsAssignableFrom(GetType(Derived)) AndAlso
-                GetType(IMarker).IsAssignableFrom(GetType(Implementer))
-        End Function
-    End Class
-    """ + "\n";
+    private const string VisualBasicSource =
+        """
+            Public Class Box(Of T)
+            End Class
+            Public NotInheritable Class Derived
+                Inherits Box(Of Integer)
+            End Class
+            Public NotInheritable Class Other
+            End Class
+            Public Interface IMarker
+            End Interface
+            Public NotInheritable Class Implementer
+                Implements IMarker
+            End Class
+            Public Class Constrained(Of T As Box(Of Integer))
+            End Class
+            Public Class Probe
+                Public Shared Function Target() As Boolean
+                    Return GetType(Derived).BaseType Is GetType(Box(Of Integer)) AndAlso
+                        Not GetType(Box(Of String)).IsAssignableFrom(GetType(Derived)) AndAlso
+                        GetType(IMarker).IsAssignableFrom(GetType(Implementer))
+                End Function
+            End Class
+            """ + "\n";
 
     [TestCase("CSharp", "null-base")]
     [TestCase("CSharp", "null-type")]
@@ -93,18 +95,29 @@ public sealed class RoslynSymbolFactsCompilerSymbolTests
     {
         ArgumentNullException.ThrowIfNull(language);
         ArgumentNullException.ThrowIfNull(relation);
+
         Compilation compilation = language switch
         {
-            "CSharp" => CSharpCompilation.Create("SymbolFactsCSharp",
-                [CSharpSyntaxTree.ParseText(CSharpSource, path: "symbol-facts.cs")], TestMetadataReferences.Platform,
-                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)),
-            "VisualBasic" => VisualBasicCompilation.Create("SymbolFactsVisualBasic",
-                [VisualBasicSyntaxTree.ParseText(VisualBasicSource, path: "symbol-facts.vb")], TestMetadataReferences.Platform,
-                new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optionStrict: OptionStrict.On,
-                    optimizationLevel: OptimizationLevel.Release)),
+            "CSharp" => CSharpCompilation.Create(
+                "SymbolFactsCSharp",
+                [CSharpSyntaxTree.ParseText(CSharpSource, path: "symbol-facts.cs")],
+                TestMetadataReferences.Platform,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
+            ),
+            "VisualBasic" => VisualBasicCompilation.Create(
+                "SymbolFactsVisualBasic",
+                [VisualBasicSyntaxTree.ParseText(VisualBasicSource, path: "symbol-facts.vb")],
+                TestMetadataReferences.Platform,
+                new VisualBasicCompilationOptions(
+                    OutputKind.DynamicallyLinkedLibrary,
+                    optionStrict: OptionStrict.On,
+                    optimizationLevel: OptimizationLevel.Release
+                )
+            ),
             _ => throw new ArgumentOutOfRangeException(nameof(language)),
         };
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        CompilationAssert.NoErrors(compilation);
         Assert.That(typeof(RoslynSymbolFacts).Assembly.GetName().Name, Is.EqualTo("SharpProof.Frontend"));
 
         var box = RequiredType(compilation, "Box`1");
@@ -116,6 +129,7 @@ public sealed class RoslynSymbolFactsCompilerSymbolTests
         var boxInt = box.Construct(compilation.GetSpecialType(SpecialType.System_Int32));
         var boxString = box.Construct(compilation.GetSpecialType(SpecialType.System_String));
         var parameter = constrained.TypeParameters.Single();
+
         Assert.That(boxInt.IsDefinition, Is.False);
         Assert.That(SymbolEqualityComparer.Default.Equals(boxInt.OriginalDefinition, box), Is.True);
         Assert.That(SymbolEqualityComparer.Default.Equals(boxInt, boxString), Is.False);
@@ -154,18 +168,20 @@ public sealed class RoslynSymbolFactsCompilerSymbolTests
         };
 
         var (type, possibleBase, includeSelf, compareDefinitions, expected) = selection;
-        // This query follows named-type BaseType links, not interface or constraint assignability.
+
         Assert.That(RoslynSymbolFacts.IsOrDerivesFrom(type, possibleBase, includeSelf, compareDefinitions), Is.EqualTo(expected));
+
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+
+        CompilationAssert.EmitSucceeded(emitted);
         image.Position = 0;
         var runtime = new AssemblyLoadContext("SymbolFacts" + language + relation, isCollectible: true);
         try
         {
             var assembly = runtime.LoadFromStream(image);
             var target = assembly.GetType("Probe", throwOnError: true)!.GetMethod("Target")!;
-            Assert.That(target.Invoke(null, null), Is.EqualTo(true));
+            Assert.That(target.Invoke(null, null), Is.True);
         }
         finally
         {
@@ -175,8 +191,8 @@ public sealed class RoslynSymbolFactsCompilerSymbolTests
 
     private static INamedTypeSymbol RequiredType(Compilation compilation, string metadataName)
     {
-        System.ArgumentNullException.ThrowIfNull(metadataName);
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(metadataName);
+        ArgumentNullException.ThrowIfNull(compilation);
         var type = compilation.GetTypeByMetadataName(metadataName);
         Assert.That(type, Is.Not.Null, metadataName);
         return type!;

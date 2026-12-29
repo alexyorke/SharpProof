@@ -25,7 +25,7 @@ internal abstract class CanonicalAbstractDomain<T> : ClosedAbstractDomain<T>
     /// </returns>
     protected abstract bool IsCanonical(T value);
 
-    internal bool IsCanonicalTransfer(T value /* SPINT001: all values valid - generic values are forwarded or serialized, including null when the type permits it */)
+    internal bool IsCanonicalTransfer(T value)
     {
         return IsCanonical(value);
     }

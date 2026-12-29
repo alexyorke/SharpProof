@@ -6,9 +6,6 @@ internal sealed record NativeTaskIrFaultOriginCheck(ImmutableHashSet<IrException
     internal bool HasOrigins => ExceptionKinds is not null;
 }
 
-// Conservative fault candidates of owned primitive IR, not a complete runtime exception
-// profile. Allocation failure, initialization, runtime helpers and traces need
-// separate models; an empty set does not prove exception-free execution.
 internal static class NativeTaskIrFaultOriginVerifier
 {
     internal const string Model = "task-join-owned-ir-fault-origins-v1";
@@ -103,9 +100,6 @@ internal static class NativeTaskIrFaultOriginVerifier
                                     { kinds.Add(IrExceptionKind.InvalidCast); }
                                     break;
                             }
-                            // Source ownership already admitted the complete
-                            // primitive term grammar. Other operations need no
-                            // additional family beyond compiler-emitted guards.
                             pending = IrTraversal.PushChildren(term, pending);
                         }
                     }

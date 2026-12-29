@@ -17,8 +17,6 @@ internal sealed record StaticWriteOracleObservation(string RuntimeOracle, int Ru
     public string RuntimeOracle { get; init; } = RuntimeOracle ?? throw new System.ArgumentNullException(nameof(RuntimeOracle));
 }
 
-// Observes one exact source field in a fresh emission of the original compilation.
-// A snapshot cannot confirm a write that stores the value already present.
 internal static class NativeStaticWriteWitnessOracle
 {
     internal static StaticWriteOracleObservation Check(CSharpCompilation compilation, IMethodSymbol method,
@@ -28,12 +26,10 @@ internal static class NativeStaticWriteWitnessOracle
         if (!method.IsStatic || method.Arity != 0 || method.Parameters.Any(parameter => parameter.RefKind != RefKind.None) ||
             method.Parameters.Length != preparation.Parameters.Length)
         { return Gap("UnsupportedWriteInvocationShape"); }
-        // Native source writes retain their captured SDK span through replay.
         var span = preparation.Program.Factory.GetOperationInfo(evidence.WriteWitness!.Value).SourceSpan!;
         var initial = ImmutableDictionary.CreateBuilder<IrVarId, IrValue>();
         foreach (var parameter in preparation.Parameters)
         {
-            // The native solver projects every parameter from this owned preparation.
             var input = evidence.EntryModel[parameter.Entry];
             initial[parameter.Entry] = input;
             initial[parameter.Current] = input;
@@ -42,7 +38,6 @@ internal static class NativeStaticWriteWitnessOracle
             PassiveCallableVcBuilder.MaximumSteps, cancellationToken: cancellationToken);
         if (replay.ConsumedApproximation || replay.Status is not (IrProgramExecutionStatus.Returned or IrProgramExecutionStatus.Exception))
         { return Gap("NonTerminatingOrIncompleteWriteWitness"); }
-        // The producer captures full paths while the SDK tree may retain a relative path.
         var trees = compilation.SyntaxTrees.Where(tree => Path.GetFullPath(
             string.IsNullOrEmpty(tree.FilePath) ? "<compiler-generated>" : tree.FilePath) == span.Document).ToImmutableArray();
         if (trees.Length != 1)
@@ -74,7 +69,6 @@ internal static class NativeStaticWriteWitnessOracle
                 { return Gap("UnsupportedWriteOwnerInitialization"); }
             }
         }
-        // Mutable object/array contents require a separate independent observer.
         if (fieldSymbol.Type.SpecialType is not (SpecialType.System_Boolean or SpecialType.System_SByte or
             SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Char or
             SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64 or

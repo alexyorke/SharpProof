@@ -11,12 +11,19 @@ public sealed class HornClauseBoundaryTests
     public void DefaultClausesRejectBeforeCreatingNativeSearchResources()
     {
         var factory = new IrFactory();
-        var failure = Assert.Throws<ArgumentNullException>((Action)(() =>
-        {
-            _ = HornInvariantSearch.Propose(
-                factory, default, ImmutableDictionary<IrMemberId, ImmutableArray<IrTerm>>.Empty,
-                IrSmtBackendOptions.DefaultQueryRlimit, TestContext.CurrentContext.CancellationToken);
-        }));
+
+        var failure = Assert.Throws<ArgumentNullException>(
+            () =>
+                {
+                    _ = HornInvariantSearch.Propose(
+                        factory,
+                        default,
+                        ImmutableDictionary<IrMemberId, ImmutableArray<IrTerm>>.Empty,
+                        IrSmtBackendOptions.DefaultQueryRlimit,
+                        TestContext.CurrentContext.CancellationToken
+                    );
+                }
+        );
         Assert.That(failure!.ParamName, Is.EqualTo("clauses"));
     }
 
@@ -25,9 +32,13 @@ public sealed class HornClauseBoundaryTests
     {
         var factory = new IrFactory();
         var proposals = HornInvariantSearch.Propose(
-            factory, ImmutableArray<VerificationQuery>.Empty,
+            factory,
+            ImmutableArray<VerificationQuery>.Empty,
             ImmutableDictionary<IrMemberId, ImmutableArray<IrTerm>>.Empty,
-            IrSmtBackendOptions.DefaultQueryRlimit, TestContext.CurrentContext.CancellationToken);
+            IrSmtBackendOptions.DefaultQueryRlimit,
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(proposals, Is.Empty);
     }
 
@@ -38,8 +49,14 @@ public sealed class HornClauseBoundaryTests
         var factory = new IrFactory();
         var variable = factory.CreateVariable("counter", factory.IntegerType);
         var current = factory.Variable(variable);
-        var relation = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType,
-            "invariant:compound", factory.BooleanType, isStatic: true, factory.IntegerType);
+        var relation = factory.GetOrCreateMember(
+            factory.CreateIdentity(),
+            factory.ObjectType,
+            "invariant:compound",
+            factory.BooleanType,
+            isStatic: true,
+            factory.IntegerType
+        );
         var atom = factory.PureOpaque(relation, null, current);
         var nonnegative = factory.Binary(IrBinaryOperator.GreaterThanOrEqual, current, factory.Integer(0));
         var zero = factory.Binary(IrBinaryOperator.Equal, current, factory.Integer(0));
@@ -54,23 +71,45 @@ public sealed class HornClauseBoundaryTests
         ImmutableArray<VerificationQuery> clauses =
         [
             Query(factory, [zero], head),
-            Query(factory, [body, factory.Binary(IrBinaryOperator.LessThan, current, factory.Integer(3))],
-                factory.PureOpaque(relation, null, next)),
-            Query(factory, [atom], nonnegative)
+            Query(
+                factory,
+                [body, factory.Binary(IrBinaryOperator.LessThan, current, factory.Integer(3))],
+                factory.PureOpaque(relation, null, next)
+            ),
+            Query(factory, [atom], nonnegative),
         ];
 
-        var proposals = HornInvariantSearch.Propose(factory, clauses, states,
-            IrSmtBackendOptions.DefaultQueryRlimit, TestContext.CurrentContext.CancellationToken);
+        var proposals = HornInvariantSearch.Propose(
+            factory,
+            clauses,
+            states,
+            IrSmtBackendOptions.DefaultQueryRlimit,
+            TestContext.CurrentContext.CancellationToken
+        );
 
         Assert.That(proposals, Does.ContainKey(relation));
+
         using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var kernel = new ProofKernel(backend);
-        Assert.That(await kernel.VerifyAsync(Query(factory, [zero], proposals[relation]), TestContext.CurrentContext.CancellationToken), Is.TypeOf<ProvenOutcome>());
-        Assert.That(await kernel.VerifyAsync(Query(factory, [proposals[relation]], nonnegative), TestContext.CurrentContext.CancellationToken), Is.TypeOf<ProvenOutcome>());
+
+        Assert.That(
+            await kernel.VerifyAsync(Query(factory, [zero], proposals[relation]), TestContext.CurrentContext.CancellationToken),
+            Is.TypeOf<ProvenOutcome>()
+        );
+        Assert.That(
+            await kernel.VerifyAsync(Query(factory, [proposals[relation]], nonnegative), TestContext.CurrentContext.CancellationToken),
+            Is.TypeOf<ProvenOutcome>()
+        );
+
         var preserved = IrSubstitution.Substitute(factory, proposals[relation], variable, next);
-        Assert.That(await kernel.VerifyAsync(Query(factory,
-            [proposals[relation], factory.Binary(IrBinaryOperator.LessThan, current, factory.Integer(3))],
-            preserved), TestContext.CurrentContext.CancellationToken), Is.TypeOf<ProvenOutcome>());
+
+        Assert.That(
+            await kernel.VerifyAsync(
+                Query(factory, [proposals[relation], factory.Binary(IrBinaryOperator.LessThan, current, factory.Integer(3))], preserved),
+                TestContext.CurrentContext.CancellationToken
+            ),
+            Is.TypeOf<ProvenOutcome>()
+        );
     }
 
     [Test]
@@ -79,16 +118,26 @@ public sealed class HornClauseBoundaryTests
         var factory = new IrFactory();
         var variable = factory.CreateVariable("counter", factory.IntegerType);
         var current = factory.Variable(variable);
-        var relation = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType,
-            "invariant:negative", factory.BooleanType, isStatic: true, factory.IntegerType);
+        var relation = factory.GetOrCreateMember(
+            factory.CreateIdentity(),
+            factory.ObjectType,
+            "invariant:negative",
+            factory.BooleanType,
+            isStatic: true,
+            factory.IntegerType
+        );
         var atom = factory.PureOpaque(relation, null, current);
         var statesBuilder = ImmutableDictionary.CreateBuilder<IrMemberId, ImmutableArray<IrTerm>>();
         statesBuilder[relation] = [current];
         var states = statesBuilder.ToImmutable();
 
-        var proposals = HornInvariantSearch.Propose(factory,
-            [Query(factory, [], factory.Unary(IrUnaryOperator.Not, atom))], states,
-            IrSmtBackendOptions.DefaultQueryRlimit, TestContext.CurrentContext.CancellationToken);
+        var proposals = HornInvariantSearch.Propose(
+            factory,
+            [Query(factory, [], factory.Unary(IrUnaryOperator.Not, atom))],
+            states,
+            IrSmtBackendOptions.DefaultQueryRlimit,
+            TestContext.CurrentContext.CancellationToken
+        );
 
         Assert.That(proposals, Is.Empty);
     }
@@ -99,14 +148,25 @@ public sealed class HornClauseBoundaryTests
         var factory = new IrFactory();
         var variable = factory.CreateVariable("counter", factory.IntegerType);
         var current = factory.Variable(variable);
-        var relation = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType,
-            "invariant:budget", factory.BooleanType, isStatic: true, factory.IntegerType);
+        var relation = factory.GetOrCreateMember(
+            factory.CreateIdentity(),
+            factory.ObjectType,
+            "invariant:budget",
+            factory.BooleanType,
+            isStatic: true,
+            factory.IntegerType
+        );
         var statesBuilder = ImmutableDictionary.CreateBuilder<IrMemberId, ImmutableArray<IrTerm>>();
         statesBuilder[relation] = [current];
         var states = statesBuilder.ToImmutable();
 
-        var proposals = HornInvariantSearch.Propose(factory,
-            [Query(factory, [], factory.PureOpaque(relation, null, current))], states, 1, TestContext.CurrentContext.CancellationToken);
+        var proposals = HornInvariantSearch.Propose(
+            factory,
+            [Query(factory, [], factory.PureOpaque(relation, null, current))],
+            states,
+            1,
+            TestContext.CurrentContext.CancellationToken
+        );
 
         Assert.That(proposals, Is.Empty);
     }
@@ -119,16 +179,29 @@ public sealed class HornClauseBoundaryTests
         var value = factory.CreateVariable("value", factory.IntegerType);
         var currentIndex = factory.Variable(index);
         var currentValue = factory.Variable(value);
-        var relation = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType,
-            "invariant:affine", factory.BooleanType, isStatic: true, factory.IntegerType, factory.IntegerType);
+        var relation = factory.GetOrCreateMember(
+            factory.CreateIdentity(),
+            factory.ObjectType,
+            "invariant:affine",
+            factory.BooleanType,
+            isStatic: true,
+            factory.IntegerType,
+            factory.IntegerType
+        );
         var atom = factory.PureOpaque(relation, null, currentIndex, currentValue);
         var initialIndex = factory.Binary(IrBinaryOperator.Equal, currentIndex, factory.Integer(0));
         var initialValue = factory.Binary(IrBinaryOperator.Equal, currentValue, factory.Integer(1));
         var nextIndex = factory.Binary(IrBinaryOperator.Add, currentIndex, factory.Integer(1));
         var nextValue = factory.Binary(IrBinaryOperator.Add, currentValue, factory.Integer(2));
-        var affine = factory.Binary(IrBinaryOperator.Equal, currentValue,
-            factory.Binary(IrBinaryOperator.Add,
-                factory.Binary(IrBinaryOperator.Multiply, factory.Integer(2), currentIndex), factory.Integer(1)));
+        var affine = factory.Binary(
+            IrBinaryOperator.Equal,
+            currentValue,
+            factory.Binary(
+                IrBinaryOperator.Add,
+                factory.Binary(IrBinaryOperator.Multiply, factory.Integer(2), currentIndex),
+                factory.Integer(1)
+            )
+        );
         var statesBuilder = ImmutableDictionary.CreateBuilder<IrMemberId, ImmutableArray<IrTerm>>();
         statesBuilder[relation] = [currentIndex, currentValue];
         var states = statesBuilder.ToImmutable();
@@ -136,13 +209,19 @@ public sealed class HornClauseBoundaryTests
         [
             Query(factory, [initialIndex, initialValue], atom),
             Query(factory, [atom], factory.PureOpaque(relation, null, nextIndex, nextValue)),
-            Query(factory, [atom], affine)
+            Query(factory, [atom], affine),
         ];
 
-        var proposals = HornInvariantSearch.Propose(factory, clauses, states,
-            IrSmtBackendOptions.DefaultQueryRlimit, TestContext.CurrentContext.CancellationToken);
+        var proposals = HornInvariantSearch.Propose(
+            factory,
+            clauses,
+            states,
+            IrSmtBackendOptions.DefaultQueryRlimit,
+            TestContext.CurrentContext.CancellationToken
+        );
 
         Assert.That(proposals, Does.ContainKey(relation));
+
         var invariant = proposals[relation];
         var replacementsBuilder = ImmutableDictionary.CreateBuilder<IrVarId, IrTerm>();
         replacementsBuilder[index] = nextIndex;
@@ -150,19 +229,30 @@ public sealed class HornClauseBoundaryTests
         var preserved = IrSubstitution.Substitute(factory, invariant, replacementsBuilder.ToImmutable());
         using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var kernel = new ProofKernel(backend);
-        Assert.That(await kernel.VerifyAsync(Query(factory, [initialIndex, initialValue], invariant), TestContext.CurrentContext.CancellationToken), Is.TypeOf<ProvenOutcome>());
-        Assert.That(await kernel.VerifyAsync(Query(factory, [invariant], preserved), TestContext.CurrentContext.CancellationToken), Is.TypeOf<ProvenOutcome>());
-        Assert.That(await kernel.VerifyAsync(Query(factory, [invariant], affine), TestContext.CurrentContext.CancellationToken), Is.TypeOf<ProvenOutcome>());
+
+        Assert.That(
+            await kernel.VerifyAsync(Query(factory, [initialIndex, initialValue], invariant), TestContext.CurrentContext.CancellationToken),
+            Is.TypeOf<ProvenOutcome>()
+        );
+        Assert.That(
+            await kernel.VerifyAsync(Query(factory, [invariant], preserved), TestContext.CurrentContext.CancellationToken),
+            Is.TypeOf<ProvenOutcome>()
+        );
+        Assert.That(
+            await kernel.VerifyAsync(Query(factory, [invariant], affine), TestContext.CurrentContext.CancellationToken),
+            Is.TypeOf<ProvenOutcome>()
+        );
     }
 
     private static VerificationQuery Query(IrFactory factory, IEnumerable<IrTerm> assumptions, IrTerm goal)
     {
-        System.ArgumentNullException.ThrowIfNull(assumptions);
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(goal);
-        return new(factory,
-            assumptions.Select(predicate => new Assumption(factory, predicate,
-                new LoweredJustification(factory.CreateOperation()))),
-            new Goal(factory, goal, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)));
+        ArgumentNullException.ThrowIfNull(assumptions);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(goal);
+        return new(
+            factory,
+            assumptions.Select(predicate => new Assumption(factory, predicate, new LoweredJustification(factory.CreateOperation()))),
+            new Goal(factory, goal, ProofDiagnosticKind.Postcondition, new SourceLocationId(0))
+        );
     }
 }

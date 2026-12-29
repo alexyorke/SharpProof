@@ -8,8 +8,6 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class AdvisoryInstructionDeltaTests
 {
-    // Independent syntactic output facets: these are deltas, not completed
-    // callable summaries. Neutral instructions assert every coordinate is zero.
     [TestCase("Allocation", (int)SourceMayEffect.Allocation, 0, 0, false, false, false)]
     [TestCase("Lock", (int)SourceMayEffect.Synchronization, 0, 0, false, false, false)]
     [TestCase("WriteStatic", (int)SourceMayEffect.NonlocalWrite, 0, 0, false, false, false)]
@@ -30,38 +28,61 @@ public sealed class AdvisoryInstructionDeltaTests
     [TestCase("Goto", 0, 0, 0, false, false, false)]
     [TestCase("Return", 0, 0, 0, false, false, false)]
     public void OwnedInstructionRetainsItsExactAdvisoryDelta(
-        string shape, int may, int unknown, int exceptions,
-        bool unknownExceptions, bool mayDiverge, bool completionUnknown)
+        string shape,
+        int may,
+        int unknown,
+        int exceptions,
+        bool unknownExceptions,
+        bool mayDiverge,
+        bool completionUnknown
+    )
     {
-        System.ArgumentNullException.ThrowIfNull(shape);
+        ArgumentNullException.ThrowIfNull(shape);
+
         var (factory, instruction) = BuildInstruction(shape);
         var actual = EffectSummaryFixpoint.InstructionDelta(factory, instruction);
 
-        AssertDelta(actual, may, unknown, exceptions,
-            unknownExceptions, mayDiverge, completionUnknown);
+        AssertDelta(actual, may, unknown, exceptions, unknownExceptions, mayDiverge, completionUnknown);
     }
 
-    // Existing real compiler source producers provide these annotations.
-    // The test never writes an opaque-operation description or body flags.
-    [TestCase("int[] Root() => System.Array.Empty<int>();", (int)IrOpaqueCallEffects.Allocates,
-        (int)SourceMayEffect.Allocation)]
+    [TestCase("int[] Root() => System.Array.Empty<int>();", (int)IrOpaqueCallEffects.Allocates, (int)SourceMayEffect.Allocation)]
     [TestCase("int[] Root(int n) => new int[n];", (int)IrOpaqueCallEffects.Throws, 0)]
-    public void CompilerProducedSpecialHavocRetainsOnlyItsDeclaredDelta(
-        string method, int effect, int expectedUnknown)
+    public void CompilerProducedSpecialHavocRetainsOnlyItsDeclaredDelta(string method, int effect, int expectedUnknown)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
+
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
-            "using SharpProof.Attributes; static class Subject { [ZeroAllocations] public static " + method + " }");
+            "using SharpProof.Attributes; static class Subject { [ZeroAllocations] public static " + method + " }"
+        );
         var prepared = CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out _, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out _,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var body = prepared.ReachableSource!.Bodies.Single();
+
         Assert.That(body.Graph, Is.Not.Null);
-        var decoded = PortableIrGraphCodec.Decode(body.Graph!, externalVariableIndices: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
+        var decoded = PortableIrGraphCodec.Decode(
+            body.Graph!,
+            externalVariableIndices: null,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(decoded.Program, Is.Not.Null);
-        var markers = decoded.Instructions.OfType<IrHavocInstruction>().Where(instruction =>
-            instruction.Origin == IrHavocOrigin.Approximation &&
-            instruction.HavocKind == IrHavocKind.Variables &&
-            IrOpaqueCallSite.Effects(decoded.Factory, instruction.Operation) == (IrOpaqueCallEffects)effect).ToImmutableArray();
+
+        var markers = decoded
+            .Instructions.OfType<IrHavocInstruction>()
+            .Where(instruction =>
+                instruction.Origin == IrHavocOrigin.Approximation
+                && instruction.HavocKind == IrHavocKind.Variables
+                && IrOpaqueCallSite.Effects(decoded.Factory, instruction.Operation) == (IrOpaqueCallEffects)effect
+            )
+            .ToImmutableArray();
+
         Assert.That(markers, Is.Not.Empty, "The unchanged compiler producer must supply the declared marker.");
         foreach (var marker in markers)
         {
@@ -70,9 +91,15 @@ public sealed class AdvisoryInstructionDeltaTests
         }
     }
 
-    private static void AssertDelta(SourceEffectSummary actual,
-        int may, int unknown, int exceptions,
-        bool unknownExceptions, bool mayDiverge, bool completionUnknown)
+    private static void AssertDelta(
+        SourceEffectSummary actual,
+        int may,
+        int unknown,
+        int exceptions,
+        bool unknownExceptions,
+        bool mayDiverge,
+        bool completionUnknown
+    )
     {
         using (Assert.EnterMultipleScope())
         {
@@ -124,8 +151,14 @@ public sealed class AdvisoryInstructionDeltaTests
                 instruction = builder.Store(entry, site, location, factory.Integer(7));
                 break;
             case "Call":
-                var member = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType,
-                    "DeltaCall", factory.IntegerType, true, []);
+                var member = factory.GetOrCreateMember(
+                    factory.CreateIdentity(),
+                    factory.ObjectType,
+                    "DeltaCall",
+                    factory.IntegerType,
+                    true,
+                    []
+                );
                 instruction = builder.Call(entry, site, integer, member, null);
                 break;
             case "Assume":
@@ -178,7 +211,9 @@ public sealed class AdvisoryInstructionDeltaTests
                 throw new ArgumentOutOfRangeException(nameof(shape));
         }
         if (!terminal)
-        { builder.Return(entry, factory.CreateOperation("return")); }
+        {
+            builder.Return(entry, factory.CreateOperation("return"));
+        }
         var program = builder.Build();
         using (Assert.EnterMultipleScope())
         {

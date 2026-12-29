@@ -24,7 +24,7 @@ internal static class CompilerSourceLocationProjection
     }
 
     internal static string MappedPath(
-        SyntaxTree? tree, FileLinePositionSpan mapped /* SPINT001: all values valid - default or missing mapped paths fall back to the source tree path */)
+        SyntaxTree? tree, FileLinePositionSpan mapped)
     {
         var path = mapped.Path;
         if (string.IsNullOrEmpty(path))
@@ -59,8 +59,6 @@ internal static class CompilerSourceLocationProjection
         var sourceDirectory = string.IsNullOrEmpty(sourcePath)
             ? null
             : Path.GetDirectoryName(sourceDirectoryPath);
-        // An unmapped relative path already includes its source directory.
-        // Only an explicit #line filename is relative to that directory.
         return string.IsNullOrEmpty(sourceDirectory)
             ? normalizedPath
             : mapped.HasMappedPath

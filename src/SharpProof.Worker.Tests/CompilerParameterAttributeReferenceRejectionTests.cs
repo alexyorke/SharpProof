@@ -10,9 +10,9 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using NUnit.Framework;
 using SharpProof.Attributes;
+using SharpProof.Compiler.Semantics;
 using SharpProof.CompilerArtifact;
 using SharpProof.CompilerCollector;
-using SharpProof.Compiler.Semantics;
 using SharpProof.Frontend;
 using SharpProof.Worker;
 
@@ -21,42 +21,48 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class CompilerParameterAttributeReferenceRejectionTests
 {
-    private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.CSharp12,
-        preprocessorSymbols: [Contract.ConditionalSymbol]);
+    private static readonly CSharpParseOptions ParseOptions = new(
+        LanguageVersion.CSharp12,
+        preprocessorSymbols: [Contract.ConditionalSymbol]
+    );
 
-    private const string OrdinaryAttributeSource = """
-        using System;
-        namespace SharpProof.Attributes
-        {
-            [AttributeUsage(AttributeTargets.Parameter)]
-            public sealed class PositiveAttribute : Attribute { }
-        }
-        """ + "\n";
+    private const string OrdinaryAttributeSource =
+        """
+            using System;
+            namespace SharpProof.Attributes
+            {
+                [AttributeUsage(AttributeTargets.Parameter)]
+                public sealed class PositiveAttribute : Attribute { }
+            }
+            """ + "\n";
 
-    private const string RetargetableAttributeSource = """
-        using System;
-        using System.Reflection;
-        [assembly: AssemblyFlags(AssemblyNameFlags.Retargetable)]
-        namespace SharpProof.Attributes
-        {
-            [AttributeUsage(AttributeTargets.Parameter)]
-            public sealed class PositiveAttribute : Attribute { }
-        }
-        """ + "\n";
+    private const string RetargetableAttributeSource =
+        """
+            using System;
+            using System.Reflection;
+            [assembly: AssemblyFlags(AssemblyNameFlags.Retargetable)]
+            namespace SharpProof.Attributes
+            {
+                [AttributeUsage(AttributeTargets.Parameter)]
+                public sealed class PositiveAttribute : Attribute { }
+            }
+            """ + "\n";
 
-    private const string LibrarySource = """
-        public static class Library
-        {
-            public static int Target([SharpProof.Attributes.Positive] int value) => value;
-        }
-        """ + "\n";
+    private const string LibrarySource =
+        """
+            public static class Library
+            {
+                public static int Target([SharpProof.Attributes.Positive] int value) => value;
+            }
+            """ + "\n";
 
-    private const string ConsumerSource = """
-        public static class Subject
-        {
-            public static int Target(int value) => Library.Target(value);
-        }
-        """ + "\n";
+    private const string ConsumerSource =
+        """
+            public static class Subject
+            {
+                public static int Target(int value) => Library.Target(value);
+            }
+            """ + "\n";
 
     [Test]
     public Task ShippedParameterAttributeDependencyIsAdmitted()
@@ -76,7 +82,12 @@ public sealed class CompilerParameterAttributeReferenceRejectionTests
         return RunAsync(DependencyKind.Retargetable);
     }
 
-    private enum DependencyKind { Shipped, Ordinary, Retargetable }
+    private enum DependencyKind
+    {
+        Shipped,
+        Ordinary,
+        Retargetable,
+    }
 
     private static async Task RunAsync(DependencyKind kind)
     {
@@ -93,9 +104,11 @@ public sealed class CompilerParameterAttributeReferenceRejectionTests
             var libraryReferences = TestMetadataReferences.WithSharpProof;
             if (!shipped)
             {
-                var attributes = Create(foreignName,
+                var attributes = Create(
+                    foreignName,
                     retargetable ? RetargetableAttributeSource : OrdinaryAttributeSource,
-                    TestMetadataReferences.WithoutSharpProof);
+                    TestMetadataReferences.WithoutSharpProof
+                );
                 Assert.That(attributes.Assembly.Identity.IsRetargetable, Is.EqualTo(retargetable));
                 Assert.That(attributes.Assembly.Identity.PublicKey, Is.Empty);
                 foreignIdentity = attributes.Assembly.Identity;
@@ -106,7 +119,7 @@ public sealed class CompilerParameterAttributeReferenceRejectionTests
                     Assert.That((flags & AssemblyFlags.Retargetable) != 0, Is.EqualTo(retargetable));
                 }
                 attributePath = Path.Combine(directory.FullName, foreignName + ".dll");
-                await File.WriteAllBytesAsync(attributePath, attributeImage.Value.AsMemory());
+                await File.WriteAllBytesAsync(attributePath, attributeImage.Value.AsMemory(), TestContext.CurrentContext.CancellationToken);
                 libraryReferences = TestMetadataReferences.WithoutSharpProof.Add(MetadataReference.CreateFromFile(attributePath));
             }
 
@@ -114,18 +127,25 @@ public sealed class CompilerParameterAttributeReferenceRejectionTests
             var library = Create(libraryName, LibrarySource, libraryReferences);
             var libraryImage = Emit(library);
             var libraryPath = Path.Combine(directory.FullName, libraryName + ".dll");
-            await File.WriteAllBytesAsync(libraryPath, libraryImage.AsMemory());
+            await File.WriteAllBytesAsync(libraryPath, libraryImage.AsMemory(), TestContext.CurrentContext.CancellationToken);
             var libraryReference = MetadataReference.CreateFromFile(libraryPath);
-            var consumer = Create("OrdinaryParameterConsumer_" + kind, ConsumerSource,
-                TestMetadataReferences.WithSharpProof.Add(libraryReference));
+            var consumer = Create(
+                "OrdinaryParameterConsumer_" + kind,
+                ConsumerSource,
+                TestMetadataReferences.WithSharpProof.Add(libraryReference)
+            );
             var consumerImage = Emit(consumer);
-            var consumerHasForeignReference = consumer.References.Select(consumer.GetAssemblyOrModuleSymbol)
-                .OfType<IAssemblySymbol>().Any(assembly => assembly.Name == foreignName);
+            var consumerHasForeignReference = consumer
+                .References.Select(consumer.GetAssemblyOrModuleSymbol)
+                .OfType<IAssemblySymbol>()
+                .Any(assembly => assembly.Name == foreignName);
             Assert.That(consumerHasForeignReference, Is.False);
             if (attributePath != null)
             {
-                Assert.That(consumer.References.OfType<PortableExecutableReference>()
-                    .Any(reference => reference.FilePath == attributePath), Is.False);
+                Assert.That(
+                    consumer.References.OfType<PortableExecutableReference>().Any(reference => reference.FilePath == attributePath),
+                    Is.False
+                );
             }
 
             var selected = ContractSelectionInventory.ForCompilation(consumer).Positive;
@@ -149,10 +169,10 @@ public sealed class CompilerParameterAttributeReferenceRejectionTests
 
             using var pe = new PEReader(libraryImage);
             var reader = pe.GetMetadataReader();
-            var definition = reader.MethodDefinitions.Select(reader.GetMethodDefinition)
+            var definition = reader
+                .MethodDefinitions.Select(reader.GetMethodDefinition)
                 .Single(candidate => reader.GetString(candidate.Name) == "Target");
-            var parameter = definition.GetParameters().Select(reader.GetParameter)
-                .Single(candidate => candidate.SequenceNumber == 1);
+            var parameter = definition.GetParameters().Select(reader.GetParameter).Single(candidate => candidate.SequenceNumber == 1);
             var attribute = reader.GetCustomAttribute(parameter.GetCustomAttributes().Single());
             Assert.That(attribute.Constructor.Kind, Is.EqualTo(HandleKind.MemberReference));
             var constructor = reader.GetMemberReference((MemberReferenceHandle)attribute.Constructor);
@@ -166,16 +186,20 @@ public sealed class CompilerParameterAttributeReferenceRejectionTests
             var assemblyReference = reader.GetAssemblyReference(assemblyHandle);
             var referenceRetargetable = (assemblyReference.Flags & AssemblyFlags.Retargetable) != 0;
             Assert.That(referenceRetargetable, Is.EqualTo(retargetable));
-            Assert.That(reader.GetString(assemblyReference.Name),
-                Is.EqualTo(shipped ? selected.ContainingAssembly.Identity.Name : foreignName));
+            Assert.That(
+                reader.GetString(assemblyReference.Name),
+                Is.EqualTo(shipped ? selected.ContainingAssembly.Identity.Name : foreignName)
+            );
             if (!shipped)
             {
                 Assert.That(reader.GetBlobBytes(assemblyReference.PublicKeyOrToken), Is.Empty);
             }
-            var identityRead = CompilerTotalIlBodyProvider.TryReadAssemblyIdentity(reader, assemblyHandle,
-                selected.ContainingAssembly.Identity, out var identity);
-            // The omitted foreign attributes are unsigned; the shipped contract API is now signed.
-            // The identity reader must reject their empty key before constructing a matching contract-API identity.
+            var identityRead = CompilerTotalIlBodyProvider.TryReadAssemblyIdentity(
+                reader,
+                assemblyHandle,
+                selected.ContainingAssembly.Identity,
+                out var identity
+            );
             Assert.That(identityRead, Is.EqualTo(shipped));
             if (identityRead)
             {
@@ -183,20 +207,23 @@ public sealed class CompilerParameterAttributeReferenceRejectionTests
             }
             if (!shipped && !retargetable)
             {
-                // Keep a positive structural control: this is a valid ordinary attribute dependency,
-                // omitted from the consumer's references, rather than malformed assembly-reference data.
                 Assert.That(foreignIdentity, Is.Not.Null);
-                Assert.That(CompilerTotalIlBodyProvider.TryReadAssemblyIdentity(reader, assemblyHandle,
-                    foreignIdentity!, out var parsedForeign), Is.True);
+                Assert.That(
+                    CompilerTotalIlBodyProvider.TryReadAssemblyIdentity(reader, assemblyHandle, foreignIdentity!, out var parsedForeign),
+                    Is.True
+                );
                 Assert.That(parsedForeign, Is.EqualTo(foreignIdentity));
                 Assert.That(parsedForeign, Is.Not.EqualTo(selected.ContainingAssembly.Identity));
             }
 
-            var references = CompilerCompilationCapture.CaptureReferences(consumer.References,
-                CompilerCompilationCapture.ReferenceCaptureLimits.Default, TestContext.CurrentContext.CancellationToken);
+            var references = CompilerCompilationCapture.CaptureReferences(
+                consumer.References,
+                CompilerCompilationCapture.ReferenceCaptureLimits.Default,
+                TestContext.CurrentContext.CancellationToken
+            );
             var provider = new CompilerTotalIlBodyProvider(consumer, references);
             TotalIlBody? decoded = null;
-            Assert.DoesNotThrow((Action)(() => decoded = provider.Resolve(method, TestContext.CurrentContext.CancellationToken)));
+            Assert.DoesNotThrow(() => decoded = provider.Resolve(method, TestContext.CurrentContext.CancellationToken));
             if (shipped)
             {
                 Assert.That(decoded, Is.Not.Null);
@@ -224,19 +251,23 @@ public sealed class CompilerParameterAttributeReferenceRejectionTests
             Assert.That(libraryResult, Is.EqualTo(7));
             Assert.That(consumerResult, Is.EqualTo(7));
 
-            new RepositoryLogger(Console.Out, Console.Error).Info(JsonSerializer.Serialize(new
-            {
-                Case = kind.ToString(),
-                ConsumerHasForeignCompilerReference = consumerHasForeignReference,
-                SelectedAssembly = selected.ContainingAssembly.Identity.ToString(),
-                AttributeAssemblyReference = reader.GetString(assemblyReference.Name),
-                AttributeReferenceRetargetable = referenceRetargetable,
-                AttributeReferenceKeyLength = reader.GetBlobBytes(assemblyReference.PublicKeyOrToken).Length,
-                AssemblyIdentityRead = identityRead,
-                ProviderAdmitted = decoded != null,
-                LibraryClrResult = libraryResult,
-                ConsumerClrResult = consumerResult
-            }));
+            new RepositoryLogger(Console.Out, Console.Error).Info(
+                JsonSerializer.Serialize(
+                    new
+                    {
+                        Case = kind.ToString(),
+                        ConsumerHasForeignCompilerReference = consumerHasForeignReference,
+                        SelectedAssembly = selected.ContainingAssembly.Identity.ToString(),
+                        AttributeAssemblyReference = reader.GetString(assemblyReference.Name),
+                        AttributeReferenceRetargetable = referenceRetargetable,
+                        AttributeReferenceKeyLength = reader.GetBlobBytes(assemblyReference.PublicKeyOrToken).Length,
+                        AssemblyIdentityRead = identityRead,
+                        ProviderAdmitted = decoded != null,
+                        LibraryClrResult = libraryResult,
+                        ConsumerClrResult = consumerResult,
+                    }
+                )
+            );
         }
         finally
         {
@@ -244,21 +275,27 @@ public sealed class CompilerParameterAttributeReferenceRejectionTests
         }
     }
 
-    private static CSharpCompilation Create(string name, string source, ImmutableArray<MetadataReference> /* SPINT001: all values valid - Roslyn accepts default as an empty reference list for malformed-reference test fixtures */ references)
+    private static CSharpCompilation Create(string name, string source, ImmutableArray<MetadataReference> references)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
-        System.ArgumentNullException.ThrowIfNull(name);
-        var compilation = CSharpCompilation.Create(name,
-            [CSharpSyntaxTree.ParseText(source, ParseOptions)], references,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
-                optimizationLevel: OptimizationLevel.Release, nullableContextOptions: NullableContextOptions.Enable));
-        TestCompilation.AssertNoErrors(compilation);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(name);
+        var compilation = CSharpCompilation.Create(
+            name,
+            [CSharpSyntaxTree.ParseText(source, ParseOptions)],
+            references,
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                optimizationLevel: OptimizationLevel.Release,
+                nullableContextOptions: NullableContextOptions.Enable
+            )
+        );
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 
     private static ImmutableArray<byte> Emit(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         using var stream = new MemoryStream();
         var result = compilation.Emit(stream);
         Assert.That(result.Success, Is.True, string.Join("\n", result.Diagnostics));

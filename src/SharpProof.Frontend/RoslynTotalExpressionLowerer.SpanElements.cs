@@ -1,16 +1,7 @@
 namespace SharpProof.Frontend;
 
-// An element of a Span<T> or a ReadOnlySpan<T>. The indexer returns a reference
-// into memory the IR does not model: an array, a stack buffer or native memory.
-// A read is an unknown call of the getter after the span and the index, which
-// may throw and gives an unknown value. A store is that same call, then the
-// right-hand side, then a write through the reference: an unknown call that
-// may change any memory, so no array element or field keeps its value.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    // A UTF-8 literal is immutable static data. A direct value read can use
-    // the compiler's decoded text without inventing a managed array or
-    // extending the lifetime of a span or a reference to one of its bytes.
     private TotalBodyValue? Utf8LiteralRead(IPropertyReferenceOperation access, IUtf8StringOperation literal,
         IrBlockId block, int depth)
     {
@@ -27,8 +18,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         if (access is { Arguments.IsEmpty: true, Property.Name: "IsEmpty", Type.SpecialType: SpecialType.System_Boolean })
         { return new(_factory.Boolean(literal.Value.Length == 0), block, FrontendSubsetClassification.Exact); }
-        // Bound the number of conditional terms for a symbolic offset. Larger
-        // spans keep their existing opaque getter handling.
         const int maximumIndexedBytes = 128;
         if (access is not { Property.IsIndexer: true, Type.SpecialType: SpecialType.System_Byte, Arguments.Length: 1 } ||
             access.Arguments[0].Value.Type?.SpecialType != SpecialType.System_Int32 ||
@@ -65,14 +54,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 CSharpOperationSemantics.IsBoundFrameworkType(element.Property.ContainingType, "System.ReadOnlySpan`1", compilation));
     }
 
-    // Whether the read takes the element's value rather than the reference to
-    // it. A mutable struct's member could write through the element, so a
-    // struct is read only where C# copies it.
     private bool IsSpanElementValue(IPropertyReferenceOperation element)
     {
-        // A control flow graph gives a returned value no parent. The uses
-        // that keep the reference are refused before the value is read; they
-        // stay excluded here so that none becomes a copy.
         var parent = element.Parent;
         var keepsReference = parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } or
                 ISimpleAssignmentOperation { IsRef: true } or IAddressOfOperation ||
@@ -114,7 +97,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 LowerSpanElement(element, block, depth),
             ISimpleAssignmentOperation { IsRef: false, Target: IPropertyReferenceOperation element } store when
                 IsAdmittedSpanElement(element) => SpanElementUpdate(store, element.Property.GetMethod!, LowerSpanElement(element, block, depth), depth),
-            // The capture of this target already ran the getter.
             ISimpleAssignmentOperation { IsRef: false, Target: IFlowCaptureReferenceOperation target } captured when
                 _context.CapturedProperty(target) is { } element && IsAdmittedSpanElement(element) =>
                 SpanElementWrite(captured, element.Property.GetMethod!, captured.Value, block, depth),
@@ -126,7 +108,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         };
     }
 
-    // The getter call: the span, then the index, then the bounds check.
     internal TotalBodyValue LowerSpanElement(IPropertyReferenceOperation element, IrBlockId block, int depth)
     {
         element = RepositoryParameterGuard.NotNull(element, nameof(element));

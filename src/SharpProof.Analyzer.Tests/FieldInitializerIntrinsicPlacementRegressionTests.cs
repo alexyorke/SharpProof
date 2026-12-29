@@ -16,8 +16,7 @@ public sealed class FieldInitializerIntrinsicPlacementRegressionTests
     [TestCase(false, true)]
     [TestCase(true, false)]
     [TestCase(true, true)]
-    public async Task DirectIntrinsicInMemberInitializerReportsCompletePlacementDiagnostic(
-        bool property, bool old)
+    public async Task DirectIntrinsicInMemberInitializerReportsCompletePlacementDiagnostic(bool property, bool old)
     {
         var expression = old ? "Contract.Old(1)" : "Contract.Result<int>()";
         var source = CreateSource(property, expression);
@@ -31,23 +30,30 @@ public sealed class FieldInitializerIntrinsicPlacementRegressionTests
         var owner = model.GetEnclosingSymbol(invocation.SpanStart);
         var operation = model.GetOperation(invocation)!;
         var target = model.GetSymbolInfo(invocation).Symbol as IMethodSymbol;
+
         Assert.That(target, Is.Not.Null);
-        Assert.That(SymbolEqualityComparer.Default.Equals(
-            target!.ContainingType,
-            compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract")), Is.True);
+        Assert.That(
+            SymbolEqualityComparer.Default.Equals(
+                target!.ContainingType,
+                compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract")
+            ),
+            Is.True
+        );
+
         var operationRoot = operation;
         while (operationRoot.Parent != null)
         {
             operationRoot = operationRoot.Parent;
         }
-        // An auto-property initializer is enclosed by the implicit backing field.
         const SymbolKind expectedOwnerKind = SymbolKind.Field;
         var expectedRootKind = property ? OperationKind.PropertyInitializer : OperationKind.FieldInitializer;
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(owner?.Kind, Is.EqualTo(expectedOwnerKind));
             Assert.That(operationRoot.Kind, Is.EqualTo(expectedRootKind));
         }
+
         var expectedRuntimeFailure = old
             ? "Contract.Old(...) is valid only inside Contract.Ensures(...)."
             : "Contract.Result<T>() is valid only inside Contract.Ensures(...).";
@@ -57,8 +63,7 @@ public sealed class FieldInitializerIntrinsicPlacementRegressionTests
         {
             using var stream = new MemoryStream((image).ToArray(), writable: false);
             var subject = runtime.LoadFromStream(stream).GetType("Subject")!;
-            var exception = Assert.Throws<TargetInvocationException>(
-                (Action)(() => Activator.CreateInstance(subject)))!;
+            var exception = Assert.Throws<TargetInvocationException>((Action)(() => Activator.CreateInstance(subject)))!;
             Assert.That(exception.InnerException, Is.TypeOf<InvalidOperationException>());
             runtimeFailure = exception.InnerException!.Message;
             Assert.That(runtimeFailure, Is.EqualTo(expectedRuntimeFailure));
@@ -70,14 +75,17 @@ public sealed class FieldInitializerIntrinsicPlacementRegressionTests
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
         var actual = DescribeDiagnostics(diagnostics);
         var intrinsic = old ? "Contract.Old" : "Contract.Result";
-        var expected = $"SP0024|Error|{invocation.Span}|" +
-            $"SharpProof contract '{intrinsic}' has invalid argument '<placement>': " +
-            "expected use inside Contract.Ensures";
-        var observation = $"Compiler emit succeeded; CLR construction threw exact InvalidOperationException: {runtimeFailure}\n" +
-            $"intrinsic={operation.Kind};root={operationRoot.Kind};ownerKind={owner?.Kind};" +
-            $"owner={owner};apiAssembly={target.ContainingAssembly.Identity};span={invocation.Span}\n" +
-            $"Expected full diagnostic set: {expected}\nActual full diagnostic set: [{actual}]";
+        var expected =
+            $"SP0024|Error|{invocation.Span}|"
+            + $"SharpProof contract '{intrinsic}' has invalid argument '<placement>': "
+            + "expected use inside Contract.Ensures";
+        var observation =
+            $"Compiler emit succeeded; CLR construction threw exact InvalidOperationException: {runtimeFailure}\n"
+            + $"intrinsic={operation.Kind};root={operationRoot.Kind};ownerKind={owner?.Kind};"
+            + $"owner={owner};apiAssembly={target.ContainingAssembly.Identity};span={invocation.Span}\n"
+            + $"Expected full diagnostic set: {expected}\nActual full diagnostic set: [{actual}]";
         await TestContext.Out.WriteLineAsync(observation);
+
         Assert.That(actual, Is.EqualTo(expected), observation);
     }
 
@@ -98,9 +106,11 @@ public sealed class FieldInitializerIntrinsicPlacementRegressionTests
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
         var model = compilation.GetSemanticModel(tree);
-        var intrinsicCalls = root.DescendantNodes().OfType<InvocationExpressionSyntax>()
-            .Where(invocation => model.GetSymbolInfo(invocation).Symbol is IMethodSymbol method &&
-                method.Name is "Result" or "Old").ToImmutableArray();
+        var intrinsicCalls = root.DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
+            .Where(invocation => model.GetSymbolInfo(invocation).Symbol is IMethodSymbol method && method.Name is "Result" or "Old")
+            .ToImmutableArray();
+
         Assert.That(intrinsicCalls, Has.Length.EqualTo(2));
         foreach (var invocation in intrinsicCalls)
         {
@@ -117,9 +127,7 @@ public sealed class FieldInitializerIntrinsicPlacementRegressionTests
             var subject = runtime.LoadFromStream(stream).GetType("Subject")!;
             var instance = Activator.CreateInstance(subject);
             Assert.That(instance, Is.Not.Null);
-            var value = property
-                ? subject.GetProperty("Value")!.GetValue(instance)
-                : subject.GetField("Value")!.GetValue(instance);
+            var value = property ? subject.GetProperty("Value")!.GetValue(instance) : subject.GetField("Value")!.GetValue(instance);
             Assert.That(value, Is.TypeOf<Func<int>>());
             Assert.That(((Func<int>)value!)(), Is.EqualTo(1));
         }
@@ -128,6 +136,7 @@ public sealed class FieldInitializerIntrinsicPlacementRegressionTests
             runtime.Unload();
         }
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
+
         Assert.That(DescribeDiagnostics(diagnostics), Is.Empty);
     }
 
@@ -146,9 +155,11 @@ public sealed class FieldInitializerIntrinsicPlacementRegressionTests
         var root = await tree.GetRootAsync();
         var invocation = root.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
-        var expected = $"SP0024|Error|{invocation.Span}|" +
-            "SharpProof contract 'Contract.Result' has invalid argument '<placement>': " +
-            "expected use inside Contract.Ensures";
+        var expected =
+            $"SP0024|Error|{invocation.Span}|"
+            + "SharpProof contract 'Contract.Result' has invalid argument '<placement>': "
+            + "expected use inside Contract.Ensures";
+
         Assert.That(DescribeDiagnostics(diagnostics), Is.EqualTo(expected));
     }
 
@@ -173,16 +184,15 @@ public sealed class FieldInitializerIntrinsicPlacementRegressionTests
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
         AssertNoCompilationErrors(compilation);
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
+
         Assert.That(diagnostics, Is.Empty);
     }
 
     private static string CreateSource(bool property, string expression, string type = "int")
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
-        System.ArgumentNullException.ThrowIfNull(type);
-        var member = property
-            ? $"public {type} Value {{ get; }} = {expression};"
-            : $"public {type} Value = {expression};";
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(type);
+        var member = property ? $"public {type} Value {{ get; }} = {expression};" : $"public {type} Value = {expression};";
         return $$"""
             using SharpProof.Attributes;
             public sealed class Subject {
@@ -193,16 +203,19 @@ public sealed class FieldInitializerIntrinsicPlacementRegressionTests
 
     private static void AssertNoCompilationErrors(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        ArgumentNullException.ThrowIfNull(compilation);
+        CompilationAssert.NoErrors(compilation);
     }
 
     private static string DescribeDiagnostics(IEnumerable<Diagnostic> diagnostics)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostics);
-        return string.Join("\n", diagnostics.Select(diagnostic =>
-            $"{diagnostic.Id}|{diagnostic.Severity}|{diagnostic.Location.SourceSpan}|" +
-            diagnostic.GetMessage(CultureInfo.InvariantCulture)));
+        ArgumentNullException.ThrowIfNull(diagnostics);
+        return string.Join(
+            "\n",
+            diagnostics.Select(diagnostic =>
+                $"{diagnostic.Id}|{diagnostic.Severity}|{diagnostic.Location.SourceSpan}|"
+                + diagnostic.GetMessage(CultureInfo.InvariantCulture)
+            )
+        );
     }
 }

@@ -17,8 +17,11 @@ public sealed class SourceParameterAdmissionBudgetCoverageTests
         var body = withFinally ? "try { return p0; } finally { p0++; }" : "return p0;";
         using var subject = TypedProgramSubject.Create("int Target(" + parameters + ") { " + body + " }");
         ImmutableArray<object> arguments = Enumerable.Range(0, parameterCount).Select(_ => (object)17).ToImmutableArray();
+
         Assert.That(subject.Invoke(arguments), Is.EqualTo(17));
+
         var lowering = subject.Lower();
+
         Assert.That(lowering.ConstructionLimitExceeded, Is.EqualTo(expectedLimit));
         Assert.That(lowering.IsExact, Is.EqualTo(!expectedLimit));
         if (!expectedLimit)

@@ -127,7 +127,7 @@ EOF
       exit 1
     }
     log="$fixture/build.log"
-    destination=/workspace/SharpProof/artifacts/hm-inference/package-null-joins-$language.txt
+    destination="$HM_EVIDENCE/package-null-joins-$language.txt"
   else
     dotnet build "$fixture/Joins.csproj" > "$fixture/build.log" 2>&1 || {
       tail -35 "$fixture/build.log"
@@ -138,7 +138,7 @@ EOF
       exit 1
     }
     log="$fixture/cli.log"
-    destination=/workspace/SharpProof/artifacts/hm-inference/cli-null-joins-$language.txt
+    destination="$HM_EVIDENCE/cli-null-joins-$language.txt"
   fi
   cp "$log" "$destination"
   for expected in \

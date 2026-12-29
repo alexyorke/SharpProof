@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// An `in` parameter of a struct or type parameter is the caller's storage,
-// which may be a field or element that other references can write.
 [TestFixture]
 public sealed class ReadOnlyStructParameterTests
 {
@@ -23,11 +21,14 @@ public sealed class ReadOnlyStructParameterTests
 
     [TestCase("in Cell p", "p.Number == 0", "return p.Number;")]
     [TestCase("in Cell p", "p.Number == 0", "return p.Read;")]
+    [TestCase("ref readonly Cell p", "p.Number == 0", "return p.Number;")]
+    [TestCase("ref readonly Cell p", "p.Number == 0", "return p.Read;")]
     [TestCase("in System.DateTime d, int x", "x == 0", "return x;")]
     [TestCase("in System.DateTime d, int x", "x == 0", "var copy = d; return x;")]
     public async Task ItsValueIsRead(string parameters, string requires, string body)
     {
         var result = await VerifyAsync(parameters, requires, body);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -35,21 +36,32 @@ public sealed class ReadOnlyStructParameterTests
     [TestCase("in Cell p, Holder h", "h != null && p.Number == 0", "System.Console.WriteLine(h); return p.Number;")]
     [TestCase("in Cell p, int[] a", "a != null && a.Length == 1 && p.Number == 0", "System.Array.Clear(a); return p.Number;")]
     [TestCase("in Cell p", "p.Number == 0", "return p.Changing;")]
+    [TestCase("ref readonly Cell p", "p.Number == 0", "return p.Changing;")]
+    [TestCase("ref readonly Cell p, ref int field", "p.Number == 0", "field = 1; return p.Number;")]
     public async Task AWriteOrCallMayChangeIt(string parameters, string requires, string body)
     {
         var result = await VerifyAsync(parameters, requires, body);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     private static async Task<WorkerClaimResult> VerifyAsync(string parameters, string requires, string body)
     {
-        var source = Declarations + "public static class C { public static int M(" + parameters + ") { Contract.Requires(" +
-            requires + "); Contract.Ensures(Contract.Result<int>() == 0); " + body + " } }";
-        using var project = new ShadowTestProject(source);
+        var source =
+            Declarations
+            + "public static class C { public static int M("
+            + parameters
+            + ") { Contract.Requires("
+            + requires
+            + "); Contract.Ensures(Contract.Result<int>() == 0); "
+            + body
+            + " } }";
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", System.StringComparison.Ordinal) &&
-            claim.Kind == WorkerClaimKind.Postcondition);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", System.StringComparison.Ordinal) && claim.Kind == WorkerClaimKind.Postcondition
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

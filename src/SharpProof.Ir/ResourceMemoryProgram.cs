@@ -1,11 +1,7 @@
 namespace SharpProof.Ir;
 
-// Extracts a finite owned trace from typed IR, never from producer-supplied sizes.
-// Admitted paths have known extents and compiler-owned storage/field facts.
 internal static class ResourceMemoryProgram
 {
-    // An immortal zero-byte anchor models shared empty-string storage. It is
-    // non-null and cannot collide with the bounded fresh identities/root slots.
     internal const int EmptyStringIdentity = int.MaxValue;
     internal static ResourceMemoryCheck Evaluate(IrProgram program, ResourceRuntimeLayoutContext layout,
         CancellationToken cancellation)
@@ -85,8 +81,6 @@ internal static class ResourceMemoryProgram
                 cancellation.ThrowIfCancellationRequested();
                 if (++readCount > ResourceMemoryTrace.MaximumEvents)
                 { return Unknown("MemoryProgramBudgetExceeded"); }
-                // An unread copy still contributes to the conservative last-use
-                // envelope, but cannot make another copy transitively observed.
                 if (!ReadVariables(term, factory, liveCopies, lastUse, index, 0, !unreadCopy))
                 { return Unknown("MemoryScalarEffectUnsupported"); }
             }
@@ -213,10 +207,6 @@ internal static class ResourceMemoryProgram
                     values[target] = ++nextObject;
                     trace.Add(new(ResourceMemoryEventKind.Allocate, nextObject, slot, 0, lower, upper));
                     break;
-                // Unobserved pure-copy chains need no borrowed-input ownership.
-                // Preserve all owned copy reads and roots under the last-use model.
-                // In particular, compiler entry/current/pre-state receiver copies
-                // need no ownership fact when the method never observes them.
                 case IrAssignInstruction { Value: IrVariableTerm } deadCopy when unreadCopies.Contains(index) &&
                     !values.ContainsKey(deadCopy.Target) &&
                     !TryReference(deadCopy.Value, factory, values, out _, fields: referenceFields):
@@ -514,7 +504,6 @@ internal static class ResourceMemoryProgram
         {
             if (fields.TryGetValue((receiver, read.Member), out identity))
             { return true; }
-            // A freshly owned object has null reference fields until a store.
             var member = factory.GetMemberInfo(read.Member);
             return ownedObjects != null && ownedObjects.Contains(receiver) && !member.IsStatic && member.ParameterTypes.IsEmpty;
         }

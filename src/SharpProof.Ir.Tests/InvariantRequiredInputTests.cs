@@ -13,8 +13,8 @@ public sealed class InvariantRequiredInputTests
     {
         var factory = new IrFactory();
         var term = factory.Boolean(true);
-        var error = Assert.Throws<ArgumentNullException>(
-            (Action)(() => IrInvariantRelations.IsRelation(null!, term)));
+
+        var error = Assert.Throws<ArgumentNullException>((Action)(() => IrInvariantRelations.IsRelation(null!, term)));
 
         Assert.That(error!.ParamName, Is.EqualTo("factory"));
     }
@@ -22,8 +22,7 @@ public sealed class InvariantRequiredInputTests
     [Test]
     public void CreateRejectsNullFactoryAndReportsFactoryParameter()
     {
-        var error = Assert.Throws<ArgumentNullException>(
-            (Action)(() => IrInvariantRelations.Create(null!, 0, default)));
+        var error = Assert.Throws<ArgumentNullException>((Action)(() => IrInvariantRelations.Create(null!, 0, default)));
 
         Assert.That(error!.ParamName, Is.EqualTo("factory"));
     }
@@ -33,8 +32,7 @@ public sealed class InvariantRequiredInputTests
     {
         var factory = new IrFactory();
 
-        var error = Assert.Throws<ArgumentException>(
-            (Action)(() => IrInvariantRelations.Create(factory, 0, default)));
+        var error = Assert.Throws<ArgumentException>((Action)(() => IrInvariantRelations.Create(factory, 0, default)));
 
         Assert.That(error!.ParamName, Is.EqualTo("state"));
     }
@@ -63,11 +61,7 @@ public sealed class InvariantRequiredInputTests
         var booleanVariableTerm = factory.Variable(booleanVariable);
         var integerLiteral = factory.Integer(7);
         var booleanLiteral = factory.Boolean(true);
-        var state = ImmutableArray.Create<IrTerm>(
-            variableTerm,
-            booleanVariableTerm,
-            integerLiteral,
-            booleanLiteral);
+        var state = ImmutableArray.Create<IrTerm>(variableTerm, booleanVariableTerm, integerLiteral, booleanLiteral);
 
         var relation = IrInvariantRelations.Create(factory, 1, state);
 

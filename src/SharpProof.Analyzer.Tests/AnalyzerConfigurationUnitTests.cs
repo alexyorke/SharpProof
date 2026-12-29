@@ -10,33 +10,20 @@ public sealed class AnalyzerConfigurationUnitTests
     [Test]
     public void TreeConfigurationDistinguishesRedundantAndLocalValues()
     {
-        var tree = new DictionaryAnalyzerConfigOptions([
-            ("sharpproof_profile", "strict")]);
-        var sameGlobal = new DictionaryAnalyzerConfigOptions([
-            ("sharpproof_profile", "STRICT")]);
-        var differentGlobal = new DictionaryAnalyzerConfigOptions([
-            ("sharpproof_profile", "advisory")]);
+        var tree = new DictionaryAnalyzerConfigOptions([("sharpproof_profile", "strict")]);
+        var sameGlobal = new DictionaryAnalyzerConfigOptions([("sharpproof_profile", "STRICT")]);
+        var differentGlobal = new DictionaryAnalyzerConfigOptions([("sharpproof_profile", "advisory")]);
 
-        var redundant =
-            CompilerConfiguration.GetInvalidTreeConfigurationValues(
-                tree,
-                sameGlobal);
-        var local =
-            CompilerConfiguration.GetInvalidTreeConfigurationValues(
-                tree,
-                differentGlobal);
+        var redundant = CompilerConfiguration.GetInvalidTreeConfigurationValues(tree, sameGlobal);
+        var local = CompilerConfiguration.GetInvalidTreeConfigurationValues(tree, differentGlobal);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(redundant, Is.Empty);
             Assert.That(local, Has.Length.EqualTo(1));
-            Assert.That(
-                local[0].Key,
-                Is.EqualTo("sharpproof_profile"));
+            Assert.That(local[0].Key, Is.EqualTo("sharpproof_profile"));
             Assert.That(local[0].Value, Is.EqualTo("strict"));
-            Assert.That(
-                local[0].Reason,
-                Does.Contain("compilation-global"));
+            Assert.That(local[0].Reason, Does.Contain("compilation-global"));
         }
     }
 
@@ -45,15 +32,13 @@ public sealed class AnalyzerConfigurationUnitTests
     {
         var configuration = CompilerConfiguration.FromOptions(
             new DictionaryAnalyzerConfigOptionsProvider(
-                new DictionaryAnalyzerConfigOptions([
-                    ("sharpproof_profile", "strict"),
-                    ("build_property.SharpProofProfile", "advisory")])));
+                new DictionaryAnalyzerConfigOptions([("sharpproof_profile", "strict"), ("build_property.SharpProofProfile", "advisory")])
+            )
+        );
 
         Assert.That(configuration.Profile, Is.EqualTo(SharpProofProfile.Off));
         Assert.That(configuration.InvalidConfigurationValues, Has.Length.EqualTo(1));
-        Assert.That(
-            configuration.InvalidConfigurationValues[0].Reason,
-            Does.Contain("aliases disagree"));
+        Assert.That(configuration.InvalidConfigurationValues[0].Reason, Does.Contain("aliases disagree"));
     }
 
     [Test]
@@ -61,21 +46,21 @@ public sealed class AnalyzerConfigurationUnitTests
     {
         var configuration = CompilerConfiguration.FromOptions(
             new DictionaryAnalyzerConfigOptionsProvider(
-                new DictionaryAnalyzerConfigOptions([
-                    ("sharpproof_profile", "everything"),
-                    ("sharpproof_mode", "effects")])));
+                new DictionaryAnalyzerConfigOptions([("sharpproof_profile", "everything"), ("sharpproof_mode", "effects")])
+            )
+        );
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(configuration.Profile, Is.EqualTo(SharpProofProfile.Off));
             Assert.That(
-                configuration.InvalidConfigurationValues.Select(
-                    static invalid => invalid.Key),
-                Is.EqualTo(["sharpproof_profile", "sharpproof_mode"]));
+                configuration.InvalidConfigurationValues.Select(static invalid => invalid.Key),
+                Is.EqualTo(["sharpproof_profile", "sharpproof_mode"])
+            );
             Assert.That(
-                configuration.InvalidConfigurationValues.Select(
-                    static invalid => invalid.Value),
-                Is.EqualTo(["everything", "effects"]));
+                configuration.InvalidConfigurationValues.Select(static invalid => invalid.Value),
+                Is.EqualTo(["everything", "effects"])
+            );
         }
     }
 
@@ -84,13 +69,11 @@ public sealed class AnalyzerConfigurationUnitTests
     {
         var tree = new DictionaryAnalyzerConfigOptions([
             ("sharpproof_profile", "advisory"),
-            ("build_property.SharpProofProfile", "strict")]);
-        var global = new DictionaryAnalyzerConfigOptions([
-            ("sharpproof_profile", "advisory")]);
+            ("build_property.SharpProofProfile", "strict"),
+        ]);
+        var global = new DictionaryAnalyzerConfigOptions([("sharpproof_profile", "advisory")]);
 
-        var invalid = CompilerConfiguration.GetInvalidTreeConfigurationValues(
-            tree,
-            global);
+        var invalid = CompilerConfiguration.GetInvalidTreeConfigurationValues(tree, global);
 
         Assert.That(invalid, Has.Length.EqualTo(1));
         Assert.That(invalid[0].Reason, Does.Contain("aliases disagree"));
@@ -100,15 +83,11 @@ public sealed class AnalyzerConfigurationUnitTests
     public void SemanticOutcomeOrderingIsExhaustiveAndValidated()
     {
         Assert.That(
-            AnalyzerSemanticOutcomes.Combine(
-                AnalyzerSemanticOutcome.Suppressed,
-                AnalyzerSemanticOutcome.Proven),
-            Is.EqualTo(AnalyzerSemanticOutcome.Suppressed));
+            AnalyzerSemanticOutcomes.Combine(AnalyzerSemanticOutcome.Suppressed, AnalyzerSemanticOutcome.Proven),
+            Is.EqualTo(AnalyzerSemanticOutcome.Suppressed)
+        );
         Assert.Throws<ArgumentOutOfRangeException>(
-            (Action)(() =>
-                _ = AnalyzerSemanticOutcomes.Combine(
-                    (AnalyzerSemanticOutcome)int.MaxValue,
-                    AnalyzerSemanticOutcome.Proven)));
+            (Action)(() => _ = AnalyzerSemanticOutcomes.Combine((AnalyzerSemanticOutcome)int.MaxValue, AnalyzerSemanticOutcome.Proven))
+        );
     }
-
 }

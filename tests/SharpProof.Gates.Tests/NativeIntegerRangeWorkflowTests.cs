@@ -19,19 +19,25 @@ public sealed class NativeIntegerRangeWorkflowTests
     [TestCase("uint", "0", "4294967295")]
     [TestCase("long", "-9223372036854775808", "9223372036854775807")]
     [TestCase("ulong", "0", "18446744073709551615")]
-    public void ActualCompilerAndRuntimeParameterTypesKeepBothIntegerBoundaries(
-        string keyword, string minimumText, string maximumText)
+    public void ActualCompilerAndRuntimeParameterTypesKeepBothIntegerBoundaries(string keyword, string minimumText, string maximumText)
     {
-        System.ArgumentNullException.ThrowIfNull(keyword);
-        System.ArgumentNullException.ThrowIfNull(maximumText);
-        System.ArgumentNullException.ThrowIfNull(minimumText);
+        ArgumentNullException.ThrowIfNull(keyword);
+        ArgumentNullException.ThrowIfNull(maximumText);
+        ArgumentNullException.ThrowIfNull(minimumText);
+
         var compilation = AnalyzerGateHost.CreateCompilation(
             $"public static class C {{ public static void Target({keyword} value) {{ }} }}",
-            "OrdinaryIntegerRange", includeExternalEffectsFixture: false);
+            "OrdinaryIntegerRange",
+            includeExternalEffectsFixture: false
+        );
         var method = (IMethodSymbol)compilation.GetTypeByMetadataName("C")!.GetMembers("Target").Single();
         var minimum = BigInteger.Parse(minimumText, CultureInfo.InvariantCulture);
         var maximum = BigInteger.Parse(maximumText, CultureInfo.InvariantCulture);
-        using var image = NativeSourceEmission.EmitImage(compilation, "Ordinary source did not compile: ", TestContext.CurrentContext.CancellationToken);
+        using var image = NativeSourceEmission.EmitImage(
+            compilation,
+            "Ordinary source did not compile: ",
+            TestContext.CurrentContext.CancellationToken
+        );
         var context = new AssemblyLoadContext("ordinary-integer-range-" + Guid.NewGuid().ToString("N"), isCollectible: true);
         try
         {
@@ -60,7 +66,9 @@ public sealed class NativeIntegerRangeWorkflowTests
     {
         var compilation = AnalyzerGateHost.CreateCompilation(
             "public static class C { public static void Target(string value) { } }",
-            "OrdinaryNonIntegerRange", includeExternalEffectsFixture: false);
+            "OrdinaryNonIntegerRange",
+            includeExternalEffectsFixture: false
+        );
         var method = (IMethodSymbol)compilation.GetTypeByMetadataName("C")!.GetMembers("Target").Single();
 
         using (Assert.EnterMultipleScope())

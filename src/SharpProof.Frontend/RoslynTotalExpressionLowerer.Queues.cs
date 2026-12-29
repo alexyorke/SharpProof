@@ -19,8 +19,6 @@ internal static partial class CSharpOperationSemantics
 
 internal sealed partial class TotalLoweringContext
 {
-    // A type's documentation ID ends in its name and arity, so comparing those
-    // first rejects other types without building the ID string.
     internal static bool IsQueueReceiverType(ITypeSymbol? type)
     {
         return type is INamedTypeSymbol { Name: "Queue", Arity: 1 } named &&
@@ -38,10 +36,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             false, name == "value" ? [_factory.IntegerType] : []);
     }
 
-    // A logical ring of 2^31 positions embeds every possible CLR queue (Count
-    // is at most Int32.MaxValue). Head may wrap indefinitely without losing
-    // live entries. Physical capacity and implementation-specific array indices
-    // are deliberately absent; unknown writes invalidate these shared fields.
     private IrTerm QueuePosition(IrTerm position)
     {
         return _factory.Binary(IrBinaryOperator.BitwiseAnd, position, _factory.Integer(int.MaxValue));
@@ -133,8 +127,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var empty = _builder!.CreateBlock("queue:empty");
         var normal = _builder.CreateBlock("queue:dequeue");
         _builder.Branch(block, _context.Site(operation), _factory.Binary(IrBinaryOperator.Equal, oldCount.Value, _factory.Integer(0)), empty, normal);
-        // Empty removal may use culture/resources or fail while constructing
-        // InvalidOperationException. Keep those effects and arbitrary faults.
         var fault = EmitOpaqueCall(operation, method, [owner], empty, null, IrOpaqueCallEffects.All).Continuation;
         _builder.Throw(fault, _context.Site(operation), IrExceptionKind.Unknown,
             ExceptionTarget?.Invoke(IrExceptionKind.Unknown, _context.Site(operation)) ?? _exceptionalExit);

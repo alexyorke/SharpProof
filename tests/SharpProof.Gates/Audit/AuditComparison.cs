@@ -5,10 +5,6 @@ using System.Text.Json;
 
 namespace SharpProof.Gates.Audit;
 
-// Compares the per-entry records of two audit reports. Entries are matched by
-// repository, project, file, line, name and kind: the corpus is pinned, so these
-// do not move between two commits of the analyzer. Entries that share all six
-// are counted together.
 internal static class AuditComparison
 {
     private const int SampleLimit = 50;
@@ -45,8 +41,6 @@ internal static class AuditComparison
         public string CurrentLabel { get; set; } = "(entry removed)";
     }
 
-    // What one report holds for one key: how many entries, how many are exact, and the labels of
-    // the last one that is not.
     private sealed class Tally
     {
         public int Count { get; set; }
@@ -75,29 +69,21 @@ internal static class AuditComparison
         public ImmutableArray<string> Labels { get; init; } = [];
     }
 
-    // Only the audited repositories are compared, so a run over part of the
-    // corpus does not report the rest of the baseline as removed. A run of one
-    // target framework per project also names the projects it audited.
     internal static Result Compare(IEnumerable<string> baseline, IEnumerable<string> current, IReadOnlySet<string> repositories,
         IReadOnlySet<(string, string)>? projects = null)
     {
         ArgumentNullException.ThrowIfNull(baseline);
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(repositories);
-        // Parsing the lines is nearly all of the time, so the two reports are read side by side
-        // and then joined by key.
-        Dictionary<(string, string, string, int, string, string?), Tally>? baselineTallies = null;
-        Dictionary<(string, string, string, int, string, string?), Tally>? currentTallies = null;
-        Parallel.Invoke(
-            () => baselineTallies = Read(baseline, repositories, projects),
-            () => currentTallies = Read(current, repositories, projects));
-        var entries = new Dictionary<(string, string, string, int, string, string?), Counts>(baselineTallies!.Count);
+        var baselineTallies = Read(baseline, repositories, projects);
+        var currentTallies = Read(current, repositories, projects);
+        var entries = new Dictionary<(string, string, string, int, string, string?), Counts>(baselineTallies.Count);
         foreach (var (key, tally) in baselineTallies)
         {
             entries.Add(key, new Counts { Baseline = tally.Count, BaselineExact = tally.Exact });
         }
 
-        foreach (var (key, tally) in currentTallies!)
+        foreach (var (key, tally) in currentTallies)
         {
             if (!entries.TryGetValue(key, out var counts))
             {

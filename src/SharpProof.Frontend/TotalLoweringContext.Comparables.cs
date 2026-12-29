@@ -20,7 +20,7 @@ internal sealed partial class TotalLoweringContext
         }
     }
 
-    internal bool IsManagedValueReceiverCapture(CaptureId capture /* SPINT001: all values valid - every Roslyn capture token is valid */)
+    internal bool IsManagedValueReceiverCapture(CaptureId capture)
     { return _managedValueReceiverCaptures != null && _managedValueReceiverCaptures.Contains(capture); }
 
     internal bool NeedsManagedValueLocation(IOperation operation)
@@ -79,8 +79,6 @@ internal sealed partial class TotalLoweringContext
         var symbol = model?.GetSymbolInfo(expression).Symbol;
         if (symbol is IParameterSymbol parameter)
         {
-            // A direct CompareTo on a readonly integer does not require a
-            // defensive copy. An aliased argument can change the location.
             return parameter.RefKind is RefKind.None or RefKind.Ref or RefKind.Out ||
                 CSharpOperationSemantics.IsIntegerCompareTo(invocation.TargetMethod);
         }

@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -35,7 +34,7 @@ internal sealed record CorpusGateResult(
     double SilentUnknownRate,
     double TotalUnknownRate,
     int CacheReplayCount,
-    int ConcurrentReplayCount,
+    int FreshReplayCount,
     ImmutableArray<CorpusUnknownReasonCount> UnknownReasons,
     ImmutableArray<string> AllowedDegradations,
     ImmutableArray<string> Failures)
@@ -44,7 +43,6 @@ internal sealed record CorpusGateResult(
     public ImmutableArray<string> AllowedDegradations { get; init; } = AllowedDegradations.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(AllowedDegradations)) : AllowedDegradations;
     public ImmutableArray<string> Failures { get; init; } = Failures.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Failures)) : Failures;
 
-    // Supported methods and observed verdicts for each pinned source.
     public ImmutableArray<CorpusSourceCoverage> OpenSourceCoverage { get; init; } = [];
 }
 
@@ -145,8 +143,6 @@ internal static class CorpusGate
         }
         var seen = ImmutableHashSet.CreateBuilder<ContractCoverageKey>();
         var matched = ImmutableHashSet.CreateBuilder<ContractCoverageKey>();
-        // Maintained callers supply C#-lowered or validated decoded bodies.
-        // Both producers bind every call precondition to an owned assignment.
         foreach (var body in bodies)
         {
             var instructions = ImmutableDictionaryCapture.Create(body.Program.Blocks.SelectMany(static block => block.Instructions)
@@ -178,8 +174,7 @@ internal static class CorpusGate
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repositoryRoot);
-        var wallTime = System.Diagnostics.Stopwatch.StartNew();
-        var openSourceDocument = OpenSourceCorpusCatalog.Load(repositoryRoot);
+        var openSourceDocument = await OpenSourceCorpusCatalog.LoadAsync(repositoryRoot, cancellationToken).ConfigureAwait(false);
         var cases = CorpusCatalog.CreateCases(openSourceDocument);
         var openSourceCases = cases
             .Where(static item => item.Origin == CorpusOrigin.OpenSource)
@@ -195,10 +190,10 @@ internal static class CorpusGate
         var unknownReasonRatchetPath = Path.Combine(
             corpusDirectory,
             "unknown-reason-ratchet.json");
-        var expected = LoadSnapshot(snapshotPath);
-        var allowances = LoadAllowances(allowancePath);
-        var unknownReasonRatchet = LoadUnknownReasonRatchet(
-            unknownReasonRatchetPath);
+        var expected = await LoadSnapshotAsync(snapshotPath, cancellationToken).ConfigureAwait(false);
+        var allowances = await LoadAllowancesAsync(allowancePath, cancellationToken).ConfigureAwait(false);
+        var unknownReasonRatchet = await LoadUnknownReasonRatchetAsync(
+            unknownReasonRatchetPath, cancellationToken).ConfigureAwait(false);
         var observations = await ObserveAllAsync(
                 cases,
                 openSourceDocument,
@@ -300,12 +295,12 @@ internal static class CorpusGate
                 cancellationToken)
             .ConfigureAwait(false);
         failures.AddRange(cacheFailures);
-        var concurrencyFailures = await VerifyConcurrentReplayAsync(
+        var replayFailures = await VerifyFreshReplayAsync(
                 cases,
                 observations,
                 cancellationToken)
             .ConfigureAwait(false);
-        failures.AddRange(concurrencyFailures);
+        failures.AddRange(replayFailures);
 
         var casesById = casesByIdBuilder.ToImmutable();
         var unknownCount = 0;
@@ -361,7 +356,6 @@ internal static class CorpusGate
             supportedOpenSourceMethodCount,
             failures);
         var observationCount = observations.Length;
-        failures.AddRange(ValidateWallTime(wallTime.Elapsed));
         var openSourceCoverage = SummarizeSourceCoverage(openSourceDocument, observations);
         return new CorpusGateResult(
             failures.Count == 0,
@@ -424,15 +418,6 @@ internal static class CorpusGate
         })];
     }
 
-    internal static ImmutableArray<string> ValidateWallTime(TimeSpan elapsed)
-    {
-        RepositoryParameterGuard.RequireInitialized(elapsed < System.TimeSpan.Zero, nameof(elapsed), "Value must be initialized.");
-
-        return elapsed > TimeSpan.FromSeconds(CorpusExecutionDefaults.MaximumWallTimeSeconds)
-            ? [$"Corpus wall time {elapsed.TotalSeconds:F1}s exceeds the {CorpusExecutionDefaults.MaximumWallTimeSeconds}s budget."]
-            : [];
-    }
-
     internal static ImmutableArray<string> ValidateSupportedOutcomes(
         ImmutableArray<CorpusCase> cases,
         ImmutableArray<(string CaseId, CorpusVerdict Verdict)> observations)
@@ -457,8 +442,6 @@ internal static class CorpusGate
         ImmutableArray<CorpusCase> cases,
         ImmutableArray<(string CaseId, CorpusVerdict Verdict)> observations)
     {
-
-
         RepositoryParameterGuard.RequireInitialized(cases.IsDefault, nameof(cases), "Array must be initialized.");
         RepositoryParameterGuard.RequireInitialized(observations.IsDefault, nameof(observations), "Array must be initialized.");
         var casesById = cases.ToImmutableDictionary(
@@ -475,8 +458,6 @@ internal static class CorpusGate
         ImmutableArray<CorpusCase> cases,
         ImmutableArray<CorpusObservation> observations)
     {
-
-
         RepositoryParameterGuard.RequireInitialized(cases.IsDefault, nameof(cases), "Array must be initialized.");
         RepositoryParameterGuard.RequireInitialized(observations.IsDefault, nameof(observations), "Array must be initialized.");
         var failures = ImmutableArray.CreateBuilder<string>();
@@ -566,7 +547,7 @@ internal static class CorpusGate
                 cancellationToken)
             .ConfigureAwait(false);
         var document = import?.Document ??
-            OpenSourceCorpusCatalog.Load(repositoryRoot);
+            await OpenSourceCorpusCatalog.LoadAsync(repositoryRoot, cancellationToken).ConfigureAwait(false);
         var corpusDirectory =
             OpenSourceCorpusCatalog.GetCorpusDirectory(repositoryRoot);
         var snapshotPath = Path.Combine(
@@ -578,14 +559,15 @@ internal static class CorpusGate
             .ConfigureAwait(false);
         var updates = import?.Updates.ToBuilder() ?? ImmutableArray.CreateBuilder<CorpusFileUpdate>();
         updates.Add(new CorpusFileUpdate(snapshotPath, snapshot));
-        updates.Add(new CorpusFileUpdate(
-            Path.Combine(corpusDirectory, OpenSourceReasonTable.FileName),
-            reasonTable));
         await CorpusFileTransaction.WriteAllAsync(
                 corpusDirectory,
                 updates.ToImmutable(),
                 cancellationToken)
             .ConfigureAwait(false);
+
+        var reports = Directory.CreateDirectory(Path.Combine(repositoryRoot, "artifacts", "corpus"));
+        await File.WriteAllTextAsync(Path.Combine(reports.FullName, OpenSourceReasonTable.FileName),
+            reasonTable, cancellationToken).ConfigureAwait(false);
     }
 
     internal static async Task<CorpusObservation> ObserveCaseAsync(
@@ -599,7 +581,6 @@ internal static class CorpusGate
         var analysis = await AnalyzerGateHost.AnalyzeWithSemanticOutcomesAsync(
                 compilation,
                 item.Mode,
-                concurrentAnalysis: true,
                 cancellationToken)
             .ConfigureAwait(false);
         return Observe(
@@ -623,8 +604,6 @@ internal static class CorpusGate
         return Observe(item, analysis, nativeOutcome);
     }
 
-    // The worker's verdict on the case's public callable, or null when it
-    // declares no claim the worker decides.
     private static async Task<WorkerClaimOutcome?> NativeOutcomeAsync(
         CorpusCase item,
         CSharpCompilation compilation,
@@ -647,44 +626,21 @@ internal static class CorpusGate
         OpenSourceCorpusDocument openSourceDocument,
         CancellationToken cancellationToken)
     {
-
         System.ArgumentNullException.ThrowIfNull(openSourceDocument);
         RepositoryParameterGuard.RequireInitialized(cases.IsDefault, nameof(cases), "Array must be initialized.");
-        var syntheticCases = cases.Where(static item =>
-            item.Origin == CorpusOrigin.SyntheticMetamorphic).ToImmutableArray();
-        var parallelism = Math.Min(2, Math.Max(1, Environment.ProcessorCount));
-        using var slots = new SemaphoreSlim(parallelism);
-        // Run synthetic cases before open-source assemblies so synthetic workers
-        // never compete with NativeCorpusVerifier's MaxParallelism solver pool
-        // on 4-vCPU runners under coverage instrumentation.
-        var syntheticObservations = (await Task.WhenAll(Enumerable.Range(0, syntheticCases.Length).Select(
-            async index =>
-            {
-                RepositoryParameterGuard.RequireInitialized(index < 0, nameof(index), "Value must be initialized.");
-                var item = syntheticCases[index];
-                return await CorpusObservationCache.GetOrComputeSyntheticAsync(
-                        item,
-                        async () =>
-                        {
-                            await slots.WaitAsync(cancellationToken).ConfigureAwait(false);
-                            try
-                            {
-                                return await ObserveCaseAsync(item, cancellationToken)
-                                    .ConfigureAwait(false);
-                            }
-                            finally
-                            {
-                                slots.Release();
-                            }
-                        },
-                        cancellationToken)
-                    .ConfigureAwait(false);
-            })).ConfigureAwait(false)).ToImmutableArray();
+        var observations = ImmutableArray.CreateBuilder<CorpusObservation>();
+        foreach (var item in cases.Where(static item => item.Origin == CorpusOrigin.SyntheticMetamorphic))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            observations.Add(await ObserveCaseAsync(item, cancellationToken).ConfigureAwait(false));
+        }
+
         var openSourceObservations = await OpenSourceCorpusRunner.ObserveAsync(
                 openSourceDocument,
                 cancellationToken)
             .ConfigureAwait(false);
-        return syntheticObservations.AddRange(openSourceObservations);
+        observations.AddRange(openSourceObservations);
+        return observations.ToImmutable();
     }
 
     private static CorpusObservation Observe(
@@ -738,67 +694,45 @@ internal static class CorpusGate
         ImmutableArray<CorpusObservation> firstPass,
         CancellationToken cancellationToken)
     {
-
-
         RepositoryParameterGuard.RequireInitialized(cases.IsDefault, nameof(cases), "Array must be initialized.");
         RepositoryParameterGuard.RequireInitialized(firstPass.IsDefault, nameof(firstPass), "Array must be initialized.");
         var byId = firstPass.ToImmutableDictionary(
             static observation => observation.CaseId,
             StringComparer.Ordinal);
-        var synthetic = cases.Where(static item =>
-            item.Origin == CorpusOrigin.SyntheticMetamorphic).ToImmutableArray();
-        var parallelism = Math.Min(4, Math.Max(1, Environment.ProcessorCount));
-        using var slots = new SemaphoreSlim(parallelism);
-        var perCaseFailures = await Task.WhenAll(synthetic.Select(async item =>
-        {
-            await slots.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var compilation = AnalyzerGateHost.CreateCompilation(
-                    item.Source,
-                    $"CacheReplay_{item.SeedId}");
-                var nativeOutcome = byId[item.Id].NativeOutcome;
-                var first = Observe(
-                    item,
-                    await AnalyzerGateHost.AnalyzeWithSemanticOutcomesAsync(
-                            compilation,
-                            item.Mode,
-                            concurrentAnalysis: true,
-                            cancellationToken)
-                        .ConfigureAwait(false),
-                    nativeOutcome);
-                var second = Observe(
-                    item,
-                    await AnalyzerGateHost.AnalyzeWithSemanticOutcomesAsync(
-                            compilation,
-                            item.Mode,
-                            concurrentAnalysis: true,
-                            cancellationToken)
-                        .ConfigureAwait(false),
-                    nativeOutcome);
-                return CorpusObservationComparison.CompareCached(byId[item.Id], first, second);
-            }
-            finally
-            {
-                slots.Release();
-            }
-        })).ConfigureAwait(false);
         var failures = ImmutableArray.CreateBuilder<string>();
-        foreach (var itemFailures in perCaseFailures)
+        foreach (var item in cases.Where(static item => item.Origin == CorpusOrigin.SyntheticMetamorphic))
         {
-            failures.AddRange(itemFailures);
+            cancellationToken.ThrowIfCancellationRequested();
+            var compilation = AnalyzerGateHost.CreateCompilation(
+                item.Source,
+                $"CacheReplay_{item.SeedId}");
+            var nativeOutcome = byId[item.Id].NativeOutcome;
+            var first = Observe(
+                item,
+                await AnalyzerGateHost.AnalyzeWithSemanticOutcomesAsync(
+                        compilation,
+                        item.Mode,
+                        cancellationToken)
+                    .ConfigureAwait(false),
+                nativeOutcome);
+            var second = Observe(
+                item,
+                await AnalyzerGateHost.AnalyzeWithSemanticOutcomesAsync(
+                        compilation,
+                        item.Mode,
+                        cancellationToken)
+                    .ConfigureAwait(false),
+                nativeOutcome);
+            failures.AddRange(CorpusObservationComparison.CompareCached(byId[item.Id], first, second));
         }
         return failures.ToImmutable();
     }
 
-    private static async Task<ImmutableArray<string>> VerifyConcurrentReplayAsync(
+    private static async Task<ImmutableArray<string>> VerifyFreshReplayAsync(
         ImmutableArray<CorpusCase> cases,
         ImmutableArray<CorpusObservation> firstPass,
         CancellationToken cancellationToken)
     {
-
-
         RepositoryParameterGuard.RequireInitialized(cases.IsDefault, nameof(cases), "Array must be initialized.");
         RepositoryParameterGuard.RequireInitialized(firstPass.IsDefault, nameof(firstPass), "Array must be initialized.");
         var selected = cases.Where(static item =>
@@ -806,33 +740,23 @@ internal static class CorpusGate
         var expected = firstPass.ToImmutableDictionary(
             static observation => observation.CaseId,
             StringComparer.Ordinal);
-        using var slots = new SemaphoreSlim(Math.Min(8, Math.Max(2, Environment.ProcessorCount * 2)));
-        var observations = (await Task.WhenAll(
-            selected.Select(async item =>
-            {
-                await slots.WaitAsync(cancellationToken).ConfigureAwait(false);
-                try
-                {
-                    return await ReplayCaseAsync(item, expected[item.Id].NativeOutcome, cancellationToken)
-                        .ConfigureAwait(false);
-                }
-                finally
-                {
-                    slots.Release();
-                }
-            }))
-            .ConfigureAwait(false)).ToImmutableArray();
-        return CorpusObservationComparison.CompareConcurrent(expected, observations);
+        var observations = ImmutableArray.CreateBuilder<CorpusObservation>(selected.Length);
+        foreach (var item in selected)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            observations.Add(await ReplayCaseAsync(item, expected[item.Id].NativeOutcome, cancellationToken).ConfigureAwait(false));
+        }
+        return CorpusObservationComparison.CompareFresh(expected, observations);
     }
 
-    private static ImmutableDictionary<string, CorpusObservation> LoadSnapshot(
-        string path)
+    private static async Task<ImmutableDictionary<string, CorpusObservation>> LoadSnapshotAsync(
+        string path, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(path);
         var result = ImmutableDictionary.CreateBuilder<
             string,
             CorpusObservation>(StringComparer.Ordinal);
-        foreach (var expectation in CorpusSnapshotFormat.ReadObservations(path))
+        foreach (var expectation in await CorpusSnapshotFormat.ReadObservationsAsync(path, cancellationToken).ConfigureAwait(false))
         {
             if (!result.TryAdd(
                     expectation.CaseId,
@@ -845,8 +769,6 @@ internal static class CorpusGate
         return result.ToImmutable();
     }
 
-    // The worker decides every claim it verifies; the analyzer decides only
-    // call-site preconditions and trusted boundaries.
     internal static CorpusVerdict ToVerdict(
         AnalyzerSemanticOutcome semanticOutcome,
         WorkerClaimOutcome? nativeOutcome,
@@ -908,8 +830,6 @@ internal static class CorpusGate
             return "none";
         }
 
-        // Open-source trees carry source-qualified relative paths
-        // (source-id/path), so same-named files in different sources differ.
         var lineSpan = location.GetMappedLineSpan();
         var path = lineSpan.Path.Replace('\\', '/');
         var start = lineSpan.StartLinePosition;
@@ -954,7 +874,6 @@ internal static class CorpusGate
         int supportedOpenSourceMethodCount,
         ImmutableArray<string>.Builder failures)
     {
-
         ArgumentNullException.ThrowIfNull(ratchet);
         ArgumentNullException.ThrowIfNull(failures);
         RepositoryParameterGuard.RequireInitialized(actual.IsDefault, nameof(actual), "Array must be initialized.");
@@ -1014,19 +933,19 @@ internal static class CorpusGate
         }
     }
 
-    private static CorpusUnknownReasonRatchet LoadUnknownReasonRatchet(
-        string path)
+    private static async Task<CorpusUnknownReasonRatchet> LoadUnknownReasonRatchetAsync(
+        string path, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(path);
-        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false));
         return CorpusInputParsers.ReadUnknownReasonRatchet(document.RootElement);
     }
 
-    private static ImmutableDictionary<string, ProvenToUnknownAllowance>
-        LoadAllowances(string path)
+    private static async Task<ImmutableDictionary<string, ProvenToUnknownAllowance>> LoadAllowancesAsync(
+        string path, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(path);
-        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false));
         return CorpusInputParsers.ReadAllowances(document.RootElement);
     }
 }

@@ -14,33 +14,25 @@ namespace SharpProof.Compiler.Semantics.Test;
 [TestFixture]
 public sealed class ContractForMetadataSignatureTests
 {
-    private static readonly CSharpCompilation CompoundMetadataCompilation =
-        CreateCompoundMetadataCompilation();
+    private static readonly CSharpCompilation CompoundMetadataCompilation = CreateCompoundMetadataCompilation();
 
     [TestCase("ReadBounds")]
     [TestCase("ReadModified")]
-    public void CompoundMetadataSignatureIdentityMustMatchExactly(
-        string methodName)
+    public void CompoundMetadataSignatureIdentityMustMatchExactly(string methodName)
     {
-        System.ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(methodName);
+
         var compilation = CompoundMetadataCompilation;
-        var target = compilation.GetTypeByMetadataName("MetadataTarget")!
-            .GetMembers(methodName)
-            .OfType<IMethodSymbol>()
-            .Single();
+        var target = compilation.GetTypeByMetadataName("MetadataTarget")!.GetMembers(methodName).OfType<IMethodSymbol>().Single();
 
-        var result = new ContractBinder(compilation)
-            .Bind(target);
+        var result = new ContractBinder(compilation).Bind(target);
 
-        Assert.That(
-            result.Failure,
-            Is.EqualTo(ContractBindingFailure.CompanionSignatureMismatch));
+        Assert.That(result.Failure, Is.EqualTo(ContractBindingFailure.CompanionSignatureMismatch));
     }
 
     private static CSharpCompilation CreateCompoundMetadataCompilation()
     {
-        var targetReference = MetadataReference.CreateFromImage(
-            CreateMetadataTarget());
+        var targetReference = MetadataReference.CreateFromImage(CreateMetadataTarget());
         var syntaxTree = CSharpSyntaxTree.ParseText(
             """
             using System.Collections.Generic;
@@ -62,37 +54,31 @@ public sealed class ContractForMetadataSignatureTests
                 }
             }
             """,
-            new CSharpParseOptions(
-                LanguageVersion.CSharp12));
+            new CSharpParseOptions(LanguageVersion.CSharp12)
+        );
         var compilation = CSharpCompilation.Create(
             "CompoundMetadataSignatureIdentity",
             [syntaxTree],
             TestMetadataReferences.WithSharpProof.Add(targetReference),
-            TestCompilation.CreateOptions(
-                OutputKind.DynamicallyLinkedLibrary,
-                NullableContextOptions.Enable));
-        TestCompilation.AssertNoErrors(compilation);
+            TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary, NullableContextOptions.Enable)
+        );
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 
     private static ImmutableArray<byte> CreateMetadataTarget()
     {
         var metadata = new MetadataBuilder();
-        var moduleName = metadata.GetOrAddString(
-            "CompoundMetadataSignatureIdentity.dll");
-        metadata.AddModule(
-            0,
-            moduleName,
-            metadata.GetOrAddGuid(Guid.NewGuid()),
-            default,
-            default);
+        var moduleName = metadata.GetOrAddString("CompoundMetadataSignatureIdentity.dll");
+        metadata.AddModule(0, moduleName, metadata.GetOrAddGuid(Guid.NewGuid()), default, default);
         metadata.AddAssembly(
             metadata.GetOrAddString("CompoundMetadataSignatureIdentity"),
             new Version(1, 0, 0, 0),
             default,
             default,
             (AssemblyFlags)0,
-            System.Reflection.AssemblyHashAlgorithm.None);
+            System.Reflection.AssemblyHashAlgorithm.None
+        );
 
         var coreAssemblyName = typeof(object).Assembly.GetName();
         var coreAssembly = metadata.AddAssemblyReference(
@@ -101,28 +87,31 @@ public sealed class ContractForMetadataSignatureTests
             default,
             metadata.GetOrAddBlob(coreAssemblyName.GetPublicKeyToken() ?? []),
             (AssemblyFlags)0,
-            default);
-        var objectType = metadata.AddTypeReference(
-            coreAssembly,
-            metadata.GetOrAddString("System"),
-            metadata.GetOrAddString("Object"));
+            default
+        );
+        var objectType = metadata.AddTypeReference(coreAssembly, metadata.GetOrAddString("System"), metadata.GetOrAddString("Object"));
         var listType = metadata.AddTypeReference(
             coreAssembly,
             metadata.GetOrAddString("System.Collections.Generic"),
-            metadata.GetOrAddString("List`1"));
+            metadata.GetOrAddString("List`1")
+        );
         var modifierType = MetadataTokens.TypeDefinitionHandle(2);
         var firstMethod = MetadataTokens.MethodDefinitionHandle(1);
         var firstField = MetadataTokens.FieldDefinitionHandle(1);
 
         var boundsSignature = new BlobBuilder();
         new BlobEncoder(boundsSignature)
-            .MethodSignature(
-                SignatureCallingConvention.Default,
-                genericParameterCount: 0,
-                isInstanceMethod: true)
+            .MethodSignature(SignatureCallingConvention.Default, genericParameterCount: 0, isInstanceMethod: true)
             .Parameters(
                 1,
-                static returnType => { if (returnType.Equals(default(ReturnTypeEncoder))) { throw new ArgumentException("Value must be initialized.", nameof(returnType)); } returnType.Void(); },
+                static returnType =>
+                {
+                    if (returnType.Equals(default(ReturnTypeEncoder)))
+                    {
+                        throw new ArgumentException("Value must be initialized.", nameof(returnType));
+                    }
+                    returnType.Void();
+                },
                 static parameters =>
                 {
                     if (parameters.Equals(default(ParametersEncoder)))
@@ -130,47 +119,57 @@ public sealed class ContractForMetadataSignatureTests
                         throw new ArgumentException("Value must be initialized.", nameof(parameters));
                     }
 
-                    parameters.AddParameter().Type().Array(
-                        static element =>
-                        {
-                            if (element.Equals(default(SignatureTypeEncoder)))
+                    parameters
+                        .AddParameter()
+                        .Type()
+                        .Array(
+                            static element =>
                             {
-                                throw new ArgumentException("Value must be initialized.", nameof(element));
-                            }
+                                if (element.Equals(default(SignatureTypeEncoder)))
+                                {
+                                    throw new ArgumentException("Value must be initialized.", nameof(element));
+                                }
 
-                            element.Int32();
-                        },
-                        static shape =>
-                        {
-                            if (shape.Equals(default(ArrayShapeEncoder)))
+                                element.Int32();
+                            },
+                            static shape =>
                             {
-                                throw new ArgumentException("Value must be initialized.", nameof(shape));
-                            }
+                                if (shape.Equals(default(ArrayShapeEncoder)))
+                                {
+                                    throw new ArgumentException("Value must be initialized.", nameof(shape));
+                                }
 
-                            shape.Shape(2, [4], [1]);
-                        });
-                });
+                                shape.Shape(2, [4], [1]);
+                            }
+                        );
+                }
+            );
         metadata.AddMethodDefinition(
-            MethodAttributes.Public |
-            MethodAttributes.Abstract |
-            MethodAttributes.Virtual |
-            MethodAttributes.HideBySig |
-            MethodAttributes.NewSlot,
+            MethodAttributes.Public
+                | MethodAttributes.Abstract
+                | MethodAttributes.Virtual
+                | MethodAttributes.HideBySig
+                | MethodAttributes.NewSlot,
             MethodImplAttributes.Managed,
             metadata.GetOrAddString("ReadBounds"),
             metadata.GetOrAddBlob(boundsSignature),
             0,
-            MetadataTokens.ParameterHandle(1));
+            MetadataTokens.ParameterHandle(1)
+        );
 
         var modifiedSignature = new BlobBuilder();
         new BlobEncoder(modifiedSignature)
-            .MethodSignature(
-                SignatureCallingConvention.Default,
-                genericParameterCount: 0,
-                isInstanceMethod: true)
+            .MethodSignature(SignatureCallingConvention.Default, genericParameterCount: 0, isInstanceMethod: true)
             .Parameters(
                 1,
-                static returnType => { if (returnType.Equals(default(ReturnTypeEncoder))) { throw new ArgumentException("Value must be initialized.", nameof(returnType)); } returnType.Void(); },
+                static returnType =>
+                {
+                    if (returnType.Equals(default(ReturnTypeEncoder)))
+                    {
+                        throw new ArgumentException("Value must be initialized.", nameof(returnType));
+                    }
+                    returnType.Void();
+                },
                 parameters =>
                 {
                     if (parameters.Equals(default(ParametersEncoder)))
@@ -178,28 +177,27 @@ public sealed class ContractForMetadataSignatureTests
                         throw new ArgumentException("Value must be initialized.", nameof(parameters));
                     }
 
-                    var arguments = parameters.AddParameter()
+                    var arguments = parameters
+                        .AddParameter()
                         .Type()
-                        .GenericInstantiation(
-                            listType,
-                            genericArgumentCount: 1,
-                            isValueType: false);
+                        .GenericInstantiation(listType, genericArgumentCount: 1, isValueType: false);
                     var argument = arguments.AddArgument();
-                    _ = argument.CustomModifiers()
-                        .AddModifier(modifierType, isOptional: true);
+                    _ = argument.CustomModifiers().AddModifier(modifierType, isOptional: true);
                     argument.Int32();
-                });
+                }
+            );
         metadata.AddMethodDefinition(
-            MethodAttributes.Public |
-            MethodAttributes.Abstract |
-            MethodAttributes.Virtual |
-            MethodAttributes.HideBySig |
-            MethodAttributes.NewSlot,
+            MethodAttributes.Public
+                | MethodAttributes.Abstract
+                | MethodAttributes.Virtual
+                | MethodAttributes.HideBySig
+                | MethodAttributes.NewSlot,
             MethodImplAttributes.Managed,
             metadata.GetOrAddString("ReadModified"),
             metadata.GetOrAddBlob(modifiedSignature),
             0,
-            MetadataTokens.ParameterHandle(1));
+            MetadataTokens.ParameterHandle(1)
+        );
 
         metadata.AddTypeDefinition(
             TypeAttributes.NotPublic,
@@ -207,34 +205,33 @@ public sealed class ContractForMetadataSignatureTests
             metadata.GetOrAddString("<Module>"),
             default,
             firstField,
-            firstMethod);
+            firstMethod
+        );
         metadata.AddTypeDefinition(
-            TypeAttributes.Public |
-            TypeAttributes.Sealed |
-            TypeAttributes.BeforeFieldInit,
+            TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit,
             default,
             metadata.GetOrAddString("MetadataModifier"),
             objectType,
             firstField,
-            firstMethod);
+            firstMethod
+        );
         metadata.AddTypeDefinition(
-            TypeAttributes.Public |
-            TypeAttributes.Interface |
-            TypeAttributes.Abstract,
+            TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract,
             default,
             metadata.GetOrAddString("MetadataTarget"),
             default,
             firstField,
-            firstMethod);
+            firstMethod
+        );
 
         var peImage = new BlobBuilder();
         var peBuilder = new ManagedPEBuilder(
             new PEHeaderBuilder(imageCharacteristics: Characteristics.Dll),
             new MetadataRootBuilder(metadata),
             new BlobBuilder(),
-            flags: CorFlags.ILOnly);
+            flags: CorFlags.ILOnly
+        );
         _ = peBuilder.Serialize(peImage);
         return peImage.ToImmutableArray();
     }
-
 }

@@ -7,8 +7,6 @@ using SharpProof.Tool;
 
 namespace SharpProof.Tool.Test;
 
-// The black-box conformance probe against a fake service, so each case states what the service accepts
-// and what the document declares. No network is used.
 [TestFixture]
 public sealed class ConformanceTests
 {
@@ -27,26 +25,33 @@ public sealed class ConformanceTests
     public async Task AServerStricterThanItsDocumentedBoundsIsReportedAtThoseBounds()
     {
         using var service = new FakeService((uri, body) => Quantity(body) is >= 2 and <= 40 ? 200 : 400);
-        var result = await Run(BodyDocument, service, "--allow-writes");
+        var result = await RunAsync(BodyDocument, service, "--allow-writes");
+
         Assert.That(result.Probes, Is.EqualTo(4));
-        Assert.That(result.Findings.Select(static finding => (finding.Kind, finding.Value)), Is.EqualTo(new[]
-        {
-            (ConformanceProbe.ServerRejectsDocumentedValue, "1"),
-            (ConformanceProbe.ServerRejectsDocumentedValue, "50"),
-        }));
-        Assert.That(result.Findings[0].Message, Is.EqualTo(
-            "OpenAPI declares 1 through 50 for 'quantity' in the request body of POST /items, but the server rejects 1 (HTTP 400), which the document admits."));
+        Assert.That(
+            result.Findings.Select(static finding => (finding.Kind, finding.Value)),
+            Is.EqualTo(
+                new[] { (ConformanceProbe.ServerRejectsDocumentedValue, "1"), (ConformanceProbe.ServerRejectsDocumentedValue, "50") }
+            )
+        );
+        Assert.That(
+            result.Findings[0].Message,
+            Is.EqualTo(
+                "OpenAPI declares 1 through 50 for 'quantity' in the request body of POST /items, but the server rejects 1 (HTTP 400), which the document admits."
+            )
+        );
     }
 
     [Test]
     public async Task AServerLooserThanItsDocumentedUpperBoundIsReported()
     {
         using var service = new FakeService((uri, body) => Quantity(body) is >= 1 and <= 100 ? 200 : 400);
-        var result = await Run(BodyDocument, service, "--allow-writes");
-        Assert.That(result.Findings.Select(static finding => (finding.Kind, finding.Value)), Is.EqualTo(new[]
-        {
-            (ConformanceProbe.ServerAcceptsUndocumentedValue, "51"),
-        }));
+        var result = await RunAsync(BodyDocument, service, "--allow-writes");
+
+        Assert.That(
+            result.Findings.Select(static finding => (finding.Kind, finding.Value)),
+            Is.EqualTo(new[] { (ConformanceProbe.ServerAcceptsUndocumentedValue, "51") })
+        );
         Assert.That(result.Matched, Is.EqualTo(3));
         Assert.That(result.Inconclusive, Is.Zero);
     }
@@ -55,7 +60,8 @@ public sealed class ConformanceTests
     public async Task APathParameterIsProbedAndLocated()
     {
         using var service = new FakeService((uri, body) => PathId(uri) is >= 1 and <= 90 ? 200 : 400);
-        var result = await Run(PathDocument, service);
+        var result = await RunAsync(PathDocument, service);
+
         Assert.That(result.Findings, Has.Length.EqualTo(1));
         Assert.That(result.Findings[0].Location, Is.EqualTo("path"));
         Assert.That(result.Findings[0].Value, Is.EqualTo("100"));
@@ -64,14 +70,14 @@ public sealed class ConformanceTests
     [Test]
     public async Task AServiceThatRejectsTheMidpointStillSamplesAndProbesItsBounds()
     {
-        // The service accepts only 95 through 100, so the midpoint 50 and the value next to each bound are rejected.
         using var service = new FakeService((uri, body) => PathId(uri) is >= 95 and <= 100 ? 200 : 400);
-        var result = await Run(PathDocument, service);
+        var result = await RunAsync(PathDocument, service);
+
         Assert.That(result.Skipped, Is.Empty);
-        Assert.That(result.Findings.Select(static finding => (finding.Kind, finding.Value)), Is.EqualTo(new[]
-        {
-            (ConformanceProbe.ServerRejectsDocumentedValue, "1"),
-        }));
+        Assert.That(
+            result.Findings.Select(static finding => (finding.Kind, finding.Value)),
+            Is.EqualTo(new[] { (ConformanceProbe.ServerRejectsDocumentedValue, "1") })
+        );
     }
 
     [Test]
@@ -81,6 +87,7 @@ public sealed class ConformanceTests
             {"openapi":"3.0.1","paths":{"/a":{"get":{"parameters":[{"name":"x","in":"query","schema":{"type":"integer","minimum":5,"exclusiveMinimum":false,"maximum":9,"exclusiveMaximum":false}}]}}}}
             """;
         var parameter = OpenApiProbeModel.Read(document)[0].Parameters[0];
+
         Assert.That(parameter.Minimum, Is.EqualTo(5L));
         Assert.That(parameter.Maximum, Is.EqualTo(9L));
     }
@@ -92,6 +99,7 @@ public sealed class ConformanceTests
             {"openapi":"3.1.0","paths":{"/a":{"get":{"parameters":[{"name":"x","in":"query","schema":{"type":"integer","minimum":1.5,"exclusiveMaximum":9.5}}]}}}}
             """;
         var parameter = OpenApiProbeModel.Read(document)[0].Parameters[0];
+
         Assert.That(parameter.Minimum, Is.EqualTo(2L));
         Assert.That(parameter.Maximum, Is.EqualTo(9L));
     }
@@ -103,7 +111,8 @@ public sealed class ConformanceTests
             {"openapi":"3.0.1","paths":{"/a":{"get":{"parameters":[{"name":"x","in":"query","required":true,"schema":{"type":"integer","enum":[2,5,9],"minimum":1,"maximum":10}}],"responses":{"200":{"description":"OK"}}}}}}
             """;
         using var service = new FakeService((uri, body) => 200);
-        var result = await Run(document, service);
+        var result = await RunAsync(document, service);
+
         Assert.That(result.Probes, Is.Zero);
         Assert.That(result.Skipped, Has.Length.EqualTo(1));
         Assert.That(result.Skipped[0], Does.Contain("enum"));
@@ -118,7 +127,8 @@ public sealed class ConformanceTests
             "components":{"parameters":{"Limit":{"name":"limit","in":"query","schema":{"type":"integer","minimum":1,"maximum":100}}}}}
             """;
         using var service = new FakeService((uri, body) => QueryInt(uri, "limit") is >= 1 and <= 90 ? 200 : 400);
-        var result = await Run(document, service);
+        var result = await RunAsync(document, service);
+
         Assert.That(result.Findings, Has.Length.EqualTo(1));
         Assert.That(result.Findings[0].Parameter, Is.EqualTo("limit"));
         Assert.That(result.Findings[0].Value, Is.EqualTo("100"));
@@ -131,6 +141,7 @@ public sealed class ConformanceTests
             {"openapi":"3.0.1","paths":{"/items":{"get":{"parameters":[{"$ref":"#/components/parameters/Missing"}],"responses":{"200":{"description":"OK"}}}}}}
             """;
         var operation = OpenApiProbeModel.Read(document)[0];
+
         Assert.That(operation.SkipReason, Does.Contain("parameter reference"));
     }
 
@@ -141,11 +152,11 @@ public sealed class ConformanceTests
             {"openapi":"3.0.1","paths":{"/pair":{"get":{"parameters":[{"name":"a","in":"query","required":true,"schema":{"type":"integer","minimum":1,"maximum":100}},{"name":"b","in":"query","required":true,"schema":{"type":"integer","minimum":1,"maximum":100}}],"responses":{"200":{"description":"OK"}}}}}}
             """;
 
-        // The service accepts a only from 90 through 100 and b only from 1 through 10, so no single candidate
-        // position for either parameter is valid on its own: the sample must pair them.
-        using var service = new FakeService((uri, body) =>
-            QueryInt(uri, "a") is >= 90 and <= 100 && QueryInt(uri, "b") is >= 1 and <= 10 ? 200 : 400);
-        var result = await Run(document, service);
+        using var service = new FakeService(
+            (uri, body) => QueryInt(uri, "a") is >= 90 and <= 100 && QueryInt(uri, "b") is >= 1 and <= 10 ? 200 : 400
+        );
+        var result = await RunAsync(document, service);
+
         Assert.That(result.Skipped, Is.Empty);
         Assert.That(result.Probes, Is.EqualTo(8));
     }
@@ -154,7 +165,8 @@ public sealed class ConformanceTests
     public async Task AWriteIsNotSentWithoutAllowWrites()
     {
         using var service = new FakeService((uri, body) => 200);
-        var result = await Run(BodyDocument, service);
+        var result = await RunAsync(BodyDocument, service);
+
         Assert.That(result.Probes, Is.Zero);
         Assert.That(result.Skipped, Is.EqualTo(WriteSkipped));
         Assert.That(service.Requests, Is.Empty);
@@ -167,7 +179,8 @@ public sealed class ConformanceTests
             {"openapi":"3.0.1","paths":{"/items":{"post":{"requestBody":{"content":{"application/json":{"schema":{"allOf":[{"type":"object"}]}}}},"responses":{"200":{"description":"OK"}}}}}}
             """;
         using var service = new FakeService((uri, body) => 200);
-        var result = await Run(composed, service, "--allow-writes");
+        var result = await RunAsync(composed, service, "--allow-writes");
+
         Assert.That(result.Probes, Is.Zero);
         Assert.That(result.Skipped, Has.Length.EqualTo(1));
         Assert.That(result.Skipped[0], Does.Contain("composed"));
@@ -178,7 +191,8 @@ public sealed class ConformanceTests
     public async Task AFailedSampleRequestSkipsTheOperationInsteadOfJudgingItsBounds()
     {
         using var service = new FakeService((uri, body) => 404);
-        var result = await Run(PathDocument, service);
+        var result = await RunAsync(PathDocument, service);
+
         Assert.That(result.Probes, Is.Zero);
         Assert.That(result.Skipped, Has.Length.EqualTo(1));
         Assert.That(result.Skipped[0], Does.Contain("returned 404"));
@@ -191,10 +205,14 @@ public sealed class ConformanceTests
         {
             ConformanceOptions.Parse(["conformance", "--document", "openapi.json", "--base-url", "https://api.example.com"]);
         });
+
         Assert.That(refused!.Message, Does.Contain("local host"));
-        Assert.That(ConformanceOptions.Parse(
-            ["conformance", "--document", "openapi.json", "--base-url", "https://api.example.com", "--allow-remote"]).BaseUrl.Host,
-            Is.EqualTo("api.example.com"));
+        Assert.That(
+            ConformanceOptions
+                .Parse(["conformance", "--document", "openapi.json", "--base-url", "https://api.example.com", "--allow-remote"])
+                .BaseUrl.Host,
+            Is.EqualTo("api.example.com")
+        );
     }
 
     [TestCase("http://localhost:5000")]
@@ -205,7 +223,11 @@ public sealed class ConformanceTests
     public void LocalHostsAreAccepted(string root)
     {
         ArgumentNullException.ThrowIfNull(root);
-        Assert.That(ConformanceOptions.Parse(["conformance", "--document", "openapi.json", "--base-url", root]).BaseUrl.IsAbsoluteUri, Is.True);
+
+        Assert.That(
+            ConformanceOptions.Parse(["conformance", "--document", "openapi.json", "--base-url", root]).BaseUrl.IsAbsoluteUri,
+            Is.True
+        );
     }
 
     [Test]
@@ -221,11 +243,27 @@ public sealed class ConformanceTests
         });
         Rejects<ArgumentException>(static () =>
         {
-            ConformanceOptions.Parse(["conformance", "--document", "openapi.json", "--base-url", "http://localhost", "--header", "NoColon"]);
+            ConformanceOptions.Parse([
+                "conformance",
+                "--document",
+                "openapi.json",
+                "--base-url",
+                "http://localhost",
+                "--header",
+                "NoColon",
+            ]);
         });
         Rejects<ArgumentException>(static () =>
         {
-            ConformanceOptions.Parse(["conformance", "--document", "openapi.json", "--base-url", "http://localhost", "--base-url", "http://localhost"]);
+            ConformanceOptions.Parse([
+                "conformance",
+                "--document",
+                "openapi.json",
+                "--base-url",
+                "http://localhost",
+                "--base-url",
+                "http://localhost",
+            ]);
         });
         Rejects<ArgumentException>(static () =>
         {
@@ -236,8 +274,16 @@ public sealed class ConformanceTests
     [Test]
     public void AHeaderIsSplitAtItsFirstColon()
     {
-        var options = ConformanceOptions.Parse(
-            ["conformance", "--document", "openapi.json", "--base-url", "http://localhost", "--header", "Authorization: Bearer a:b"]);
+        var options = ConformanceOptions.Parse([
+            "conformance",
+            "--document",
+            "openapi.json",
+            "--base-url",
+            "http://localhost",
+            "--header",
+            "Authorization: Bearer a:b",
+        ]);
+
         Assert.That(options.Headers, Is.EqualTo(new[] { new KeyValuePair<string, string>("Authorization", "Bearer a:b") }));
     }
 
@@ -259,9 +305,11 @@ public sealed class ConformanceTests
             {"openapi":"3.1.0","paths":{"/a":{"get":{"parameters":[{"name":"x","in":"query","schema":{"type":"integer","exclusiveMinimum":4,"exclusiveMaximum":10}}]}}}}
             """;
         var parameter = OpenApiProbeModel.Read(exclusive)[0].Parameters[0];
+
         Assert.That(parameter.Minimum, Is.EqualTo(6L));
         Assert.That(parameter.Maximum, Is.EqualTo(9L));
         parameter = OpenApiProbeModel.Read(exclusive31)[0].Parameters[0];
+
         Assert.That(parameter.Minimum, Is.EqualTo(5L));
         Assert.That(parameter.Maximum, Is.EqualTo(9L));
     }
@@ -269,18 +317,29 @@ public sealed class ConformanceTests
     [Test]
     public async Task TheCommandReportsFindingsWritesTheReportAndExitsWithOne()
     {
-        var document = await TempFile(BodyDocument);
+        var document = await TempFileAsync(BodyDocument);
         var report = Path.GetTempFileName();
         try
         {
             using var service = new FakeService((uri, body) => Quantity(body) is >= 2 and <= 40 ? 200 : 400);
             using var output = new StringWriter(CultureInfo.InvariantCulture);
             var exit = await ConformanceCommand.RunAsync(
-                ["conformance", "--document", document, "--base-url", "http://localhost:5000", "--allow-writes",
-                    "--header", "X-Test: 1", "--output", report],
+                [
+                    "conformance",
+                    "--document",
+                    document,
+                    "--base-url",
+                    "http://localhost:5000",
+                    "--allow-writes",
+                    "--header",
+                    "X-Test: 1",
+                    "--output",
+                    report,
+                ],
                 output,
                 TestContext.CurrentContext.CancellationToken,
-                service);
+                service
+            );
             Assert.That(exit, Is.EqualTo(1));
             Assert.That(output.ToString(), Does.Contain("FINDING OpenAPI declares 1 through 50 for 'quantity'"));
             Assert.That(service.Headers, Does.Contain("X-Test: 1"));
@@ -303,7 +362,7 @@ public sealed class ConformanceTests
             {"openapi":"3.0.1","paths":{"/items/{id}":{"get":{"parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1,"maximum":100}}],"responses":{"200":{"description":"OK"}}}},
             "/compose":{"post":{"requestBody":{"content":{"application/json":{"schema":{"allOf":[{"type":"object"}]}}}},"responses":{"200":{"description":"OK"}}}}}}
             """;
-        var path = await TempFile(document);
+        var path = await TempFileAsync(document);
         try
         {
             using var service = new FakeService((uri, body) => PathId(uri) is >= 1 and <= 100 ? 200 : 400);
@@ -312,7 +371,8 @@ public sealed class ConformanceTests
                 ["conformance", "--document", path, "--base-url", "http://localhost:5000"],
                 output,
                 TestContext.CurrentContext.CancellationToken,
-                service);
+                service
+            );
             Assert.That(exit, Is.Zero);
             Assert.That(output.ToString(), Does.Contain("skipped POST /compose"));
             Assert.That(output.ToString(), Does.Contain("Probes sent: 4; matched: 4; inconclusive: 0; findings: 0."));
@@ -327,7 +387,8 @@ public sealed class ConformanceTests
     public async Task AServiceThatAnswersProbesInconclusivelyIsNotJudged()
     {
         using var service = new FakeService((uri, body) => PathId(uri) == 50 ? 200 : 500);
-        var result = await Run(PathDocument, service);
+        var result = await RunAsync(PathDocument, service);
+
         Assert.That(result.Findings, Is.Empty);
         Assert.That(result.Inconclusive, Is.EqualTo(4));
     }
@@ -339,7 +400,8 @@ public sealed class ConformanceTests
             {"openapi":"3.0.1","paths":{"/three":{"get":{"parameters":[{"name":"a","in":"query","required":true,"schema":{"type":"integer","minimum":1,"maximum":100}},{"name":"b","in":"query","required":true,"schema":{"type":"integer","minimum":1,"maximum":100}},{"name":"c","in":"query","required":true,"schema":{"type":"integer","minimum":1,"maximum":100}}],"responses":{"200":{"description":"OK"}}}}}}
             """;
         using var service = new FakeService((uri, body) => 400);
-        var result = await Run(document, service);
+        var result = await RunAsync(document, service);
+
         Assert.That(result.Skipped, Has.Length.EqualTo(1));
         Assert.That(result.Skipped[0], Does.Contain("returned 400"));
         Assert.That(service.Requests, Has.Count.EqualTo(32));
@@ -349,7 +411,8 @@ public sealed class ConformanceTests
     public async Task ATransportFailureLeavesTheOperationUnjudged()
     {
         using var service = new BrokenService();
-        var result = await Run(PathDocument, service);
+        var result = await RunAsync(PathDocument, service);
+
         Assert.That(result.Probes, Is.Zero);
         Assert.That(result.Skipped[0], Does.Contain("no response"));
     }
@@ -363,10 +426,16 @@ public sealed class ConformanceTests
             ImmutableArray<KeyValuePair<string, string>>.Empty,
             TimeSpan.FromMilliseconds(50),
             false,
-            null);
+            null
+        );
         using var service = new TimingOutService();
         var result = await ConformanceProbe.RunAsync(
-            OpenApiProbeModel.Read(PathDocument), options, service, TestContext.CurrentContext.CancellationToken);
+            OpenApiProbeModel.Read(PathDocument),
+            options,
+            service,
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Probes, Is.EqualTo(4));
         Assert.That(result.Inconclusive, Is.EqualTo(4));
         Assert.That(result.Findings, Is.Empty);
@@ -379,7 +448,8 @@ public sealed class ConformanceTests
             {"openapi":"3.0.1","paths":{"/a":{"get":{"parameters":[{"name":"n","in":"query","required":true,"schema":{"type":"integer","minimum":1}}],"responses":{"200":{"description":"OK"}}}}}}
             """;
         using var service = new FakeService((uri, body) => QueryInt(uri, "n") >= 2 ? 200 : 400);
-        var result = await Run(document, service);
+        var result = await RunAsync(document, service);
+
         Assert.That(result.Findings, Has.Length.EqualTo(1));
         Assert.That(result.Findings[0].Message, Does.Contain("at least 1"));
         Assert.That(result.Findings[0].Operation, Is.EqualTo("GET /a"));
@@ -393,7 +463,8 @@ public sealed class ConformanceTests
             {"openapi":"3.0.1","paths":{"/a":{"get":{"parameters":[{"name":"n","in":"query","required":true,"schema":{"type":"integer","maximum":100}}],"responses":{"200":{"description":"OK"}}}}}}
             """;
         using var service = new FakeService((uri, body) => 200);
-        var result = await Run(document, service);
+        var result = await RunAsync(document, service);
+
         Assert.That(result.Findings, Has.Length.EqualTo(1));
         Assert.That(result.Findings[0].Message, Does.Contain("at most 100"));
     }
@@ -405,6 +476,7 @@ public sealed class ConformanceTests
             {"openapi":"3.0.1","paths":{"/a":{"get":{"parameters":[{"name":"X-Trace","in":"header","schema":{"type":"string"}},{"name":"session","in":"cookie","schema":{"type":"string"}},{"in":"query","schema":{"type":"integer"}},{"name":"n","in":"query","required":true,"schema":{"type":"integer","minimum":1,"maximum":10}}],"responses":{"200":{"description":"OK"}}}}}}
             """;
         var operation = OpenApiProbeModel.Read(document)[0];
+
         Assert.That(operation.SkipReason, Is.Null);
         Assert.That(operation.Parameters, Has.Length.EqualTo(1));
         Assert.That(operation.Parameters[0].Name, Is.EqualTo("n"));
@@ -412,13 +484,26 @@ public sealed class ConformanceTests
         Assert.That(operation.Parameters[0].Sample.ToJsonString(), Is.EqualTo("5"));
     }
 
-    [TestCase("""{"openapi":"3.0.1","paths":{"/a":{"post":{"requestBody":{"content":{"text/plain":{"schema":{"type":"string"}}}},"responses":{"200":{"description":"OK"}}}}}}""", "not declared as JSON")]
-    [TestCase("""{"openapi":"3.0.1","paths":{"/a":{"post":{"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Missing"}}}},"responses":{"200":{"description":"OK"}}}}}}""", "cannot be read")]
-    [TestCase("""{"openapi":"3.0.1","paths":{"/a":{"post":{"requestBody":{"content":{"application/json":{"schema":{"type":"object"}}}},"responses":{"200":{"description":"OK"}}}}}}""", "no object properties")]
-    [TestCase("""{"openapi":"3.0.1","paths":{"/a":{"post":{"requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"kind":{"type":"integer","enum":[1,2]}}}}}},"responses":{"200":{"description":"OK"}}}}}}""", "enum")]
+    [TestCase(
+        """{"openapi":"3.0.1","paths":{"/a":{"post":{"requestBody":{"content":{"text/plain":{"schema":{"type":"string"}}}},"responses":{"200":{"description":"OK"}}}}}}""",
+        "not declared as JSON"
+    )]
+    [TestCase(
+        """{"openapi":"3.0.1","paths":{"/a":{"post":{"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Missing"}}}},"responses":{"200":{"description":"OK"}}}}}}""",
+        "cannot be read"
+    )]
+    [TestCase(
+        """{"openapi":"3.0.1","paths":{"/a":{"post":{"requestBody":{"content":{"application/json":{"schema":{"type":"object"}}}},"responses":{"200":{"description":"OK"}}}}}}""",
+        "no object properties"
+    )]
+    [TestCase(
+        """{"openapi":"3.0.1","paths":{"/a":{"post":{"requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"kind":{"type":"integer","enum":[1,2]}}}}}},"responses":{"200":{"description":"OK"}}}}}}""",
+        "enum"
+    )]
     public void AnUnreadableRequestBodyIsSkippedWithItsReason(string document, string reason)
     {
         var operation = OpenApiProbeModel.Read(document)[0];
+
         Assert.That(operation.SkipReason, Does.Contain(reason));
     }
 
@@ -429,6 +514,7 @@ public sealed class ConformanceTests
             {"openapi":"3.0.1","paths":{"/a":{"post":{"requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"nested":{"$ref":"#/components/schemas/Missing"}}}}}},"responses":{"200":{"description":"OK"}}}}}}
             """;
         var operation = OpenApiProbeModel.Read(document)[0];
+
         Assert.That(operation.SkipReason, Is.Null);
         Assert.That(operation.Parameters[0].Minimum, Is.Null);
         Assert.That(operation.Parameters[0].Maximum, Is.Null);
@@ -446,6 +532,7 @@ public sealed class ConformanceTests
         const string document = """
             {"openapi":"3.0.1","paths":{"/a":{"get":{"parameters":[{"name":"x","in":"query","schema":{"type":"integer","maximum":9,"exclusiveMaximum":true}}]}}}}
             """;
+
         Assert.That(OpenApiProbeModel.Read(document)[0].Parameters[0].Maximum, Is.EqualTo(8L));
     }
 
@@ -456,6 +543,7 @@ public sealed class ConformanceTests
             {"openapi":"3.0.1","paths":{"/a":{"get":{"parameters":[{"name":"flag","in":"query","required":true,"schema":{"type":"boolean"}},{"name":"ratio","in":"query","required":true,"schema":{"type":"number"}},{"name":"count","in":"query","required":true,"schema":{"type":"integer"}}]}}}}
             """;
         var parameters = OpenApiProbeModel.Read(document)[0].Parameters;
+
         Assert.That(parameters[0].Sample.ToJsonString(), Is.EqualTo("true"));
         Assert.That(parameters[1].Sample.ToJsonString(), Is.EqualTo("1"));
         Assert.That(parameters[2].Sample.ToJsonString(), Is.EqualTo("1"));
@@ -480,8 +568,10 @@ public sealed class ConformanceTests
     public void MalformedOptionsAreNamed(string command, string diagnostic)
     {
         ArgumentNullException.ThrowIfNull(command);
+
         var args = command.Split('|').Prepend("conformance").ToArray();
         var error = Rejects<ArgumentException>(() => ConformanceOptions.Parse(args));
+
         Assert.That(error.Message, Does.Contain(diagnostic));
     }
 
@@ -491,31 +581,41 @@ public sealed class ConformanceTests
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
 
-        // The repeated --header is valid for this command and would be a duplicate for the shared parser.
         var exit = await DeveloperCommands.RunAsync(
-            ["conformance", "--document", "missing-openapi.json", "--base-url", "http://localhost:5000", "--header", "A: 1", "--header", "B: 2"],
+            [
+                "conformance",
+                "--document",
+                "missing-openapi.json",
+                "--base-url",
+                "http://localhost:5000",
+                "--header",
+                "A: 1",
+                "--header",
+                "B: 2",
+            ],
             output,
             error,
             static _ => Task.FromResult("unused"),
-            TestContext.CurrentContext.CancellationToken);
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(exit, Is.EqualTo(2));
         Assert.That(error.ToString(), Does.Contain("SharpProof:"));
     }
 
-    private static async Task<string> TempFile(string content)
+    private static async Task<string> TempFileAsync(string content)
     {
         var path = Path.GetTempFileName();
         await File.WriteAllTextAsync(path, content, TestContext.CurrentContext.CancellationToken);
         return path;
     }
 
-    // One delegate overload, so a lambda passed here has no ambiguous conversion.
-    private static T Rejects<T>(Action code) where T : Exception
+    private static T Rejects<T>(Action code)
+        where T : Exception
     {
         return Assert.Throws<T>(code)!;
     }
 
-    // The integer value of a query parameter; an absent one is outside every range the tests declare.
     private static long QueryInt(Uri uri, string name)
     {
         foreach (var pair in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
@@ -540,17 +640,21 @@ public sealed class ConformanceTests
         return long.Parse(uri.AbsolutePath.Split('/')[^1], CultureInfo.InvariantCulture);
     }
 
-    private static async Task<ConformanceResult> Run(string document, HttpMessageHandler service, params string[] extra)
+    private static async Task<ConformanceResult> RunAsync(string document, HttpMessageHandler service, params string[] extra)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(service);
         var args = new List<string> { "conformance", "--document", "openapi.json", "--base-url", "http://localhost:5000" };
         args.AddRange(extra);
         var options = ConformanceOptions.Parse([.. args]);
-        return await ConformanceProbe.RunAsync(OpenApiProbeModel.Read(document), options, service, TestContext.CurrentContext.CancellationToken);
+        return await ConformanceProbe.RunAsync(
+            OpenApiProbeModel.Read(document),
+            options,
+            service,
+            TestContext.CurrentContext.CancellationToken
+        );
     }
 
-    // A service that answers each request with the status its rule chooses from the URI and the body.
     private sealed class FakeService(Func<Uri, string?, int> respond) : HttpMessageHandler
     {
         internal List<string> Requests { get; } = [];
@@ -571,7 +675,6 @@ public sealed class ConformanceTests
         }
     }
 
-    // A service that cannot be reached: every request fails at the transport.
     private sealed class BrokenService : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -581,7 +684,6 @@ public sealed class ConformanceTests
         }
     }
 
-    // A service that answers its first request, the sample, and then never answers, so each probe times out.
     private sealed class TimingOutService : HttpMessageHandler
     {
         private int _calls;

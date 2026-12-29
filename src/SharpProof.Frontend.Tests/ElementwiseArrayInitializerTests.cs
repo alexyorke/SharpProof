@@ -4,9 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// An initializer of a bool, integer or enum array runs its elements in order,
-// after the array is allocated. Each case runs the compiled method and replays
-// its lowering on the same inputs.
 [TestFixture]
 public sealed class ElementwiseArrayInitializerTests
 {
@@ -23,6 +20,7 @@ public sealed class ElementwiseArrayInitializerTests
     {
         using var subject = TypedProgramSubject.Create(member);
         var lowering = subject.Lower();
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         foreach (var (a, b) in Inputs)
         {
@@ -30,7 +28,9 @@ public sealed class ElementwiseArrayInitializerTests
             var replay = subject.Execute(lowering, [a, b]);
             Assert.That(replay.ConsumedApproximation, Is.False);
             if (expected is DivideByZeroException)
-            { Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero)); }
+            {
+                Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
+            }
             else
             {
                 Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
@@ -39,12 +39,11 @@ public sealed class ElementwiseArrayInitializerTests
         }
     }
 
-    // A spread enumerates another collection, so it is not lowered this way.
-    // Reference elements have their own lowering (ReferenceArrayInitializerLoweringTests).
     [TestCase("int Target(int a) { var s = new int[2]; int[] x = [a, .. s]; return x.Length; }")]
     public void SpreadsStayIncomplete(string member)
     {
         using var subject = TypedProgramSubject.Create(member);
+
         Assert.That(subject.Lower().IsExact, Is.False);
     }
 }

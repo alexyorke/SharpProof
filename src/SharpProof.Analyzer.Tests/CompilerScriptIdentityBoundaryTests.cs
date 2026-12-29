@@ -9,7 +9,6 @@ using SharpProof.CompilerCollector;
 
 namespace SharpProof.Analyzer.Test;
 
-// Independent SDK identity boundary; script admission to the collector is not claimed.
 [TestFixture]
 public sealed class CompilerScriptIdentityBoundaryTests
 {
@@ -19,6 +18,7 @@ public sealed class CompilerScriptIdentityBoundaryTests
         var first = await FingerprintAsync("value", 0);
         var renamed = await FingerprintAsync("renamed", 0);
         var differentArgument = await FingerprintAsync("value", 1);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(first, Has.Length.EqualTo(64));
@@ -29,7 +29,7 @@ public sealed class CompilerScriptIdentityBoundaryTests
 
     private static async Task<string> FingerprintAsync(string variable, int offset)
     {
-        System.ArgumentNullException.ThrowIfNull(variable);
+        ArgumentNullException.ThrowIfNull(variable);
         var regular = AnalyzerTestHost.CreateCompilation("", []);
         var tree = CSharpSyntaxTree.ParseText(
             $$"""
@@ -39,19 +39,24 @@ public sealed class CompilerScriptIdentityBoundaryTests
                 result = Echo({{variable}} + {{offset}});
             }
             result
-            """, new CSharpParseOptions(LanguageVersion.Preview, kind: SourceCodeKind.Script),
-            path: "script-identity.cs");
-        var compilation = CSharpCompilation.CreateScriptCompilation("ScriptIdentity", tree,
-            regular.References, regular.Options, returnType: typeof(object));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            """,
+            new CSharpParseOptions(LanguageVersion.Preview, kind: SourceCodeKind.Script),
+            path: "script-identity.cs"
+        );
+        var compilation = CSharpCompilation.CreateScriptCompilation(
+            "ScriptIdentity",
+            tree,
+            regular.References,
+            regular.Options,
+            returnType: typeof(object)
+        );
+        CompilationAssert.NoErrors(compilation);
         var model = compilation.GetSemanticModel(tree);
         var root = await tree.GetRootAsync();
         var syntax = root.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)model.GetOperation(syntax)!;
         var owner = (IMethodSymbol)model.GetEnclosingSymbol(syntax.SpanStart)!;
-        var localSyntax = root.DescendantNodes().OfType<ForStatementSyntax>()
-            .Single().Declaration!.Variables.Single();
+        var localSyntax = root.DescendantNodes().OfType<ForStatementSyntax>().Single().Declaration!.Variables.Single();
         var local = (ILocalSymbol)model.GetDeclaredSymbol(localSyntax)!;
         using (Assert.EnterMultipleScope())
         {
@@ -61,8 +66,7 @@ public sealed class CompilerScriptIdentityBoundaryTests
             Assert.That(local.DeclaringSyntaxReferences, Has.Length.EqualTo(1));
             Assert.That(invocation.Arguments, Has.Length.EqualTo(1));
             Assert.That(invocation.Arguments.Single().Value, Is.InstanceOf<IBinaryOperation>());
-            Assert.That(((IBinaryOperation)invocation.Arguments.Single().Value).LeftOperand,
-                Is.InstanceOf<ILocalReferenceOperation>());
+            Assert.That(((IBinaryOperation)invocation.Arguments.Single().Value).LeftOperand, Is.InstanceOf<ILocalReferenceOperation>());
         }
         var entryPoint = compilation.GetEntryPoint(TestContext.CurrentContext.CancellationToken)!;
         var loadContext = new System.Runtime.Loader.AssemblyLoadContext("ScriptIdentity", isCollectible: true);
@@ -70,7 +74,8 @@ public sealed class CompilerScriptIdentityBoundaryTests
         {
             using var image = new MemoryStream((AnalyzerTestHost.EmitImage(compilation)).ToArray(), writable: false);
             var assembly = loadContext.LoadFromStream(image);
-            var factory = assembly.GetType(entryPoint.ContainingType.MetadataName, throwOnError: true)!
+            var factory = assembly
+                .GetType(entryPoint.ContainingType.MetadataName, throwOnError: true)!
                 .GetMethod(entryPoint.MetadataName, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!;
             var execution = (Task<object>)factory.Invoke(null, [new object[2]])!;
             Assert.That(await execution, Is.EqualTo(7 + offset));

@@ -59,7 +59,9 @@ internal static class LocalReturnRuntimeChecks
             }
             return schemes.Order(StringComparer.Ordinal).ToArray();
         }
-        if (!(await Schemes(original).ConfigureAwait(false)).SequenceEqual(await Schemes(changed).ConfigureAwait(false)))
+        var originalSchemes = await Schemes(original).ConfigureAwait(false);
+        var changedSchemes = await Schemes(changed).ConfigureAwait(false);
+        if (!originalSchemes.SequenceEqual(changedSchemes))
         { throw new InvalidOperationException("Local return fixes changed a declared local scheme."); }
         var probeSymbol = changed.GetTypeByMetadataName("LocalReturnProbe")!;
         foreach (var name in new[] { "Scalar", "Iface", "Array", "Pair", "Factory", "Iterator", "Async", "ValueAsync" })

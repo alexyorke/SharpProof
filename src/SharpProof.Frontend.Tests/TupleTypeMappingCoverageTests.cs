@@ -15,15 +15,25 @@ public sealed class TupleTypeMappingCoverageTests
     [TestCase("(string[], object)")]
     public void TupleAndUnderlyingValueTupleUseTheSameIrType(string tupleDeclaration)
     {
-        System.ArgumentNullException.ThrowIfNull(tupleDeclaration);
+        ArgumentNullException.ThrowIfNull(tupleDeclaration);
+
         var tree = CSharpSyntaxTree.ParseText($"class Subject {{ static void Target({tupleDeclaration} value) {{ }} }}");
-        var compilation = CSharpCompilation.Create("Pr275TupleTypes", [tree], TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var compilation = CSharpCompilation.Create(
+            "Pr275TupleTypes",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+
+        CompilationAssert.NoErrors(compilation);
+
         var method = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         var tuple = (INamedTypeSymbol)method.Parameters.Single().Type;
+
         Assert.That(tuple.IsTupleType, Is.True);
-        var underlying = compilation.GetTypeByMetadataName("System.ValueTuple`" + tuple.Arity)!
+
+        var underlying = compilation
+            .GetTypeByMetadataName("System.ValueTuple`" + tuple.Arity)!
             .Construct(tuple.TypeArguments, tuple.TypeArgumentNullableAnnotations);
         var mapper = new RoslynTypeMapper(new IrFactory());
 

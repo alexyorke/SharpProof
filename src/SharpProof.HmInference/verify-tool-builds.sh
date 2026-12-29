@@ -2,7 +2,7 @@
 set -euo pipefail
 output=$(realpath "$1")
 assembly_dir=$(dirname "$output")
-evidence=/workspace/SharpProof/artifacts/hm-inference
+evidence="$HM_EVIDENCE"
 fixture=$(mktemp -d '/tmp/hm tool dependencies.XXXXXX')
 cp global.json "$fixture/global.json"
 mkdir -p "$fixture/Generator" "$fixture/Root" "$fixture/feed"

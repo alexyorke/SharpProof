@@ -3,6 +3,7 @@ using System.Globalization;
 namespace SharpProof.Dataflow.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed class IntervalValueTests
 {
     [Test]
@@ -38,8 +39,8 @@ public sealed class IntervalValueTests
             Assert.That(IntervalValue.Bottom.IsSingleton, Is.False);
         }
 
-        Assert.Throws<InvalidOperationException>((Action)(() => _ = IntervalValue.Range(-2, 2).SingletonValue));
-        Assert.Throws<InvalidOperationException>((Action)(() => _ = IntervalValue.Bottom.SingletonValue));
+        Assert.Throws<InvalidOperationException>(() => _ = IntervalValue.Range(-2, 2).SingletonValue);
+        Assert.Throws<InvalidOperationException>(() => _ = IntervalValue.Bottom.SingletonValue);
     }
 
     [Test]

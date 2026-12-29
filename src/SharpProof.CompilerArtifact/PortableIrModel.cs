@@ -23,8 +23,6 @@ internal sealed record PortableIrGraph
     public int Entry { get; init; } = -1;
     [System.Text.Json.Serialization.JsonConverter(typeof(SharpProof.Worker.Protocol.ProtocolArrayJsonConverter))]
     public ImmutableArray<int> Roots { get; init; } = [];
-    // Runtime types present in the graph, in tag order, and whether each
-    // converts to another present type at run time. Absent when empty.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ImmutableArray<int>? RuntimeTypes { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -116,7 +114,7 @@ internal sealed record PortableIrMember
     string? name = null,
     int returnType = -1,
     bool isStatic = false,
-    ImmutableArray<int> parameterTypes /* SPINT001: all values valid - default is normalized to initialized empty metadata */ = default
+    ImmutableArray<int> parameterTypes = default
 ) : this()
     {
         Identity = identity;
@@ -142,7 +140,6 @@ internal sealed record PortableIrRuntimeConversion
 internal sealed record PortableIrOperation
 {
     public string? Description { get; init; }
-    // The exact runtime type of the object an allocation here creates.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? RuntimeType { get; init; }
     [System.Text.Json.Serialization.JsonRequired]
@@ -200,7 +197,7 @@ internal sealed record PortableIrTerm
     int d = -1,
     long number = 0,
     string? text = null,
-    ImmutableArray<int> items /* SPINT001: all values valid - default is normalized to initialized empty metadata */ = default
+    ImmutableArray<int> items = default
 ) : this()
     {
         Kind = kind;
@@ -233,7 +230,7 @@ internal sealed record PortableIrLocation
     int type = -1,
     int a = -1,
     int b = -1,
-    ImmutableArray<int> items /* SPINT001: all values valid - default is normalized to initialized empty metadata */ = default
+    ImmutableArray<int> items = default
 ) : this()
     {
         Kind = kind;
@@ -267,7 +264,7 @@ internal sealed record PortableIrInstruction
     int a = -1,
     int b = -1,
     int c = -1,
-    ImmutableArray<int> items /* SPINT001: all values valid - default is normalized to initialized empty metadata */ = default,
+    ImmutableArray<int> items = default,
     PortableIrLocation? location = null
 ) : this()
     {
@@ -293,7 +290,7 @@ internal sealed record PortableIrBlock
 
     public PortableIrBlock(
     string? name = null,
-    ImmutableArray<PortableIrInstruction> instructions /* SPINT001: all values valid - default is normalized to initialized empty metadata */ = default
+    ImmutableArray<PortableIrInstruction> instructions = default
 ) : this()
     {
         Name = name;

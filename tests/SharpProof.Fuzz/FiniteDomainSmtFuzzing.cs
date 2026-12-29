@@ -299,7 +299,7 @@ internal static class FiniteDomainSmtDifferentialOracle
                 factory.Unary(IrUnaryOperator.Not, formula),
                 ProofDiagnosticKind.InternalConsistency,
                 new SourceLocationId(0)));
-        using var session = FuzzSmtSession.Create(factory);
+        await using var session = await FuzzSmtSession.CreateAsync(factory, cancellationToken).ConfigureAwait(false);
         var kernel = new ProofKernel(session);
         var outcome = await kernel
             .VerifyAsync(query, cancellationToken)
@@ -350,13 +350,7 @@ internal static class FiniteDomainSmtDifferentialOracle
         var factory = domain.Factory;
         var variables = domain.Variables;
         var assignmentCount = domain.AssignmentCount;
-        // Nested bitvector division can exhaust a symbolic domain check even
-        // with few inputs. Partition that same bounded domain into exact input
-        // assignments; every partition must be UNSAT before reporting UNSAT.
-        // Each partition substitutes its literals into the formula: asserting
-        // only `v == literal` beside it leaves Z3 to bit-blast the same
-        // symbolic division circuit, which can exhaust the limit again.
-        using var session = FuzzSmtSession.Create(factory);
+        await using var session = await FuzzSmtSession.CreateAsync(factory, cancellationToken).ConfigureAwait(false);
         var kernel = new ProofKernel(session);
         for (var assignment = 0; assignment < assignmentCount; assignment++)
         {

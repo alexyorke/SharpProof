@@ -37,26 +37,25 @@ preserve that compiler-version distinction and reject analyzer exceptions.
 
 ## Run
 
-From the repository root, use the host wrapper to run verification in the
-canonical Linux amd64 tooling container:
+Build it with the .NET 10 SDK using `dotnet build SharpProof.HmInference.slnx`.
+To run every check, use the CI image from the repository root:
 
 ```powershell
-./eng/scripts/Invoke-SharpProof.ps1 dev src/SharpProof.HmInference/verify.sh
+docker build -t sharpproof-ci .
+docker run --rm -v "${PWD}:/workspace" sharpproof-ci bash src/SharpProof.HmInference/verify.sh
 ```
 
-The script restores and builds in a private container workspace, runs regression
-checks and C#/HM samples, and exports evidence under `artifacts/hm-inference/`.
-Compiler outputs remain private. The portable analyzer and code-fix assemblies
+The script builds a private copy, runs the self-test, C#/HM samples, CLI fixtures
+and package checks side by side, and writes one log per check under
+`artifacts/hm-inference/`. `HM_JOBS` limits how many run at once, and an argument
+such as `2/3` runs one shard; CI runs three. In a linked Git worktree, also pass
+`-e SHARPPROOF_HM_SOURCE_COMMIT=$(git rev-parse HEAD)`, because the container
+cannot read the worktree's Git metadata. The portable analyzer and code-fix assemblies
 use netstandard2.0 and Roslyn 4.14; the reusable core and CLI target net10.0. Dependency versions
 and lock files follow repository conventions. The verification also packs the
 analyzer and runs an isolated net8.0 consumer build with a fresh package cache.
 
-Normal repository analyzers stay enabled; the build must pass with zero warnings
-and errors.
-
-Run layout validation with `docker compose run --rm tooling layout`. For a host
-Git worktree, use `./eng/scripts/Invoke-SharpProof.ps1 layout` instead; that host
-orchestrator mounts Git metadata read-only and runs the check in Linux.
+The build must pass with zero warnings and errors.
 
 The built CLI accepts:
 
@@ -70,7 +69,7 @@ The built CLI accepts:
 | `--no-build` | Use supplied generator/analyzer binaries without building tool projects |
 | `--samples` | Analyze bundled C# programs |
 | `--hm-samples` | Display core HM types and expected type errors |
-| `--self-test` | Run C#, HM, runtime and differential checks |
+| `--self-test [shard/count]` | Run C#, HM, runtime and differential checks, or one shard of them; every failing group is reported |
 
 For ad hoc files, build in a private container workspace and invoke
 `dotnet <output>/SharpProof.HmInference.dll <source.cs> [...]`. This uses runtime
@@ -485,8 +484,7 @@ counts as one node. This is exhaustive for that grammar/bound, not all possible
 expressions. Recursive groups, assumptions, lists and conditionals have separate
 targeted checks.
 
-Evidence is exported as tests.txt, samples.txt and hm-samples.txt under
-`artifacts/hm-inference/`. The branch started from fetched master
+Logs are written to `artifacts/hm-inference/logs-<shard>-of-<count>/`. The branch started from fetched master
 `e97c6c56d58fba9f5c5c20ac59f4c7f44ff4424a`.
 
 Existing hidden-by-default compiler style diagnostics promoted to errors do not

@@ -92,7 +92,9 @@ internal static class StorageConversionRuntimeChecks
             }
             return locals.ToArray();
         }
-        if (!(await Locals(original).ConfigureAwait(false)).SequenceEqual(await Locals(changed).ConfigureAwait(false)))
+        var originalLocals = await Locals(original).ConfigureAwait(false);
+        var changedLocals = await Locals(changed).ConfigureAwait(false);
+        if (!originalLocals.SequenceEqual(changedLocals))
         { throw new InvalidOperationException("Storage Fix All changed explicit local storage types."); }
         Program.Log.Info("PASS StorageFixAllPreservesFixedLocalsAndCallerBoxingContracts");
         var beforeContext = new System.Runtime.Loader.AssemblyLoadContext("BeforeStorage", isCollectible: true);

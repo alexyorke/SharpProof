@@ -11,7 +11,10 @@ public sealed class IrSemanticTermsTests
     public void BooleanCombinationsRejectDefaultAfterFactoryValidation(bool conjunction)
     {
         var factory = new IrFactory();
-        Func<IrFactory, System.Collections.Immutable.ImmutableArray<IrTerm>, IrTerm> operation = conjunction ? IrSemanticTerms.Conjoin : IrSemanticTerms.Disjoin;
+        Func<IrFactory, System.Collections.Immutable.ImmutableArray<IrTerm>, IrTerm> operation = conjunction
+            ? IrSemanticTerms.Conjoin
+            : IrSemanticTerms.Disjoin;
+
         var missingFactory = Assert.Throws<ArgumentNullException>((Action)(() => operation(null!, default)));
         Assert.That(missingFactory!.ParamName, Is.EqualTo("factory"));
         var missingTerms = Assert.Throws<ArgumentNullException>((Action)(() => operation(factory, default)));
@@ -27,22 +30,10 @@ public sealed class IrSemanticTermsTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.Throws<ArgumentException>(
-                (Action)(() => IrSemanticTerms.Conjoin(
-                    factory,
-                    [factory.Integer(1)])));
-            Assert.Throws<ArgumentException>(
-                (Action)(() => IrSemanticTerms.Disjoin(
-                    factory,
-                    [factory.Integer(1)])));
-            Assert.Throws<ArgumentException>(
-                (Action)(() => IrSemanticTerms.Conjoin(
-                    factory,
-                    [foreignFactory.Boolean(true)])));
-            Assert.Throws<ArgumentException>(
-                (Action)(() => IrSemanticTerms.Disjoin(
-                    factory,
-                    [foreignFactory.Boolean(false)])));
+            Assert.Throws<ArgumentException>((Action)(() => IrSemanticTerms.Conjoin(factory, [factory.Integer(1)])));
+            Assert.Throws<ArgumentException>((Action)(() => IrSemanticTerms.Disjoin(factory, [factory.Integer(1)])));
+            Assert.Throws<ArgumentException>((Action)(() => IrSemanticTerms.Conjoin(factory, [foreignFactory.Boolean(true)])));
+            Assert.Throws<ArgumentException>((Action)(() => IrSemanticTerms.Disjoin(factory, [foreignFactory.Boolean(false)])));
         }
     }
 
@@ -64,7 +55,8 @@ public sealed class IrSemanticTermsTests
             var rewritten = IrSubstitution.SubstituteMany(
                 factory,
                 [dag, dag, factory.Integer(2)],
-                new Dictionary<IrVarId, IrTerm> { [variable] = factory.Integer(5) });
+                new Dictionary<IrVarId, IrTerm> { [variable] = factory.Integer(5) }
+            );
             Assert.That(rewritten[0], Is.SameAs(rewritten[1]));
             Assert.That(rewritten[2], Is.SameAs(factory.Integer(2)));
         }

@@ -1,15 +1,9 @@
 namespace SharpProof.Compiler.Semantics;
 
-// Why initialization the runtime may run on entry to a callable is not known
-// to be free of observable effects.
 internal enum EntryInitializationGap
 {
     None,
-    // The declaring type or an enclosing type has a static initializer or a
-    // static constructor outside the admitted class (see
-    // InitializationEffect).
     TypeInitializer,
-    // The callable's assembly declares a module initializer.
     ModuleInitializer
 }
 
@@ -23,8 +17,6 @@ internal static class EntryInitialization
 
     private static readonly ConditionalWeakTable<Compilation, ModuleInitializerSet> ModuleInitializerSets = new();
 
-    // A gap for a claim that counts allocation, or, with admitFreshValues,
-    // for a claim that ignores it.
     internal static EntryInitializationGap FindEffectGap(CSharpCompilation compilation, INamedTypeSymbol type,
         CancellationToken cancellationToken, bool admitFreshValues = false)
     {
@@ -37,8 +29,6 @@ internal static class EntryInitialization
             : EntryInitializationGap.None;
     }
 
-    // All initialization the runtime may run on entry to a member of the
-    // type: the type's, its enclosing types' and the module's.
     internal static InitializationEffect ClassifyEntry(CSharpCompilation compilation, INamedTypeSymbol type,
         CancellationToken cancellationToken)
     {
@@ -57,7 +47,6 @@ internal static class EntryInitialization
         return ClassifyTypeInitialization(compilation, type, cancellationToken) == InitializationEffect.None;
     }
 
-    // The declaring type and, conservatively, every enclosing type.
     internal static InitializationEffect ClassifyTypeInitialization(CSharpCompilation compilation, INamedTypeSymbol type,
         CancellationToken cancellationToken)
     {
@@ -66,12 +55,6 @@ internal static class EntryInitialization
         return TypeInitialization.Classify(compilation, type, cancellationToken);
     }
 
-    // Every method of the assembly marked [ModuleInitializer]: ordinary
-    // methods and also accessors, operators, conversions, destructors and
-    // the accessors a `method:` target reaches, so the walk visits every
-    // method member of every type rather than declarations of one syntax
-    // kind. It is exact whatever the assembly's size, and runs once per
-    // compilation.
     internal static ImmutableArray<IMethodSymbol> ModuleInitializers(CSharpCompilation compilation,
         CancellationToken cancellationToken)
     {

@@ -1,7 +1,5 @@
 namespace SharpProof.Ir;
 
-// A declared input assumption, never a branch-frequency estimate. Conditional
-// bounds for both valuations remain part of the ordinary worst-case proof.
 internal sealed class ResourceBooleanDistribution
 {
     internal const int MaximumWeight = 1000000;

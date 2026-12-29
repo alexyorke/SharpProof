@@ -3,7 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Launcher;
 
-// Display projections consume validated evidence; they never alter its policy or outcome.
 internal static partial class LauncherPresentation
 {
     internal static string HumanSummary(WorkerVerifyResponse response)

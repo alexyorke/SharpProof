@@ -3,10 +3,10 @@ namespace SharpProof.Worker;
 internal static partial class CallableVerificationPolicy
 {
     internal static async Task<CallableVerificationResult> VerifyNativeTargetAsync(
-        /* SPINT001: all values valid - Null represents an unavailable backend for native verification. */ ISmtBackend backend, CompilerCallablePreparation target, WorkerBudgets budgets,
+        ISmtBackend backend, CompilerCallablePreparation target, WorkerBudgets budgets,
         Func<long>? readConsumedResourceCount, int methodWallTimeMilliseconds,
         CancellationTokenSource projectBoundary, CancellationToken callerCancellation,
-        Action<long>? /* SPINT001: all values valid - null skips cost measurement */ reportConsumedResources = null)
+        Action<long>? reportConsumedResources = null)
     {
         ArgumentNullGuard.NotNull(target, nameof(target));
         ArgumentNullGuard.NotNull(budgets, nameof(budgets));
@@ -22,7 +22,10 @@ internal static partial class CallableVerificationPolicy
         if (callerCancellation.IsCancellationRequested)
         { return Unknown(target, WorkerClaimReason.Canceled, WorkerCallableCoverageReason.Canceled); }
         using var methodBoundary = CancellationTokenSource.CreateLinkedTokenSource(projectBoundary.Token, callerCancellation);
-        methodBoundary.CancelAfter(methodWallTimeMilliseconds);
+        if (methodWallTimeMilliseconds > 0)
+        {
+            methodBoundary.CancelAfter(methodWallTimeMilliseconds);
+        }
         var completed = ImmutableDictionary.CreateBuilder<string, WorkerClaimResult>(StringComparer.Ordinal);
         var pending = ImmutableDictionary.CreateBuilder<string, WorkerClaimResult>(StringComparer.Ordinal);
         var effects = ImmutableDictionaryCapture.Create(target.EffectClaims, evidence => evidence.ClaimId, static evidence => evidence, StringComparer.Ordinal);
@@ -66,8 +69,6 @@ internal static partial class CallableVerificationPolicy
                     completed[result.ClaimId] = result;
                 }, resourceBudget, methodBoundary.Token).ConfigureAwait(false);
             var records = Fill(target.IsSuccess ? WorkerClaimReason.UnsupportedBody : target.FailureReason);
-            // A Requires-only method still runs an entry query. There is no
-            // claim on which to record a timeout or other abstention.
             var reason = records.IsEmpty && entryFeasibility.IsUnknown
                 ? entryFeasibility.Reason switch
                 {
@@ -102,7 +103,6 @@ internal static partial class CallableVerificationPolicy
             ReportCost();
         }
 
-        // Cost reporting is diagnostic; a counter that cannot be read leaves the cost unreported.
         void ReportCost()
         {
             if (measuredBudget?.TryMeasureResourceCount() is { } consumed)

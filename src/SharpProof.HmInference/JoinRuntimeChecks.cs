@@ -66,7 +66,9 @@ internal static class JoinRuntimeChecks
             }
             return schemes.ToArray();
         }
-        if (!(await Schemes(original).ConfigureAwait(false)).SequenceEqual(await Schemes(changed).ConfigureAwait(false)))
+        var originalSchemes = await Schemes(original).ConfigureAwait(false);
+        var changedSchemes = await Schemes(changed).ConfigureAwait(false);
+        if (!originalSchemes.SequenceEqual(changedSchemes))
         { throw new InvalidOperationException("Join Fix All changed a fixed local result."); }
         Program.Log.Info("PASS JoinFixAllPreservesLocalReturnSchemes");
         var beforeContext = new System.Runtime.Loader.AssemblyLoadContext("BeforeJoins", isCollectible: true);

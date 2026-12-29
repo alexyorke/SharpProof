@@ -345,7 +345,7 @@ EOF
       exit 1
     }
     log="$fixture/build.log"
-    destination=/workspace/SharpProof/artifacts/hm-inference/package-queries-$language.txt
+    destination="$HM_EVIDENCE/package-queries-$language.txt"
   else
     dotnet build "$fixture/Queries.csproj" > "$fixture/build.log" 2>&1 || {
       tail -35 "$fixture/build.log"
@@ -353,7 +353,7 @@ EOF
     }
     log="$fixture/cli.log"
     dotnet "$output" --project "$fixture/Queries.csproj" > "$log"
-    destination=/workspace/SharpProof/artifacts/hm-inference/queries-$language.txt
+    destination="$HM_EVIDENCE/queries-$language.txt"
   fi
   cp "$log" "$destination"
   for expected in \
@@ -707,7 +707,7 @@ EOF
     tail -35 "$array_fixture/before.log"
     exit 1
   }
-  cp "$array_fixture/before.log" /workspace/SharpProof/artifacts/hm-inference/package-collection-array-before.txt
+  cp "$array_fixture/before.log" "$HM_EVIDENCE/package-collection-array-before.txt"
   grep -Fq 'warning CS8604' "$array_fixture/before.log"
   grep -Fq 'global::ArrayInputBag<T1[]?> M<T1>(T1[]? values)' "$array_fixture/before.log"
   cat > "$array_fixture/Methods.cs" << 'EOF'
@@ -717,7 +717,7 @@ EOF
     tail -35 "$array_fixture/after.log"
     exit 1
   }
-  cp "$array_fixture/after.log" /workspace/SharpProof/artifacts/hm-inference/package-collection-array-after.txt
+  cp "$array_fixture/after.log" "$HM_EVIDENCE/package-collection-array-after.txt"
   if grep -Eq 'HM0001|warning |CS8604|CS8032|AD0001' "$array_fixture/after.log" || ! grep -Fq '0 Warning(s)' "$array_fixture/after.log"; then
     tail -35 "$array_fixture/after.log"
     exit 1

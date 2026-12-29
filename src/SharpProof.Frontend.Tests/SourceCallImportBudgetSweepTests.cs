@@ -12,25 +12,41 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
+[TestFixture]
 public sealed class SourceCallImportBudgetSweepTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void PreconditionsAndFilterImportsCloseCleanlyAcrossWorkAllowances(bool filtered)
+    public async Task PreconditionsAndFilterImportsCloseCleanlyAcrossWorkAllowances(bool filtered)
     {
-        var requirements = string.Join(" ", Enumerable.Range(0, 8).Select(index =>
-            "SharpProof.Attributes.Contract.Requires(value >= " + index.ToString(CultureInfo.InvariantCulture) + ");"));
+        var requirements = string.Join(
+            " ",
+            Enumerable
+                .Range(0, 8)
+                .Select(index => "SharpProof.Attributes.Contract.Requires(value >= " + index.ToString(CultureInfo.InvariantCulture) + ");")
+        );
         const string calls = "value = Helper(value); value = Helper(value); return value;";
-        var source = "public static class Subject { public static int Target(int value) { " +
-            (filtered ? "try { " + calls + " } catch (System.Exception) when (value == 0) { return -1; }" : calls) +
-            " } public static int Helper(int value) { " + requirements + " return value + 1; } }";
+        var source =
+            "public static class Subject { public static int Target(int value) { "
+            + (filtered ? "try { " + calls + " } catch (System.Exception) when (value == 0) { return -1; }" : calls)
+            + " } public static int Helper(int value) { "
+            + requirements
+            + " return value + 1; } }";
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "source-call-budget-sweep.cs");
-        var compilation = CSharpCompilation.Create("SourceCallBudgetSweep", [tree], TestMetadataReferences.WithSharpProof,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var compilation = CSharpCompilation.Create(
+            "SourceCallBudgetSweep",
+            [tree],
+            TestMetadataReferences.WithSharpProof,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
+        );
+
+        CompilationAssert.NoErrors(compilation);
+
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
-        Assert.That(emission.Success, Is.True, string.Join(Environment.NewLine, emission.Diagnostics));
+
+        CompilationAssert.EmitSucceeded(emission);
+
         var load = new AssemblyLoadContext("SourceCallBudgetSweep", isCollectible: true);
         try
         {
@@ -38,7 +54,10 @@ public sealed class SourceCallImportBudgetSweepTests
             var runtime = load.LoadFromStream(image).GetType("Subject")!;
             Assert.That(runtime.GetMethod("Target")!.Invoke(null, [17]), Is.EqualTo(19));
             var model = compilation.GetSemanticModel(tree);
-            var declarations = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
+            var declarations = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+                .DescendantNodes()
+                .OfType<MethodDeclarationSyntax>()
+                .ToImmutableArray();
             var target = declarations.Single(method => method.Identifier.ValueText == "Target");
             var helper = declarations.Single(method => method.Identifier.ValueText == "Helper");
             var targetSymbol = model.GetDeclaredSymbol(target)!;
@@ -57,8 +76,14 @@ public sealed class SourceCallImportBudgetSweepTests
                     Assert.That(SymbolEqualityComparer.Default.Equals(candidate.Target, helperSymbol), Is.True);
                     Assert.That(binding.IsSuccess, Is.True, binding.Failure.ToString());
                     Assert.That(binding.Clauses, Has.Length.EqualTo(8));
-                    candidate.SourceCallPreconditions = [.. binding.Clauses.Select(clause =>
-                        new TotalSourcePrecondition(clause.Value, clause.SafeCondition, clause.SourceOperation))];
+                    candidate.SourceCallPreconditions =
+                    [
+                        .. binding.Clauses.Select(clause => new TotalSourcePrecondition(
+                            clause.Value,
+                            clause.SafeCondition,
+                            clause.SourceOperation
+                        )),
+                    ];
                     return true;
                 }
                 var session = new TotalSourceCallSession(compilation, Prepare, null, default);
@@ -76,19 +101,28 @@ public sealed class SourceCallImportBudgetSweepTests
                 }
                 Assert.That(lowered.IsExact, Is.True);
                 Assert.That(lowered.CallPreconditions, Has.Count.EqualTo(16));
-                var replay = new IrProgramInterpreter(factory).Execute(lowered.Program,
-                    ImmutableDictionary<ScopedIrId<IrVariableTag>, IrValue>.Empty.Add(context.Parameters[0].Entry, factory.CreateIntegerValue(17)));
+                var replay = new IrProgramInterpreter(factory).Execute(
+                    lowered.Program,
+                    ImmutableDictionary<ScopedIrId<IrVariableTag>, IrValue>.Empty.Add(
+                        context.Parameters[0].Entry,
+                        factory.CreateIntegerValue(17)
+                    )
+                );
                 Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
                 Assert.That(replay.ConsumedApproximation, Is.False);
                 Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(19)));
                 if (!exactSeen)
-                { TestContext.WriteLine($"First exact import: filtered={filtered}; available={available}"); }
+                {
+                    TestContext.Out.WriteLine($"First exact import: filtered={filtered}; available={available}");
+                }
                 exactSeen = true;
             }
             Assert.That(limitSeen, Is.True);
             Assert.That(exactSeen, Is.True);
         }
         finally
-        { load.Unload(); }
+        {
+            load.Unload();
+        }
     }
 }

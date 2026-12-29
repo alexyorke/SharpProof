@@ -4,8 +4,6 @@ using System.Numerics;
 
 namespace SharpProof.Ir;
 
-// Growth of the unbounded mathematical extension of one closed bound formula.
-// This class does not establish a lower bound on the source program's cost.
 internal sealed class ResourceAsymptoticGrowth
 {
     internal const string ModelId = "single-input-unbounded-expression-extension-v1";
@@ -97,8 +95,6 @@ internal sealed class ResourceAsymptoticGrowth
                 {
                     if (left.Polynomial > 0)
                     { return new(0, 1, false); }
-                    // Iterated logarithms need a richer order domain. Do not
-                    // report log(n) as a tight description of log(log(n)).
                     throw new InvalidDataException("AsymptoticIteratedLogarithmUnsupported");
                 }
                 return left;

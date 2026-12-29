@@ -1,4 +1,3 @@
-// Relative symbol ownership used by semantic claim type-parameter identities.
 namespace SharpProof.CompilerCollector;
 
 internal static class ClaimIdentitySymbolOwnership

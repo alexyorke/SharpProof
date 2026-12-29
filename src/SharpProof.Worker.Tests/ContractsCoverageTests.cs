@@ -99,7 +99,8 @@ public sealed class ContractsCoverageTests
             public unsafe void PointerSource<TMethod>() where TMethod : unmanaged { }
         }
         """,
-        allowUnsafe: true);
+        allowUnsafe: true
+    );
 
     [Test]
     public void CompanionResolutionUsesCompilerSymbolsForOrdinaryTargets()
@@ -107,9 +108,7 @@ public sealed class ContractsCoverageTests
         var targetType = Compilation.GetTypeByMetadataName("Pr275LunaShapeTarget")!;
         var target = targetType.GetMembers("Read").OfType<IMethodSymbol>().Single();
         var companionType = Compilation.GetTypeByMetadataName("Pr275LunaStaticCompanion")!;
-        var descriptor = new ContractForSymbolMatcher.CompanionDescriptor(
-            companionType,
-            (Target: targetType, IsOpen: false));
+        var descriptor = new ContractForSymbolMatcher.CompanionDescriptor(companionType, (Target: targetType, IsOpen: false));
 
         var resolution = ContractForSymbolMatcher.ResolveCompanion([descriptor], target);
 
@@ -117,8 +116,8 @@ public sealed class ContractsCoverageTests
         Assert.That(resolution.Method!.ContainingType, Is.EqualTo(companionType));
 
         var property = targetType.GetMembers("Value").OfType<IPropertySymbol>().Single();
-        var nonMethod = ContractForSymbolMatcher.ResolveCompanion(
-            [descriptor], property.GetMethod!);
+        var nonMethod = ContractForSymbolMatcher.ResolveCompanion([descriptor], property.GetMethod!);
+
         Assert.That(nonMethod.Method, Is.Null);
         Assert.That(nonMethod.Failure, Is.EqualTo(ContractBindingFailure.None));
     }
@@ -129,15 +128,12 @@ public sealed class ContractsCoverageTests
         var targetType = Compilation.GetTypeByMetadataName("Pr275LunaShapeTarget")!;
         var target = targetType.GetMembers("Read").OfType<IMethodSymbol>().Single();
         var companionType = Compilation.GetTypeByMetadataName("Pr275LunaInstanceCompanion")!;
-        var descriptor = new ContractForSymbolMatcher.CompanionDescriptor(
-            companionType,
-            (Target: targetType, IsOpen: false));
+        var descriptor = new ContractForSymbolMatcher.CompanionDescriptor(companionType, (Target: targetType, IsOpen: false));
 
         var resolution = ContractForSymbolMatcher.ResolveCompanion([descriptor], target);
 
         Assert.That(resolution.Method, Is.Null);
-        Assert.That(resolution.Failure,
-            Is.EqualTo(ContractBindingFailure.CompanionSignatureMismatch));
+        Assert.That(resolution.Failure, Is.EqualTo(ContractBindingFailure.CompanionSignatureMismatch));
     }
 
     [Test]
@@ -145,41 +141,55 @@ public sealed class ContractsCoverageTests
     {
         var reader = Compilation.GetTypeByMetadataName("IPr275LunaReader`1")!;
         var target = reader.GetMembers("Read").OfType<IMethodSymbol>().Single();
-        var companion = Compilation.GetTypeByMetadataName("Pr275LunaReaderCompanion`1")!
-            .GetMembers("Read").OfType<IMethodSymbol>().Single();
-        var wrongCompanion = Compilation.GetTypeByMetadataName("Pr275LunaWrongReaderCompanion`1")!
-            .GetMembers("Read").OfType<IMethodSymbol>().Single();
+        var companion = Compilation
+            .GetTypeByMetadataName("Pr275LunaReaderCompanion`1")!
+            .GetMembers("Read")
+            .OfType<IMethodSymbol>()
+            .Single();
+        var wrongCompanion = Compilation
+            .GetTypeByMetadataName("Pr275LunaWrongReaderCompanion`1")!
+            .GetMembers("Read")
+            .OfType<IMethodSymbol>()
+            .Single();
 
         Assert.That(ContractForSymbolMatcher.MemberSignaturesMatch(target, companion), Is.True);
         Assert.That(ContractForSymbolMatcher.MemberSignaturesMatch(target, wrongCompanion), Is.False);
 
-        var dynamicTarget = Compilation.GetTypeByMetadataName("IPr275LunaDynamicTarget")!
-            .GetMembers("Read").OfType<IMethodSymbol>().Single();
-        var dynamicCompanion = Compilation.GetTypeByMetadataName("Pr275LunaDynamicCompanion")!
-            .GetMembers("Read").OfType<IMethodSymbol>().Single();
+        var dynamicTarget = Compilation
+            .GetTypeByMetadataName("IPr275LunaDynamicTarget")!
+            .GetMembers("Read")
+            .OfType<IMethodSymbol>()
+            .Single();
+        var dynamicCompanion = Compilation
+            .GetTypeByMetadataName("Pr275LunaDynamicCompanion")!
+            .GetMembers("Read")
+            .OfType<IMethodSymbol>()
+            .Single();
 
-        Assert.That(ContractForSymbolMatcher.MemberSignaturesMatch(
-            dynamicTarget, dynamicCompanion), Is.True);
+        Assert.That(ContractForSymbolMatcher.MemberSignaturesMatch(dynamicTarget, dynamicCompanion), Is.True);
     }
 
     [Test]
     public void SignatureMatchingComparesUnmanagedFunctionPointerConventions()
     {
-        var target = Compilation.GetTypeByMetadataName("IPr275LunaFunctionTarget")!
-            .GetMembers("Map").OfType<IMethodSymbol>().Single();
-        var mismatch = Compilation.GetTypeByMetadataName(
-                "Pr275LunaFunctionMismatchCompanion")!
-            .GetMembers("Map").OfType<IMethodSymbol>().Single();
-        var cdeclTarget = Compilation.GetTypeByMetadataName(
-                "IPr275LunaCdeclFunctionTarget")!
-            .GetMembers("Map").OfType<IMethodSymbol>().Single();
-        var cdeclCompanion = Compilation.GetTypeByMetadataName(
-                "Pr275LunaCdeclFunctionCompanion")!
-            .GetMembers("Map").OfType<IMethodSymbol>().Single();
+        var target = Compilation.GetTypeByMetadataName("IPr275LunaFunctionTarget")!.GetMembers("Map").OfType<IMethodSymbol>().Single();
+        var mismatch = Compilation
+            .GetTypeByMetadataName("Pr275LunaFunctionMismatchCompanion")!
+            .GetMembers("Map")
+            .OfType<IMethodSymbol>()
+            .Single();
+        var cdeclTarget = Compilation
+            .GetTypeByMetadataName("IPr275LunaCdeclFunctionTarget")!
+            .GetMembers("Map")
+            .OfType<IMethodSymbol>()
+            .Single();
+        var cdeclCompanion = Compilation
+            .GetTypeByMetadataName("Pr275LunaCdeclFunctionCompanion")!
+            .GetMembers("Map")
+            .OfType<IMethodSymbol>()
+            .Single();
 
         Assert.That(ContractForSymbolMatcher.MemberSignaturesMatch(target, mismatch), Is.False);
-        Assert.That(ContractForSymbolMatcher.MemberSignaturesMatch(
-            cdeclTarget, cdeclCompanion), Is.True);
+        Assert.That(ContractForSymbolMatcher.MemberSignaturesMatch(cdeclTarget, cdeclCompanion), Is.True);
     }
-
 }

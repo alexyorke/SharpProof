@@ -15,36 +15,48 @@ namespace SharpProof.Worker.Test;
 public sealed class RealPlatformAssemblyIdentityComparisonTests
 {
     [Test]
-    public void ActualConsoleReferenceAcceptsItsIdentityAndRejectsDifferentRealPlatformToken()
+    public async Task ActualConsoleReferenceAcceptsItsIdentityAndRejectsDifferentRealPlatformToken()
     {
-        var compilation = TestCompilation.Create("RealPlatformIdentityComparison", """
+        var compilation = TestCompilation.Create(
+            "RealPlatformIdentityComparison",
+            """
             public static class Subject
             {
                 public static void Write(int value) => System.Console.WriteLine(value);
             }
-            """);
-        TestCompilation.AssertNoErrors(compilation);
+            """
+        );
+        CompilationAssert.NoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
-        var invocation = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var invocation = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
+            .Single();
         var operation = compilation.GetSemanticModel(tree).GetOperation(invocation);
+
         Assert.That(operation, Is.InstanceOf<IInvocationOperation>());
+
         var consoleIdentity = ((IInvocationOperation)operation!).TargetMethod.ContainingAssembly.Identity;
         var coreIdentity = compilation.GetSpecialType(SpecialType.System_Int32).ContainingAssembly.Identity;
 
         using var emittedImage = new MemoryStream();
         var emission = compilation.Emit(emittedImage);
-        Assert.That(emission.Success, Is.True, string.Join(Environment.NewLine, emission.Diagnostics));
+
+        CompilationAssert.EmitSucceeded(emission);
+
         var image = ImmutableArray.Create<byte>(emittedImage.GetBuffer().AsSpan(0, checked((int)emittedImage.Length)));
         using var pe = new PEReader(image);
         var reader = pe.GetMetadataReader();
         var handle = reader.AssemblyReferences.Single(candidate =>
-            reader.GetString(reader.GetAssemblyReference(candidate).Name) == consoleIdentity.Name);
+            reader.GetString(reader.GetAssemblyReference(candidate).Name) == consoleIdentity.Name
+        );
         var reference = reader.GetAssemblyReference(handle);
         var token = reader.GetBlobBytes(reference.PublicKeyOrToken).ToImmutableArray();
         const AssemblyFlags contentTypeMask = (AssemblyFlags)0x0e00;
         const AssemblyFlags allowed = AssemblyFlags.PublicKey | AssemblyFlags.Retargetable | contentTypeMask;
         var retargetable = (reference.Flags & AssemblyFlags.Retargetable) != 0;
         var contentType = (AssemblyContentType)(((int)reference.Flags & (int)contentTypeMask) >> 9);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(consoleIdentity, Is.Not.EqualTo(coreIdentity));
@@ -61,14 +73,10 @@ public sealed class RealPlatformAssemblyIdentityComparisonTests
             Assert.That(token.SequenceEqual(coreIdentity.PublicKeyToken), Is.False);
         }
 
-        Assert.That(CompilerTotalIlBodyProvider.TryReadAssemblyIdentity(
-            reader, handle, consoleIdentity, out var actual), Is.True);
+        Assert.That(CompilerTotalIlBodyProvider.TryReadAssemblyIdentity(reader, handle, consoleIdentity, out var actual), Is.True);
         Assert.That(actual, Is.EqualTo(consoleIdentity));
 
-        // This is rejected input to the explicit comparison validator. The
-        // production provider is never given this different expected identity.
-        Assert.That(CompilerTotalIlBodyProvider.TryReadAssemblyIdentity(
-            reader, handle, coreIdentity, out var rejected), Is.False);
+        Assert.That(CompilerTotalIlBodyProvider.TryReadAssemblyIdentity(reader, handle, coreIdentity, out var rejected), Is.False);
         Assert.That(rejected, Is.Null);
     }
 }

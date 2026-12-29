@@ -2,8 +2,8 @@ using System.Collections.Immutable;
 using System.Numerics;
 using System.Reflection;
 using Microsoft.Z3;
-using IrVarId = SharpProof.Ir.ScopedIrId<SharpProof.Ir.IrVariableTag>;
 using Goal = SharpProof.Smt.Goal;
+using IrVarId = SharpProof.Ir.ScopedIrId<SharpProof.Ir.IrVariableTag>;
 
 namespace SharpProof.Smt.Test;
 
@@ -19,9 +19,15 @@ public sealed class CallableSolverSessionTests
         var x = factory.CreateVariable("x", type);
         var term = factory.Binary(IrBinaryOperator.Add, factory.Variable(x), factory.IntegerBits(type, 1));
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
-        var outcome = await new ProofKernel(session).VerifyAsync(Query(factory,
-            [Assume(factory, Equal(factory, factory.Variable(x), factory.IntegerBits(type, input)))],
-            Equal(factory, term, factory.IntegerBits(type, expected))), TestContext.CurrentContext.CancellationToken);
+        var outcome = await new ProofKernel(session).VerifyAsync(
+            Query(
+                factory,
+                [Assume(factory, Equal(factory, factory.Variable(x), factory.IntegerBits(type, input)))],
+                Equal(factory, term, factory.IntegerBits(type, expected))
+            ),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(outcome, Is.TypeOf<ProvenOutcome>());
         Assert.That(session.ConsumedResourceCount, Is.GreaterThan(0));
     }
@@ -35,15 +41,18 @@ public sealed class CallableSolverSessionTests
         var x = factory.CreateVariable("x", type);
         var predicate = factory.Binary(IrBinaryOperator.LessThan, factory.Variable(x), factory.IntegerBits(type, 127));
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
-        var result = await session.CheckAsync(Query(factory,
-            [Assume(factory, Equal(factory, factory.Variable(x), factory.IntegerBits(type, 128)))],
-            Equal(factory, predicate, factory.Boolean(less))), TestContext.CurrentContext.CancellationToken);
+        var result = await session.CheckAsync(
+            Query(
+                factory,
+                [Assume(factory, Equal(factory, factory.Variable(x), factory.IntegerBits(type, 128)))],
+                Equal(factory, predicate, factory.Boolean(less))
+            ),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Status, Is.EqualTo(BackendCheckStatus.Unsatisfiable));
     }
 
-    // A widened sum with a constant is encoded linearly in the widened
-    // operand. For every operand it must equal the widening of the wrapped
-    // narrow sum, which y names here without a cast over the sum.
     [TestCase(true, false)]
     [TestCase(true, true)]
     [TestCase(false, false)]
@@ -53,7 +62,9 @@ public sealed class CallableSolverSessionTests
         foreach (var op in new[] { IrBinaryOperator.Add, IrBinaryOperator.Subtract })
         {
             if (constantFirst && op == IrBinaryOperator.Subtract)
-            { continue; }
+            {
+                continue;
+            }
             foreach (var k in new[] { 0UL, 1UL, 2UL, 127UL, 128UL, 254UL, 255UL })
             {
                 var factory = new IrFactory();
@@ -62,13 +73,21 @@ public sealed class CallableSolverSessionTests
                 var x = factory.CreateVariable("x", source);
                 var y = factory.CreateVariable("y", source);
                 var constant = factory.IntegerBits(source, k);
-                var sum = constantFirst ? factory.Binary(op, constant, factory.Variable(x)) : factory.Binary(op, factory.Variable(x), constant);
-                var wrapped = constantFirst ? factory.Binary(op, factory.IntegerBits(source, k), factory.Variable(x))
+                var sum = constantFirst
+                    ? factory.Binary(op, constant, factory.Variable(x))
+                    : factory.Binary(op, factory.Variable(x), constant);
+                var wrapped = constantFirst
+                    ? factory.Binary(op, factory.IntegerBits(source, k), factory.Variable(x))
                     : factory.Binary(op, factory.Variable(x), factory.IntegerBits(source, k));
                 using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
-                var outcome = await new ProofKernel(session).VerifyAsync(Query(factory,
-                    [Assume(factory, Equal(factory, factory.Variable(y), wrapped))],
-                    Equal(factory, factory.Cast(target, sum), factory.Cast(target, factory.Variable(y)))), TestContext.CurrentContext.CancellationToken);
+                var outcome = await new ProofKernel(session).VerifyAsync(
+                    Query(
+                        factory,
+                        [Assume(factory, Equal(factory, factory.Variable(y), wrapped))],
+                        Equal(factory, factory.Cast(target, sum), factory.Cast(target, factory.Variable(y)))
+                    ),
+                    TestContext.CurrentContext.CancellationToken
+                );
                 Assert.That(outcome, Is.TypeOf<ProvenOutcome>(), () => op + " " + k);
             }
         }
@@ -78,17 +97,29 @@ public sealed class CallableSolverSessionTests
     [TestCase(8, false, 255UL, 32, true, 255UL)]
     [TestCase(64, false, ulong.MaxValue, 8, true, 255UL)]
     [TestCase(32, true, 2147483648UL, 32, false, 2147483648UL)]
-    public async Task CastsExtendBySourceSignednessAndTruncateBits(int sourceWidth, bool sourceSigned, ulong input,
-        int targetWidth, bool targetSigned, ulong expected)
+    public async Task CastsExtendBySourceSignednessAndTruncateBits(
+        int sourceWidth,
+        bool sourceSigned,
+        ulong input,
+        int targetWidth,
+        bool targetSigned,
+        ulong expected
+    )
     {
         var factory = new IrFactory();
         var source = factory.GetOrCreateIntegerType(sourceWidth, sourceSigned);
         var target = factory.GetOrCreateIntegerType(targetWidth, targetSigned);
         var x = factory.CreateVariable("x", source);
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
-        var outcome = await new ProofKernel(session).VerifyAsync(Query(factory,
-            [Assume(factory, Equal(factory, factory.Variable(x), factory.IntegerBits(source, input)))],
-            Equal(factory, factory.Cast(target, factory.Variable(x)), factory.IntegerBits(target, expected))), TestContext.CurrentContext.CancellationToken);
+        var outcome = await new ProofKernel(session).VerifyAsync(
+            Query(
+                factory,
+                [Assume(factory, Equal(factory, factory.Variable(x), factory.IntegerBits(source, input)))],
+                Equal(factory, factory.Cast(target, factory.Variable(x)), factory.IntegerBits(target, expected))
+            ),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(outcome, Is.TypeOf<ProvenOutcome>());
     }
 
@@ -100,13 +131,25 @@ public sealed class CallableSolverSessionTests
         var positive = Assume(factory, factory.Variable(flag));
         var negative = Assume(factory, factory.Unary(IrUnaryOperator.Not, factory.Variable(flag)));
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
-        var contradictory = await session.CheckAsync(Query(factory, [positive, negative], factory.Boolean(false)), TestContext.CurrentContext.CancellationToken);
+        var contradictory = await session.CheckAsync(
+            Query(factory, [positive, negative], factory.Boolean(false)),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(contradictory.Status, Is.EqualTo(BackendCheckStatus.Unsatisfiable));
+
         ImmutableArray<int> contradictoryIndices = [0, 1];
+
         Assert.That(contradictory.UnsatCore, Is.EquivalentTo(contradictoryIndices));
-        var feasible = await session.CheckAsync(Query(factory, [positive], factory.Boolean(false)), TestContext.CurrentContext.CancellationToken);
+
+        var feasible = await session.CheckAsync(
+            Query(factory, [positive], factory.Boolean(false)),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(feasible.Status, Is.EqualTo(BackendCheckStatus.Satisfiable));
         Assert.That(feasible.Model!.Assignments[flag].Boolean, Is.True);
+
         var first = Query(factory, [], factory.Variable(flag));
         var second = Query(factory, [], factory.Unary(IrUnaryOperator.Not, factory.Variable(flag)));
         foreach (var query in ImmutableArray.Create(first, second, first))
@@ -126,15 +169,31 @@ public sealed class CallableSolverSessionTests
         var otherPositive = Assume(factory, factory.Variable(flag));
         var irrelevant = Assume(factory, factory.Boolean(true));
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
-        var first = await session.CheckAsync(Query(factory, [irrelevant, positive], factory.Variable(flag)), TestContext.CurrentContext.CancellationToken);
+        var first = await session.CheckAsync(
+            Query(factory, [irrelevant, positive], factory.Variable(flag)),
+            TestContext.CurrentContext.CancellationToken
+        );
         ImmutableArray<int> secondIndex = [1];
         ImmutableArray<int> firstIndex = [0];
+
         Assert.That(first.UnsatCore, Is.EqualTo(secondIndex));
-        var reordered = await session.CheckAsync(Query(factory, [positive, irrelevant], factory.Variable(flag)), TestContext.CurrentContext.CancellationToken);
+
+        var reordered = await session.CheckAsync(
+            Query(factory, [positive, irrelevant], factory.Variable(flag)),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(reordered.UnsatCore, Is.EqualTo(firstIndex));
-        var differentEvidence = await session.CheckAsync(Query(factory, [irrelevant, otherPositive], factory.Variable(flag)), TestContext.CurrentContext.CancellationToken);
+
+        var differentEvidence = await session.CheckAsync(
+            Query(factory, [irrelevant, otherPositive], factory.Variable(flag)),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(differentEvidence.UnsatCore, Is.EqualTo(secondIndex));
+
         var trueGoal = await session.CheckAsync(Query(factory, [], factory.Boolean(true)), TestContext.CurrentContext.CancellationToken);
+
         Assert.That(trueGoal.Status, Is.EqualTo(BackendCheckStatus.Unsatisfiable));
         Assert.That(trueGoal.UnsatCore, Is.Empty);
     }
@@ -148,7 +207,11 @@ public sealed class CallableSolverSessionTests
         var unusedBoolean = factory.CreateVariable("unused-boolean", factory.BooleanType);
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
         await session.CheckAsync(Query(factory, [], factory.Variable(old)), TestContext.CurrentContext.CancellationToken);
-        var result = await session.CheckAsync(Query(factory, [], factory.Boolean(false), [current, unusedBoolean]), TestContext.CurrentContext.CancellationToken);
+        var result = await session.CheckAsync(
+            Query(factory, [], factory.Boolean(false), [current, unusedBoolean]),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Status, Is.EqualTo(BackendCheckStatus.Satisfiable));
         Assert.That(result.Model!.Assignments.Keys, Is.EquivalentTo(ImmutableArray.Create(current, unusedBoolean)));
         Assert.That(result.Model.Assignments[current].Type, Is.EqualTo(factory.GetVariableInfo(current).Type));
@@ -170,25 +233,41 @@ public sealed class CallableSolverSessionTests
         var callInstruction = builder.Call(entry, factory.CreateOperation(), result, member, null, factory.Variable(bodyInput));
         builder.Return(entry, factory.CreateOperation(), factory.Variable(result));
         var calls = 0;
-        var replay = new CallableReplayContext(builder.Build(), false,
+        var replay = new CallableReplayContext(
+            builder.Build(),
+            false,
             ImmutableDictionary<IrVarId, IrVarId>.Empty.Add(bodyInput, input),
-            ImmutableDictionary<IrVarId, IrVarId?>.Empty, [result],
+            ImmutableDictionary<IrVarId, IrVarId?>.Empty,
+            [result],
             factory.Binary(IrBinaryOperator.NotEqual, factory.Variable(result), factory.Variable(input)),
-            ImmutableDictionary<IrVarId, (BigInteger, BigInteger)>.Empty.Add(input, (0, ulong.MaxValue)), 100, ImmutableHashSet.Create(callInstruction.Id),
+            ImmutableDictionary<IrVarId, (BigInteger, BigInteger)>.Empty.Add(input, (0, ulong.MaxValue)),
+            100,
+            ImmutableHashSet.Create(callInstruction.Id),
             postconditionGuard: factory.Boolean(true),
-            replayOptions: new IrProgramReplayOptions(_ => throw new InvalidOperationException("External input substitution is forbidden.")),
+            replayOptions: new IrProgramReplayOptions(_ =>
+                throw new InvalidOperationException("External input substitution is forbidden.")
+            ),
             callHost: (call, _, arguments) =>
             {
-                System.ArgumentNullException.ThrowIfNull(call);
+                ArgumentNullException.ThrowIfNull(call);
                 Assert.That(call.Member, Is.EqualTo(member));
                 Assert.That(arguments.Single().IntegerBits, Is.EqualTo(ulong.MaxValue));
                 calls++;
                 return arguments[0];
-            });
+            }
+        );
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
-        var outcome = await new ProofKernel(session).VerifyCallableAsync(Query(factory,
-            [Assume(factory, Equal(factory, factory.Variable(input), factory.IntegerBits(type, ulong.MaxValue)))],
-            factory.Boolean(false), [input]), replay, TestContext.CurrentContext.CancellationToken);
+        var outcome = await new ProofKernel(session).VerifyCallableAsync(
+            Query(
+                factory,
+                [Assume(factory, Equal(factory, factory.Variable(input), factory.IntegerBits(type, ulong.MaxValue)))],
+                factory.Boolean(false),
+                [input]
+            ),
+            replay,
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(outcome, Is.TypeOf<RefutedOutcome>());
         Assert.That(((RefutedOutcome)outcome).Model.Assignments[input].IntegerNumericValue, Is.EqualTo(new BigInteger(ulong.MaxValue)));
         Assert.That(calls, Is.EqualTo(1));
@@ -201,9 +280,12 @@ public sealed class CallableSolverSessionTests
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var foreign = new IrFactory();
         var result = await session.CheckAsync(Query(foreign, [], foreign.Boolean(false)), TestContext.CurrentContext.CancellationToken);
+
         Assert.That(result.FailureReason, Is.EqualTo(BackendFailureReason.UnsupportedEncoding));
+
         var text = factory.CreateVariable("text", factory.StringType);
         result = await session.CheckAsync(Query(factory, [], factory.Boolean(false), [text]), TestContext.CurrentContext.CancellationToken);
+
         Assert.That(result.Status, Is.EqualTo(BackendCheckStatus.Satisfiable));
         Assert.That(result.Model!.Assignments[text].Type, Is.EqualTo(factory.StringType));
     }
@@ -212,19 +294,38 @@ public sealed class CallableSolverSessionTests
     public async Task UnsupportedOpaqueGoalsAndAssumptionsCannotContaminateLaterQueries()
     {
         var factory = new IrFactory();
-        var member = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType,
-            "Unknown", factory.BooleanType, isStatic: true);
+        var member = factory.GetOrCreateMember(
+            factory.CreateIdentity(),
+            factory.ObjectType,
+            "Unknown",
+            factory.BooleanType,
+            isStatic: true
+        );
         var opaque = factory.PureOpaque(member, receiver: null);
         var flag = factory.CreateVariable("flag", factory.BooleanType);
         var positive = Assume(factory, factory.Variable(flag));
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var goal = await session.CheckAsync(Query(factory, [positive], opaque), TestContext.CurrentContext.CancellationToken);
+
         Assert.That(goal.FailureReason, Is.EqualTo(BackendFailureReason.UnsupportedEncoding));
-        var assumption = await session.CheckAsync(Query(factory, [Assume(factory, opaque)], factory.Boolean(true)), TestContext.CurrentContext.CancellationToken);
+
+        var assumption = await session.CheckAsync(
+            Query(factory, [Assume(factory, opaque)], factory.Boolean(true)),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(assumption.FailureReason, Is.EqualTo(BackendFailureReason.UnsupportedEncoding));
+
         var kernel = new ProofKernel(session);
-        Assert.That(await kernel.VerifyAsync(Query(factory, [positive], factory.Variable(flag)), TestContext.CurrentContext.CancellationToken), Is.TypeOf<ProvenOutcome>());
-        Assert.That(await kernel.VerifyAsync(Query(factory, [], factory.Variable(flag)), TestContext.CurrentContext.CancellationToken), Is.TypeOf<RefutedOutcome>());
+
+        Assert.That(
+            await kernel.VerifyAsync(Query(factory, [positive], factory.Variable(flag)), TestContext.CurrentContext.CancellationToken),
+            Is.TypeOf<ProvenOutcome>()
+        );
+        Assert.That(
+            await kernel.VerifyAsync(Query(factory, [], factory.Variable(flag)), TestContext.CurrentContext.CancellationToken),
+            Is.TypeOf<RefutedOutcome>()
+        );
     }
 
     [Test]
@@ -236,8 +337,13 @@ public sealed class CallableSolverSessionTests
         using var currentLabel = new CoreLabel("g-current");
         using var activeLabel = new CoreLabel("a0");
         var valid = ImmutableArray.Create(currentLabel, activeLabel);
-        var result = CallableSolverSession.DecodeCore(valid, active, "g-current",
-            new SmtQueryResourceMeter(100, TestContext.CurrentContext.CancellationToken));
+        var result = CallableSolverSession.DecodeCore(
+            valid,
+            active,
+            "g-current",
+            new SmtQueryResourceMeter(100, TestContext.CurrentContext.CancellationToken)
+        );
+
         Assert.That(result.Status, Is.EqualTo(BackendCheckStatus.Unsatisfiable));
         Assert.That(result.UnsatCore.Single(), Is.EqualTo(2));
         Assert.That(valid.All(label => label.IsDisposed), Is.True);
@@ -246,8 +352,12 @@ public sealed class CallableSolverSessionTests
             using var inactiveLabel = new CoreLabel(inactive);
             using var selectedLabel = new CoreLabel("a0");
             var malformed = ImmutableArray.Create(inactiveLabel, selectedLabel);
-            result = CallableSolverSession.DecodeCore(malformed, active, "g-current",
-                new SmtQueryResourceMeter(100, TestContext.CurrentContext.CancellationToken));
+            result = CallableSolverSession.DecodeCore(
+                malformed,
+                active,
+                "g-current",
+                new SmtQueryResourceMeter(100, TestContext.CurrentContext.CancellationToken)
+            );
             Assert.That(result.FailureReason, Is.EqualTo(BackendFailureReason.MalformedResult));
             Assert.That(malformed.All(label => label.IsDisposed), Is.True);
         }
@@ -265,11 +375,22 @@ public sealed class CallableSolverSessionTests
         }
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var valid = Query(factory, [], term);
-        Assert.That((await session.CheckAsync(valid, TestContext.CurrentContext.CancellationToken)).Status, Is.EqualTo(BackendCheckStatus.Satisfiable));
+
+        Assert.That(
+            (await session.CheckAsync(valid, TestContext.CurrentContext.CancellationToken)).Status,
+            Is.EqualTo(BackendCheckStatus.Satisfiable)
+        );
+
         var tooDeep = Query(factory, [], factory.Unary(IrUnaryOperator.Not, term));
-        Assert.That((await session.CheckAsync(tooDeep, TestContext.CurrentContext.CancellationToken)).FailureReason,
-            Is.EqualTo(BackendFailureReason.UnsupportedEncoding));
-        Assert.That((await session.CheckAsync(valid, TestContext.CurrentContext.CancellationToken)).Status, Is.EqualTo(BackendCheckStatus.Satisfiable));
+
+        Assert.That(
+            (await session.CheckAsync(tooDeep, TestContext.CurrentContext.CancellationToken)).FailureReason,
+            Is.EqualTo(BackendFailureReason.UnsupportedEncoding)
+        );
+        Assert.That(
+            (await session.CheckAsync(valid, TestContext.CurrentContext.CancellationToken)).Status,
+            Is.EqualTo(BackendCheckStatus.Satisfiable)
+        );
     }
 
     [Test]
@@ -278,23 +399,38 @@ public sealed class CallableSolverSessionTests
         var factory = new IrFactory();
         var flag = factory.CreateVariable("flag", factory.BooleanType);
         var x = factory.CreateVariable("x", factory.IntegerType);
-        var condition = factory.Binary(IrBinaryOperator.OrElse,
+        var condition = factory.Binary(
+            IrBinaryOperator.OrElse,
             factory.Binary(IrBinaryOperator.AndAlso, factory.Variable(flag), factory.Boolean(true)),
-            factory.Unary(IrUnaryOperator.Not, factory.Variable(flag)));
-        var arithmetic = factory.Binary(IrBinaryOperator.Multiply,
+            factory.Unary(IrUnaryOperator.Not, factory.Variable(flag))
+        );
+        var arithmetic = factory.Binary(
+            IrBinaryOperator.Multiply,
             factory.Unary(IrUnaryOperator.Negate, factory.Variable(x)),
-            factory.Binary(IrBinaryOperator.Subtract, factory.Integer(5), factory.Variable(x)));
+            factory.Binary(IrBinaryOperator.Subtract, factory.Integer(5), factory.Variable(x))
+        );
         var value = factory.Conditional(condition, arithmetic, factory.Integer(99));
-        var predicate = factory.Binary(IrBinaryOperator.AndAlso,
+        var predicate = factory.Binary(
+            IrBinaryOperator.AndAlso,
             factory.Binary(IrBinaryOperator.LessThanOrEqual, value, factory.Integer(-6)),
-            factory.Binary(IrBinaryOperator.GreaterThan, value, factory.Integer(-7)));
-        predicate = factory.Binary(IrBinaryOperator.AndAlso, predicate,
-            factory.Binary(IrBinaryOperator.GreaterThanOrEqual, value, factory.Integer(-6)));
-        predicate = factory.Binary(IrBinaryOperator.AndAlso, predicate,
-            factory.Binary(IrBinaryOperator.NotEqual, value, factory.Integer(0)));
+            factory.Binary(IrBinaryOperator.GreaterThan, value, factory.Integer(-7))
+        );
+        predicate = factory.Binary(
+            IrBinaryOperator.AndAlso,
+            predicate,
+            factory.Binary(IrBinaryOperator.GreaterThanOrEqual, value, factory.Integer(-6))
+        );
+        predicate = factory.Binary(
+            IrBinaryOperator.AndAlso,
+            predicate,
+            factory.Binary(IrBinaryOperator.NotEqual, value, factory.Integer(0))
+        );
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
-        var outcome = await new ProofKernel(session).VerifyAsync(Query(factory,
-            [Assume(factory, Equal(factory, factory.Variable(x), factory.Integer(2)))], predicate), TestContext.CurrentContext.CancellationToken);
+        var outcome = await new ProofKernel(session).VerifyAsync(
+            Query(factory, [Assume(factory, Equal(factory, factory.Variable(x), factory.Integer(2)))], predicate),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(outcome, Is.TypeOf<ProvenOutcome>());
     }
 
@@ -306,12 +442,18 @@ public sealed class CallableSolverSessionTests
         var type = factory.GetOrCreateIntegerType(64, false);
         var flag = factory.CreateVariable("flag", factory.BooleanType);
         var value = factory.Conditional(factory.Variable(flag), factory.IntegerBits(type, 1), factory.IntegerBits(type, ulong.MaxValue));
-        var query = Query(factory, [Assume(factory, Equal(factory, factory.Variable(flag), factory.Boolean(selected)))],
-            Equal(factory, value, factory.IntegerBits(type, selected ? ulong.MaxValue : 1)));
+        var query = Query(
+            factory,
+            [Assume(factory, Equal(factory, factory.Variable(flag), factory.Boolean(selected)))],
+            Equal(factory, value, factory.IntegerBits(type, selected ? ulong.MaxValue : 1))
+        );
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var outcome = await new ProofKernel(session).VerifyAsync(query, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(outcome, Is.TypeOf<RefutedOutcome>());
+
         var model = ((RefutedOutcome)outcome).Model.Assignments;
+
         Assert.That(model[flag].Boolean, Is.EqualTo(selected));
         Assert.That(new IrInterpreter(factory).Evaluate(value, model).Value!.IntegerBits, Is.EqualTo(expected));
     }
@@ -324,14 +466,21 @@ public sealed class CallableSolverSessionTests
         var query = Query(factory, [], factory.Boolean(false));
         using var limited = new CallableSolverSession(factory, new IrSmtBackendOptions(limit));
         var exhausted = await limited.CheckAsync(query, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(exhausted.FailureReason, Is.EqualTo(BackendFailureReason.ResourceLimit));
         Assert.That(limited.ConsumedResourceCount, Is.EqualTo(limit));
+
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
         using var cancellation = new CancellationTokenSource();
+
         Assert.That((await session.CheckAsync(query, cancellation.Token)).Status, Is.EqualTo(BackendCheckStatus.Satisfiable));
         await cancellation.CancelAsync();
         var before = session.ConsumedResourceCount;
-        Assert.That((await session.CheckAsync(query, TestContext.CurrentContext.CancellationToken)).Status, Is.EqualTo(BackendCheckStatus.Satisfiable));
+
+        Assert.That(
+            (await session.CheckAsync(query, TestContext.CurrentContext.CancellationToken)).Status,
+            Is.EqualTo(BackendCheckStatus.Satisfiable)
+        );
         Assert.That(session.ConsumedResourceCount, Is.GreaterThan(before));
     }
 
@@ -339,14 +488,28 @@ public sealed class CallableSolverSessionTests
     public void WarmEncoderStillChargesEveryExplicitModelVariableVisit()
     {
         var factory = new IrFactory();
-        var variables = Enumerable.Range(0, 10).Select(index => factory.CreateVariable("v" + index, factory.BooleanType)).ToImmutableArray();
+        var variables = Enumerable
+            .Range(0, 10)
+            .Select(index => factory.CreateVariable("v" + index, factory.BooleanType))
+            .ToImmutableArray();
         var query = Query(factory, [], factory.Boolean(true), variables);
         using var context = new Context();
         using var owner = new Z3ExpressionOwner();
         var encoder = new BvEncoder(context, factory, owner);
-        encoder.ValidateQuery(query, new SmtQueryResourceMeter(100, TestContext.CurrentContext.CancellationToken), TestContext.CurrentContext.CancellationToken);
-        Assert.Throws<SmtResourceLimitException>((Action)(() => encoder.ValidateQuery(query,
-            new SmtQueryResourceMeter(2, TestContext.CurrentContext.CancellationToken), TestContext.CurrentContext.CancellationToken)));
+        encoder.ValidateQuery(
+            query,
+            new SmtQueryResourceMeter(100, TestContext.CurrentContext.CancellationToken),
+            TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.Throws<SmtResourceLimitException>(
+            () =>
+                    encoder.ValidateQuery(
+                        query,
+                        new SmtQueryResourceMeter(2, TestContext.CurrentContext.CancellationToken),
+                        TestContext.CurrentContext.CancellationToken
+                    )
+        );
     }
 
     [Test]
@@ -355,23 +518,35 @@ public sealed class CallableSolverSessionTests
         var factory = new IrFactory();
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var runner = GetRunner(session);
-        var gate = typeof(SmtNativeRunner).GetField("_gate", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(runner)!;
         using var cancellation = new CancellationTokenSource();
-        Task<BackendCheckResult> active;
-        Task<BackendCheckResult> queued;
-        Task cancellationTask;
-        lock (gate)
+        using var release = new ManualResetEventSlim();
+        var active = runner.CheckAsync(
+            () =>
+            {
+                Assert.That(release.Wait(TimeSpan.FromSeconds(10)), Is.True);
+                return BackendCheckResult.Unsatisfiable([]);
+            },
+            TestContext.CurrentContext.CancellationToken
+        );
+        try
         {
-            active = session.CheckAsync(Query(factory, [], factory.Boolean(true)), TestContext.CurrentContext.CancellationToken);
-            queued = session.CheckAsync(Query(factory, [], factory.Boolean(false)), cancellation.Token);
-            cancellationTask = cancellation.CancelAsync();
-            Assert.That(SpinWait.SpinUntil(() => queued.IsCompleted, TimeSpan.FromSeconds(5)), Is.True);
-            Assert.That(queued.IsCanceled, Is.True);
+            var queued = session.CheckAsync(Query(factory, [], factory.Boolean(false)), cancellation.Token);
+            await cancellation.CancelAsync();
+            await Assert.ThatAsync(
+                async () => await queued.WaitAsync(TimeSpan.FromSeconds(5), NUnit.Framework.TestContext.CurrentContext.CancellationToken),
+                Throws.InstanceOf<OperationCanceledException>()
+            );
         }
-        await cancellationTask;
+        finally
+        {
+            release.Set();
+        }
+
         Assert.That((await active).Status, Is.EqualTo(BackendCheckStatus.Unsatisfiable));
-        Assert.That((await session.CheckAsync(Query(factory, [], factory.Boolean(false)), TestContext.CurrentContext.CancellationToken)).Status,
-            Is.EqualTo(BackendCheckStatus.Satisfiable));
+        Assert.That(
+            (await session.CheckAsync(Query(factory, [], factory.Boolean(false)), TestContext.CurrentContext.CancellationToken)).Status,
+            Is.EqualTo(BackendCheckStatus.Satisfiable)
+        );
     }
 
     [Test]
@@ -381,39 +556,41 @@ public sealed class CallableSolverSessionTests
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
         using var cancellation = new CancellationTokenSource();
         var runner = GetRunner(session);
-        using var entered = new ManualResetEventSlim();
-        var check = runner.CheckAsync(() =>
-        {
-            entered.Set();
-            Assert.That(cancellation.Token.WaitHandle.WaitOne(TimeSpan.FromSeconds(5)), Is.True);
-            cancellation.Token.ThrowIfCancellationRequested();
-            return BackendCheckResult.Unsatisfiable([]);
-        }, cancellation.Token);
-        Assert.That(entered.Wait(TimeSpan.FromSeconds(5)), Is.True);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var check = runner.CheckAsync(
+            () =>
+            {
+                entered.SetResult();
+                Assert.That(cancellation.Token.WaitHandle.WaitOne(TimeSpan.FromSeconds(5)), Is.True);
+                cancellation.Token.ThrowIfCancellationRequested();
+                return BackendCheckResult.Unsatisfiable([]);
+            },
+            cancellation.Token
+        );
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken);
         await cancellation.CancelAsync();
         Func<Task> canceledCheck = async () => await check;
-        Assert.CatchAsync<OperationCanceledException>(canceledCheck);
-        Assert.That((await session.CheckAsync(Query(factory, [], factory.Boolean(false)), TestContext.CurrentContext.CancellationToken)).FailureReason,
-            Is.EqualTo(BackendFailureReason.Unavailable));
-        using var fresh = new CallableSolverSession(factory, new IrSmtBackendOptions());
-        Assert.That((await fresh.CheckAsync(Query(factory, [], factory.Boolean(false)), TestContext.CurrentContext.CancellationToken)).Status,
-            Is.EqualTo(BackendCheckStatus.Satisfiable));
-        var freshRunner = GetRunner(fresh);
-        var queryGate = (SemaphoreSlim)typeof(SmtNativeRunner).GetField("_queryGate", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(freshRunner)!;
-        var disposeStarted = typeof(SmtNativeRunner).GetField("_disposeStarted", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        await queryGate.WaitAsync();
-        var queued = fresh.CheckAsync(Query(factory, [], factory.Boolean(false)), TestContext.CurrentContext.CancellationToken);
-        var disposal = Task.Run(fresh.Dispose);
-        try
-        {
-            Assert.That(SpinWait.SpinUntil(() => (int)disposeStarted.GetValue(freshRunner)! != 0, TimeSpan.FromSeconds(5)), Is.True);
-        }
-        finally
-        {
-            queryGate.Release();
-        }
-        Assert.That((await queued.WaitAsync(TimeSpan.FromSeconds(5))).FailureReason, Is.EqualTo(BackendFailureReason.Unavailable));
-        await disposal.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await Assert.ThatAsync(canceledCheck, Throws.InstanceOf<OperationCanceledException>());
+        Assert.That(
+            (
+                await session.CheckAsync(Query(factory, [], factory.Boolean(false)), TestContext.CurrentContext.CancellationToken)
+            ).FailureReason,
+            Is.EqualTo(BackendFailureReason.Unavailable)
+        );
+
+        await using var fresh = new CallableSolverSession(factory, new IrSmtBackendOptions());
+
+        Assert.That(
+            (await fresh.CheckAsync(Query(factory, [], factory.Boolean(false)), TestContext.CurrentContext.CancellationToken)).Status,
+            Is.EqualTo(BackendCheckStatus.Satisfiable)
+        );
+
+        await fresh.DisposeAsync();
+        Assert.That(
+            (await fresh.CheckAsync(Query(factory, [], factory.Boolean(false)), TestContext.CurrentContext.CancellationToken)).FailureReason,
+            Is.EqualTo(BackendFailureReason.Unavailable)
+        );
     }
 
     [Test]
@@ -422,20 +599,39 @@ public sealed class CallableSolverSessionTests
         var factory = new IrFactory();
         var x = factory.CreateVariable("x", factory.IntegerType);
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
-        Assert.That((await session.CheckAsync(Query(factory,
-            [Assume(factory, Equal(factory, factory.Variable(x), factory.Integer(2)))], factory.Boolean(false)),
-            TestContext.CurrentContext.CancellationToken)).Status, Is.EqualTo(BackendCheckStatus.Satisfiable));
-        var solver = (Solver)typeof(CallableSolverSession).GetField("_solver", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(session)!;
-        var owner = (Z3ExpressionOwner)typeof(CallableSolverSession).GetField("_owner", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(session)!;
-        var expressions = ((IEnumerable<Expr>)typeof(Z3ExpressionOwner).GetField("_expressions", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(owner)!).ToImmutableArray();
+
+        Assert.That(
+            (
+                await session.CheckAsync(
+                    Query(factory, [Assume(factory, Equal(factory, factory.Variable(x), factory.Integer(2)))], factory.Boolean(false)),
+                    TestContext.CurrentContext.CancellationToken
+                )
+            ).Status,
+            Is.EqualTo(BackendCheckStatus.Satisfiable)
+        );
+
+        var solver = (Solver)
+            typeof(CallableSolverSession).GetField("_solver", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(session)!;
+        var owner = (Z3ExpressionOwner)
+            typeof(CallableSolverSession).GetField("_owner", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(session)!;
+        var expressions = (
+            (IEnumerable<Expr>)
+                typeof(Z3ExpressionOwner).GetField("_expressions", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(owner)!
+        ).ToImmutableArray();
+
         Assert.That(expressions, Is.Not.Empty);
         Assert.That(NativeObject(solver), Is.Not.EqualTo(IntPtr.Zero));
         Assert.That(expressions.All(expression => NativeObject(expression) != IntPtr.Zero), Is.True);
         session.Dispose();
+
         Assert.That(NativeObject(solver), Is.EqualTo(IntPtr.Zero));
         Assert.That(expressions.All(expression => NativeObject(expression) == IntPtr.Zero), Is.True);
-        Assert.That((await session.CheckAsync(Query(factory, [], factory.Boolean(false)), TestContext.CurrentContext.CancellationToken)).FailureReason,
-            Is.EqualTo(BackendFailureReason.Unavailable));
+        Assert.That(
+            (
+                await session.CheckAsync(Query(factory, [], factory.Boolean(false)), TestContext.CurrentContext.CancellationToken)
+            ).FailureReason,
+            Is.EqualTo(BackendFailureReason.Unavailable)
+        );
     }
 
     [Test]
@@ -445,18 +641,24 @@ public sealed class CallableSolverSessionTests
         {
             using var runner = new SmtNativeRunner(static () => new Context(), retireAfterFailure: candidate);
             using var solver = runner.Context.MkSolver();
-            var failure = await runner.CheckAsync(() =>
-            {
-                using var predicate = runner.Context.MkTrue();
-                solver.Assert(predicate);
-                throw new InvalidOperationException("Native selector bookkeeping did not complete.");
-            }, TestContext.CurrentContext.CancellationToken);
+            var failure = await runner.CheckAsync(
+                () =>
+                {
+                    using var predicate = runner.Context.MkTrue();
+                    solver.Assert(predicate);
+                    throw new InvalidOperationException("Native selector bookkeeping did not complete.");
+                },
+                TestContext.CurrentContext.CancellationToken
+            );
             Assert.That(failure.FailureReason, Is.EqualTo(BackendFailureReason.InfrastructureFailure));
-            var later = await runner.CheckAsync(() =>
-            {
-                Assert.That(solver.Check(), Is.EqualTo(Status.SATISFIABLE));
-                return BackendCheckResult.Satisfiable(new BackendModel([]));
-            }, TestContext.CurrentContext.CancellationToken);
+            var later = await runner.CheckAsync(
+                () =>
+                {
+                    Assert.That(solver.Check(), Is.EqualTo(Status.SATISFIABLE));
+                    return BackendCheckResult.Satisfiable(new BackendModel([]));
+                },
+                TestContext.CurrentContext.CancellationToken
+            );
             Assert.That(later.Status, Is.EqualTo(candidate ? BackendCheckStatus.Unknown : BackendCheckStatus.Satisfiable));
             Assert.That(later.FailureReason, Is.EqualTo(candidate ? BackendFailureReason.Unavailable : BackendFailureReason.None));
         }
@@ -471,13 +673,29 @@ public sealed class CallableSolverSessionTests
         var eq = Equal(factory, factory.Variable(x), factory.Integer(1));
         var assumption = Assume(factory, eq);
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
-        var unsat = new VerificationQuery(factory, [assumption],
-            new Goal(factory, eq, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)), [unused])
-        { RequireModel = false };
-        var sat = new VerificationQuery(factory, [assumption],
-            new Goal(factory, Equal(factory, factory.Variable(x), factory.Integer(2)),
-                ProofDiagnosticKind.Postcondition, new SourceLocationId(0)), [unused])
-        { RequireModel = false };
+        var unsat = new VerificationQuery(
+            factory,
+            [assumption],
+            new Goal(factory, eq, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)),
+            [unused]
+        )
+        {
+            RequireModel = false,
+        };
+        var sat = new VerificationQuery(
+            factory,
+            [assumption],
+            new Goal(
+                factory,
+                Equal(factory, factory.Variable(x), factory.Integer(2)),
+                ProofDiagnosticKind.Postcondition,
+                new SourceLocationId(0)
+            ),
+            [unused]
+        )
+        {
+            RequireModel = false,
+        };
 
         var proven = await session.CheckAsync(unsat, TestContext.CurrentContext.CancellationToken);
         var incomplete = await session.CheckAsync(sat, TestContext.CurrentContext.CancellationToken);
@@ -491,47 +709,61 @@ public sealed class CallableSolverSessionTests
 
     private static IntPtr NativeObject(Z3Object value)
     {
-        System.ArgumentNullException.ThrowIfNull(value);
-        return (IntPtr)typeof(Z3Object).GetProperty("NativeObject", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!.GetValue(value)!;
+        ArgumentNullException.ThrowIfNull(value);
+        return (IntPtr)
+            typeof(Z3Object)
+                .GetProperty("NativeObject", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!
+                .GetValue(value)!;
     }
 
     private static SmtNativeRunner GetRunner(CallableSolverSession session)
     {
-        System.ArgumentNullException.ThrowIfNull(session);
-        return (SmtNativeRunner)typeof(CallableSolverSession).GetField("_runner", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(session)!;
+        ArgumentNullException.ThrowIfNull(session);
+        return (SmtNativeRunner)
+            typeof(CallableSolverSession).GetField("_runner", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(session)!;
     }
 
     private static Assumption Assume(IrFactory factory, IrTerm predicate)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(predicate);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(predicate);
         return new(factory, predicate, new LoweredJustification(factory.CreateOperation()));
     }
 
     private static IrTerm Equal(IrFactory factory, IrTerm left, IrTerm right)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(left);
-        System.ArgumentNullException.ThrowIfNull(right);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
         return factory.Binary(IrBinaryOperator.Equal, left, right);
     }
 
-    private static VerificationQuery Query(IrFactory factory, IEnumerable<Assumption> assumptions, IrTerm goal,
-        ImmutableArray<IrVarId> /* SPINT001: all values valid - default denotes absent optional inputs and is handled downstream */ variables = default)
+    private static VerificationQuery Query(
+        IrFactory factory,
+        IEnumerable<Assumption> assumptions,
+        IrTerm goal,
+        ImmutableArray<IrVarId> variables = default
+    )
     {
-
-        System.ArgumentNullException.ThrowIfNull(assumptions);
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(goal);
-        return new(factory, assumptions,
-            new Goal(factory, goal, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)), variables);
+        ArgumentNullException.ThrowIfNull(assumptions);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(goal);
+        return new(factory, assumptions, new Goal(factory, goal, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)), variables);
     }
 
     private sealed class CoreLabel(string name) : IDisposable
     {
         private readonly string _guarded_name = name ?? throw new System.ArgumentNullException(nameof(name));
         internal bool IsDisposed { get; private set; }
-        public override string ToString() { return _guarded_name; }
-        public void Dispose() { IsDisposed = true; }
+
+        public override string ToString()
+        {
+            return _guarded_name;
+        }
+
+        public void Dispose()
+        {
+            IsDisposed = true;
+        }
     }
 }

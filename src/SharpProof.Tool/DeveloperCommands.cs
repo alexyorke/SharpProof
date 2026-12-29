@@ -31,7 +31,6 @@ internal static class DeveloperCommands
                 return 0;
             }
 
-            // Commands with repeatable options parse their own arguments.
             if (args[0] == "conformance")
             {
                 return await ConformanceCommand.RunAsync(args, output, cancellationToken).ConfigureAwait(false);
@@ -105,7 +104,7 @@ internal static class DeveloperCommands
                         throw new ArgumentException("Specify either --write <baseline.json> or --check <baseline.json>.");
                     }
                     var baselineResultFile = options.Get("result") ?? DiscoverUniqueResultPath(Directory.GetCurrentDirectory());
-                    var baselineEvidence = EvidenceSet.LoadExplainable(baselineResultFile, options.Get("request"), options.Get("compiler-manifest"), cancellationToken);
+                    var baselineEvidence = await EvidenceSet.LoadExplainableAsync(baselineResultFile, options.Get("request"), options.Get("compiler-manifest"), cancellationToken).ConfigureAwait(false);
                     var baselineGeneratedFiles = new List<CommandGeneratedFile>();
                     if (options.Get("sarif") is { } baselineSarifPath)
                     {
@@ -138,7 +137,7 @@ internal static class DeveloperCommands
                     var filter = new ExplainFilter(options.Has("claim") ? options.Required("claim") : null,
                         outcomes.IsEmpty ? null : outcomes, options.Has("method") ? options.Required("method") : null);
                     var explainResultPath = options.Get("result") ?? DiscoverUniqueResultPath(Directory.GetCurrentDirectory());
-                    var explained = EvidenceSet.LoadExplainable(explainResultPath, options.Get("request"), options.Get("compiler-manifest"), cancellationToken);
+                    var explained = await EvidenceSet.LoadExplainableAsync(explainResultPath, options.Get("request"), options.Get("compiler-manifest"), cancellationToken).ConfigureAwait(false);
                     VerificationReport.Write(rendered, explained, filter);
                     if (options.Get("sarif") is { } explainSarifPath)
                     {
@@ -151,8 +150,8 @@ internal static class DeveloperCommands
                     options.Allow("baseline", "current", "request", "compiler-manifest", "baseline-request", "baseline-compiler-manifest", "fail-on-regression", "format");
                     var baselinePath = options.Required("baseline");
                     var currentPath = options.Required("current");
-                    var baseline = EvidenceSet.Load(baselinePath, options.Get("baseline-request"), options.Get("baseline-compiler-manifest"), cancellationToken);
-                    var current = EvidenceSet.Load(currentPath, options.Get("request"), options.Get("compiler-manifest"), cancellationToken);
+                    var baseline = await EvidenceSet.LoadAsync(baselinePath, options.Get("baseline-request"), options.Get("baseline-compiler-manifest"), cancellationToken).ConfigureAwait(false);
+                    var current = await EvidenceSet.LoadAsync(currentPath, options.Get("request"), options.Get("compiler-manifest"), cancellationToken).ConfigureAwait(false);
                     if (string.IsNullOrWhiteSpace(baseline.Artifact.Compilation.AssemblyIdentity) || string.IsNullOrWhiteSpace(baseline.Artifact.Compilation.TargetFramework) ||
                         baseline.Artifact.Compilation.AssemblyIdentity != current.Artifact.Compilation.AssemblyIdentity || baseline.Artifact.Compilation.TargetFramework != current.Artifact.Compilation.TargetFramework)
                     {
@@ -173,7 +172,7 @@ internal static class DeveloperCommands
                     var currentBudgets = current.Request.Budgets;
                     if (baselineBudgets.QueryRlimit != currentBudgets.QueryRlimit || baselineBudgets.MethodRlimit != currentBudgets.MethodRlimit ||
                         baselineBudgets.MethodWallTimeMilliseconds != currentBudgets.MethodWallTimeMilliseconds || baselineBudgets.ProjectWallTimeMilliseconds != currentBudgets.ProjectWallTimeMilliseconds ||
-                        baselineBudgets.MaxParallelism != currentBudgets.MaxParallelism || baselineBudgets.MaximumExpressionDepth != currentBudgets.MaximumExpressionDepth)
+                        baselineBudgets.MaximumExpressionDepth != currentBudgets.MaximumExpressionDepth)
                     {
                         notes.Add(ToolResources.GetString(nameof(ToolResources.Note_CompareBudgetsDiffer)));
                     }
@@ -208,7 +207,7 @@ internal static class DeveloperCommands
                     var resultPath = options.Get("result") ?? DiscoverUniqueResultPath(Directory.GetCurrentDirectory());
                     var testFramework = NUnitExporter.ParseTestFramework(options.Get("test-framework"));
                     var outputPath = options.Required("output");
-                    var exported = EvidenceSet.Load(resultPath, options.Get("request"), options.Get("compiler-manifest"), cancellationToken);
+                    var exported = await EvidenceSet.LoadAsync(resultPath, options.Get("request"), options.Get("compiler-manifest"), cancellationToken).ConfigureAwait(false);
                     var claimId = ResolveExportClaimId(exported.Response, options.Get("claim"), options.Get("method"));
                     var workspacePath = options.Get("workspace");
                     await NUnitExporter.ExportAsync(projectPath, exported, claimId, outputPath, workspacePath, testFramework, cancellationToken).ConfigureAwait(false);

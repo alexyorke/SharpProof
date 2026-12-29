@@ -1,10 +1,7 @@
 namespace SharpProof.Worker;
 
-// Enrollment consumes the immutable preparation decoded with its manifest row.
-// It never reparses a graph or introduces candidate evidence into worker routing.
 internal static class PassiveCallableArtifactAdapter
 {
-    // Separate structural shadow enrollment; never creates a manifest row.
     internal static PassiveCallableCandidate EnrollShadow(CompilerDecodedShadowBody preparation)
     {
         ArgumentNullGuard.NotNull(preparation, nameof(preparation));

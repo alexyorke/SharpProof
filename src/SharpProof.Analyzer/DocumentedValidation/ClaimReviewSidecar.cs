@@ -3,10 +3,6 @@ using System.Text;
 
 namespace SharpProof.Analyzer;
 
-// The review status a person gave a claim a local model proposed. Only Accepted
-// claims become claims of their subject: a parameter, the return value, or a
-// property. Proposed and Ambiguous entries are reported as awaiting review, and
-// Rejected entries are ignored.
 internal enum ReviewStatus
 {
     Proposed,
@@ -15,9 +11,6 @@ internal enum ReviewStatus
     Ambiguous
 }
 
-// One review entry: the parameter, the normalized documentation text it was
-// proposed from, and the claim, which exists only for an accepted interval or
-// non-null entry.
 internal sealed class ReviewedEntry
 {
     public ReviewedEntry(ReviewStatus status, string sourceText, string reason, DocumentedClaim? claim)
@@ -37,12 +30,6 @@ internal sealed class ReviewedEntry
     public DocumentedClaim? Claim { get; }
 }
 
-// Reads the review sidecars among a build's additional files. A sidecar is a JSON
-// array of entries written by the extractor and reviewed by a person. An entry is
-// used only when its key equals the SHA-256 of its own parameter and text, so a
-// stale or hand-edited entry is ignored instead of applied to other text. Keys are
-// computed the same way by the extractor, so the two sides agree on which
-// documentation text a claim belongs to.
 internal sealed class ClaimReviewSidecar
 {
     internal const string FileSuffix = ".sharpproof-claims.json";
@@ -100,8 +87,6 @@ internal sealed class ClaimReviewSidecar
             : ImmutableArray<ReviewedEntry>.Empty;
     }
 
-    // The SHA-256 of the parameter name, a newline, and the normalized documentation
-    // text, as lowercase hexadecimal. The extractor computes the same value.
     internal static string KeyFor(string parameter, string text)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
@@ -187,7 +172,6 @@ internal sealed class ClaimReviewSidecar
         return fields.TryGetValue(name, out var value) && value is string text ? text : null;
     }
 
-    // A JSON null bound is absent. A number must be an integer that fits in long.
     private static bool TryReadBound(Dictionary<string, object?> fields, string name, out long? bound)
     {
         bound = null;

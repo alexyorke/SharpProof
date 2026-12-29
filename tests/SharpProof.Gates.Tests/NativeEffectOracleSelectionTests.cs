@@ -1,14 +1,13 @@
+using NUnit.Framework;
 using SharpProof.CompilerArtifact;
 using SharpProof.CompilerCollector;
+using SharpProof.Gates.Corpus;
 using SharpProof.Worker;
 using SharpProof.Worker.Protocol;
-using NUnit.Framework;
-using SharpProof.Gates.Corpus;
 
 namespace SharpProof.Gates.Test;
 
 [TestFixture]
-[Parallelizable(ParallelScope.Children)]
 public sealed class NativeEffectOracleSelectionTests
 {
     [TestCase(1, false)]
@@ -16,13 +15,17 @@ public sealed class NativeEffectOracleSelectionTests
     public async Task ExplicitLimitPreservesPinnedMethodSelection(int maximumMethods, bool exhaustive)
     {
         var root = RepositoryLayout.FindRoot();
-        var document = OpenSourceCorpusCatalog.Load(root);
-        var report = await NativeEffectOracleGate.RunAsync(root, maximumMethods: maximumMethods, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var document = await OpenSourceCorpusCatalog.LoadAsync(root, TestContext.CurrentContext.CancellationToken);
+        var report = await NativeEffectOracleGate.RunAsync(
+            root,
+            maximumMethods: maximumMethods,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(report.UniverseMethodCount, Is.EqualTo(document.Methods.Length));
         Assert.That(report.CheckedMethodCount, Is.EqualTo(maximumMethods));
         Assert.That(report.Exhaustive, Is.EqualTo(exhaustive));
-        Assert.That(report.Rows.Select(row => row.MethodId),
-            Is.EqualTo(document.Methods.Take(maximumMethods).Select(method => method.Id)));
+        Assert.That(report.Rows.Select(row => row.MethodId), Is.EqualTo(document.Methods.Take(maximumMethods).Select(method => method.Id)));
         Assert.That(report.RuntimeContradictions, Is.Zero);
         Assert.That(report.Passed, Is.True);
     }
@@ -35,7 +38,8 @@ public sealed class NativeEffectOracleSelectionTests
     public async Task CorpusMutableMethodsRetainConcreteMutationWitnesses(string methodId)
     {
         ArgumentNullException.ThrowIfNull(methodId);
-        await CheckCorpusObservableViolation(methodId);
+
+        await CheckCorpusObservableViolationAsync(methodId);
     }
 
     [TestCase("OSS0059")]
@@ -43,35 +47,62 @@ public sealed class NativeEffectOracleSelectionTests
     public async Task CorpusResourceConstructorsHaveConcreteSynchronizationWitnesses(string methodId)
     {
         ArgumentNullException.ThrowIfNull(methodId);
-        await CheckCorpusObservableViolation(methodId);
+
+        await CheckCorpusObservableViolationAsync(methodId);
     }
 
     [Test]
     public async Task ResourceConstructorWithUnsupportedEntryInitializationRemainsUnknown()
     {
-        await CheckCorpusObservableViolation("OSS0139", unknownEntryInitialization: true);
+        await CheckCorpusObservableViolationAsync("OSS0139", unknownEntryInitialization: true);
     }
 
-    private static async Task CheckCorpusObservableViolation(string methodId, bool unknownEntryInitialization = false)
+    private static async Task CheckCorpusObservableViolationAsync(string methodId, bool unknownEntryInitialization = false)
     {
         ArgumentNullException.ThrowIfNull(methodId);
         var root = RepositoryLayout.FindRoot();
-        var document = OpenSourceCorpusCatalog.Load(root);
+        var document = await OpenSourceCorpusCatalog.LoadAsync(root, TestContext.CurrentContext.CancellationToken);
         document = document with { Methods = [.. document.Methods.Where(method => method.Id == methodId)] };
         Assert.That(document.Methods, Has.Length.EqualTo(1));
-        var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(document, TestContext.CurrentContext.CancellationToken, purity: true);
+        var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(
+            document,
+            TestContext.CurrentContext.CancellationToken,
+            purity: true
+        );
         var discovery = new ClaimManifestBuilder(compilation, WorkerFeatureSet.Effects).Build();
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, root, "net9.0",
-            WorkerFeatureSet.Effects, discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            root,
+            "net9.0",
+            WorkerFeatureSet.Effects,
+            discovery,
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken),
-            out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var preparation = preparations.Single(preparation => preparation.EffectClaims.Length != 0);
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation)!;
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out _, out var failure, TestContext.CurrentContext.CancellationToken), Is.True,
-            "construction=" + failure + "; blocks=" + candidate.Program.Blocks.Length);
-        var report = await NativeEffectOracleGate.ObserveAsync(compilation, [methodId], root, "selected-prefix-witness", 200,
-            TestContext.CurrentContext.CancellationToken, purity: true);
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(candidate, out _, out var failure, TestContext.CurrentContext.CancellationToken),
+            Is.True,
+            "construction=" + failure + "; blocks=" + candidate.Program.Blocks.Length
+        );
+        var report = await NativeEffectOracleGate.ObserveAsync(
+            compilation,
+            [methodId],
+            root,
+            "selected-prefix-witness",
+            200,
+            TestContext.CurrentContext.CancellationToken,
+            purity: true
+        );
         var row = report.Rows.Single();
         if (unknownEntryInitialization)
         {
@@ -81,17 +112,27 @@ public sealed class NativeEffectOracleSelectionTests
         }
         else
         {
-            Assert.That(row.NativeOutcome, Is.EqualTo(WorkerClaimOutcome.Refuted),
-            row.NativeReason + "; total=" + row.HasTotalBody + "; abstraction=" + row.HasBodyAbstraction);
+            Assert.That(
+                row.NativeOutcome,
+                Is.EqualTo(WorkerClaimOutcome.Refuted),
+                row.NativeReason + "; total=" + row.HasTotalBody + "; abstraction=" + row.HasBodyAbstraction
+            );
         }
         Assert.That(report.Passed, Is.True);
     }
+
     [TestCase(-1)]
     [TestCase(501)]
-    public void LimitsOutsidePinnedUniverseAreRejected(int maximumMethods)
+    public async Task LimitsOutsidePinnedUniverseAreRejected(int maximumMethods)
     {
-        var error = Assert.ThrowsAsync<ArgumentOutOfRangeException>(new Func<Task>(() =>
-            NativeEffectOracleGate.RunAsync(RepositoryLayout.FindRoot(), maximumMethods: maximumMethods, cancellationToken: TestContext.CurrentContext.CancellationToken)));
-        Assert.That(error!.ParamName, Is.EqualTo(nameof(maximumMethods)));
+        await Assert.ThatAsync(
+            () =>
+                NativeEffectOracleGate.RunAsync(
+                    RepositoryLayout.FindRoot(),
+                    maximumMethods: maximumMethods,
+                    cancellationToken: TestContext.CurrentContext.CancellationToken
+                ),
+            Throws.TypeOf<ArgumentOutOfRangeException>().With.Property("ParamName").EqualTo(nameof(maximumMethods))
+        );
     }
 }

@@ -2,18 +2,12 @@ using SharpProof.Dataflow;
 
 namespace SharpProof.Analyzer;
 
-// SP0027: a call whose callee precondition is false in every state the
-// advisory interpreter reaches it with violates that precondition. The
-// analyzer never proves a call site; Z3 decides proofs.
 internal static class AdvisoryRequiresDiagnostics
 {
-    // The callable's own outcome; its local functions are checked as well.
-    // A call site reached both in a local function's own body and inlined
-    // into its caller is reported once.
     internal static AnalyzerSemanticOutcome Analyze(IMethodSymbol method, SyntaxNode declaration, AnalyzerSession session,
         Action<Diagnostic> reportDiagnostic, CancellationToken cancellationToken,
         (AdvisoryLoweredBody? Body, string? Gap)? lowered = null,
-        ImmutableArray<IOperation> /* SPINT001: all values valid - default falls back to SemanticModel.GetOperation */ operationBlocks = default)
+        ImmutableArray<IOperation> operationBlocks = default)
     {
         declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -22,7 +16,6 @@ internal static class AdvisoryRequiresDiagnostics
         { return AnalyzerSemanticOutcome.NotApplicable; }
         if (lowered == null && !session.MayReachCallPrecondition(method, declaration, cancellationToken, operationBlocks))
         { return AnalyzerSemanticOutcome.NotApplicable; }
-        // Multiple roots may inline this call site, including on different threads.
         var report = reportDiagnostic;
         reportDiagnostic = diagnostic =>
         {
@@ -61,9 +54,6 @@ internal static class AdvisoryRequiresDiagnostics
         {
             var call = calls[snapshot.Marker];
             var location = body.Locate(snapshot.Marker.Operation) ?? Location.None;
-            // Source calls can inline a suppressed local or ordinary method.
-            // Keep its execution and preconditions in the IR, but apply the
-            // reporting policy of the declaration that owns this call site.
             if (location.SourceTree is { } tree &&
                 Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, tree)
                     .GetEnclosingSymbol(location.SourceSpan.Start, cancellationToken) is IMethodSymbol owner &&
@@ -78,8 +68,6 @@ internal static class AdvisoryRequiresDiagnostics
         return outcome;
     }
 
-    // Whether the body calls anything with a precondition, for a body the IR
-    // cannot lower.
     private static bool CallsPreconditions(CSharpCompilation compilation, SyntaxNode declaration, AnalyzerSession session,
         CancellationToken cancellationToken)
     {
@@ -109,10 +97,6 @@ internal static class AdvisoryRequiresDiagnostics
         return [.. variables.OrderBy(static variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (variable.Value))];
     }
 
-    // The marker names its callee by identity. The call-site syntax can bind
-    // to another symbol (an implicit collection-initializer Add sits on its
-    // argument; an accessor call on a property reference), so a candidate
-    // names the callee only when its identity matches the marker's.
     internal static string CalleeName(CSharpCompilation compilation, Location location, string identity, CancellationToken cancellationToken)
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));

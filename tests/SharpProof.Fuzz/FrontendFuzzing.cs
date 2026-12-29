@@ -247,8 +247,6 @@ internal sealed class GeneratedCSharpExpression
             throw new ArgumentNullException(nameof(value));
         }
 
-        // The Total semantics model string as its own value domain, so the
-        // cast the verifier can check is the identity conversion.
         if (value.Type != GeneratedExpressionType.String)
         {
             throw new ArgumentException(
@@ -578,8 +576,6 @@ internal sealed class GeneratedCSharpExpression
         GeneratedExpressionType ResultType) GetBinaryOperator(
             GeneratedExpressionKind kind)
     {
-        // Equality accepts matching integer/string/sequence/reference operands.
-        // A null OperandType denotes this policy rather than a fixed sort.
         return kind switch
         {
             GeneratedExpressionKind.Add =>
@@ -625,10 +621,6 @@ internal sealed record GeneratedCSharpCase(
     {
         get; init;
     }
-    [System.Diagnostics.CodeAnalysis.SuppressMessage(
-        "Performance",
-        "CA1819:Properties should not return arrays",
-        Justification = "The value is passed to compiled code as a long[] argument.")]
     public long[]? Values
     {
         get; init;
@@ -675,8 +667,6 @@ internal sealed class SmallCSharpCaseGenerator(int seed)
                 .Select(_ => DifferentialIntegerCorpus.InterestingIntegers[
                     _random.Next(DifferentialIntegerCorpus.InterestingIntegers.Length)])
                 .ToArray();
-        // Element reads convert the index with checked((int)...); an index
-        // inside the int range keeps the bounds check observable.
         var index = IntIndexes[_random.Next(IntIndexes.Length)];
         if (_random.Next(3) == 0 && values != null)
         {
@@ -1321,7 +1311,7 @@ internal static class FrontendDifferentialOracle
         IMethodSymbol method,
         ImmutableArray<FrontendVariableBinding> bindings,
         GeneratedCSharpCase generated,
-        ImmutableHashSet<IrVarId>? unread = null /* SPINT001: all values valid - null means the body reads every binding */)
+        ImmutableHashSet<IrVarId>? unread = null)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         generated = RepositoryParameterGuard.NotNull(generated, nameof(generated));
@@ -1792,8 +1782,6 @@ internal static class FrontendDifferentialOracle
         return (syntaxTree, compilation, image, emit);
     }
 
-    // The program interpreter raises the same exceptions as compiled C#, so
-    // outcomes and exception kinds must agree.
     private static FrontendDifferentialResult CompareExecution(
         IrProgramExecutionResult execution,
         RuntimeOutcome actual,
@@ -1911,7 +1899,7 @@ internal static class FrontendDifferentialOracle
     }
 
     private static FrontendSemanticEdgeResult SemanticAgreement(
-        FrontendSubsetClassification classification /* SPINT001: all values valid - every classification, including default Exact, is valid */)
+        FrontendSubsetClassification classification)
     {
         return new(
             FuzzOracleStatus.Agreement,
@@ -2069,8 +2057,6 @@ internal static class CSharpStructuralShrinker
                     childIndex == 1 ? child : expression.Children[1]),
             GeneratedExpressionKind.CastToString =>
                 GeneratedCSharpExpression.CastToString(child),
-            // The callback visits only existing children. After the six
-            // non-binary families, every compound producer is a validated binary.
             _ =>
                 GeneratedCSharpExpression.Binary(
                     expression.Kind,

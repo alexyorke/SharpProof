@@ -19,7 +19,7 @@ public sealed class CanonicalCacheResourceAccountingTests
         var next = CreateCachePredicate();
         var limited = new SmtQueryResourceMeter(10, TestContext.CurrentContext.CancellationToken);
 
-        Assert.Throws<SmtResourceLimitException>((Action)(() => encoder.EncodeBoolean(next, limited)));
+        Assert.Throws<SmtResourceLimitException>(() => encoder.EncodeBoolean(next, limited));
         Assert.That(limited.Consumed, Is.EqualTo(10));
 
         IrTerm CreateCachePredicate()

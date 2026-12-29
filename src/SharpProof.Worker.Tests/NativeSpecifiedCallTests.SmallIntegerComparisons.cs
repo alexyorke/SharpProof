@@ -11,7 +11,9 @@ internal sealed partial class NativeSpecifiedCallTests
         foreach (var element in ImmutableArray.Create("sbyte", "byte", "short", "ushort", "char"))
         {
             foreach (var correct in ImmutableArray.Create(false, true))
-            { yield return new TestCaseData(element, correct); }
+            {
+                yield return new TestCaseData(element, correct);
+            }
         }
     }
 
@@ -19,9 +21,14 @@ internal sealed partial class NativeSpecifiedCallTests
     public async Task SmallIntegerCompareToPreservesTheExactDifference(string element, bool correct)
     {
         ArgumentNullException.ThrowIfNull(element);
-        await CheckInterfaceArrayContract(element + " left, " + element + " right", "Contract.Ensures(Contract.Result<int>() == " +
-            (correct ? "(int)left - (int)right" : "(left < right ? -1 : left > right ? 1 : 0)") + "); return left.CompareTo(right);",
-            correct ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted);
+
+        await CheckInterfaceArrayContractAsync(
+            element + " left, " + element + " right",
+            "Contract.Ensures(Contract.Result<int>() == "
+                + (correct ? "(int)left - (int)right" : "(left < right ? -1 : left > right ? 1 : 0)")
+                + "); return left.CompareTo(right);",
+            correct ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted
+        );
     }
 
     [TestCase("sbyte")]
@@ -32,7 +39,14 @@ internal sealed partial class NativeSpecifiedCallTests
     public async Task SmallIntegerCompareToRetainsKnownEffects(string element)
     {
         ArgumentNullException.ThrowIfNull(element);
-        await CheckInterfaceArrayEffects("[DoesNotThrow, ZeroAllocations, EnforcePure]", element + " left, " + element + " right",
-            "return left.CompareTo(right);", true, true, true);
+
+        await CheckInterfaceArrayEffectsAsync(
+            "[DoesNotThrow, ZeroAllocations, EnforcePure]",
+            element + " left, " + element + " right",
+            "return left.CompareTo(right);",
+            true,
+            true,
+            true
+        );
     }
 }

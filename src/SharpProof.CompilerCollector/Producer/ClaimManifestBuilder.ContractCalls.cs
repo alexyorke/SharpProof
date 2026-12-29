@@ -1,11 +1,5 @@
-// This census runs only in the build-time compiler collector.
 namespace SharpProof.CompilerCollector;
 
-// Finds the source calls whose callee declares a precondition the compiler can
-// see: the callers that may need a claim, and the sites a pass does not cover.
-// Where every such callee can only be called by spelling its name, only those
-// nodes are bound and a body that names none stays unbound. Otherwise every
-// operation is examined (see ClaimManifestBuilder.UnspelledCalls.cs).
 internal sealed partial class ClaimManifestBuilder
 {
     private sealed record PreconditionCallNames(ImmutableHashSet<string> Names, bool Constructors, bool Unspelled,
@@ -28,8 +22,6 @@ internal sealed partial class ClaimManifestBuilder
         {
             cancellationToken.ThrowIfCancellationRequested();
             var remainingNodes = int.MaxValue;
-            // Semantic-model creation binds every nested local function; a tree
-            // too deep to walk here would exhaust Roslyn's binder stack there.
             if (!TryCollectPotentialSyntax(tree.GetRoot(cancellationToken), ref remainingNodes, out var nodes, maximumNodes: int.MaxValue))
             { continue; }
             SemanticModel? model = null;
@@ -72,15 +64,12 @@ internal sealed partial class ClaimManifestBuilder
         void Record(SemanticModel model, IOperation operation)
         {
             sites.Add(CallSite(operation));
-            // Converting a method group calls nothing, so no claim can check it and its
-            // body needs no lowering for one.
             if (operation is not IMethodReferenceOperation && CallRoot(model, operation.Syntax) is { } root &&
                 !result.Targets.ContainsKey(root) && seen.Add(root) && IsCallRoot(root))
             { callers.Add(CreateContractCaller(root)); }
         }
     }
 
-    // Null when nothing the compiler can see declares a precondition.
     private PreconditionCallNames? CollectPreconditionCallNames(ImmutableDictionary<IMethodSymbol, ManifestCallableTarget> selected)
     {
         var names = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
@@ -106,7 +95,6 @@ internal sealed partial class ClaimManifestBuilder
         }
         if (names.Count == 0 && !unspelled)
         { return null; }
-        // An alias renames a constructor's type at the call.
         foreach (var tree in _compilation.SyntaxTrees)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -119,8 +107,6 @@ internal sealed partial class ClaimManifestBuilder
         return new(names.ToImmutable(), constructors, unspelled, operators.ToImmutable());
     }
 
-    // Parameter attributes are all a referenced assembly keeps: the compiler
-    // removes its Contract.Requires calls from the binary.
     private IEnumerable<IMethodSymbol> MetadataPreconditionCallees()
     {
         foreach (var assembly in _compilation.SourceModule.ReferencedAssemblySymbols)
@@ -156,7 +142,6 @@ internal sealed partial class ClaimManifestBuilder
             },
             ObjectCreationExpressionSyntax { Type: NameSyntax type } => calls.Names.Contains(RightmostName(type)),
             ImplicitObjectCreationExpressionSyntax or ConstructorInitializerSyntax => calls.Constructors,
-            // `?.Name`: the name alone binds to no property reference.
             MemberBindingExpressionSyntax property => calls.Names.Contains(property.Name.Identifier.ValueText) && property.Parent is not InvocationExpressionSyntax,
             MemberAccessExpressionSyntax property => calls.Names.Contains(property.Name.Identifier.ValueText) && property.Parent is not InvocationExpressionSyntax,
             SimpleNameSyntax property => calls.Names.Contains(property.Identifier.ValueText) &&
@@ -171,7 +156,6 @@ internal sealed partial class ClaimManifestBuilder
         {
             QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
             AliasQualifiedNameSyntax alias => alias.Name.Identifier.ValueText,
-            // Every other name is a simple one.
             _ => ((SimpleNameSyntax)name).Identifier.ValueText
         };
     }
@@ -181,10 +165,7 @@ internal sealed partial class ClaimManifestBuilder
         return operation switch
         {
             IInvocationOperation invocation => Has(invocation.TargetMethod, calls, known),
-            // A delegate made from the method can be invoked where no claim is raised.
             IMethodReferenceOperation reference => Has(reference.Method, calls, known),
-            // Overloads share a token. Count only the bound member, including
-            // a lifted use that lowering will leave unchecked.
             IBinaryOperation { OperatorMethod: { } method } => calls.BinaryOperators.Contains(method.OriginalDefinition) || Has(method, calls, known),
             IObjectCreationOperation { Constructor: { } constructor } => Has(constructor, calls, known),
             IPropertyReferenceOperation property => property.Property.GetMethod is { } getter && Has(getter, calls, known) ||
@@ -195,8 +176,6 @@ internal sealed partial class ClaimManifestBuilder
 
     private bool Has(IMethodSymbol method, PreconditionCallNames calls, ImmutableDictionary<IMethodSymbol, bool>.Builder known)
     {
-        // The session answers "may have one" for a call it cannot bind, such as a
-        // delegate's Invoke. Only a callee named like a known one is asked.
         if (calls.Unspelled && !calls.BinaryOperators.Contains(method.OriginalDefinition) && !calls.Names.Contains(method.MethodKind == MethodKind.Constructor
                 ? method.ContainingType.Name : method.AssociatedSymbol?.Name ?? method.Name))
         { return false; }
@@ -208,16 +187,11 @@ internal sealed partial class ClaimManifestBuilder
         return result;
     }
 
-    // A callee whose preconditions the compiler can see, or whose project
-    // exported Requires for it. A call to an exported callee that attaches no
-    // claim (dispatched, incomplete or not importable) is counted unchecked.
     private bool HasPotentialCallPreconditions(IMethodSymbol method)
     {
         return _effectSession.HasPotentialCallPreconditions(method) || ContractExports.Covers(method);
     }
 
-    // Matches the site a call-precondition claim records, which for a setter
-    // is the assignment.
     private WorkerSourceLocation CallSite(IOperation operation)
     {
         var site = operation.Parent is ISimpleAssignmentOperation assignment && ReferenceEquals(assignment.Target, operation)
@@ -233,8 +207,6 @@ internal sealed partial class ClaimManifestBuilder
         return symbol is IMethodSymbol method ? ContractClauseInventoryBuilder.NormalizeCallable(method) : null;
     }
 
-    // Lambdas and local functions are not roots: giving them manifest identity
-    // would renumber their siblings.
     private bool IsCallRoot(IMethodSymbol method)
     {
         return method.MethodKind is MethodKind.Ordinary or MethodKind.Constructor or MethodKind.ExplicitInterfaceImplementation &&

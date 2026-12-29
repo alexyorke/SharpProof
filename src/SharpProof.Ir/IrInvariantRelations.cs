@@ -1,8 +1,5 @@
 namespace SharpProof.Ir;
 
-// An unknown loop invariant: a pure application of a member with this prefix
-// to a loop's state at its header. A Horn solver searches for its meaning; no
-// proof query ever contains one.
 internal static class IrInvariantRelations
 {
     internal const string Prefix = "invariant:";

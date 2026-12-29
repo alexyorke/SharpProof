@@ -21,11 +21,11 @@ public sealed class GlobalizationResilienceTests
 
     private static readonly ImmutableArray<string> TestedCultures =
     [
-        string.Empty, // CultureInfo.InvariantCulture
-        "tr-TR",      // Turkish dotted/dotless I
-        "de-DE",      // Comma decimal separator
-        "ar-SA",      // Non-Gregorian UmAlQuraCalendar / RTL
-        "th-TH"       // Non-Gregorian ThaiBuddhistCalendar
+        string.Empty,
+        "tr-TR",
+        "de-DE",
+        "ar-SA",
+        "th-TH",
     ];
 
     private const string MultiFeatureSource = """
@@ -99,12 +99,11 @@ public sealed class GlobalizationResilienceTests
     [Test]
     public async Task AnalyzerProducesCultureInvariantDiagnosticsAcrossLocalesAndUnicodePaths()
     {
-        var enabledIds = ImmutableArray.Create(
-            "SP0002", "SP0016", "SP0024", "SP0025", "SP0027", "SP0045", "SP0052");
+        var enabledIds = ImmutableArray.Create("SP0002", "SP0016", "SP0024", "SP0025", "SP0027", "SP0045", "SP0052");
 
-        var baseline = await RunUnderCultureAsync(
-            CultureInfo.InvariantCulture,
-            () => AnalyzeSnapshotAsync(MultiFeatureSource, enabledIds, UnicodeFilePath, profile: "strict", features: "all"));
+        var baseline = await RunUnderCultureAsync(CultureInfo.InvariantCulture, () =>
+            AnalyzeSnapshotAsync(MultiFeatureSource, enabledIds, UnicodeFilePath, profile: "strict", features: "all")
+        );
 
         Assert.That(baseline, Is.Not.Empty);
         Assert.That(baseline.Select(static item => item.Id), Does.Contain("SP0002"));
@@ -121,12 +120,11 @@ public sealed class GlobalizationResilienceTests
                 continue;
             }
 
-            var actual = await RunUnderCultureAsync(
-                culture,
-                () => AnalyzeSnapshotAsync(MultiFeatureSource, enabledIds, UnicodeFilePath, profile: "strict", features: "all"));
+            var actual = await RunUnderCultureAsync(culture, () =>
+                AnalyzeSnapshotAsync(MultiFeatureSource, enabledIds, UnicodeFilePath, profile: "strict", features: "all")
+            );
 
-            Assert.That(actual, Is.EqualTo(baseline),
-                $"Analyzer diagnostics differed under culture '{cultureName}'.");
+            Assert.That(actual, Is.EqualTo(baseline), $"Analyzer diagnostics differed under culture '{cultureName}'.");
         }
     }
 
@@ -144,13 +142,12 @@ public sealed class GlobalizationResilienceTests
 
         var enabledIds = ImmutableArray.Create("SP0002", "SP0025");
 
-        // Exercise Turkish dotted/dotless 'I' / 'i' in option keywords ("STRICT", "ADVISORY", "INVALID").
-        var validBaseline = await RunUnderCultureAsync(
-            CultureInfo.InvariantCulture,
-            () => AnalyzeSnapshotAsync(simpleSource, enabledIds, UnicodeFilePath, profile: "STRICT", features: "ALL"));
-        var invalidBaseline = await RunUnderCultureAsync(
-            CultureInfo.InvariantCulture,
-            () => AnalyzeSnapshotAsync(simpleSource, enabledIds, UnicodeFilePath, profile: "INVALID_PROFILE", features: "ALL"));
+        var validBaseline = await RunUnderCultureAsync(CultureInfo.InvariantCulture, () =>
+            AnalyzeSnapshotAsync(simpleSource, enabledIds, UnicodeFilePath, profile: "STRICT", features: "ALL")
+        );
+        var invalidBaseline = await RunUnderCultureAsync(CultureInfo.InvariantCulture, () =>
+            AnalyzeSnapshotAsync(simpleSource, enabledIds, UnicodeFilePath, profile: "INVALID_PROFILE", features: "ALL")
+        );
 
         Assert.That(validBaseline, Is.Empty);
         Assert.That(invalidBaseline.Select(static item => item.Id), Is.EqualTo(ExpectedConfigErrorIds));
@@ -163,17 +160,15 @@ public sealed class GlobalizationResilienceTests
                 continue;
             }
 
-            var validActual = await RunUnderCultureAsync(
-                culture,
-                () => AnalyzeSnapshotAsync(simpleSource, enabledIds, UnicodeFilePath, profile: "STRICT", features: "ALL"));
-            var invalidActual = await RunUnderCultureAsync(
-                culture,
-                () => AnalyzeSnapshotAsync(simpleSource, enabledIds, UnicodeFilePath, profile: "INVALID_PROFILE", features: "ALL"));
+            var validActual = await RunUnderCultureAsync(culture, () =>
+                AnalyzeSnapshotAsync(simpleSource, enabledIds, UnicodeFilePath, profile: "STRICT", features: "ALL")
+            );
+            var invalidActual = await RunUnderCultureAsync(culture, () =>
+                AnalyzeSnapshotAsync(simpleSource, enabledIds, UnicodeFilePath, profile: "INVALID_PROFILE", features: "ALL")
+            );
 
-            Assert.That(validActual, Is.EqualTo(validBaseline),
-                $"Valid option parsing differed under culture '{cultureName}'.");
-            Assert.That(invalidActual, Is.EqualTo(invalidBaseline),
-                $"Invalid option reporting differed under culture '{cultureName}'.");
+            Assert.That(validActual, Is.EqualTo(validBaseline), $"Valid option parsing differed under culture '{cultureName}'.");
+            Assert.That(invalidActual, Is.EqualTo(invalidBaseline), $"Invalid option reporting differed under culture '{cultureName}'.");
         }
     }
 
@@ -193,15 +188,16 @@ public sealed class GlobalizationResilienceTests
             }
             """;
 
-        var baselineHash = await RunUnderCultureAsync(
-            CultureInfo.InvariantCulture,
-            () => CollectManifestSnapshotAsync(collectorSource, UnicodeFilePath));
+        var baselineHash = await RunUnderCultureAsync(CultureInfo.InvariantCulture, () =>
+            CollectManifestSnapshotAsync(collectorSource, UnicodeFilePath)
+        );
 
         Assert.That(baselineHash.ClaimCount, Is.EqualTo(1));
         Assert.That(
             baselineHash.CapturedPaths.Any(static path => path.EndsWith(UnicodeFilePath, StringComparison.Ordinal)),
             Is.True,
-            "Captured paths should preserve the Unicode file path suffix: " + string.Join(", ", baselineHash.CapturedPaths));
+            "Captured paths should preserve the Unicode file path suffix: " + string.Join(", ", baselineHash.CapturedPaths)
+        );
 
         foreach (var cultureName in TestedCultures.Skip(1))
         {
@@ -211,14 +207,18 @@ public sealed class GlobalizationResilienceTests
                 continue;
             }
 
-            var actual = await RunUnderCultureAsync(
-                culture,
-                () => CollectManifestSnapshotAsync(collectorSource, UnicodeFilePath));
+            var actual = await RunUnderCultureAsync(culture, () => CollectManifestSnapshotAsync(collectorSource, UnicodeFilePath));
 
-            Assert.That(actual.ClaimCount, Is.EqualTo(baselineHash.ClaimCount),
-                $"Collected claim count differed under culture '{cultureName}'.");
-            Assert.That(actual.CapturedPaths, Is.EqualTo(baselineHash.CapturedPaths),
-                $"Captured paths differed under culture '{cultureName}'.");
+            Assert.That(
+                actual.ClaimCount,
+                Is.EqualTo(baselineHash.ClaimCount),
+                $"Collected claim count differed under culture '{cultureName}'."
+            );
+            Assert.That(
+                actual.CapturedPaths,
+                Is.EqualTo(baselineHash.CapturedPaths),
+                $"Captured paths differed under culture '{cultureName}'."
+            );
         }
     }
 
@@ -227,15 +227,12 @@ public sealed class GlobalizationResilienceTests
         ImmutableArray<string> enabledIds,
         string filePath,
         string profile,
-        string features)
+        string features
+    )
     {
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            source,
-            mode: null,
-            enabledIds: enabledIds,
-            profile: profile,
-            features: features,
-            filePath: filePath).ConfigureAwait(false);
+        var diagnostics = await AnalyzerTestHost
+            .AnalyzeAsync(source, mode: null, enabledIds: enabledIds, profile: profile, features: features, filePath: filePath)
+            .ConfigureAwait(false);
 
         return
         [
@@ -247,7 +244,8 @@ public sealed class GlobalizationResilienceTests
                     d.Id,
                     d.Location.GetLineSpan().Path,
                     d.Location.GetLineSpan().StartLinePosition.Line,
-                    d.GetMessage(CultureInfo.InvariantCulture)))
+                    d.GetMessage(CultureInfo.InvariantCulture)
+                )),
         ];
     }
 
@@ -258,8 +256,9 @@ public sealed class GlobalizationResilienceTests
             "GlobalizationCollectorFixture",
             [tree],
             TestMetadataReferences.WithSharpProof,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
         using var peStream = new MemoryStream();
         Assert.That(compilation.Emit(peStream).Success, Is.True);
 
@@ -271,11 +270,12 @@ public sealed class GlobalizationResilienceTests
             WorkerFeatureSet.All,
             discovery,
             64,
-            TestContext.CurrentContext.CancellationToken);
+            TestContext.CurrentContext.CancellationToken
+        );
 
-        return Task.FromResult(new CollectorSnapshot(
-            artifact.Manifest.Claims.Length,
-            [.. artifact.Compilation.SyntaxTrees.Select(static item => item.Path)]));
+        return Task.FromResult(
+            new CollectorSnapshot(artifact.Manifest.Claims.Length, [.. artifact.Compilation.SyntaxTrees.Select(static item => item.Path)])
+        );
     }
 
     private static CultureInfo? TryGetCulture(string name)
@@ -308,5 +308,6 @@ public sealed class GlobalizationResilienceTests
     }
 
     private sealed record DiagnosticSnapshot(string Id, string Path, int Line, string Message);
+
     private sealed record CollectorSnapshot(int ClaimCount, ImmutableArray<string> CapturedPaths);
 }

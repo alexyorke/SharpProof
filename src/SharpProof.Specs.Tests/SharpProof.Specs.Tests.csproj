@@ -1,39 +1,37 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
   <PropertyGroup>
-    <RootNamespace>SharpProof.Specs.Test</RootNamespace>
     <TargetFramework>net8.0</TargetFramework>
-    <LangVersion>preview</LangVersion>
+    <LangVersion>latest</LangVersion>
   </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
-    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net472"
-                      PrivateAssets="all"
-                      GeneratePathProperty="true" />
-    <PackageReference Include="NETStandard.Library"
-                      VersionOverride="$(NETStandardLibraryVersion)"
-                      PrivateAssets="all"
-                      GeneratePathProperty="true" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net472" PrivateAssets="all" GeneratePathProperty="true" />
+    <PackageReference Include="NETStandard.Library" VersionOverride="2.0.3" PrivateAssets="all" GeneratePathProperty="true" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
   </ItemGroup>
+
   <ItemGroup>
-    <Compile Include="..\..\eng\testing\ApiTestEvidence.cs" Link="ApiTestEvidence.cs" />
     <ProjectReference Include="..\SharpProof.Attributes\SharpProof.Attributes.csproj" />
     <ProjectReference Include="..\SharpProof.Compiler.Semantics\SharpProof.Compiler.Semantics.csproj" />
   </ItemGroup>
+
   <ItemGroup>
-    <None Include="$(PkgNETStandard_Library)\build\netstandard2.0\ref\*.dll"
-          Link="ReferencePacks\netstandard2.0\%(Filename)%(Extension)"
-          CopyToOutputDirectory="PreserveNewest" />
-    <None Include="$(PkgMicrosoft_NETFramework_ReferenceAssemblies_net472)\build\.NETFramework\v4.7.2\**\*.dll"
-          Link="ReferencePacks\net472\%(RecursiveDir)%(Filename)%(Extension)"
-          CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="..\..\tests\Shared\ApiSpecTestFacets.cs" />
+    <Compile Include="..\..\tests\Shared\ParameterGuardContractTests.cs" />
+    <Compile Include="..\..\tests\Shared\ProcessRunner.cs" />
+    <Compile Include="..\..\tests\Shared\RepositoryRoot.cs" />
+    <Compile Include="..\..\tests\Shared\TempDirectory.cs" />
+    <Compile Include="..\..\tests\Shared\TestMetadataReferences.cs" />
+    <Compile Include="..\..\tests\Shared\TestRepository.cs" />
   </ItemGroup>
+
   <ItemGroup>
-    <!-- Shared test helpers from eng/testing. -->
-    <Compile Include="../../eng/testing/ApiSpecTestFacets.cs" Link="ApiSpecTestFacets.cs" />
-    <Compile Include="../../eng/testing/ProcessRunner.cs" Link="ProcessRunner.cs" />
-    <Compile Include="../../eng/testing/RepositoryRoot.cs" Link="RepositoryRoot.cs" />
-    <Compile Include="../../eng/testing/TempDirectory.cs" Link="TempDirectory.cs" />
-    <Compile Include="../../eng/testing/TestMetadataReferences.cs" Link="TestMetadataReferences.cs" />
-    <Compile Include="../../eng/testing/TestRepository.cs" Link="TestRepository.cs" />
+    <None Include="$(PkgNETStandard_Library)\build\netstandard2.0\ref\*.dll" Link="ReferencePacks\netstandard2.0\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(PkgMicrosoft_NETFramework_ReferenceAssemblies_net472)\build\.NETFramework\v4.7.2\**\*.dll" Link="ReferencePacks\net472\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+
 </Project>

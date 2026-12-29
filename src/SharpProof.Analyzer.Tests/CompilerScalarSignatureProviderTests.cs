@@ -18,46 +18,49 @@ public sealed class CompilerScalarSignatureProviderTests
     [OneTimeSetUp]
     public void CompileOrdinarySignatureFixture()
     {
-        var compilation = AnalyzerTestHost.CreateCompilation(
-            """
-            public struct LocalValue { }
-            public static class GenericContainer<T> {
-                public static T TypeGeneric(T value) => value;
-            }
-            public static class Signatures {
-                public static bool Boolean(bool value) => value;
-                public static char Character(char value) => value;
-                public static sbyte SignedByte(sbyte value) => value;
-                public static byte UnsignedByte(byte value) => value;
-                public static short SignedShort(short value) => value;
-                public static ushort UnsignedShort(ushort value) => value;
-                public static int SignedInteger(int value) => value;
-                public static uint UnsignedInteger(uint value) => value;
-                public static long SignedLong(long value) => value;
-                public static ulong UnsignedLong(ulong value) => value;
-                public static object Object(object value) => value;
-                public static string Text(string value) => value;
-                public static double Floating(double value) => value;
-                public static LocalValue Definition(LocalValue value) => value;
-                public static System.DateTime Reference(System.DateTime value) => value;
-                public static T MethodGeneric<T>(T value) => value;
-                public static System.Collections.Generic.List<int> Constructed(
-                    System.Collections.Generic.List<int> value) => value;
-                public static int[] Vector(int[] value) => value;
-                public static int[,] Matrix(int[,] value) => value;
-                public static unsafe int* Pointer(int* value) => value;
-                public static unsafe delegate*<int, int> FunctionPointer(
-                    delegate*<int, int> value) => value;
-                public static ref int ByReference(int[] values) => ref values[0];
-                public static ref readonly int ModifiedReference(int[] values) => ref values[0];
-                public static unsafe int Pinned(int[] values) {
-                    fixed (int* pointer = values) { return *pointer; }
+        var compilation = AnalyzerTestHost
+            .CreateCompilation(
+                """
+                public struct LocalValue { }
+                public static class GenericContainer<T> {
+                    public static T TypeGeneric(T value) => value;
                 }
-                public static object TypeSpecification() => new System.Collections.Generic.List<int>();
-            }
-            """, []).WithAssemblyName("CompilerScalarSignatures");
-        compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true)
-            .WithOptimizationLevel(OptimizationLevel.Debug));
+                public static class Signatures {
+                    public static bool Boolean(bool value) => value;
+                    public static char Character(char value) => value;
+                    public static sbyte SignedByte(sbyte value) => value;
+                    public static byte UnsignedByte(byte value) => value;
+                    public static short SignedShort(short value) => value;
+                    public static ushort UnsignedShort(ushort value) => value;
+                    public static int SignedInteger(int value) => value;
+                    public static uint UnsignedInteger(uint value) => value;
+                    public static long SignedLong(long value) => value;
+                    public static ulong UnsignedLong(ulong value) => value;
+                    public static object Object(object value) => value;
+                    public static string Text(string value) => value;
+                    public static double Floating(double value) => value;
+                    public static LocalValue Definition(LocalValue value) => value;
+                    public static System.DateTime Reference(System.DateTime value) => value;
+                    public static T MethodGeneric<T>(T value) => value;
+                    public static System.Collections.Generic.List<int> Constructed(
+                        System.Collections.Generic.List<int> value) => value;
+                    public static int[] Vector(int[] value) => value;
+                    public static int[,] Matrix(int[,] value) => value;
+                    public static unsafe int* Pointer(int* value) => value;
+                    public static unsafe delegate*<int, int> FunctionPointer(
+                        delegate*<int, int> value) => value;
+                    public static ref int ByReference(int[] values) => ref values[0];
+                    public static ref readonly int ModifiedReference(int[] values) => ref values[0];
+                    public static unsafe int Pinned(int[] values) {
+                        fixed (int* pointer = values) { return *pointer; }
+                    }
+                    public static object TypeSpecification() => new System.Collections.Generic.List<int>();
+                }
+                """,
+                []
+            )
+            .WithAssemblyName("CompilerScalarSignatures");
+        compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true).WithOptimizationLevel(OptimizationLevel.Debug));
         _image = AnalyzerTestHost.EmitImage(compilation);
     }
 
@@ -85,11 +88,13 @@ public sealed class CompilerScalarSignatureProviderTests
     [TestCase("FunctionPointer", SpecialType.None)]
     public void GenuineMethodSignaturesClassifyAcceptedAndRejectedTypes(string name, SpecialType expected)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(name);
+
         using var pe = new PEReader(_image);
         var reader = pe.GetMetadataReader();
         var method = FindMethod(reader, name);
         var signature = method.DecodeSignature(new CompilerScalarSignatureProvider(), genericContext: null);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(signature.ReturnType, Is.EqualTo(expected));
@@ -102,11 +107,12 @@ public sealed class CompilerScalarSignatureProviderTests
     [TestCase("ModifiedReference")]
     public void GenuineReferenceReturnsRemainOutsideTheScalarSubset(string name)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(name);
+
         using var pe = new PEReader(_image);
         var reader = pe.GetMetadataReader();
-        var signature = FindMethod(reader, name).DecodeSignature(
-            new CompilerScalarSignatureProvider(), genericContext: null);
+        var signature = FindMethod(reader, name).DecodeSignature(new CompilerScalarSignatureProvider(), genericContext: null);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(signature.ReturnType, Is.EqualTo(SpecialType.None));
@@ -121,9 +127,13 @@ public sealed class CompilerScalarSignatureProviderTests
         var reader = pe.GetMetadataReader();
         var method = FindMethod(reader, "Pinned");
         var body = pe.GetMethodBody(method.RelativeVirtualAddress);
+
         Assert.That(body.LocalSignature.IsNil, Is.False);
-        var locals = reader.GetStandaloneSignature(body.LocalSignature).DecodeLocalSignature(
-            new CompilerScalarSignatureProvider(), genericContext: null);
+
+        var locals = reader
+            .GetStandaloneSignature(body.LocalSignature)
+            .DecodeLocalSignature(new CompilerScalarSignatureProvider(), genericContext: null);
+
         Assert.That(locals, Does.Contain(SpecialType.None));
     }
 
@@ -143,19 +153,18 @@ public sealed class CompilerScalarSignatureProviderTests
                 continue;
             }
             var rawTypeKind = blob.ReadByte();
-            Assert.That(provider.GetTypeFromSpecification(reader, null, handle, rawTypeKind),
-                Is.EqualTo(SpecialType.None));
+            Assert.That(provider.GetTypeFromSpecification(reader, null, handle, rawTypeKind), Is.EqualTo(SpecialType.None));
             return;
         }
+
         Assert.Fail("The compiled constructed type must produce a genuine type specification.");
     }
 
     private static MethodDefinition FindMethod(MetadataReader reader, string name)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(reader);
-        var handle = reader.MethodDefinitions.Single(candidate =>
-            reader.GetString(reader.GetMethodDefinition(candidate).Name) == name);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(reader);
+        var handle = reader.MethodDefinitions.Single(candidate => reader.GetString(reader.GetMethodDefinition(candidate).Name) == name);
         return reader.GetMethodDefinition(handle);
     }
 }

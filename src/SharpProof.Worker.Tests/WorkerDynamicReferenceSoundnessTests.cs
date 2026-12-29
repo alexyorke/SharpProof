@@ -12,26 +12,39 @@ public sealed class WorkerDynamicReferenceSoundnessTests
     [TestCase("sealed class", "int[]")]
     public async Task NonemptyBuiltinInputCannotAliasAnUnrelatedClass(string declaration, string valueType)
     {
-        System.ArgumentNullException.ThrowIfNull(declaration);
-        System.ArgumentNullException.ThrowIfNull(valueType);
-        var members = "public " + declaration + " Cell { } public static class Subject { public static bool Target(Cell cell, " +
-            valueType + " value) { ";
+        ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(valueType);
+
+        var members =
+            "public "
+            + declaration
+            + " Cell { } public static class Subject { public static bool Target(Cell cell, "
+            + valueType
+            + " value) { ";
         const string body = "return (object)value != (object)cell;";
         AssertRuntimeResult(members + body + " } }", valueType);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " + members +
-            "Contract.Requires(value != null && value.Length == 1); Contract.Ensures(Contract.Result<bool>()); " +
-            body + " } }", cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(
+            "using SharpProof.Attributes; "
+                + members
+                + "Contract.Requires(value != null && value.Length == 1); Contract.Ensures(Contract.Result<bool>()); "
+                + body
+                + " } }",
+            cacheEnabled: false
+        );
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.Errors, Is.Empty);
+
         var claim = response.ClaimResults.Single();
+
         Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Refuted), claim.Reason.ToString());
     }
 
     private static void AssertRuntimeResult(string source, string valueType)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
-        System.ArgumentNullException.ThrowIfNull(valueType);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(valueType);
         using var image = new MemoryStream();
         Assert.That(TestCompilation.Create("DynamicReferenceSoundnessRuntime", source).Emit(image).Success, Is.True);
         image.Position = 0;
@@ -41,8 +54,11 @@ public sealed class WorkerDynamicReferenceSoundnessTests
             var assembly = context.LoadFromStream(image);
             var cell = Activator.CreateInstance(assembly.GetType("Cell")!)!;
             object value = valueType == "string" ? "x" : new int[1];
-            Assert.That(assembly.GetType("Subject")!.GetMethod("Target")!.Invoke(null, [cell, value]), Is.EqualTo(true));
+            Assert.That(assembly.GetType("Subject")!.GetMethod("Target")!.Invoke(null, [cell, value]), Is.True);
         }
-        finally { context.Unload(); }
+        finally
+        {
+            context.Unload();
+        }
     }
 }

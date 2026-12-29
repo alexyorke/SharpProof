@@ -1,25 +1,5 @@
 namespace SharpProof.Frontend;
 
-// The part of .NET's regular expression syntax that the model is sure the
-// runtime accepts, so that `new Regex` over such a constant pattern cannot
-// throw for it. It is a recognizer, not the whole grammar: a pattern it does
-// not recognize may well be valid.
-//
-// Recognized: alternation; literal characters; `.`, `^` and `$`; the escapes
-// `\d \D \w \W \s \S \b \B \A \z \Z \G \t \n \r \f \v \xhh \uhhhh` and escaped
-// ASCII punctuation other than `_`, `<` and `'`; character classes of characters, escapes
-// and ascending ranges, optionally negated; capturing, named, non-capturing,
-// atomic and lookaround groups; and `*`, `+`, `?`, `{n}`, `{n,}` and `{n,m}`
-// with bounded counts, each optionally lazy, after an atom that can repeat.
-//
-// Refused: a quantifier after an anchor, an assertion or another quantifier;
-// unescaped `]`, `{` and `}`; class subtraction and `[` in a class;
-// backreferences (which `\<name>` and `\'name'` also write), octal and
-// control escapes, Unicode categories, inline
-// options, comments and conditionals.
-//
-// SharpProof.Frontend.Tests' RegexPatternSubsetTests checks every accepted
-// pattern of an exhaustive and a random set against the runtime's parser.
 internal sealed class RegexPatternSubset
 {
     private const int MaximumPatternLength = 1000;
@@ -54,12 +34,12 @@ internal sealed class RegexPatternSubset
 
     private bool AtEnd => _position >= _pattern.Length;
 
-    private bool At(char expected /* SPINT001: all values valid - every character is a comparison key */)
+    private bool At(char expected)
     {
         return !AtEnd && _pattern[_position] == expected;
     }
 
-    private bool Take(char expected /* SPINT001: all values valid - every character is a comparison key */)
+    private bool Take(char expected)
     {
         if (!At(expected))
         { return false; }
@@ -106,7 +86,7 @@ internal sealed class RegexPatternSubset
         }
     }
 
-    private bool Quantifier(Atom atom /* SPINT001: all values valid - anything but Repeatable takes no quantifier */)
+    private bool Quantifier(Atom atom)
     {
         if (!AtQuantifier())
         { return true; }
@@ -118,7 +98,6 @@ internal sealed class RegexPatternSubset
         return !AtQuantifier();
     }
 
-    // The counts of `{n}`, `{n,}` or `{n,m}`, after the brace.
     private bool Bounds()
     {
         if (Count() is not { } lower)
@@ -153,8 +132,7 @@ internal sealed class RegexPatternSubset
             : Atom.Refused;
     }
 
-    // The single character an escape names, or null for any other escape.
-    private int? EscapedCharacter(char escaped /* SPINT001: all values valid - an unknown escape returns null */)
+    private int? EscapedCharacter(char escaped)
     {
         return escaped switch
         {
@@ -169,7 +147,7 @@ internal sealed class RegexPatternSubset
         };
     }
 
-    private int? Hex(int digits /* SPINT001: all values valid - the two callers pass a fixed digit count */)
+    private int? Hex(int digits)
     {
         var value = 0;
         for (var index = 0; index < digits; index++)
@@ -211,7 +189,6 @@ internal sealed class RegexPatternSubset
         return kind;
     }
 
-    // An ASCII letter, then letters, digits and underscores, then `>`.
     private bool GroupName()
     {
         if (AtEnd || !IsLetter(_pattern[_position]))
@@ -221,13 +198,11 @@ internal sealed class RegexPatternSubset
         return Take('>');
     }
 
-    private static bool IsLetter(char value /* SPINT001: all values valid - every character is classified */)
+    private static bool IsLetter(char value)
     {
         return value is >= 'a' and <= 'z' or >= 'A' and <= 'Z';
     }
 
-    // The members of a class, after its `[`. A `-` is literal only first or
-    // last; between two single characters it is a range that must ascend.
     private bool CharacterClass()
     {
         Take('^');
@@ -254,8 +229,6 @@ internal sealed class RegexPatternSubset
         return false;
     }
 
-    // One member: single is its character, or null for a class escape such as
-    // `\d`, which cannot bound a range.
     private bool ClassMember(out int? single)
     {
         single = null;

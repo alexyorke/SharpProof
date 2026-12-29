@@ -5,8 +5,6 @@ using System.Text.Json.Nodes;
 
 namespace SharpProof.Tool;
 
-// One disagreement between the document and the running service. Kind names the direction: the
-// document admits a value the service rejects, or the document rejects a value the service accepts.
 internal sealed class ConformanceFinding
 {
     public ConformanceFinding(string operation, string parameter, string location, string kind, string value, int status, string message)
@@ -41,8 +39,6 @@ internal sealed class ConformanceFinding
     public string Message { get; }
 }
 
-// What one run observed: the findings, the probes sent, how many agreed or were inconclusive, and the
-// operations that were not probed, each with its reason.
 internal sealed class ConformanceResult
 {
     public ConformanceResult(ImmutableArray<ConformanceFinding> findings, int probes, int matched, int inconclusive, ImmutableArray<string> skipped)
@@ -67,16 +63,11 @@ internal sealed class ConformanceResult
     public ImmutableArray<string> Skipped { get; }
 }
 
-// Sends the requests and compares each service answer with the bound the document declares. A bound is
-// tested at its own value, which the document admits, and one step beyond it, which the document rejects.
-// An operation is probed only after a valid sample request succeeds, so a missing record does not pass as
-// a verdict on validation.
 internal static class ConformanceProbe
 {
     internal const string ServerRejectsDocumentedValue = "server-rejects-documented-value";
     internal const string ServerAcceptsUndocumentedValue = "server-accepts-undocumented-value";
 
-    // The most sample requests one operation may send while it searches for a valid baseline.
     private const int MaxSampleRequests = 32;
 
     private static readonly ImmutableArray<string> SafeMethods = ["GET", "HEAD", "OPTIONS"];
@@ -98,8 +89,6 @@ internal static class ConformanceProbe
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(handler);
 
-        // Each request's own deadline, set from the options, is the only timeout, so the client does not impose
-        // its default of 100 seconds on a service that answers within the configured limit.
         using var client = new HttpClient(handler, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan };
         var findings = ImmutableArray.CreateBuilder<ConformanceFinding>();
         var skipped = ImmutableArray.CreateBuilder<string>();
@@ -121,9 +110,6 @@ internal static class ConformanceProbe
                 continue;
             }
 
-            // A service stricter than its document can reject some samples while accepting others, and a bound on one
-            // parameter may depend on another's value. The candidate combinations are tried in rank order, most typical
-            // first, until one valid request is accepted.
             JsonNode[]? baseline = null;
             int? sampleStatus = null;
             foreach (var combination in SampleCombinations(operation.Parameters, MaxSampleRequests))
@@ -178,8 +164,6 @@ internal static class ConformanceProbe
         return new ConformanceResult(findings.ToImmutable(), probes, matched, inconclusive, skipped.ToImmutable());
     }
 
-    // Candidate positions for the sample request, ordered by their total rank so the most typical combinations come
-    // first. At most budget combinations are produced, which bounds the requests one operation can send.
     private static IEnumerable<int[]> SampleCombinations(ImmutableArray<ProbeParameter> parameters, int budget)
     {
         var lengths = parameters.Select(static parameter => parameter.Candidates.Length).ToArray();
@@ -200,7 +184,6 @@ internal static class ConformanceProbe
         }
     }
 
-    // Every choice of one candidate position per parameter, from index onward, whose positions sum to remaining.
     private static IEnumerable<int[]> Combinations(int[] lengths, int index, int remaining)
     {
         if (index == lengths.Length)
@@ -225,8 +208,6 @@ internal static class ConformanceProbe
         }
     }
 
-    // The values a bound is probed at: the bound itself, which the document admits, and the value one step
-    // outside it, which the document rejects. A value that would overflow a long is not sent.
     private static ImmutableArray<(long Value, bool Accepted)> ProbePoints(ProbeParameter parameter)
     {
         var points = ImmutableArray.CreateBuilder<(long Value, bool Accepted)>();
@@ -299,7 +280,6 @@ internal static class ConformanceProbe
         };
     }
 
-    // The status a request got, or null when it got no response: a transport failure or a timeout.
     private static async Task<int?> SendAsync(
         HttpClient client,
         ConformanceOptions options,

@@ -13,8 +13,6 @@ internal static class HashEncoding
 {
     private const string LowerHexDigits = "0123456789abcdef";
 
-    // Digests are formatted on hot paths, so this writes two characters per
-    // byte into one buffer instead of a string per byte.
     internal static string ToLowerHex(IEnumerable<byte> bytes)
     {
         bytes = RepositoryParameterGuard.NotNull(bytes, nameof(bytes));

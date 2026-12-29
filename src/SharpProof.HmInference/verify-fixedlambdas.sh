@@ -67,7 +67,7 @@ EOF
       exit 1
     }
     log="$fixture/build.log"
-    destination=/workspace/SharpProof/artifacts/hm-inference/package-fixed-lambdas-$language.txt
+    destination="$HM_EVIDENCE/package-fixed-lambdas-$language.txt"
   else
     dotnet build "$fixture/Lambdas.csproj" > "$fixture/build.log" 2>&1 || {
       tail -35 "$fixture/build.log"
@@ -78,7 +78,7 @@ EOF
       exit 1
     }
     log="$fixture/cli.log"
-    destination=/workspace/SharpProof/artifacts/hm-inference/cli-fixed-lambdas-$language.txt
+    destination="$HM_EVIDENCE/cli-fixed-lambdas-$language.txt"
   fi
   cp "$log" "$destination"
   conditional='(T1, T2) Conditional<T1, T2, T3>(bool flag, T1 left, T2 right, T3 tag) where T1 : notnull where T2 : notnull'

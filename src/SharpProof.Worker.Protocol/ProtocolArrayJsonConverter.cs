@@ -5,8 +5,6 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace SharpProof.Worker.Protocol;
 
-// The wire schema distinguishes an explicitly null array from an empty array
-// while JsonRequired on each protocol property rejects omitted arrays.
 internal sealed class ProtocolArrayJsonConverter : JsonConverterFactory
 {
     public override bool CanConvert(Type typeToConvert)
@@ -36,7 +34,7 @@ internal sealed class ProtocolArrayJsonConverter : JsonConverterFactory
         public override bool HandleNull => true;
 
         public override ImmutableArray<int> Read(
-            ref Utf8JsonReader reader /* SPINT001: all values valid - JSON token validity is checked before reading */,
+            ref Utf8JsonReader reader,
             Type typeToConvert, JsonSerializerOptions options)
         {
             typeToConvert = RepositoryParameterGuard.NotNull(typeToConvert, nameof(typeToConvert));
@@ -58,7 +56,7 @@ internal sealed class ProtocolArrayJsonConverter : JsonConverterFactory
 
         public override void Write(
             Utf8JsonWriter writer,
-            ImmutableArray<int> value /* SPINT001: all values valid - default is the wire null sentinel */,
+            ImmutableArray<int> value,
             JsonSerializerOptions options)
         {
             writer = RepositoryParameterGuard.NotNull(writer, nameof(writer));
@@ -81,7 +79,7 @@ internal sealed class ProtocolArrayJsonConverter : JsonConverterFactory
         public override bool HandleNull => true;
 
         public override ImmutableArray<T> Read(
-            ref Utf8JsonReader reader /* SPINT001: all values valid - JSON token validity is checked before reading */,
+            ref Utf8JsonReader reader,
             Type typeToConvert, JsonSerializerOptions options)
         {
             typeToConvert = RepositoryParameterGuard.NotNull(typeToConvert, nameof(typeToConvert));
@@ -104,7 +102,7 @@ internal sealed class ProtocolArrayJsonConverter : JsonConverterFactory
 
         public override void Write(
             Utf8JsonWriter writer,
-            ImmutableArray<T> value /* SPINT001: all values valid - default is the wire null sentinel */,
+            ImmutableArray<T> value,
             JsonSerializerOptions options)
         {
             writer = RepositoryParameterGuard.NotNull(writer, nameof(writer));

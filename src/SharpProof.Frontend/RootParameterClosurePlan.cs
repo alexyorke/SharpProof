@@ -3,10 +3,6 @@ using SharpProof.Frontend.Host;
 
 namespace SharpProof.Frontend;
 
-// One root frame and one immediately returned delegate. Nested deferred delegates
-// may also capture storage created only by later invocations. Only factory root
-// storage and caches belong to this plan.
-// Broader bodies must model their actual frame placement instead of reusing this rule.
 internal sealed class RootParameterClosurePlan
 {
     internal const int MaximumNestedFunctions = 16;
@@ -62,9 +58,6 @@ internal sealed class RootParameterClosurePlan
                 {
                     if (variable.Initializer == null || model.GetDeclaredSymbol(variable, cancellationToken) is not ILocalSymbol { IsConst: false, RefKind: RefKind.None } local)
                     { return null; }
-                    // A prelude function can introduce additional fields in
-                    // the returned delegate's root display class. Its frame
-                    // users are not part of the returned-function plan.
                     foreach (var node in variable.Initializer.Value.DescendantNodesAndSelf())
                     {
                         cancellationToken.ThrowIfCancellationRequested();
@@ -119,8 +112,6 @@ internal sealed class RootParameterClosurePlan
         foreach (var function in functions)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            // The root region includes captures made by all nested functions.
-            // Later root-owned capture unions are subsets of that bounded set.
             if (function.Syntax is not ExpressionSyntax expression || RegionDataFlow.Analyze(model, expression) is not { Succeeded: true } flow ||
                 flow.CapturedInside.IsEmpty || flow.CapturedInside.Length > ResourceAllocationShape.MaximumFields)
             { return null; }
@@ -137,9 +128,6 @@ internal sealed class RootParameterClosurePlan
                         capture.ContainingSymbol is not IMethodSymbol definingFunction ||
                         !functionScopes.TryGetValue(definingFunction, out var scope))
                     { return null; }
-                    // Captures declared inside this function are initialized by a
-                    // later invocation. Free intermediate captures also live in
-                    // later frames, so their delegates cannot cache on the root.
                     if (!function.Syntax.Span.Contains(scope.Span))
                     { sharesRoot = false; }
                     continue;
@@ -153,16 +141,11 @@ internal sealed class RootParameterClosurePlan
             if (usesRoot && sharesRoot && !SymbolEqualityComparer.Default.Equals(function.Symbol, anonymous.Symbol))
             { rootCacheSlots++; }
         }
-        // New intermediate-scope admission is limited to one nested chain.
-        // Sibling frames need a separate placement rule; preserve the existing
-        // all-root model without broadening its compiler-storage assumptions.
         if (hasDeferredCaptures)
         {
             for (var index = 1; index < functions.Count; index++)
             {
                 var parent = functions[index].Parent;
-                // This parent chain stays inside the root body whose complete
-                // descendant inventory already passed the 4096-operation cap.
                 while (parent != null && parent is not IAnonymousFunctionOperation)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -175,8 +158,6 @@ internal sealed class RootParameterClosurePlan
         }
         if (captures.Count == 0)
         { return null; }
-        // Entry parameter stores and local initializer stores represent every admitted
-        // capture write. Reject later writes, including writes inside the lambda.
         var root = declaration.Body is { } methodBody ? model.GetOperation(methodBody, cancellationToken) : value;
         foreach (var operation in root!.DescendantsAndSelf())
         {
@@ -206,9 +187,6 @@ internal sealed class RootParameterClosurePlan
             { return null; }
             fields.Add(storage);
         }
-        // Roslyn caches nested delegates whose free captures share the root frame.
-        // The reference slot exists at factory entry, but starts null; the cached
-        // delegate itself is created by a later invocation of its enclosing body.
         if (orderedCaptures.Length + rootCacheSlots > ResourceAllocationShape.MaximumFields)
         { return null; }
         for (var index = 0; index < rootCacheSlots; index++)

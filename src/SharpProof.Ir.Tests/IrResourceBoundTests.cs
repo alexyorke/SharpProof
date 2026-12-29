@@ -16,10 +16,12 @@ public sealed class IrResourceBoundTests
         var program = builder.Build();
 
         var exhausted = IrBlockOrder.TryCreateAcyclicOrder(program, _ => false, out var failure);
+
         Assert.That(failure, Is.EqualTo(IrAcyclicOrderFailure.ResourceLimit));
         Assert.That(exhausted.IsDefault, Is.True);
 
         var complete = IrBlockOrder.TryCreateAcyclicOrder(program, _ => true, out failure);
+
         Assert.That(failure, Is.EqualTo(IrAcyclicOrderFailure.None));
         Assert.That(complete, Is.EqualTo(ImmutableArray.Create(entry)));
     }
@@ -29,8 +31,7 @@ public sealed class IrResourceBoundTests
     public void SnapshotSelectionReadsOnlyTheSelectedHeapVersion(bool chooseFirst, long expected)
     {
         var fixture = BuildSnapshotSelectionFixture(16, chooseFirst);
-        var result = fixture.Interpreter.Evaluate(fixture.Read, fixture.Values, null,
-            fixture.Heap, default, [fixture.First]);
+        var result = fixture.Interpreter.Evaluate(fixture.Read, fixture.Values, null, fixture.Heap, default, [fixture.First]);
 
         Assert.That(result.Status, Is.EqualTo(IrEvaluationStatus.Value));
         Assert.That(result.Value!.Integer, Is.EqualTo(expected));
@@ -40,16 +41,20 @@ public sealed class IrResourceBoundTests
     public void SnapshotSelectionDoesNotUseCurrentHeapAfterSelectorBudgetExhaustion()
     {
         var fixture = BuildSnapshotSelectionFixture(2048, chooseFirst: true);
-        var result = fixture.Interpreter.Evaluate(fixture.Read, fixture.Values, null,
-            fixture.Heap, default, [fixture.First]);
+        var result = fixture.Interpreter.Evaluate(fixture.Read, fixture.Values, null, fixture.Heap, default, [fixture.First]);
 
         Assert.That(result.Status, Is.EqualTo(IrEvaluationStatus.Unsupported));
         Assert.That(result.Unsupported!.Reason, Is.EqualTo(IrUnsupportedReason.UnsupportedOperation));
         Assert.That(fixture.Heap.ConsumedApproximation, Is.False);
     }
 
-    private static (IrInterpreter Interpreter, IrTerm Read, System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue> Values,
-        IrHeap Heap, IrVarId First) BuildSnapshotSelectionFixture(int leafCount, bool chooseFirst)
+    private static (
+        IrInterpreter Interpreter,
+        IrTerm Read,
+        System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue> Values,
+        IrHeap Heap,
+        IrVarId First
+    ) BuildSnapshotSelectionFixture(int leafCount, bool chooseFirst)
     {
         var factory = new IrFactory();
         var type = factory.GetOrCreateSequenceType(factory.IntegerType);
@@ -65,7 +70,9 @@ public sealed class IrResourceBoundTests
         {
             var variable = factory.CreateVariable("owner" + index, type);
             if (index == 0)
-            { first = variable; }
+            {
+                first = variable;
+            }
             valueBuilder.Add(variable, sequence);
             leafBuilder.Add(factory.Variable(variable));
         }
@@ -81,7 +88,6 @@ public sealed class IrResourceBoundTests
             leaves = next.ToImmutable();
         }
 
-        return (new IrInterpreter(factory), factory.SequenceAccess(leaves[0], factory.Integer(0)),
-            valueBuilder.ToImmutable(), heap, first);
+        return (new IrInterpreter(factory), factory.SequenceAccess(leaves[0], factory.Integer(0)), valueBuilder.ToImmutable(), heap, first);
     }
 }

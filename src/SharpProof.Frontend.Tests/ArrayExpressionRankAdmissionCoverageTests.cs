@@ -7,6 +7,4 @@ using SharpProof.Ir;
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
-public sealed class ArrayExpressionRankAdmissionCoverageTests
-{
-}
+public sealed class ArrayExpressionRankAdmissionCoverageTests { }

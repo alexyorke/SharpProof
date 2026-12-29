@@ -26,7 +26,6 @@ public sealed class SharpProofAnalyzer : DiagnosticAnalyzer
     public override void Initialize(AnalysisContext context)
     {
         context = ArgumentNullGuard.NotNull(context, nameof(context));
-        context.EnableConcurrentExecution();
         context.ConfigureGeneratedCodeAnalysis(
             GeneratedCodeAnalysisFlags.Analyze |
             GeneratedCodeAnalysisFlags.ReportDiagnostics);

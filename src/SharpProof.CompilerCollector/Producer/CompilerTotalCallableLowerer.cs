@@ -1,7 +1,5 @@
 namespace SharpProof.CompilerCollector;
 
-// Independent admission for the same discovered target. A legacy failure is
-// preserved and does not suppress exact typed candidate evidence.
 internal static class CompilerTotalCallableLowerer
 {
     internal static Dictionary<SyntaxTree, string> BuildDocumentMap(CSharpCompilation compilation,
@@ -38,8 +36,6 @@ internal static class CompilerTotalCallableLowerer
         context.ModelExtensionReceiver();
         if (target.Method.IsAsync && ResourceForkJoinPlan.TryCreate(target.Method, compilation, cancellationToken) != null)
         {
-            // An owned scalar entry for resource projection only. This does not
-            // admit an async functional body or bypass any source contract.
             var runtimeAssumptions = CompilerTaskRuntimePremiseCollector.VerifiedManifestAssumptionIds(target.Method,
                 target.Entry.CallableId, target.Entry.Assumptions, cancellationToken);
             if (ResourceForkJoinPlan.TryCreate(target.Method, compilation, cancellationToken) is not { ConfiguredAwait: true } ||
@@ -87,7 +83,6 @@ internal static class CompilerTotalCallableLowerer
         var autoAccessor = TotalBodyLowering.AutoAccessor(declaration);
         RequireCapturedTrees(compilation, capturedTrees);
         var documentMap = documents ?? BuildDocumentMap(compilation, capturedTrees);
-        // A configured async join has its own resource projection (PrepareEntry).
         if (target.Method.IsAsync && ResourceForkJoinPlan.TryCreate(target.Method, compilation, cancellationToken) != null)
         { return null; }
         var factory = new IrFactory(singleThreaded: true);
@@ -107,7 +102,6 @@ internal static class CompilerTotalCallableLowerer
         {
             context.ProjectReadOnlyFieldAddress(declaration, target.SemanticModel, cancellationToken);
         }
-        // An auto-property accessor has no body to carry contract clauses.
         var binding = autoAccessor != null ? new TotalContractBindingResult([], ContractBindingFailure.None, context.Origin)
             : new TotalContractBinder(compilation, context.Factory).BindTotal(context,
                 cancellationToken: cancellationToken);
@@ -116,10 +110,6 @@ internal static class CompilerTotalCallableLowerer
             context.ProjectsReadOnlyFieldAddress && !binding.Clauses.IsEmpty)
         { return null; }
         var ensures = binding.Clauses.Where(clause => clause.Kind == BoundContractKind.Ensures).ToImmutableArray();
-        // A postcondition on an overridable method is a contract for every
-        // override; only effect claims, which describe this body, are verified.
-        // A sealed override, or one in a sealed type, has no further
-        // override: its postcondition describes this body alone.
         if (ensures.Length != 0 && (target.Method.IsVirtual || target.Method.IsOverride) &&
             !(target.Method.IsSealed || target.Method.ContainingType.IsSealed))
         { return null; }
@@ -155,13 +145,6 @@ internal static class CompilerTotalCallableLowerer
         }
         if (lowering == null)
         { return null; }
-        // An out parameter may be a field or element the caller passed, so a
-        // write to it may change memory the body later reads. Such a body is
-        // admitted only when it touches no memory and makes no call.
-        // A clause that reads memory may read storage the out argument
-        // aliases, so each clause must read parameters and the result alone.
-        // Without clauses, every by-reference store is already an argument
-        // write that forgets memory and the other by-reference parameters.
         if (target.Method.Parameters.Any(static parameter => parameter.RefKind == RefKind.Out) && !binding.Clauses.IsEmpty &&
             (graph == null || !IsMemoryFree(graph.OriginalOperation, compilation) ||
                 binding.Clauses.Any(clause => !ReadsOnlyParameters(clause.Value, context) ||
@@ -180,8 +163,6 @@ internal static class CompilerTotalCallableLowerer
             }
         }
         var program = lowering.Program;
-        // The artifact admits MaximumInstructions instructions in total, not only blocks.
-        // A body it cannot hold abstains here; otherwise the codec rejects the whole manifest.
         var overfull = program.Blocks.Sum(block => block.Instructions.Length) > CompilerArtifactLimits.MaximumInstructions;
         var isBodyAbstraction = false;
         if (overfull || !lowering.IsExact || lowering.Program.Blocks.Length > CompilerArtifactLimits.MaximumInstructions)
@@ -219,23 +200,15 @@ internal static class CompilerTotalCallableLowerer
             bool Primitive(IrVarId variable)
             { RepositoryParameterGuard.ThrowIfInvalid(variable.IsDefault, nameof(variable)); return context.Factory.GetTypeInfo(context.Factory.GetVariableInfo(variable).Type).Kind is IrTypeKind.Boolean or IrTypeKind.Integer; }
         }
-        // Compiler-owned producers satisfy the independently tested artifact bound.
         foreach (var _ in program.Blocks)
         {
             cancellationToken.ThrowIfCancellationRequested();
         }
-        // Initialization a source callee reaches is admitted only when it
-        // stores constants; the declaring type's may also construct fresh
-        // values, which only allocation-insensitive claims accept.
         var entryInitialization = lowering.SourceInitializationEffectsComplete
             ? EntryInitialization.ClassifyEntry(compilation, target.Method.ContainingType, cancellationToken)
             : InitializationEffect.Effectful;
-        // A modeled struct value is built as an IR allocation, though the CLR
-        // does not allocate it on the heap. Only allocation-insensitive claims
-        // accept such a body, as they accept fresh-value initialization.
         if (entryInitialization == InitializationEffect.None && ConstructsValueStructs(context.Factory, program))
         { entryInitialization = InitializationEffect.FreshValues; }
-        // So does initialization a source callee reaches that allocates.
         if (entryInitialization == InitializationEffect.None && lowering.SourceInitializationAllocates)
         { entryInitialization = InitializationEffect.FreshValues; }
         var claimOrdinal = 0;
@@ -257,18 +230,14 @@ internal static class CompilerTotalCallableLowerer
             DisjointInputs = isBodyAbstraction ? [] : CompilerDisjointInputAnalysis.Collect(target.Method, cancellationToken),
             EffectsCompleteAtEntry = entryInitialization == InitializationEffect.None,
             EntryConstructsFreshValues = entryInitialization == InitializationEffect.FreshValues,
-            // A store to an out or ref parameter is an argument write (see
-            // TotalLoweringContext.AdmitsReferenceParameters).
             ValidEffectClaimIds = [.. target.EffectClaims.Where(claim => claim.HasValidConstraint &&
                         !(target.Method.IsAsync && !IsAsyncEffectClaim(claim.Entry.EffectContractKind)))
                     .Select(claim => claim.Evidence.ClaimId).OrderBy(id => id, StringComparer.Ordinal)],
-            ExceptionConstraints = ExceptionConstraints(compilation, target, cancellationToken),
+            ExceptionConstraints = lowering.HasUncheckedStaticInitializer ? [] : ExceptionConstraints(compilation, target, cancellationToken),
             CallPreconditions = isBodyAbstraction ? [] : CreateCallPreconditions(lowering)
         };
     }
 
-    // A clause term over parameters, the result and constants alone: no
-    // field, element, length, type test or opaque read.
     private static bool ReadsOnlyParameters(IrTerm term, TotalLoweringContext context)
     {
         term = RepositoryParameterGuard.NotNull(term, nameof(term));
@@ -282,12 +251,6 @@ internal static class CompilerTotalCallableLowerer
         return IrTraversal.CollectVariables(term).All(allowed.Contains);
     }
 
-    // The effect claims an async body's program decides. Its effects are those
-    // of the call. Its exceptions are those that leave the body, which the call
-    // stores in the task it returns: on an async method DoesNotThrow states that
-    // the task never faults or is canceled, and AllowedExceptions bounds what
-    // it holds. Its resource cost includes the builder's, which the body does
-    // not show.
     private static bool IsAsyncEffectClaim(WorkerEffectContractKind kind)
     {
         return kind is WorkerEffectContractKind.EnforcePure or WorkerEffectContractKind.ZeroAllocations or
@@ -295,9 +258,6 @@ internal static class CompilerTotalCallableLowerer
             WorkerEffectContractKind.DoesNotThrow or WorkerEffectContractKind.AllowedExceptions;
     }
 
-    // A body over locals, parameters and constants alone: no field, element,
-    // property, object, call or exception object. Contract clauses are
-    // bound separately and not executed.
     private static bool IsMemoryFree(IOperation body, CSharpCompilation compilation)
     {
         var contract = ContractApiIdentityResolver.ForCompilation(compilation).Contract;
@@ -324,8 +284,6 @@ internal static class CompilerTotalCallableLowerer
         return true;
     }
 
-    // Captured snapshots are indexed by compilation tree ordinal; a mismatch
-    // is a caller contract violation, not an admission decision.
     private static void RequireCapturedTrees(CSharpCompilation compilation, ImmutableArray<CompilerSyntaxTreeSnapshot> capturedTrees)
     {
         if (capturedTrees.Length != compilation.SyntaxTrees.Length)
@@ -336,8 +294,6 @@ internal static class CompilerTotalCallableLowerer
         }
     }
 
-    // Rebuild the bounded source census inside this batch. Callers cannot
-    // provide a forged owner or bypass the all-tree contract-binding guard.
     internal static CompilerShadowPreparationBatch PrepareShadowCallers(CSharpCompilation compilation,
         WorkerFeatureSet features, ImmutableArray<CompilerSyntaxTreeSnapshot> capturedTrees,
         ImmutableArray<CompilerReferenceSnapshot>? capturedReferences, CompilerSpecificationPackConfiguration specificationPackAuthority,
@@ -357,7 +313,6 @@ internal static class CompilerTotalCallableLowerer
         { return new([], [new(0, 0, 0, "InventoryBudget")]); }
         if (trees.Length != capturedTrees.Length)
         { return new([], [new(0, 0, 0, "SourceSnapshotMismatch")]); }
-        // Hashing materializes UTF-8; syntax-node limits do not bound comments.
         const int maximumTreeCharacters = 4_194_304;
         var remainingCharacters = 16_777_216;
         for (var ordinal = 0; ordinal < trees.Length; ordinal++)
@@ -371,7 +326,6 @@ internal static class CompilerTotalCallableLowerer
             { return new([], [new(ordinal, 0, 0, "SourceSnapshotMismatch")]); }
         }
         var builder = new ClaimManifestBuilder(compilation, features, cancellationToken);
-        // Inventory guards every source tree before any selected-body binding.
         var inventory = builder.BuildPotentialCallShadow(allowReferenceOwners: enableMetadataRequires);
         if (inventory.Owners.IsEmpty)
         { return new([], inventory.Gaps); }
@@ -380,7 +334,6 @@ internal static class CompilerTotalCallableLowerer
         var prepared = ImmutableArray.CreateBuilder<CompilerShadowPreparation>();
         var published = discovery.Manifest.Callables.Select(static entry => entry.CallableId)
             .ToImmutableHashSet(StringComparer.Ordinal);
-        // Use producer-owned paths instead of caller-supplied reporting metadata.
         var authoritativeTrees = CompilerCompilationCapture.CaptureTrees(compilation, cancellationToken).ToImmutableArray();
         var authoritativeDocuments = BuildDocumentMap(compilation, authoritativeTrees);
         var initializationFree = CreateShadowInitializationPredicate(compilation, cancellationToken);
@@ -424,16 +377,11 @@ internal static class CompilerTotalCallableLowerer
         cancellationToken.ThrowIfCancellationRequested();
         if (!binding.IsSuccess || !binding.Clauses.IsEmpty)
         { reason = "UnsupportedOwnContracts"; return null; }
-        // The source census retains the compiler-owned method body after
-        // checking its declaration and null parent. Reuse that rooted body
-        // instead of asking the semantic model to bind the declaration again.
         var graph = ControlFlowGraph.Create(owner.BodyOperation, cancellationToken);
         var lowering = LowerBody(compilation, graph, context, capturedReferences, specificationPackAuthority, cancellationToken, initializationFree, enableMetadataRequires);
         cancellationToken.ThrowIfCancellationRequested();
         if (!lowering.IsExact || lowering.Program.Blocks.Length > CompilerArtifactLimits.MaximumInstructions)
         { return null; }
-        // CompilerFrontendInstructionBoundContractTests enforces the independent limits.
-        // Exact shadow bodies satisfy the frontend bound; retain per-block cancellation.
         foreach (var _ in lowering.Program.Blocks)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -519,17 +467,12 @@ internal static class CompilerTotalCallableLowerer
         return EntryInitialization.FindEffectGap(compilation, type, cancellationToken) == EntryInitializationGap.None;
     }
 
-    // Exception proof admission is separate from entry purity: a constant
-    // static write or ordinary object allocation need not throw. Unproved
-    // initializer code cannot supply a complete exception constraint row.
     private sealed class ExceptionEntryInitialization(CSharpCompilation compilation, CancellationToken cancellationToken)
     {
         private readonly Dictionary<INamedTypeSymbol, bool> _checked = (compilation is null ? throw new System.ArgumentNullException(nameof(compilation)) : new Dictionary<INamedTypeSymbol, bool>(SymbolEqualityComparer.Default));
         private readonly HashSet<INamedTypeSymbol> _active = new(SymbolEqualityComparer.Default);
         private int _remaining = CompilerArtifactLimits.MaximumInstructions;
 
-        // An initializer the evaluator ran to completion never throws, except
-        // by running out of memory, which allocation already admits.
         internal bool NoFault(INamedTypeSymbol type)
         {
             type = RepositoryParameterGuard.NotNull(type, nameof(type));
@@ -586,8 +529,6 @@ internal static class CompilerTotalCallableLowerer
                         if (value == null)
                         { continue; }
                         var model = SharpProof.Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, reference.SyntaxTree);
-                        // The literal can be constant while the implicit conversion
-                        // into its declared field/property/event invokes user code.
                         var conversion = model.ClassifyConversion(value, initializedType);
                         if (!conversion.Exists || !conversion.IsImplicit || conversion.IsUserDefined ||
                             !NoFaultValue(model.GetOperation(value, cancellationToken)))
@@ -656,8 +597,6 @@ internal static class CompilerTotalCallableLowerer
             {
                 IsRef: false, Target: IFieldReferenceOperation { Field.IsStatic: true, Instance: null } target
             } assignment && NoFaultValue(assignment.Value) &&
-                // A write into the type currently being initialized does not
-                // start that initializer again; a different type is a dependency.
                 (SymbolEqualityComparer.Default.Equals(target.Field.ContainingType, initializedOwner) ||
                     NoFaultType(target.Field.ContainingType));
         }
@@ -690,9 +629,6 @@ internal static class CompilerTotalCallableLowerer
     private static ImmutableArray<CompilerTotalExceptionConstraint> ExceptionConstraints(CSharpCompilation compilation,
         ManifestCallableTarget target, CancellationToken cancellationToken)
     {
-        // Async void delivers faults through the ambient context, whose
-        // builder callbacks can also fail. The body's exception exits do
-        // not describe either the call's exceptions or eventual delivery.
         if (target.Method.IsAsync && target.Method.ReturnsVoid)
         { return []; }
         bool? initializationSafe = null;
@@ -742,7 +678,6 @@ internal static class CompilerTotalCallableLowerer
         return clauses != null;
     }
 
-    // Each clause with the image row that carries it, or null when any of them cannot be paired and digested.
     private static ImmutableArray<TotalMetadataPrecondition>? PairedPreconditions(TotalLoweringContext frame,
         ImmutableArray<BoundTotalMetadataRequires> clauses, TotalMetadataImage? image,
         ImmutableArray<TotalIlClosedAttribute> evidence, CancellationToken cancellationToken)
@@ -766,12 +701,6 @@ internal static class CompilerTotalCallableLowerer
         return complete ? result.ToImmutable() : null;
     }
 
-    // The checked clauses of a callee in another assembly: the Requires of a
-    // companion this compilation declares for it, its closed parameter
-    // attributes paired with the rows of its authenticated reference image,
-    // and the Requires its project exported for the exact image bound here.
-    // Either all of them are recorded at a call or none is, so a call is never
-    // counted as checked while one of its clauses is not.
     private static bool PrepareMetadataCallee(CSharpCompilation compilation, CompilerTotalIlBodyProvider images,
         TotalLoweringContext frame, CompilerContractExports contractExports, CancellationToken cancellationToken)
     {

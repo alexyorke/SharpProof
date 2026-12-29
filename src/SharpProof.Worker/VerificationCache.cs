@@ -1,11 +1,6 @@
 using System.Collections.Immutable;
 namespace SharpProof.Worker;
 
-// A content-addressed store of complete worker responses. The key is the
-// input hash, which already binds the compiler artifact bytes, worker binary,
-// API-spec table, protocol version, and budgets, so an entry can be reused
-// verbatim. Writes are atomic renames; eviction is oldest-first. Cache
-// failures never change semantic outcomes: they only turn into misses.
 internal sealed partial class VerificationCache(string directory, long maximumBytes, Action<string>? deleteFile = null)
 {
     internal const string CacheFileSuffix = ".sharp-proof-cache.json";
@@ -15,8 +10,6 @@ internal sealed partial class VerificationCache(string directory, long maximumBy
         maximumBytes, nameof(maximumBytes));
     private readonly Action<string> _deleteFile = deleteFile ?? File.Delete;
 
-    // Set by the most recent read so the worker can distinguish an
-    // operational cache failure from an ordinary miss.
     internal bool LastReadUnavailable { get; private set; }
 
     internal async Task<WorkerVerifyResponse?> TryReadAsync(
@@ -69,7 +62,6 @@ internal sealed partial class VerificationCache(string directory, long maximumBy
                 return null;
             }
 
-            // Validate stored evidence before normalization can repair malformed fields.
             response = WorkerProtocolJson.CanonicalizeCopy(response);
             File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
             return response;
@@ -126,10 +118,6 @@ internal sealed partial class VerificationCache(string directory, long maximumBy
         }
     }
 
-    // The key includes the artifact, worker and Z3 identities, and budgets.
-    // It does not bind CoreLib or effective resource-key mode. Synchronization
-    // witnesses certified from that runtime context therefore stay uncacheable.
-    // Other complete responses, including semantic Unknown, remain reusable.
     internal static bool IsCacheable(
         WorkerVerifyResponse? response,
         string expectedInputHash,

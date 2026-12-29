@@ -3,8 +3,6 @@ namespace SharpProof.Host;
 
 internal static class PublicationPaths
 {
-    // macOS commonly uses case-insensitive APFS. Treat case variants as one
-    // publication even on case-sensitive volumes rather than permit aliasing.
     internal static bool IgnoreCase => Comparison == StringComparison.OrdinalIgnoreCase;
     internal static StringComparer Comparer => IgnoreCase
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
@@ -45,15 +43,11 @@ internal static class PublicationPaths
     {
         var directory = new DirectoryInfo(Path.GetDirectoryName(workerPath) ??
             throw new InvalidDataException("The worker runtime path must name a file."));
-        // Package runtimes include native payloads beside tools/net6, tools/net8, and tools/net10,
-        // even when the managed payload is missing from a partial installation.
         if ((Comparer.Equals(directory.Name, "net10") || Comparer.Equals(directory.Name, "net8") || Comparer.Equals(directory.Name, "net6")) &&
             directory.Parent is { } parent && Comparer.Equals(parent.Name, "tools"))
         {
             return parent.FullName;
         }
-        // An inactive verifier may use a missing standalone override in the
-        // project directory. It does not establish a runtime directory there.
         return File.Exists(workerPath) ? directory.FullName : null;
     }
 

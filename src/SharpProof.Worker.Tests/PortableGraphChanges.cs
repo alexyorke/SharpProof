@@ -8,18 +8,22 @@ internal static class PortableGraphChanges
     internal static int FindIndex<T>(ImmutableArray<T> rows, Predicate<T> predicate)
     {
         if (rows.IsDefault)
-        { throw new ArgumentNullException(nameof(rows)); }
+        {
+            throw new ArgumentNullException(nameof(rows));
+        }
         ArgumentNullException.ThrowIfNull(predicate);
         for (var index = 0; index < rows.Length; index++)
         {
             if (predicate(rows[index]))
-            { return index; }
+            {
+                return index;
+            }
         }
         return -1;
     }
 
-    internal static (T Row, PortableIrGraph Graph) ChangeRow<T>(
-        this PortableIrGraph graph, T original, T replacement) where T : class
+    internal static (T Row, PortableIrGraph Graph) ChangeRow<T>(this PortableIrGraph graph, T original, T replacement)
+        where T : class
     {
         ArgumentNullException.ThrowIfNull(graph);
         ArgumentNullException.ThrowIfNull(original);
@@ -27,10 +31,8 @@ internal static class PortableGraphChanges
         return (replacement, graph.ReplaceRow(original, replacement));
     }
 
-    // Fixture changes replace every occurrence of the selected row by reference,
-    // preserving the alias behavior exercised by the former mutable wire DTOs.
-    internal static PortableIrGraph ReplaceRow<T>(
-        this PortableIrGraph graph, T original, T replacement) where T : class
+    internal static PortableIrGraph ReplaceRow<T>(this PortableIrGraph graph, T original, T replacement)
+        where T : class
     {
         ArgumentNullException.ThrowIfNull(graph);
         ArgumentNullException.ThrowIfNull(original);
@@ -42,18 +44,20 @@ internal static class PortableGraphChanges
             Members = ReplaceRows(graph.Members, original, replacement),
             Operations = ReplaceRows(graph.Operations, original, replacement),
             Terms = ReplaceRows(graph.Terms, original, replacement),
-            Blocks = ReplaceRows(graph.Blocks, original, replacement)
+            Blocks = ReplaceRows(graph.Blocks, original, replacement),
         };
     }
 
-    private static ImmutableArray<TRow> ReplaceRows<TRow, T>(
-        ImmutableArray<TRow> rows, T original, T replacement)
-        where TRow : class where T : class
+    private static ImmutableArray<TRow> ReplaceRows<TRow, T>(ImmutableArray<TRow> rows, T original, T replacement)
+        where TRow : class
+        where T : class
     {
         ArgumentNullException.ThrowIfNull(original);
         ArgumentNullException.ThrowIfNull(replacement);
         if (rows.IsDefault)
-        { return rows; }
+        {
+            return rows;
+        }
         ImmutableArray<TRow>.Builder? replacements = null;
         for (var index = 0; index < rows.Length; index++)
         {
@@ -66,18 +70,12 @@ internal static class PortableGraphChanges
             else if (row is PortableIrOperation operation && ReferenceEquals(operation.SourceSpan, original))
             {
                 replacements ??= rows.ToBuilder();
-                replacements[index] = (TRow)(object)(operation with
-                {
-                    SourceSpan = (PortableIrSourceSpan)(object)replacement
-                });
+                replacements[index] = (TRow)(object)(operation with { SourceSpan = (PortableIrSourceSpan)(object)replacement });
             }
             else if (row is PortableIrInstruction instruction && ReferenceEquals(instruction.Location, original))
             {
                 replacements ??= rows.ToBuilder();
-                replacements[index] = (TRow)(object)(instruction with
-                {
-                    Location = (PortableIrLocation)(object)replacement
-                });
+                replacements[index] = (TRow)(object)(instruction with { Location = (PortableIrLocation)(object)replacement });
             }
             else if (row is PortableIrBlock block)
             {

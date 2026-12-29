@@ -4,7 +4,6 @@ using System.Text.Json.Nodes;
 
 namespace SharpProof.Tool;
 
-// Where a probed value is sent: a path or query parameter, or a property of a JSON object body.
 internal enum ProbeLocation
 {
     Path,
@@ -12,11 +11,6 @@ internal enum ProbeLocation
     Body
 }
 
-// One value the probe sends: its name and location, whether it is required, the values a valid request may
-// carry in the order the sample search tries them, and the integer range its schema declares. Minimum and
-// Maximum are null when the schema declares no bound on that side, or when the schema is not an integer.
-// UnsupportedReason is set when the schema has a constraint the probe does not model, so the operation is
-// skipped rather than judged.
 internal sealed class ProbeParameter
 {
     public ProbeParameter(
@@ -50,7 +44,6 @@ internal sealed class ProbeParameter
 
     public bool Required { get; }
 
-    // The values a valid request may carry for this parameter, most typical first.
     public ImmutableArray<JsonNode> Candidates { get; }
 
     public JsonNode Sample => Candidates[0];
@@ -62,8 +55,6 @@ internal sealed class ProbeParameter
     public string? UnsupportedReason { get; }
 }
 
-// One operation of the document. SkipReason is set when the probe cannot build a valid request for it,
-// so the operation is reported as skipped rather than probed on a guess.
 internal sealed class ProbeOperation
 {
     public ProbeOperation(string method, string route, ImmutableArray<ProbeParameter> parameters, bool hasJsonBody, string? skipReason)
@@ -89,10 +80,6 @@ internal sealed class ProbeOperation
     public string? SkipReason { get; }
 }
 
-// Reads the operations of an OpenAPI 3 document: path and query parameters, including parameters that are
-// references to components, and the properties of a JSON object request body. Only local component references
-// are followed. A composed body, a body that is not a JSON object, an unreadable reference, and a constraint
-// the probe does not model are each skipped with their reason.
 internal static class OpenApiProbeModel
 {
     private static readonly ImmutableArray<string> Methods = ["get", "put", "post", "delete", "patch", "head", "options"];
@@ -176,7 +163,6 @@ internal static class OpenApiProbeModel
                     skipReason ??= unsupported;
                 }
 
-                // An operation's own parameter replaces a path-level one of the same name and location.
                 parameters.RemoveAll(existing => existing.Name == parameter.Name && existing.Location == parameter.Location);
                 parameters.Add(parameter);
             }
@@ -201,8 +187,6 @@ internal static class OpenApiProbeModel
         return new ProbeOperation(method, route, parameters.ToImmutableArray(), body.HasBody, null);
     }
 
-    // A parameter may be a reference to a component parameter, which is followed once. A reference that cannot be
-    // followed returns a default element, which the caller reports as unreadable.
     private static JsonElement ResolveParameter(JsonElement parameter, JsonElement root)
     {
         if (parameter.ValueKind != JsonValueKind.Object || !TryString(parameter, "$ref", out var reference))
@@ -225,7 +209,6 @@ internal static class OpenApiProbeModel
         return target;
     }
 
-    // A header or cookie parameter is neither varied nor sent, so it is not read.
     private static ProbeParameter? ReadParameter(JsonElement parameter, JsonElement root)
     {
         if (parameter.ValueKind != JsonValueKind.Object ||
@@ -319,8 +302,6 @@ internal static class OpenApiProbeModel
         return new ProbeParameter(name, location, required, candidates, minimum, maximum, UnsupportedConstraint(name, schema));
     }
 
-    // An enumeration or a multiple constrains which integers are valid beyond the bounds, so a bound probed on its
-    // own could be rejected for that reason. The probe does not model them, so the operation is skipped.
     private static string? UnsupportedConstraint(string name, JsonElement schema)
     {
         return schema.ValueKind == JsonValueKind.Object &&
@@ -329,9 +310,6 @@ internal static class OpenApiProbeModel
                 : null;
     }
 
-    // Sample values strictly inside the declared range, most typical first: the midpoint, then values next to
-    // each bound. A service stricter than its document can reject some of them, so the sample search tries the
-    // next. The midpoint is taken in decimal to avoid overflow.
     private static ImmutableArray<long> IntegerCandidates(long? minimum, long? maximum)
     {
         var candidates = new List<long>();
@@ -362,8 +340,6 @@ internal static class OpenApiProbeModel
         return [1];
     }
 
-    // A value a valid request can carry: the first enumerated value when the schema enumerates them, and
-    // otherwise a plain value of the declared type.
     private static JsonNode SampleOf(JsonElement schema, string? type)
     {
         if (schema.ValueKind == JsonValueKind.Object &&
@@ -382,9 +358,6 @@ internal static class OpenApiProbeModel
         };
     }
 
-    // The smallest integer the schema admits. OpenAPI 3.0 marks an exclusive minimum with a boolean beside the
-    // inclusive one; OpenAPI 3.1 gives the exclusive minimum as a number. A fractional bound admits the integers
-    // beyond it, so a minimum of 1.5 admits 2 onward. Every numeric read checks the JSON kind first.
     private static long? LowerBound(JsonElement schema)
     {
         decimal? lower = null;
@@ -410,7 +383,6 @@ internal static class OpenApiProbeModel
         return ToLong(lower);
     }
 
-    // The largest integer the schema admits, read as LowerBound reads the minimum.
     private static long? UpperBound(JsonElement schema)
     {
         decimal? upper = null;
@@ -436,14 +408,11 @@ internal static class OpenApiProbeModel
         return ToLong(upper);
     }
 
-    // A bound outside the range of a long cannot be probed, so it is treated as absent.
     private static long? ToLong(decimal? value)
     {
         return value is { } whole && whole >= long.MinValue && whole <= long.MaxValue ? (long)whole : null;
     }
 
-    // A local component reference is followed once. Any other reference is left unresolved, and an
-    // unresolved schema is reported as unreadable by its caller.
     private static JsonElement Resolve(JsonElement schema, JsonElement root)
     {
         if (schema.ValueKind != JsonValueKind.Object || !TryString(schema, "$ref", out var reference))

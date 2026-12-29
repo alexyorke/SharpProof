@@ -26,9 +26,16 @@ internal sealed class IrScalarCoverageTests
     [TestCase(IrBinaryOperator.Multiply, long.MaxValue, 2, IrScalarResultKind.Overflow, 0)]
     [TestCase(IrBinaryOperator.Divide, long.MinValue, -1, IrScalarResultKind.Overflow, 0)]
     [TestCase(IrBinaryOperator.Equal, 1, 1, IrScalarResultKind.Unsupported, 0)]
-    public void MathematicalIntegersEvaluateWithCheckedArithmetic(IrBinaryOperator @operator, long left, long right, IrScalarResultKind kind, long value)
+    public void MathematicalIntegersEvaluateWithCheckedArithmetic(
+        IrBinaryOperator @operator,
+        long left,
+        long right,
+        IrScalarResultKind kind,
+        long value
+    )
     {
         var result = IrScalarOperations.Evaluate(@operator, left, right);
+
         Assert.That(result.Kind, Is.EqualTo(kind));
         Assert.That(result.Value, Is.EqualTo(value));
     }
@@ -39,7 +46,11 @@ internal sealed class IrScalarCoverageTests
         var factory = new IrFactory();
         var type = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Widget");
         var missing = factory.CreateVariable("missing", type);
-        var result = new IrInterpreter(factory).Evaluate(factory.TypeTest(factory.Variable(missing), type, exact: false), ImmutableDictionary<IrVarId, IrValue>.Empty);
+        var result = new IrInterpreter(factory).Evaluate(
+            factory.TypeTest(factory.Variable(missing), type, exact: false),
+            ImmutableDictionary<IrVarId, IrValue>.Empty
+        );
+
         Assert.That(result.Status, Is.EqualTo(IrEvaluationStatus.Unsupported));
         Assert.That(result.Unsupported!.Reason, Is.EqualTo(IrUnsupportedReason.MissingVariable));
     }
@@ -51,6 +62,7 @@ internal sealed class IrScalarCoverageTests
         var interpreter = new IrInterpreter(factory);
         var operand = IrEvaluationResult.FromValue(factory.CreateReferenceValue(factory.ObjectType, new object()));
         var cast = interpreter.EvaluateCastValue(factory.GetOrCreateSequenceType(factory.IntegerType), operand);
+
         Assert.That(cast.Status, Is.EqualTo(IrEvaluationStatus.Unsupported));
         Assert.That(cast.Unsupported!.Reason, Is.EqualTo(IrUnsupportedReason.UnsupportedCast));
     }
@@ -64,12 +76,19 @@ internal sealed class IrScalarCoverageTests
         var index = factory.CreateVariable("index", factory.IntegerType);
         var access = factory.SequenceAccess(factory.Variable(array), factory.Variable(index));
         var other = factory.CreateVariable("other", factory.IntegerType);
+
         Assert.That(IrSubstitution.Substitute(factory, access, other, factory.Integer(3)), Is.SameAs(access));
+
         var rebuilt = IrSubstitution.Substitute(factory, access, index, factory.Integer(3));
+
         Assert.That(rebuilt, Is.Not.SameAs(access));
         Assert.That(rebuilt, Is.EqualTo(factory.SequenceAccess(factory.Variable(array), factory.Integer(3))));
+
         var replacement = factory.CreateVariable("replacement", sequenceType);
-        Assert.That(IrSubstitution.Substitute(factory, access, array, factory.Variable(replacement)),
-            Is.EqualTo(factory.SequenceAccess(factory.Variable(replacement), factory.Variable(index))));
+
+        Assert.That(
+            IrSubstitution.Substitute(factory, access, array, factory.Variable(replacement)),
+            Is.EqualTo(factory.SequenceAccess(factory.Variable(replacement), factory.Variable(index)))
+        );
     }
 }

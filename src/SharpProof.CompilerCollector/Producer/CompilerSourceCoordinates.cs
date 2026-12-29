@@ -2,7 +2,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.CompilerCollector;
 
-// Producer-only mapping for stable reporting identities.
 internal static class CompilerSourceCoordinates
 {
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<WorkerSourceLocation, TreeBinding> TreeBindings = new();
@@ -132,8 +131,6 @@ internal static class CompilerSourceCoordinates
             location.Column == mappedColumn + 1L;
     }
 
-    // A mapped location can be produced by more than one physical tree (for
-    // example two trees using the same #line path).  Never guess in that case.
     internal static int FindUniqueTree(
         WorkerSourceLocation? location,
         CompilerCompilationSnapshot? compilation,

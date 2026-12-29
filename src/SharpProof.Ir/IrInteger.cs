@@ -2,7 +2,6 @@ using System.Numerics;
 
 namespace SharpProof.Ir;
 
-// Integer payloads retain every bit of ulong without a signed intermediary.
 internal readonly struct IrInteger(ulong bits, int width, bool signed)
 {
     internal ulong Bits { get; } = bits;
@@ -58,7 +57,6 @@ internal static class IrBitVectorOperations
         IrBinaryOperator operation, IrInteger left, IrInteger right)
     {
         var mask = IrInteger.Mask(left.Width);
-        // Division faults are separate guarded terms; the operation itself is total.
         if (operation is IrBinaryOperator.Divide or IrBinaryOperator.Remainder && right.Bits == 0)
         {
             return operation == IrBinaryOperator.Remainder
@@ -85,7 +83,6 @@ internal static class IrBitVectorOperations
                 {
                     return (IrScalarResultKind.Unsupported, 0);
                 }
-                // The CLR masks the count to the operand width.
                 var count = (int)(right.Bits & (ulong)(left.Width - 1));
                 return Integer(operation == IrBinaryOperator.ShiftLeft ? left.Bits << count
                     : left.Signed ? unchecked((ulong)(left.SignedValue >> count)) : left.Bits >> count);
@@ -98,9 +95,6 @@ internal static class IrBitVectorOperations
                 }
                 var signedLeft = left.SignedValue;
                 var signedRight = right.SignedValue;
-                // On the canonical CLR, rem shares div's minimum/-1 overflow.
-                // Narrow operands are promoted to int before their result cast.
-                // Width zero is 64-bit legacy semantics, so it shares the 64-bit overflow case.
                 if (left.Width is 0 or 32 or 64 && signedRight == -1 &&
                     signedLeft == (left.Width is 32 ? int.MinValue : long.MinValue))
                 {

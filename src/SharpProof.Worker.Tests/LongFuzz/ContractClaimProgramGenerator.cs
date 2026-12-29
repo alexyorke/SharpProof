@@ -4,9 +4,6 @@ using System.Text;
 
 namespace SharpProof.Worker.Test.LongFuzz;
 
-// Generates one compilable-or-not C# class C whose Target method carries a
-// single claim ([DoesNotThrow], [EnforcePure], [ZeroAllocations] or an
-// Ensures clause), plus Pre/Post mirrors of the contract for the CLR oracle.
 internal sealed class ContractClaimProgramGenerator(Random random)
 {
     private readonly Random _guarded_random = random ?? throw new System.ArgumentNullException(nameof(random));
@@ -17,10 +14,75 @@ internal sealed class ContractClaimProgramGenerator(Random random)
 
     private static readonly ImmutableArray<string> s_modes = [DoesNotThrow, EnforcePure, ZeroAllocations, Ensures];
     private static readonly ImmutableArray<string> s_comparisons = ["==", "!=", "<", ">=", ">"];
-    private static readonly ImmutableArray<int> s_simpleStatements = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21];
-    private static readonly ImmutableArray<int> s_simpleInts = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 28, 29, 30];
-    private static readonly ImmutableArray<string> s_compoundOperators = [" += ", " -= ", " *= ", " /= ", " %= ", " &= ", " |= ", " ^= ", " <<= "];
-    private static readonly ImmutableArray<string> s_exceptions = ["InvalidOperationException()", "ArgumentException(\"m\")", "System.IO.IOException()"];
+    private static readonly ImmutableArray<int> s_simpleStatements =
+    [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        10,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+    ];
+    private static readonly ImmutableArray<int> s_simpleInts =
+    [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        28,
+        29,
+        30,
+    ];
+    private static readonly ImmutableArray<string> s_compoundOperators =
+    [
+        " += ",
+        " -= ",
+        " *= ",
+        " /= ",
+        " %= ",
+        " &= ",
+        " |= ",
+        " ^= ",
+        " <<= ",
+    ];
+    private static readonly ImmutableArray<string> s_exceptions =
+    [
+        "InvalidOperationException()",
+        "ArgumentException(\"m\")",
+        "System.IO.IOException()",
+    ];
     private static readonly ImmutableArray<string> s_extremes = ["int.MaxValue", "int.MinValue", "-1", "0"];
     private int _locals;
     private bool _simple;
@@ -42,31 +104,38 @@ internal sealed class ContractClaimProgramGenerator(Random random)
                 0 => "{R} == {R}",
                 1 => "{R} >= int.MinValue",
                 2 => "{R} " + s_comparisons[Next(5)] + " " + EnsuresInt(2),
-                _ => EnsuresBool(3)
+                _ => EnsuresBool(3),
             };
         }
         var attribute = mode == Ensures ? "" : "[" + mode + "]";
-        var ensures = mode == Ensures
-            ? "Contract.Ensures(" + ensuresExpression.Replace("{R}", "Contract.Result<int>()", StringComparison.Ordinal)
-                .Replace("{X0}", "Contract.Old(x)", StringComparison.Ordinal)
-                .Replace("{Y0}", "Contract.Old(y)", StringComparison.Ordinal)
-                .Replace("{S0}", "Contract.Old(State)", StringComparison.Ordinal)
-                .Replace("{S}", "State", StringComparison.Ordinal) + ");"
-            : "";
-        var postExpression = ensuresExpression.Replace("{R}", "r", StringComparison.Ordinal)
-            .Replace("{X0}", "x0", StringComparison.Ordinal).Replace("{Y0}", "y0", StringComparison.Ordinal)
-            .Replace("{S0}", "s0", StringComparison.Ordinal).Replace("{S}", "st", StringComparison.Ordinal);
+        var ensures =
+            mode == Ensures
+                ? "Contract.Ensures("
+                    + ensuresExpression
+                        .Replace("{R}", "Contract.Result<int>()", StringComparison.Ordinal)
+                        .Replace("{X0}", "Contract.Old(x)", StringComparison.Ordinal)
+                        .Replace("{Y0}", "Contract.Old(y)", StringComparison.Ordinal)
+                        .Replace("{S0}", "Contract.Old(State)", StringComparison.Ordinal)
+                        .Replace("{S}", "State", StringComparison.Ordinal)
+                    + ");"
+                : "";
+        var postExpression = ensuresExpression
+            .Replace("{R}", "r", StringComparison.Ordinal)
+            .Replace("{X0}", "x0", StringComparison.Ordinal)
+            .Replace("{Y0}", "y0", StringComparison.Ordinal)
+            .Replace("{S0}", "s0", StringComparison.Ordinal)
+            .Replace("{S}", "st", StringComparison.Ordinal);
         var claim = (mode == Ensures ? ensures : attribute) + (requires == "true" ? "" : " requires " + requires);
         return (Wrap(attribute, requires, ensures, body.ToString(), postExpression), mode, claim);
     }
 
     private static string Wrap(string attribute, string requires, string ensures, string body, string postExpression)
     {
-        System.ArgumentNullException.ThrowIfNull(attribute);
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(ensures);
-        System.ArgumentNullException.ThrowIfNull(postExpression);
-        System.ArgumentNullException.ThrowIfNull(requires);
+        ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(ensures);
+        ArgumentNullException.ThrowIfNull(postExpression);
+        ArgumentNullException.ThrowIfNull(requires);
         return """
             using System;
             using SharpProof.Attributes;
@@ -92,9 +161,11 @@ internal sealed class ContractClaimProgramGenerator(Random random)
                 public static bool Pre(int x, int y, int[]? a, string? s) => REQ;
                 public static bool Post(int r, int x0, int y0, int s0, int st) => POST;
             }
-            """.Replace("ATTR", attribute, StringComparison.Ordinal).Replace("REQ", requires, StringComparison.Ordinal)
-            .Replace("ENS", ensures, StringComparison.Ordinal).Replace("BODY", body, StringComparison.Ordinal)
-            .Replace("POST", postExpression, StringComparison.Ordinal);
+            """.Replace("ATTR", attribute, StringComparison.Ordinal).Replace("REQ", requires, StringComparison.Ordinal).Replace(
+            "ENS",
+            ensures,
+            StringComparison.Ordinal
+        ).Replace("BODY", body, StringComparison.Ordinal).Replace("POST", postExpression, StringComparison.Ordinal);
     }
 
     private int Next(int max)
@@ -125,7 +196,7 @@ internal sealed class ContractClaimProgramGenerator(Random random)
                 4 => "{X0} > 0",
                 5 => "({R} is 0 or 1 or -1)",
                 6 => "{S} == {S0}",
-                _ => "true"
+                _ => "true",
             };
         }
         return Next(5) switch
@@ -134,7 +205,7 @@ internal sealed class ContractClaimProgramGenerator(Random random)
             1 => "(" + EnsuresBool(depth - 1) + " || " + EnsuresBool(depth - 1) + ")",
             2 => "!(" + EnsuresBool(depth - 1) + ")",
             3 => "(" + EnsuresBool(depth - 1) + " ? " + EnsuresBool(depth - 1) + " : " + EnsuresBool(depth - 1) + ")",
-            _ => "((" + EnsuresBool(depth - 1) + ") == (" + EnsuresBool(depth - 1) + "))"
+            _ => "((" + EnsuresBool(depth - 1) + ") == (" + EnsuresBool(depth - 1) + "))",
         };
     }
 
@@ -148,7 +219,7 @@ internal sealed class ContractClaimProgramGenerator(Random random)
                 1 => "{Y0}",
                 2 => "{S0}",
                 3 => "{S}",
-                _ => Literal(Next(11))
+                _ => Literal(Next(11)),
             };
         }
         return Next(4) switch
@@ -156,7 +227,7 @@ internal sealed class ContractClaimProgramGenerator(Random random)
             0 => "unchecked(" + EnsuresInt(depth - 1) + " + " + EnsuresInt(depth - 1) + ")",
             1 => "unchecked(" + EnsuresInt(depth - 1) + " - " + EnsuresInt(depth - 1) + ")",
             2 => "Math.Max(" + EnsuresInt(depth - 1) + ", " + EnsuresInt(depth - 1) + ")",
-            _ => "(" + EnsuresInt(depth - 1) + " > 0 ? " + EnsuresInt(depth - 1) + " : " + EnsuresInt(depth - 1) + ")"
+            _ => "(" + EnsuresInt(depth - 1) + " > 0 ? " + EnsuresInt(depth - 1) + " : " + EnsuresInt(depth - 1) + ")",
         };
     }
 
@@ -169,10 +240,11 @@ internal sealed class ContractClaimProgramGenerator(Random random)
         nested.Add(name);
         return nested;
     }
+
     private void Statements(StringBuilder sb, ImmutableArray<string>.Builder scope, int depth, int count)
     {
-        System.ArgumentNullException.ThrowIfNull(sb);
-        System.ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(sb);
+        ArgumentNullException.ThrowIfNull(scope);
         var local = ImmutableArray.CreateBuilder<string>();
         local.AddRange(scope);
         for (var i = 0; i < count; i++)
@@ -183,8 +255,8 @@ internal sealed class ContractClaimProgramGenerator(Random random)
 
     private void Block(StringBuilder sb, ImmutableArray<string>.Builder scope, int depth)
     {
-        System.ArgumentNullException.ThrowIfNull(sb);
-        System.ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(sb);
+        ArgumentNullException.ThrowIfNull(scope);
         sb.Append("{ ");
         Statements(sb, scope, depth, Next(3) + 1);
         sb.Append("} ");
@@ -192,34 +264,31 @@ internal sealed class ContractClaimProgramGenerator(Random random)
 
     private void Statement(StringBuilder sb, ImmutableArray<string>.Builder scope, int depth)
     {
-        System.ArgumentNullException.ThrowIfNull(sb);
-        System.ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(sb);
+        ArgumentNullException.ThrowIfNull(scope);
         var choice = Next(depth > 0 ? 26 : 13);
         if (_simple)
         {
             do
             {
                 choice = s_simpleStatements[Next(s_simpleStatements.Length)];
-            }
-            while (depth <= 0 && choice >= 13);
+            } while (depth <= 0 && choice >= 13);
         }
         switch (choice)
         {
             case 0:
             case 1:
-                {
-                    var name = "v" + _locals++;
-                    sb.Append("int ").Append(name).Append(" = ").Append(Int(scope, 2)).Append("; ");
-                    scope.Add(name);
-                    break;
-                }
+            {
+                var name = "v" + _locals++;
+                sb.Append("int ").Append(name).Append(" = ").Append(Int(scope, 2)).Append("; ");
+                scope.Add(name);
+                break;
+            }
             case 2:
                 sb.Append(Target(scope)).Append(" = ").Append(Int(scope, 2)).Append("; ");
                 break;
             case 3:
-                sb.Append(Target(scope))
-                    .Append(s_compoundOperators[Next(s_compoundOperators.Length)])
-                    .Append(Int(scope, 1)).Append("; ");
+                sb.Append(Target(scope)).Append(s_compoundOperators[Next(s_compoundOperators.Length)]).Append(Int(scope, 1)).Append("; ");
                 break;
             case 4:
                 sb.Append(Target(scope)).Append(Chance(50) ? "++; " : "--; ");
@@ -228,13 +297,14 @@ internal sealed class ContractClaimProgramGenerator(Random random)
                 sb.Append(Chance(70) ? "State = " + Int(scope, 1) + "; " : "Other += 1; ");
                 break;
             case 6:
-                sb.Append("if (").Append(Bool(scope, 1)).Append(") throw new ")
+                sb.Append("if (")
+                    .Append(Bool(scope, 1))
+                    .Append(") throw new ")
                     .Append(s_exceptions[Next(s_exceptions.Length)])
                     .Append("; ");
                 break;
             case 7:
-                sb.Append("if (").Append(Bool(scope, 1)).Append(_insideFinally ? ") _ = " : ") return ")
-                    .Append(Int(scope, 1)).Append("; ");
+                sb.Append("if (").Append(Bool(scope, 1)).Append(_insideFinally ? ") _ = " : ") return ").Append(Int(scope, 1)).Append("; ");
                 break;
             case 8:
                 sb.Append("_ = ").Append(Int(scope, 2)).Append("; ");
@@ -243,24 +313,29 @@ internal sealed class ContractClaimProgramGenerator(Random random)
                 sb.Append("if (a != null && a.Length > 0) a[0] = ").Append(Int(scope, 1)).Append("; ");
                 break;
             case 10:
-                {
-                    var name = "v" + _locals++;
-                    sb.Append("var ").Append(name).Append(" = ").Append(Bool(scope, 1)).Append(" ? ").Append(Int(scope, 1))
-                        .Append(" : ").Append(Int(scope, 1)).Append("; ");
-                    scope.Add(name);
-                    break;
-                }
+            {
+                var name = "v" + _locals++;
+                sb.Append("var ")
+                    .Append(name)
+                    .Append(" = ")
+                    .Append(Bool(scope, 1))
+                    .Append(" ? ")
+                    .Append(Int(scope, 1))
+                    .Append(" : ")
+                    .Append(Int(scope, 1))
+                    .Append("; ");
+                scope.Add(name);
+                break;
+            }
             case 11:
                 sb.Append("Contract.Equals(0, 0); ");
                 break;
             case 12:
-                {
-                    var operand = Int(scope, 1);
-                    sb.Append("x = checked(")
-                        .Append(operand == "int.MaxValue" ? "RuntimeValue(int.MaxValue)" : operand)
-                        .Append(" + 1); ");
-                    break;
-                }
+            {
+                var operand = Int(scope, 1);
+                sb.Append("x = checked(").Append(operand == "int.MaxValue" ? "RuntimeValue(int.MaxValue)" : operand).Append(" + 1); ");
+                break;
+            }
             case 13:
             case 14:
                 sb.Append("if (").Append(Bool(scope, 2)).Append(") ");
@@ -272,13 +347,20 @@ internal sealed class ContractClaimProgramGenerator(Random random)
                 }
                 break;
             case 15:
-                {
-                    var name = "i" + _locals++;
-                    sb.Append("for (int ").Append(name).Append(" = 0; ").Append(name).Append(" < ").Append(Next(4)).Append("; ")
-                        .Append(name).Append("++) ");
-                    Block(sb, NestedScope(scope, name), depth - 1);
-                    break;
-                }
+            {
+                var name = "i" + _locals++;
+                sb.Append("for (int ")
+                    .Append(name)
+                    .Append(" = 0; ")
+                    .Append(name)
+                    .Append(" < ")
+                    .Append(Next(4))
+                    .Append("; ")
+                    .Append(name)
+                    .Append("++) ");
+                Block(sb, NestedScope(scope, name), depth - 1);
+                break;
+            }
             case 16:
                 sb.Append("switch (").Append(Int(scope, 1)).Append(") { case 0: ");
                 Statements(sb, scope, depth - 1, 1);
@@ -318,59 +400,72 @@ internal sealed class ContractClaimProgramGenerator(Random random)
                 Block(sb, scope, depth - 1);
                 break;
             case 19:
-                {
-                    var name = "e" + _locals++;
-                    sb.Append("if (a != null) foreach (var ").Append(name).Append(" in a) ");
-                    Block(sb, NestedScope(scope, name), depth - 1);
-                    break;
-                }
+            {
+                var name = "e" + _locals++;
+                sb.Append("if (a != null) foreach (var ").Append(name).Append(" in a) ");
+                Block(sb, NestedScope(scope, name), depth - 1);
+                break;
+            }
             case 20:
                 sb.Append("do ");
                 Block(sb, scope, depth - 1);
                 sb.Append("while (false); ");
                 break;
             case 21:
-                {
-                    var name = "w" + _locals++;
-                    sb.Append("int ").Append(name).Append(" = ").Append(Next(4)).Append("; while (").Append(name).Append(" > 0) { ")
-                        .Append(name).Append("--; ");
-                    Statements(sb, scope, depth - 1, 1);
-                    sb.Append("} ");
-                    break;
-                }
+            {
+                var name = "w" + _locals++;
+                sb.Append("int ")
+                    .Append(name)
+                    .Append(" = ")
+                    .Append(Next(4))
+                    .Append("; while (")
+                    .Append(name)
+                    .Append(" > 0) { ")
+                    .Append(name)
+                    .Append("--; ");
+                Statements(sb, scope, depth - 1, 1);
+                sb.Append("} ");
+                break;
+            }
             case 22:
                 sb.Append("if (s is { Length: > 0 } text" + _locals++ + ") ");
                 Block(sb, scope, depth - 1);
                 break;
             case 23:
-                {
-                    var name = "t" + _locals++;
-                    sb.Append("var (").Append(name).Append(", _) = (").Append(Int(scope, 1)).Append(", ").Append(Int(scope, 1))
-                        .Append("); ");
-                    scope.Add(name);
-                    break;
-                }
+            {
+                var name = "t" + _locals++;
+                sb.Append("var (").Append(name).Append(", _) = (").Append(Int(scope, 1)).Append(", ").Append(Int(scope, 1)).Append("); ");
+                scope.Add(name);
+                break;
+            }
             case 24:
-                {
-                    var name = "r" + _locals++;
-                    sb.Append("ref int ").Append(name).Append(" = ref ").Append(Chance(50) ? "x" : "State").Append("; ").Append(name)
-                        .Append(" = ").Append(Int(scope, 1)).Append("; ");
-                    break;
-                }
+            {
+                var name = "r" + _locals++;
+                sb.Append("ref int ")
+                    .Append(name)
+                    .Append(" = ref ")
+                    .Append(Chance(50) ? "x" : "State")
+                    .Append("; ")
+                    .Append(name)
+                    .Append(" = ")
+                    .Append(Int(scope, 1))
+                    .Append("; ");
+                break;
+            }
             default:
-                {
-                    var name = "n" + _locals++;
-                    sb.Append("int? ").Append(name).Append(" = ").Append(Chance(50) ? "null" : Int(scope, 1)).Append("; ");
-                    sb.Append("x = ").Append(name).Append(" ?? ").Append(Int(scope, 1)).Append("; ");
-                    break;
-                }
+            {
+                var name = "n" + _locals++;
+                sb.Append("int? ").Append(name).Append(" = ").Append(Chance(50) ? "null" : Int(scope, 1)).Append("; ");
+                sb.Append("x = ").Append(name).Append(" ?? ").Append(Int(scope, 1)).Append("; ");
+                break;
+            }
         }
     }
 
     private void FinallyBlock(StringBuilder sb, ImmutableArray<string>.Builder scope, int depth)
     {
-        System.ArgumentNullException.ThrowIfNull(sb);
-        System.ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(sb);
+        ArgumentNullException.ThrowIfNull(scope);
         var wasInsideFinally = _insideFinally;
         _insideFinally = true;
         try
@@ -385,7 +480,7 @@ internal sealed class ContractClaimProgramGenerator(Random random)
 
     private string Target(ImmutableArray<string>.Builder scope)
     {
-        System.ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(scope);
         var assignable = ImmutableArray.CreateBuilder<string>();
         assignable.AddRange(scope.Where(name => name.StartsWith('v') || name.StartsWith('t')));
         assignable.Add("x");
@@ -396,7 +491,7 @@ internal sealed class ContractClaimProgramGenerator(Random random)
 
     private string Int(ImmutableArray<string>.Builder scope, int depth)
     {
-        System.ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(scope);
         if (depth == 0 || Chance(30))
         {
             return Next(10) switch
@@ -409,7 +504,7 @@ internal sealed class ContractClaimProgramGenerator(Random random)
                 5 => s_extremes[Next(s_extremes.Length)],
                 6 => _simple ? "(a == null ? 0 : a.Length)" : "(a?.Length ?? 0)",
                 7 => _simple ? "(s == null ? -1 : s.Length)" : "(s?.Length ?? -1)",
-                _ => Literal(Next(10))
+                _ => Literal(Next(10)),
             };
         }
         var a = Int(scope, depth - 1);
@@ -449,13 +544,13 @@ internal sealed class ContractClaimProgramGenerator(Random random)
             30 => "(Positive(" + a + ") ? 1 : 0)",
             31 => "(" + a + " is > 0 and < 5 ? " + b + " : 0)",
             32 => "~" + a,
-            _ => "(int)(uint)(" + a + " >>> " + Next(33) + ")"
+            _ => "(int)(uint)(" + a + " >>> " + Next(33) + ")",
         };
     }
 
     private string Bool(ImmutableArray<string>.Builder scope, int depth, bool requiresOnly = false)
     {
-        System.ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(scope);
         if (depth == 0 || Chance(25))
         {
             return Next(10) switch
@@ -469,24 +564,23 @@ internal sealed class ContractClaimProgramGenerator(Random random)
                 7 => "s is not null",
                 8 => "Positive(x)",
                 9 => "(x is > 0 and < 5)",
-                _ => "y != 0"
+                _ => "y != 0",
             };
         }
         if (requiresOnly)
         {
-            // Keep Requires free of effects.
             var p = Next(4) switch
             {
                 0 => "x",
                 1 => "y",
                 2 => "(a == null ? 0 : a.Length)",
-                _ => "(s == null ? 0 : s.Length)"
+                _ => "(s == null ? 0 : s.Length)",
             };
             var q = Next(3) switch
             {
                 0 => "x",
                 1 => "y",
-                _ => Literal(Next(10))
+                _ => Literal(Next(10)),
             };
             return Next(11) switch
             {
@@ -499,9 +593,14 @@ internal sealed class ContractClaimProgramGenerator(Random random)
                 7 => "(a == null || a.Length > " + q + ")",
                 8 => "(s != null && s.Length == " + q + ")",
                 9 => "(" + p + " is > 0 and < 5)",
-                10 => "(" + Bool(scope, depth - 1, true) + " ? " + Bool(scope, depth - 1, true) + " : " +
-                    Bool(scope, depth - 1, true) + ")",
-                _ => "!(" + Bool(scope, depth - 1, true) + ")"
+                10 => "("
+                    + Bool(scope, depth - 1, true)
+                    + " ? "
+                    + Bool(scope, depth - 1, true)
+                    + " : "
+                    + Bool(scope, depth - 1, true)
+                    + ")",
+                _ => "!(" + Bool(scope, depth - 1, true) + ")",
             };
         }
         return Next(9) switch
@@ -514,7 +613,7 @@ internal sealed class ContractClaimProgramGenerator(Random random)
             5 => _simple ? "(" + Int(scope, depth - 1) + " >= 0)" : "(" + Int(scope, depth - 1) + " is 0 or 1)",
             7 => "(" + Bool(scope, depth - 1) + " ? " + Bool(scope, depth - 1) + " : " + Bool(scope, depth - 1) + ")",
             8 => "(" + Int(scope, depth - 1) + " is var p" + _locals++ + " && p" + (_locals - 1) + " > 0)",
-            _ => "(" + Bool(scope, depth - 1) + " ^ " + Bool(scope, depth - 1) + ")"
+            _ => "(" + Bool(scope, depth - 1) + " ^ " + Bool(scope, depth - 1) + ")",
         };
     }
 }

@@ -3,6 +3,7 @@ using SharpProof.Ir;
 
 namespace SharpProof.Ir.Test;
 
+[TestFixture]
 internal sealed class IrConcreteReplayWitnessTests
 {
     [TestCase(false)]
@@ -16,9 +17,16 @@ internal sealed class IrConcreteReplayWitnessTests
         builder.Havoc(entry, factory.CreateOperation(), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
         builder.Return(entry, factory.CreateOperation(), factory.Variable(value));
         var fallback = 0;
-        var options = new IrProgramReplayOptions(_ => { fallback++; return factory.CreateBooleanValue(true); })
-        { ConcreteHavocValueProvider = _ => confirmed ? factory.CreateBooleanValue(false) : null };
+        var options = new IrProgramReplayOptions(_ =>
+        {
+            fallback++;
+            return factory.CreateBooleanValue(true);
+        })
+        {
+            ConcreteHavocValueProvider = _ => confirmed ? factory.CreateBooleanValue(false) : null,
+        };
         var replay = new IrProgramInterpreter(factory).Execute(builder.Build(), null, 64, options);
+
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ReturnValue!.Boolean, Is.EqualTo(!confirmed));
         Assert.That(replay.ConsumedApproximation, Is.EqualTo(!confirmed));
@@ -37,8 +45,15 @@ internal sealed class IrConcreteReplayWitnessTests
         builder.Return(entry, factory.CreateOperation(), factory.Variable(value));
         var invoked = false;
         var options = new IrProgramReplayOptions(_ => factory.CreateBooleanValue(true))
-        { ConcreteHavocValueProvider = _ => { invoked = true; return factory.CreateBooleanValue(false); } };
+        {
+            ConcreteHavocValueProvider = _ =>
+            {
+                invoked = true;
+                return factory.CreateBooleanValue(false);
+            },
+        };
         var replay = new IrProgramInterpreter(factory).Execute(builder.Build(), null, 64, options);
+
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ReturnValue!.Boolean, Is.True);
         Assert.That(invoked, Is.False);
@@ -59,8 +74,11 @@ internal sealed class IrConcreteReplayWitnessTests
         builder.Havoc(entry, knownSite, IrHavocKind.Variables, IrHavocOrigin.Approximation, confirmed);
         builder.Return(entry, factory.CreateOperation(), factory.Variable(confirmed));
         var options = new IrProgramReplayOptions(_ => factory.CreateBooleanValue(true))
-        { ConcreteHavocValueProvider = request => request.Site == knownSite ? factory.CreateBooleanValue(false) : null };
+        {
+            ConcreteHavocValueProvider = request => request.Site == knownSite ? factory.CreateBooleanValue(false) : null,
+        };
         var replay = new IrProgramInterpreter(factory).Execute(builder.Build(), null, 64, options);
+
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ConsumedApproximation, Is.True);
         Assert.That(replay.ApproximationVariables, Does.Contain(unknown));
@@ -77,9 +95,14 @@ internal sealed class IrConcreteReplayWitnessTests
         builder.Havoc(entry, factory.CreateOperation(), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
         builder.Return(entry, factory.CreateOperation(), factory.Variable(value));
         var options = new IrProgramReplayOptions(_ => factory.CreateBooleanValue(false))
-        { ConcreteHavocValueProvider = _ => factory.CreateIntegerValue(0) };
-        Assert.That(new IrProgramInterpreter(factory).Execute(builder.Build(), null, 64, options).Status,
-            Is.EqualTo(IrProgramExecutionStatus.Unsupported));
+        {
+            ConcreteHavocValueProvider = _ => factory.CreateIntegerValue(0),
+        };
+
+        Assert.That(
+            new IrProgramInterpreter(factory).Execute(builder.Build(), null, 64, options).Status,
+            Is.EqualTo(IrProgramExecutionStatus.Unsupported)
+        );
     }
 
     [TestCase("System_SByte")]
@@ -94,8 +117,10 @@ internal sealed class IrConcreteReplayWitnessTests
     public void FrameworkReplayDescriptorsAreExactAndCanonical(string primitive)
     {
         ArgumentNullException.ThrowIfNull(primitive);
+
         var factory = new IrFactory();
         var site = factory.CreateOperation(IrOpaqueCallSite.DefaultComparerReplay(primitive));
+
         Assert.That(IrOpaqueCallSite.DefaultComparerReplayPrimitive(factory, site), Is.EqualTo(primitive));
         Assert.That(IrOpaqueCallSite.DefaultComparerReplayPrimitive(factory, factory.CreateOperation()), Is.Null);
     }
@@ -110,9 +135,13 @@ internal sealed class IrConcreteReplayWitnessTests
     public void UnknownFrameworkReplayDescriptorsAreRejected(string primitive)
     {
         ArgumentNullException.ThrowIfNull(primitive);
+
         var factory = new IrFactory();
+
         Assert.Throws<ArgumentOutOfRangeException>((Action)(() => IrOpaqueCallSite.DefaultComparerReplay(primitive)));
-        Assert.That(IrOpaqueCallSite.DefaultComparerReplayPrimitive(factory,
-            factory.CreateOperation("framework-default-comparer:" + primitive)), Is.Null);
+        Assert.That(
+            IrOpaqueCallSite.DefaultComparerReplayPrimitive(factory, factory.CreateOperation("framework-default-comparer:" + primitive)),
+            Is.Null
+        );
     }
 }

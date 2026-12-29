@@ -6,7 +6,4 @@ using SharpProof.Compiler.Semantics;
 namespace SharpProof.Analyzer.Test;
 
 [TestFixture]
-public sealed class RequiresReplaySoundnessTests
-{
-
-}
+public sealed class RequiresReplaySoundnessTests { }

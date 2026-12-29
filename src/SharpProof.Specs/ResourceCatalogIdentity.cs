@@ -2,8 +2,6 @@ using System.Text;
 
 namespace SharpProof.Specs;
 
-// Shared identity rules for the reviewed resource catalogs. Catalog owner
-// hashes use uppercase hex; they are part of persisted assumption identities.
 internal static class ResourceCatalogIdentity
 {
     internal static bool IsReviewedFrameworkReference(string assembly)
@@ -24,7 +22,6 @@ internal static class ResourceCatalogIdentity
     internal static string Sha256Upper(string value)
     {
         value = ArgumentNullGuard.NotNull(value, nameof(value));
-        // Catalog identities are persisted in upper case.
         return HashEncoding.ComputeSha256Hex([.. Encoding.UTF8.GetBytes(value)]).ToUpperInvariant();
     }
 }

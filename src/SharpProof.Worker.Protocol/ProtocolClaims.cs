@@ -246,11 +246,6 @@ internal sealed record WorkerSourceLocation
     public int Column { get; init; }
 }
 
-// The callee clause a call-precondition claim checks. The claim's own location
-// is the call. A clause in source has a ClauseLocation; a closed attribute read
-// from another assembly's metadata has a MetadataClause instead. A clause
-// another project of the same build exported has a ClauseLocation in that
-// project and names it in ExportedBy.
 internal sealed record WorkerCallPreconditionTarget
 {
     [JsonRequired]
@@ -261,16 +256,11 @@ internal sealed record WorkerCallPreconditionTarget
     public WorkerSourceLocation? ClauseLocation { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WorkerMetadataClauseLocation? MetadataClause { get; init; }
-    // The calling project declared this clause, in a companion, for a callee
-    // in another assembly; the callee's own binary does not carry it.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CallerDeclared { get; init; }
-    // The simple name of the referenced project whose contract export
-    // supplied this clause; its ClauseLocation is in that project's source.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ExportedBy { get; init; }
 
-    // Where the clause is declared, for a message.
     internal string DescribeClause(Func<WorkerSourceLocation, string> source)
     {
         source = RepositoryParameterGuard.NotNull(source, nameof(source));
@@ -280,7 +270,6 @@ internal sealed record WorkerCallPreconditionTarget
             : ExportedBy is { } exporter ? declared + ", exported by " + exporter : declared;
     }
 
-    // The callee without its assembly identity, which carries a version.
     internal static string StableCallee(string callee)
     {
         callee = RepositoryParameterGuard.NotNull(callee, nameof(callee));
@@ -289,9 +278,6 @@ internal sealed record WorkerCallPreconditionTarget
     }
 }
 
-// A closed parameter attribute of a callee in another assembly. Metadata has
-// no source span, so the clause is named by its assembly, its member, the
-// parameter it guards and the attribute itself.
 internal sealed record WorkerMetadataClauseLocation
 {
     [JsonRequired]
@@ -303,7 +289,6 @@ internal sealed record WorkerMetadataClauseLocation
     [JsonRequired]
     public string Attribute { get; init; } = string.Empty;
 
-    // The assembly by simple name: its identity carries a version.
     internal string Describe()
     {
         var comma = Assembly.IndexOf(',');
@@ -358,9 +343,6 @@ internal sealed record WorkerClaimManifest
 {
     [JsonRequired]
     public int SchemaVersion { get; init; } = WorkerManifestVersions.Current;
-    // Source calls whose callee declares a precondition the compiler can see
-    // and that no claim checks. Contract.Requires in another assembly is not
-    // in its binary, so calls to it are not counted.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int UncheckedCallSites { get; init; }
     [JsonRequired]

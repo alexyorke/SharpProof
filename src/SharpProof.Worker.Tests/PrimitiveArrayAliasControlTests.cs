@@ -16,7 +16,7 @@ public sealed class PrimitiveArrayAliasControlTests
         ["int", "uint", "-1", "uint.MaxValue"],
         ["uint", "int", "uint.MaxValue", "-1"],
         ["long", "ulong", "-1L", "ulong.MaxValue"],
-        ["ulong", "long", "ulong.MaxValue", "-1L"]
+        ["ulong", "long", "ulong.MaxValue", "-1L"],
     ];
 
     private static IEnumerable<TestCaseData> CompatibleCases()
@@ -30,48 +30,63 @@ public sealed class PrimitiveArrayAliasControlTests
     [TestCaseSource(nameof(CompatibleCases))]
     public async Task CompatibleViewStoreCannotProvePreservation(string left, string right, string stored, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(left);
-        System.ArgumentNullException.ThrowIfNull(right);
-        System.ArgumentNullException.ThrowIfNull(stored);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        ArgumentNullException.ThrowIfNull(stored);
+
         _ = expected;
-        var outcome = await Verify(left, right, stored, "0", "");
+        var outcome = await VerifyAsync(left, right, stored, "0", "");
+
         Assert.That(outcome.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), outcome.Reason.ToString());
     }
 
     [TestCaseSource(nameof(CompatibleCases))]
     public async Task AliasedViewsObserveStoredBits(string left, string right, string stored, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(left);
-        System.ArgumentNullException.ThrowIfNull(right);
-        System.ArgumentNullException.ThrowIfNull(stored);
-        var outcome = await Verify(left, right, stored, expected, " && (object)written == (object)observed");
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        ArgumentNullException.ThrowIfNull(stored);
+
+        var outcome = await VerifyAsync(left, right, stored, expected, " && (object)written == (object)observed");
+
         Assert.That(outcome.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), outcome.Reason.ToString());
     }
 
     [TestCaseSource(nameof(CompatibleCases))]
     public async Task SeparateViewsRetainEntryContents(string left, string right, string stored, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(left);
-        System.ArgumentNullException.ThrowIfNull(right);
-        System.ArgumentNullException.ThrowIfNull(stored);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        ArgumentNullException.ThrowIfNull(stored);
+
         _ = expected;
-        var outcome = await Verify(left, right, stored, "0", " && (object)written != (object)observed");
+        var outcome = await VerifyAsync(left, right, stored, "0", " && (object)written != (object)observed");
+
         Assert.That(outcome.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), outcome.Reason.ToString());
     }
 
     [TestCaseSource(nameof(CompatibleCases))]
     public void ClrAliasedViewsObserveStoredBits(string left, string right, string stored, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(left);
-        System.ArgumentNullException.ThrowIfNull(right);
-        System.ArgumentNullException.ThrowIfNull(stored);
-        AssertRuntimeResult("public static class Subject { public static bool Witness() { var written = new " + left +
-            "[1]; var observed = (" + right + "[])(object)written; written[0] = " + stored +
-            "; return observed[0] == " + expected + "; } }");
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        ArgumentNullException.ThrowIfNull(stored);
+
+        AssertRuntimeResult(
+            "public static class Subject { public static bool Witness() { var written = new "
+                + left
+                + "[1]; var observed = ("
+                + right
+                + "[])(object)written; written[0] = "
+                + stored
+                + "; return observed[0] == "
+                + expected
+                + "; } }"
+        );
     }
 
     [TestCase("short", "char", "1", "(char)0")]
@@ -81,15 +96,33 @@ public sealed class PrimitiveArrayAliasControlTests
     [TestCase("char", "ushort", "(char)1", "0")]
     public async Task UnrelatedArraysKeepStoresSeparate(string left, string right, string stored, string initial)
     {
-        System.ArgumentNullException.ThrowIfNull(initial);
-        System.ArgumentNullException.ThrowIfNull(left);
-        System.ArgumentNullException.ThrowIfNull(right);
-        System.ArgumentNullException.ThrowIfNull(stored);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { public static " +
-            right + " Target(" + left + "[] written, " + right + "[] observed) { " +
-            "Contract.Requires(written != null && observed != null && written.Length == 1 && observed.Length == 1 && observed[0] == " + initial + "); " +
-            "Contract.Ensures(Contract.Result<" + right + ">() == " + initial + "); written[0] = " + stored + "; return observed[0]; } }", cacheEnabled: false);
-        var outcome = await VerifyProject(project);
+        ArgumentNullException.ThrowIfNull(initial);
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        ArgumentNullException.ThrowIfNull(stored);
+
+        using var project = await ShadowTestProject.CreateAsync(
+            "using SharpProof.Attributes; public static class Subject { public static "
+                + right
+                + " Target("
+                + left
+                + "[] written, "
+                + right
+                + "[] observed) { "
+                + "Contract.Requires(written != null && observed != null && written.Length == 1 && observed.Length == 1 && observed[0] == "
+                + initial
+                + "); "
+                + "Contract.Ensures(Contract.Result<"
+                + right
+                + ">() == "
+                + initial
+                + "); written[0] = "
+                + stored
+                + "; return observed[0]; } }",
+            cacheEnabled: false
+        );
+        var outcome = await VerifyProjectAsync(project);
+
         Assert.That(outcome.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), outcome.Reason.ToString());
     }
 
@@ -97,46 +130,68 @@ public sealed class PrimitiveArrayAliasControlTests
     [TestCase("uint")]
     public async Task SameTypeAliasStillRefutesPreservation(string type)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
-        var outcome = await Verify(type, type, "1", "0", " && written == observed");
+        ArgumentNullException.ThrowIfNull(type);
+
+        var outcome = await VerifyAsync(type, type, "1", "0", " && written == observed");
+
         Assert.That(outcome.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), outcome.Reason.ToString());
     }
 
-    private static async Task<WorkerClaimResult> Verify(string left, string right, string stored, string expected, string alias)
+    private static async Task<WorkerClaimResult> VerifyAsync(string left, string right, string stored, string expected, string alias)
     {
-        System.ArgumentNullException.ThrowIfNull(alias);
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(left);
-        System.ArgumentNullException.ThrowIfNull(right);
-        System.ArgumentNullException.ThrowIfNull(stored);
+        ArgumentNullException.ThrowIfNull(alias);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        ArgumentNullException.ThrowIfNull(stored);
         var branch = alias switch
         {
-            " && (object)written == (object)observed" => "object writtenView = written; object observedView = observed; if (writtenView != observedView) return " + expected + "; ",
-            " && (object)written != (object)observed" => "object writtenView = written; object observedView = observed; if (writtenView == observedView) return " + expected + "; ",
-            _ => ""
+            " && (object)written == (object)observed" =>
+                "object writtenView = written; object observedView = observed; if (writtenView != observedView) return " + expected + "; ",
+            " && (object)written != (object)observed" =>
+                "object writtenView = written; object observedView = observed; if (writtenView == observedView) return " + expected + "; ",
+            _ => "",
         };
         var requiresAlias = branch.Length == 0 ? alias : "";
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { public static " +
-            right + " Target(" + left + "[] written, " + right + "[] observed) { " +
-            "Contract.Requires(written != null && observed != null && written.Length == 1 && observed.Length == 1 && observed[0] == 0" + requiresAlias + "); " +
-            "Contract.Ensures(Contract.Result<" + right + ">() == " + expected + "); written[0] = " + stored + "; " + branch + "return observed[0]; } }", cacheEnabled: false);
-        return await VerifyProject(project);
+        using var project = await ShadowTestProject.CreateAsync(
+            "using SharpProof.Attributes; public static class Subject { public static "
+                + right
+                + " Target("
+                + left
+                + "[] written, "
+                + right
+                + "[] observed) { "
+                + "Contract.Requires(written != null && observed != null && written.Length == 1 && observed.Length == 1 && observed[0] == 0"
+                + requiresAlias
+                + "); "
+                + "Contract.Ensures(Contract.Result<"
+                + right
+                + ">() == "
+                + expected
+                + "); written[0] = "
+                + stored
+                + "; "
+                + branch
+                + "return observed[0]; } }",
+            cacheEnabled: false
+        );
+        return await VerifyProjectAsync(project);
     }
 
-    private static async Task<WorkerClaimResult> VerifyProject(ShadowTestProject project)
+    private static async Task<WorkerClaimResult> VerifyProjectAsync(ShadowTestProject project)
     {
-        System.ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(project);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
         var claim = response.ClaimResults.Single();
-        await TestContext.Progress.WriteLineAsync(claim.Outcome + ": " + claim.Reason);
+        await TestContext.Out.WriteLineAsync(claim.Outcome + ": " + claim.Reason);
         return claim;
     }
 
     private static void AssertRuntimeResult(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var image = new MemoryStream();
         Assert.That(TestCompilation.Create("PrimitiveArrayAliasControlRuntime", source).Emit(image).Success, Is.True);
         image.Position = 0;
@@ -144,7 +199,7 @@ public sealed class PrimitiveArrayAliasControlTests
         try
         {
             var assembly = context.LoadFromStream(image);
-            Assert.That(assembly.GetType("Subject")!.GetMethod("Witness")!.Invoke(null, null), Is.EqualTo(true));
+            Assert.That(assembly.GetType("Subject")!.GetMethod("Witness")!.Invoke(null, null), Is.True);
         }
         finally
         {

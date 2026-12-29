@@ -7,17 +7,42 @@ namespace SharpProof.Analyzer.Test;
 public sealed partial class ResourceBoundsTests
 {
     [TestCase("int left=2147483647,right=2147483647; while(left>0||right>0) { if(left>0) left--; else right--; }", "4294967294", "0", "0")]
-    [TestCase("long left=9223372036854775807L,right=9223372036854775807L; while(left>0||right>0) { if(left>0) left--; else right--; }", "18446744073709551614", "0", "0")]
-    [TestCase("int left=2147483647,right=2147483647; while(left>0||right>0) { if(left>0) left-=2147483647; else right/=2147483647; }", "3", "0", "0")]
+    [TestCase(
+        "long left=9223372036854775807L,right=9223372036854775807L; while(left>0||right>0) { if(left>0) left--; else right--; }",
+        "18446744073709551614",
+        "0",
+        "0"
+    )]
+    [TestCase(
+        "int left=2147483647,right=2147483647; while(left>0||right>0) { if(left>0) left-=2147483647; else right/=2147483647; }",
+        "3",
+        "0",
+        "0"
+    )]
     [TestCase("int left=2,right=3; while(left>0||right>0) { if(left>0) { left--; } else { right--; } }", "5", "0", "0")]
-    [TestCase("int left=5,right=4; while(left>0||right>0) { if(left>0) { var a=new int[2]; left-=2; } else { var b=new int[3]; right--; } }", "7", "7", "18")]
+    [TestCase(
+        "int left=5,right=4; while(left>0||right>0) { if(left>0) { var a=new int[2]; left-=2; } else { var b=new int[3]; right--; } }",
+        "7",
+        "7",
+        "18"
+    )]
     [TestCase("int left=8,right=9; while(left>0||right>0) { if(left>0) { left/=2; } else { right/=3; } }", "7", "0", "0")]
     [TestCase("int left=-2,right=3; while(left>0||right>0) { if(left>0) { left--; } else { right--; } }", "3", "0", "0")]
     [TestCase("int left=3,right=-2; while(left>0||right>0) { if(left>0) { left--; } else { right--; } }", "3", "0", "0")]
     [TestCase("int left=-2,right=-3; while(left>0||right>0) { if(left>0) { left--; } else { right--; } }", "0", "0", "0")]
     [TestCase("long left=2; int right=3; while(left>0||right>0) { if(left>0) { left--; } else { right--; } }", "5", "0", "0")]
-    [TestCase("int left=n,right=n; while(left>0||right>0) { if(left>0) { left--; } else { right--; } }", "(max(0, n) + max(0, n))", "0", "0")]
-    [TestCase("int left=2,right=1; while(left>0||right>0) { if(left>0) { for(int j=0;j<3;j++) {} left--; } else { right--; } }", "9", "0", "0")]
+    [TestCase(
+        "int left=n,right=n; while(left>0||right>0) { if(left>0) { left--; } else { right--; } }",
+        "(max(0, n) + max(0, n))",
+        "0",
+        "0"
+    )]
+    [TestCase(
+        "int left=2,right=1; while(left>0||right>0) { if(left>0) { for(int j=0;j<3;j++) {} left--; } else { right--; } }",
+        "9",
+        "0",
+        "0"
+    )]
     [TestCase("int left=2,right=3; while(left>0||right>0) if(left>0) left--; else right--;", "5", "0", "0")]
     [TestCase("int i=0; while(i<5) { var a=new int[2]; i+=2; }", "3", "3", "6")]
     [TestCase("int i=0; while(i<5) { i+=(int)1.5m; }", "5", "0", "0")]
@@ -57,7 +82,9 @@ public sealed partial class ResourceBoundsTests
         ArgumentNullException.ThrowIfNull(loops);
         ArgumentNullException.ThrowIfNull(arrays);
         ArgumentNullException.ThrowIfNull(elements);
+
         var result = Analyze(body);
+
         Assert.That(result.Proven, Is.True, result.UnknownReason);
         using (Assert.EnterMultipleScope())
         {
@@ -80,8 +107,14 @@ public sealed partial class ResourceBoundsTests
     [TestCase("int left=2,right=3; while(left>0||right>0) { if(left>0) left/=1; else right--; }", "UnprovedLoopProgress")]
     [TestCase("int left=2,right=3; while((left>0)|(right>0)) { if(left>0) left--; else right--; }", "UnsupportedLoop")]
     [TestCase("int left=2,right=3,third=4; while(left>0||right>0||third>0) { if(left>0) left--; else right--; }", "UnsupportedPhaseGuard")]
-    [TestCase("int left=2,right=3; while(left>0||right>0) { if(left>0) { continue; left--; } else right--; }", "UnsupportedOperation:Branch")]
-    [TestCase("int left=2,right=3; while(left>0||right>0) { if(left>0) left-=unchecked((int)2147483648L); else right--; }", "UnprovedLoopProgress")]
+    [TestCase(
+        "int left=2,right=3; while(left>0||right>0) { if(left>0) { continue; left--; } else right--; }",
+        "UnsupportedOperation:Branch"
+    )]
+    [TestCase(
+        "int left=2,right=3; while(left>0||right>0) { if(left>0) left-=unchecked((int)2147483648L); else right--; }",
+        "UnprovedLoopProgress"
+    )]
     [TestCase("int i=-1; while(i<n) { i++; }", "UnsupportedLoopStart")]
     [TestCase("int i=n; while(i<10) { i++; }", "UnsupportedLoopStart")]
     [TestCase("int i=0; while(i<n) { i+=2; }", "LoopCounterMayOverflow")]
@@ -123,14 +156,15 @@ public sealed partial class ResourceBoundsTests
     [TestCase("for(int i=0,j=0;i<5;i++) {}", "UnsupportedLoop")]
     [TestCase("int i=0; for(;i<5;i++) {}", "UnsupportedLoop")]
     [TestCase("for(uint i=0;i<5;i++) {}", "UnsupportedLoop")]
-
     [TestCase("int i=0; while(i<5) { i+=(int)0.5f; }", "UnprovedLoopProgress")]
     [TestCase("for(int i=0;i<5;i+=(int)0.5m) {}", "UnsupportedLoop")]
     public void UnprovedGeneralizedLoopShapesAbstain(string body, string reason)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(reason);
+
         var result = Analyze(body);
+
         Assert.That(result.Proven, Is.False);
         Assert.That(result.UnknownReason, Is.EqualTo(reason));
         Assert.That(result.Bounds, Is.Null);
@@ -143,17 +177,26 @@ public sealed partial class ResourceBoundsTests
     [TestCase("for(int i=0;i<5;i+=1.5) {}")]
     [TestCase("int i=0; while(i<5) { i+=0.5f; }")]
     [TestCase("for(int i=0;i<5;i+=0.5m) {}")]
-    public void BrokenEditorLoopsCannotPublishExecutableBounds(string body)
+    public async Task BrokenEditorLoopsCannotPublishExecutableBounds(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        var compilation = AnalyzerTestHost.CreateCompilation(
-            "public static class C { public static void M() { " + body + " } }", []);
+
+        var compilation = AnalyzerTestHost.CreateCompilation("public static class C { public static void M() { " + body + " } }", []);
+
         Assert.That(compilation.GetDiagnostics().Any(static diagnostic => diagnostic.Id == "CS0266"), Is.True);
+
         var tree = compilation.SyntaxTrees.Single();
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var model = compilation.GetSemanticModel(tree);
-        var result = ResourceBoundsAnalysis.Analyze((IMethodSymbol)model.GetDeclaredSymbol(method)!,
-            model.GetOperation(method.Body!), TestContext.CurrentContext.CancellationToken);
+        var result = ResourceBoundsAnalysis.Analyze(
+            (IMethodSymbol)model.GetDeclaredSymbol(method)!,
+            model.GetOperation(method.Body!),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Proven, Is.False);
         Assert.That(result.UnknownReason, Is.Not.Null.And.Not.Empty);
         Assert.That(result.Bounds, Is.Null);
@@ -165,8 +208,10 @@ public sealed partial class ResourceBoundsTests
     {
         var left = opaqueLeft ? "int observed=System.Math.Abs(left);" : "var a=new int[2];";
         var right = opaqueLeft ? "var b=new int[3];" : "int observed=System.Math.Abs(right);";
-        var result = Analyze("int left=2,right=3; while(left>0||right>0) { if(left>0) { " + left +
-            " left--; } else { " + right + " right--; } }");
+        var result = Analyze(
+            "int left=2,right=3; while(left>0||right>0) { if(left>0) { " + left + " left--; } else { " + right + " right--; } }"
+        );
+
         Assert.That(result.Proven, Is.False);
         Assert.That(result.UnknownReason, Is.EqualTo("OpaqueCall"));
         Assert.That(result.Bounds, Is.Null);
@@ -179,11 +224,18 @@ public sealed partial class ResourceBoundsTests
         {
             for (int stride = 1; stride <= 6; stride++)
             {
-                int up = 0, down = 0, grow = 0, shrink = 0;
+                int up = 0,
+                    down = 0,
+                    grow = 0,
+                    shrink = 0;
                 for (int i = 2; i < end; i += stride)
-                { up++; }
+                {
+                    up++;
+                }
                 for (int i = end; i > 1; i -= stride)
-                { down++; }
+                {
+                    down++;
+                }
                 var upResult = Analyze($"for (int i=2; i<{end}; i+={stride}) {{}}");
                 var downResult = Analyze($"for (int i={end}; i>1; i-={stride}) {{}}");
                 Assert.That(upResult.Proven, Is.True, upResult.UnknownReason);
@@ -196,18 +248,28 @@ public sealed partial class ResourceBoundsTests
                 Assert.That(whileDownResult.Proven, Is.True, whileDownResult.UnknownReason);
                 Assert.That(whileUpResult.Bounds!.LoopIterations.Constant, Is.EqualTo(new System.Numerics.BigInteger(up)));
                 Assert.That(whileDownResult.Bounds!.LoopIterations.Constant, Is.EqualTo(new System.Numerics.BigInteger(down)));
-                int remaining = end, drained = 0;
+                int remaining = end,
+                    drained = 0;
                 while (remaining > 0)
-                { drained++; remaining -= stride; }
+                {
+                    drained++;
+                    remaining -= stride;
+                }
                 var whileResult = Analyze($"int remaining={end}; while(remaining>0) {{ remaining-={stride}; }}");
                 Assert.That(whileResult.Proven, Is.True, whileResult.UnknownReason);
                 Assert.That(whileResult.Bounds!.LoopIterations.Constant, Is.EqualTo(new System.Numerics.BigInteger(drained)));
                 if (stride == 1)
-                { continue; }
+                {
+                    continue;
+                }
                 for (int i = 1; i < end; i *= stride)
-                { grow++; }
+                {
+                    grow++;
+                }
                 for (int i = end; i > 0; i /= stride)
-                { shrink++; }
+                {
+                    shrink++;
+                }
                 var growResult = Analyze($"for (int i=1; i<{end}; i*={stride}) {{}}");
                 var shrinkResult = Analyze($"for (int i={end}; i>0; i/={stride}) {{}}");
                 Assert.That(growResult.Proven, Is.True, growResult.UnknownReason);
@@ -220,6 +282,7 @@ public sealed partial class ResourceBoundsTests
             }
         }
     }
+
     [TestCase(false)]
     [TestCase(true)]
     public void PhasedBoundsMatchIndependentCounterExecutions(bool divide)
@@ -229,7 +292,11 @@ public sealed partial class ResourceBoundsTests
         {
             for (int rightStart = -2; rightStart <= 7; rightStart++)
             {
-                int left = leftStart, right = rightStart, entries = 0, arrays = 0, elements = 0;
+                int left = leftStart,
+                    right = rightStart,
+                    entries = 0,
+                    arrays = 0,
+                    elements = 0;
                 while (left > 0 || right > 0)
                 {
                     Assert.That(++entries, Is.LessThan(100));
@@ -247,7 +314,9 @@ public sealed partial class ResourceBoundsTests
                 }
                 var leftUpdate = divide ? "left/=2;" : "left-=2;";
                 var rightUpdate = divide ? "right/=3;" : "right-=3;";
-                var result = Analyze($"int left={leftStart},right={rightStart}; while(left>0||right>0) {{ if(left>0) {{ var a=new int[2]; {leftUpdate} }} else {{ var b=new int[3]; {rightUpdate} }} }}");
+                var result = Analyze(
+                    $"int left={leftStart},right={rightStart}; while(left>0||right>0) {{ if(left>0) {{ var a=new int[2]; {leftUpdate} }} else {{ var b=new int[3]; {rightUpdate} }} }}"
+                );
                 Assert.That(result.Proven, Is.True, result.UnknownReason);
                 Assert.That(result.Bounds!.LoopIterations.Constant, Is.EqualTo(new System.Numerics.BigInteger(entries)));
                 Assert.That(result.Bounds.Arrays.Constant, Is.EqualTo(new System.Numerics.BigInteger(arrays)));
@@ -255,6 +324,7 @@ public sealed partial class ResourceBoundsTests
                 checkedExecutions++;
             }
         }
+
         Assert.That(checkedExecutions, Is.EqualTo(100));
     }
 }

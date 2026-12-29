@@ -3,14 +3,9 @@ using SharpProof.Ir;
 
 namespace SharpProof.Specs;
 
-// One notification construction with a preexisting message and stable dispatch list.
-// Input exceptions/dispatches, resource initialization, lazy property views and
-// event subscribers belong to separate allocation components.
 internal static class ResourceTaskFaultNotificationCatalog
 {
     internal const string Model = "task-fault-notification-storage-v2";
-    // Standard holder lifecycle only: no external finalization registration,
-    // resurrection, runtime mutation, resource initialization or event work.
     internal const string LifecycleModel = "task-join-closed-fault-notification-prefixes-v1";
     internal const string LifecycleSource = ResourceTaskFaultCarrierCatalog.HolderSource;
     internal const string FaultRecordSource = ResourceTaskFaultCarrierCatalog.TaskSource;
@@ -25,7 +20,6 @@ internal static class ResourceTaskFaultNotificationCatalog
          ResourceStorageKind.Reference, ResourceStorageKind.Reference, ResourceStorageKind.Reference,
          ResourceStorageKind.Reference, ResourceStorageKind.Reference, ResourceStorageKind.NativeInteger,
          ResourceStorageKind.NativeInteger, ResourceStorageKind.Word32, ResourceStorageKind.Word32];
-    // Both the array and the initially null lazy ReadOnlyCollection view have slots.
     internal static ImmutableArray<ResourceStorageKind> AggregateFields { get; } =
         [.. ExceptionFields, ResourceStorageKind.Reference, ResourceStorageKind.Reference];
     internal static ImmutableArray<ResourceStorageKind> EventFields { get; } =

@@ -17,28 +17,44 @@ public sealed class CompilerSpecificationScalarDomainWorkflowTests
     [TestCase("uint", 17U, false, 0)]
     [TestCase("double", 1.25, false, 0)]
     [TestCase("string", "text", false, 0)]
-    public void ActualEmittedSignaturesRetainTheSpecificationScalarDomain(
-        string sourceType, object value, bool admitted, int width)
+    public void ActualEmittedSignaturesRetainTheSpecificationScalarDomain(string sourceType, object value, bool admitted, int width)
     {
-        System.ArgumentNullException.ThrowIfNull(sourceType);
+        ArgumentNullException.ThrowIfNull(sourceType);
+
         value = value ?? throw new ArgumentNullException(nameof(value));
         var expectedRuntimeType = value.GetType();
-        var compilation = AnalyzerTestHost.CreateCompilation(
-            $$"""
-            public static class ScalarDomainProbe {
-                public static {{sourceType}} Identity({{sourceType}} value) => value;
-            }
-            """, []).WithAssemblyName("ScalarDomain_" + sourceType);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var compilation = AnalyzerTestHost
+            .CreateCompilation(
+                $$"""
+                public static class ScalarDomainProbe {
+                    public static {{sourceType}} Identity({{sourceType}} value) => value;
+                }
+                """,
+                []
+            )
+            .WithAssemblyName("ScalarDomain_" + sourceType);
+
+        CompilationAssert.NoErrors(compilation);
+
         var image = AnalyzerTestHost.EmitImage(compilation);
+
         Assert.That(image, Is.Not.Empty);
-        var method = (IMethodSymbol)compilation.GetTypeByMetadataName("ScalarDomainProbe")!
-            .GetMembers("Identity").Single();
-        var runtimeMethod = System.Reflection.Assembly.Load((image).ToArray())
-            .GetType("ScalarDomainProbe", throwOnError: true)!.GetMethod("Identity")!;
+
+        var method = (IMethodSymbol)compilation.GetTypeByMetadataName("ScalarDomainProbe")!.GetMembers("Identity").Single();
+        var runtimeMethod = System
+            .Reflection.Assembly.Load((image).ToArray())
+            .GetType("ScalarDomainProbe", throwOnError: true)!
+            .GetMethod("Identity")!;
         object? runtimeValue = null;
-        Assert.DoesNotThrow((Action)(() => { runtimeValue = runtimeMethod.Invoke(null, [value]); }));
+
+        Assert.DoesNotThrow(
+            (Action)(
+                () =>
+                {
+                    runtimeValue = runtimeMethod.Invoke(null, [value]);
+                }
+            )
+        );
         using (Assert.EnterMultipleScope())
         {
             Assert.That(runtimeMethod.ReturnType, Is.EqualTo(expectedRuntimeType));
@@ -46,15 +62,21 @@ public sealed class CompilerSpecificationScalarDomainWorkflowTests
             Assert.That(method.Parameters, Has.Length.EqualTo(1));
             Assert.That(SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, method.ReturnType), Is.True);
         }
+
         var factory = new IrFactory();
         var mapped = CompilerSpecificationScalarDomain.MapType(factory, method.ReturnType);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(mapped.IsDefault, Is.EqualTo(!admitted));
-            Assert.That(CompilerSpecificationScalarDomain.MatchesType(method.ReturnType, IrTypeKind.Boolean),
-                Is.EqualTo(sourceType == "bool"));
-            Assert.That(CompilerSpecificationScalarDomain.MatchesType(method.ReturnType, IrTypeKind.Integer),
-                Is.EqualTo(sourceType is "int" or "long"));
+            Assert.That(
+                CompilerSpecificationScalarDomain.MatchesType(method.ReturnType, IrTypeKind.Boolean),
+                Is.EqualTo(sourceType == "bool")
+            );
+            Assert.That(
+                CompilerSpecificationScalarDomain.MatchesType(method.ReturnType, IrTypeKind.Integer),
+                Is.EqualTo(sourceType is "int" or "long")
+            );
             Assert.That(CompilerSpecificationScalarDomain.MatchesType(method.ReturnType, IrTypeKind.String), Is.False);
         }
         if (admitted)

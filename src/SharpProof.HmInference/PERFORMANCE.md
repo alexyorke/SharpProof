@@ -36,10 +36,10 @@ conditions for comparisons.
 
 ## Reproduce and compare
 
-Run from the repository root through the canonical tooling wrapper:
+Run from the repository root in the CI image (`docker build -t sharpproof-ci .`):
 
 ```powershell
-./eng/scripts/Invoke-SharpProof.ps1 dev src/SharpProof.HmInference/benchmark-solution.sh -EnvironmentId local-profile-a
+docker run --rm -v "${PWD}:/workspace" sharpproof-ci bash src/SharpProof.HmInference/benchmark-solution.sh -EnvironmentId local-profile-a
 ```
 
 This builds the CLI in a private container workspace and exports JSON and logs
@@ -52,7 +52,7 @@ For a subsequent build on the same environment, preserve the first report, then
 use a new label and its absolute container-visible comparison path:
 
 ```powershell
-./eng/scripts/Invoke-SharpProof.ps1 dev src/SharpProof.HmInference/benchmark-solution.sh -EnvironmentId local-profile-a -Label solution-candidate -Compare /workspace/SharpProof/artifacts/hm-inference/solution-baseline.json
+docker run --rm -v "${PWD}:/workspace" sharpproof-ci bash src/SharpProof.HmInference/benchmark-solution.sh -EnvironmentId local-profile-a -Label solution-candidate -Compare /workspace/artifacts/hm-inference/solution-baseline.json
 ```
 
 Comparisons require equal declared environment, SDK, platform, architecture,

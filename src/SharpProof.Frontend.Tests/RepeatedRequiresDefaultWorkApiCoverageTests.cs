@@ -17,20 +17,36 @@ public sealed class RepeatedRequiresDefaultWorkApiCoverageTests
 {
     [TestCase(8, 2, false)]
     [TestCase(100, 24, true)]
-    public void ActualRepeatedRequiresImportsRetainTheDefaultWorkBoundary(int clauses, int calls, bool limited)
+    public async Task ActualRepeatedRequiresImportsRetainTheDefaultWorkBoundary(int clauses, int calls, bool limited)
     {
-        var requirements = string.Join(" ", Enumerable.Range(0, clauses).Select(i =>
-            "SharpProof.Attributes.Contract.Requires(value >= " + i.ToString(CultureInfo.InvariantCulture) + ");"));
+        var requirements = string.Join(
+            " ",
+            Enumerable
+                .Range(0, clauses)
+                .Select(i => "SharpProof.Attributes.Contract.Requires(value >= " + i.ToString(CultureInfo.InvariantCulture) + ");")
+        );
         var invocations = string.Join(" ", Enumerable.Repeat("value = Helper(value);", calls));
-        var source = "public static class Subject { public static int Target(int value) { " + invocations +
-            " return value; } public static int Helper(int value) { " + requirements + " return value + 1; } }";
+        var source =
+            "public static class Subject { public static int Target(int value) { "
+            + invocations
+            + " return value; } public static int Helper(int value) { "
+            + requirements
+            + " return value + 1; } }";
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "requires-import-work.cs");
-        var compilation = CSharpCompilation.Create("RequiresImportWorkSubject", [tree], TestMetadataReferences.WithSharpProof,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var compilation = CSharpCompilation.Create(
+            "RequiresImportWorkSubject",
+            [tree],
+            TestMetadataReferences.WithSharpProof,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
+        );
+
+        CompilationAssert.NoErrors(compilation);
+
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+
+        CompilationAssert.EmitSucceeded(emitted);
+
         var load = new AssemblyLoadContext("RequiresImportWorkSubject", isCollectible: true);
         try
         {
@@ -39,7 +55,10 @@ public sealed class RepeatedRequiresDefaultWorkApiCoverageTests
             Assert.That(runtime.GetMethod("Target")!.Invoke(null, [5000]), Is.EqualTo(5000 + calls));
             Assert.That(runtime.GetMethod("Helper")!.Invoke(null, [5000]), Is.EqualTo(5001));
             var model = compilation.GetSemanticModel(tree);
-            var declarations = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
+            var declarations = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+                .DescendantNodes()
+                .OfType<MethodDeclarationSyntax>()
+                .ToImmutableArray();
             var target = declarations.Single(d => d.Identifier.ValueText == "Target");
             var helper = declarations.Single(d => d.Identifier.ValueText == "Helper");
             Assert.That(target.DescendantNodes().OfType<InvocationExpressionSyntax>().Count(), Is.EqualTo(calls));
@@ -54,7 +73,7 @@ public sealed class RepeatedRequiresDefaultWorkApiCoverageTests
             var preparedCount = 0;
             bool Prepare(TotalLoweringContext candidate)
             {
-                System.ArgumentNullException.ThrowIfNull(candidate);
+                ArgumentNullException.ThrowIfNull(candidate);
                 preparedCount++;
                 Assert.That(candidate.Factory, Is.SameAs(factory));
                 Assert.That(SymbolEqualityComparer.Default.Equals(candidate.Target, helperSymbol), Is.True);
@@ -62,14 +81,22 @@ public sealed class RepeatedRequiresDefaultWorkApiCoverageTests
                 Assert.That(binding.IsSuccess, Is.True);
                 Assert.That(binding.Clauses, Has.Length.EqualTo(clauses));
                 Assert.That(binding.Clauses.All(c => c.Kind == BoundContractKind.Requires), Is.True);
-                candidate.SourceCallPreconditions = [.. binding.Clauses.Select(c =>
-                    new TotalSourcePrecondition(c.Value, c.SafeCondition, c.SourceOperation))];
+                candidate.SourceCallPreconditions =
+                [
+                    .. binding.Clauses.Select(c => new TotalSourcePrecondition(c.Value, c.SafeCondition, c.SourceOperation)),
+                ];
                 var exactHelper = RoslynProgramLowering.LowerCandidate(helperGraph, candidate);
                 Assert.That(candidate.Compilation, Is.SameAs(compilation));
                 Assert.That(exactHelper.IsExact, Is.True);
                 Assert.That(exactHelper.ConstructionLimitExceeded, Is.False);
-                var replay = new IrProgramInterpreter(factory).Execute(exactHelper.Program,
-                    ImmutableDictionaryCapture.Create(candidate.Parameters, p => p.Entry, p => factory.CreateIntegerValue(factory.GetVariableInfo(p.Entry).Type, 5000)));
+                var replay = new IrProgramInterpreter(factory).Execute(
+                    exactHelper.Program,
+                    ImmutableDictionaryCapture.Create(
+                        candidate.Parameters,
+                        p => p.Entry,
+                        p => factory.CreateIntegerValue(factory.GetVariableInfo(p.Entry).Type, 5000)
+                    )
+                );
                 Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
                 Assert.That(replay.ConsumedApproximation, Is.False);
                 Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(5001)));
@@ -82,21 +109,26 @@ public sealed class RepeatedRequiresDefaultWorkApiCoverageTests
             Assert.That(session.IsActive(helperSymbol), Is.False);
             Assert.That(lowered.ConstructionLimitExceeded, Is.EqualTo(limited));
             Assert.That(lowered.IsExact, Is.EqualTo(!limited));
-            TestContext.WriteLine($"actual work result clauses={clauses}; calls={calls}; prepared={preparedCount}; reason={lowered.Classification.Abstention}; markers={lowered.CallPreconditions.Count}");
+            TestContext.Out.WriteLine(
+                $"actual work result clauses={clauses}; calls={calls}; prepared={preparedCount}; reason={lowered.Classification.Abstention}; markers={lowered.CallPreconditions.Count}"
+            );
             if (!limited)
             {
                 Assert.That(preparedCount, Is.EqualTo(calls));
                 Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.None));
                 Assert.That(lowered.CallPreconditions, Has.Count.EqualTo(clauses * calls));
-                var replay = new IrProgramInterpreter(factory).Execute(lowered.Program,
-                    ImmutableDictionaryCapture.Create(context.Parameters, p => p.Entry, p => factory.CreateIntegerValue(factory.GetVariableInfo(p.Entry).Type, 5000)));
+                var replay = new IrProgramInterpreter(factory).Execute(
+                    lowered.Program,
+                    ImmutableDictionaryCapture.Create(
+                        context.Parameters,
+                        p => p.Entry,
+                        p => factory.CreateIntegerValue(factory.GetVariableInfo(p.Entry).Type, 5000)
+                    )
+                );
                 Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
                 Assert.That(replay.ConsumedApproximation, Is.False);
                 Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(5000 + calls)));
             }
-            // The resource-limited result is never replayed. Every distinct
-            // real Requires and call participates in this raw importer API;
-            // the production4096 work allowance is unchanged.
         }
         finally
         {

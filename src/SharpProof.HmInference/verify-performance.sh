@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 output=$(realpath "$1")
-evidence=/workspace/SharpProof/artifacts/hm-inference
+evidence="$HM_EVIDENCE"
 source_commit=${SHARPPROOF_HM_SOURCE_COMMIT:-verification}
 script=src/SharpProof.HmInference/benchmark-solution.ps1
 common=(-Cli "$output" -SourceCommit "$source_commit" -Evidence "$evidence" -Projects 2 -Replicas 1 -Samples 1 -EnvironmentId verification-only)

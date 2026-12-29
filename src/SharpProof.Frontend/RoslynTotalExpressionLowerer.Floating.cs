@@ -1,13 +1,11 @@
 namespace SharpProof.Frontend;
 
-// Built-in float and double operators. IEEE 754 operations never throw and run
-// no user code, so once their operands are evaluated in order the result is an
-// unknown value. Equality was lowered before the rest and stays admitted
-// everywhere; the others are admitted like any newer extension.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    private static bool IsNonThrowingOpaqueOperator(IOperation operation)
+    private bool IsNonThrowingOpaqueOperator(IOperation operation)
     {
+        if (AllowOpaqueCalls && CSharpOperationSemantics.IsNativeBitwiseOperation(operation))
+        { return true; }
         return operation switch
         {
             IBinaryOperation binary => CSharpOperationSemantics.IsFloatingBinary(binary) ||
@@ -17,8 +15,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         };
     }
 
-    // A direct getter can read a floating-point element of its own inline
-    // storage. Its value is opaque, but the index and bounds fault are not.
     private TotalBodyValue? InlineArrayRead(IInlineArrayAccessOperation access, IrBlockId block, int depth)
     {
         if (!AllowOpaqueCalls || RootBody?.Invoke() != true || InConstructionInitializer?.Invoke() == true ||
@@ -45,7 +41,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(Unknown(access, normal, _context.Type(access.Type)), normal, FrontendSubsetClassification.Exact);
     }
 
-    // A fresh value of the type, about which nothing is assumed.
     private IrVariableTerm Unknown(IOperation operation, IrBlockId block, IrTypeId type)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -58,6 +53,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalScalarRule IncrementRule(IIncrementOrDecrementOperation operation, IrTerm old, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (AllowOpaqueCalls && operation is
+            {
+                IsLifted: false, OperatorMethod: null,
+                Type: { IsNativeIntegerType: true, SpecialType: SpecialType.System_IntPtr or SpecialType.System_UIntPtr } type,
+                Target.Type: { IsNativeIntegerType: true } target
+            } && type.SpecialType == target.SpecialType && old.Type == _context.Type(type))
+        {
+            // The opaque value may be at an endpoint on either supported pointer width.
+            ImmutableArray<TotalThrow> faults = operation.IsChecked
+                ? [new(IrExceptionKind.Overflow, Unknown(operation, block))]
+                : [];
+            return new(Unknown(operation, block, old.Type), faults, FrontendSubsetClassification.Exact);
+        }
         if (CSharpOperationSemantics.IsDecimalIncrement(operation))
         { return DecimalRule(operation, old.Type, [IrExceptionKind.Overflow], block); }
         return CSharpOperationSemantics.IsFloatingIncrement(operation)
@@ -68,6 +76,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalScalarRule CompoundRule(ICompoundAssignmentOperation operation, IrTerm old, IrTerm right, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (AllowOpaqueCalls && NativeCompoundRule(operation, old, right, block) is { } native)
+        { return native; }
         if (CSharpOperationSemantics.IsDecimalCompound(operation, AllowOpaqueCalls))
         { return DecimalRule(operation, old.Type, CSharpOperationSemantics.DecimalFaults(operation.OperatorKind, operation.Value), block); }
         return CSharpOperationSemantics.IsFloatingCompound(operation, AllowOpaqueCalls)
@@ -75,8 +85,42 @@ internal sealed partial class RoslynTotalExpressionLowerer
             : CSharpOperationSemantics.Compound(_factory, operation, old, right, _context.Compilation?.Options.CheckOverflow);
     }
 
-    // `x is < 0 or > 1` over a float, a double or a decimal, whose comparisons
-    // never throw: the value is evaluated and the match is unknown.
+    private TotalScalarRule? NativeCompoundRule(ICompoundAssignmentOperation operation, IrTerm old, IrTerm right, IrBlockId block)
+    {
+        if (operation is not
+            {
+                IsLifted: false, OperatorMethod: null, InConversion.IsIdentity: true, OutConversion.IsIdentity: true,
+                Target.Type: { IsNativeIntegerType: true, SpecialType: SpecialType.System_IntPtr or SpecialType.System_UIntPtr } target,
+                Value.Type: { } operand
+            } || operation.Type?.SpecialType != target.SpecialType || old.Type != _context.Type(target) ||
+            right.Type != _context.Type(operand) || (CSharpOperationSemantics.IsShift(operation.OperatorKind)
+                ? operand.SpecialType != SpecialType.System_Int32
+                : operand.SpecialType != target.SpecialType))
+        { return null; }
+
+        // The native operands are opaque, so preserve each possible fault before writing the updated value.
+        ImmutableArray<TotalThrow> faults;
+        switch (operation.OperatorKind)
+        {
+            case BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply:
+                faults = operation.IsChecked ? [new(IrExceptionKind.Overflow, Unknown(operation, block))] : [];
+                break;
+            case BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder:
+                var zero = new TotalThrow(IrExceptionKind.DivideByZero, Unknown(operation, block));
+                faults = target.SpecialType == SpecialType.System_IntPtr
+                    ? [zero, new(IrExceptionKind.Overflow, Unknown(operation, block))]
+                    : [zero];
+                break;
+            case BinaryOperatorKind.And or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr:
+            case BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift or BinaryOperatorKind.UnsignedRightShift:
+                faults = [];
+                break;
+            default:
+                return null;
+        }
+        return new(Unknown(operation, block, old.Type), faults, FrontendSubsetClassification.Exact);
+    }
+
     private TotalBodyValue? FloatingPattern(IIsPatternOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));

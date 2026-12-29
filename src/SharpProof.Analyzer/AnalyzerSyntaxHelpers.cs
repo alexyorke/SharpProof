@@ -2,8 +2,6 @@ namespace SharpProof.Analyzer;
 
 internal static class AnalyzerSyntaxHelpers
 {
-    // Roslyn lists arguments in evaluation order. Read the first two parameters
-    // in declaration order, skipping the extension receiver in either call syntax.
     internal static (IArgumentOperation? First, IArgumentOperation? Second) FirstTwoArguments(IInvocationOperation invocation)
     {
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));

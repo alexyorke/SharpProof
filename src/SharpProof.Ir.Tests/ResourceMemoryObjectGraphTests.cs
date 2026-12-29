@@ -15,7 +15,10 @@ public sealed class ResourceMemoryObjectGraphTests
         var factory = new IrFactory();
         var node = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Node");
         factory.RegisterClosedClassReferenceType(node, null);
-        factory.RegisterObjectStorageType(node, shared ? [ResourceStorageKind.Reference, ResourceStorageKind.Reference] : [ResourceStorageKind.Reference]);
+        factory.RegisterObjectStorageType(
+            node,
+            shared ? [ResourceStorageKind.Reference, ResourceStorageKind.Reference] : [ResourceStorageKind.Reference]
+        );
         var array = factory.GetOrCreateSequenceType(factory.IntegerType);
         var first = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType, IrFieldSites.Prefix + "first", array, false);
         var second = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType, IrFieldSites.Prefix + "second", array, false);
@@ -25,12 +28,29 @@ public sealed class ResourceMemoryObjectGraphTests
         var child = factory.CreateVariable("child", array);
         builder.Allocate(entry, factory.CreateOperation(), node, root);
         builder.Allocate(entry, factory.CreateOperation(), array, child, factory.Integer(1));
-        builder.FieldStore(entry, factory.CreateOperation(), IrWriteRegion.Field, factory.Cast(factory.ObjectType, factory.Variable(root)), first, factory.Variable(child));
+        builder.FieldStore(
+            entry,
+            factory.CreateOperation(),
+            IrWriteRegion.Field,
+            factory.Cast(factory.ObjectType, factory.Variable(root)),
+            first,
+            factory.Variable(child)
+        );
         if (shared)
-        { builder.FieldStore(entry, factory.CreateOperation(), IrWriteRegion.Field, factory.Cast(factory.ObjectType, factory.Variable(root)), second, factory.Variable(child)); }
+        {
+            builder.FieldStore(
+                entry,
+                factory.CreateOperation(),
+                IrWriteRegion.Field,
+                factory.Cast(factory.ObjectType, factory.Variable(root)),
+                second,
+                factory.Variable(child)
+            );
+        }
         builder.Return(entry, factory.CreateOperation(), factory.Variable(root));
         var program = builder.Build();
         var result = ResourceMemoryProgram.Evaluate(program, Layout, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(Observed(program).Bounds, Is.EqualTo(result.Bounds));
         Assert.That(result.Verified, Is.True, result.UnknownReason);
         Assert.That(result.Bounds, Is.EqualTo(new ResourceMemoryBounds(bytes, bytes, 0, 0, bytes, bytes)));
@@ -60,6 +80,7 @@ public sealed class ResourceMemoryObjectGraphTests
         builder.Return(entry, factory.CreateOperation(), factory.Variable(root));
         var program = builder.Build();
         var result = ResourceMemoryProgram.Evaluate(program, Layout, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(Observed(program).Bounds, Is.EqualTo(result.Bounds));
         Assert.That(result.Bounds, Is.EqualTo(new ResourceMemoryBounds(104, 104, 32, 32, 72, 72)));
     }
@@ -88,6 +109,7 @@ public sealed class ResourceMemoryObjectGraphTests
         builder.Return(entry, factory.CreateOperation(), factory.Variable(saved));
         var program = builder.Build();
         var result = ResourceMemoryProgram.Evaluate(program, Layout, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(result.Verified, Is.True, result.UnknownReason);
         Assert.That(result.Bounds, Is.EqualTo(new ResourceMemoryBounds(96, 96, 64, 64, 32, 32)));
         Assert.That(Observed(program).Bounds, Is.EqualTo(result.Bounds));
@@ -98,21 +120,30 @@ public sealed class ResourceMemoryObjectGraphTests
     {
         var factory = new IrFactory();
         var node = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Node");
+
         Assert.Throws<ArgumentException>((Action)(() => factory.RegisterObjectStorageType(node, [])));
         factory.RegisterClosedClassReferenceType(node, null);
         factory.RegisterObjectStorageType(node, [ResourceStorageKind.Word32, ResourceStorageKind.Reference]);
+
         Assert.That(factory.TryGetObjectStorageType(node, out var fields), Is.True);
         Assert.That(fields, Is.EqualTo(ImmutableArray.Create(ResourceStorageKind.Word32, ResourceStorageKind.Reference)));
         Assert.Throws<ArgumentException>((Action)(() => factory.RegisterObjectStorageType(node, [])));
         Assert.Throws<ArgumentException>((Action)(() => factory.RegisterObjectStorageType(factory.ObjectType, [])));
         Assert.Throws<ArgumentException>((Action)(() => factory.RegisterObjectStorageType(node, default)));
     }
+
     private static ResourceMemoryCheck Observed(IrProgram program)
     {
         ArgumentNullException.ThrowIfNull(program);
         var replay = new ResourceMemoryReplay(program);
         var options = new IrProgramReplayOptions(static _ => null) { CompletedInstructionObserver = replay.Observe };
-        var execution = new IrProgramInterpreter(program.Factory).Execute(program, null, 1000, options, TestContext.CurrentContext.CancellationToken);
+        var execution = new IrProgramInterpreter(program.Factory).Execute(
+            program,
+            null,
+            1000,
+            options,
+            TestContext.CurrentContext.CancellationToken
+        );
         return replay.Complete(execution, Layout, TestContext.CurrentContext.CancellationToken);
     }
 }

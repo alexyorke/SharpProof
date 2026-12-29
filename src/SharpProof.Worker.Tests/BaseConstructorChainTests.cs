@@ -3,11 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// `new D(...)` of a class with source base classes runs, on one object, D's
-// instance initializers, then the base constructor's arguments, the base
-// class's initializers, its own base constructor and its body, then D's
-// body. A base constructor that calls a virtual member of `this`, or a base
-// class declared in metadata, keeps the construction unmodeled.
 [TestFixture]
 public sealed class BaseConstructorChainTests
 {
@@ -193,84 +188,127 @@ public sealed class BaseConstructorChainTests
     [TestCase("protected Parent() { }", true)]
     [TestCase("protected Parent() { throw new System.InvalidOperationException(); }", false)]
     [TestCase("private int value = Fail(); private static int Fail() { throw new System.InvalidOperationException(); }", false)]
-    [TestCase("protected Parent(int n) { }", true,
-        "private int value = 1; [DoesNotThrow] public Child() : this(2) { value = 3; } private Child(int n) : base(n) { value = n; }")]
-    [TestCase("protected Parent() { }", false,
-        "private int value = Fail(); private static int Fail() => throw new System.ArgumentException(); [DoesNotThrow] public Child() { }")]
-    [TestCase("protected Parent() { }", false,
-        "private int value = Fail(); private static int Fail() => throw new System.ArgumentException(); [DoesNotThrow] public Child() : this(0) { } private Child(int n) { }")]
-    [TestCase("protected Parent() { throw new System.InvalidOperationException(); }", false,
-        "private int value = 1; [DoesNotThrow] public Child() : this(0) { } private Child(int n) { value = n; }")]
-    [TestCase("protected Parent() { }", true,
-        "private int value = Fail(); private static int Fail() => throw new System.ArgumentException(); " +
-        "private static int Zero() => 0; [AllowedExceptions(typeof(System.DivideByZeroException))] " +
-        "public Child() : this(1 / Zero()) { } private Child(int n) { }")]
-    public async Task DirectConstructorClaimsAccountForTheBaseCall(string parent, bool proven,
-        string child = "[DoesNotThrow] public Child() { }")
+    [TestCase(
+        "protected Parent(int n) { }",
+        true,
+        "private int value = 1; [DoesNotThrow] public Child() : this(2) { value = 3; } private Child(int n) : base(n) { value = n; }"
+    )]
+    [TestCase(
+        "protected Parent() { }",
+        false,
+        "private int value = Fail(); private static int Fail() => throw new System.ArgumentException(); [DoesNotThrow] public Child() { }"
+    )]
+    [TestCase(
+        "protected Parent() { }",
+        false,
+        "private int value = Fail(); private static int Fail() => throw new System.ArgumentException(); [DoesNotThrow] public Child() : this(0) { } private Child(int n) { }"
+    )]
+    [TestCase(
+        "protected Parent() { throw new System.InvalidOperationException(); }",
+        false,
+        "private int value = 1; [DoesNotThrow] public Child() : this(0) { } private Child(int n) { value = n; }"
+    )]
+    [TestCase(
+        "protected Parent() { }",
+        true,
+        "private int value = Fail(); private static int Fail() => throw new System.ArgumentException(); "
+            + "private static int Zero() => 0; [AllowedExceptions(typeof(System.DivideByZeroException))] "
+            + "public Child() : this(1 / Zero()) { } private Child(int n) { }"
+    )]
+    public async Task DirectConstructorClaimsAccountForTheBaseCall(
+        string parent,
+        bool proven,
+        string child = "[DoesNotThrow] public Child() { }"
+    )
     {
         ArgumentNullException.ThrowIfNull(parent);
         ArgumentNullException.ThrowIfNull(child);
+
         const string source = "using SharpProof.Attributes; public class Parent { ";
-        using var project = new ShadowTestProject(source + parent + " } public sealed class Child : Parent { " + child + " }");
+        using var project = await ShadowTestProject.CreateAsync(
+            source + parent + " } public sealed class Child : Parent { " + child + " }"
+        );
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), string.Join("; ", response.Errors));
+
         var claim = response.Manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.Effect);
         var result = response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
+
         Assert.That(result.Outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // A derived class's initializers run before the base constructor's
-    // arguments; those run before the base class's initializers, which run
-    // before the base body; the derived body runs last. Each step throws a
-    // different exception, so only the right order lets just one escape.
     [TestCase("[AllowedExceptions(typeof(System.ArgumentException))] public static object M() { return new EarlyInitializer(); }", true)]
-    [TestCase("[AllowedExceptions(typeof(System.InvalidOperationException))] public static object M() { return new EarlyInitializer(); }", false)]
+    [TestCase(
+        "[AllowedExceptions(typeof(System.InvalidOperationException))] public static object M() { return new EarlyInitializer(); }",
+        false
+    )]
     [TestCase("[AllowedExceptions(typeof(System.InvalidOperationException))] public static object M() { return new LateBase(); }", true)]
-    [TestCase("[AllowedExceptions(typeof(System.InvalidOperationException))] public static object M(long x) { Contract.Requires(x < 0); return new CheckedLeaf(x); }", true)]
-    [TestCase("[AllowedExceptions(typeof(System.ArgumentException))] public static object M(long x) { Contract.Requires(x < 0); return new CheckedLeaf(x); }", false)]
-    [TestCase("[AllowedExceptions(typeof(System.ArgumentException))] public static object M(long x) { Contract.Requires(x >= 0); return new CheckedLeaf(x); }", true)]
+    [TestCase(
+        "[AllowedExceptions(typeof(System.InvalidOperationException))] public static object M(long x) { Contract.Requires(x < 0); return new CheckedLeaf(x); }",
+        true
+    )]
+    [TestCase(
+        "[AllowedExceptions(typeof(System.ArgumentException))] public static object M(long x) { Contract.Requires(x < 0); return new CheckedLeaf(x); }",
+        false
+    )]
+    [TestCase(
+        "[AllowedExceptions(typeof(System.ArgumentException))] public static object M(long x) { Contract.Requires(x >= 0); return new CheckedLeaf(x); }",
+        true
+    )]
     public async Task ConstructionRunsInCSharpOrder(string member, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // Base constructors run on the new object, so their stores are not effects.
     [TestCase("[EnforcePure] public static long M(long x) { return new Leaf(x).LeafValue; }")]
     [TestCase("[EnforcePure] public static long M() { return new Square().Sides; }")]
     [TestCase("[EnforcePure] public static long M(long x) { return new Grown(x).Value; }")]
     [TestCase("[EnforcePure] public static long M() { return new Implicit().Sum; }")]
-    [TestCase("public static long M(long x) { Contract.Requires(x > -1000 && x < 1000); " +
-        "Contract.Ensures(Contract.Result<long>() == 2 * x + 4); return new Leaf(x).LeafValue; }")]
-    [TestCase("public static long M(long x) { Contract.Requires(x > -1000 && x < 1000); " +
-        "Contract.Ensures(Contract.Result<long>() == 2 * x + 3); return new Leaf(x).MiddleValue; }")]
+    [TestCase(
+        "public static long M(long x) { Contract.Requires(x > -1000 && x < 1000); "
+            + "Contract.Ensures(Contract.Result<long>() == 2 * x + 4); return new Leaf(x).LeafValue; }"
+    )]
+    [TestCase(
+        "public static long M(long x) { Contract.Requires(x > -1000 && x < 1000); "
+            + "Contract.Ensures(Contract.Result<long>() == 2 * x + 3); return new Leaf(x).MiddleValue; }"
+    )]
     [TestCase("public static long M(long x) { Contract.Ensures(Contract.Result<long>() == 5); return new Leaf(x).RootInit; }")]
     [TestCase("public static long M() { Contract.Ensures(Contract.Result<long>() == 4); return new Square().Sides; }")]
-    [TestCase("public static long M(long x) { Contract.Requires(x > -1000 && x < 1000); " +
-        "Contract.Ensures(Contract.Result<long>() == x + 8); return new Grown(x).Value; }")]
+    [TestCase(
+        "public static long M(long x) { Contract.Requires(x > -1000 && x < 1000); "
+            + "Contract.Ensures(Contract.Result<long>() == x + 8); return new Grown(x).Value; }"
+    )]
     [TestCase("public static long M() { Contract.Ensures(Contract.Result<long>() == 8); return new Implicit().Sum; }")]
     [TestCase("public static long M() { Contract.Ensures(Contract.Result<long>() == 0); return new HiddenSlotLeaf().BeforeWrite; }")]
     [TestCase("public static long M() { Contract.Ensures(Contract.Result<long>() == 11); return new HiddenSlotLeaf().Sum; }")]
     public async Task BaseChainsAreProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // Wrong arithmetic over a chain is refuted.
-    [TestCase("public static long M(long x) { Contract.Requires(x > -1000 && x < 1000); " +
-        "Contract.Ensures(Contract.Result<long>() == 2 * x + 5); return new Leaf(x).LeafValue; }")]
+    [TestCase(
+        "public static long M(long x) { Contract.Requires(x > -1000 && x < 1000); "
+            + "Contract.Ensures(Contract.Result<long>() == 2 * x + 5); return new Leaf(x).LeafValue; }"
+    )]
     public async Task WrongClaimsAreRefuted(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // A base constructor's own effects stay effects.
     [TestCase("[EnforcePure] public static long M(long x) { return new Ordered(x).Early; }")]
     [TestCase("[EnforcePure] public static long M(long x) { return new Bumped(x).First; }")]
     [TestCase("[EnforcePure] public static object M(long x) { return new PublishedLeaf(x); }")]
@@ -278,32 +316,35 @@ public sealed class BaseConstructorChainTests
     [TestCase("[EnforcePure] public static object M() { return new FinalizingLeaf(); }")]
     public async Task BaseConstructorEffectsAreNotProvenPure(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
+
         Assert.That((await ResultAsync(member)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // A virtual call in a base constructor runs the derived override; a base
-    // class declared in metadata runs a body that is not modeled.
     [TestCase("public static long M() { Contract.Ensures(Contract.Result<long>() == 1); return new Overriding().Measured; }")]
     [TestCase("public static long M() { Contract.Ensures(Contract.Result<long>() == 2); return new Overriding().Measured; }")]
     [TestCase("public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x); return new Specific(x).Code; }")]
     [TestCase("public static long M() { Contract.Ensures(Contract.Result<long>() == 1); return new IndirectLeaf().Value; }")]
     public async Task UnmodeledBaseConstructorsStayUnknown(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
-        using var project = new ShadowTestProject(Types + "\npublic static class C { " + member + " }\n");
+        ArgumentNullException.ThrowIfNull(member);
+        using var project = await ShadowTestProject.CreateAsync(Types + "\npublic static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
-            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

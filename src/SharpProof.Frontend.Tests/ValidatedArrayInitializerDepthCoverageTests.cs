@@ -15,18 +15,23 @@ public sealed class ValidatedArrayInitializerDepthCoverageTests
 
     [TestCase(253, true)]
     [TestCase(254, false)]
-    public void AdmittedLocalInitializerRetainsTheExistingExpressionDepthBoundary(
-        int conversionCount, bool exact)
+    public void AdmittedLocalInitializerRetainsTheExistingExpressionDepthBoundary(int conversionCount, bool exact)
     {
         var casts = string.Concat(Enumerable.Repeat("(int[])", conversionCount));
         using var subject = TypedProgramSubject.Create(
-            $"int Target(int value) {{ int local = value; return ({casts}new int[] {{ local }})[0]; }}");
+            $"int Target(int value) {{ int local = value; return ({casts}new int[] {{ local }})[0]; }}"
+        );
         foreach (var input in Inputs)
-        { Assert.That(subject.Invoke([input]), Is.EqualTo(input)); }
+        {
+            Assert.That(subject.Invoke([input]), Is.EqualTo(input));
+        }
 
-        var operation = subject.Graph.Blocks.Single(block =>
-            block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Return).BranchValue;
+        var operation = subject
+            .Graph.Blocks.Single(block => block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Return)
+            .BranchValue;
+
         Assert.That(operation, Is.InstanceOf<IArrayElementReferenceOperation>());
+
         var access = (IArrayElementReferenceOperation)operation!;
         IOperation receiver = access.ArrayReference;
         var actualConversions = 0;
@@ -38,16 +43,22 @@ public sealed class ValidatedArrayInitializerDepthCoverageTests
             receiver = conversion.Operand;
             actualConversions++;
         }
+
         Assert.That(actualConversions, Is.EqualTo(conversionCount));
         Assert.That(receiver, Is.InstanceOf<IArrayCreationOperation>());
+
         var creation = (IArrayCreationOperation)receiver;
+
         Assert.That(creation.Initializer!.ElementValues.Single(), Is.InstanceOf<ILocalReferenceOperation>());
         Assert.That(CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation), Is.True);
 
         var lowering = subject.Lower();
+
         Assert.That(lowering.IsExact, Is.EqualTo(exact));
-        Assert.That(lowering.Classification.Abstention,
-            Is.EqualTo(exact ? FrontendAbstention.None : FrontendAbstention.ExpressionDepthLimit));
+        Assert.That(
+            lowering.Classification.Abstention,
+            Is.EqualTo(exact ? FrontendAbstention.None : FrontendAbstention.ExpressionDepthLimit)
+        );
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
         if (exact)
         {

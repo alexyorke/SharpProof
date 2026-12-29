@@ -27,8 +27,6 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsConcreteListStateMember(IMethodSymbol method, ITypeSymbol? knownElement = null)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        // A subclass can replace interface dispatch or hide a public member,
-        // but a bound nonvirtual List member still uses the base List storage.
         return IsListStateMember(method, knownElement) && !method.IsVirtual && method.MethodKind != MethodKind.Constructor &&
             method.ContainingType.OriginalDefinition.GetDocumentationCommentId() == "T:System.Collections.Generic.List`1";
     }

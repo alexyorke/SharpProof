@@ -14,7 +14,8 @@ public sealed class OrdinaryCollectionInitializerCensusWorkflowTests
     public void ActualInitializerAndElementCallsRetainTheirCompilerSourceIdentity(bool initializer)
     {
         var expression = initializer ? "new Items { new Items().Add(1) }.Count" : "new Items().Add(1)";
-        var compilation = AnalyzerGateHost.CreateCompilation("""
+        var compilation = AnalyzerGateHost.CreateCompilation(
+            """
             public sealed class Items : System.Collections.IEnumerable {
                 public int Count => 1;
                 public int Add([SharpProof.Attributes.Positive] int value) => value;
@@ -22,13 +23,21 @@ public sealed class OrdinaryCollectionInitializerCensusWorkflowTests
             }
             public static class Caller {
                 public static int Root() =>
-            """ + expression + "; }");
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            """
+                + expression
+                + "; }"
+        );
+
+        CompilationAssert.NoErrors(compilation);
+
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+
+        CompilationAssert.EmitSucceeded(emitted);
+
         var inventory = new ClaimManifestBuilder(compilation).BuildPotentialCallShadow();
         var calls = inventory.Owners.Single(owner => owner.Method.Name == "Root").Calls;
+
         Assert.That(calls, Has.Length.EqualTo(initializer ? 2 : 1));
         if (initializer)
         {
@@ -40,7 +49,9 @@ public sealed class OrdinaryCollectionInitializerCensusWorkflowTests
         var coverage = CorpusGate.MatchNativeContractCalls(compilation, [], TestContext.CurrentContext.CancellationToken);
 
         Assert.That(coverage.Expected, Is.EqualTo(1));
-        Assert.That(coverage.Failures.Count(failure => failure.StartsWith("DuplicateSourceObligation:", StringComparison.Ordinal)),
-            Is.EqualTo(initializer ? 1 : 0));
+        Assert.That(
+            coverage.Failures.Count(failure => failure.StartsWith("DuplicateSourceObligation:", StringComparison.Ordinal)),
+            Is.EqualTo(initializer ? 1 : 0)
+        );
     }
 }

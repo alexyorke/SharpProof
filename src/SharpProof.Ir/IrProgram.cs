@@ -41,45 +41,23 @@ internal sealed partial class IrProgram
             nameof(id))];
     }
 
-    // A nested result needs a direct allocation on every value-returning
-    // path. A disconnected CFG exit may contain a void return.
-    internal bool HasFreshArrayResult(IrVarId result)
+    // A return must publish the actual value assigned on this path, including
+    // null and aliases of inputs. Freshness follows only from an allocation.
+    internal bool HasAssignedArrayResult(IrVarId result)
     {
         RepositoryParameterGuard.ThrowIfInvalid(result.IsDefault, nameof(result));
-        var found = false;
         foreach (var block in Blocks)
         {
+            // The graph may retain an unreachable, valueless exit. The
+            // normal control-flow checks reject any reachable void return.
             if (block.Terminator is not IrReturnInstruction { Value: not null } returned)
             { continue; }
             var instructions = block.Instructions;
-            if (found || returned.Value is not IrVariableTerm value || value.Variable != result || instructions.Length < 2 ||
-                instructions[instructions.Length - 2] is not IrAssignInstruction { Value: IrVariableTerm source } assign ||
-                assign.Target != result || !IsFreshAllocation(source.Variable, value.Type))
+            if (returned.Value is not IrVariableTerm value || value.Variable != result || instructions.Length < 2 ||
+                instructions[instructions.Length - 2] is not IrAssignInstruction assign || assign.Target != result ||
+                assign.Value is IrVariableTerm source && source.Variable == result)
             { return false; }
-            found = true;
         }
-        return found;
-    }
-
-    private bool IsFreshAllocation(IrVarId variable, IrTypeId type)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(variable.IsDefault, nameof(variable));
-        RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
-        // Lowering can copy the allocation into a local and then capture the
-        // value read from that local. No other copy or reassignment is allowed.
-        for (var copy = 0; copy <= 2; copy++)
-        {
-            var definitions = Blocks.SelectMany(block => block.Instructions)
-                .Where(instruction => IrInstructionFacts.WrittenVariables(instruction).Contains(variable))
-                .Take(2).ToArray();
-            if (definitions.Length != 1)
-            { return false; }
-            if (definitions[0] is IrAllocationInstruction allocation)
-            { return allocation.AllocatedType == type && allocation.Length != null && allocation.InitialValues.IsEmpty; }
-            if (definitions[0] is not IrAssignInstruction { Value: IrVariableTerm value })
-            { return false; }
-            variable = value.Variable;
-        }
-        return false;
+        return true;
     }
 }

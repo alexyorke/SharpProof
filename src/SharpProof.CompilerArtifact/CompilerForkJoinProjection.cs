@@ -3,9 +3,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.CompilerArtifact;
 
-// These compiler-owned children are resource projections, never a replacement
-// for the root callable's functional Total program. No numeric result is
-// published until the native worker checks the children and runtime model.
 internal sealed record CompilerForkJoinArgument(int ParameterOrdinal, int? RootParameterOrdinal, int? Constant);
 
 internal sealed record CompilerForkJoinChild(
@@ -38,8 +35,6 @@ internal sealed record CompilerForkJoinProjection(
 
 internal sealed record CompilerForkJoinProjectionResult(CompilerForkJoinProjection? Projection, string? UnknownReason);
 
-// Compiler-owned metadata shapes, not byte verdicts. A runtime/layout binder
-// and native composition are required before any root storage claim is made.
 internal sealed record CompilerTaskCarrierType(string MetadataName, bool IsValueType, ImmutableArray<ResourceStorageKind> Fields)
 {
     public string MetadataName { get; init; } = RepositoryParameterGuard.NotNull(MetadataName, nameof(MetadataName));
@@ -73,8 +68,6 @@ internal sealed record CompilerTaskCallbackActivation(string RootCallableId, str
 }
 internal sealed record CompilerTaskCallbackActivationCapture(CompilerTaskCallbackActivation? Activations, string? UnknownReason);
 
-// Emitted call-free primitive child bodies, not a bound on CLR/helper frames.
-// The owning module is the same cached emission as the callback forwarders.
 internal sealed record CompilerTaskSourceBodyInventory(string RootCallableId, string ModuleSha256,
     ImmutableArray<int> MethodTokens)
 {
@@ -85,7 +78,6 @@ internal sealed record CompilerTaskSourceBodyInventory(string RootCallableId, st
 }
 internal sealed record CompilerTaskSourceBodyCapture(CompilerTaskSourceBodyInventory? Inventory, string? UnknownReason);
 
-// Source-owned emitted boundary evidence only, not a CLR frame or byte bound.
 internal sealed record CompilerTaskRootExceptionBoundary(string RootCallableId, string ModuleSha256,
     string StateMachineMetadataName, int MethodToken, int TryOffset, int TryLength)
 {

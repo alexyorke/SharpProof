@@ -63,12 +63,11 @@ public sealed class ConditionalAssignmentRequiresRegressionTests
             }
             """,
             "contracts",
-            []);
+            []
+        );
 
         Assert.That(diagnostics, Has.Length.EqualTo(1));
         Assert.That(diagnostics[0].Id, Is.EqualTo("SP0027"));
-        Assert.That(
-            diagnostics[0].GetMessage(CultureInfo.InvariantCulture),
-            Does.Contain("Positive"));
+        Assert.That(diagnostics[0].GetMessage(CultureInfo.InvariantCulture), Does.Contain("Positive"));
     }
 }

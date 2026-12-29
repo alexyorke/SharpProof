@@ -1,11 +1,7 @@
 namespace SharpProof.Worker;
 
-// Passive scalar SSA: every constraint is derived from the owned original
-// instruction, and every predecessor equation is guarded by its own edge.
 internal sealed class PassiveCallableVcBuilder
 {
-    // A successful dereference cannot have used the null arm of an "as"
-    // conversion. Both verification and replay follow the non-null owner.
     internal static IrTerm WriteOwner(IrTerm value)
     {
         ArgumentNullException.ThrowIfNull(value);
@@ -21,7 +17,6 @@ internal sealed class PassiveCallableVcBuilder
     }
 
     internal const int MaximumSteps = 4096;
-    [SuppressMessage("Design", "CA1032", Justification = "Private construction control flow has no public exception contract.")]
     private sealed class ConstructionLimitException : Exception;
     private sealed record Edge(IrTerm Reach, Dictionary<IrVarId, IrTerm> State, IrTerm? PendingException)
     {
@@ -33,24 +28,12 @@ internal sealed class PassiveCallableVcBuilder
         public IrTerm Reach { get; init; } = Reach ?? throw new System.ArgumentNullException(nameof(Reach));
         public Dictionary<IrVarId, IrTerm> State { get; init; } = State ?? throw new System.ArgumentNullException(nameof(State));
     }
-    // The element and field stores made so far in program order, each under
-    // its reach, over the entry contents; forgotten contents are unknown after
-    // something wrote the heap without a modeled store. A store's reach is
-    // false on every path that does not execute it, and a path that executes
-    // it before a read processes it first, so the latest matching store
-    // decides a read.
-    // Element contents can be forgotten alone: an element store never
-    // changes a field.
-    // A store with no value represents a fresh object's scalar field defaults.
-    // A missing target represents a heap invalidation at its exact reach and
-    // program position; untaken branches cannot erase another path's contents.
     private readonly record struct HeapStore(IrTerm Reach, IrTerm? Target, IrTerm? Index, IrMemberId? Field, IrTerm? Value, bool ElementsOnly, int BlockIndex, IrTerm? Length)
     {
         public IrTerm Reach { get; init; } = Reach ?? throw new ArgumentNullException(nameof(Reach));
     }
     private readonly PassiveCallableCandidate _candidate;
     private readonly IrFactory _factory;
-    // Read before the builder adds facts of its own.
     private readonly bool _typeTests;
     private readonly IrProgram _program;
     private readonly ImmutableHashSet<IrInstructionId> _stops;
@@ -65,7 +48,6 @@ internal sealed class PassiveCallableVcBuilder
     private readonly Dictionary<ProofJustification, string> _labels = [];
     private readonly Dictionary<ProofJustification, OperationId> _assumes = [];
     private readonly List<IrVarId> _model = [];
-    // The model's value for each approximated havoc, and when its path reaches it.
     private readonly ImmutableArray<(IrTerm Reach, IrVarId Variable, IrVarId Choice)>.Builder _havocChoices =
         ImmutableArray.CreateBuilder<(IrTerm Reach, IrVarId Variable, IrVarId Choice)>();
     internal ImmutableArray<(IrTerm Reach, IrVarId Variable, IrVarId Choice)> HavocChoices => _havocChoices.ToImmutable();
@@ -84,13 +66,10 @@ internal sealed class PassiveCallableVcBuilder
         _checkpoints.ToImmutable();
     private readonly ImmutableArray<IrTerm>.Builder _potentialExceptionAllocations = ImmutableArray.CreateBuilder<IrTerm>();
     private readonly List<IrTerm> _rangeGuards = [];
-    // Opaque calls: each may allocate, write and synchronize.
     private readonly ImmutableArray<(IrTerm Reach, IrOpaqueCallEffects Effects)>.Builder _opaqueCalls = ImmutableArray.CreateBuilder<(IrTerm Reach, IrOpaqueCallEffects Effects)>();
-    // Approximated field and element reads.
     private readonly ImmutableArray<IrTerm>.Builder _reads = ImmutableArray.CreateBuilder<IrTerm>();
     internal ImmutableArray<IrTerm> Reads => _reads.ToImmutable();
     private readonly ImmutableHashSet<IrInstructionId> _sequenceReaders;
-    // Static field reads, which observable purity excludes.
     private readonly ImmutableArray<IrTerm>.Builder _ambientReads = ImmutableArray.CreateBuilder<IrTerm>();
     internal ImmutableArray<IrTerm> AmbientReads => _ambientReads.ToImmutable();
     private readonly List<(IrTerm Predicate, OperationId Site)> _exceptionFacts = [];
@@ -98,7 +77,6 @@ internal sealed class PassiveCallableVcBuilder
     private readonly Dictionary<IrVarId, IrVarId> _inputBindings = [];
     private int _fresh;
     private bool _hasStringConcat;
-    // Some string is used as an object, so the identity of a computed one shows.
     private bool _observesStringIdentity;
     private readonly List<HeapStore> _heapStores = [];
     private bool _hasUnmodeledStringAllocations;
@@ -106,7 +84,6 @@ internal sealed class PassiveCallableVcBuilder
     private int _remainingWork = MaximumSteps * WorkerBudgets.DefaultMaximumExpressionDepth;
     internal PassiveCallableCandidate Candidate => _candidate;
 
-    // `this` is never null; an entry witness must respect it.
     internal const string ReceiverLabel = "input:receiver";
 
     internal static Assumption ReceiverAssumption(IrFactory factory, IrVarId receiver, OperationId site)
@@ -119,8 +96,6 @@ internal sealed class PassiveCallableVcBuilder
             new LoweredJustification(site));
     }
     internal ImmutableArray<(IrTerm Reach, IrTerm Kind)> Exceptions => _exceptions.ToImmutable();
-    // Each explicit throw site carries its own exception code, so a claim can
-    // admit the sites whose static type it allows.
     internal const int ExplicitSiteCode = 1024;
     private readonly ImmutableArray<OperationId>.Builder _explicitSites = ImmutableArray.CreateBuilder<OperationId>();
     internal ImmutableArray<OperationId> ExplicitSites => _explicitSites.ToImmutable();
@@ -131,7 +106,6 @@ internal sealed class PassiveCallableVcBuilder
         _callPreconditions.ToImmutable();
     internal ImmutableArray<IrTerm> PotentialExceptionAllocations => _potentialExceptionAllocations.ToImmutable();
     internal ImmutableArray<(IrTerm Reach, IrOpaqueCallEffects Effects)> OpaqueCalls => _opaqueCalls.ToImmutable();
-    // Indices into OpaqueCalls of recursive calls into the verified root.
     private readonly ImmutableHashSet<int>.Builder _inductiveRootCalls = ImmutableHashSet.CreateBuilder<int>();
     internal ImmutableHashSet<int> InductiveRootCalls => _inductiveRootCalls.ToImmutable();
     internal bool HasUnmodeledAllocations => _hasUnmodeledStringAllocations;
@@ -198,7 +172,6 @@ internal sealed class PassiveCallableVcBuilder
         return plan != null;
     }
 
-    // A proof plan whose loop headers assume the given invariants.
     internal static PassiveCallableVcPlan? TryBuildWithInvariants(PassiveCallableCandidate candidate,
         ImmutableArray<PassiveLoopCutter.Invariant> invariants, CancellationToken cancellationToken)
     {
@@ -244,7 +217,7 @@ internal sealed class PassiveCallableVcBuilder
         var order = IrBlockOrder.TryCreateAcyclicOrder(program, amount => { Spend(amount); return true; }, out var failure);
         if (failure != IrAcyclicOrderFailure.None ||
             _candidate.Result is { } result && (!Scalar(_factory.GetVariableInfo(result).Type) ||
-                !Scalar(_factory.GetVariableInfo(result).Type, arrayDepth: 1) && !program.HasFreshArrayResult(result)) ||
+                !Scalar(_factory.GetVariableInfo(result).Type, arrayDepth: 1) && !program.HasAssignedArrayResult(result)) ||
             _candidate.Requires.Any(clause => !Term(clause.Value, entryFields: true) || !Term(clause.Safe, entryFields: true)) ||
             _candidate.Ensures.Any(clause => !Term(clause.Value) || !Term(clause.Safe)))
         { return null; }
@@ -260,8 +233,6 @@ internal sealed class PassiveCallableVcBuilder
             if (instructions > MaximumSteps)
             { throw new ConstructionLimitException(); }
         }
-        // A store on a sibling CFG path cannot affect this block's reads.
-        // Bitsets retain graph reachability without expanding path predicates.
         _ancestorWordsPerBlock = (order.Length >> 6) + 1;
         _blockAncestors = new ulong[order.Length * _ancestorWordsPerBlock];
         for (var blockIndex = 0; blockIndex < order.Length; blockIndex++)
@@ -270,7 +241,6 @@ internal sealed class PassiveCallableVcBuilder
             var blockId = order[blockIndex];
             var rowOffset = blockIndex * _ancestorWordsPerBlock;
             _blockAncestors[rowOffset + (blockIndex >> 6)] |= 1UL << (blockIndex & 63);
-            // The acyclic-order check already validated each reachable terminator.
             var successors = IrInstructionFacts.TryGetSuccessors(program.GetBlock(blockId).Terminator).GetValueOrDefault();
             if (successors.First is { } first)
             {
@@ -287,8 +257,6 @@ internal sealed class PassiveCallableVcBuilder
         }
         var entry = program.GetBlock(program.Entry).Instructions[0].Operation;
         var initial = new Dictionary<IrVarId, IrTerm>(_candidate.Parameters.Length * 2);
-        // Effect ownership follows the path by which the target was obtained.
-        // An argument can equal this at run time and still be an argument write.
         var origins = new Dictionary<IrId, (IrTerm? ReceiverPath, bool OnlyInputs)>();
         (IrTerm? ReceiverPath, bool OnlyInputs) Origin(IrTerm owner)
         {
@@ -311,8 +279,6 @@ internal sealed class PassiveCallableVcBuilder
             _inputBindings.Add(parameter.Current, parameter.Entry);
             _model.Add(parameter.Entry);
             _model.Add(parameter.Current);
-            // Replay initializes original current storage from this model
-            // identity before running the original entry assignments.
             Fact(Equal(_factory.Variable(parameter.Current), _factory.Variable(parameter.Entry)), entry, "input");
         }
 
@@ -372,9 +338,6 @@ internal sealed class PassiveCallableVcBuilder
                 }
                 if (anyConcat)
                 {
-                    // As at the assignment, keep a concatenation's value
-                    // expression: SAT replay cannot reproduce the identity of a
-                    // fresh SSA reference equated with a new allocation.
                     var merged = predecessors[^1].State[variable];
                     for (var index = predecessors.Count - 2; index >= 0; index--)
                     { merged = _factory.Conditional(predecessors[index].Reach, predecessors[index].State[variable], merged); }
@@ -446,8 +409,6 @@ internal sealed class PassiveCallableVcBuilder
                             { return null; }
                             var allocated = Fresh(allocation.AllocatedType);
                             Fact(Guard(reach, Not(Equal(allocated, _factory.Null(allocated.Type)))), allocation.Operation, "allocation-nonnull");
-                            // The object's runtime type, when the allocation records one.
-                            // Only a type test reads it; without one the fact is unused.
                             if (_typeTests && _factory.TryGetAllocationRuntimeType(allocation.Operation, out var runtimeType))
                             { Fact(Guard(reach, _factory.TypeTest(allocated, runtimeType, exact: true)), allocation.Operation, "allocation-runtime-type"); }
                             if (_factory.GetTypeInfo(allocation.AllocatedType).Kind == IrTypeKind.Reference)
@@ -458,9 +419,6 @@ internal sealed class PassiveCallableVcBuilder
                             }
                             if (arrayLength != null)
                             { Fact(Guard(reach, Equal(_factory.Length(allocated), arrayLength)), allocation.Operation, "array-length"); }
-                            // A default array initializes every primitive element. A
-                            // heap slot with no index or field denotes that whole-array
-                            // initialization; later indexed stores override it.
                             if (arrayLength != null && allocation.InitialValues.IsEmpty &&
                                 _factory.GetTypeInfo(allocation.AllocatedType).ElementType is { } elementType)
                             {
@@ -473,24 +431,18 @@ internal sealed class PassiveCallableVcBuilder
                                     _heapStores.Add(new(reach, allocated, null, null, zero, false, blockIndex, null));
                                 }
                             }
-                            // The sequence encoder observes only scalar elements.
-                            // Reference contents remain an overapproximation.
                             for (var index = 0; !stringAllocation && index < allocation.InitialValues.Length &&
                                 _factory.GetTypeInfo(allocation.InitialValues[index].Type).Kind is IrTypeKind.Boolean or IrTypeKind.Integer; index++)
                             {
                                 Spend();
                                 Fact(Guard(reach, Equal(_factory.SequenceAccess(allocated, _factory.Integer(index)),
                                     allocation.InitialValues[index])), allocation.Operation, "array-initializer");
-                                // Initialization occurs after earlier heap invalidations.
-                                // Keep it in the ordered overlay, like an element store.
                                 Spend(_heapStores.Count);
                                 _heapStores.Add(new(reach, allocated, _factory.Integer(index), null, allocation.InitialValues[index], false, blockIndex, null));
                             }
                             var referenceObject = _factory.GetTypeInfo(allocated.Type).Kind is IrTypeKind.Reference or IrTypeKind.Sequence;
                             if (referenceObject)
                             { _freshReferences.Add((reach, allocated, allocation.Operation)); }
-                            // Entry field values denote objects that existed before
-                            // this allocation, even when no local holds them.
                             if (!stringAllocation)
                             {
                                 freshSeen.Clear();
@@ -529,9 +481,6 @@ internal sealed class PassiveCallableVcBuilder
                         {
                             var owner = Origin(storedTarget);
                             receiverWrite = owner.ReceiverPath;
-                            // The receiver can be known even when the field's
-                            // value is unmodeled. A callee parameter alone
-                            // cannot establish that it was an entry argument.
                             region = owner.OnlyInputs && receiverWrite is not IrBooleanTerm { Value: true }
                                 ? IrWriteRegion.Parameter : IrWriteRegion.Field;
                         }
@@ -551,10 +500,6 @@ internal sealed class PassiveCallableVcBuilder
                                             And(_factory.Binary(IrBinaryOperator.LessThanOrEqual, storedPosition!, _factory.Length(storedTarget)),
                                                 _factory.Binary(IrBinaryOperator.LessThanOrEqual, storedLength,
                                                     _factory.Binary(IrBinaryOperator.Subtract, _factory.Length(storedTarget), storedPosition!))))));
-                                // Malformed imported IR cannot earn a proof by wrapping its
-                                // end position or treating a negative range as an empty one.
-                                // Prove the operational precondition on every reached write;
-                                // concrete replay independently rejects invalid ranges.
                                 _rangeGuards.Add(Guard(reach, validRange));
                                 _opaqueCalls.Add((And(reach, Not(validRange)), IrOpaqueCallEffects.All));
                             }
@@ -599,9 +544,6 @@ internal sealed class PassiveCallableVcBuilder
                         if (assign.Value is IrBinaryTerm { Operator: IrBinaryOperator.StringConcat } &&
                             value is IrBinaryTerm { Operator: IrBinaryOperator.StringConcat } concat)
                         {
-                            // An executed concatenation has a representable result
-                            // only on its successful path. Keep this body fact local
-                            // to the capture, so untaken branches preserve inputs.
                             var wide = _factory.GetOrCreateIntegerType(64, true);
                             var sum = _factory.Binary(IrBinaryOperator.Add,
                                 _factory.Cast(wide, _factory.Length(concat.Left)), _factory.Cast(wide, _factory.Length(concat.Right)));
@@ -610,8 +552,6 @@ internal sealed class PassiveCallableVcBuilder
                         }
                         if (_callMarkers.TryGetValue(assign.Id, out var callOrdinal))
                         {
-                            // Later point assumptions must not prove an earlier
-                            // call obligation by excluding its execution prefix.
                             Spend(_facts.Count);
                             _callPreconditions.Add((callOrdinal, reach, value, [.. _facts]));
                         }
@@ -620,10 +560,6 @@ internal sealed class PassiveCallableVcBuilder
                             Spend(_facts.Count);
                             _checkpoints.Add((invariantOrdinal, reach, value, [.. _facts]));
                         }
-                        // Replay keeps array and nominal model variables separate
-                        // without assignability evidence. Retain this widening of
-                        // a frozen array as an expression so the interpreter can
-                        // reuse the actual array identity, including null.
                         if (value is IrCastTerm { Operand: IrCastTerm { Operand: IrVariableTerm or IrEmptyArrayTerm } bridge } &&
                             bridge.Type == _factory.ObjectType && _factory.GetTypeInfo(bridge.Operand.Type).Kind == IrTypeKind.Sequence)
                         {
@@ -632,11 +568,6 @@ internal sealed class PassiveCallableVcBuilder
                         }
                         if (value is IrStringTerm or IrCastTerm { Operand: IrStringTerm } || HasStringConcat(value))
                         {
-                            // This domain observes strings through nullness and
-                            // length, not allocation identity. Preserve the value
-                            // expression instead of asking SAT replay to reproduce
-                            // a freshly allocated SSA reference or an abstract
-                            // observation (such as its length) of that reference.
                             SetState(assign.Target, value);
                             break;
                         }
@@ -648,12 +579,6 @@ internal sealed class PassiveCallableVcBuilder
                             if (assignedOrigin.OnlyInputs || assignedOrigin.ReceiverPath != null)
                             { origins.Add(assigned.Id, assignedOrigin); }
                         }
-                        // Rewritten array reads already denote a fixed heap snapshot.
-                        // Forward those atoms and one arithmetic term of frozen operands
-                        // to avoid bit-blasting duplicate arithmetic circuits. A
-                        // widened operand stays the same term as a contract's
-                        // widening of that input, so equal products share one
-                        // circuit instead of needing a multiplier equivalence.
                         SetState(assign.Target, value is IrVariableTerm or IrBooleanTerm or IrIntegerTerm or IrNullTerm or IrEmptyArrayTerm or
                             IrSequenceAccessTerm { Sequence: IrVariableTerm, Index: IrVariableTerm or IrIntegerTerm } ||
                             IsIntegerCastOfAtom(value) || IsConstantSumOfAtom(value) ||
@@ -698,8 +623,6 @@ internal sealed class PassiveCallableVcBuilder
                                  IrOpaqueCallSite.ScalarExceptionInitializationKind(_factory, havoc.Operation) != null ||
                                  IrOpaqueCallSite.ExceptionResourceLockKind(_factory, havoc.Operation) != null))
                             {
-                                // The opted-in assumption: the framework's
-                                // resource message path is not taken.
                                 Fact(Not(replacement), havoc.Operation, ExceptionMessageTrust.FactLabel);
                             }
                             SetState(variable, replacement);
@@ -737,14 +660,10 @@ internal sealed class PassiveCallableVcBuilder
                         AddEdge(go.Target, reach, state, pendingException, go.Operation);
                         break;
                     case IrThrowInstruction thrown:
-                        // Constructing a runtime fault can allocate even when
-                        // a handler prevents it from escaping the callable.
                         _potentialExceptionAllocations.Add(reach);
                         AddEdge(thrown.Target, reach, state, _factory.Integer(ExceptionCode(thrown)), thrown.Operation);
                         break;
                     case IrExceptionalExitInstruction:
-                        // Never assume validity to delete an executable naked
-                        // exit. Every original incoming path must carry a throw.
                         if (pendingException == null)
                         { return null; }
                         _exceptions.Add((reach, pendingException));
@@ -811,11 +730,8 @@ internal sealed class PassiveCallableVcBuilder
             Spend();
             normalCompletion = _factory.Binary(IrBinaryOperator.OrElse, normalCompletion, returned.Reach);
         }
-        // Retain structural absence of normal exits in the kernel proof core.
-        // The fresh total definition adds no restriction on inputs or paths.
         var completionVariable = Fresh(_factory.BooleanType);
         Fact(Equal(completionVariable, normalCompletion), entry, "normal-completion");
-        // Preserve existing body/core labels while adding independent kind facts.
         foreach (var fact in _exceptionFacts)
         { Fact(fact.Predicate, fact.Site, "exception-kind"); }
         return new(this, frozenEntryAssumptions, frozenGoals, completionVariable, loopSearch, boundedSearch);
@@ -910,16 +826,8 @@ internal sealed class PassiveCallableVcBuilder
             var field = (IrOpaqueTerm)original;
             var receiver = rewritten(field.Receiver!);
             Spend(storeCount);
-            // A read through an Old snapshot sees the objects as the callable
-            // entered, including direct owned body reads.
             var key = field.Arguments.IsEmpty ? null : rewritten(field.Arguments[0]);
             var entry = key == null ? _factory.PureOpaque(field.Member, receiver) : _factory.PureOpaque(field.Member, receiver, key);
-            // Entry heap values predate every allocation, including when the
-            // body first reads them after allocating. Apply this to the entry
-            // seed; ordered stores still allow a field to hold the new object.
-            // Only queried keyed entry cells have replay reconstruction. Do not
-            // require extra cells solely to justify freshness; retain
-            // an overapproximation until an ordered store supplies their value.
             if (key == null && _factory.GetTypeInfo(entry.Type).Kind is IrTypeKind.Reference or IrTypeKind.Sequence)
             {
                 foreach (var fresh in _freshReferences)
@@ -948,7 +856,6 @@ internal sealed class PassiveCallableVcBuilder
                 {
                     if (store.Field is { } other && MayShareStorage(other, field.Member))
                     {
-                        // Receivers of different types cannot be compared, so the model is incomplete.
                         var comparable = store.Target.Type == receiver.Type;
                         consistent &= comparable;
                         read = comparable ? _factory.Conditional(And(store.Reach, Equal(receiver, store.Target)), Fresh(original.Type), read) : read;
@@ -971,8 +878,6 @@ internal sealed class PassiveCallableVcBuilder
                 { continue; }
                 if (store.Index is { } storedKey)
                 {
-                    // Both reads and stores validate the same member signature.
-                    // The keyed/unkeyed mismatch was rejected above.
                     matches = And(matches, Equal(key!, storedKey));
                 }
                 read = _factory.Conditional(And(store.Reach, matches), stored, read);
@@ -982,7 +887,6 @@ internal sealed class PassiveCallableVcBuilder
         IrTerm ElementRead(IrSequenceAccessTerm original, IrTerm sequence, IrTerm index, IrTerm snapshot)
         {
             Spend(storeCount);
-            // An old value reads the arrays as the callable entered.
             if (snapshot is IrBooleanTerm { Value: true })
             { return _factory.SequenceAccess(sequence, index); }
             IrTerm read = _factory.SequenceAccess(sequence, index);
@@ -1023,7 +927,6 @@ internal sealed class PassiveCallableVcBuilder
             return snapshot is IrBooleanTerm { Value: false } ? read
                 : _factory.Conditional(snapshot, _factory.SequenceAccess(sequence, index), read);
         }
-        // Indexes of every modeled width compare as Int32.
         IrTerm? Position(IrTerm index)
         {
             return index.Type == _factory.IntegerType ? index
@@ -1040,7 +943,6 @@ internal sealed class PassiveCallableVcBuilder
         {
             System.ArgumentNullException.ThrowIfNull(term);
             Spend();
-            // Only unkeyed entry fields have complete replay state evidence.
             if (entryFields && IrFieldSites.IsFieldRead(_factory, term) && term is IrOpaqueTerm { Arguments.IsEmpty: true } &&
                 _factory.GetTypeInfo(term.Type).Kind is IrTypeKind.Reference or IrTypeKind.Sequence)
             {
@@ -1062,10 +964,6 @@ internal sealed class PassiveCallableVcBuilder
                             binary.Left is not IrNullTerm && binary.Right is not IrNullTerm);
         });
     }
-    // String observations are timeless in the current encoding. A callback
-    // can mutate an aliased string, including one it receives indirectly.
-    // Retain pre-write observations, but decline proofs that observe string
-    // contents after a possible write until those observations carry heap state.
     private bool HasStringObservationAfterWrite(IrProgram program, ImmutableArray<IrBlockId> order)
     {
         var written = new HashSet<IrBlockId>();
@@ -1103,9 +1001,6 @@ internal sealed class PassiveCallableVcBuilder
         return anyWrite && _candidate.Ensures.Any(clause => HasStringObservation(clause.Value) || HasStringObservation(clause.Safe));
     }
 
-    // A certified nominal class other than object cannot be System.String.
-    // Only an explicit field store has a single known target; unknown writes
-    // and stores through an erased receiver remain potentially mutating.
     private bool IsFieldStoreOnKnownClass(IrWriteInstruction write)
     {
         return write.IsFieldStore && write.Target is IrCastTerm cast &&
@@ -1145,9 +1040,6 @@ internal sealed class PassiveCallableVcBuilder
         });
     }
 
-    // Terms are shared by structure, so two evaluations of `a + b` would be one
-    // term and one object. Each executed concatenation gets its own term, which
-    // copies of the value carry with them.
     private IrTerm Evaluated(IrTerm term)
     {
         Spend();
@@ -1164,16 +1056,12 @@ internal sealed class PassiveCallableVcBuilder
         _remainingWork -= amount;
     }
 
-    // Collection contents have one member per element type, but List<T> and
-    // List<int> can be one object. Two closed instantiations cannot.
     private bool MayShareStorage(IrMemberId first, IrMemberId second)
     {
         RepositoryParameterGuard.ThrowIfInvalid(first.IsDefault, nameof(first));
         RepositoryParameterGuard.ThrowIfInvalid(second.IsDefault, nameof(second));
         var left = _factory.GetMemberInfo(first);
         var right = _factory.GetMemberInfo(second);
-        // A generic declaration can have distinct IR value types that
-        // coincide at run time. Forget the value on the aliasing path.
         return (left.Identity == right.Identity || left.Name == right.Name && IrFieldSites.IsCollectionStorage(_factory, first)) &&
             left.ParameterTypes.Length == right.ParameterTypes.Length && MayUnify(left.ReturnType, right.ReturnType) &&
             left.ParameterTypes.Zip(right.ParameterTypes).All(pair => MayUnify(pair.First, pair.Second));
@@ -1186,8 +1074,6 @@ internal sealed class PassiveCallableVcBuilder
         return first == second || !IsClosedElement(first) || !IsClosedElement(second);
     }
 
-    // A type parameter maps to a reference type with no closed class facts, and
-    // a reference-constrained one can map to object.
     private bool IsClosedElement(IrTypeId type)
     {
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
@@ -1218,9 +1104,6 @@ internal sealed class PassiveCallableVcBuilder
     private IrTerm Guard(IrTerm reach, IrTerm predicate)
     { return Or(Not(reach), predicate); }
 
-    // An integer conversion of a frozen value, or of a frozen value plus or
-    // minus a constant, has no effect and no fault. The SMT encoding keeps
-    // such a widened sum linear in the widened value.
     private bool IsIntegerCastOfAtom(IrTerm value)
     {
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
@@ -1229,8 +1112,6 @@ internal sealed class PassiveCallableVcBuilder
             _factory.GetTypeInfo(cast.Operand.Type).Kind == IrTypeKind.Integer;
     }
 
-    // A frozen integer plus or minus a constant. A later widening of it then
-    // sees the sum, which the SMT encoding keeps linear in the operand.
     private bool IsConstantSumOfAtom(IrTerm value)
     {
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
@@ -1247,9 +1128,6 @@ internal sealed class PassiveCallableVcBuilder
         return operand is IrVariableTerm or IrIntegerTerm or IrSequenceAccessTerm || IsIntegerCastOfAtom(operand);
     }
 
-    // A field of an entry object names an existing object only when that
-    // owner exists. A null owner has no field: a body never reads one without
-    // a guard or a fault, so freshness is stated only for a non-null owner.
     private IrTerm EntryOwnerExists(IrTerm value)
     {
         value = RepositoryParameterGuard.NotNull(value, nameof(value));

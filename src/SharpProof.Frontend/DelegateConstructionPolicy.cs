@@ -2,9 +2,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace SharpProof.Frontend;
 
-// Delegate symbols can hide nonconforming metadata members. A conversion
-// cannot assume its constructor and type initialization have no effects
-// until the delegate's original definition has been inspected.
 internal static class DelegateConstructionPolicy
 {
     private const int MaximumMethods = 4096;
@@ -70,7 +67,6 @@ internal static class DelegateConstructionPolicy
                     (definition.ImplAttributes & (System.Reflection.MethodImplAttributes.Synchronized | System.Reflection.MethodImplAttributes.InternalCall |
                         System.Reflection.MethodImplAttributes.ForwardRef)) != 0)
                 { return false; }
-                // Instance constructor: void .ctor(object, native int).
                 var signature = reader.GetBlobReader(definition.Signature);
                 if (signature.RemainingBytes != 5 || signature.ReadByte() != 0x20 || signature.ReadByte() != 2 ||
                     signature.ReadByte() != 1 || signature.ReadByte() != 0x1c || signature.ReadByte() != 0x18)

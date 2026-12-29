@@ -14,7 +14,8 @@ public sealed class OrdinaryContractCensusWorkflowTests
     [Test]
     public void RepeatedUnchangedCompilerBodyReportsItsActualDuplicateSourceObligation()
     {
-        var compilation = AnalyzerGateHost.CreateCompilation("""
+        var compilation = AnalyzerGateHost.CreateCompilation(
+            """
             using SharpProof.Attributes;
             public static class Helper {
                 internal static int Target(int value) {
@@ -25,22 +26,49 @@ public sealed class OrdinaryContractCensusWorkflowTests
             public static class Caller {
                 public static int Root(int value) => Helper.Target(value);
             }
-            """, "OrdinaryDuplicateContractEnrollment", includeExternalEffectsFixture: false);
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var batch = CompilerTotalCallableLowerer.PrepareShadowCallers(compilation, WorkerFeatureSet.All,
-            CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken).ToImmutableArray(), null,
-            CompilerSpecificationPackProvider.ResolveConfiguration([]), TestContext.CurrentContext.CancellationToken);
+            """,
+            "OrdinaryDuplicateContractEnrollment",
+            includeExternalEffectsFixture: false
+        );
+
+        CompilationAssert.NoErrors(compilation);
+
+        var batch = CompilerTotalCallableLowerer.PrepareShadowCallers(
+            compilation,
+            WorkerFeatureSet.All,
+            CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken).ToImmutableArray(),
+            null,
+            CompilerSpecificationPackProvider.ResolveConfiguration([]),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(batch.Gaps.All(static gap => gap.Reason == "UnsupportedOwnContracts"), Is.True);
+
         var body = batch.Callers.Single().Body;
-        var original = CorpusGate.MatchNativeContractCalls(compilation, ImmutableArray.Create(body), TestContext.CurrentContext.CancellationToken);
-        var repeated = CorpusGate.MatchNativeContractCalls(compilation, ImmutableArray.Create(body, body), TestContext.CurrentContext.CancellationToken);
+        var original = CorpusGate.MatchNativeContractCalls(
+            compilation,
+            ImmutableArray.Create(body),
+            TestContext.CurrentContext.CancellationToken
+        );
+        var repeated = CorpusGate.MatchNativeContractCalls(
+            compilation,
+            ImmutableArray.Create(body, body),
+            TestContext.CurrentContext.CancellationToken
+        );
         var obligation = body.CallPreconditions.Single();
-        var marker = (SharpProof.Ir.IrAssignInstruction)body.Program.Blocks.SelectMany(static block => block.Instructions)
-            .Single(instruction => instruction.Id == obligation.Instruction);
+        var marker = (SharpProof.Ir.IrAssignInstruction)
+            body
+                .Program.Blocks.SelectMany(static block => block.Instructions)
+                .Single(instruction => instruction.Id == obligation.Instruction);
         var call = body.Program.Factory.GetOperationInfo(marker.Operation).SourceSpan!;
         var clause = body.Program.Factory.GetOperationInfo(obligation.ClauseSite).SourceSpan!;
-        var sourceKey = new ContractCoverageKey(body.CallableId, obligation.CalleeIdentity, obligation.ClauseOrdinal,
-            new(call.Document, call.Start, call.Length), new(clause.Document, clause.Start, clause.Length));
+        var sourceKey = new ContractCoverageKey(
+            body.CallableId,
+            obligation.CalleeIdentity,
+            obligation.ClauseOrdinal,
+            new(call.Document, call.Start, call.Length),
+            new(clause.Document, clause.Start, clause.Length)
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -55,12 +83,13 @@ public sealed class OrdinaryContractCensusWorkflowTests
 
     [TestCase("Contract.Result<int>() > 0", "ResultOutsideEnsures")]
     [TestCase("Contract.Old(value) > 0", "OldOutsideEnsures")]
-    public void ActualRequiresIntrinsicPlacementReportsTheSameCensusAndCoverageDiagnostic(
-        string expression, string expectedFailure)
+    public void ActualRequiresIntrinsicPlacementReportsTheSameCensusAndCoverageDiagnostic(string expression, string expectedFailure)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedFailure);
-        System.ArgumentNullException.ThrowIfNull(expression);
-        var compilation = AnalyzerGateHost.CreateCompilation($$"""
+        ArgumentNullException.ThrowIfNull(expectedFailure);
+        ArgumentNullException.ThrowIfNull(expression);
+
+        var compilation = AnalyzerGateHost.CreateCompilation(
+            $$"""
             using SharpProof.Attributes;
             public static class Helper {
                 internal static int Target(int value) {
@@ -71,11 +100,19 @@ public sealed class OrdinaryContractCensusWorkflowTests
             public static class Caller {
                 public static int Root(int value) => Helper.Target(value);
             }
-            """, "OrdinaryContractCensus", includeExternalEffectsFixture: false);
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            """,
+            "OrdinaryContractCensus",
+            includeExternalEffectsFixture: false
+        );
+
+        CompilationAssert.NoErrors(compilation);
 
         var census = CorpusGate.CensusContractCalls(compilation);
-        var coverage = CorpusGate.MatchNativeContractCalls(compilation, ImmutableArray<CompilerTotalCallablePreparation>.Empty, TestContext.CurrentContext.CancellationToken);
+        var coverage = CorpusGate.MatchNativeContractCalls(
+            compilation,
+            ImmutableArray<CompilerTotalCallablePreparation>.Empty,
+            TestContext.CurrentContext.CancellationToken
+        );
 
         using (Assert.EnterMultipleScope())
         {

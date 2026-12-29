@@ -6,12 +6,11 @@ using SharpProof.CompilerCollector;
 
 namespace SharpProof.Analyzer.Test;
 
-// Component source ownership boundary; public artifact capture rejects CompilationReference earlier.
 [TestFixture]
 public sealed class CompilerReferencedBodyOwnershipTests
 {
     [Test]
-    public void ActualBuilderReferencedTargetCannotUseRootOnlySourceOrdinals()
+    public async Task ActualBuilderReferencedTargetCannotUseRootOnlySourceOrdinals()
     {
         const string dependencySource = "public static class External { public static int Read(int value) => value; }";
         const string companionSource = """
@@ -24,18 +23,28 @@ public sealed class CompilerReferencedBodyOwnershipTests
             }
             public static class Caller { public static int Root() => External.Read(7); }
             """;
-        var dependency = AnalyzerTestHost.CreateCompilation(dependencySource, [], filePath: "Dependency.cs")
+        var dependency = AnalyzerTestHost
+            .CreateCompilation(dependencySource, [], filePath: "Dependency.cs")
             .WithAssemblyName("BodyOwnershipDependency");
         var reference = dependency.ToMetadataReference();
-        var referenced = AnalyzerTestHost.CreateCompilation("using SharpProof.Attributes;\n" + companionSource, [],
-            additionalReferences: [reference], filePath: "ReferencedCompanion.cs")
+        var referenced = AnalyzerTestHost
+            .CreateCompilation(
+                "using SharpProof.Attributes;\n" + companionSource,
+                [],
+                additionalReferences: [reference],
+                filePath: "ReferencedCompanion.cs"
+            )
             .WithAssemblyName("BodyOwnershipReferencedCaller");
-        var owned = AnalyzerTestHost.CreateCompilation("using SharpProof.Attributes;\n" + dependencySource + "\n" + companionSource,
-            [], filePath: "OwnedCompanion.cs").WithAssemblyName("BodyOwnershipOwnedCaller");
+        var owned = AnalyzerTestHost
+            .CreateCompilation(
+                "using SharpProof.Attributes;\n" + dependencySource + "\n" + companionSource,
+                [],
+                filePath: "OwnedCompanion.cs"
+            )
+            .WithAssemblyName("BodyOwnershipOwnedCaller");
         foreach (var compilation in ImmutableArray.Create(dependency, referenced, owned))
         {
-            Assert.That(compilation.GetDiagnostics().Where(static diagnostic =>
-                diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            CompilationAssert.NoErrors(compilation);
         }
         var dependencyImage = AnalyzerTestHost.EmitImage(dependency);
         var loadContext = new System.Runtime.Loader.AssemblyLoadContext("BodyOwnershipControl", isCollectible: true);
@@ -47,8 +56,7 @@ public sealed class CompilerReferencedBodyOwnershipTests
             {
                 using var image = new MemoryStream((AnalyzerTestHost.EmitImage(compilation)).ToArray(), writable: false);
                 var assembly = loadContext.LoadFromStream(image);
-                Assert.That(assembly.GetType("Caller", throwOnError: true)!.GetMethod("Root")!
-                    .Invoke(null, []), Is.EqualTo(7));
+                Assert.That(assembly.GetType("Caller", throwOnError: true)!.GetMethod("Root")!.Invoke(null, []), Is.EqualTo(7));
             }
         }
         finally
@@ -64,12 +72,19 @@ public sealed class CompilerReferencedBodyOwnershipTests
             var target = discovery.Targets.Values.Single();
             Assert.That(target.Method.ContainingType.Name, Is.EqualTo("External"));
             Assert.That(target.Method.Name, Is.EqualTo("Read"));
-            var declaration = target.Method.DeclaringSyntaxReferences.Single().GetSyntax();
+            var declaration = await target
+                .Method.DeclaringSyntaxReferences.Single()
+                .GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
             var isOwned = ReferenceEquals(compilation, owned);
             Assert.That(compilation.SyntaxTrees.Contains(declaration.SyntaxTree), Is.EqualTo(isOwned));
             var trees = CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken);
-            var collected = CompilerReachableSourceCollector.Collect(compilation,
-                discovery.Targets.Values, trees.ToImmutableArray(), authority, TestContext.CurrentContext.CancellationToken);
+            var collected = CompilerReachableSourceCollector.Collect(
+                compilation,
+                discovery.Targets.Values,
+                trees.ToImmutableArray(),
+                authority,
+                TestContext.CurrentContext.CancellationToken
+            );
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(collected.CollectionComplete, Is.EqualTo(isOwned));
@@ -80,7 +95,7 @@ public sealed class CompilerReferencedBodyOwnershipTests
             if (isOwned)
             {
                 Assert.That(collected.Roots.Single().CallableId, Is.EqualTo(target.Entry.CallableId));
-                Assert.That(collected.Bodies.Single().SourceTreeOrdinal, Is.EqualTo(0));
+                Assert.That(collected.Bodies.Single().SourceTreeOrdinal, Is.Zero);
             }
         }
     }

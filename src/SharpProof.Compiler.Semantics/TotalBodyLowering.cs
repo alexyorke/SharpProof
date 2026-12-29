@@ -3,9 +3,6 @@ using SharpProof.Frontend.Host;
 
 namespace SharpProof.Compiler.Semantics;
 
-// The one Total IR body lowering behind the compiler's claims and the
-// analyzer's advisories. Source callees are inlined with their Requires, and
-// opaque calls carry the effects their API specification declares.
 internal static class TotalBodyLowering
 {
     internal const int MaximumWork = 4096;
@@ -29,9 +26,6 @@ internal static class TotalBodyLowering
                 initializationFree, prepareMetadata, opaqueCalls: false, approximateElementReads: false,
                 pinElementReads: false, stopAtFirstAbstention, prepareMetadataCallee, cancellationToken);
         }
-        // Every read is captured where it executes in a single pass so mutating
-        // bodies never re-lower; fall back to unpinned only if pinning pushed a
-        // non-mutating body past the construction limit.
         var lowering = LowerOnce(compilation, graph, context, resolveIl, resolveScalarModel,
             initializationFree, prepareMetadata, opaqueCalls: true, approximateElementReads: false,
             pinElementReads: true, stopAtFirstAbstention, prepareMetadataCallee, cancellationToken);
@@ -70,7 +64,6 @@ internal static class TotalBodyLowering
 
     private static readonly ConditionalWeakTable<CSharpCompilation, LoweringServices> s_loweringServices = new();
 
-    // Whether each source callee without clauses has a body of at most MaximumWork operations.
     private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<SyntaxNode, bool>> s_boundedDeclarations = new();
 
     private static bool IsBoundedDeclaration(Compilation compilation, SyntaxNode syntax, CancellationToken cancellationToken)
@@ -90,17 +83,12 @@ internal static class TotalBodyLowering
         var apiSpecs = services.ApiSpecs;
         var contracts = services.Contracts;
         var invocationEmission = services.InvocationEmission;
-        // Every frame shares this lowering's factory, and total binding keeps
-        // no per-call state, so one binder serves all inlined callees.
         TotalContractBinder? binder = null;
         return RoslynProgramLowering.LowerCandidate(graph, context, frame =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (initializationFree != null && !initializationFree(frame.Target.ContainingType))
             { return false; }
-            // A class's primary constructor, or a compiler-implemented property
-            // accessor, has no body, so no Requires, and runs only as an
-            // unknown call here. One with contract attributes is not called.
             if (frame.Target is { MethodKind: MethodKind.Constructor, DeclaringSyntaxReferences.Length: 1 } &&
                 frame.Target.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is TypeDeclarationSyntax { ParameterList: not null })
             {
@@ -124,14 +112,11 @@ internal static class TotalBodyLowering
             { return false; }
             frame.SourceCallPreconditions = [.. contracts.Clauses.Where(clause => clause.Kind == BoundContractKind.Requires)
                 .Select(clause => new TotalSourcePrecondition(clause.Value, clause.SafeCondition, clause.SourceOperation))];
-            // A native import has no body to scan for specification calls.
             if (frame.Target.IsExtern)
             { return true; }
             var syntax = frame.Target.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
             if (!frame.HasSpecificationCalls)
             {
-                // Without a clause there is no call to look for, only the
-                // body's size, which every call of the callee asks again.
                 if (!s_boundedDeclarations.GetValue(compilation, static _ => new()).GetOrAdd(syntax, declaration => IsBoundedDeclaration(compilation, declaration, cancellationToken)))
                 { return false; }
                 frame.DiscardSpecificationAssumptions();
@@ -154,9 +139,6 @@ internal static class TotalBodyLowering
                 {
                     if (!invocationEmission.IsElided(current))
                     { frame.RestoreSpecificationCall(invocation); }
-                    // Emitted calls and their arguments use ordinary body
-                    // lowering. Elided arguments do not execute. Neither case
-                    // imports callee proof assumptions into the caller.
                     continue;
                 }
                 foreach (var child in current.ChildOperations)
@@ -185,7 +167,7 @@ internal static class TotalBodyLowering
         {
             "M:System.Math.Abs(System.Int32)" =>
                 new TotalScalarCallModel(1, arguments => arguments.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(arguments)) : (CSharpOperationSemantics.Int32MathAbs(factory, arguments[0])), exceptionResourceEffects: true),
-            "M:System.Array.Empty``1" when CSharpOperationSemantics.IsReferenceDomain(method.ReturnType) =>
+            "M:System.Array.Empty``1" when CSharpOperationSemantics.IsVectorValue(method.ReturnType) =>
                 new TotalScalarCallModel(0, _ => CSharpOperationSemantics.ArrayEmpty(factory,
                     new RoslynTypeMapper(factory).GetTypeId(method.ReturnType)), effects: IrOpaqueCallEffects.Allocates),
             "M:System.String.Concat(System.String,System.String)" =>
@@ -195,8 +177,6 @@ internal static class TotalBodyLowering
         };
     }
 
-    // What a call may do: a trusted complete effect contract bounds it, then
-    // an API specification; a call with neither may do anything.
     private static IrOpaqueCallEffects? OpaqueEffects(ExternalEffectResolver contracts, ResolvedApiSpecTable specs,
         IMethodSymbol method)
     {
@@ -237,8 +217,6 @@ internal static class TotalBodyLowering
         return effects;
     }
 
-    // A trusted complete contract is a metadata callee's boundary: its
-    // implementation is not inlined.
     private static IrOpaqueCallEffects? TrustedContractEffects(ExternalEffectResolver contracts, IMethodSymbol method)
     {
         var contract = contracts.ResolveContract(method);
@@ -248,8 +226,6 @@ internal static class TotalBodyLowering
             ? ContractEffects(EffectSummaryProjector.Project(contract.Summary)) : null;
     }
 
-    // A metadata contract that is not declared precondition-free holds when
-    // the callee's preconditions do; one without parameter contracts has none.
     private static bool HasParameterContracts(IMethodSymbol method)
     {
         return method.Parameters.SelectMany(parameter => parameter.GetAttributes()).Any(attribute =>
@@ -279,10 +255,6 @@ internal static class TotalBodyLowering
         return IrOpaqueCallSite.WithCapabilities(effects, (int)declared.Capabilities);
     }
 
-    // An element read is a pure term evaluated where it is used, which is
-    // only right while nothing writes elements in between: neither an element
-    // store nor an opaque call, which may write any array. Entry preconditions
-    // see the initial arrays.
     internal static bool MutatesElements(IrProgram program)
     {
         program = RepositoryParameterGuard.NotNull(program, nameof(program));
@@ -307,7 +279,6 @@ internal static class TotalBodyLowering
             pending = pending.Pop();
             switch (current)
             {
-                // IrFactory.SequenceAccess admits sequence types, never strings.
                 case IrSequenceAccessTerm access:
                     _ = factory.GetTypeInfo(access.Sequence.Type);
                     return true;

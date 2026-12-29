@@ -19,9 +19,13 @@ internal sealed class SetupInitializerXmlIdempotenceTests
         var original = await fixture.SnapshotAsync(TestContext.CurrentContext.CancellationToken);
 
         var preview = await fixture.InitializeAsync(false, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(preview.Files, Has.Count.EqualTo(3));
         foreach (var file in preview.Files)
-        { Assert.That(file.Written, Is.False); }
+        {
+            Assert.That(file.Written, Is.False);
+        }
+
         Assert.That(await fixture.SnapshotAsync(TestContext.CurrentContext.CancellationToken), Is.EqualTo(original));
 
         _ = await fixture.InitializeAsync(true, TestContext.CurrentContext.CancellationToken);
@@ -29,7 +33,9 @@ internal sealed class SetupInitializerXmlIdempotenceTests
         var timestamp = new DateTime(2001, 2, 3, 4, 5, 6, DateTimeKind.Utc);
         var files = Directory.GetFiles(fixture.Root, "*", SearchOption.AllDirectories);
         foreach (var file in files)
-        { File.SetLastWriteTimeUtc(file, timestamp); }
+        {
+            File.SetLastWriteTimeUtc(file, timestamp);
+        }
 
         var repeatedPreview = await fixture.InitializeAsync(false, TestContext.CurrentContext.CancellationToken);
         var repeatedApply = await fixture.InitializeAsync(true, TestContext.CurrentContext.CancellationToken);
@@ -45,17 +51,33 @@ internal sealed class SetupInitializerXmlIdempotenceTests
 
         Assert.That(await fixture.SnapshotAsync(TestContext.CurrentContext.CancellationToken), Is.EqualTo(applied));
         foreach (var file in files)
-        { Assert.That(File.GetLastWriteTimeUtc(file), Is.EqualTo(timestamp), file); }
+        {
+            Assert.That(File.GetLastWriteTimeUtc(file), Is.EqualTo(timestamp), file);
+        }
 
         var configPath = Path.Combine(fixture.Root, "NuGet.config");
         var config = await File.ReadAllTextAsync(configPath, TestContext.CurrentContext.CancellationToken);
         var newline = crLf ? "\r\n" : "\n";
-        Assert.That(config, Does.StartWith("<?xml version=\"1.0\" encoding=\"utf-8\"?>" + newline +
-            "<!-- unrelated feed configuration -->" + newline + newline + "<configuration>"));
+
+        Assert.That(
+            config,
+            Does.StartWith(
+                "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+                    + newline
+                    + "<!-- unrelated feed configuration -->"
+                    + newline
+                    + newline
+                    + "<configuration>"
+            )
+        );
+
         var bytes = await File.ReadAllBytesAsync(configPath, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble), Is.EqualTo(bom));
-        Assert.That(config.Replace("\r\n", "\n", StringComparison.Ordinal),
-            Does.Contain("<packageSource key=\"nuget.org\"><package pattern=\"*\" /><package pattern=\"SharpProof*\" /></packageSource>"));
+        Assert.That(
+            config.Replace("\r\n", "\n", StringComparison.Ordinal),
+            Does.Contain("<packageSource key=\"nuget.org\"><package pattern=\"*\" /><package pattern=\"SharpProof*\" /></packageSource>")
+        );
         Assert.That(Directory.GetFiles(fixture.Root, ".sharpproof-init-*", SearchOption.AllDirectories), Is.Empty);
         Assert.That(Directory.Exists(Path.Combine(fixture.Root, "obj")), Is.False);
         Assert.That(Directory.Exists(Path.Combine(fixture.Root, "bin")), Is.False);
@@ -81,10 +103,13 @@ internal sealed class SetupInitializerXmlIdempotenceTests
             manifest = manifest.Replace("__SHARPPROOF_VERSION__", SetupInitializer.PackageVersion, StringComparison.Ordinal);
             await File.WriteAllTextAsync(Path.Combine(Root, ".config", "dotnet-tools.json"), manifest, cancellationToken);
             var config = await File.ReadAllTextAsync(TemplatePath("NuGet.config"), cancellationToken);
-            config = config.Replace("\r\n", "\n", StringComparison.Ordinal)
+            config = config
+                .Replace("\r\n", "\n", StringComparison.Ordinal)
                 .Replace("<configuration>", "<!-- unrelated feed configuration -->\n\n<configuration>", StringComparison.Ordinal);
             if (crLf)
-            { config = config.Replace("\n", "\r\n", StringComparison.Ordinal); }
+            {
+                config = config.Replace("\n", "\r\n", StringComparison.Ordinal);
+            }
             await File.WriteAllTextAsync(Path.Combine(Root, "NuGet.config"), config, new UTF8Encoding(bom), cancellationToken);
         }
 
@@ -98,8 +123,12 @@ internal sealed class SetupInitializerXmlIdempotenceTests
             var snapshot = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var path in Directory.GetFileSystemEntries(Root, "*", SearchOption.AllDirectories))
             {
-                snapshot.Add(Path.GetRelativePath(Root, path), Directory.Exists(path) ? "directory" :
-                    Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(path, cancellationToken))));
+                snapshot.Add(
+                    Path.GetRelativePath(Root, path),
+                    Directory.Exists(path)
+                        ? "directory"
+                        : Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(path, cancellationToken)))
+                );
             }
             return snapshot;
         }
@@ -111,12 +140,16 @@ internal sealed class SetupInitializerXmlIdempotenceTests
             {
                 var path = Path.Combine(current.FullName, "src", "SharpProof.Templates", "content", relativePath);
                 if (File.Exists(path))
-                { return path; }
+                {
+                    return path;
+                }
             }
             throw new AssertionException("The actual SharpProof template content is required for initializer acceptance regressions.");
         }
 
         public void Dispose()
-        { Directory.Delete(Root, recursive: true); }
+        {
+            Directory.Delete(Root, recursive: true);
+        }
     }
 }

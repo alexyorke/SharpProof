@@ -13,8 +13,8 @@ public sealed class AnalyzerCoreSequenceClassificationCoverageTests
         var sequence = owner.CreateVariable("items", owner.GetOrCreateSequenceType(owner.IntegerType));
         var access = owner.SequenceAccess(owner.Variable(sequence), owner.Integer(0));
         var foreign = new IrFactory();
-        var error = Assert.Throws<ArgumentException>((Action)(() =>
-            TotalBodyLowering.ReadsElements(foreign, [access])));
+
+        var error = Assert.Throws<ArgumentException>((Action)(() => TotalBodyLowering.ReadsElements(foreign, [access])));
         Assert.That(error!.ParamName, Is.EqualTo("id"));
     }
 
@@ -26,6 +26,7 @@ public sealed class AnalyzerCoreSequenceClassificationCoverageTests
         var items = factory.CreateVariable("items", sequenceType);
         var index = factory.CreateVariable("index", factory.IntegerType);
         var access = factory.SequenceAccess(factory.Variable(items), factory.Variable(index));
+
         Assert.That(factory.GetTypeInfo(sequenceType).Kind, Is.EqualTo(IrTypeKind.Sequence));
         Assert.That(TotalBodyLowering.ReadsElements(factory, [access]), Is.True);
     }
@@ -36,8 +37,8 @@ public sealed class AnalyzerCoreSequenceClassificationCoverageTests
         var factory = new IrFactory();
         var text = factory.CreateVariable("text", factory.StringType);
         var value = factory.Variable(text);
-        var error = Assert.Throws<ArgumentException>((Action)(() =>
-            factory.SequenceAccess(value, factory.Integer(0))));
+
+        var error = Assert.Throws<ArgumentException>((Action)(() => factory.SequenceAccess(value, factory.Integer(0))));
         Assert.That(error!.ParamName, Is.EqualTo("sequence"));
         Assert.That(TotalBodyLowering.ReadsElements(factory, [factory.Length(value)]), Is.False);
     }

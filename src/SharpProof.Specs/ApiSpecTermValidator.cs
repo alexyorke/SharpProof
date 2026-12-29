@@ -25,8 +25,6 @@ internal static partial class ApiSpecTermValidator
 
     private static void ValidateExpansion(SpecTermDeclaration declaration)
     {
-        // Digests and instantiation expand shared subtrees. Bound that work
-        // before either traversal, without changing the digest representation.
         declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
         var measured = ImmutableDictionary.CreateBuilder<SpecTermDeclaration, (int Height, int Nodes)>(
             DeclarationReferenceComparer.Instance);
@@ -34,8 +32,6 @@ internal static partial class ApiSpecTermValidator
 
         (int Height, int Nodes) Measure(SpecTermDeclaration term, int depth)
         {
-            // Validation has already walked the declaration, so every term is present. A shared
-            // subtree is measured once, and its height counts in every place it appears.
             var known = measured.TryGetValue(term, out var cached);
             if (depth + (known ? cached.Height : 1) - 1 > MaximumExpressionDepth)
             {

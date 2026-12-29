@@ -8,15 +8,14 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// `(a, b) = value` and `var (a, b) = value` of a framework tuple: the value is evaluated, each local target then
-// takes an unknown value of its type, and a discard stores nothing. With by-value parameter targets, literal elements
-// are captured before the first store. See DeconstructMethodLoweringTests for `Deconstruct`.
 [TestFixture]
 public sealed class DeconstructionAssignmentLoweringTests
 {
-    private const string Members = "static (int, string) P(int x) => (x, \"s\"); static (int, int, bool) T(int x) => (x, x, true); " +
-        "static (string?, int?) N(int x) => (null, x); static async System.Threading.Tasks.Task<(int, int)> A(int x) { await System.Threading.Tasks.Task.Yield(); return (x, x); } static int f;";
-    private const string Types = "public sealed class Pt { public int X; public int Y; public void Deconstruct(out int x, out int y) { x = X; y = Y; } }";
+    private const string Members =
+        "static (int, string) P(int x) => (x, \"s\"); static (int, int, bool) T(int x) => (x, x, true); "
+        + "static (string?, int?) N(int x) => (null, x); static async System.Threading.Tasks.Task<(int, int)> A(int x) { await System.Threading.Tasks.Task.Yield(); return (x, x); } static int f;";
+    private const string Types =
+        "public sealed class Pt { public int X; public int Y; public void Deconstruct(out int x, out int y) { x = X; y = Y; } }";
 
     [TestCase("var (a, b) = P(x); return a;")]
     [TestCase("var (a, _) = P(x); return a;")]
@@ -38,30 +37,44 @@ public sealed class DeconstructionAssignmentLoweringTests
     public void ALocalOrADiscardTakesAnUnknownValue(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
+
         using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " } " + Members, Types);
         var lowering = Lower(subject);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
     [Test]
     public void AnAwaitedTupleIsDeconstructed()
     {
-        using var subject = TypedProgramSubject.Create("async System.Threading.Tasks.Task<int> Target(int x) { var (a, b) = await A(x); return a + b; } " + Members, Types,
-            admitsAsync: true);
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<int> Target(int x) { var (a, b) = await A(x); return a + b; } " + Members,
+            Types,
+            admitsAsync: true
+        );
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsAsync = true };
-        var lowering = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    // The tuple is evaluated once and its effects stay, and each target is stored once.
     [Test]
     public void TheTupleRunsOnceAndEachLocalIsStoredOnce()
     {
         using var subject = TypedProgramSubject.Create("int Target(int x) { var (a, b) = P(x); return a; } " + Members, Types);
         var lowering = Lower(subject);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToImmutableArray();
+
         Assert.That(instructions.OfType<IrHavocInstruction>().Count(), Is.GreaterThanOrEqualTo(2));
     }
 
@@ -74,11 +87,15 @@ public sealed class DeconstructionAssignmentLoweringTests
     public void ParameterTargetsReadAllElementsBeforeTheFirstWrite(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
+
         using var subject = TypedProgramSubject.Create("int Target(int x, int y) { " + body + " }");
         var lowering = Lower(subject);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var expected = subject.Invoke([7, 3]);
         var replay = subject.Execute(lowering, [7, 3]);
+
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger((int)expected!)));
     }
@@ -88,8 +105,11 @@ public sealed class DeconstructionAssignmentLoweringTests
     {
         using var subject = TypedProgramSubject.Create("int Target(int x) { (x, _) = P(x); return x; } " + Members, Types);
         var lowering = Lower(subject);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions);
+
         Assert.That(instructions.OfType<IrWriteInstruction>().Count(static write => write.Region == IrWriteRegion.Local), Is.EqualTo(1));
     }
 
@@ -99,8 +119,10 @@ public sealed class DeconstructionAssignmentLoweringTests
     public void ByReferenceAndCapturedParametersStayOutsideTheTuplePath(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create(member);
         subject.Context.AdmitsReferenceParameters = true;
+
         Assert.That(Lower(subject).IsExact, Is.False);
     }
 
@@ -114,12 +136,16 @@ public sealed class DeconstructionAssignmentLoweringTests
     public void UnsupportedTargetsAndConversionsKeepTheRefusal(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
+
         using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " } " + Members, Types);
+
         Assert.That(Lower(subject).IsExact, Is.False);
     }
 
     [TestCase("void Target<T>(T[] a, int i, int j) { (a[i], a[j]) = (a[j], a[i]); }")]
-    [TestCase("T[] Target<T>(T[] array) { if (array == null || array.Length < 2) return array; var r = new System.Random(); for (var i = array.Length - 1; i > 0; i--) { var j = r.Next(0, i + 1); (array[i], array[j]) = (array[j], array[i]); } return array; }")]
+    [TestCase(
+        "T[] Target<T>(T[] array) { if (array == null || array.Length < 2) return array; var r = new System.Random(); for (var i = array.Length - 1; i > 0; i--) { var j = r.Next(0, i + 1); (array[i], array[j]) = (array[j], array[i]); } return array; }"
+    )]
     [TestCase("void Target(int[] a, int i, int j) { (a[i++], a[j]) = (a[j], a[i]); }")]
     [TestCase("void Target(int[] a, int i, int j) { (a[i], a[j]) = (i = 2, j = 3); }")]
     [TestCase("void Target(int[] a, int[] b, int i) { (a[i], b[i]) = (b[i], a[i]); }")]
@@ -127,8 +153,11 @@ public sealed class DeconstructionAssignmentLoweringTests
     {
         using var subject = TypedProgramSubject.Create(member);
         var lowered = Lower(subject);
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
         var writes = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>();
+
         Assert.That(writes.Count(write => write.Region == IrWriteRegion.Element), Is.EqualTo(2));
     }
 
@@ -139,6 +168,7 @@ public sealed class DeconstructionAssignmentLoweringTests
     public void ArrayTargetsRequireSupportedLocationsAndValues(string member)
     {
         using var subject = TypedProgramSubject.Create(member);
+
         Assert.That(Lower(subject).IsExact, Is.False);
     }
 
@@ -146,66 +176,128 @@ public sealed class DeconstructionAssignmentLoweringTests
     [TestCase("void Target(int[] a, int i) { int x; (a[i], x) = (1, 2); }")]
     [TestCase("void Target(int i) { var a = new int[2]; (a[i], _) = P(i); } static (int, int) P(int n) => (n,n);")]
     [TestCase("void Target(int i) { var a = new Pt[2]; (a[i], _) = Pair(); } static (Pt, string) Pair() => (new Pt(), null);")]
-    [TestCase("void Target(int i) { var a = new System.Func<int>[2]; (a[i], string name) = Pair(); } static (System.Func<int>, string) Pair() => (null, null);")]
+    [TestCase(
+        "void Target(int i) { var a = new System.Func<int>[2]; (a[i], string name) = Pair(); } static (System.Func<int>, string) Pair() => (null, null);"
+    )]
     [TestCase("void Target(int[] a, int i) { (a[0], _) = (2, i++); }")]
     [TestCase("void Target(int[] a, int i) { (a[0], _) = Pair(i); } static (int, int) Pair(int n) => (n,n);")]
     public void ArrayAndLocalTargetsAcceptComputedTuplesAndDiscards(string member)
     {
         using var subject = TypedProgramSubject.Create(member, Types);
         var lowered = Lower(subject);
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
         var writes = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>();
+
         Assert.That(writes.Any(write => write.Region == IrWriteRegion.Element), Is.True);
     }
 
     [TestCase("int x, y; void Target() { (x, y) = (y, x); }")]
     [TestCase("string version; int downloads; void Target() { (version, downloads) = Read(); } (string, int) Read() => (null, 1);")]
-    [TestCase("string version; int downloads; async System.Threading.Tasks.Task Target() { (version, downloads) = await Read(); } async System.Threading.Tasks.Task<(string, int)> Read() { await System.Threading.Tasks.Task.Yield(); return (null, 1); }")]
+    [TestCase(
+        "string version; int downloads; async System.Threading.Tasks.Task Target() { (version, downloads) = await Read(); } async System.Threading.Tasks.Task<(string, int)> Read() { await System.Threading.Tasks.Task.Yield(); return (null, 1); }"
+    )]
     [TestCase("System.Uri index; bool cached; void Target(System.Uri uri) { (index, cached) = (uri, true); }")]
     [TestCase("int x, y; void Target() { (this.x, this.y) = (1, 2); }")]
-    public void TupleStoresToThisKeepBothFieldWrites(string member)
+    [TestCase(
+        "bool WelcomeShown { get; set; } string ReleaseNotesShown { get; set; } void Target(string version) { (WelcomeShown, ReleaseNotesShown) = (true, version); }"
+    )]
+    [TestCase("int X { get; set; } int Y { get; set; } void Target() { (X, Y) = Read(); } (int, int) Read() => (1, 2);")]
+    [TestCase("int x; int Y { get; set; } void Target() { (this.x, this.Y) = (1, 2); }")]
+    public async Task TupleStoresToThisKeepBothFieldWrites(string member)
     {
-        var lowering = LowerInstance(member);
+        var lowering = await LowerInstanceAsync(member);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
         var writes = lowering.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>();
+
         Assert.That(writes.Count(write => write.Region == IrWriteRegion.Field), Is.EqualTo(2));
     }
 
     [TestCase("int x; static int y; void Target() { (x, y) = (1, 2); }")]
     [TestCase("int x; volatile int y; void Target() { (x, y) = (1, 2); }")]
-    [TestCase("int x; void Target(int y) { (x, y) = (1, 2); }")]
+    [TestCase("int x; void Target(int[] values) { (x, values[0]) = (1, 2); }")]
+    [TestCase("int X { get; set; } int Y { get => 1; set { } } void Target() { (X, Y) = (1, 2); }")]
+    [TestCase("static int X { get; set; } int Y { get; set; } void Target() { (X, Y) = (1, 2); }")]
+    [TestCase("int X { get; set; } int Y { get; set; } void Target(Subject other) { (X, other.Y) = (1, 2); }")]
     [TestCase("int x, y; void Target(int z) { (x, y) = (1, __refvalue(__makeref(z), int)); }")]
-    public void TupleFieldStoresRequireSupportedInstanceTargets(string member)
+    public async Task TupleFieldStoresRequireSupportedInstanceTargets(string member)
     {
-        Assert.That(LowerInstance(member).IsExact, Is.False);
+        Assert.That((await LowerInstanceAsync(member)).IsExact, Is.False);
     }
 
-    private static FrontendProgramLoweringResult LowerInstance(string member)
+    [TestCase("int x; void Target(int y) { (x, y) = (1, 2); }")]
+    [TestCase("int x; int Target() { int y; (x, y) = (1, 2); return y; }")]
+    [TestCase("int x; void Target(int y) { (x, _) = Pick(y); } static (int, int) Pick(int n) => (n, 2);")]
+    [TestCase("int X { get; set; } void Target(int y) { (X, _) = Pick(y); } static (int, int) Pick(int n) => (n, 2);")]
+    [TestCase(
+        "string text; async System.Threading.Tasks.Task Target(string input) { (text, input) = await Read(input); } async System.Threading.Tasks.Task<(string, string)> Read(string input) { await System.Threading.Tasks.Task.Yield(); return (input, input); }"
+    )]
+    public async Task FieldTuplesKeepTheOtherTargetsInOrder(string member)
+    {
+        var lowering = await LowerInstanceAsync(member);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var writes = lowering.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>();
+
+        Assert.That(writes.Count(write => write.Region == IrWriteRegion.Field), Is.EqualTo(1));
+    }
+
+    private static async Task<FrontendProgramLoweringResult> LowerInstanceAsync(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
         var tree = CSharpSyntaxTree.ParseText("public sealed class Subject { " + member + " }");
-        var compilation = CSharpCompilation.Create("Subject", [tree], TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var compilation = CSharpCompilation.Create(
+            "Subject",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
         var model = compilation.GetSemanticModel(tree);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "Target");
-        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(method)!) { Compilation = compilation, AdmitsAsync = true };
-        return RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(method, model)!, context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single(m => m.Identifier.ValueText == "Target");
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(method)!)
+        {
+            Compilation = compilation,
+            AdmitsAsync = true,
+        };
+        return RoslynProgramLowering.LowerCandidate(
+            ControlFlowGraph.Create(method, model)!,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
     }
 
     [Test]
     public void ASourceDefinedTupleKeepsTheRefusal()
     {
-        using var subject = TypedProgramSubject.Create("int Target(int x) { var (a, b) = (x, 1); return a; }",
-            "namespace System { public struct ValueTuple<T, U> { public T Item1; public U Item2; " +
-            "public ValueTuple(T a, U b) { throw new Exception(); } } }");
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int x) { var (a, b) = (x, 1); return a; }",
+            "namespace System { public struct ValueTuple<T, U> { public T Item1; public U Item2; "
+                + "public ValueTuple(T a, U b) { throw new Exception(); } } }"
+        );
+
         Assert.That(Lower(subject).IsExact, Is.False);
     }
 
     private static FrontendProgramLoweringResult Lower(TypedProgramSubject subject)
     {
-        return RoslynProgramLowering.LowerCandidate(subject.Graph, subject.Context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        return RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            subject.Context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
     }
 }

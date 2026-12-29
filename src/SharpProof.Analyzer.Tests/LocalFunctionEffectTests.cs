@@ -4,6 +4,4 @@ using NUnit.Framework;
 namespace SharpProof.Analyzer.Test;
 
 [TestFixture]
-public sealed class LocalFunctionEffectTests
-{
-}
+public sealed class LocalFunctionEffectTests { }

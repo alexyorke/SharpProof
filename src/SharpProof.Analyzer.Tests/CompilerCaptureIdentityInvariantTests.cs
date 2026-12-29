@@ -13,6 +13,7 @@ public sealed class CompilerCaptureIdentityInvariantTests
     {
         var compiler = typeof(CSharpCompilation);
         var mvid = compiler.Module.ModuleVersionId;
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(mvid, Is.Not.EqualTo(Guid.Empty));
@@ -24,8 +25,9 @@ public sealed class CompilerCaptureIdentityInvariantTests
     [Test]
     public void EmptyModuleIdentityIsRejectedByTheFormatter()
     {
-        Assert.That((Action)(() => CompilerCaptureIdentity.FormatMvid(Guid.Empty)),
-            Throws.TypeOf<InvalidOperationException>()
-                .With.Message.EqualTo("The compiler MVID is not canonical."));
+        Assert.That(
+            (Action)(() => CompilerCaptureIdentity.FormatMvid(Guid.Empty)),
+            Throws.TypeOf<InvalidOperationException>().With.Message.EqualTo("The compiler MVID is not canonical.")
+        );
     }
 }

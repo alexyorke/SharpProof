@@ -21,8 +21,8 @@ public sealed class IrStringConcatEvaluationTests
         Assert.That(nested.Content, Is.SameAs(factory.RewriteBinary(IrBinaryOperator.StringConcat, first.Content!, first.Content!)));
         Assert.That(factory.StringConcatEvaluation(s, s, first.Allocation), Is.SameAs(first));
 
-        // A substitution keeps the evaluation.
         var replaced = (IrBinaryTerm)IrSubstitution.Substitute(factory, first, variable, factory.String("a"));
+
         Assert.That(replaced.Allocation, Is.EqualTo(first.Allocation));
     }
 }

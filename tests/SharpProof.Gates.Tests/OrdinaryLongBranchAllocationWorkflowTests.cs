@@ -13,18 +13,22 @@ public sealed class OrdinaryLongBranchAllocationWorkflowTests
 
     [TestCase(0, 0)]
     [TestCase(7, 2093)]
-    public void ActualDebugEmittedEarlyReturnAcrossScalarLocalsRemainsFreeOfAllocationOpcodes(
-        int seed, int expectedResult)
+    public void ActualDebugEmittedEarlyReturnAcrossScalarLocalsRemainsFreeOfAllocationOpcodes(int seed, int expectedResult)
     {
         var declarations = string.Concat(Enumerable.Range(0, DeclaredLocals).Select(index => $"int value{index}=seed;\n"));
         var sum = string.Join("+", Enumerable.Range(0, DeclaredLocals).Select(index => $"value{index}"));
-        var source = $"public static class ScalarBody {{ public static int Read(int seed) {{ if (seed == 0) return 0; {declarations} return {sum}; }} }}";
-        var compilation = AnalyzerGateHost.CreateCompilation(source,
-            "OrdinaryLongBranchAllocation" + seed, includeExternalEffectsFixture: false);
+        var source =
+            $"public static class ScalarBody {{ public static int Read(int seed) {{ if (seed == 0) return 0; {declarations} return {sum}; }} }}";
+        var compilation = AnalyzerGateHost.CreateCompilation(
+            source,
+            "OrdinaryLongBranchAllocation" + seed,
+            includeExternalEffectsFixture: false
+        );
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Debug));
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+
+        CompilationAssert.EmitSucceeded(emitted);
         image.Position = 0;
         var context = new AssemblyLoadContext("OrdinaryLongBranchAllocation" + seed, isCollectible: true);
         try

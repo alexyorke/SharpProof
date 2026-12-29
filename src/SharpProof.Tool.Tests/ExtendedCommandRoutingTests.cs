@@ -11,7 +11,10 @@ public sealed class ExtendedCommandRoutingTests
     [TestCase("doctor positional", "Expected a named --option")]
     [TestCase("compare --", "Expected a named --option")]
     [TestCase("compare --baseline --current <missing>", "Missing value for --baseline")]
-    [TestCase("compare --baseline <missing> --current <missing> --fail-on-regression --fail-on-regression", "Duplicate option --fail-on-regression")]
+    [TestCase(
+        "compare --baseline <missing> --current <missing> --fail-on-regression --fail-on-regression",
+        "Duplicate option --fail-on-regression"
+    )]
     [TestCase("export-test", "Required option --project")]
     [TestCase("doctor --verification portable", "Unknown option --verification")]
     [TestCase("doctor --verification portable --project", "Missing value for --project")]
@@ -30,10 +33,20 @@ public sealed class ExtendedCommandRoutingTests
     {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(diagnostic);
+
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
-        Assert.That(await ToolApplication.RunAsync(Arguments(command), output, error, UnexpectedDiscovery,
-            TestContext.CurrentContext.CancellationToken), Is.EqualTo(2));
+
+        Assert.That(
+            await ToolApplication.RunAsync(
+                Arguments(command),
+                output,
+                error,
+                UnexpectedDiscoveryAsync,
+                TestContext.CurrentContext.CancellationToken
+            ),
+            Is.EqualTo(2)
+        );
         Assert.That(output.ToString(), Is.Empty);
         Assert.That(error.ToString(), Does.Contain(diagnostic));
     }
@@ -43,10 +56,20 @@ public sealed class ExtendedCommandRoutingTests
     public async Task ProjectDoctorAcceptsNamedOptionsInEitherOrder(string command)
     {
         ArgumentNullException.ThrowIfNull(command);
+
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
-        Assert.That(await ToolApplication.RunAsync(Arguments(command), output, error, UnexpectedDiscovery,
-            TestContext.CurrentContext.CancellationToken), Is.EqualTo(2));
+
+        Assert.That(
+            await ToolApplication.RunAsync(
+                Arguments(command),
+                output,
+                error,
+                UnexpectedDiscoveryAsync,
+                TestContext.CurrentContext.CancellationToken
+            ),
+            Is.EqualTo(2)
+        );
         Assert.That(output.ToString(), Is.Empty);
         Assert.That(error.ToString(), Does.Contain("--verification must be portable or container."));
     }
@@ -56,10 +79,20 @@ public sealed class ExtendedCommandRoutingTests
     public async Task NamedExplainAcceptsNamedOptionsInEitherOrder(string command)
     {
         ArgumentNullException.ThrowIfNull(command);
+
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
-        Assert.That(await ToolApplication.RunAsync(Arguments(command), output, error, UnexpectedDiscovery,
-            TestContext.CurrentContext.CancellationToken), Is.EqualTo(2));
+
+        Assert.That(
+            await ToolApplication.RunAsync(
+                Arguments(command),
+                output,
+                error,
+                UnexpectedDiscoveryAsync,
+                TestContext.CurrentContext.CancellationToken
+            ),
+            Is.EqualTo(2)
+        );
         Assert.That(output.ToString(), Is.Empty);
         Assert.That(error.ToString(), Does.Contain("Required evidence must be a nonempty regular file"));
     }
@@ -69,10 +102,20 @@ public sealed class ExtendedCommandRoutingTests
     public async Task BlankRequiredValuesAreRejectedBeforeEvidenceAccess(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
+
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
-        Assert.That(await ToolApplication.RunAsync(["compare", "--baseline", value, "--current", "missing.json"],
-            output, error, UnexpectedDiscovery, TestContext.CurrentContext.CancellationToken), Is.EqualTo(2));
+
+        Assert.That(
+            await ToolApplication.RunAsync(
+                ["compare", "--baseline", value, "--current", "missing.json"],
+                output,
+                error,
+                UnexpectedDiscoveryAsync,
+                TestContext.CurrentContext.CancellationToken
+            ),
+            Is.EqualTo(2)
+        );
         Assert.That(output.ToString(), Is.Empty);
         Assert.That(error.ToString(), Does.Contain("Required option --baseline"));
     }
@@ -84,8 +127,10 @@ public sealed class ExtendedCommandRoutingTests
     public async Task ExtendedEntrypointsHonorCancellationBeforeDispatch(string command)
     {
         ArgumentNullException.ThrowIfNull(command);
+
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
+
         Assert.That(await Program.RunMainAsync(Arguments(command), cancellation.Token), Is.EqualTo(130));
     }
 
@@ -96,8 +141,11 @@ public sealed class ExtendedCommandRoutingTests
         await cancellation.CancelAsync();
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
-        Assert.That(await DeveloperCommands.RunAsync(["explain", "--result", "missing.json"], output, error,
-            cancellation.Token), Is.EqualTo(130));
+
+        Assert.That(
+            await DeveloperCommands.RunAsync(["explain", "--result", "missing.json"], output, error, cancellation.Token),
+            Is.EqualTo(130)
+        );
         Assert.That(output.ToString(), Is.Empty);
         Assert.That(error.ToString(), Is.Empty);
     }
@@ -108,15 +156,31 @@ public sealed class ExtendedCommandRoutingTests
     public async Task DeveloperHelpDocumentsEvidenceInputsAndExitPolicy(string command)
     {
         ArgumentNullException.ThrowIfNull(command);
+
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
-        Assert.That(await DeveloperCommands.RunAsync(command.Length == 0 ? [] : [command], output, error,
-            TestContext.CurrentContext.CancellationToken), Is.Zero);
+
+        Assert.That(
+            await DeveloperCommands.RunAsync(
+                command.Length == 0 ? [] : [command],
+                output,
+                error,
+                TestContext.CurrentContext.CancellationToken
+            ),
+            Is.Zero
+        );
         Assert.That(error.ToString(), Is.Empty);
-        Assert.That(output.ToString(), Does.Contain("doctor [--project").And.Contain("explain --result")
-            .And.Contain("compare --baseline").And.Contain("export-test --project")
-            .And.Contain("--baseline-request").And.Contain("--baseline-compiler-manifest")
-            .And.Contain("1 setup/regression failure").And.Contain("2 invalid arguments/evidence"));
+        Assert.That(
+            output.ToString(),
+            Does.Contain("doctor [--project")
+                .And.Contain("explain --result")
+                .And.Contain("compare --baseline")
+                .And.Contain("export-test --project")
+                .And.Contain("--baseline-request")
+                .And.Contain("--baseline-compiler-manifest")
+                .And.Contain("1 setup/regression failure")
+                .And.Contain("2 invalid arguments/evidence")
+        );
     }
 
     [Test]
@@ -124,8 +188,11 @@ public sealed class ExtendedCommandRoutingTests
     {
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
-        Assert.That(await DeveloperCommands.RunAsync(["prove"], output, error,
-            TestContext.CurrentContext.CancellationToken), Is.EqualTo(2));
+
+        Assert.That(
+            await DeveloperCommands.RunAsync(["prove"], output, error, TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo(2)
+        );
         Assert.That(output.ToString(), Is.Empty);
         Assert.That(error.ToString(), Does.Contain("Unknown command. Run sharpproof --help."));
     }
@@ -133,33 +200,44 @@ public sealed class ExtendedCommandRoutingTests
     [TestCase("args")]
     [TestCase("output")]
     [TestCase("error")]
-    public void MissingCommandDependenciesFailBeforeDispatch(string missing)
+    public async Task MissingCommandDependenciesFailBeforeDispatch(string missing)
     {
         ArgumentNullException.ThrowIfNull(missing);
+
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
-        var failure = Assert.ThrowsAsync<ArgumentNullException>(new Func<Task>(async () =>
-        {
-            _ = await DeveloperCommands.RunAsync(missing == "args" ? null! : ["--help"],
-                missing == "output" ? null! : output, missing == "error" ? null! : error,
-                TestContext.CurrentContext.CancellationToken);
-        }));
-        Assert.That(failure!.ParamName, Is.EqualTo(missing));
+
+        await Assert.ThatAsync(
+            async () =>
+            {
+                _ = await DeveloperCommands.RunAsync(
+                    missing == "args" ? null! : ["--help"],
+                    missing == "output" ? null! : output,
+                    missing == "error" ? null! : error,
+                    TestContext.CurrentContext.CancellationToken
+                );
+            },
+            Throws.TypeOf<ArgumentNullException>().With.Property("ParamName").EqualTo(missing)
+        );
         Assert.That(output.ToString(), Is.Empty);
         Assert.That(error.ToString(), Is.Empty);
     }
+
     private static ImmutableArray<string> Arguments(string command)
     {
         ArgumentNullException.ThrowIfNull(command);
         var missing = Path.Combine(Path.GetTempPath(), "sharpproof-missing-evidence-" + Guid.NewGuid().ToString("N"));
-        return command.Split(' ').Select(argument =>
-        {
-            ArgumentNullException.ThrowIfNull(argument);
-            return argument == "<missing>" ? missing : argument;
-        }).ToImmutableArray();
+        return command
+            .Split(' ')
+            .Select(argument =>
+            {
+                ArgumentNullException.ThrowIfNull(argument);
+                return argument == "<missing>" ? missing : argument;
+            })
+            .ToImmutableArray();
     }
 
-    private static Task<string> UnexpectedDiscovery(CancellationToken cancellationToken)
+    private static Task<string> UnexpectedDiscoveryAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         throw new AssertionException("SDK discovery must not start for extended commands.");

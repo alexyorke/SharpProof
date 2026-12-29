@@ -292,7 +292,7 @@
       "SharpProof.HmInference": {
         "type": "Project",
         "dependencies": {
-          "SharpProof.HmInference.Analyzer": "[1.0.0-preview.1, )"
+          "SharpProof.HmInference.Analyzer": "[1.0.0, )"
         }
       },
       "sharpproof.hminference.analyzer": {
@@ -301,7 +301,7 @@
       "sharpproof.hminference.core": {
         "type": "Project",
         "dependencies": {
-          "SharpProof.HmInference.Analyzer": "[1.0.0-preview.1, )"
+          "SharpProof.HmInference.Analyzer": "[1.0.0, )"
         }
       },
       "Microsoft.CodeAnalysis.Analyzers": {

@@ -1,10 +1,7 @@
 namespace SharpProof.Frontend;
 
-// The one table from a primitive C# type to its CoreCLR storage width.
 internal static class ResourceStorageKinds
 {
-    // Callers that only size fresh storage count float and double by width;
-    // callers that model field values leave them unsupported.
     internal static ResourceStorageKind Primitive(SpecialType type, bool includeFloatingPoint)
     {
         return type switch

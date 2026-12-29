@@ -21,6 +21,7 @@ public sealed class StringSliceLoweringTests
     {
         using var subject = Create(body);
         var lowering = Lower(subject);
+
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
@@ -37,6 +38,7 @@ public sealed class StringSliceLoweringTests
     public void OtherShapesKeepTheirRefusal(string body)
     {
         using var subject = Create(body);
+
         Assert.That(Lower(subject).IsExact, Is.False);
     }
 
@@ -44,29 +46,35 @@ public sealed class StringSliceLoweringTests
     public void OnlyTheVerifiedBodyWithUnknownCallsLowersASlice()
     {
         using var refused = TypedProgramSubject.Create("int Target(string s) { return s[1..].Length; }");
-        using var callee = TypedProgramSubject.Create("int Target(string s) { return Rest(s); } static int Rest(string s) { return s[1..].Length; }");
+        using var callee = TypedProgramSubject.Create(
+            "int Target(string s) { return Rest(s); } static int Rest(string s) { return s[1..].Length; }"
+        );
+
         Assert.That(Lower(refused, opaqueCalls: false).IsExact, Is.False);
         Assert.That(Lower(callee).IsExact, Is.True);
     }
 
-    // The order the lowering assumes is the compiler's: the receiver is read
-    // before the operands, and the operands run before the receiver is checked.
     [Test]
     public void TheCompilerChecksTheReceiverAfterTheOperands()
     {
         string missing = null!;
         var text = "abcdef";
         var negative = -1;
+
         Assert.Throws<InvalidOperationException>((Action)(() => _ = missing[Fail()..]));
         Assert.Throws<InvalidOperationException>((Action)(() => _ = missing[^Fail()]));
         Assert.Throws<InvalidOperationException>((Action)(() => _ = text[negative..Fail()]));
         Assert.Throws<IndexOutOfRangeException>((Action)(() => _ = text[^negative]));
         Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = text[^negative..]));
         Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = text[5..3]));
+
         var select = text.Length == 6;
+
         Assert.Throws<InvalidOperationException>((Action)(() => _ = missing[negative..(select ? Fail() : 3)]));
         Assert.Throws<NullReferenceException>((Action)(() => _ = missing[negative..(select ? 1 : 3)]));
+
         var sliced = text[(text = "xy").Length..];
+
         Assert.That(sliced, Is.EqualTo("cdef"));
     }
 
@@ -83,7 +91,14 @@ public sealed class StringSliceLoweringTests
     private static FrontendProgramLoweringResult Lower(TypedProgramSubject subject, bool opaqueCalls = true)
     {
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsReferenceParameters = true };
-        return RoslynProgramLowering.LowerCandidate(subject.Graph, context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, static _ => null, opaqueCalls: opaqueCalls);
+        return RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            static _ => null,
+            opaqueCalls: opaqueCalls
+        );
     }
 }

@@ -23,7 +23,7 @@ internal static class CorpusObservationComparison
         return [];
     }
 
-    internal static ImmutableArray<string> CompareConcurrent(
+    internal static ImmutableArray<string> CompareFresh(
         ImmutableDictionary<string, CorpusObservation> expected,
         IEnumerable<CorpusObservation> observations)
     {
@@ -33,6 +33,6 @@ internal static class CorpusObservationComparison
             .Where(observation => !Matches(expected[observation.CaseId], observation))
             .OrderBy(static observation => observation.CaseId, StringComparer.Ordinal)
             .Select(static observation =>
-                $"Concurrent replay changed {observation.CaseId}.")];
+                $"Fresh replay changed {observation.CaseId}.")];
     }
 }

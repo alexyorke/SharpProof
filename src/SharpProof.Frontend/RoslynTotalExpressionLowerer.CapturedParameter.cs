@@ -4,17 +4,6 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    // A member of a class or struct with a primary constructor reads one of its
-    // parameters from storage the compiler adds to the type. The constructor
-    // ran before the member, and any member may have assigned the parameter
-    // since, so what the read yields is unconstrained, as a field read the IR
-    // does not model is. Two reads of one parameter are not related, nor are
-    // reads through two copies of a struct, which carry the same storage; that
-    // loses precision and nothing else: a proof holds for every value the
-    // storage could hold, and a counterexample that consumes the value cannot
-    // be replayed, so it is reported as unknown. Only a read is admitted. An assignment, an increment,
-    // or a reference to the parameter could change what the next read yields,
-    // so each stays refused where it occurs.
     private TotalBodyValue? CapturedPrimaryParameter(IParameterReferenceOperation read, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -35,11 +24,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
     }
 
-    // Whether the reference only supplies a value. A read with no parent is the
-    // value a block branches on or returns, which is a value unless the member
-    // returns by reference. An assignment target, an increment, an address, a
-    // tuple element, a ref or out argument, a ref local's initializer, a ref
-    // return and a ref conditional all use the storage, not its value.
     private bool IsValueUse(IOperation read)
     {
         var parent = read.Parent;

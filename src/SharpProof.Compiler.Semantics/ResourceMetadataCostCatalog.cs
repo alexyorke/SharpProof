@@ -1,8 +1,5 @@
 namespace SharpProof.Compiler.Semantics;
 
-// Explicit assumption boundary, independent of effect/termination facets.
-// These methods were reviewed in the pinned .NET 8 source. Other methods
-// and runtime families receive no resource summary from this catalog.
 internal static class ResourceMetadataCostCatalog
 {
     internal const string Version = ResourceMetadataCatalog.Version;

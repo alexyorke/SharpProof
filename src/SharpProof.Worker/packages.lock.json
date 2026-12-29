@@ -2,17 +2,11 @@
   "version": 2,
   "dependencies": {
     "net10.0": {
-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
-        "type": "Direct",
-        "requested": "[5.6.0, )",
-        "resolved": "5.6.0",
-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
-      },
       "sharpproof.compilerartifact": {
         "type": "Project",
         "dependencies": {
-          "SharpProof.Ir": "[1.0.0-preview.2, )",
-          "SharpProof.Worker.Protocol": "[1.0.0-preview.2, )"
+          "SharpProof.Ir": "[1.0.0, )",
+          "SharpProof.Worker.Protocol": "[1.0.0, )"
         }
       },
       "sharpproof.host": {
@@ -25,13 +19,13 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.Z3": "[4.12.2, )",
-          "SharpProof.Ir": "[1.0.0-preview.2, )"
+          "SharpProof.Ir": "[1.0.0, )"
         }
       },
       "sharpproof.specs": {
         "type": "Project",
         "dependencies": {
-          "SharpProof.Ir": "[1.0.0-preview.2, )"
+          "SharpProof.Ir": "[1.0.0, )"
         }
       },
       "sharpproof.worker.protocol": {
@@ -45,12 +39,6 @@
       }
     },
     "net6.0": {
-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
-        "type": "Direct",
-        "requested": "[5.6.0, )",
-        "resolved": "5.6.0",
-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
-      },
       "Microsoft.Bcl.AsyncInterfaces": {
         "type": "Transitive",
         "resolved": "10.0.16",
@@ -69,8 +57,8 @@
       "sharpproof.compilerartifact": {
         "type": "Project",
         "dependencies": {
-          "SharpProof.Ir": "[1.0.0-preview.2, )",
-          "SharpProof.Worker.Protocol": "[1.0.0-preview.2, )",
+          "SharpProof.Ir": "[1.0.0, )",
+          "SharpProof.Worker.Protocol": "[1.0.0, )",
           "System.Collections.Immutable": "[9.0.18, )"
         }
       },
@@ -90,14 +78,14 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.Z3": "[4.12.2, )",
-          "SharpProof.Ir": "[1.0.0-preview.2, )",
+          "SharpProof.Ir": "[1.0.0, )",
           "System.Collections.Immutable": "[9.0.18, )"
         }
       },
       "sharpproof.specs": {
         "type": "Project",
         "dependencies": {
-          "SharpProof.Ir": "[1.0.0-preview.2, )"
+          "SharpProof.Ir": "[1.0.0, )"
         }
       },
       "sharpproof.worker.protocol": {
@@ -132,12 +120,6 @@
       }
     },
     "net8.0": {
-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
-        "type": "Direct",
-        "requested": "[5.6.0, )",
-        "resolved": "5.6.0",
-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
-      },
       "System.IO.Pipelines": {
         "type": "Transitive",
         "resolved": "10.0.16",
@@ -151,8 +133,8 @@
       "sharpproof.compilerartifact": {
         "type": "Project",
         "dependencies": {
-          "SharpProof.Ir": "[1.0.0-preview.2, )",
-          "SharpProof.Worker.Protocol": "[1.0.0-preview.2, )",
+          "SharpProof.Ir": "[1.0.0, )",
+          "SharpProof.Worker.Protocol": "[1.0.0, )",
           "System.Collections.Immutable": "[9.0.18, )"
         }
       },
@@ -169,14 +151,14 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.Z3": "[4.12.2, )",
-          "SharpProof.Ir": "[1.0.0-preview.2, )",
+          "SharpProof.Ir": "[1.0.0, )",
           "System.Collections.Immutable": "[9.0.18, )"
         }
       },
       "sharpproof.specs": {
         "type": "Project",
         "dependencies": {
-          "SharpProof.Ir": "[1.0.0-preview.2, )"
+          "SharpProof.Ir": "[1.0.0, )"
         }
       },
       "sharpproof.worker.protocol": {

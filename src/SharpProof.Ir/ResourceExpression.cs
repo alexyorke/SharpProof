@@ -46,7 +46,6 @@ internal sealed record ResourceInput
     }
 }
 
-[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1064:Exceptions should be public", Justification = "Construction-budget signaling is internal to the IR implementation.")]
 internal sealed class ResourceExpressionLimitException : Exception
 {
     public ResourceExpressionLimitException() : base("Resource expression construction budget exceeded.") { }
@@ -54,9 +53,6 @@ internal sealed class ResourceExpressionLimitException : Exception
     public ResourceExpressionLimitException(string? message, Exception? innerException) : base(message, innerException) { }
 }
 
-// Nonnegative mathematical arithmetic, independent of Roslyn and CLR wrapping.
-// Input ordinals/kinds are semantic identity; display names never establish it.
-// Native consumers must additionally bind inputs to the owned callable's types.
 internal sealed class ResourceExpression : IEquatable<ResourceExpression>
 {
     internal const int ModelVersion = 1;

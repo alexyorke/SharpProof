@@ -6,12 +6,12 @@ using SharpProof.CompilerArtifact;
 using SharpProof.Ir;
 using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
+
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
 public sealed class NativeSynchronizationProjectionTests
 {
-    // A permitted lock is no violation; a forbidden one refutes when reached.
     [TestCase("reachable", false, "Refuted")]
     [TestCase("unreachable", false, "Proven")]
     [TestCase("reachable", true, "Proven")]
@@ -20,8 +20,9 @@ public sealed class NativeSynchronizationProjectionTests
     [TestCase("loop", true, "Proven")]
     public async Task SyntheticPrefix(string shape, bool permitted, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(shape);
-        Install();
+        ArgumentNullException.ThrowIfNull(shape);
+
+        await InstallAsync();
         var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock("entry");
@@ -53,33 +54,75 @@ public sealed class NativeSynchronizationProjectionTests
             builder.Goto(loop, site, loop);
         }
         else
-        { builder.Lock(entry, site, receiver); builder.Return(entry, site); }
+        {
+            builder.Lock(entry, site, receiver);
+            builder.Return(entry, site);
+        }
         var candidate = new PassiveCallableCandidate("synthetic", builder.Build(), [], null, [], []);
-        var result = await NativeEffectSiteVerifier.VerifySynchronizationProjectionAsync(candidate,
-            permitted ? WorkerEffectCapabilitySet.Synchronization : WorkerEffectCapabilitySet.None, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var result = await NativeEffectSiteVerifier.VerifySynchronizationProjectionAsync(
+            candidate,
+            permitted ? WorkerEffectCapabilitySet.Synchronization : WorkerEffectCapabilitySet.None,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         Check(result, expected);
         if (expected == "Refuted")
-        { Assert.That(result.LockWitness, Is.EqualTo(site)); }
+        {
+            Assert.That(result.LockWitness, Is.EqualTo(site));
+        }
     }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task OwnedSourceHelper(bool loop)
     {
-        Install();
-        var fixture = LoadSynchronizationFixture(loop ? "synchronization-projection-helper-loop" : "synchronization-projection-helper");
+        await InstallAsync();
+        var fixture = await LoadSynchronizationFixtureAsync(
+            loop ? "synchronization-projection-helper-loop" : "synchronization-projection-helper"
+        );
         var source = fixture.Source;
         var preparation = Prepare(source);
         var claim = preparation.EffectClaims.Single();
-        var result = await NativeEffectSiteVerifier.VerifySynchronizationShadowAsync(preparation, claim.ClaimId, WorkerEffectCapabilitySet.None, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var result = await NativeEffectSiteVerifier.VerifySynchronizationShadowAsync(
+            preparation,
+            claim.ClaimId,
+            WorkerEffectCapabilitySet.None,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         Check(result, "Refuted");
-        GoldenTest.Compare(fixture, "Refuted");
-        Assert.That(preparation.Total!.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrLockInstruction>().Any(instruction => instruction.Operation == result.LockWitness), Is.True);
+        await GoldenTest.CompareAsync(fixture, "Refuted", TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(
+            preparation
+                .Total!.Program.Blocks.SelectMany(block => block.Instructions)
+                .OfType<IrLockInstruction>()
+                .Any(instruction => instruction.Operation == result.LockWitness),
+            Is.True
+        );
         Assert.That(preparation.Total.Program.Factory.GetOperationInfo(result.LockWitness!.Value).SourceSpan, Is.Not.Null);
+
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation)!;
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, failure.ToString());
+
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate,
+                out var plan,
+                out var failure,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            failure.ToString()
+        );
+
         using var solver = new PassiveCallableSolver(plan!);
-        Assert.That((await solver.VerifyAllocationsAsync(cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome, Is.Not.TypeOf<ProvenOutcome>());
+
+        Assert.That(
+            (await solver.VerifyAllocationsAsync(cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome,
+            Is.Not.TypeOf<ProvenOutcome>()
+        );
     }
+
     [TestCase("baseline", "Proven")]
     [TestCase("wrong-id", "Unknown")]
     [TestCase("wrong-mask", "Unknown")]
@@ -91,10 +134,14 @@ public sealed class NativeSynchronizationProjectionTests
     [TestCase("other-category", "Unknown")]
     public async Task ClaimAdmission(string mutation, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
-        Install();
-        var fixture = LoadSynchronizationFixture("synchronization-projection-baseline");
-        var source = mutation == "other-category" ? fixture.Source.Replace("SharpProofCapability.None", "SharpProofCapability.IO", StringComparison.Ordinal) : fixture.Source;
+        ArgumentNullException.ThrowIfNull(mutation);
+
+        await InstallAsync();
+        var fixture = await LoadSynchronizationFixtureAsync("synchronization-projection-baseline");
+        var source =
+            mutation == "other-category"
+                ? fixture.Source.Replace("SharpProofCapability.None", "SharpProofCapability.IO", StringComparison.Ordinal)
+                : fixture.Source;
         var preparation = Prepare(source);
         var claim = preparation.EffectClaims.Single();
         var claimId = claim.ClaimId;
@@ -113,19 +160,31 @@ public sealed class NativeSynchronizationProjectionTests
             case "wrong-contract":
                 {
                     claim = claim with { ContractKind = WorkerEffectContractKind.ZeroAllocations };
-                    preparation = preparation with { EffectClaims = preparation.EffectClaims.ReplaceReference(preparation.EffectClaims.Single(), claim) };
+                    preparation = preparation with
+                    {
+                        EffectClaims = preparation.EffectClaims.ReplaceReference(preparation.EffectClaims.Single(), claim),
+                    };
                 }
                 break;
             case "invalid-constraint":
                 {
                     claim = claim with { Constraint = claim.Constraint with { AllowedEffects = WorkerEffectSet.Allocates } };
-                    preparation = preparation with { EffectClaims = preparation.EffectClaims.ReplaceReference(preparation.EffectClaims.Single(), claim) };
+                    preparation = preparation with
+                    {
+                        EffectClaims = preparation.EffectClaims.ReplaceReference(preparation.EffectClaims.Single(), claim),
+                    };
                 }
                 break;
             case "changed-mask":
                 {
-                    claim = claim with { Constraint = claim.Constraint with { AllowedCapabilities = WorkerEffectCapabilitySet.Synchronization } };
-                    preparation = preparation with { EffectClaims = preparation.EffectClaims.ReplaceReference(preparation.EffectClaims.Single(), claim) };
+                    claim = claim with
+                    {
+                        Constraint = claim.Constraint with { AllowedCapabilities = WorkerEffectCapabilitySet.Synchronization },
+                    };
+                    preparation = preparation with
+                    {
+                        EffectClaims = preparation.EffectClaims.ReplaceReference(preparation.EffectClaims.Single(), claim),
+                    };
                 }
                 CompilerEffectClaimArtifactCodec.Seal(claim);
                 break;
@@ -133,15 +192,24 @@ public sealed class NativeSynchronizationProjectionTests
                 preparation = preparation with { Total = preparation.Total! with { EffectsCompleteAtEntry = false } };
                 break;
         }
-        var result = await NativeEffectSiteVerifier.VerifySynchronizationShadowAsync(preparation, claimId, expectedMask, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var result = await NativeEffectSiteVerifier.VerifySynchronizationShadowAsync(
+            preparation,
+            claimId,
+            expectedMask,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         Check(result, expected);
         if (mutation == "baseline")
-        { GoldenTest.Compare(fixture, "Proven"); }
+        {
+            await GoldenTest.CompareAsync(fixture, "Proven", TestContext.CurrentContext.CancellationToken);
+        }
     }
+
     [Test]
     public async Task ExpressionDepthPreflightRejectsDeepRequires()
     {
-        Install();
+        await InstallAsync();
         var factory = new IrFactory();
         var type = factory.GetOrCreateIntegerType(32, true);
         var input = factory.CreateVariable("entry:0", type);
@@ -153,38 +221,71 @@ public sealed class NativeSynchronizationProjectionTests
             var comparison = factory.Binary(IrBinaryOperator.GreaterThan, factory.Variable(input), factory.Integer(type, index + 1));
             condition = factory.Binary(IrBinaryOperator.AndAlso, condition, comparison);
         }
+
         Assert.That(IrTermAnalysis.GetDepth(condition), Is.GreaterThan(1));
+
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
         var site = factory.CreateOperation("deep-requires");
         builder.Return(entry, site);
-        var candidate = new PassiveCallableCandidate("depth", builder.Build(), [new(input, current, old)], null,
-            [new(condition, factory.Boolean(true), site)], []);
-        var result = await NativeEffectSiteVerifier.VerifySynchronizationProjectionAsync(candidate,
-            WorkerEffectCapabilitySet.None, new WorkerBudgets { MaximumExpressionDepth = 1 }, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var candidate = new PassiveCallableCandidate(
+            "depth",
+            builder.Build(),
+            [new(input, current, old)],
+            null,
+            [new(condition, factory.Boolean(true), site)],
+            []
+        );
+        var result = await NativeEffectSiteVerifier.VerifySynchronizationProjectionAsync(
+            candidate,
+            WorkerEffectCapabilitySet.None,
+            new WorkerBudgets { MaximumExpressionDepth = 1 },
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedExpression));
         Assert.That(result.Outcome, Is.Null);
     }
 
-    private static GoldenCase LoadSynchronizationFixture(string name)
-    { System.ArgumentNullException.ThrowIfNull(name, nameof(name)); return GoldenTest.Load("worker", name); }
+    private static async Task<GoldenCase> LoadSynchronizationFixtureAsync(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name, nameof(name));
+        return await GoldenTest.LoadAsync("worker", name, TestContext.CurrentContext.CancellationToken);
+    }
 
     private static CompilerCallablePreparation Prepare(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
-        CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         return preparations.Single();
     }
-    private static void Install() { SharpProof.Host.ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly); }
+
+    private static Task InstallAsync()
+    {
+        return SharpProof.Host.ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
+    }
+
     private static void Check(PassiveCallableCheckResult result, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(result);
-        var actual = result.Outcome is ProvenOutcome ? "Proven" : result.Outcome is RefutedOutcome ? "Refuted" : "Unknown";
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(result);
+        var actual =
+            result.Outcome is ProvenOutcome ? "Proven"
+            : result.Outcome is RefutedOutcome ? "Refuted"
+            : "Unknown";
         TestContext.Out.WriteLine($"expected={expected} actual={actual} reason={result.Reason} lock={result.LockWitness}");
         Assert.That(actual, Is.EqualTo(expected));
         if (expected != "Refuted")
-        { Assert.That(result.LockWitness, Is.Null); }
+        {
+            Assert.That(result.LockWitness, Is.Null);
+        }
     }
 }

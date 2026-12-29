@@ -21,7 +21,9 @@ public sealed class NativeBitvectorModelWidthTests
         using var literal = context.MkBV(bits, (uint)width);
         using var equation = context.MkEq(variable, literal);
         solver.Assert(equation);
+
         Assert.That(solver.Check(), Is.EqualTo(Status.SATISFIABLE));
+
         using var model = solver.Model;
         using var evaluated = model.Evaluate(variable, completion: true);
         var value = BvEncoder.CreateValue(factory, type, evaluated);

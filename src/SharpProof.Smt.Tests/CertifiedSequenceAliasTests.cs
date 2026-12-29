@@ -28,16 +28,19 @@ public sealed class CertifiedSequenceAliasTests
         var nonNull = factory.Binary(IrBinaryOperator.NotEqual, arrayTerm, factory.Null(sequenceType));
         var widened = factory.Cast(viewType, factory.Cast(factory.ObjectType, arrayTerm));
         var alias = factory.Binary(IrBinaryOperator.Equal, viewTerm, widened);
-        var query = new VerificationQuery(factory,
+        var query = new VerificationQuery(
+            factory,
             [
                 new Assumption(factory, nonNull, new LoweredJustification(factory.CreateOperation())),
-                new Assumption(factory, alias, new LoweredJustification(factory.CreateOperation()))
+                new Assumption(factory, alias, new LoweredJustification(factory.CreateOperation())),
             ],
             new Goal(factory, factory.Boolean(false), ProofDiagnosticKind.Postcondition, new SourceLocationId(0)),
-            [arrayVar, viewVar]);
+            [arrayVar, viewVar]
+        );
 
         using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var outcome = await new ProofKernel(backend).VerifyAsync(query, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(outcome, certified ? Is.TypeOf<RefutedOutcome>() : Is.TypeOf<UnknownOutcome>(), outcome.ToString());
     }
 }

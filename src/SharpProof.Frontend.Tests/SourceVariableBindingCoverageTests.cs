@@ -9,7 +9,4 @@ using SharpProof.Ir;
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
-public sealed class SourceVariableBindingCoverageTests
-{
-
-}
+public sealed class SourceVariableBindingCoverageTests { }

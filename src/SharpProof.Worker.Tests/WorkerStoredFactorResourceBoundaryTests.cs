@@ -5,15 +5,13 @@ using System.Text.Json;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
 using SharpProof.CompilerCollector;
-using SharpProof.Ir;
 using SharpProof.Host;
+using SharpProof.Ir;
 using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// An actual stored-factor search preserves a proof or the default native
-// search-query resource boundary with compiler-owned plans and source.
 [TestFixture]
 public sealed class WorkerStoredFactorResourceBoundaryTests
 {
@@ -90,32 +88,52 @@ public sealed class WorkerStoredFactorResourceBoundaryTests
 
     private static async Task ObserveAsync(string label, string source, bool requireProof)
     {
-        System.ArgumentNullException.ThrowIfNull(label);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(label);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.CreateExact("FactorTheoremObservation", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var assembly = new MemoryStream();
         var emitted = compilation.Emit(assembly);
         Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0",
-            WorkerFeatureSet.All, new ClaimManifestBuilder(compilation).Build(),
-            WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            new ClaimManifestBuilder(compilation).Build(),
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var preparation = preparations.Single(static item =>
-            item.Entry.CallableId.Contains("Target", StringComparison.Ordinal));
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        var preparation = preparations.Single(static item => item.Entry.CallableId.Contains("Target", StringComparison.Ordinal));
         Assert.That(preparation.Total, Is.Not.Null, preparation.FailureReason.ToString());
         Assert.That(preparation.Total!.IsBodyAbstraction, Is.False);
         Assert.That(preparation.Total.CallPreconditions, Has.Length.EqualTo(1));
         var instructions = preparation.Total.Program.Blocks.SelectMany(static block => block.Instructions).ToImmutableArray();
-        Assert.That(instructions.OfType<IrHavocInstruction>()
-            .Any(static havoc => havoc.Origin == IrHavocOrigin.Approximation), Is.False);
-        Assert.That(instructions.Single(instruction =>
-            instruction.Id == preparation.Total.CallPreconditions[0].Instruction), Is.TypeOf<IrAssignInstruction>());
+        Assert.That(instructions.OfType<IrHavocInstruction>().Any(static havoc => havoc.Origin == IrHavocOrigin.Approximation), Is.False);
+        Assert.That(
+            instructions.Single(instruction => instruction.Id == preparation.Total.CallPreconditions[0].Instruction),
+            Is.TypeOf<IrAssignInstruction>()
+        );
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation);
         Assert.That(candidate, Is.Not.Null);
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate!, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken),
-            Is.True, failure.ToString());
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate!,
+                out var plan,
+                out var failure,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            failure.ToString()
+        );
         Assert.That(plan, Is.Not.Null);
         Assert.That(plan!.HasBodyAbstraction, Is.False);
         Assert.That(plan.IsBoundedSearch, Is.False);
@@ -130,24 +148,29 @@ public sealed class WorkerStoredFactorResourceBoundaryTests
             var searchQueries = plan.LoopSearch.CallPreconditionQueries(0);
             Assert.That(proofQueries, Is.Not.Empty);
             Assert.That(searchQueries, Is.Not.Empty);
-            await TestContext.Progress.WriteLineAsync("FACTOR-PLAN-OBSERVATION " + JsonSerializer.Serialize(new
-            {
-                sourceSha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source))),
-                proofIsBoundedSearch = plan.IsBoundedSearch,
-                searchIsBoundedSearch = plan.LoopSearch.IsBoundedSearch,
-                proofQueryCount = proofQueries.Length,
-                searchQueryCount = searchQueries.Length,
-                proofAssumptionCounts = proofQueries.Select(query => query.Assumptions.Length).ToImmutableArray(),
-                searchAssumptionCounts = searchQueries.Select(query => query.Assumptions.Length).ToImmutableArray(),
-                proofModelCounts = proofQueries.Select(query => query.ModelVariables.Length).ToImmutableArray(),
-                searchModelCounts = searchQueries.Select(query => query.ModelVariables.Length).ToImmutableArray()
-            }));
+            await TestContext.Out.WriteLineAsync(
+                "FACTOR-PLAN-OBSERVATION "
+                    + JsonSerializer.Serialize(
+                        new
+                        {
+                            sourceSha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source))),
+                            proofIsBoundedSearch = plan.IsBoundedSearch,
+                            searchIsBoundedSearch = plan.LoopSearch.IsBoundedSearch,
+                            proofQueryCount = proofQueries.Length,
+                            searchQueryCount = searchQueries.Length,
+                            proofAssumptionCounts = proofQueries.Select(query => query.Assumptions.Length).ToImmutableArray(),
+                            searchAssumptionCounts = searchQueries.Select(query => query.Assumptions.Length).ToImmutableArray(),
+                            proofModelCounts = proofQueries.Select(query => query.ModelVariables.Length).ToImmutableArray(),
+                            searchModelCounts = searchQueries.Select(query => query.ModelVariables.Length).ToImmutableArray(),
+                        }
+                    )
+            );
         }
         var budgets = new WorkerBudgets();
         Assert.That(budgets.QueryRlimit, Is.EqualTo(3_000_000));
         Assert.That(budgets.MethodRlimit, Is.EqualTo(20_000_000));
         Assert.That(budgets.MaximumExpressionDepth, Is.EqualTo(64));
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         using var session = new CallableSolverSession(plan.Factory, new IrSmtBackendOptions(budgets.QueryRlimit));
         var resourceReads = ImmutableArray.CreateBuilder<long>();
         long ReadActualResources()
@@ -174,7 +197,9 @@ public sealed class WorkerStoredFactorResourceBoundaryTests
             Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.None));
             Assert.That(result.Core, Is.Not.Empty);
             var ownedJustifications = plan.CallPreconditionQueries(0)
-                .SelectMany(query => query.Assumptions).Select(assumption => assumption.Justification).ToImmutableHashSet();
+                .SelectMany(query => query.Assumptions)
+                .Select(assumption => assumption.Justification)
+                .ToImmutableHashSet();
             Assert.That(((ProvenOutcome)result.Outcome!).Core.All(ownedJustifications.Contains), Is.True);
         }
         else
@@ -182,8 +207,16 @@ public sealed class WorkerStoredFactorResourceBoundaryTests
             Assert.That(result.Outcome, Is.TypeOf<UnknownOutcome>(), result.Reason.ToString());
             Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.ResourceLimit));
             Assert.That(callResourceReads.Length % 2, Is.Zero);
-            var queryDeltas = Enumerable.Range(0, callResourceReads.Length / 2)
-                .Select(ordinal => ((ordinal < 0) ? throw new System.ArgumentException("Value must be initialized.", nameof(ordinal)) : (callResourceReads[ordinal * 2 + 1] - callResourceReads[ordinal * 2]))).ToImmutableArray();
+            var queryDeltas = Enumerable
+                .Range(0, callResourceReads.Length / 2)
+                .Select(ordinal =>
+                    (
+                        (ordinal < 0)
+                            ? throw new System.ArgumentException("Value must be initialized.", nameof(ordinal))
+                            : (callResourceReads[ordinal * 2 + 1] - callResourceReads[ordinal * 2])
+                    )
+                )
+                .ToImmutableArray();
             var cutQueryCount = plan.CallPreconditionQueries(0).Length;
             Assert.That(queryDeltas.Length, Is.GreaterThan(cutQueryCount));
             Assert.That(queryDeltas.Length, Is.LessThanOrEqualTo(cutQueryCount + plan.LoopSearch!.CallPreconditionQueries(0).Length));
@@ -204,29 +237,51 @@ public sealed class WorkerStoredFactorResourceBoundaryTests
         Assert.That(result.ReceiverWriteWitness, Is.False);
     }
 
-    private static void WriteObservation(string label, string stage, string source,
-        PassiveCallableCheckResult result, long before, long after)
+    private static void WriteObservation(
+        string label,
+        string stage,
+        string source,
+        PassiveCallableCheckResult result,
+        long before,
+        long after
+    )
     {
-        System.ArgumentNullException.ThrowIfNull(label);
-        System.ArgumentNullException.ThrowIfNull(result);
-        System.ArgumentNullException.ThrowIfNull(source);
-        System.ArgumentNullException.ThrowIfNull(stage);
-        TestContext.Progress.WriteLine("FACTOR-OBSERVATION " + JsonSerializer.Serialize(new
-        {
-            label,
-            stage,
-            sourceSha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source))),
-            outcome = result.Outcome?.GetType().Name,
-            reason = result.Reason.ToString(),
-            result.QueryCompleted,
-            core = result.Core,
-            model = result.EntryModel.OrderBy(pair => pair.Key.Value).Select(pair => new
-            { variable = pair.Key.Value, kind = pair.Value.Kind.ToString(), integer = pair.Value.IntegerNumericValue.ToString(System.Globalization.CultureInfo.InvariantCulture) }).ToImmutableArray(),
-            bodyAssumptions = result.BodyAssumptions.Select(item => item.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(item)) : (item.Value)).ToImmutableArray(),
-            callPreconditionWitness = result.CallPreconditionWitness?.Value,
-            consumedBefore = before,
-            consumedAfter = after,
-            consumedDelta = after - before
-        }));
+        ArgumentNullException.ThrowIfNull(label);
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(stage);
+        TestContext.Out.WriteLine(
+            "FACTOR-OBSERVATION "
+                + JsonSerializer.Serialize(
+                    new
+                    {
+                        label,
+                        stage,
+                        sourceSha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source))),
+                        outcome = result.Outcome?.GetType().Name,
+                        reason = result.Reason.ToString(),
+                        result.QueryCompleted,
+                        core = result.Core,
+                        model = result
+                            .EntryModel.OrderBy(pair => pair.Key.Value)
+                            .Select(pair => new
+                            {
+                                variable = pair.Key.Value,
+                                kind = pair.Value.Kind.ToString(),
+                                integer = pair.Value.IntegerNumericValue.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            })
+                            .ToImmutableArray(),
+                        bodyAssumptions = result
+                            .BodyAssumptions.Select(item =>
+                                item.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(item)) : (item.Value)
+                            )
+                            .ToImmutableArray(),
+                        callPreconditionWitness = result.CallPreconditionWitness?.Value,
+                        consumedBefore = before,
+                        consumedAfter = after,
+                        consumedDelta = after - before,
+                    }
+                )
+        );
     }
 }

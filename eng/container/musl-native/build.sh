@@ -104,7 +104,7 @@ for rid in ${TARGET_RIDS:-linux-musl-x64 linux-musl-arm64}; do
   python3 --version > "$output/python-version.txt"
   dpkg-query -W cmake ninja-build python3 xz-utils curl binutils > "$output/bootstrap-packages.txt"
   cmake "${cmake_args[@]}" > "$output/configure.log" 2>&1
-  cmake --build "$build" --target libz3 --parallel "${BUILD_PARALLELISM:-4}" > "$output/build.log" 2>&1
+  cmake --build "$build" --target libz3 > "$output/build.log" 2>&1
   if [[ ! -f "$build/libz3.so" ]]; then
     echo "Expected Z3 shared library missing: $build/libz3.so" >&2
     exit 1

@@ -128,7 +128,7 @@ for rid in ${TARGET_RIDS:-win-x64 win-arm64 win-x86}; do
   python3 --version > "$output/python-version.txt"
   dpkg-query -W cmake ninja-build python3 xz-utils curl > "$output/bootstrap-packages.txt"
   cmake "${cmake_args[@]}" > "$output/configure.log" 2>&1
-  cmake --build "$build" --target libz3 --parallel "${BUILD_PARALLELISM:-4}" > "$output/build.log" 2>&1
+  cmake --build "$build" --target libz3 > "$output/build.log" 2>&1
   # Z3 4.12.2's top-level CMakeLists sets CMAKE_RUNTIME_OUTPUT_DIRECTORY
   # to PROJECT_BINARY_DIR, so the Windows DLL is in the build root.
   if [[ ! -f "$build/libz3.dll" ]]; then

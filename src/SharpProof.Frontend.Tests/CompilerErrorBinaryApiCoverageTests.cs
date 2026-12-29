@@ -9,6 +9,4 @@ using SharpProof.Ir;
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
-public sealed class CompilerErrorBinaryApiCoverageTests
-{
-}
+public sealed class CompilerErrorBinaryApiCoverageTests { }

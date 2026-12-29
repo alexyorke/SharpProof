@@ -9,26 +9,22 @@ using SharpProof.CompilerCollector;
 
 namespace SharpProof.Analyzer.Test;
 
-// Independent SDK identity boundary; public collector script admission is not claimed.
 [TestFixture]
 public sealed class CompilerScriptQueryIdentityBoundaryTests
 {
     [Test]
     public async Task EmittedScriptQueryRetainsMissingSourceDeclarationRejection()
     {
-        var exception = Assert.ThrowsAsync<InvalidOperationException>((Func<Task>)(async () =>
-        {
-            await FingerprintAsync(querySyntax: true);
-        }));
-        Assert.That(exception!.Message, Is.EqualTo("A nested method target has no lexical sibling role."));
+        await Assert.ThatAsync(
+            () => FingerprintAsync(querySyntax: true),
+            Throws.TypeOf<InvalidOperationException>().With.Message.EqualTo("A nested method target has no lexical sibling role.")
+        );
         Assert.That(await FingerprintAsync(querySyntax: false), Has.Length.EqualTo(64));
     }
 
     private static async Task<string> FingerprintAsync(bool querySyntax)
     {
-        var sequence = querySyntax
-            ? "(from item in new[] { value } select item)"
-            : "new[] { value }.Select(item => item)";
+        var sequence = querySyntax ? "(from item in new[] { value } select item)" : "new[] { value }.Select(item => item)";
         var regular = AnalyzerTestHost.CreateCompilation("", []);
         var tree = CSharpSyntaxTree.ParseText(
             $$"""
@@ -39,15 +35,22 @@ public sealed class CompilerScriptQueryIdentityBoundaryTests
                 result = Echo({{sequence}}.Single());
             }
             result
-            """, new CSharpParseOptions(LanguageVersion.Preview, kind: SourceCodeKind.Script),
-            path: "script-query-identity.cs");
-        var compilation = CSharpCompilation.CreateScriptCompilation("ScriptQueryIdentity", tree,
-            regular.References, regular.Options, returnType: typeof(object));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            """,
+            new CSharpParseOptions(LanguageVersion.Preview, kind: SourceCodeKind.Script),
+            path: "script-query-identity.cs"
+        );
+        var compilation = CSharpCompilation.CreateScriptCompilation(
+            "ScriptQueryIdentity",
+            tree,
+            regular.References,
+            regular.Options,
+            returnType: typeof(object)
+        );
+        CompilationAssert.NoErrors(compilation);
         var model = compilation.GetSemanticModel(tree);
         var root = await tree.GetRootAsync();
-        var syntax = root.DescendantNodes().OfType<InvocationExpressionSyntax>()
+        var syntax = root.DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
             .Single(invocation => invocation.Expression.ToString() == "Echo");
         var invocation = (IInvocationOperation)model.GetOperation(syntax)!;
         var owner = (IMethodSymbol)model.GetEnclosingSymbol(syntax.SpanStart)!;
@@ -66,16 +69,21 @@ public sealed class CompilerScriptQueryIdentityBoundaryTests
         {
             var current = pending.Peek();
             pending = pending.Pop();
-            if (current is IParameterReferenceOperation parameter &&
-                parameter.Parameter.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction })
-            { anonymousParameterBuilder.Add(parameter.Parameter); }
+            if (
+                current is IParameterReferenceOperation parameter
+                && parameter.Parameter.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction }
+            )
+            {
+                anonymousParameterBuilder.Add(parameter.Parameter);
+            }
             foreach (var child in current.ChildOperations)
-            { pending = pending.Push(child); }
+            {
+                pending = pending.Push(child);
+            }
         }
         var anonymousParameters = anonymousParameterBuilder.ToImmutable();
         Assert.That(anonymousParameters, Is.Not.Empty);
-        var anonymousDeclaration = await anonymousParameters.First().ContainingSymbol
-            .DeclaringSyntaxReferences.First().GetSyntaxAsync();
+        var anonymousDeclaration = await anonymousParameters.First().ContainingSymbol.DeclaringSyntaxReferences.First().GetSyntaxAsync();
         Assert.That(anonymousDeclaration is AnonymousFunctionExpressionSyntax, Is.EqualTo(!querySyntax));
         var entryPoint = compilation.GetEntryPoint(TestContext.CurrentContext.CancellationToken)!;
         var loadContext = new System.Runtime.Loader.AssemblyLoadContext("ScriptQueryIdentity", isCollectible: true);
@@ -83,13 +91,16 @@ public sealed class CompilerScriptQueryIdentityBoundaryTests
         {
             using var image = new MemoryStream((AnalyzerTestHost.EmitImage(compilation)).ToArray(), writable: false);
             var assembly = loadContext.LoadFromStream(image);
-            var factory = assembly.GetType(entryPoint.ContainingType.MetadataName, throwOnError: true)!
+            var factory = assembly
+                .GetType(entryPoint.ContainingType.MetadataName, throwOnError: true)!
                 .GetMethod(entryPoint.MetadataName, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!;
             var execution = (Task<object>)factory.Invoke(null, [new object[2]])!;
             Assert.That(await execution, Is.EqualTo(7));
         }
         finally
-        { loadContext.Unload(); }
+        {
+            loadContext.Unload();
+        }
         return SemanticClaimIdentity.CreateInvocationFingerprint(invocation, owner, owner, usesCompanion: false);
     }
 }

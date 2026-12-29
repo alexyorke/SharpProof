@@ -6,13 +6,8 @@ using Microsoft.Build.Framework;
 
 namespace SharpProof.BuildTasks;
 
-// Binds the compiler collector's contract export to the images this
-// compilation produced. A caller accepts the stamped export only for the
-// exact reference image it compiled against, so an export that survives a
-// later compilation of other sources no longer matches anything.
 public sealed class StampContractsExport : CancelableBuildTask
 {
-    // CompilerContractsExportVersions in SharpProof.CompilerArtifact.
     private const string ExportSchema = "SharpProof.ContractsExport";
     private const string StampedSchema = "SharpProof.ContractsExport.Stamped";
     private const int Version = 1;
@@ -29,13 +24,14 @@ public sealed class StampContractsExport : CancelableBuildTask
 
     public string? ReferenceAssembly { get; set; }
 
-    // True only when the collector completed this very compilation. Otherwise
-    // the previous export is removed: it describes sources that may be gone.
     public bool CaptureCompleted { get; set; }
 
     public string? ProjectDirectory { get; set; }
 
-    protected override bool ExecuteCore(CancellationToken cancellationToken)
+    protected override bool ExecuteCore(CancellationToken cancellationToken) =>
+        ExecuteAsync(cancellationToken).GetAwaiter().GetResult();
+
+    internal async Task<bool> ExecuteAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -51,7 +47,7 @@ public sealed class StampContractsExport : CancelableBuildTask
                 Log.LogWarning(BuildTaskResources.GetString(nameof(BuildTaskResources.Stamp_SizeLimitExceeded)), unstamped);
                 return true;
             }
-            var export = File.ReadAllBytes(unstamped);
+            var export = await File.ReadAllBytesAsync(unstamped, cancellationToken).ConfigureAwait(false);
             using (var document = JsonDocument.Parse(export))
             {
                 if (document.RootElement.ValueKind != JsonValueKind.Object ||
@@ -64,10 +60,10 @@ public sealed class StampContractsExport : CancelableBuildTask
             }
             cancellationToken.ThrowIfCancellationRequested();
             var images = new List<(string Role, string Mvid, string Sha256)>
-            { Image("implementation", ResolveProjectRelativePath(ProjectDirectory, ImplementationAssembly)) };
+            { await ImageAsync("implementation", ResolveProjectRelativePath(ProjectDirectory, ImplementationAssembly), cancellationToken).ConfigureAwait(false) };
             if (!string.IsNullOrWhiteSpace(ReferenceAssembly) &&
                 ResolveProjectRelativePath(ProjectDirectory, ReferenceAssembly) is var reference && File.Exists(reference))
-            { images.Add(Image("reference", reference)); }
+            { images.Add(await ImageAsync("reference", reference, cancellationToken).ConfigureAwait(false)); }
             cancellationToken.ThrowIfCancellationRequested();
             using var buffer = new MemoryStream();
             using (var writer = new Utf8JsonWriter(buffer))
@@ -94,7 +90,7 @@ public sealed class StampContractsExport : CancelableBuildTask
             Directory.CreateDirectory(Path.GetDirectoryName(output)!);
             try
             {
-                File.WriteAllBytes(temporary, buffer.ToArray());
+                await File.WriteAllBytesAsync(temporary, buffer.ToArray(), cancellationToken).ConfigureAwait(false);
                 File.Move(temporary, output, overwrite: true);
             }
             finally
@@ -117,10 +113,10 @@ public sealed class StampContractsExport : CancelableBuildTask
         }
     }
 
-    // The module version id and SHA-256 of one produced image.
-    private static (string Role, string Mvid, string Sha256) Image(string role, string path)
+    private static async Task<(string Role, string Mvid, string Sha256)> ImageAsync(string role, string path, CancellationToken cancellationToken)
     {
-        var bytes = File.ReadAllBytes(path);
+        var bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         using var pe = new PEReader(new MemoryStream(bytes, writable: false));
         if (!pe.HasMetadata)
         { throw new BadImageFormatException("The produced assembly has no metadata.", path); }

@@ -3,8 +3,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// SP0027 reports a call whose callee precondition is false in every state the
-// advisory interpreter reaches it with; a call it cannot decide stays silent.
 [TestFixture]
 public sealed class AdvisoryRequiresDiagnosticsTests
 {
@@ -13,12 +11,15 @@ public sealed class AdvisoryRequiresDiagnosticsTests
     public async Task InlinedOrdinaryCallSiteIsReportedOnce(bool suppressed, int expected)
     {
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            "using SharpProof.Attributes; public static class Subject { " +
-            "static int Need(int x) { Contract.Requires(x > 0); return x; } " +
-            (suppressed ? "[SharpProofSuppress(\"reviewed\")]" : "") +
-            "static int Via(int x) { Contract.Requires(x > 0); return Need(0); } " +
-            "public static int A() => Via(1); public static int B() => Via(2); }",
-            "contracts", ["SP0027"]);
+            "using SharpProof.Attributes; public static class Subject { "
+                + "static int Need(int x) { Contract.Requires(x > 0); return x; } "
+                + (suppressed ? "[SharpProofSuppress(\"reviewed\")]" : "")
+                + "static int Via(int x) { Contract.Requires(x > 0); return Need(0); } "
+                + "public static int A() => Via(1); public static int B() => Via(2); }",
+            "contracts",
+            ["SP0027"]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, "SP0027", expected);
     }
 
@@ -27,12 +28,16 @@ public sealed class AdvisoryRequiresDiagnosticsTests
     public async Task LocalFunctionSuppressionAppliesToDirectAndInlinedCallSites(bool invoked)
     {
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            "using SharpProof.Attributes; public static class Subject { " +
-            "private static int Need(int value) { Contract.Requires(value > 0); return value; } " +
-            "public static int Caller() { " +
-            "[SharpProofSuppress(\"Reviewed local call site.\")] static int Local() => Need(0); " +
-            (invoked ? "return Local();" : "return 1;") + " } }",
-            "contracts", ["SP0027", "SP0024"]);
+            "using SharpProof.Attributes; public static class Subject { "
+                + "private static int Need(int value) { Contract.Requires(value > 0); return value; } "
+                + "public static int Caller() { "
+                + "[SharpProofSuppress(\"Reviewed local call site.\")] static int Local() => Need(0); "
+                + (invoked ? "return Local();" : "return 1;")
+                + " } }",
+            "contracts",
+            ["SP0027", "SP0024"]
+        );
+
         Assert.That(diagnostics, Is.Empty);
     }
 
@@ -41,11 +46,15 @@ public sealed class AdvisoryRequiresDiagnosticsTests
     public async Task LocalFunctionViolationRemainsVisibleWithoutAValidSuppression(bool emptyReason)
     {
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            "using SharpProof.Attributes; public static class Subject { " +
-            "private static int Need(int value) { Contract.Requires(value > 0); return value; } " +
-            "public static int Caller() { " + (emptyReason ? "[SharpProofSuppress(\"\")] " : "") +
-            "static int Local() => Need(0); return Local(); } }",
-            "contracts", ["SP0027", "SP0024"]);
+            "using SharpProof.Attributes; public static class Subject { "
+                + "private static int Need(int value) { Contract.Requires(value > 0); return value; } "
+                + "public static int Caller() { "
+                + (emptyReason ? "[SharpProofSuppress(\"\")] " : "")
+                + "static int Local() => Need(0); return Local(); } }",
+            "contracts",
+            ["SP0027", "SP0024"]
+        );
+
         Assert.That(diagnostics.Count(static diagnostic => diagnostic.Id == "SP0027"), Is.EqualTo(1));
         Assert.That(diagnostics.Count(static diagnostic => diagnostic.Id == "SP0024"), Is.EqualTo(emptyReason ? 1 : 0));
     }
@@ -55,37 +64,40 @@ public sealed class AdvisoryRequiresDiagnosticsTests
     public async Task LocalFunctionSuppressionPreservesExecutionAndCallerPreconditions(bool localPrecondition)
     {
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            "using SharpProof.Attributes; public static class Subject { " +
-            "private static int Need(int value) { Contract.Requires(value > 0); return value; } " +
-            "public static int Caller() { [SharpProofSuppress(\"Reviewed local implementation.\")] " +
-            (localPrecondition
-                ? "static int Local(int value) { Contract.Requires(value > 0); return value; } return Local(0);"
-                : "static int Local() => 0; return Need(Local());") + " } }",
-            "contracts", ["SP0027", "SP0024"]);
+            "using SharpProof.Attributes; public static class Subject { "
+                + "private static int Need(int value) { Contract.Requires(value > 0); return value; } "
+                + "public static int Caller() { [SharpProofSuppress(\"Reviewed local implementation.\")] "
+                + (
+                    localPrecondition
+                        ? "static int Local(int value) { Contract.Requires(value > 0); return value; } return Local(0);"
+                        : "static int Local() => 0; return Need(Local());"
+                )
+                + " } }",
+            "contracts",
+            ["SP0027", "SP0024"]
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0027"]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Call to '" + (localPrecondition ? "Local" : "Need") + "'");
     }
 
     [TestCase("return Need(0);", "Call to 'Need' violates precondition 'value > 0'")]
     [TestCase("System.ArgumentException.ThrowIfNullOrWhiteSpace(\" \\t\"); return Need(0);", null)]
-    [TestCase("System.ArgumentException.ThrowIfNullOrWhiteSpace(\"x\"); return Need(0);", "Call to 'Need' violates precondition 'value > 0'")]
+    [TestCase(
+        "System.ArgumentException.ThrowIfNullOrWhiteSpace(\"x\"); return Need(0);",
+        "Call to 'Need' violates precondition 'value > 0'"
+    )]
     [TestCase("var x = -3; return Need(x + 1);", "Call to 'Need' violates precondition 'value > 0'")]
     [TestCase("return Need(1);", null)]
     [TestCase("return Need(input);", null)]
-    // Source callees run as written, so Unknown() is known to return -1.
     [TestCase("return Need(Unknown());", "Call to 'Need' violates precondition 'value > 0'")]
     [TestCase("return input > 0 ? Need(input) : 0;", null)]
-    // A local function that captures nothing runs as written, like a static
-    // method, so its call site is reached with the caller's argument.
     [TestCase("return Twice(0); static int Twice(int y) => Need(y) * 2;", "Call to 'Need' violates precondition 'value > 0'")]
     [TestCase("return Twice(1); static int Twice(int y) => Need(y) * 2;", null)]
     [TestCase("return Local(); static int Local() => Need(0);", "Call to 'Need' violates precondition 'value > 0'")]
     [TestCase("return Bounded(11);", "Call to 'Bounded' violates precondition '[InRange(0, 10)] value'")]
     [TestCase("return new Box(-1).Value;", "Call to '.ctor' violates precondition 'value > 0'")]
     [TestCase("return new Box(2).Value;", null)]
-    // The callee is the call the marker belongs to, not whatever symbol the
-    // call-site syntax binds to: an implicit collection-initializer Add sits
-    // on its argument, and an accessor call sits on a property reference.
     [TestCase("return new Bag { -1 }.Count;", "Call to 'Add' violates precondition 'value > 0'")]
     [TestCase("return new Bag { 1 }.Count;", null)]
     [TestCase("return new Grid()[-1];", "Call to 'get_Item' violates precondition 'index >= 0'")]
@@ -95,22 +107,30 @@ public sealed class AdvisoryRequiresDiagnosticsTests
     [TestCase("return Generic<string>(0);", "Call to 'Generic' violates precondition 'value > 0'")]
     public async Task ReportsCallsThatAlwaysViolateAPrecondition(string body, string? message)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            "using SharpProof.Attributes; public static class Subject { " +
-            "private static int Need(int value) { Contract.Requires(value > 0); return value; } " +
-            "private static int Bounded([InRange(0, 10)] int value) => value; " +
-            "private static int Unknown() => -1; " +
-            "private static int Generic<T>(int value) { Contract.Requires(value > 0); return value; } " +
-            "public sealed class Box { public int Value; public Box(int value) { Contract.Requires(value > 0); Value = value; } } " +
-            "public sealed class Bag : System.Collections.IEnumerable { public int Count; " +
-            "public void Add(int value) { Contract.Requires(value > 0); Count = value; } " +
-            "public System.Collections.IEnumerator GetEnumerator() => throw new System.NotSupportedException(); } " +
-            "public sealed class Grid { public int this[int index] { get { Contract.Requires(index >= 0); return index; } } } " +
-            "public sealed class Gate { private int _level; public int Level { get => _level; set { Contract.Requires(value > 0); _level = value; } } } " +
-            "public static int Caller(int input) { " + body + " } }",
-            "contracts", ["SP0027"]);
-        Assert.That(diagnostics.Select(static diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
-            message == null ? Is.Empty : Is.EqualTo([message]));
+            "using SharpProof.Attributes; public static class Subject { "
+                + "private static int Need(int value) { Contract.Requires(value > 0); return value; } "
+                + "private static int Bounded([InRange(0, 10)] int value) => value; "
+                + "private static int Unknown() => -1; "
+                + "private static int Generic<T>(int value) { Contract.Requires(value > 0); return value; } "
+                + "public sealed class Box { public int Value; public Box(int value) { Contract.Requires(value > 0); Value = value; } } "
+                + "public sealed class Bag : System.Collections.IEnumerable { public int Count; "
+                + "public void Add(int value) { Contract.Requires(value > 0); Count = value; } "
+                + "public System.Collections.IEnumerator GetEnumerator() => throw new System.NotSupportedException(); } "
+                + "public sealed class Grid { public int this[int index] { get { Contract.Requires(index >= 0); return index; } } } "
+                + "public sealed class Gate { private int _level; public int Level { get => _level; set { Contract.Requires(value > 0); _level = value; } } } "
+                + "public static int Caller(int input) { "
+                + body
+                + " } }",
+            "contracts",
+            ["SP0027"]
+        );
+
+        Assert.That(
+            diagnostics.Select(static diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
+            message == null ? Is.Empty : Is.EqualTo([message])
+        );
     }
 }

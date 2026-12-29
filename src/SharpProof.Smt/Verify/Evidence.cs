@@ -43,7 +43,7 @@ internal sealed class LoweredJustification(OperationId operation) : ProofJustifi
         : throw new ArgumentException("A non-default operation identifier is required.", nameof(operation));
 }
 
-internal sealed class UserAssumedJustification(SourceLocationId location /* SPINT001: all values valid - every location index, including zero, is valid */) : ProofJustification
+internal sealed class UserAssumedJustification(SourceLocationId location) : ProofJustification
 {
     public SourceLocationId Location { get; } = location;
 }
@@ -86,7 +86,7 @@ internal sealed partial class Goal
         IrFactory factory,
         IrTerm predicate,
         ProofDiagnosticKind diagnostic,
-        SourceLocationId location /* SPINT001: all values valid - every location index, including zero, is valid */)
+        SourceLocationId location)
     {
         Predicate = IrFactory.RequireBooleanTerm(factory, predicate, nameof(predicate));
         Diagnostic = diagnostic;

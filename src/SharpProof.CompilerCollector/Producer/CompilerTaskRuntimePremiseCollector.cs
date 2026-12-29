@@ -1,7 +1,5 @@
 namespace SharpProof.CompilerCollector;
 
-// Roslyn supplies constants without invoking an attribute constructor. Every
-// declaration is checked again here and bound only to the directly named root.
 internal static class CompilerTaskRuntimePremiseCollector
 {
     private const string AssemblyName = "SharpProof.Attributes";
@@ -10,8 +8,6 @@ internal static class CompilerTaskRuntimePremiseCollector
     private const string ProfileTypeName = AssemblyName + ".ResourceTaskDeploymentProfile";
     private const string QuantityTypeName = AssemblyName + ".ResourceTaskRuntimeQuantity";
 
-    // Runtime declarations are not source Contract.Assume clauses. Only the
-    // complete root-owned manifest set may be excluded from source parity.
     internal static ImmutableHashSet<string>? VerifiedManifestAssumptionIds(IMethodSymbol root, string callableId,
         ImmutableArray<WorkerAssumptionEvidence> assumptions, CancellationToken cancellation)
     {

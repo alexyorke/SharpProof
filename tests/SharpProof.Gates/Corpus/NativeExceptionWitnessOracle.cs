@@ -12,15 +12,13 @@ using OperationId = SharpProof.Ir.ScopedIrId<SharpProof.Ir.IrOperationTag>;
 
 namespace SharpProof.Gates.Corpus;
 
-// Execute only concrete, static witnesses whose original IR already terminated.
-// Unsupported invocation shapes are explicit gaps, never oracle confirmations.
 internal sealed class NativeExceptionWitnessOracle(CSharpCompilation compilation) : IDisposable
 {
     private readonly CSharpCompilation _compilation = compilation ?? throw new ArgumentNullException(nameof(compilation));
     private AssemblyLoadContext? _context;
     private Assembly? _assembly;
 
-    internal string Check(IMethodSymbol method, CompilerTotalCallablePreparation preparation,
+    internal async Task<string> CheckAsync(IMethodSymbol method, CompilerTotalCallablePreparation preparation,
         ImmutableDictionary<IrVarId, IrValue> inputs, IrExceptionInfo expected, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(method);
@@ -53,15 +51,14 @@ internal sealed class NativeExceptionWitnessOracle(CSharpCompilation compilation
         var declaring = _assembly!.GetType(MetadataName(method.ContainingType), throwOnError: true)!;
         var callable = declaring.GetMethod(method.MetadataName, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic,
             binder: null, typeBuilder.ToImmutable().ToArray(), modifiers: null) ?? throw new InvalidDataException("A source witness has no matching emitted method.");
-        var actual = ObserveInvocationException(callable, valueBuilder.ToImmutable().ToArray());
+        var actual = await ObserveInvocationExceptionAsync(callable, valueBuilder.ToImmutable().ToArray(), cancellationToken).ConfigureAwait(false);
         var confirmed = actual != null && (expected.Kind == IrExceptionKind.Explicit && expected.Site is { } site
             ? MatchesExplicitException(preparation.Program.Factory, site, actual)
             : IrExceptionKindFacts.FromException(actual) == expected.Kind);
         return confirmed ? "Confirmed" : "Contradiction";
     }
 
-    // Reports what the compiled invocation actually did, before matching native evidence.
-    internal static Exception? ObserveInvocationException(MethodInfo callable, object?[] values)
+    internal static async Task<Exception?> ObserveInvocationExceptionAsync(MethodInfo callable, object?[] values, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(values, nameof(values));
         System.ArgumentNullException.ThrowIfNull(callable);
@@ -74,8 +71,6 @@ internal sealed class NativeExceptionWitnessOracle(CSharpCompilation compilation
         {
             return exception.InnerException;
         }
-        // An async method stores its exception in the task it returns; a
-        // replayed witness runs no unknown await, so the task is complete.
         var task = returned switch
         {
             System.Threading.Tasks.Task completed => completed,
@@ -87,20 +82,16 @@ internal sealed class NativeExceptionWitnessOracle(CSharpCompilation compilation
         };
         if (task == null)
         { return null; }
-        _ = ((IAsyncResult)task).AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(10));
-        if (!task.IsCompleted)
-        { throw new InvalidDataException("A replayed async witness did not complete."); }
-        if (task.IsFaulted)
-        { return task.Exception!.InnerException; }
-        if (!task.IsCanceled)
-        { return null; }
-        // A canceled task rethrows the cancellation exception it stores.
         try
         {
-            task.GetAwaiter().GetResult();
+            await task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken).ConfigureAwait(false);
             return null;
         }
-        catch (OperationCanceledException exception)
+        catch (TimeoutException exception) when (!task.IsFaulted)
+        {
+            throw new InvalidDataException("A replayed async witness did not complete.", exception);
+        }
+        catch (Exception exception)
         {
             return exception;
         }

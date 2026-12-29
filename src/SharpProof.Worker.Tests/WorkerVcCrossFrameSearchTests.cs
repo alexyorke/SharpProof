@@ -106,18 +106,39 @@ public sealed class WorkerVcCrossFrameSearchTests
     [Test]
     public async Task ReplacementSearchAbstractionAndBoundedReplayRetainSeparateAuthority()
     {
-        using var project = new ShadowTestProject(ReplacementSource);
+        using var project = await ShadowTestProject.CreateAsync(ReplacementSource);
         var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Target", StringComparison.Ordinal));
         var candidate = PassiveCallableArtifactAdapter.Enroll(target)!;
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
+
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate,
+                out var plan,
+                out var reason,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            reason.ToString()
+        );
+
         using var session = new CallableSolverSession(candidate.Factory, new IrSmtBackendOptions(WorkerBudgets.DefaultQueryRlimit));
         var kernel = new ProofKernel(session);
-        var abstractOutcome = await kernel.VerifyAsync(plan!.EnsuresQuery(0), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var abstractOutcome = await kernel.VerifyAsync(
+            plan!.EnsuresQuery(0),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var abstractCost = session.ConsumedResourceCount;
-        var boundedOutcome = await kernel.VerifyCallableAsync(plan.LoopSearch!.EnsuresQuery(0), plan.LoopSearch.Replay(0), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var boundedOutcome = await kernel.VerifyCallableAsync(
+            plan.LoopSearch!.EnsuresQuery(0),
+            plan.LoopSearch.Replay(0),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(abstractOutcome, Is.TypeOf<RefutedOutcome>(), "An abstract model cannot refute the owned original.");
         Assert.That(boundedOutcome, Is.TypeOf<ProvenOutcome>(), "Bounded UNSAT cannot prove the owned cyclic original.");
-        await TestContext.Out.WriteLineAsync($"cross-frame replacement trace: abstract={abstractOutcome.GetType().Name} resources={abstractCost}; bounded={boundedOutcome.GetType().Name} resources={session.ConsumedResourceCount - abstractCost}");
+        await TestContext.Out.WriteLineAsync(
+            $"cross-frame replacement trace: abstract={abstractOutcome.GetType().Name} resources={abstractCost}; bounded={boundedOutcome.GetType().Name} resources={session.ConsumedResourceCount - abstractCost}"
+        );
     }
 
     [TestCase(ReplacementSource, 3, 3, true)]
@@ -127,14 +148,33 @@ public sealed class WorkerVcCrossFrameSearchTests
     [TestCase(RepeatedFilterSource, 2, 2, false)]
     public async Task OwnedSearchAndUnwindProveRefuteReplayAndCache(string source, int expected, int current, bool incomplete)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
-        using var project = new ShadowTestProject(source, cacheEnabled: true);
+        ArgumentNullException.ThrowIfNull(source);
+
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: true);
         var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Target", StringComparison.Ordinal));
+
         Assert.That(target.Total, Is.Not.Null);
+
         var candidate = PassiveCallableArtifactAdapter.Enroll(target)!;
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
+
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate,
+                out var plan,
+                out var reason,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            reason.ToString()
+        );
+
         using var solver = new PassiveCallableSolver(plan!);
-        Assert.That((await solver.VerifyFeasibilityAsync(cancellationToken: TestContext.CurrentContext.CancellationToken)).Kind, Is.EqualTo(PassiveCallableFeasibilityKind.Feasible));
+
+        Assert.That(
+            (await solver.VerifyFeasibilityAsync(cancellationToken: TestContext.CurrentContext.CancellationToken)).Kind,
+            Is.EqualTo(PassiveCallableFeasibilityKind.Feasible)
+        );
+
         var proven = await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
         if (incomplete)
         {
@@ -143,33 +183,58 @@ public sealed class WorkerVcCrossFrameSearchTests
             Assert.That(proven.QueryCompleted, Is.True);
         }
         else
-        { Assert.That(proven.Outcome, Is.TypeOf<ProvenOutcome>(), proven.Reason.ToString()); }
+        {
+            Assert.That(proven.Outcome, Is.TypeOf<ProvenOutcome>(), proven.Reason.ToString());
+        }
         var refuted = await solver.VerifyEnsuresAsync(1, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(refuted.Outcome, Is.TypeOf<RefutedOutcome>(), refuted.Reason.ToString());
         Assert.That(refuted.EntryModel.Keys, Is.EquivalentTo(target.Total!.Parameters.Select(parameter => parameter.Entry)));
+
         var execution = new IrProgramInterpreter(candidate.Factory).Execute(candidate.Program, refuted.EntryModel);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ConsumedApproximation, Is.False);
         Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
-        Assert.That(execution.GetCurrentValue(target.Total.Parameters[0].Current)!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(current)));
+        Assert.That(
+            execution.GetCurrentValue(target.Total.Parameters[0].Current)!.IntegerNumericValue,
+            Is.EqualTo(new System.Numerics.BigInteger(current))
+        );
+
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         for (var invocation = 0; invocation < 2; invocation++)
         {
             var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
             Assert.That(WorkerProtocolJson.Validate(response, project.Bind().InputHash, response.Manifest).IsValid, Is.True);
             if (invocation == 1)
-            { Assert.That(response.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Hit)); }
+            {
+                Assert.That(response.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Hit));
+            }
             Assert.That(response.Errors, Is.Empty);
             var ordinals = ImmutableDictionaryCapture.Create(
-                response.Manifest.Claims.Where(claim => claim.CallableId == target.Entry.CallableId && claim.Kind == WorkerClaimKind.Postcondition),
+                response.Manifest.Claims.Where(claim =>
+                    claim.CallableId == target.Entry.CallableId && claim.Kind == WorkerClaimKind.Postcondition
+                ),
                 claim => claim.ClaimId,
                 claim => claim.Ordinal,
-                StringComparer.Ordinal);
-            var posts = response.ClaimResults.Where(result => ordinals.ContainsKey(result.ClaimId)).OrderBy(result => ordinals[result.ClaimId]).ToImmutableArray();
-            Assert.That(posts.Select(result => result.Outcome),
-                Is.EqualTo(ImmutableArray.Create(incomplete ? WorkerClaimOutcome.Unknown : WorkerClaimOutcome.Proven, WorkerClaimOutcome.Refuted)));
-            Assert.That(posts.Select(result => result.Reason),
-                Is.EqualTo(ImmutableArray.Create(incomplete ? WorkerClaimReason.SolverIncomplete : WorkerClaimReason.None, WorkerClaimReason.None)));
+                StringComparer.Ordinal
+            );
+            var posts = response
+                .ClaimResults.Where(result => ordinals.ContainsKey(result.ClaimId))
+                .OrderBy(result => ordinals[result.ClaimId])
+                .ToImmutableArray();
+            Assert.That(
+                posts.Select(result => result.Outcome),
+                Is.EqualTo(
+                    ImmutableArray.Create(incomplete ? WorkerClaimOutcome.Unknown : WorkerClaimOutcome.Proven, WorkerClaimOutcome.Refuted)
+                )
+            );
+            Assert.That(
+                posts.Select(result => result.Reason),
+                Is.EqualTo(
+                    ImmutableArray.Create(incomplete ? WorkerClaimReason.SolverIncomplete : WorkerClaimReason.None, WorkerClaimReason.None)
+                )
+            );
             Assert.That(posts[1].Model, Is.Not.Empty);
         }
     }

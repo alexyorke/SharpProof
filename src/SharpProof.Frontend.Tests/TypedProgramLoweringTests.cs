@@ -45,7 +45,10 @@ public sealed class TypedProgramLoweringTests
             yield return Case($"int Target(int x) {{ int y = x++ {operation} ++x; return y * 100 + x; }}", [3]);
             yield return Case($"int Target(int x) {{ x {operation}= x++; return x; }}", [3]);
             yield return Case($"sbyte Target(sbyte x) {{ checked {{ x {operation}= (sbyte)-128; return x; }} }}", [(sbyte)1]);
-            yield return Case($"ulong Target(ulong x, ulong y) {{ x {operation}= y; return x; }}", [0x00FF00FF00FF00FFUL, 0x8000000000000001UL]);
+            yield return Case(
+                $"ulong Target(ulong x, ulong y) {{ x {operation}= y; return x; }}",
+                [0x00FF00FF00FF00FFUL, 0x8000000000000001UL]
+            );
         }
         foreach (var operation in ImmutableArray.Create("&", "|", "^"))
         {
@@ -101,13 +104,17 @@ public sealed class TypedProgramLoweringTests
 
     [TestCase("int[] Target() => new int[Size()]; static int Size() => 1;")]
     [TestCase("object Target() => (object)Value(); static int Value() => 1;")]
-    [TestCase("System.Action Target(Receiver receiver) => new System.Action(Pass(receiver).Sink); " +
-        "static Receiver Pass(Receiver receiver) => receiver; public class Receiver { public void Sink() {} }")]
+    [TestCase(
+        "System.Action Target(Receiver receiver) => new System.Action(Pass(receiver).Sink); "
+            + "static Receiver Pass(Receiver receiver) => receiver; public class Receiver { public void Sink() {} }"
+    )]
     public void UnsupportedAllocationOperandsAbstainWithValidResultTypes(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members);
         var lowered = subject.Lower();
+
         Assert.That(lowered.IsExact, Is.False);
     }
 
@@ -117,9 +124,11 @@ public sealed class TypedProgramLoweringTests
     [TestCase("[\"\\uDC00\"]")]
     public void IllFormedArrayStringElementsAbstainWithoutThrowing(string expression)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expression);
+
         using var subject = TypedProgramSubject.Create("string[] Target() => " + expression + ";");
         var lowered = subject.Lower();
+
         Assert.That(lowered.IsExact, Is.False);
     }
 
@@ -127,8 +136,10 @@ public sealed class TypedProgramLoweringTests
     [TestCase("[\"\\uD83D\\uDE00\"]")]
     public void WellFormedArrayStringElementsRemainExact(string expression)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expression);
+
         using var subject = TypedProgramSubject.Create("string[] Target() => " + expression + ";");
+
         Assert.That(subject.Lower().IsExact, Is.True);
     }
 
@@ -136,25 +147,37 @@ public sealed class TypedProgramLoweringTests
     public void CandidateMatchesCompiledCSharp(string members, ImmutableArray<object> arguments)
     {
         if (arguments.IsDefault)
-        { throw new System.ArgumentNullException(nameof(arguments)); }
-        System.ArgumentNullException.ThrowIfNull(members);
+        {
+            throw new System.ArgumentNullException(nameof(arguments));
+        }
+        ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members);
         var lowered = subject.Lower();
+
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
         var actual = subject.Invoke(arguments);
         var execution = subject.Execute(lowered, arguments);
         if (actual is Exception exception)
         {
             Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
-            Assert.That(execution.Exception!.Kind, Is.EqualTo(exception is DivideByZeroException ? IrExceptionKind.DivideByZero : IrExceptionKind.Overflow));
+            Assert.That(
+                execution.Exception!.Kind,
+                Is.EqualTo(exception is DivideByZeroException ? IrExceptionKind.DivideByZero : IrExceptionKind.Overflow)
+            );
         }
         else
         {
             Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             var expected = subject.Value(subject.Context.Result!.Value, actual!);
             Assert.That(execution.ReturnValue!.Type, Is.EqualTo(expected.Type));
-            Assert.That(execution.ReturnValue.Kind == IrValueKind.Boolean ? (object)execution.ReturnValue.Boolean : execution.ReturnValue.IntegerNumericValue,
-                Is.EqualTo(expected.Kind == IrValueKind.Boolean ? (object)expected.Boolean : expected.IntegerNumericValue));
+            Assert.That(
+                execution.ReturnValue.Kind == IrValueKind.Boolean
+                    ? (object)execution.ReturnValue.Boolean
+                    : execution.ReturnValue.IntegerNumericValue,
+                Is.EqualTo(expected.Kind == IrValueKind.Boolean ? (object)expected.Boolean : expected.IntegerNumericValue)
+            );
         }
     }
 
@@ -175,23 +198,34 @@ public sealed class TypedProgramLoweringTests
     [TestCase("bool Target(char x) => x is >= 'a' and <= 'z';", 'a')]
     [TestCase("bool Target(char x) => x is >= 'a' and <= 'z';", 'A')]
     [TestCase("bool Target(char x) => x is >= 'a' and <= 'z';", '{')]
-    public void ScalarPatternBodyMatchesCompiledCSharp(string members, object input)
+    public async Task ScalarPatternBodyMatchesCompiledCSharp(string members, object input)
     {
-        System.ArgumentNullException.ThrowIfNull(input);
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(syntax.ExpressionBody!.Expression)!;
         var builder = new IrProgramBuilder(subject.Factory);
         var block = builder.CreateBlock("entry");
         builder.SetEntry(block);
         var lowered = new RoslynTotalExpressionLowerer(subject.Context, builder).LowerBodyValue(operation, block);
+
         Assert.That(lowered.Classification.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         builder.Return(lowered.Continuation, subject.Context.Site(operation), lowered.Value);
         var parameter = subject.Context.Parameters.Single().Current;
-        var execution = new IrProgramInterpreter(subject.Factory).Execute(builder.Build(),
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(parameter, subject.Value(parameter, input)));
+        var execution = new IrProgramInterpreter(subject.Factory).Execute(
+            builder.Build(),
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                parameter,
+                subject.Value(parameter, input)
+            )
+        );
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ReturnValue!.Boolean, Is.EqualTo((bool)subject.Invoke([input])!));
     }
@@ -208,12 +242,16 @@ public sealed class TypedProgramLoweringTests
     [TestCase("bool Target(int d) => d == 0 && 10 / d > 0;", 0)]
     [TestCase("bool Target(int d) => d != 0 || 10 / d > 0;", 0)]
     [TestCase("int Target(int d) => d == 0 ? 10 / d : 1;", 0)]
-    public void DirectBodyShortCircuitMatchesCompiledCSharp(string members, int input)
+    public async Task DirectBodyShortCircuitMatchesCompiledCSharp(string members, int input)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(syntax.ExpressionBody!.Expression)!;
         var builder = new IrProgramBuilder(subject.Factory);
         var entry = builder.CreateBlock("entry");
@@ -221,11 +259,17 @@ public sealed class TypedProgramLoweringTests
         var exceptionalExit = builder.CreateBlock("exceptional:exit");
         builder.ExceptionalExit(exceptionalExit, subject.Context.Site(operation));
         var lowered = new RoslynTotalExpressionLowerer(subject.Context, builder, exceptionalExit).LowerBodyValue(operation, entry);
+
         Assert.That(lowered.Classification.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         builder.Return(lowered.Continuation, subject.Context.Site(operation), lowered.Value);
         var parameter = subject.Context.Parameters.Single().Current;
-        var execution = new IrProgramInterpreter(subject.Factory).Execute(builder.Build(),
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(parameter, subject.Value(parameter, input)));
+        var execution = new IrProgramInterpreter(subject.Factory).Execute(
+            builder.Build(),
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                parameter,
+                subject.Value(parameter, input)
+            )
+        );
         var expected = subject.Invoke([input]);
         if (expected is DivideByZeroException)
         {
@@ -233,43 +277,56 @@ public sealed class TypedProgramLoweringTests
             Assert.That(execution.Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
             return;
         }
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         if (expected is bool boolean)
-        { Assert.That(execution.ReturnValue!.Boolean, Is.EqualTo(boolean)); }
+        {
+            Assert.That(execution.ReturnValue!.Boolean, Is.EqualTo(boolean));
+        }
         else
-        { Assert.That((int)execution.ReturnValue!.IntegerNumericValue, Is.EqualTo((int)expected!)); }
+        {
+            Assert.That((int)execution.ReturnValue!.IntegerNumericValue, Is.EqualTo((int)expected!));
+        }
     }
 
     [Test]
-    public void DirectBodyUserDefinedShortCircuitRemainsOutsideExactLowering()
+    public async Task DirectBodyUserDefinedShortCircuitRemainsOutsideExactLowering()
     {
         using var subject = TypedProgramSubject.Create(
-            "Flag Target(Flag x, Flag y) => x && y; " +
-            "public readonly struct Flag { " +
-            "public static bool operator true(Flag x) => true; " +
-            "public static bool operator false(Flag x) => false; " +
-            "public static Flag operator &(Flag x, Flag y) => x; }");
+            "Flag Target(Flag x, Flag y) => x && y; "
+                + "public readonly struct Flag { "
+                + "public static bool operator true(Flag x) => true; "
+                + "public static bool operator false(Flag x) => false; "
+                + "public static Flag operator &(Flag x, Flag y) => x; }"
+        );
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Target");
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(syntax.ExpressionBody!.Expression)!;
         var builder = new IrProgramBuilder(subject.Factory);
-        var lowered = new RoslynTotalExpressionLowerer(subject.Context, builder)
-            .LowerBodyValue(operation, builder.CreateBlock("entry"));
+        var lowered = new RoslynTotalExpressionLowerer(subject.Context, builder).LowerBodyValue(operation, builder.CreateBlock("entry"));
+
         Assert.That(lowered.Classification.IsExact, Is.False);
         Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UserDefinedOperator));
     }
+
     [TestCase("int Target(int x) => x is int k ? k : 0;")]
-    public void TypeAndDeclarationPatternsRemainOutsideExactLowering(string members)
+    public async Task TypeAndDeclarationPatternsRemainOutsideExactLowering(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<IsPatternExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<IsPatternExpressionSyntax>()
+            .Single();
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         var builder = new IrProgramBuilder(subject.Factory);
-        var lowered = new RoslynTotalExpressionLowerer(subject.Context, builder)
-            .LowerBodyValue(operation, builder.CreateBlock("entry"));
+        var lowered = new RoslynTotalExpressionLowerer(subject.Context, builder).LowerBodyValue(operation, builder.CreateBlock("entry"));
+
         Assert.That(lowered.Classification.IsExact, Is.False);
         Assert.That(subject.Lower().IsExact, Is.False);
     }
@@ -279,8 +336,10 @@ public sealed class TypedProgramLoweringTests
     [TestCase("int Target(Box x) => ~x; public sealed class Box { public static int operator ~(Box x) => 1; }")]
     public void LiftedAndUserDefinedBitwiseRemainClosed(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members);
+
         Assert.That(subject.Lower().IsExact, Is.False);
     }
 
@@ -288,11 +347,15 @@ public sealed class TypedProgramLoweringTests
     [TestCase(1, 0, "c / d")]
     public void FirstFaultPreventsLaterChildEvaluation(int firstDenominator, int secondDenominator, string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
+
         using var subject = TypedProgramSubject.Create("int Target(int a, int b, int c, int d) => a / b + c / d;");
         var execution = subject.Execute(subject.Lower(), [10, firstDenominator, 20, secondDenominator]);
+
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
+
         var span = subject.Factory.GetOperationInfo(execution.Instruction!.Operation).SourceSpan!;
+
         Assert.That(subject.Source.Substring(span.Start, span.Length), Is.EqualTo(source));
         Assert.That(subject.Invoke([10, firstDenominator, 20, secondDenominator]), Is.TypeOf<DivideByZeroException>());
     }
@@ -308,16 +371,25 @@ public sealed class TypedProgramLoweringTests
     [TestCase("ref readonly int Target() => ref F; static volatile int F;", false)]
     [TestCase("ref readonly int Target(in int x) => ref x;", false)]
     [TestCase("ref int Target() => ref F; static int F;", false)]
-    public void FieldAddressProjectionHasNoResultValue(string members, bool admitted)
+    public async Task FieldAddressProjectionHasNoResultValue(string members, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members);
-        var declaration = subject.Context.Target.DeclaringSyntaxReferences.Single().GetSyntax(TestContext.CurrentContext.CancellationToken);
-        subject.Context.ProjectReadOnlyFieldAddress(declaration, subject.Compilation.GetSemanticModel(declaration.SyntaxTree),
-            TestContext.CurrentContext.CancellationToken);
+        var declaration = await subject
+            .Context.Target.DeclaringSyntaxReferences.Single()
+            .GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
+        subject.Context.ProjectReadOnlyFieldAddress(
+            declaration,
+            subject.Compilation.GetSemanticModel(declaration.SyntaxTree),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(subject.Context.ProjectsReadOnlyFieldAddress, Is.EqualTo(admitted));
         Assert.That(subject.Context.Result == null, Is.EqualTo(admitted));
+
         var lowering = subject.Lower();
+
         Assert.That(lowering.IsExact, Is.EqualTo(admitted));
         if (admitted)
         {
@@ -332,15 +404,20 @@ public sealed class TypedProgramLoweringTests
     [TestCase("public static ref readonly int Value { get { return ref F; } }", true)]
     [TestCase("public static ref readonly int Value { get => ref F; }", true)]
     [TestCase("public static ref readonly int Value { get { F++; return ref F; } }", false)]
-    public void GetterProjectionUsesOnlyTheDirectFieldAddress(string member, bool admitted)
+    public async Task GetterProjectionUsesOnlyTheDirectFieldAddress(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         using var subject = TypedProgramSubject.Create("int Target() => 0; static int F; " + member);
         var token = TestContext.CurrentContext.CancellationToken;
-        var property = subject.Compilation.SyntaxTrees.Single().GetRoot(token).DescendantNodes().OfType<PropertyDeclarationSyntax>().Single();
+        var property = (await subject.Compilation.SyntaxTrees.Single().GetRootAsync(token))
+            .DescendantNodes()
+            .OfType<PropertyDeclarationSyntax>()
+            .Single();
         SyntaxNode declaration = property.ExpressionBody is { } arrow ? arrow : property.AccessorList!.Accessors.Single();
         var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);
         var method = SourceBodyGraphs.BodySymbol(declaration, model, token)!;
+
         Assert.That(SourceBodyGraphs.IsReadOnlyFieldAddress(method, declaration, model, token), Is.EqualTo(admitted));
         Assert.That(SourceBodyGraphs.IsReadOnlyFieldAddress(method, property, model, token), Is.False);
     }
@@ -349,8 +426,10 @@ public sealed class TypedProgramLoweringTests
     [TestCase("int Target(int x) { ref readonly int r = ref x; x++; return r; }")]
     public void ReferenceLocalAliasesAbstainInsteadOfCopyingStorage(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
+
         using var subject = TypedProgramSubject.Create(members);
+
         Assert.That(subject.Invoke([3]), Is.EqualTo(4));
         Assert.That(subject.Lower().IsExact, Is.False);
     }
@@ -358,8 +437,10 @@ public sealed class TypedProgramLoweringTests
     private static TestCaseData Case(string members, ImmutableArray<object> arguments)
     {
         if (arguments.IsDefault)
-        { throw new System.ArgumentNullException(nameof(arguments)); }
-        System.ArgumentNullException.ThrowIfNull(members);
+        {
+            throw new System.ArgumentNullException(nameof(arguments));
+        }
+        ArgumentNullException.ThrowIfNull(members);
         return new TestCaseData(members, arguments).SetName("Candidate: " + members + " [" + string.Join(",", arguments) + "]");
     }
 }
@@ -368,15 +449,22 @@ internal sealed class TypedProgramSubject : IDisposable
 {
     private readonly AssemblyLoadContext _assemblyContext;
     private readonly MethodInfo _method;
-    private TypedProgramSubject(string source, Compilation compilation, ControlFlowGraph graph, TotalLoweringContext context,
-        AssemblyLoadContext assemblyContext, MethodInfo method)
+
+    private TypedProgramSubject(
+        string source,
+        Compilation compilation,
+        ControlFlowGraph graph,
+        TotalLoweringContext context,
+        AssemblyLoadContext assemblyContext,
+        MethodInfo method
+    )
     {
-        System.ArgumentNullException.ThrowIfNull(assemblyContext);
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(context);
-        System.ArgumentNullException.ThrowIfNull(graph);
-        System.ArgumentNullException.ThrowIfNull(method);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(assemblyContext);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(source);
         Source = source;
         Compilation = compilation;
         Graph = graph;
@@ -384,44 +472,75 @@ internal sealed class TypedProgramSubject : IDisposable
         _assemblyContext = assemblyContext;
         _method = method;
     }
+
     internal string Source { get; }
     internal Compilation Compilation { get; }
     internal ControlFlowGraph Graph { get; }
     internal TotalLoweringContext Context { get; }
     internal IrFactory Factory => Context.Factory;
 
-    internal static TypedProgramSubject Create(string members, string additionalSource = "", IEnumerable<string>? preprocessorSymbols = null,
-        bool admitsAsync = false, LanguageVersion languageVersion = LanguageVersion.CSharp12,
-        bool admitsUnknownCalls = false, OptimizationLevel optimization = OptimizationLevel.Release)
+    internal static TypedProgramSubject Create(
+        string members,
+        string additionalSource = "",
+        IEnumerable<string>? preprocessorSymbols = null,
+        bool admitsAsync = false,
+        LanguageVersion languageVersion = LanguageVersion.CSharp12,
+        bool admitsUnknownCalls = false,
+        OptimizationLevel optimization = OptimizationLevel.Release,
+        IEnumerable<MetadataReference>? references = null
+    )
     {
-        System.ArgumentNullException.ThrowIfNull(additionalSource);
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(additionalSource);
+        ArgumentNullException.ThrowIfNull(members);
         var source = FrontendTestHelpers.WrapSubjectMembers("public static " + members) + additionalSource;
-        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(languageVersion, preprocessorSymbols: preprocessorSymbols), "typed.cs");
-        var compilation = CSharpCompilation.Create("TypedSubject", [tree], TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: optimization));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Target");
+        var tree = CSharpSyntaxTree.ParseText(
+            source,
+            new CSharpParseOptions(languageVersion, preprocessorSymbols: preprocessorSymbols),
+            "typed.cs"
+        );
+        var compilation = CSharpCompilation.Create(
+            "TypedSubject",
+            [tree],
+            references ?? TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: optimization)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var syntax = tree.GetRoot()
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single(method => method.Identifier.ValueText == "Target");
         var model = compilation.GetSemanticModel(tree);
         var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(syntax)!)
-        { AdmitsAsync = admitsAsync, AdmitsUnknownInitializerCalls = admitsUnknownCalls };
+        {
+            AdmitsAsync = admitsAsync,
+            AdmitsUnknownInitializerCalls = admitsUnknownCalls,
+        };
         using var stream = new MemoryStream();
         var emitted = compilation.Emit(stream);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         var assemblyContext = new AssemblyLoadContext("TypedSubject", isCollectible: true);
         stream.Position = 0;
         var assembly = assemblyContext.LoadFromStream(stream);
-        return new(source, compilation, ControlFlowGraph.Create(syntax, model)!, context, assemblyContext, assembly.GetType("Subject")!.GetMethod("Target")!);
+        return new(
+            source,
+            compilation,
+            ControlFlowGraph.Create(syntax, model)!,
+            context,
+            assemblyContext,
+            assembly.GetType("Subject")!.GetMethod("Target")!
+        );
     }
+
     internal FrontendProgramLoweringResult Lower()
     {
         return RoslynProgramLowering.LowerCandidate(Graph, Context);
     }
-    internal FrontendProgramLoweringResult LowerSourceCalls()
-    { return LowerSourceCalls(TestContext.CurrentContext.CancellationToken); }
 
-    // One lowering in a session that starts with `budgetScale` times the usual work and makes none of the
-    // retries LowerCandidate makes, so a test can see where the usual budget runs out.
+    internal FrontendProgramLoweringResult LowerSourceCalls()
+    {
+        return LowerSourceCalls(TestContext.CurrentContext.CancellationToken);
+    }
+
     internal FrontendProgramLoweringResult LowerSourceCallsOnce(int budgetScale = 1)
     {
         var token = TestContext.CurrentContext.CancellationToken;
@@ -430,10 +549,14 @@ internal sealed class TypedProgramSubject : IDisposable
     }
 
     internal FrontendProgramLoweringResult LowerSourceCalls(CancellationToken cancellationToken)
-    { return LowerSourceCalls(false, cancellationToken: cancellationToken); }
+    {
+        return LowerSourceCalls(false, cancellationToken: cancellationToken);
+    }
 
     internal FrontendProgramLoweringResult LowerShadowSourceCalls()
-    { return LowerShadowSourceCalls(TestContext.CurrentContext.CancellationToken); }
+    {
+        return LowerShadowSourceCalls(TestContext.CurrentContext.CancellationToken);
+    }
 
     internal FrontendProgramLoweringResult LowerShadowSourceCalls(CancellationToken cancellationToken)
     {
@@ -441,50 +564,83 @@ internal sealed class TypedProgramSubject : IDisposable
     }
 
     internal FrontendProgramLoweringResult LowerSourceCalls(bool arrayModels, bool opaqueCalls = false)
-    { return LowerSourceCalls(arrayModels, TestContext.CurrentContext.CancellationToken, opaqueCalls); }
+    {
+        return LowerSourceCalls(arrayModels, TestContext.CurrentContext.CancellationToken, opaqueCalls);
+    }
 
     internal FrontendProgramLoweringResult LowerSourceCalls(bool arrayModels, CancellationToken cancellationToken, bool opaqueCalls = false)
     {
-        return RoslynProgramLowering.LowerCandidate(Graph, Context, static _ => true, null, cancellationToken,
-            arrayModels ? ResolveArrayEmpty : null, opaqueCalls: opaqueCalls);
+        return RoslynProgramLowering.LowerCandidate(
+            Graph,
+            Context,
+            static _ => true,
+            null,
+            cancellationToken,
+            arrayModels ? ResolveArrayEmpty : null,
+            opaqueCalls: opaqueCalls
+        );
 
         TotalScalarCallModel? ResolveArrayEmpty(IMethodSymbol method)
         {
-            System.ArgumentNullException.ThrowIfNull(method);
-            return method.IsStatic && method.ContainingType.SpecialType == SpecialType.System_Array &&
-                method.Name == "Empty" && method.Arity == 1 && method.Parameters.IsEmpty &&
-                CSharpOperationSemantics.IsReferenceDomain(method.ReturnType)
-                ? new(0, _ => CSharpOperationSemantics.ArrayEmpty(Factory,
-                    new RoslynTypeMapper(Factory).GetTypeId(method.ReturnType))) : null;
+            ArgumentNullException.ThrowIfNull(method);
+            return
+                method.IsStatic
+                && method.ContainingType.SpecialType == SpecialType.System_Array
+                && method.Name == "Empty"
+                && method.Arity == 1
+                && method.Parameters.IsEmpty
+                && CSharpOperationSemantics.IsVectorValue(method.ReturnType)
+                ? new(0, _ => CSharpOperationSemantics.ArrayEmpty(Factory, new RoslynTypeMapper(Factory).GetTypeId(method.ReturnType)))
+                : null;
         }
     }
+
     internal IrProgramExecutionResult Execute(FrontendProgramLoweringResult lowering, ImmutableArray<object> arguments)
     {
         if (arguments.IsDefault)
-        { throw new System.ArgumentNullException(nameof(arguments)); }
-        System.ArgumentNullException.ThrowIfNull(lowering);
-        return new IrProgramInterpreter(Factory).Execute(lowering.Program,
-            ImmutableDictionaryCapture.Create(Context.Parameters, binding => binding.Entry, binding => Value(binding.Entry, arguments[binding.Parameter.Ordinal])));
+        {
+            throw new System.ArgumentNullException(nameof(arguments));
+        }
+        ArgumentNullException.ThrowIfNull(lowering);
+        return new IrProgramInterpreter(Factory).Execute(
+            lowering.Program,
+            ImmutableDictionaryCapture.Create(
+                Context.Parameters,
+                binding => binding.Entry,
+                binding => Value(binding.Entry, arguments[binding.Parameter.Ordinal])
+            )
+        );
     }
+
     internal IrValue Value(IrVarId variable, object value)
     {
         if (variable.IsDefault)
         {
             throw new System.ArgumentOutOfRangeException(nameof(variable));
         }
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(value);
         var type = Factory.GetVariableInfo(variable).Type;
-        return value is bool boolean ? Factory.CreateBooleanValue(boolean) : value is ulong unsigned
-            ? Factory.CreateIntegerValue(type, unsigned) : Factory.CreateIntegerValue(type, Convert.ToInt64(value, CultureInfo.InvariantCulture));
+        return value is bool boolean ? Factory.CreateBooleanValue(boolean)
+            : value is ulong unsigned ? Factory.CreateIntegerValue(type, unsigned)
+            : Factory.CreateIntegerValue(type, Convert.ToInt64(value, CultureInfo.InvariantCulture));
     }
+
     internal object? Invoke(ImmutableArray<object> arguments)
     {
         if (arguments.IsDefault)
-        { throw new System.ArgumentNullException(nameof(arguments)); }
+        {
+            throw new System.ArgumentNullException(nameof(arguments));
+        }
         try
-        { return _method.Invoke(null, arguments.ToArray()); }
-        catch (TargetInvocationException exception) { return exception.InnerException; }
+        {
+            return _method.Invoke(null, arguments.ToArray());
+        }
+        catch (TargetInvocationException exception)
+        {
+            return exception.InnerException;
+        }
     }
+
     public void Dispose()
     {
         _assemblyContext.Unload();

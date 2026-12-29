@@ -53,8 +53,6 @@ internal static class CallableClaimResultAssembler
         return record;
     }
 
-    // These variables belong to the Total factory. Legacy variable ids and
-    // integer domains cannot name or format this model.
     internal static ImmutableArray<WorkerModelValue>? ProjectModel(CompilerTotalCallablePreparation total,
         ImmutableDictionary<IrVarId, IrValue> model)
     {

@@ -9,9 +9,6 @@ internal sealed class ContractApiShapeValidator
     private readonly MetadataReader? _contractMetadata;
     private readonly ImmutableHashSet<string>? _referencedAssemblyNames;
 
-    // contractMetadata is the authenticated metadata of the attributes assembly, or null when it
-    // could not be read. referencedAssemblyNames is the set of assemblies the compilation references,
-    // or null to disable the metadata fallback. Only an unbound ConditionalAttribute depends on either.
     internal ContractApiShapeValidator(
         INamedTypeSymbol? conditionalAttribute,
         ContractApiMetadataNameMatcher metadataNames,
@@ -25,8 +22,6 @@ internal sealed class ContractApiShapeValidator
         _referencedAssemblyNames = referencedAssemblyNames;
     }
 
-    // ValueAtReturn is optional, so a contract API that predates it still
-    // resolves; its postconditions just cannot name an out parameter.
     internal (IMethodSymbol Result, IMethodSymbol Old, IMethodSymbol? ValueAtReturn)? TryResolve(
         INamedTypeSymbol contract)
     {
@@ -116,10 +111,6 @@ internal sealed class ContractApiShapeValidator
 
         if (attributeClass.TypeKind == TypeKind.Error)
         {
-            // The compilation cannot bind the attribute through the core assembly it names, so Roslyn
-            // gives it no constructor arguments. The authenticated metadata of the attributes assembly
-            // supplies the symbol only when the compilation references that core assembly. Without the
-            // reference the attribute cannot be bound at all, so the metadata must not stand in for it.
             return _contractMetadata is { } metadata &&
                 _referencedAssemblyNames is { } referencedAssemblyNames &&
                 ContractApiConditionalMetadata.TryReadSingleConditionalSymbol(
@@ -181,7 +172,6 @@ internal sealed class ContractApiShapeValidator
                 IsParams: false,
                 IsOptional: false
             } parameter || parameter.RefKind != parameterRefKind ||
-            // An out parameter is implicitly scoped.
             parameter.ScopedKind != (parameterRefKind == RefKind.Out ? ScopedKind.ScopedRef : ScopedKind.None) ||
             !SymbolEqualityComparer.Default.Equals(
                 parameter.Type,

@@ -17,33 +17,27 @@ public sealed class WorkerResultAssemblerTests
     {
         _ = MeasureCreateIncomplete(CreateManifest(targetFirst: true, 1), 1);
 
-        var targetFirst = MeasureCreateIncomplete(
-            CreateManifest(targetFirst: true, ManifestSize),
-            ManifestSize);
-        var targetLast = MeasureCreateIncomplete(
-            CreateManifest(targetFirst: false, ManifestSize),
-            ManifestSize);
-        var maximumTargetLast = targetFirst * 4 +
-            TimeSpan.FromMilliseconds(250);
+        var targetFirst = MeasureCreateIncomplete(CreateManifest(targetFirst: true, ManifestSize), ManifestSize);
+        var targetLast = MeasureCreateIncomplete(CreateManifest(targetFirst: false, ManifestSize), ManifestSize);
+        var maximumTargetLast = targetFirst * 4 + TimeSpan.FromMilliseconds(250);
 
         Assert.That(
             targetLast,
             Is.LessThanOrEqualTo(maximumTargetLast),
-            $"target-first={targetFirst.TotalMilliseconds:F0} ms, " +
-            $"target-last={targetLast.TotalMilliseconds:F0} ms");
+            $"target-first={targetFirst.TotalMilliseconds:F0} ms, " + $"target-last={targetLast.TotalMilliseconds:F0} ms"
+        );
     }
 
     [Test]
     public void WorkerTimeoutCodeProjectsOnlyTheExactProtocolIdentity()
     {
         var projected = WorkerResultAssembler.TryProjectRunState(
-            [], [],
-            [new WorkerProtocolError {
-                Code = WorkerProtocolErrorCodes.WorkerTimeout,
-                Message = "timeout"
-            }],
+            [],
+            [],
+            [new WorkerProtocolError { Code = WorkerProtocolErrorCodes.WorkerTimeout, Message = "timeout" }],
             out var status,
-            out var failure);
+            out var failure
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -53,13 +47,12 @@ public sealed class WorkerResultAssemblerTests
         }
 
         var nearMiss = WorkerResultAssembler.TryProjectRunState(
-            [], [],
-            [new WorkerProtocolError {
-                Code = "worker.timeouts",
-                Message = "timeout"
-            }],
+            [],
+            [],
+            [new WorkerProtocolError { Code = "worker.timeouts", Message = "timeout" }],
             out status,
-            out failure);
+            out failure
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -74,15 +67,7 @@ public sealed class WorkerResultAssemblerTests
     {
         var manifest = new WorkerClaimManifest
         {
-            Callables =
-            [
-                null!,
-                new WorkerCallableManifestEntry
-                {
-                    CallableId = "callable",
-                    Assumptions = default
-                }
-            ],
+            Callables = [null!, new WorkerCallableManifestEntry { CallableId = "callable", Assumptions = default }],
             Claims =
             [
                 null!,
@@ -90,9 +75,9 @@ public sealed class WorkerResultAssemblerTests
                 {
                     ClaimId = "claim",
                     CallableId = "callable",
-                    Kind = WorkerClaimKind.Postcondition
-                }
-            ]
+                    Kind = WorkerClaimKind.Postcondition,
+                },
+            ],
         };
 
         var response = WorkerResultAssembler.CreateIncomplete(
@@ -103,7 +88,8 @@ public sealed class WorkerResultAssemblerTests
             WorkerRunStatus.Failed,
             WorkerRunFailureReason.MalformedResult,
             WorkerCallableCoverageReason.InfrastructureFailure,
-            WorkerClaimReason.InfrastructureFailure);
+            WorkerClaimReason.InfrastructureFailure
+        );
 
         Assert.That(response.CallableResults, Has.Length.EqualTo(1));
         Assert.That(response.CallableResults[0].CallableId, Is.EqualTo("callable"));
@@ -121,20 +107,24 @@ public sealed class WorkerResultAssemblerTests
         var budgets = new WorkerBudgets { QueryRlimit = 123 };
         var response = WorkerResultAssembler.Create(
             WorkerProtocolVersions.EmptySha256,
-            new WorkerClaimManifest(), WorkerRunStatus.Complete,
-            WorkerRunFailureReason.None, [], [], budgets,
-            WorkerCacheStatus.Disabled, 0);
+            new WorkerClaimManifest(),
+            WorkerRunStatus.Complete,
+            WorkerRunFailureReason.None,
+            [],
+            [],
+            budgets,
+            WorkerCacheStatus.Disabled,
+            0
+        );
 
         budgets.QueryRlimit = 456;
 
         Assert.That(response.Summary.Budgets.QueryRlimit, Is.EqualTo(123));
     }
 
-    private static TimeSpan MeasureCreateIncomplete(
-        WorkerClaimManifest manifest,
-        int expectedSize)
+    private static TimeSpan MeasureCreateIncomplete(WorkerClaimManifest manifest, int expectedSize)
     {
-        System.ArgumentNullException.ThrowIfNull(manifest);
+        ArgumentNullException.ThrowIfNull(manifest);
         var stopwatch = Stopwatch.StartNew();
         var response = WorkerResultAssembler.CreateIncomplete(
             WorkerProtocolVersions.EmptySha256,
@@ -144,59 +134,52 @@ public sealed class WorkerResultAssemblerTests
             WorkerRunStatus.Canceled,
             WorkerRunFailureReason.None,
             WorkerCallableCoverageReason.Canceled,
-            WorkerClaimReason.Canceled);
+            WorkerClaimReason.Canceled
+        );
         stopwatch.Stop();
 
         Assert.That(response.ClaimResults, Has.Length.EqualTo(expectedSize));
-        Assert.That(
-            response.ClaimResults.Select(static claim =>
-                claim.Assumptions.Length),
-            Is.All.EqualTo(1));
+        Assert.That(response.ClaimResults.Select(static claim => claim.Assumptions.Length), Is.All.EqualTo(1));
         return stopwatch.Elapsed;
     }
 
-    private static WorkerClaimManifest CreateManifest(
-        bool targetFirst,
-        int size)
+    private static WorkerClaimManifest CreateManifest(bool targetFirst, int size)
     {
         var targetId = CallableId(size - 1);
         var target = new WorkerCallableManifestEntry
         {
             CallableId = targetId,
-            Assumptions =
-            [
-                new WorkerAssumptionEvidence
-                {
-                    Id = "assumption",
-                    Kind = WorkerAssumptionKind.UserAssume
-                }
-            ]
+            Assumptions = [new WorkerAssumptionEvidence { Id = "assumption", Kind = WorkerAssumptionKind.UserAssume }],
         };
-        var otherCallables = Enumerable.Range(0, size - 1)
-            .Select(static index => new WorkerCallableManifestEntry
-            {
-                CallableId = CallableId(index)
-            });
+        var otherCallables = Enumerable
+            .Range(0, size - 1)
+            .Select(static index => new WorkerCallableManifestEntry { CallableId = CallableId(index) });
         var callableBuilder = ImmutableArray.CreateBuilder<WorkerCallableManifestEntry>();
         if (targetFirst)
-        { callableBuilder.Add(target); }
+        {
+            callableBuilder.Add(target);
+        }
         callableBuilder.AddRange(otherCallables);
         if (!targetFirst)
-        { callableBuilder.Add(target); }
+        {
+            callableBuilder.Add(target);
+        }
         var callables = callableBuilder.ToImmutable();
 
         return new WorkerClaimManifest
         {
             Callables = callables,
-            // Duplicate claim IDs keep response canonicalization constant-time
-            // per row so this failure-path regression measures callable lookup.
-            Claims = [.. Enumerable.Range(0, size).Select(_ =>
-                new WorkerClaimManifestEntry
-                {
-                    ClaimId = "claim",
-                    CallableId = targetId,
-                    Kind = WorkerClaimKind.Postcondition
-                })]
+            Claims =
+            [
+                .. Enumerable
+                    .Range(0, size)
+                    .Select(_ => new WorkerClaimManifestEntry
+                    {
+                        ClaimId = "claim",
+                        CallableId = targetId,
+                        Kind = WorkerClaimKind.Postcondition,
+                    }),
+            ],
         };
     }
 

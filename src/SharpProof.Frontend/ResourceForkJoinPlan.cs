@@ -3,8 +3,6 @@ using SharpProof.Frontend.Host;
 
 namespace SharpProof.Frontend;
 
-// Recognition is not a resource proof. A consumer must separately authenticate
-// runtime evidence, lower every child, and establish the chosen completion model.
 internal sealed class ResourceForkJoinPlan
 {
     internal const int MaximumChildren = 16;

@@ -19,10 +19,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         ObjectDisposedThrowIf
     }
 
-    // Models core .NET guard helpers (`ArgumentNullException.ThrowIfNull`,
-    // `ArgumentOutOfRangeException.ThrowIf*`, `ArgumentException.ThrowIfNullOr*`,
-    // and `ObjectDisposedException.ThrowIf`) with exact normal-path invariants
-    // and faithful throw-path effects and exception types.
     private TotalBodyValue? InlineBclGuardCall(IInvocationOperation invocation, IrBlockId block, int depth)
     {
         var method = invocation.TargetMethod;
@@ -54,8 +50,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             block = lowered.Continuation;
             if (preconditions != null)
             {
-                // Bind the argument at evaluation time, before a later argument
-                // can write to storage read by the caller's companion.
                 var captured = _context.Temporary(lowered.Value.Type);
                 _builder.Assign(block, _context.Site(argument), captured, lowered.Value);
                 bound[ordinal] = _context.Factory.Variable(captured);

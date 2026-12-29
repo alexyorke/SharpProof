@@ -17,14 +17,18 @@ namespace SharpProof.Package.Test;
 public sealed partial class WorkerMsBuildIntegrationTests
 {
     private sealed record CompilerManifestArtifact(
-        ImmutableArray<byte> Bytes, string ProjectDirectory, WorkerFeatureSet Features,
-        string ManifestHash, ImmutableArray<string> ClaimPaths)
+        ImmutableArray<byte> Bytes,
+        string ProjectDirectory,
+        WorkerFeatureSet Features,
+        string ManifestHash,
+        ImmutableArray<string> ClaimPaths
+    )
     {
         internal static async Task<CompilerManifestArtifact> ReadAsync(string path)
         {
-            System.ArgumentNullException.ThrowIfNull(path);
+            ArgumentNullException.ThrowIfNull(path);
             Assert.That(File.Exists(path), Is.True, path);
-            var bytes = (await File.ReadAllBytesAsync(path)).ToImmutableArray();
+            var bytes = (await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
             using var document = JsonDocument.Parse(bytes.AsMemory());
             var root = document.RootElement;
             var manifest = root.GetProperty("manifest");
@@ -33,8 +37,19 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 root.GetProperty("compilation").GetProperty("projectDirectory").GetString() ?? string.Empty,
                 root.GetProperty("features").Deserialize<WorkerFeatureSet>(WorkerProtocolJson.Options),
                 manifest.GetProperty("hash").GetString() ?? string.Empty,
-                [.. manifest.GetProperty("claims").EnumerateArray()
-                    .Select(static claim => ((claim.ValueKind == System.Text.Json.JsonValueKind.Undefined) ? throw new System.ArgumentException("Value must be initialized.", nameof(claim)) : (claim.GetProperty("location").GetProperty("path").GetString() ?? string.Empty)))]);
+                [
+                    .. manifest
+                        .GetProperty("claims")
+                        .EnumerateArray()
+                        .Select(static claim =>
+                            (
+                                (claim.ValueKind == System.Text.Json.JsonValueKind.Undefined)
+                                    ? throw new System.ArgumentException("Value must be initialized.", nameof(claim))
+                                    : (claim.GetProperty("location").GetProperty("path").GetString() ?? string.Empty)
+                            )
+                        ),
+                ]
+            );
             using (Assert.EnterMultipleScope())
             {
                 JsonAssert.Equal(root, "schema", "SharpProof.CompilerManifest");
@@ -45,19 +60,22 @@ public sealed partial class WorkerMsBuildIntegrationTests
             }
             return artifact;
         }
-        public ImmutableArray<byte> Bytes { get; init; } = Bytes.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Bytes)) : Bytes;
-        public string ProjectDirectory { get; init; } = ProjectDirectory ?? throw new System.ArgumentNullException(nameof(ProjectDirectory));
+
+        public ImmutableArray<byte> Bytes { get; init; } =
+            Bytes.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Bytes)) : Bytes;
+        public string ProjectDirectory { get; init; } =
+            ProjectDirectory ?? throw new System.ArgumentNullException(nameof(ProjectDirectory));
         public string ManifestHash { get; init; } = ManifestHash ?? throw new System.ArgumentNullException(nameof(ManifestHash));
-        public ImmutableArray<string> ClaimPaths { get; init; } = ClaimPaths.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(ClaimPaths)) : ClaimPaths;
+        public ImmutableArray<string> ClaimPaths { get; init; } =
+            ClaimPaths.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(ClaimPaths)) : ClaimPaths;
     }
-    private sealed class ConsumerProject : IDisposable
+
+    internal sealed class ConsumerProject : IDisposable
     {
-        private static readonly Lazy<ProjectTemplate> s_projectTemplate =
-            new(CreateProjectTemplate);
+        private static readonly Lazy<Task<ProjectTemplate>> s_projectTemplate = new(CreateProjectTemplateAsync);
         private static TempDirectory? s_sharedCompilerPayload;
         private readonly TempDirectory _temporary;
         private readonly string _root;
-        private bool _defaultRestoreCompleted;
 
         private sealed record ProjectTemplate(
             string Repository,
@@ -73,18 +91,25 @@ public sealed partial class WorkerMsBuildIntegrationTests
             string WorkerPath,
             string LauncherPath,
             string ProtocolPath,
-            string BuildTasksPath)
+            string BuildTasksPath
+        )
         {
             public string Repository { get; init; } = Repository ?? throw new System.ArgumentNullException(nameof(Repository));
             public string NativeZ3Path { get; init; } = NativeZ3Path ?? throw new System.ArgumentNullException(nameof(NativeZ3Path));
-            public string AttributesAssemblyPath { get; init; } = AttributesAssemblyPath ?? throw new System.ArgumentNullException(nameof(AttributesAssemblyPath));
+            public string AttributesAssemblyPath { get; init; } =
+                AttributesAssemblyPath ?? throw new System.ArgumentNullException(nameof(AttributesAssemblyPath));
             public string PropsPath { get; init; } = PropsPath ?? throw new System.ArgumentNullException(nameof(PropsPath));
-            public string VerifierPropsPath { get; init; } = VerifierPropsPath ?? throw new System.ArgumentNullException(nameof(VerifierPropsPath));
-            public string AnalyzerDirectory { get; init; } = AnalyzerDirectory ?? throw new System.ArgumentNullException(nameof(AnalyzerDirectory));
-            public string SharedDirectory { get; init; } = SharedDirectory ?? throw new System.ArgumentNullException(nameof(SharedDirectory));
-            public string CollectorDirectory { get; init; } = CollectorDirectory ?? throw new System.ArgumentNullException(nameof(CollectorDirectory));
+            public string VerifierPropsPath { get; init; } =
+                VerifierPropsPath ?? throw new System.ArgumentNullException(nameof(VerifierPropsPath));
+            public string AnalyzerDirectory { get; init; } =
+                AnalyzerDirectory ?? throw new System.ArgumentNullException(nameof(AnalyzerDirectory));
+            public string SharedDirectory { get; init; } =
+                SharedDirectory ?? throw new System.ArgumentNullException(nameof(SharedDirectory));
+            public string CollectorDirectory { get; init; } =
+                CollectorDirectory ?? throw new System.ArgumentNullException(nameof(CollectorDirectory));
             public string TargetsPath { get; init; } = TargetsPath ?? throw new System.ArgumentNullException(nameof(TargetsPath));
-            public string VerifierTargetsPath { get; init; } = VerifierTargetsPath ?? throw new System.ArgumentNullException(nameof(VerifierTargetsPath));
+            public string VerifierTargetsPath { get; init; } =
+                VerifierTargetsPath ?? throw new System.ArgumentNullException(nameof(VerifierTargetsPath));
             public string WorkerPath { get; init; } = WorkerPath ?? throw new System.ArgumentNullException(nameof(WorkerPath));
             public string LauncherPath { get; init; } = LauncherPath ?? throw new System.ArgumentNullException(nameof(LauncherPath));
             public string ProtocolPath { get; init; } = ProtocolPath ?? throw new System.ArgumentNullException(nameof(ProtocolPath));
@@ -93,172 +118,124 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
         private ConsumerProject(TempDirectory temporary)
         {
-            System.ArgumentNullException.ThrowIfNull(temporary);
+            ArgumentNullException.ThrowIfNull(temporary);
             _temporary = temporary;
             _root = temporary.FullName;
             var root = _root;
             ProjectPath = Path.Combine(root, "Consumer.csproj");
-            RequestPath = Path.Combine(
-                root,
-                "obj",
-                "Release",
-                "net8.0",
-                "SharpProof",
-                "request.json");
-            ResultPath = Path.Combine(
-                root,
-                "obj",
-                "Release",
-                "net8.0",
-                "SharpProof",
-                "result.json");
-            CompilerManifestPath = Path.Combine(
-                root,
-                "obj",
-                "Release",
-                "net8.0",
-                "SharpProof",
-                "compiler-manifest.json");
-            CollisionWorkerPath = Path.Combine(
-                root,
-                "obj",
-                "collision-worker",
-                "SharpProof.Worker.dll");
+            RequestPath = Path.Combine(root, "obj", "Release", "net8.0", "SharpProof", "request.json");
+            ResultPath = Path.Combine(root, "obj", "Release", "net8.0", "SharpProof", "result.json");
+            CompilerManifestPath = Path.Combine(root, "obj", "Release", "net8.0", "SharpProof", "compiler-manifest.json");
+            CollisionWorkerPath = Path.Combine(root, "obj", "collision-worker", "SharpProof.Worker.dll");
         }
 
-        internal string ProjectPath
-        {
-            get;
-        }
+        internal string ProjectPath { get; }
         internal string Root => _root;
 
-        internal string RequestPath
-        {
-            get;
-        }
-        internal string ResultPath
-        {
-            get;
-        }
-        internal string CompilerManifestPath
-        {
-            get;
-        }
-        internal string InvocationRunsDirectory => Path.Combine(
-            _root,
-            "obj",
-            "Release",
-            "net8.0",
-            "SharpProof",
-            "runs");
+        internal string SourcePath => Path.Combine(Root, "Subject.cs");
+        internal string StagingPath => VerifyOutputPath("net8.0", "compiler-manifest.staging.json");
+        internal string CompletionPath => VerifyOutputPath("net8.0", "compiler-capture.request.completed");
+        internal string RequestPath { get; }
+        internal string ResultPath { get; }
+        internal string CompilerManifestPath { get; }
+        internal string InvocationRunsDirectory => Path.Combine(_root, "obj", "Release", "net8.0", "SharpProof", "runs");
         internal ImmutableArray<string> InvocationRunRoots =>
-            Directory.Exists(InvocationRunsDirectory)
-                ? Directory.GetDirectories(InvocationRunsDirectory).ToImmutableArray()
-                : [];
-        internal string CollisionWorkerPath
-        {
-            get;
-        }
+            Directory.Exists(InvocationRunsDirectory) ? Directory.GetDirectories(InvocationRunsDirectory).ToImmutableArray() : [];
+        internal string CollisionWorkerPath { get; }
+
         internal string VerifyOutputPath(string framework, string fileName)
         {
-            System.ArgumentNullException.ThrowIfNull(fileName);
-            System.ArgumentNullException.ThrowIfNull(framework);
-            return Path.Combine(_root, "obj", "Release", framework, "SharpProof",
-                fileName);
+            ArgumentNullException.ThrowIfNull(fileName);
+            ArgumentNullException.ThrowIfNull(framework);
+            return Path.Combine(_root, "obj", "Release", framework, "SharpProof", fileName);
         }
 
         internal string InvocationRunRoot(string invocationId)
         {
-            System.ArgumentNullException.ThrowIfNull(invocationId);
+            ArgumentNullException.ThrowIfNull(invocationId);
             return Path.Combine(InvocationRunsDirectory, invocationId);
         }
 
-        internal string CreateInvocationRunRoot(string invocationId)
+        internal async Task<string> CreateInvocationRunRootAsync(string invocationId)
         {
-            System.ArgumentNullException.ThrowIfNull(invocationId);
+            ArgumentNullException.ThrowIfNull(invocationId);
             var path = InvocationRunRoot(invocationId);
             Directory.CreateDirectory(path);
-            File.WriteAllText(
-                Path.Combine(path, "owned-state.txt"),
-                "owned",
-                new System.Text.UTF8Encoding(false));
+            await File.WriteAllTextAsync(Path.Combine(path, "owned-state.txt"), "owned", TestContext.CurrentContext.CancellationToken);
             return path;
         }
 
         internal string CompilerOutputPath(string kind)
         {
-            var intermediate = Path.Combine(
-                _root, "obj", "Release", "net8.0");
+            var intermediate = Path.Combine(_root, "obj", "Release", "net8.0");
             return kind switch
             {
-                "target" => Path.Combine(
-                    _root, "bin", "Release", "net8.0", "Consumer.dll"),
+                "target" => Path.Combine(_root, "bin", "Release", "net8.0", "Consumer.dll"),
                 "intermediate" => Path.Combine(intermediate, "Consumer.dll"),
                 "documentation" => Path.Combine(intermediate, "Consumer.xml"),
                 "debug-symbols" => Path.Combine(intermediate, "Consumer.pdb"),
-                "reference-assembly" => Path.Combine(
-                    intermediate, "ref", "Consumer.dll"),
-                "generated-editorconfig" => Path.Combine(
-                    intermediate,
-                    "Consumer.GeneratedMSBuildEditorConfig.editorconfig"),
-                "intermediate-apphost" => Path.Combine(
-                    intermediate, "apphost"),
-                "final-apphost" => Path.Combine(
-                    _root, "bin", "Release", "net8.0", "Consumer"),
-                _ => throw new ArgumentOutOfRangeException(nameof(kind))
+                "reference-assembly" => Path.Combine(intermediate, "ref", "Consumer.dll"),
+                "generated-editorconfig" => Path.Combine(intermediate, "Consumer.GeneratedMSBuildEditorConfig.editorconfig"),
+                "intermediate-apphost" => Path.Combine(intermediate, "apphost"),
+                "final-apphost" => Path.Combine(_root, "bin", "Release", "net8.0", "Consumer"),
+                _ => throw new ArgumentOutOfRangeException(nameof(kind)),
             };
         }
 
-        internal static ConsumerProject Create(
-            string source,
-            bool useSpaces = false)
+        internal static Task<ConsumerProject> CreateAsync(string source, bool useSpaces = false)
         {
-            System.ArgumentNullException.ThrowIfNull(source);
-            return CreateCore(source, useSpaces, []);
+            ArgumentNullException.ThrowIfNull(source);
+            return CreateCoreAsync(source, useSpaces, []);
         }
 
-        internal static ConsumerProject CreateConfigured(
-            string source,
-            ImmutableArray<(string Name, string Value)> properties)
+        internal static Task<ConsumerProject> CreateConfiguredAsync(string source, ImmutableArray<(string Name, string Value)> properties)
         {
             if (properties.IsDefault)
             {
                 throw new System.ArgumentException("Array must be initialized.", nameof(properties));
             }
-            System.ArgumentNullException.ThrowIfNull(source);
-            return CreateCore(source, useSpaces: false, properties);
+            ArgumentNullException.ThrowIfNull(source);
+            return CreateCoreAsync(source, useSpaces: false, properties);
         }
 
-        internal static ConsumerProject CreateWithPercentPath(
+        internal static Task<ConsumerProject> CreateWithPercentPathAsync(
             string source,
-            ImmutableArray<(string Name, string Value)> properties)
+            ImmutableArray<(string Name, string Value)> properties
+        )
         {
             if (properties.IsDefault)
             {
                 throw new System.ArgumentException("Array must be initialized.", nameof(properties));
             }
-            System.ArgumentNullException.ThrowIfNull(source);
-            return CreateCore(
+            ArgumentNullException.ThrowIfNull(source);
+            return CreateCoreAsync(source, useSpaces: false, properties, "consumer-%TEMP%-" + Guid.NewGuid().ToString("N"));
+        }
+
+        internal static async Task<ConsumerProject> CreateWithLibraryAsync(string source, string librarySource)
+        {
+            ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(librarySource);
+            var project = await CreateCoreAsync(
                 source,
                 useSpaces: false,
-                properties,
-                "consumer-%TEMP%-" + Guid.NewGuid().ToString("N"));
-        }
-
-        // The consumer references a plain SDK library project in Library/.
-        internal static ConsumerProject CreateWithLibrary(string source, string librarySource)
-        {
-            System.ArgumentNullException.ThrowIfNull(source);
-            System.ArgumentNullException.ThrowIfNull(librarySource);
-            var project = CreateCore(source, useSpaces: false, [], items: """
+                [],
+                items: """
                     <Compile Remove="Library/**" />
                     <ProjectReference Include="Library/Library.csproj" />
-                """);
+                """
+            );
             try
             {
                 var library = Directory.CreateDirectory(Path.Combine(project._root, "Library")).FullName;
-                File.WriteAllText(Path.Combine(library, "Library.cs"), librarySource, new System.Text.UTF8Encoding(false));
-                File.WriteAllText(Path.Combine(library, "Library.csproj"), $"""
+                await File.WriteAllTextAsync(
+                    Path.Combine(library, "Library.cs"),
+                    librarySource,
+                    TestContext.CurrentContext.CancellationToken
+                );
+                var template = await s_projectTemplate.Value;
+                await File.WriteAllTextAsync(
+                    Path.Combine(library, "Library.csproj"),
+                    $"""
                     <Project Sdk="Microsoft.NET.Sdk">
                       <PropertyGroup>
                         <TargetFramework>net8.0</TargetFramework>
@@ -267,11 +244,13 @@ public sealed partial class WorkerMsBuildIntegrationTests
                       </PropertyGroup>
                       <ItemGroup>
                         <Reference Include="SharpProof.Attributes">
-                          <HintPath>{s_projectTemplate.Value.AttributesAssemblyPath}</HintPath>
+                          <HintPath>{template.AttributesAssemblyPath}</HintPath>
                         </Reference>
                       </ItemGroup>
                     </Project>
-                    """, new System.Text.UTF8Encoding(false));
+                    """,
+                    TestContext.CurrentContext.CancellationToken
+                );
                 return project;
             }
             catch
@@ -281,29 +260,37 @@ public sealed partial class WorkerMsBuildIntegrationTests
             }
         }
 
-        // The consumer references a verified library project in Library/,
-        // which exports the Requires of its callables. The consumer verifies
-        // with require-proven; the library only verifies, advisory.
-        internal static ConsumerProject CreateWithVerifiedLibrary(string source, string librarySource,
-            string libraryFrameworks = "net8.0")
+        internal static async Task<ConsumerProject> CreateWithVerifiedLibraryAsync(
+            string source,
+            string librarySource,
+            string libraryFrameworks = "net8.0"
+        )
         {
-            System.ArgumentNullException.ThrowIfNull(source);
-            System.ArgumentNullException.ThrowIfNull(librarySource);
-            System.ArgumentNullException.ThrowIfNull(libraryFrameworks);
-            var project = CreateCore(source, useSpaces: false,
-                [("SharpProofVerify", "true"), ("SharpProofVerifyPolicy", "require-proven")], items: """
+            ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(librarySource);
+            ArgumentNullException.ThrowIfNull(libraryFrameworks);
+            var project = await CreateCoreAsync(
+                source,
+                useSpaces: false,
+                [("SharpProofVerify", "true"), ("SharpProofVerifyPolicy", "require-proven")],
+                items: """
                     <Compile Remove="Library/**" />
                     <ProjectReference Include="Library/Library.csproj" />
-                """);
+                """
+            );
             try
             {
                 var library = Directory.CreateDirectory(Path.Combine(project._root, "Library")).FullName;
-                project.WriteLibrarySource(librarySource);
+                await project.WriteLibrarySourceAsync(librarySource);
                 ImmutableArray<(string Name, string Value)> properties = libraryFrameworks.Contains(';', StringComparison.Ordinal)
                     ? [("SharpProofVerify", "true"), ("TargetFrameworks", libraryFrameworks)]
                     : [("SharpProofVerify", "true"), ("TargetFramework", libraryFrameworks)];
-                File.WriteAllText(Path.Combine(library, "Library.csproj"), CreateProjectXml(properties),
-                    new System.Text.UTF8Encoding(false));
+                var template = await s_projectTemplate.Value;
+                await File.WriteAllTextAsync(
+                    Path.Combine(library, "Library.csproj"),
+                    CreateProjectXml(template, properties),
+                    TestContext.CurrentContext.CancellationToken
+                );
                 return project;
             }
             catch
@@ -313,30 +300,32 @@ public sealed partial class WorkerMsBuildIntegrationTests
             }
         }
 
-        internal void WriteLibrarySource(string source)
+        internal Task WriteLibrarySourceAsync(string source)
         {
-            System.ArgumentNullException.ThrowIfNull(source);
-            File.WriteAllText(Path.Combine(_root, "Library", "Library.cs"), source, new System.Text.UTF8Encoding(false));
+            ArgumentNullException.ThrowIfNull(source);
+            return File.WriteAllTextAsync(
+                Path.Combine(_root, "Library", "Library.cs"),
+                source,
+                TestContext.CurrentContext.CancellationToken
+            );
         }
 
-        // Builds every target framework of the library on its own.
         internal Task<BuildResult> BuildLibraryAsync()
         {
-            return RunDotNetAsync(["build", Path.Combine(_root, "Library", "Library.csproj"), "-c", "Release", "--nologo",
-                "/m:1", "/nodeReuse:false"]);
+            return RunDotNetAsync(["build", Path.Combine(_root, "Library", "Library.csproj"), "-c", "Release", "--nologo"]);
         }
 
         internal string LibraryContractsExportPath(string framework)
         {
-            System.ArgumentNullException.ThrowIfNull(framework);
+            ArgumentNullException.ThrowIfNull(framework);
             return Path.Combine(_root, "Library", "obj", "Release", framework, "SharpProof", "contracts-export.json");
         }
 
-        internal static ConsumerProject CreateWithLongPath(string source)
+        internal static Task<ConsumerProject> CreateWithLongPathAsync(string source)
         {
-            System.ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(source);
             var segment = new string('l', 48);
-            return CreateCore(
+            return CreateCoreAsync(
                 source,
                 useSpaces: false,
                 [("TargetFrameworks", "netstandard2.0")],
@@ -346,43 +335,41 @@ public sealed partial class WorkerMsBuildIntegrationTests
                     segment + "2",
                     segment + "3",
                     segment + "4",
-                    segment + "5"));
+                    segment + "5"
+                )
+            );
         }
 
-        private static ConsumerProject CreateCore(
+        private static async Task<ConsumerProject> CreateCoreAsync(
             string source,
             bool useSpaces,
             ImmutableArray<(string Name, string Value)> properties,
             string? explicitName = null,
-            string items = "")
+            string items = ""
+        )
         {
             if (properties.IsDefault)
             {
                 throw new System.ArgumentException("Array must be initialized.", nameof(properties));
             }
-            System.ArgumentNullException.ThrowIfNull(source);
-            var name = explicitName ?? (useSpaces
-                ? "consumer project " + Guid.NewGuid().ToString("N")
-                : Guid.NewGuid().ToString("N"));
+            ArgumentNullException.ThrowIfNull(source);
+            var name = explicitName ?? (useSpaces ? "consumer project " + Guid.NewGuid().ToString("N") : Guid.NewGuid().ToString("N"));
             var temporary = TempDirectory.CreateOwned(
                 "SharpProof.Package.Test",
                 name,
-                "Refusing to remove an unexpected package-test consumer directory.");
+                "Refusing to remove an unexpected package-test consumer directory."
+            );
             try
             {
                 var root = temporary.FullName;
-                var template = s_projectTemplate.Value;
-                File.Copy(
-                    Path.Combine(template.Repository, "global.json"),
-                    Path.Combine(root, "global.json"));
-                File.WriteAllText(
-                    Path.Combine(root, "Subject.cs"),
-                    source,
-                    new System.Text.UTF8Encoding(false));
-                File.WriteAllText(
+                var template = await s_projectTemplate.Value;
+                File.Copy(Path.Combine(template.Repository, "global.json"), Path.Combine(root, "global.json"));
+                await File.WriteAllTextAsync(Path.Combine(root, "Subject.cs"), source, TestContext.CurrentContext.CancellationToken);
+                await File.WriteAllTextAsync(
                     Path.Combine(root, "Consumer.csproj"),
-                    CreateProjectXml(properties, items),
-                    new System.Text.UTF8Encoding(false));
+                    CreateProjectXml(template, properties, items),
+                    TestContext.CurrentContext.CancellationToken
+                );
                 return new ConsumerProject(temporary);
             }
             catch
@@ -392,248 +379,67 @@ public sealed partial class WorkerMsBuildIntegrationTests
             }
         }
 
-        internal Task<BuildResult> BuildAsync(
-            bool? verify,
-            ImmutableArray<(string Name, string Value)> properties)
+        internal Task<BuildResult> BuildWithAnalyzersAsync(ImmutableArray<(string Name, string Value)> properties)
         {
-            if (properties.IsDefault)
-            {
-                throw new System.ArgumentException("Array must be initialized.", nameof(properties));
-            }
-            return BuildCoreAsync(
-                verify,
-                buildInParallel: null,
-                properties: properties);
+            return BuildAsync(true, [("SharpProofRunAnalyzersForPackageTests", "true"), .. properties]);
         }
 
-        internal Task<BuildResult> BuildNoRestoreAsync(
-            bool? verify,
-            ImmutableArray<(string Name, string Value)> properties)
+        internal async Task<WorkerVerifyResponse> ReadResultAsync()
         {
-            if (properties.IsDefault)
-            {
-                throw new System.ArgumentException("Array must be initialized.", nameof(properties));
-            }
-            return BuildCoreAsync(
-                verify,
-                buildInParallel: null,
-                properties: properties,
-                forceNoRestore: true);
+            var json = await File.ReadAllTextAsync(ResultPath, TestContext.CurrentContext.CancellationToken);
+            return WorkerProtocolJson.DeserializeResponse(json)!;
         }
 
-        internal Task<BuildResult> BuildSerialAsync(
-            bool? verify,
-            ImmutableArray<(string Name, string Value)> properties)
+        internal Task<BuildResult> BuildAsync(bool? verify, ImmutableArray<(string Name, string Value)> properties)
         {
-            if (properties.IsDefault)
-            {
-                throw new System.ArgumentException("Array must be initialized.", nameof(properties));
-            }
-            return BuildCoreAsync(
-                verify,
-                buildInParallel: false,
-                properties: properties);
-        }
-
-        internal Task<BuildResult> BuildParallelAsync(
-            bool? verify,
-            ImmutableArray<(string Name, string Value)> properties)
-        {
-            if (properties.IsDefault)
-            {
-                throw new System.ArgumentException("Array must be initialized.", nameof(properties));
-            }
-            return BuildCoreAsync(
-                verify,
-                buildInParallel: true,
-                properties: properties);
-        }
-
-        private async Task<BuildResult> BuildCoreAsync(
-            bool? verify,
-            bool? buildInParallel,
-            ImmutableArray<(string Name, string Value)> properties,
-            bool forceNoRestore = false)
-        {
-            if (properties.IsDefault)
-            {
-                throw new System.ArgumentException("Array must be initialized.", nameof(properties));
-            }
-            var restoreSensitive = properties.Any(
-                static property => IsRestoreSensitiveProperty(property.Name));
-            if (restoreSensitive)
-            {
-                _defaultRestoreCompleted = false;
-            }
-            var skipRestore = forceNoRestore ||
-                _defaultRestoreCompleted &&
-                !restoreSensitive &&
-                File.Exists(Path.Combine(_root, "obj", "project.assets.json"));
             var arguments = ImmutableArray.CreateBuilder<string>();
-            arguments.AddRange((ImmutableArray<string>)[
-                "build",
-                ProjectPath,
-                "-c",
-                "Release",
-                "--nologo",
-                buildInParallel == true ? "/m:3" : "/m:1",
-                "/nodeReuse:false",
-                "-p:GeneratePackageOnBuild=false"
-            ]);
-            if (buildInParallel.HasValue)
-            {
-                arguments.Add(
-                    "-p:BuildInParallel=" +
-                    (buildInParallel.Value ? "true" : "false"));
-            }
-            if (skipRestore)
-            {
-                arguments.Add("--no-restore");
-            }
+            arguments.AddRange((ImmutableArray<string>)["build", ProjectPath, "-c", "Release", "--nologo"]);
             if (verify.HasValue)
             {
-                arguments.Add(
-                    "-p:SharpProofVerify=" +
-                        (verify.Value ? "true" : "false"));
-                if (!verify.Value)
-                {
-                    // These setup builds deliberately keep verification off;
-                    // no analyzer output is consumed before the follow-up
-                    // target invocation. Avoid paying for analyzer execution
-                    // while preserving the MSBuild/property checks under test.
-                    arguments.Add("-p:RunAnalyzersDuringBuild=false");
-                }
+                arguments.Add("-p:SharpProofVerify=" + (verify.Value ? "true" : "false"));
             }
 
-            arguments.AddRange(properties.Select(static property =>
-                "-p:" + property.Name + "=" + property.Value));
-            var result = await RunDotNetAsync(arguments.ToImmutable());
-            if (result.ExitCode == 0 && !restoreSensitive)
-            {
-                _defaultRestoreCompleted = true;
-            }
-            return result;
-        }
-
-        internal async Task<BuildResult> RestoreAsync(
-            ImmutableArray<(string Name, string Value)> properties)
-        {
-            if (properties.IsDefault)
-            {
-                throw new System.ArgumentException("Array must be initialized.", nameof(properties));
-            }
-            var restoreSensitive = properties.Any(
-                static property => IsRestoreSensitiveProperty(property.Name));
-            if (restoreSensitive)
-            {
-                _defaultRestoreCompleted = false;
-            }
-            var arguments = ImmutableArray.CreateBuilder<string>();
-            arguments.AddRange((ImmutableArray<string>)[
-                "restore",
-                ProjectPath,
-                "--nologo",
-                "/nodeReuse:false",
-                "-p:SharpProofVerify=false",
-                "-p:NuGetAudit=false"
-            ]);
-            arguments.AddRange(properties.Select(static property =>
-                "-p:" + property.Name + "=" + property.Value));
-            var result = await RunDotNetAsync(arguments.ToImmutable());
-            if (result.ExitCode == 0 && !restoreSensitive)
-            {
-                _defaultRestoreCompleted = true;
-            }
-            return result;
-        }
-
-        private static bool IsRestoreSensitiveProperty(string name)
-        {
-            System.ArgumentNullException.ThrowIfNull(name);
-            return name.Equals(
-                       "BaseIntermediateOutputPath",
-                       StringComparison.OrdinalIgnoreCase) ||
-                name.Equals(
-                    "MSBuildProjectExtensionsPath",
-                    StringComparison.OrdinalIgnoreCase) ||
-                name.Equals("TargetFramework", StringComparison.OrdinalIgnoreCase) ||
-                name.Equals("TargetFrameworks", StringComparison.OrdinalIgnoreCase) ||
-                name.Equals(
-                    "RuntimeIdentifier",
-                    StringComparison.OrdinalIgnoreCase) ||
-                name.Equals(
-                    "RuntimeIdentifiers",
-                    StringComparison.OrdinalIgnoreCase) ||
-                name.StartsWith("Restore", StringComparison.OrdinalIgnoreCase) ||
-                name.StartsWith("Package", StringComparison.OrdinalIgnoreCase);
-        }
-
-        internal Task<BuildResult> RebuildParallelAsync(
-            bool? verify,
-            ImmutableArray<(string Name, string Value)> properties)
-        {
-            if (properties.IsDefault)
-            {
-                throw new System.ArgumentException("Array must be initialized.", nameof(properties));
-            }
-            return RebuildCoreAsync(
-                verify,
-                buildInParallel: true,
-                properties: properties);
-        }
-
-        private Task<BuildResult> RebuildCoreAsync(
-            bool? verify,
-            bool? buildInParallel,
-            ImmutableArray<(string Name, string Value)> properties)
-        {
-            if (properties.IsDefault)
-            {
-                throw new System.ArgumentException("Array must be initialized.", nameof(properties));
-            }
-            var arguments = ImmutableArray.CreateBuilder<string>();
-            arguments.AddRange((ImmutableArray<string>)[
-                "build",
-                ProjectPath,
-                "-t:Rebuild",
-                "-c",
-                "Release",
-                "--no-restore",
-                "--nologo",
-                buildInParallel == true ? "/m:3" : "/m:1",
-                "/nodeReuse:false",
-                "-p:GeneratePackageOnBuild=false"
-            ]);
-            if (buildInParallel.HasValue)
-            {
-                arguments.Add(
-                    "-p:BuildInParallel=" +
-                    (buildInParallel.Value ? "true" : "false"));
-            }
-            if (verify.HasValue)
-            {
-                arguments.Add(
-                    "-p:SharpProofVerify=" +
-                    (verify.Value ? "true" : "false"));
-            }
-            arguments.AddRange(properties.Select(static property =>
-                "-p:" + property.Name + "=" + property.Value));
+            arguments.AddRange(properties.Select(static property => "-p:" + property.Name + "=" + property.Value));
             return RunDotNetAsync(arguments.ToImmutable());
         }
 
-        internal async Task<ImmutableDictionary<string, string>>
-            EvaluatePropertiesAsync(ImmutableArray<string> propertyNames)
+        internal Task<BuildResult> RestoreAsync(ImmutableArray<(string Name, string Value)> properties)
+        {
+            if (properties.IsDefault)
+            {
+                throw new System.ArgumentException("Array must be initialized.", nameof(properties));
+            }
+            var arguments = ImmutableArray.CreateBuilder<string>();
+            arguments.AddRange(
+                (ImmutableArray<string>)["restore", ProjectPath, "--nologo", "-p:SharpProofVerify=false", "-p:NuGetAudit=false"]
+            );
+            arguments.AddRange(properties.Select(static property => "-p:" + property.Name + "=" + property.Value));
+            return RunDotNetAsync(arguments.ToImmutable());
+        }
+
+        internal Task<BuildResult> RebuildAsync(bool? verify, ImmutableArray<(string Name, string Value)> properties)
+        {
+            if (properties.IsDefault)
+            {
+                throw new System.ArgumentException("Array must be initialized.", nameof(properties));
+            }
+            var arguments = ImmutableArray.CreateBuilder<string>();
+            arguments.AddRange((ImmutableArray<string>)["build", ProjectPath, "-t:Rebuild", "-c", "Release", "--no-restore", "--nologo"]);
+            if (verify.HasValue)
+            {
+                arguments.Add("-p:SharpProofVerify=" + (verify.Value ? "true" : "false"));
+            }
+            arguments.AddRange(properties.Select(static property => "-p:" + property.Name + "=" + property.Value));
+            return RunDotNetAsync(arguments.ToImmutable());
+        }
+
+        internal async Task<ImmutableDictionary<string, string>> EvaluatePropertiesAsync(ImmutableArray<string> propertyNames)
         {
             if (propertyNames.IsDefault)
             {
                 throw new System.ArgumentException("Array must be initialized.", nameof(propertyNames));
             }
-            var result = await RunDotNetAsync([
-                "msbuild",
-                ProjectPath,
-                "--nologo",
-                "-getProperty:" + string.Join(';', propertyNames)
-            ]);
+            var result = await RunDotNetAsync(["msbuild", ProjectPath, "--nologo", "-getProperty:" + string.Join(';', propertyNames)]);
             if (result.ExitCode != 0)
             {
                 throw new InvalidOperationException(result.Output);
@@ -642,7 +448,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             var properties = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
             foreach (var name in propertyNames)
             {
-                System.ArgumentNullException.ThrowIfNull(name);
+                ArgumentNullException.ThrowIfNull(name);
                 var value = document.RootElement.GetProperty("Properties").GetProperty(name).GetString() ?? string.Empty;
                 if (properties.ContainsKey(name))
                 {
@@ -653,109 +459,106 @@ public sealed partial class WorkerMsBuildIntegrationTests
             return properties.ToImmutable();
         }
 
-        internal Task<BuildResult> RunVerificationTargetAsync(
-            ImmutableArray<(string Name, string Value)> properties)
+        internal Task<BuildResult> RunVerificationTargetAsync(ImmutableArray<(string Name, string Value)> properties)
         {
             if (properties.IsDefault)
             {
                 throw new System.ArgumentException("Array must be initialized.", nameof(properties));
             }
-            return RunVerificationTargetCoreAsync(
-                Guid.NewGuid().ToString("N"),
-                properties);
+            return RunVerificationTargetCoreAsync(Guid.NewGuid().ToString("N"), properties);
         }
 
-        internal string CopyCompilerManifestForInvocation()
+        internal async Task<string> CopyCompilerManifestForInvocationAsync()
         {
-            var invocationManifest =
-                CompilerManifestPath + "." + Guid.NewGuid().ToString("N") +
-                ".invocation";
-            File.Copy(CompilerManifestPath, invocationManifest);
+            var invocationManifest = CompilerManifestPath + "." + Guid.NewGuid().ToString("N") + ".invocation";
+            await using var source = File.OpenRead(CompilerManifestPath);
+            await using var destination = new FileStream(
+                invocationManifest,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None,
+                4096,
+                FileOptions.Asynchronous
+            );
+            await source.CopyToAsync(destination, TestContext.CurrentContext.CancellationToken);
             return invocationManifest;
         }
 
         internal Task<BuildResult> RunVerificationTargetWithInvocationIdAsync(
             string invocationId,
-            ImmutableArray<(string Name, string Value)> properties)
+            ImmutableArray<(string Name, string Value)> properties
+        )
         {
             if (properties.IsDefault)
             {
                 throw new System.ArgumentException("Array must be initialized.", nameof(properties));
             }
-            System.ArgumentNullException.ThrowIfNull(invocationId);
+            ArgumentNullException.ThrowIfNull(invocationId);
             return RunVerificationTargetCoreAsync(invocationId, properties);
         }
 
         private Task<BuildResult> RunVerificationTargetCoreAsync(
             string invocationId,
-            ImmutableArray<(string Name, string Value)> properties)
+            ImmutableArray<(string Name, string Value)> properties
+        )
         {
             if (properties.IsDefault)
             {
                 throw new System.ArgumentException("Array must be initialized.", nameof(properties));
             }
-            System.ArgumentNullException.ThrowIfNull(invocationId);
+            ArgumentNullException.ThrowIfNull(invocationId);
             var arguments = ImmutableArray.CreateBuilder<string>();
-            arguments.AddRange((ImmutableArray<string>)[
-                "msbuild",
-                ProjectPath,
-                "/t:_SharpProofVerifyCore",
-                "/nologo",
-                "/nodeReuse:false",
-                "-p:Configuration=Release",
-                "-p:TargetFramework=net8.0",
-                "-p:SharpProofVerify=true",
-                "-p:SharpProofVerifyRequestFile=" + RequestPath,
-                "-p:SharpProofVerifyResultFile=" + ResultPath,
-                "-p:SharpProofVerifyCacheDirectory=" +
-                    Path.Combine(
-                        _root,
-                        "obj",
-                        "Release",
-                        "net8.0",
-                        "SharpProof",
-                        "cache"),
-                "-p:_SharpProofInvocationId=" + invocationId
-            ]);
-            arguments.AddRange(properties.Select(static property =>
-                "-p:" + property.Name + "=" + property.Value));
+            arguments.AddRange(
+                (ImmutableArray<string>)
+                    [
+                        "msbuild",
+                        ProjectPath,
+                        "/t:_SharpProofVerifyCore",
+                        "/nologo",
+                        "-p:Configuration=Release",
+                        "-p:TargetFramework=net8.0",
+                        "-p:SharpProofVerify=true",
+                        "-p:SharpProofVerifyRequestFile=" + RequestPath,
+                        "-p:SharpProofVerifyResultFile=" + ResultPath,
+                        "-p:SharpProofVerifyCacheDirectory=" + Path.Combine(_root, "obj", "Release", "net8.0", "SharpProof", "cache"),
+                        "-p:_SharpProofInvocationId=" + invocationId,
+                    ]
+            );
+            arguments.AddRange(properties.Select(static property => "-p:" + property.Name + "=" + property.Value));
             return RunDotNetAsync(arguments.ToImmutable());
         }
 
-        internal Task<BuildResult> RunCleanupTargetAsync(
-            string invocationId,
-            string? invocationDirectory = null)
+        internal Task<BuildResult> RunCleanupTargetAsync(string invocationId, string? invocationDirectory = null)
         {
-            System.ArgumentNullException.ThrowIfNull(invocationId);
+            ArgumentNullException.ThrowIfNull(invocationId);
             var arguments = ImmutableArray.CreateBuilder<string>();
-            arguments.AddRange((ImmutableArray<string>)[
-                "msbuild",
-                ProjectPath,
-                "/t:_SharpProofCleanupInvocation",
-                "/nologo",
-                "/nodeReuse:false",
-                "-p:Configuration=Release",
-                "-p:TargetFramework=net8.0",
-                "-p:_SharpProofInvocationId=" + invocationId
-            ]);
+            arguments.AddRange(
+                (ImmutableArray<string>)
+                    [
+                        "msbuild",
+                        ProjectPath,
+                        "/t:_SharpProofCleanupInvocation",
+                        "/nologo",
+                        "-p:Configuration=Release",
+                        "-p:TargetFramework=net8.0",
+                        "-p:_SharpProofInvocationId=" + invocationId,
+                    ]
+            );
             if (!string.IsNullOrEmpty(invocationDirectory))
             {
-                arguments.Add(
-                    "-p:_SharpProofInvocationDirectory=" + invocationDirectory);
+                arguments.Add("-p:_SharpProofInvocationDirectory=" + invocationDirectory);
             }
             return RunDotNetAsync(arguments.ToImmutable());
         }
 
-        internal Task<BuildResult> RunNonBuildingInitializationAsync(
-            string sarifPath)
+        internal Task<BuildResult> RunNonBuildingInitializationAsync(string sarifPath)
         {
-            System.ArgumentNullException.ThrowIfNull(sarifPath);
+            ArgumentNullException.ThrowIfNull(sarifPath);
             return RunDotNetAsync([
                 "msbuild",
                 ProjectPath,
                 "/t:GenerateMSBuildEditorConfigFile",
                 "/nologo",
-                "/nodeReuse:false",
                 "-p:Configuration=Release",
                 "-p:TargetFramework=net8.0",
                 "-p:SharpProofVerify=true",
@@ -763,26 +566,16 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 "-p:SharpProofVerifyRequestFile=" + RequestPath,
                 "-p:SharpProofVerifyResultFile=" + ResultPath,
                 "-p:SharpProofCompilerManifestFile=" + CompilerManifestPath,
-                "-p:SharpProofVerifySarifFile=" + sarifPath
+                "-p:SharpProofVerifySarifFile=" + sarifPath,
             ]);
         }
 
-        private async Task<BuildResult> RunDotNetAsync(
-            IEnumerable<string> arguments)
+        private async Task<BuildResult> RunDotNetAsync(IEnumerable<string> arguments)
         {
-            System.ArgumentNullException.ThrowIfNull(arguments);
-            var startInfo = ProcessRunner.CreateStartInfo(
-                _root,
-                "dotnet",
-                arguments);
-            startInfo.Environment["SharedCompilationId"] =
-                s_sharedCompilationServerId;
-            var result = await ProcessRunner.RunCapturedAsync(
-                startInfo,
-                TestContext.CurrentContext.CancellationToken);
-            return new BuildResult(
-                result.ExitCode,
-                result.CombinedOutput);
+            ArgumentNullException.ThrowIfNull(arguments);
+            var startInfo = ProcessRunner.CreateStartInfo(_root, "dotnet", arguments);
+            var result = await ProcessRunner.RunCapturedAsync(startInfo, TestContext.CurrentContext.CancellationToken);
+            return new BuildResult(result.ExitCode, result.CombinedOutput);
         }
 
         public void Dispose()
@@ -790,28 +583,25 @@ public sealed partial class WorkerMsBuildIntegrationTests
             _temporary.Dispose();
         }
 
-        private static string CreateProjectXml(
-            ImmutableArray<(string Name, string Value)> properties, string items = "")
+        private static string CreateProjectXml(ProjectTemplate template, ImmutableArray<(string Name, string Value)> properties, string items = "")
         {
             if (properties.IsDefault)
             {
                 throw new System.ArgumentException("Array must be initialized.", nameof(properties));
             }
-            var template = s_projectTemplate.Value;
             var configuredProperties = string.Join(
                 Environment.NewLine,
                 properties.Select(static property =>
-                    "    <" + property.Name + ">" +
-                    SecurityElement.Escape(property.Value) +
-                    "</" + property.Name + ">"));
+                    "    <" + property.Name + ">" + SecurityElement.Escape(property.Value) + "</" + property.Name + ">"
+                )
+            );
             var nativeZ3Property = string.IsNullOrEmpty(template.NativeZ3Path)
                 ? string.Empty
-                : "    <_SharpProofPackageNativeZ3Path>" +
-                    template.NativeZ3Path +
-                    "</_SharpProofPackageNativeZ3Path>" +
-                    Environment.NewLine;
-            return
-                $"""
+                : "    <_SharpProofPackageNativeZ3Path>"
+                    + template.NativeZ3Path
+                    + "</_SharpProofPackageNativeZ3Path>"
+                    + Environment.NewLine;
+            return $"""
                 <Project Sdk="Microsoft.NET.Sdk">
                   <Import Project="{template.PropsPath}" />
                   <Import Project="{template.VerifierPropsPath}" />
@@ -881,31 +671,40 @@ public sealed partial class WorkerMsBuildIntegrationTests
             s_sharedCompilerPayload = null;
         }
 
-        private static string CreateSharedCompilerPayload(string repository, string configuration)
+        private static async Task<string> CreateSharedCompilerPayloadAsync(string repository, string configuration)
         {
             ArgumentException.ThrowIfNullOrEmpty(repository);
             ArgumentException.ThrowIfNullOrEmpty(configuration);
             var packageDirectory = Path.Combine(repository, "src", "SharpProof.Verifier");
-            var manifest = XDocument.Load(Path.Combine(packageDirectory, "SharpProof.Verifier.nuspec"));
+            var manifest = XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(packageDirectory, "SharpProof.Verifier.nuspec"), TestContext.CurrentContext.CancellationToken));
             var payload = TempDirectory.CreateOwned(
-                "SharpProof.Compiler.Payload.Test", string.Empty,
-                "Refusing to remove an unexpected compiler payload directory.");
+                "SharpProof.Compiler.Payload.Test",
+                string.Empty,
+                "Refusing to remove an unexpected compiler payload directory."
+            );
             try
             {
-                // Mirror the package's explicit shared payload, including its source
-                // choices when product output folders contain different support DLLs.
                 foreach (var entry in manifest.Descendants())
                 {
                     var target = (string?)entry.Attribute("target");
                     var source = (string?)entry.Attribute("src");
-                    if (entry.Name.LocalName != "file" || target != @"tools\shared\netstandard2.0" ||
-                        source is null || !source.EndsWith(".dll", StringComparison.Ordinal))
+                    if (
+                        entry.Name.LocalName != "file"
+                        || target != @"tools\shared\netstandard2.0"
+                        || source is null
+                        || !source.EndsWith(".dll", StringComparison.Ordinal)
+                    )
                     {
                         continue;
                     }
-                    var sourcePath = Path.GetFullPath(Path.Combine(packageDirectory,
-                        source.Replace("$configuration$", configuration, StringComparison.Ordinal)
-                            .Replace('\\', Path.DirectorySeparatorChar)));
+                    var sourcePath = Path.GetFullPath(
+                        Path.Combine(
+                            packageDirectory,
+                            source
+                                .Replace("$configuration$", configuration, StringComparison.Ordinal)
+                                .Replace('\\', Path.DirectorySeparatorChar)
+                        )
+                    );
                     File.Copy(sourcePath, Path.Combine(payload.FullName, Path.GetFileName(sourcePath)));
                 }
                 if (!File.Exists(Path.Combine(payload.FullName, "SharpProof.Compiler.Semantics.dll")))
@@ -922,35 +721,58 @@ public sealed partial class WorkerMsBuildIntegrationTests
             }
         }
 
-        private static ProjectTemplate CreateProjectTemplate()
+        private static async Task<ProjectTemplate> CreateProjectTemplateAsync()
         {
             static string EscapePath(ImmutableArray<string> parts)
             {
                 if (parts.IsDefault)
-                { throw new ArgumentNullException(nameof(parts)); }
+                {
+                    throw new ArgumentNullException(nameof(parts));
+                }
                 return SecurityElement.Escape(Path.Combine(parts.AsSpan()));
             }
 
             var repository = TestRepository.FindRoot();
-            var nativeZ3Path = EscapePath([ContainerContract.ResolveZ3LibraryRequired()]);
+            var nativeZ3Path = EscapePath([await ContainerContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken)]);
             var attributes = EscapePath([ProductBuildOutputs.AttributesAssemblyPath()]);
             var props = EscapePath([repository, "src/SharpProof.Package", "build", "SharpProof.props"]);
             var verifierProps = EscapePath([repository, "src/SharpProof.Verifier", "build", "SharpProof.Verifier.props"]);
-            var testConfiguration = new DirectoryInfo(
-                Path.GetDirectoryName(
-                    typeof(WorkerMsBuildIntegrationTests).Assembly.Location)!)
-                .Parent?.Name ??
-                throw new InvalidOperationException(
-                    "The test build configuration was not found.");
-            var analyzerDirectory = EscapePath([repository, "artifacts", "bin", "SharpProof.Analyzer", testConfiguration, "netstandard2.0"]);
-            var collectorDirectory = EscapePath([repository, "artifacts", "bin", "SharpProof.CompilerCollector", testConfiguration, "netstandard2.0"]);
+            var testConfiguration = new DirectoryInfo(Path.GetDirectoryName(typeof(WorkerMsBuildIntegrationTests).Assembly.Location)!)
+                .Parent
+                ?.Name
+                ?? throw new InvalidOperationException("The test build configuration was not found.");
+            var analyzerDirectory = EscapePath([repository, "src", "SharpProof.Analyzer", "bin", testConfiguration, "netstandard2.0"]);
+            var collectorDirectory = EscapePath([
+                repository,
+                "src",
+                "SharpProof.CompilerCollector",
+                "bin",
+                testConfiguration,
+                "netstandard2.0",
+            ]);
             var targets = EscapePath([repository, "src/SharpProof.Package", "build", "SharpProof.targets"]);
             var verifierTargets = EscapePath([repository, "src/SharpProof.Verifier", "build", "SharpProof.Verifier.targets"]);
-            var worker = EscapePath([repository, "artifacts", "bin", "SharpProof.Worker", testConfiguration, "net10.0", "SharpProof.Worker.dll"]);
+            var worker = EscapePath([repository, "src", "SharpProof.Worker", "bin", testConfiguration, "net10.0", "SharpProof.Worker.dll"]);
             var launcher = worker;
-            var protocol = EscapePath([repository, "artifacts", "bin", "SharpProof.Worker.Protocol", testConfiguration, "netstandard2.0", "SharpProof.Worker.Protocol.dll"]);
-            var buildTasks = EscapePath([repository, "artifacts", "bin", "SharpProof.BuildTasks", testConfiguration, "net10.0", "SharpProof.BuildTasks.dll"]);
-            var sharedDirectory = CreateSharedCompilerPayload(repository, testConfiguration);
+            var protocol = EscapePath([
+                repository,
+                "src",
+                "SharpProof.Worker.Protocol",
+                "bin",
+                testConfiguration,
+                "netstandard2.0",
+                "SharpProof.Worker.Protocol.dll",
+            ]);
+            var buildTasks = EscapePath([
+                repository,
+                "src",
+                "SharpProof.BuildTasks",
+                "bin",
+                testConfiguration,
+                "net10.0",
+                "SharpProof.BuildTasks.dll",
+            ]);
+            var sharedDirectory = await CreateSharedCompilerPayloadAsync(repository, testConfiguration);
             return new ProjectTemplate(
                 repository,
                 nativeZ3Path,
@@ -965,14 +787,12 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 worker,
                 launcher,
                 protocol,
-                buildTasks);
+                buildTasks
+            );
         }
-
     }
 
-    private readonly record struct BuildResult(
-        int ExitCode,
-        string Output)
+    internal readonly record struct BuildResult(int ExitCode, string Output)
     {
         public string Output { get; init; } = Output ?? throw new System.ArgumentNullException(nameof(Output));
     }

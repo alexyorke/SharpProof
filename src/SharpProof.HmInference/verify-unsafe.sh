@@ -47,5 +47,5 @@ for expected in 'ContextAddress<T1, T2>(delegate*<int, T1> pointer, T2 tag)' 'Na
   if ! grep -Fq "$expected" "$fixture/project-enabled.log"; then tail -35 "$fixture/project-enabled.log"; exit 1; fi
 done
 printf '%s\n' 'PASS CliPinningPatternsAndFixedBuffers'
-cp "$fixture/enabled.log" /workspace/SharpProof/artifacts/hm-inference/unsafe-cli.txt
-cp "$fixture/project-enabled.log" /workspace/SharpProof/artifacts/hm-inference/unsafe-project.txt
+cp "$fixture/enabled.log" "$HM_EVIDENCE/unsafe-cli.txt"
+cp "$fixture/project-enabled.log" "$HM_EVIDENCE/unsafe-project.txt"

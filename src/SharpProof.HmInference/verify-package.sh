@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-evidence=/workspace/SharpProof/artifacts/hm-inference
+evidence="$HM_EVIDENCE"
 packages="$PWD/artifacts/hm-packages"
 dotnet pack src/SharpProof.HmInference.CodeFixes/SharpProof.HmInference.CodeFixes.csproj --configuration Debug --no-build --no-restore -p:RepositoryCommit="$SHARPPROOF_HM_SOURCE_COMMIT" -o "$packages" > pack.log 2>&1 || {
   tail -60 pack.log
@@ -449,7 +449,7 @@ if ! grep -Fq 'StyleIdentity<T1>(T1 value)' "$legacy/build.log"; then
 fi
 # Command-line compiler builds do not expose editor-only import diagnostics like a
 # workspace compilation. Verify rejection through the project's editor snapshot.
-cli_output=$(find artifacts/bin/SharpProof.HmInference -name SharpProof.HmInference.dll -path '*/net10.0/*' | head -1)
+cli_output=src/SharpProof.HmInference/bin/Debug/net10.0/SharpProof.HmInference.dll
 NUGET_PACKAGES="$legacy/packages" dotnet "$cli_output" --project "$legacy/Consumer.csproj" --no-restore > "$legacy/editor.log" 2>&1 || {
   tail -40 "$legacy/editor.log"
   exit 1

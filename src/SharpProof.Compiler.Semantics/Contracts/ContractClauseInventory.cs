@@ -23,13 +23,10 @@ internal sealed partial class ContractClauseInventory
     internal bool HasValidClause =>
         _hasValidClause >= 0
             ? _hasValidClause != 0
-            // The deferred validation failure: a null entry is reported here.
             : Clauses.Any(static clause => clause is null ? throw new ArgumentNullException(nameof(clause)) : clause.IsValid);
 
     private ImmutableArray<ContractIntrinsicViolation> _intrinsicViolations;
 
-    // The misused contract intrinsics of the callable's own body. Every inlined
-    // call asks for them, and they follow from the body alone.
     private ImmutableArray<ContractIntrinsicViolation> IntrinsicViolations(ContractIntrinsicValidator validator)
     {
         validator = RepositoryParameterGuard.NotNull(validator, nameof(validator));

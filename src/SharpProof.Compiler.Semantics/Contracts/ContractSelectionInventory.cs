@@ -156,9 +156,6 @@ internal sealed class ContractSelectionInventory
         Is(attribute, EffectContract);
     }
 
-    // Effect attributes a ContractFor companion member may declare for its
-    // target. EffectContract and ResourceUpperBound resolve against the
-    // target's own declaration and are reported on a companion instead.
     internal bool IsCompanionEffectContract(AttributeData attribute)
     {
         attribute = RepositoryParameterGuard.NotNull(attribute, nameof(attribute));

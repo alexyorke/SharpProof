@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test.LongFuzz;
 
-// Finite regression controls run in the ordinary Worker suite. The generated
-// campaign remains explicit in AnalyzerPipelineLongFuzzTests.
 [TestFixture]
 public sealed class AnalyzerPipelineRegressionTests
 {
@@ -28,14 +26,17 @@ public sealed class AnalyzerPipelineRegressionTests
                 public static bool Post(int r, int x0, int y0, int s0, int st) => true;
             }
             """;
-        var result = await AnalyzerPipelineLongFuzzTests.RunCase(source, ContractClaimProgramGenerator.DoesNotThrow,
-            _ => { });
+        var result = await AnalyzerPipelineLongFuzzTests.RunCase(source, ContractClaimProgramGenerator.DoesNotThrow, _ => { });
         var control = await AnalyzerPipelineLongFuzzTests.RunCase(
             source.Replace("Contract.Requires((true || !(x != y)));", "", StringComparison.Ordinal),
-            ContractClaimProgramGenerator.DoesNotThrow, _ => { });
+            ContractClaimProgramGenerator.DoesNotThrow,
+            _ => { }
+        );
         var simple = await AnalyzerPipelineLongFuzzTests.RunCase(
-            source.Replace("Contract.Requires((true || !(x != y)));", "Contract.Requires(true);",
-                StringComparison.Ordinal), ContractClaimProgramGenerator.DoesNotThrow, _ => { });
+            source.Replace("Contract.Requires((true || !(x != y)));", "Contract.Requires(true);", StringComparison.Ordinal),
+            ContractClaimProgramGenerator.DoesNotThrow,
+            _ => { }
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -70,8 +71,8 @@ public sealed class AnalyzerPipelineRegressionTests
                 public static bool Post(int r, int x0, int y0, int s0, int st) => true;
             }
             """;
-        var result = await AnalyzerPipelineLongFuzzTests.RunCase(source, ContractClaimProgramGenerator.DoesNotThrow,
-            _ => { });
+        var result = await AnalyzerPipelineLongFuzzTests.RunCase(source, ContractClaimProgramGenerator.DoesNotThrow, _ => { });
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted.ToString()), result.Runtime);
         Assert.That(result.Runtime, Does.Contain("threw IOException"));
     }

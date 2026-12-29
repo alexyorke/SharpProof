@@ -4,17 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend;
 
-// `s[a..b]` and `s[^n]` over a string, in the body being verified. The
-// receiver, then the written operands, are evaluated once in that order; the
-// null and bounds checks follow, so an operand that throws wins over a null
-// receiver. A range needs 0 <= start <= end <= Length and throws
-// ArgumentOutOfRangeException otherwise. Its result is a non-null string and
-// nothing else is known of it: the compiler calls Substring, which may or may
-// not return the receiver or allocate. The length would need an assumption,
-// which the artifact keeps for the user's own.
-//
-// A callee keeps its earlier handling, so what a root can expand does not
-// change.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     private TotalBodyValue? StringSlice(IImplicitIndexerReferenceOperation access, IrBlockId block, int depth)
@@ -26,7 +15,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var range = access.Argument as IRangeOperation;
         ImmutableArray<IOperation?> ends = range != null ? [range.LeftOperand, range.RightOperand] : [access.Argument];
         var written = ends.Select(StringSliceBound).ToImmutableArray();
-        // Only a range or `^n` written here has operands the compiler hands on as integers.
         if (ends.Zip(written, static (end, bound) => end != null && bound == null).Any(static unknown => unknown) ||
             range == null && written[0] is not { FromEnd: true })
         { return null; }
@@ -51,8 +39,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var isNull = _factory.Binary(IrBinaryOperator.Equal, receiver.Value, _factory.Null(receiver.Value.Type));
         if (range == null)
         { return SliceCharacter(access, receiver.Value, values[0]!, length, block); }
-        // Either direction of a bound is inside the string exactly when the number written is, so no
-        // subtraction can overflow before the check.
         IrTerm outside = _factory.Boolean(false);
         foreach (var value in values)
         {
@@ -66,7 +52,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             [new(IrExceptionKind.NullReference, isNull), new(IrExceptionKind.ArgumentOutOfRange, outside)],
             FrontendSubsetClassification.Exact), block).Continuation;
         block = SliceAllocation(access, access.IndexerSymbol, receiver.Value, start, end, block);
-        // Substring never returns null. Nothing else is known of the string.
         var target = _context.Temporary(_factory.StringType);
         _builder!.Havoc(block, _context.Site(access), IrHavocKind.Variables, IrHavocOrigin.Approximation, target);
         var made = _factory.Variable(target);
@@ -74,8 +59,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             _factory.String(""), made), block, FrontendSubsetClassification.Exact));
     }
 
-    // Whether a slice allocates is not specified, so it is an unknown call that
-    // may: nothing proves or refutes that the method allocates there.
     private IrBlockId SliceAllocation(IOperation access, ISymbol indexer, IrTerm receiver, IrTerm start, IrTerm end, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -87,8 +70,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return block;
     }
 
-    // A trailing slice is evaluated only after the prefix has matched. Give
-    // the local a default on the other path, where C# cannot read it.
     private TotalBodyValue? StringListWithTrailingSlice(IListPatternOperation list, IrTerm value, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -125,7 +106,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(_factory.Variable(result), join, FrontendSubsetClassification.Exact);
     }
 
-    // `s[^n]` reads one character. Its value is not modeled.
     private TotalBodyValue SliceCharacter(IImplicitIndexerReferenceOperation access, IrTerm receiver, IrTerm back, IrTerm length,
         IrBlockId block)
     {
@@ -148,7 +128,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return fromEnd ? _factory.Binary(IrBinaryOperator.Subtract, length, value) : value;
     }
 
-    // `^n`, or an int converted to an Index where it is written.
     private (IOperation Value, bool FromEnd)? StringSliceBound(IOperation? end)
     {
         return end is IFlowCaptureReferenceOperation reference && _context.StringSliceCapture(reference.Id) is { } bound

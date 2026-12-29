@@ -84,8 +84,6 @@ internal static partial class AnalyzerFeaturePipeline
             firstDeclaration.SyntaxTree,
             context.Compilation,
             context.CancellationToken);
-        // The implementation owns validation, but either partial declaration
-        // can be handwritten.
         if (isGenerated && method.PartialDefinitionPart is { } definition)
         {
             isGenerated = definition.DeclaringSyntaxReferences.All(reference =>
@@ -319,14 +317,11 @@ internal static partial class AnalyzerFeaturePipeline
                 context.ReportDiagnostic,
                 context.CancellationToken);
         }
-        // A body the IR cannot lower leaves its postconditions unknown.
         else if (selection.Contracts && !hasInvalidContractClauses &&
             !method.IsAbstract && !method.IsExtern &&
             context.Compilation is CSharpCompilation compilation)
         {
             var result = AdvisoryLowering.Lower(compilation, method, declaration, context.CancellationToken);
-            // The requires analysis lowers the same body of the session's
-            // compilation; reuse this lowering rather than repeat it.
             if (ReferenceEquals(compilation, session.Compilation))
             {
                 lowered = result;
@@ -713,8 +708,6 @@ internal static partial class AnalyzerFeaturePipeline
         Action<Diagnostic> reportDiagnostic,
         CancellationToken cancellationToken)
     {
-        // A ContractFor companion's effect attributes select the target's
-        // effect claims, as the build collector does.
         var contractSource = session.ResolveContractSource(method);
         var features = session.Attributes.Select(
             method,

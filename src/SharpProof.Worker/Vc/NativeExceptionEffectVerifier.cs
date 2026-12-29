@@ -1,7 +1,5 @@
 namespace SharpProof.Worker;
 
-// Native exception evidence for DoesNotThrow and AllowedExceptions claims;
-// NativeEffectClaims publishes it.
 internal static class NativeExceptionEffectVerifier
 {
     internal static async Task<PassiveCallableCheckResult> VerifyAsync(CompilerCallablePreparation preparation,
@@ -41,11 +39,10 @@ internal static class NativeExceptionEffectVerifier
         { return All(Unknown(WorkerClaimReason.UnsupportedExpression)); }
         if (!PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken))
         { return All(Unknown(failure)); }
-        using var solver = new PassiveCallableSolver(plan ?? throw new InvalidOperationException("Passive callable plan missing after successful build."), budgets.QueryRlimit, budgets.MethodRlimit, resourceBudget);
+        await using var solver = new PassiveCallableSolver(plan ?? throw new InvalidOperationException("Passive callable plan missing after successful build."), budgets.QueryRlimit, budgets.MethodRlimit, resourceBudget);
         var entry = await solver.VerifyEntryAsync(cancellationToken).ConfigureAwait(false);
         if (entry.Outcome is not RefutedOutcome)
         { return All(entry); }
-        // Exception claims require a feasible entry, not a normal-return witness.
         foreach (var claim in expected)
         {
             cancellationToken.ThrowIfCancellationRequested();

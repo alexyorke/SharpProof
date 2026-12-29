@@ -49,10 +49,6 @@ internal sealed record BaselineEvaluation(
         RegressedFromProvenClaims.Length > 0;
 }
 
-// Snapshots existing Unknown claims for incremental adoption so brownfield
-// repositories can enforce a strict ratchet: Refuted claims, newly introduced
-// Unknown claims, and Proven->Unknown regressions fail, while baselined legacy
-// Unknowns pass and resolved baseline entries are reported for cleanup.
 internal static class BaselineRatchet
 {
     internal const int CurrentSchemaVersion = 1;
@@ -173,7 +169,7 @@ internal static class BaselineRatchet
             Directory.CreateDirectory(directory);
         }
 
-        await File.WriteAllTextAsync(fullPath, Serialize(baseline) + Environment.NewLine, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
+        await File.WriteAllTextAsync(fullPath, Serialize(baseline) + Environment.NewLine, ToolDefaults.Utf8NoBom, cancellationToken).ConfigureAwait(false);
     }
 
     internal static async Task<VerificationBaseline> ReadAsync(string path, CancellationToken cancellationToken)

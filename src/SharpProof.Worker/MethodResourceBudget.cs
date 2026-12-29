@@ -22,7 +22,6 @@ internal sealed class MethodResourceBudget(
         return counter;
     }
 
-    // Keep the actual reservation boundary visible to native resource witnesses.
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     internal bool TryStartQuery(bool reserveResources = true)
     {
@@ -42,8 +41,6 @@ internal sealed class MethodResourceBudget(
 
     internal bool IsExceeded => GetConsumedResourceCount() > _methodRlimit;
 
-    // Solver work actually counted for this method. Unlike the budget view, it
-    // excludes the fixed reservations made when no backend counter exists.
     internal long MeasuredResourceCount
     {
         get
@@ -56,7 +53,6 @@ internal sealed class MethodResourceBudget(
         }
     }
 
-    // Null when a counter cannot be read, which leaves the cost unreported.
     internal long? TryMeasureResourceCount()
     {
         try

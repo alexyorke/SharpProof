@@ -182,6 +182,6 @@ for log in source project; do
     if ! grep -Fq "$expected" "$fixture/$log.log"; then tail -35 "$fixture/$log.log"; exit 1; fi
   done
 done
-cp "$fixture/source.log" /workspace/SharpProof/artifacts/hm-inference/constraint-cli.txt
-cp "$fixture/project.log" /workspace/SharpProof/artifacts/hm-inference/constraint-project.txt
+cp "$fixture/source.log" "$HM_EVIDENCE/constraint-cli.txt"
+cp "$fixture/project.log" "$HM_EVIDENCE/constraint-project.txt"
 printf '%s\n' 'PASS CliSymbolicConditionalAccess' 'PASS CliNullableAsyncNullPatterns' 'PASS CliTypeTestsAndSafeCasts' 'PASS CliBuiltinNullEquality' 'PASS CliDynamicSignaturesAndOperations' 'PASS CliNestedDynamicIdentityBoundaries' 'PASS CliDynamicEnumerationAndResources' 'PASS CliUnresolvedDynamicReceiverProtection' 'PASS CliNominalDelegateContexts' 'PASS CliMethodGroupContextInference' 'PASS CliSharedContextGeneralization' 'PASS CliCompositeNullableAsyncCallers' 'PASS CliContextualNullableAsyncCallers' 'PASS CliCallerSignatureRefinement' 'PASS CliConvertingVariantProjectionSelection' 'PASS CliVariantConstraintDirections' 'PASS CliVariantArrayReceiverDomains' 'PASS CliSourceConstraintNormalization' 'PASS CliProjectConstraintNormalization' 'PASS CliNullableConstraintImplication' 'PASS CliDependentNullableAsyncAndEnumBounds' 'PASS CliShapeSelectedInterfaceProjection' 'PASS CliSubstitutedParameterEnumerators' 'PASS CliRigidParameterEnumeratorTags' 'PASS CliBuilderStateMachineResultConstraint'

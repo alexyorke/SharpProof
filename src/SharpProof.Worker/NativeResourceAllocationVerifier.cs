@@ -1,8 +1,5 @@
 namespace SharpProof.Worker;
 
-// Conditional on the supplied layout. This is an internal derivation, not a
-// contract verdict: target evidence and the owned layout assumption must still
-// be bound by the contract verifier before any byte claim can be published.
 internal sealed record NativeResourceAllocationCheck(ResourceExpression? ConditionalUpperBound, string? UnknownReason);
 
 internal static class NativeResourceAllocationVerifier
@@ -17,7 +14,6 @@ internal static class NativeResourceAllocationVerifier
         cancellation.ThrowIfCancellationRequested();
         try
         {
-            // Reject incompatible contexts even for programs without allocations.
             var contextCheck = ResourceRuntimeLayout.Bound(ResourceAllocationShape.Array(ResourceStorageKind.Byte,
                 ResourceExpression.Zero), layout, cancellation);
             if (!contextCheck.Verified)

@@ -26,8 +26,6 @@ internal static class NativeResourceContractVerifier
         }, cancellation).ConfigureAwait(false);
     }
 
-    // No incomplete replay result crosses the publication boundary when a
-    // bounded resource operation exhausts its construction or display budget.
     private static async Task<WorkerClaimResult> WithinReplayBudgetAsync(WorkerClaimResult fallback,
         Func<Task<WorkerClaimResult>> replay, CancellationToken cancellation)
     {
@@ -44,8 +42,6 @@ internal static class NativeResourceContractVerifier
         }
     }
 
-    // A replay candidate is not a publishable resource refutation until the
-    // independent program and layout premises have been admitted here.
     private static WorkerClaimResult ProjectReplayViolation(CompilerCallablePreparation target,
         CompilerEffectClaimArtifact claim, WorkerClaimResult fallback, WorkerClaimResult violation,
         CancellationToken cancellation)
@@ -88,7 +84,6 @@ internal static class NativeResourceContractVerifier
         return new ResourceClaim(target, claim, constraint, cancellation).Verify();
     }
 
-    // One resource claim of one callable. Each step reads the same four inputs.
     private sealed class ResourceClaim
     {
         private readonly CompilerCallablePreparation _target;
@@ -133,7 +128,6 @@ internal static class NativeResourceContractVerifier
             catch (ResourceExpressionLimitException) { return Unknown("ResourceProofBudgetExceeded", WorkerClaimReason.ResourceLimit); }
         }
 
-        // Peak and retained bytes: the memory program, or the allocation envelope when it has no bounds.
         private WorkerClaimResult VerifyLifetime(CompilerTotalCallablePreparation owner, ResourceExpression limit)
         {
             var lifetimeLayout = new NativeResourceLayoutBinding(_target);
@@ -186,7 +180,6 @@ internal static class NativeResourceContractVerifier
             return memoryResult;
         }
 
-        // Loop entries, allocations, allocated bytes and source stack metrics.
         private WorkerClaimResult VerifyCumulative(CompilerTotalCallablePreparation owner, ResourceExpression limit)
         {
             if (_target.ResourceProgram is null)
@@ -358,14 +351,10 @@ internal static class NativeResourceContractVerifier
                     var check = NativeForkJoinSourceCostVerifier.Check(projection, entry, _cancellation);
                     if (check.Upper is not { } costs)
                     { return Unknown(check.UnknownReason ?? "ForkJoinSourceCostUnproved", WorkerClaimReason.UnsupportedBody); }
-                    // The closed compiler projection owns one source params
-                    // array, allocated before any child callback can run. Count
-                    // it even for prefixes that stop before the join is created.
                     upper = _constraint.Metric switch
                     {
                         WorkerResourceMetric.ArrayAllocations => ResourceExpression.Add(costs.Arrays, ResourceExpression.One),
                         WorkerResourceMetric.AllocatedElements => ResourceExpression.Add(costs.Elements, ResourceExpression.Literal(projection.Children.Length)),
-                        // The metric check above admits only the three arms here.
                         var metric => metric == WorkerResourceMetric.LoopBodyEntries ? costs.LoopEntries
                             : throw new InvalidOperationException("Unsupported fork-join resource metric.")
                     };
@@ -462,7 +451,6 @@ internal static class NativeResourceContractVerifier
         { return new() { UnknownReason = "ResourcePositiveLowerBoundUnproved" }; }
         if (growth.InputOrdinal is not null && (growth.InputOrdinal != upper.InputOrdinal || growth.InputKind != upper.InputKind || growth.InputName != upper.InputName))
         { return new() { UnknownReason = "ResourceLowerInputMismatch" }; }
-        // The nested growth describes the lower formula, not another source claim.
         growth = growth with { Lower = null };
         return new()
         {

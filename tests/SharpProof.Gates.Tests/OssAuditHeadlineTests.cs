@@ -4,8 +4,6 @@ using SharpProof.Gates.Audit;
 
 namespace SharpProof.Gates.Test;
 
-// The audit report states the method headline and the all-entry headline side by side. The all-entry line adds
-// the non-method declarations and their exact counts; the method line must stay unchanged by that addition.
 [TestFixture]
 public sealed class OssAuditHeadlineTests
 {

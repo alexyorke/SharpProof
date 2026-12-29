@@ -6,15 +6,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend;
 
-// `foreach (var k in a)` over a one-dimensional array of references. The control-flow graph reads the array through its
-// non-generic enumerator and casts each `Current` to the loop variable's type with a conversion the compiler generates
-// itself. For an array that cast cannot fail: the element is an instance of the array's element type or null. The
-// element is not the array's content, which the enumerator's unknown calls hide, so it is an unknown value of that type.
-// A loop over a collection that is not an array (an `ArrayList`) casts a value that can have any type, and keeps its
-// refusal, and so does a loop variable of another type than the array's element type.
-// `foreach (var x in a)` and `foreach (var (a, b) in a)` over an array of
-// structs unbox each `Current` to the element's type, which cannot fail either:
-// each element of the array has that exact type (or is null for a nullable struct).
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     private TotalBodyValue? ForEachArrayElement(IOperation operation, IrBlockId block, int depth)

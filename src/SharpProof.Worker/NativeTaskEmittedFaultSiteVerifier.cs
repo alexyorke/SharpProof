@@ -8,8 +8,6 @@ internal sealed record NativeTaskEmittedFaultSiteCheck(ImmutableArray<NativeTask
     internal string? RequiredCompilerModel => Sites is null ? null : NativeTaskEmittedFaultSiteVerifier.Model;
 }
 
-// Complete compiler-owned emitted sites only. A static site inventory is not
-// an execution count, a runtime helper selection, or a root allocation proof.
 internal static class NativeTaskEmittedFaultSiteVerifier
 {
     internal const string Model = "owned-emitted-primitive-fault-sites-v1";

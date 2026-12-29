@@ -13,7 +13,9 @@ public sealed class InitializerIntrinsicBindingControlAuditTests
     public void ValidConstructorPrologueStillBinds(bool thisInitializer)
     {
         var initializer = thisInitializer ? "this(value, true)" : "base(value)";
-        var compilation = TestCompilation.Create("InitializerIntrinsicBindingControlAudit", $$"""
+        var compilation = TestCompilation.Create(
+            "InitializerIntrinsicBindingControlAudit",
+            $$"""
             using SharpProof.Attributes;
             public class Parent { public Parent(int value) { } }
             public sealed class Subject : Parent {
@@ -23,16 +25,19 @@ public sealed class InitializerIntrinsicBindingControlAuditTests
                     Contract.Ensures(Contract.Old(value) == value);
                 }
             }
-            """);
-        TestCompilation.AssertNoErrors(compilation);
-        var constructor = compilation.GetTypeByMetadataName("Subject")!.InstanceConstructors
-            .Single(method => method.Parameters.Length == 1);
+            """
+        );
+        CompilationAssert.NoErrors(compilation);
+        var constructor = compilation
+            .GetTypeByMetadataName("Subject")!
+            .InstanceConstructors.Single(method => method.Parameters.Length == 1);
         var inventory = new ContractClauseInventoryBuilder(compilation).Create(constructor);
         var factory = new IrFactory();
         var binder = new ContractBinder(compilation);
         var totalBinder = new TotalContractBinder(binder, factory);
         var legacy = binder.Bind(constructor);
         var total = totalBinder.BindTotal(new TotalLoweringContext(factory, constructor));
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(inventory.HasPlacementErrors, Is.False);

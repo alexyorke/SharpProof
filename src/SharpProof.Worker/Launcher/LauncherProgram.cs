@@ -16,9 +16,6 @@ namespace SharpProof.Worker.Launcher;
 internal static class Program
 {
     private static RepositoryLogger Log => new(Console.Out, Console.Error);
-    // Refuted contracts are semantic verifier failures. Keep their transport
-    // identity separate from incomplete analysis and assumption diagnostics so
-    // the build task can preserve the source location and claim-specific code.
     private const string RefutedContractDiagnosticCode =
         VerifierDiagnosticCodes.RefutedContract;
 
@@ -63,8 +60,9 @@ internal static class Program
             var tasksPath = Path.Combine(AppContext.BaseDirectory, "SharpProof.BuildTasks.dll");
             var tasksAssembly = System.Reflection.Assembly.LoadFrom(tasksPath);
             var bridgeType = tasksAssembly.GetType("SharpProof.BuildTasks.OutOfProcessTaskBridge", throwOnError: true)!;
-            var runMethod = bridgeType.GetMethod("Run", [typeof(string), typeof(string), typeof(string)])!;
-            return (int)runMethod.Invoke(null, [args[1], args[2], args[3]])!;
+            var runMethod = bridgeType.GetMethod("RunAsync", [typeof(string), typeof(string), typeof(string), typeof(CancellationToken)])!;
+            var execution = (Task<int>)runMethod.Invoke(null, [args[1], args[2], args[3], cancellationToken])!;
+            return await execution.ConfigureAwait(false);
         }
         if (!LauncherArguments.TryParse(args, out var arguments))
         {
@@ -87,9 +85,16 @@ internal static class Program
         WorkerVersionSummary expectedVersions;
         try
         {
-            (validatePreflight ?? (static value => { System.ArgumentNullException.ThrowIfNull(value); value.ValidatePreflight(); }))(arguments);
-            expectedVersions = ExpectedVersions();
-            request = arguments.CreateRequest(out artifact, out artifactBytes, out preparedInput, cancellationToken);
+            if (validatePreflight is not null)
+            {
+                validatePreflight(arguments);
+            }
+            else
+            {
+                await arguments.ValidatePreflightAsync(cancellationToken).ConfigureAwait(false);
+            }
+            expectedVersions = await ExpectedVersionsAsync(cancellationToken).ConfigureAwait(false);
+            (request, artifact, artifactBytes, preparedInput) = await arguments.CreateRequestAsync(cancellationToken).ConfigureAwait(false);
             expectedInputHash = preparedInput.InputHash;
             var validation = WorkerProtocolJson.Validate(request);
             if (!validation.IsValid)
@@ -122,21 +127,15 @@ internal static class Program
         using var cancellation = new ConsoleCancellationScope(handleTermination: true, cancellationToken);
         try
         {
-#pragma warning disable SPINT003 // ConsoleCancellationScope links the caller token with owned console/SIGTERM cancellation.
             var response = await (verify != null
                     ? verify(request, cancellation.Token)
                     : WorkerHost.VerifyAsync(request, cancellation.Token, preparedInput, operationStarted))
                 .ConfigureAwait(false);
-#pragma warning restore SPINT003
-            // The response may itself report cancellation; publish it after the
-            // run token is canceled so the caller receives the typed result.
             using var resultPublication = new CancellationTokenSource(TimeSpan.FromMilliseconds(WorkerLauncherDefaults.ResultPublicationTimeoutMilliseconds));
-#pragma warning disable SPINT003
             await AtomicFile.WriteUtf8Async(
                     arguments.ResultPath,
                     WorkerProtocolJson.SerializeCanonicalResponse(response), resultPublication.Token)
                 .ConfigureAwait(false);
-#pragma warning restore SPINT003
         }
         catch (AggregateException)
         {
@@ -148,14 +147,11 @@ internal static class Program
             var failure = ClassifyLauncherFailure(exception);
             Log.Error(failure.ConsoleMessage);
             using var failurePublication = new CancellationTokenSource(TimeSpan.FromMilliseconds(WorkerLauncherDefaults.ResultPublicationTimeoutMilliseconds));
-#pragma warning disable SPINT003 // Bounded result publication must outlive a canceled run.
             await WriteLauncherFailureAsync(arguments.ResultPath, request, artifact, expectedInputHash,
                 expectedVersions, failure.Status, failure.Reason,
                 failure.Code, failure.Message, failurePublication.Token).ConfigureAwait(false);
-#pragma warning restore SPINT003
         }
         using var promotionPublication = new CancellationTokenSource(TimeSpan.FromMilliseconds(WorkerLauncherDefaults.ResultPublicationTimeoutMilliseconds));
-#pragma warning disable SPINT003 // Bounded result publication must outlive a canceled run.
         await PromotePreManifestProjectTimeoutAsync(
                 arguments.ResultPath,
                 request,
@@ -164,31 +160,24 @@ internal static class Program
                 expectedVersions,
                 promotionPublication.Token)
             .ConfigureAwait(false);
-#pragma warning restore SPINT003
-        var resultExitCode = ValidateAndReport(arguments.ResultPath, request, expectedInputHash,
-            artifact.Manifest, expectedVersions,
-            out var validResponse, out var validatedResponse);
+        var (resultExitCode, validResponse, validatedResponse) = await ValidateAndReportAsync(
+            arguments.ResultPath, request, expectedInputHash, artifact.Manifest, expectedVersions, cancellationToken).ConfigureAwait(false);
         if (!validResponse)
         {
             using var malformedPublication = new CancellationTokenSource(TimeSpan.FromMilliseconds(WorkerLauncherDefaults.ResultPublicationTimeoutMilliseconds));
-#pragma warning disable SPINT003 // Bounded result publication must outlive a canceled run.
             await WriteLauncherFailureAsync(arguments.ResultPath, request, artifact, expectedInputHash,
                 expectedVersions, WorkerRunStatus.Failed,
                 WorkerRunFailureReason.MalformedResult, "worker.malformed_result",
                 "The worker result was unavailable or malformed.", malformedPublication.Token).ConfigureAwait(false);
-#pragma warning restore SPINT003
-            resultExitCode = ValidateAndReport(arguments.ResultPath, request, expectedInputHash,
-                artifact.Manifest, expectedVersions,
-                out validResponse, out validatedResponse);
+            (resultExitCode, validResponse, validatedResponse) = await ValidateAndReportAsync(
+                arguments.ResultPath, request, expectedInputHash, artifact.Manifest, expectedVersions, cancellationToken).ConfigureAwait(false);
         }
         if (validResponse)
         {
             try
             {
-#pragma warning disable SPINT003 // The owned console scope token remains linked to caller cancellation during publication.
                 await PublishOutputsAsync(arguments, request, artifact, artifactBytes, expectedInputHash,
                     expectedVersions, validatedResponse!, cancellation.Token).ConfigureAwait(false);
-#pragma warning restore SPINT003
             }
             catch (Exception exception) when (
                 exception is IOException or InvalidDataException or
@@ -217,8 +206,6 @@ internal static class Program
                 125, WorkerRunStatus.Failed, WorkerRunFailureReason.ContainmentFailure,
                 "containment.unavailable", "Required worker containment could not be established.",
                 "SharpProof worker containment could not be established."),
-            // Anything unclassified (an IOException out of RunWorker, say) still
-            // has to produce a result file rather than escape Main.
             _ => new(3, WorkerRunStatus.Failed, WorkerRunFailureReason.InfrastructureFailure,
                 "launcher.infrastructure",
                 "The SharpProof launcher failed before the worker produced a result.",
@@ -241,54 +228,49 @@ internal static class Program
         return Path.GetFullPath(path);
     }
 
-    internal static string ComputeExpectedInputHash(
+    internal static async Task<string> ComputeExpectedInputHashAsync(
         WorkerVerifyRequest request,
-        ImmutableArray<byte> artifactBytes)
+        ImmutableArray<byte> artifactBytes,
+        CancellationToken cancellationToken)
     {
         RepositoryParameterGuard.ThrowIfMissing(artifactBytes.IsDefault, nameof(artifactBytes));
         System.ArgumentNullException.ThrowIfNull(request);
-        var identity = WorkerCacheIdentity.Current;
+        var identity = await WorkerCacheIdentity.GetCurrentAsync(cancellationToken).ConfigureAwait(false);
         return CompilerArtifactInputHash.Compute(
             request, ArtifactDigest.Compute(artifactBytes), identity.ToolIdentity, identity.ToolVersion,
             identity.WorkerBinarySha256, identity.ApiSpecIdentity,
             identity.ApiSpecVersion, identity.ApiSpecContentSha256);
     }
 
-    internal static WorkerVersionSummary ExpectedVersions()
+    internal static async Task<WorkerVersionSummary> ExpectedVersionsAsync(CancellationToken cancellationToken)
     {
-        var identity = WorkerCacheIdentity.Current;
-        return new WorkerVersionSummary
-        {
-            WorkerVersion = identity.ToolVersion,
-            ApiSpecVersion = identity.ApiSpecVersion,
-            WorkerBinarySha256 = identity.WorkerBinarySha256,
-            ApiSpecContentSha256 = identity.ApiSpecContentSha256
-        };
+        var identity = await WorkerCacheIdentity.GetCurrentAsync(cancellationToken).ConfigureAwait(false);
+        return identity.Versions();
     }
 
-    internal static int ValidateAndReport(
+    internal static async Task<(int ExitCode, bool Valid, WorkerVerifyResponse? Response)> ValidateAndReportAsync(
         string resultPath, WorkerVerifyRequest request,
         string? expectedInputHash, WorkerClaimManifest? expectedManifest,
         WorkerVersionSummary? expectedVersions,
-        out bool validResponse, out WorkerVerifyResponse? validatedResponse)
+        CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(resultPath);
-        validResponse = false;
-        validatedResponse = null;
         WorkerVerifyResponse? response;
         try
         {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(TimeSpan.FromMilliseconds(WorkerLauncherDefaults.ResultPublicationTimeoutMilliseconds));
             response = WorkerProtocolJson.DeserializeResponse(
-                WorkerProtocolJson.ReadUtf8File(resultPath));
+                await WorkerProtocolJson.ReadUtf8FileAsync(resultPath, deadline.Token).ConfigureAwait(false));
             ArgumentNullException.ThrowIfNull(response);
         }
         catch (Exception exception) when (
             exception is ArgumentException or IOException or InvalidDataException or
-                UnauthorizedAccessException or JsonException)
+                UnauthorizedAccessException or JsonException or OperationCanceledException)
         {
             Log.Error(
                 "SharpProof worker result is unavailable or malformed.");
-            return 3;
+            return (3, false, null);
         }
         WorkerProtocolValidationResult validation;
         if (expectedManifest == null || expectedInputHash == null)
@@ -306,12 +288,10 @@ internal static class Program
         if (!validation.IsValid)
         {
             WriteErrors(validation.Errors, "SharpProof ");
-            return 3;
+            return (3, false, null);
         }
-        validResponse = true;
         ArgumentNullException.ThrowIfNull(response);
         WorkerProtocolJson.Canonicalize(response);
-        validatedResponse = response;
         WriteErrors(response.Errors, "SharpProof ");
         var hasProjectTimeoutCoverage = response.CallableResults.Any(
             static result => result.Coverage == WorkerCallableCoverage.Incomplete &&
@@ -387,7 +367,6 @@ internal static class Program
                 "Project analysis timed out before selected callable coverage was published.");
         }
 
-        // Once coverage is published, every gap is an incomplete callable.
         var incompleteError = (incompleteCount - timingOnly.Count != 0 || projectTimedOut && response.CallableResults.Length == 0) &&
             request.VerifyPolicy == WorkerVerifyPolicy.RequireProven;
         var assumptionError = ReportAssumptions(request.AssumptionPolicy, response);
@@ -405,18 +384,14 @@ internal static class Program
         {
             Log.Error("SharpProof worker run " + response.RunStatus +
                 " (" + response.FailureReason + ").");
-            return LauncherPresentation.ExitCode(
-                response.RunStatus,
-                response.FailureReason);
+            return (LauncherPresentation.ExitCode(response.RunStatus, response.FailureReason), true, response);
         }
-        return refuted ? 5 : incompleteError || assumptionError ? 6 : 0;
+        return (refuted ? 5 : incompleteError || assumptionError ? 6 : 0, true, response);
     }
 
     private static void ReportRefutedClaim(
         WorkerClaimManifestEntry claim, WorkerClaimResult result)
     {
-        // Lead with what failed and where, in source terms. The claim ID comes
-        // last: it is only needed to look the claim up in the stored result.
         var message = "Refuted " + LauncherPresentation.RefutedSubject(claim, result) + "." +
             LauncherPresentation.CallPreconditionDetail(claim) +
             (result.Model is { Length: > 0 }
@@ -427,10 +402,6 @@ internal static class Program
                 : string.Empty) +
             " Claim " + result.ClaimId + ".";
 
-        // Keep this diagnostic on stderr so RunVerifier consumes it through
-        // the structured diagnostic channel. The shared transport validator
-        // owns the accepted code set; this line remains schema-compatible when
-        // the launcher is paired with an older host during package bootstrap.
         Log.Error(
             VerifierDiagnosticTransport.Prefix + JsonSerializer.Serialize(new
             {
@@ -507,9 +478,6 @@ internal static class Program
         Log.Info(diagnostic);
     }
 
-    // Cooperating publishers/invalidation hold all stable member leases. The
-    // MSBuild task privately prepares this set and promotes it under the same
-    // leases through invocation validation.
     internal static async Task PublishOutputsAsync(
         LauncherArguments arguments, WorkerVerifyRequest request,
         CompilerManifestArtifact artifact, ImmutableArray<byte> artifactBytes, string expectedInputHash,
@@ -531,7 +499,7 @@ internal static class Program
         publicationDeadline.CancelAfter(GetPublicationTimeout(
             request.Budgets.ProjectWallTimeMilliseconds,
             arguments.TerminationGraceMilliseconds));
-        using var lease = await PublicationLease.AcquireAsync(members, publicationDeadline.Token).ConfigureAwait(false);
+        await using var lease = await PublicationLease.AcquireAsync(members, publicationDeadline.Token).ConfigureAwait(false);
 
         request = request with { CompilerManifest = request.CompilerManifest with { Path = arguments.PublishCompilerManifestPath! } };
         response = response with { RequestHash = WorkerProtocolJson.ComputeRequestHash(request) };
@@ -575,7 +543,6 @@ internal static class Program
             PublicationLease.TimeoutMilliseconds);
     }
 
-    // A failed run must still publish a typed failure result after cancellation.
     private static Task WriteLauncherFailureAsync(
         string path, WorkerVerifyRequest request, CompilerManifestArtifact artifact,
         string expectedInputHash, WorkerVersionSummary expectedVersions,
@@ -596,7 +563,6 @@ internal static class Program
         return AtomicFile.WriteUtf8Async(path, WorkerProtocolJson.SerializeCanonicalResponse(response), publicationToken);
     }
 
-    // A timed out run must still promote its project timeout result.
     internal static async Task PromotePreManifestProjectTimeoutAsync(
         string path,
         WorkerVerifyRequest request,
@@ -612,7 +578,7 @@ internal static class Program
         try
         {
             response = WorkerProtocolJson.DeserializeResponse(
-                WorkerProtocolJson.ReadUtf8File(path));
+                await WorkerProtocolJson.ReadUtf8FileAsync(path, publicationToken).ConfigureAwait(false));
         }
         catch (Exception exception) when (
             exception is ArgumentException or IOException or
@@ -744,31 +710,25 @@ internal sealed partial class LauncherArguments
         return true;
     }
 
-    internal WorkerVerifyRequest CreateRequest(
-        out CompilerManifestArtifact artifact, out ImmutableArray<byte> artifactBytes, CancellationToken cancellationToken)
-    {
-        return CreateRequest(out artifact, out artifactBytes, out _, cancellationToken);
-    }
-
-    internal WorkerVerifyRequest CreateRequest(
-        out CompilerManifestArtifact artifact, out ImmutableArray<byte> artifactBytes,
-        out WorkerInputSnapshot preparedInput, CancellationToken cancellationToken)
+    internal async Task<(WorkerVerifyRequest Request, CompilerManifestArtifact Artifact,
+        ImmutableArray<byte> Bytes, WorkerInputSnapshot PreparedInput)> CreateRequestAsync(CancellationToken cancellationToken)
     {
         ValidateDistinctPaths(
             Boolean("cache-enabled", true) ? OptionalFullPath("cache-directory") : null);
-        var compilerManifest = CreateCompilerManifestReference(
-            out var validated,
-            out artifactBytes, cancellationToken);
-        artifact = validated.Manifest;
-        var request = ProjectRequest(compilerManifest);
-        preparedInput = ArtifactValidator.Bind(request, validated, WorkerCacheIdentity.Current);
+        var path = FullPath("compiler-manifest");
+        var bytes = await ReadCompilerManifestAsync(path, cancellationToken).ConfigureAwait(false);
+        var validated = ArtifactValidator.Decode(bytes, expectedDigest: null, cancellationToken);
+        var artifact = validated.Manifest;
+        var request = ProjectRequest(new WorkerFileReference { Path = path, Sha256 = validated.Digest });
+        var identity = await WorkerCacheIdentity.GetCurrentAsync(cancellationToken).ConfigureAwait(false);
+        var preparedInput = ArtifactValidator.Bind(request, validated, identity);
         ValidateDistinctPaths(
             Boolean("cache-enabled", true)
                 ? Program.NormalizeAbsolutePath(WorkerCachePath.Resolve(
                     Optional("cache-directory"),
                     artifact.Compilation.ProjectDirectory))
                 : null);
-        return request;
+        return (request, artifact, bytes, preparedInput);
     }
 
     internal void ValidateDistinctPaths(string? cacheDirectory = null)
@@ -809,9 +769,9 @@ internal sealed partial class LauncherArguments
         }
     }
 
-    internal void ValidatePreflight()
+    internal async Task ValidatePreflightAsync(CancellationToken cancellationToken)
     {
-        ContainerContract.ValidateRequired();
+        await ContainerContract.ValidateRequiredAsync(cancellationToken).ConfigureAwait(false);
         var graceMilliseconds = TerminationGraceMilliseconds;
 #if NET8_0_OR_GREATER
         ArgumentOutOfRangeException.ThrowIfLessThan(
@@ -828,19 +788,10 @@ internal sealed partial class LauncherArguments
 #endif
     }
 
-    private WorkerFileReference CreateCompilerManifestReference(
-        out ValidatedArtifact artifact, out ImmutableArray<byte> bytes, CancellationToken cancellationToken)
-    {
-        var path = FullPath("compiler-manifest");
-        bytes = ReadCompilerManifest(path, cancellationToken);
-        artifact = ArtifactValidator.Decode(bytes, expectedDigest: null, cancellationToken);
-        return new WorkerFileReference { Path = path, Sha256 = artifact.Digest };
-    }
-
-    internal static ImmutableArray<byte> ReadCompilerManifest(string path, CancellationToken cancellationToken)
+    internal static Task<ImmutableArray<byte>> ReadCompilerManifestAsync(string path, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(path);
-        return CompilerManifestArtifactFile.ReadAllBytes(path, CompilerManifestArtifactFile.MaximumBytes, cancellationToken);
+        return CompilerManifestArtifactFile.ReadAllBytesAsync(path, CompilerManifestArtifactFile.MaximumBytes, cancellationToken);
     }
 
     private string FullPath(string key)

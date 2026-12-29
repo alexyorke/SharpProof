@@ -5,7 +5,6 @@ namespace SharpProof.Ir.Test;
 [TestFixture]
 public sealed class IrVariableTermTests
 {
-    // Terms are numbered in the order they are first asked for, whatever table finds them again.
     [Test]
     public void AVariableHasOneTermNumberedByItsFirstUse()
     {
@@ -15,6 +14,7 @@ public sealed class IrVariableTermTests
         var later = factory.Variable(second);
         var constant = factory.Integer(7);
         var earlier = factory.Variable(first);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(factory.Variable(second), Is.SameAs(later));

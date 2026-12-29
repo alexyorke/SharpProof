@@ -2,9 +2,9 @@ using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
+using SharpProof.Compiler.Semantics;
 using SharpProof.CompilerArtifact;
 using SharpProof.CompilerCollector;
-using SharpProof.Compiler.Semantics;
 using SharpProof.Ir;
 using SharpProof.Worker.Protocol;
 
@@ -16,24 +16,31 @@ internal sealed class CompilerCompanionBindingCaptureWorkflowTests
     [TestCase("missing", ContractBindingFailure.MissingCompanion)]
     [TestCase("ambiguous", ContractBindingFailure.AmbiguousCompanion)]
     [TestCase("signature", ContractBindingFailure.CompanionSignatureMismatch)]
-    public async Task OrdinaryCompanionShapesPublishTheActualBindingFailure(
-        string shape, ContractBindingFailure expectedFailure)
+    public async Task OrdinaryCompanionShapesPublishTheActualBindingFailure(string shape, ContractBindingFailure expectedFailure)
     {
         var companions = shape switch
         {
-            "missing" => "[ContractFor(typeof(Target))] public static class TargetContracts { public static long Other(long value) => value; }",
-            "ambiguous" => "[ContractFor(typeof(Target))] public static class FirstContracts { public static long Read(long value) => value; } " +
-                "[ContractFor(typeof(Target))] public static class SecondContracts { public static long Read(long value) => value; }",
-            "signature" => "[ContractFor(typeof(Target))] public static class TargetContracts { public static long Read(string value) => 0L; }",
-            _ => throw new ArgumentOutOfRangeException(nameof(shape))
+            "missing" =>
+                "[ContractFor(typeof(Target))] public static class TargetContracts { public static long Other(long value) => value; }",
+            "ambiguous" =>
+                "[ContractFor(typeof(Target))] public static class FirstContracts { public static long Read(long value) => value; } "
+                    + "[ContractFor(typeof(Target))] public static class SecondContracts { public static long Read(long value) => value; }",
+            "signature" =>
+                "[ContractFor(typeof(Target))] public static class TargetContracts { public static long Read(string value) => 0L; }",
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
         var compilation = AnalyzerTestHost.CreateCompilation(
-            "using SharpProof.Attributes; public static class Target { [ZeroAllocations] public static long Read(long value) => value; } " + companions,
-            [], filePath: "companion.cs");
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var method = compilation.GetTypeByMetadataName("Target")!
-            .GetMembers("Read").OfType<IMethodSymbol>().Single();
+            "using SharpProof.Attributes; public static class Target { [ZeroAllocations] public static long Read(long value) => value; } "
+                + companions,
+            [],
+            filePath: "companion.cs"
+        );
+
+        CompilationAssert.NoErrors(compilation);
+
+        var method = compilation.GetTypeByMetadataName("Target")!.GetMembers("Read").OfType<IMethodSymbol>().Single();
         var binding = new ContractBinder(compilation).Bind(method);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(binding.IsSuccess, Is.False);
@@ -41,6 +48,7 @@ internal sealed class CompilerCompanionBindingCaptureWorkflowTests
         }
 
         var artifact = await CaptureAsync(compilation);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(artifact.Manifest.Claims, Has.Length.EqualTo(1));
@@ -54,8 +62,8 @@ internal sealed class CompilerCompanionBindingCaptureWorkflowTests
 
     private static async Task<CompilerManifestArtifact> CaptureAsync(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        ArgumentNullException.ThrowIfNull(compilation);
+        CompilationAssert.NoErrors(compilation);
         var directory = Path.Combine(Path.GetTempPath(), "SharpProofCompanionCapture-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
@@ -63,7 +71,7 @@ internal sealed class CompilerCompanionBindingCaptureWorkflowTests
             var path = Path.Combine(directory, "manifest.json");
             var request = Path.Combine(directory, "request");
             const string invocation = "00112233445566778899aabbccddeeff";
-            await File.WriteAllTextAsync(request, invocation);
+            await File.WriteAllTextAsync(request, invocation, TestContext.CurrentContext.CancellationToken);
             var options = ImmutableDictionary.CreateBuilder<string, string>();
             options["build_property.SharpProofProfile"] = "advisory";
             options["build_property.SharpProofFeatures"] = "all";
@@ -74,11 +82,17 @@ internal sealed class CompilerCompanionBindingCaptureWorkflowTests
             options["build_property._SharpProofProjectDirectory"] = directory;
             options["build_property.SharpProofVerifyMaximumExpressionDepth"] = "64";
             options["build_property._SharpProofCompilerCaptureRequestPath"] = request;
-            var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, options.ToImmutable(),
-                analyzer: new FinalCompilationCollectorAnalyzer());
+            var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+                compilation,
+                options.ToImmutable(),
+                analyzer: new FinalCompilationCollectorAnalyzer()
+            );
             Assert.That(diagnostics, Is.Empty);
-            Assert.That(await File.ReadAllTextAsync(request + ".completed"), Is.EqualTo(invocation));
-            return CompilerManifestArtifactJson.Deserialize(await File.ReadAllTextAsync(path), cancellationToken: TestContext.CurrentContext.CancellationToken);
+            Assert.That(await File.ReadAllTextAsync(request + ".completed", TestContext.CurrentContext.CancellationToken), Is.EqualTo(invocation));
+            return CompilerManifestArtifactJson.Deserialize(
+                await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken),
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            );
         }
         finally
         {

@@ -28,20 +28,16 @@ public sealed class NullnessDomainTests
     [Test]
     public void NullAndNonNullJoinToMaybeNull()
     {
-        Assert.That(
-            _domain.Join(NullnessValue.Null, NullnessValue.NonNull),
-            Is.EqualTo(NullnessValue.MaybeNull));
+        Assert.That(_domain.Join(NullnessValue.Null, NullnessValue.NonNull), Is.EqualTo(NullnessValue.MaybeNull));
     }
 
     [Test]
     public void ContradictoryAssumptionsReachBottom()
     {
         Assert.That(
-            (
-                _domain.AssumeNull(NullnessValue.NonNull),
-                _domain.AssumeNonNull(NullnessValue.Null)
-            ),
-            Is.EqualTo((NullnessValue.Bottom, NullnessValue.Bottom)));
+            (_domain.AssumeNull(NullnessValue.NonNull), _domain.AssumeNonNull(NullnessValue.Null)),
+            Is.EqualTo((NullnessValue.Bottom, NullnessValue.Bottom))
+        );
     }
 
     [Test]
@@ -67,17 +63,9 @@ public sealed class NullnessDomainTests
     {
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(
-                _domain.AreEquivalent(NullnessValue.Null, NullnessValue.Null),
-                Is.True);
-            Assert.That(
-                _domain.LessThanOrEqual(
-                    NullnessValue.MaybeNull,
-                    NullnessValue.Null),
-                Is.False);
-            Assert.Throws<ArgumentOutOfRangeException>(
-                (Action)(() =>
-                    _domain.AssumeNull((NullnessValue)int.MaxValue)));
+            Assert.That(_domain.AreEquivalent(NullnessValue.Null, NullnessValue.Null), Is.True);
+            Assert.That(_domain.LessThanOrEqual(NullnessValue.MaybeNull, NullnessValue.Null), Is.False);
+            Assert.Throws<ArgumentOutOfRangeException>(() => _domain.AssumeNull((NullnessValue)int.MaxValue));
         }
     }
 }

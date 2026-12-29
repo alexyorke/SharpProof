@@ -24,7 +24,7 @@ internal sealed record FuzzSourceCampaignCase(
     public string FiniteMembers { get; init; } = FiniteMembers ?? throw new System.ArgumentNullException(nameof(FiniteMembers));
     public ImmutableArray<object?> FiniteArguments { get; init; } = FiniteArguments.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(FiniteArguments)) : FiniteArguments;
     public string PartialMembers { get; init; } = PartialMembers ?? throw new System.ArgumentNullException(nameof(PartialMembers));
-    public ImmutableArray<ImmutableArray<object?>> PartialScenarios { get; init; } = PartialScenarios.IsDefault || PartialScenarios.Any(arguments /* SPINT001: all values valid - validation inspects default scenario rows */ => arguments.IsDefault) ? throw new ArgumentException("Scenario arrays must be initialized.", nameof(PartialScenarios)) : PartialScenarios;
+    public ImmutableArray<ImmutableArray<object?>> PartialScenarios { get; init; } = PartialScenarios.IsDefault || PartialScenarios.Any(arguments => arguments.IsDefault) ? throw new ArgumentException("Scenario arrays must be initialized.", nameof(PartialScenarios)) : PartialScenarios;
 }
 
 internal sealed record FuzzSourceCampaignResult(
@@ -314,14 +314,10 @@ internal static class FuzzSourceCaseExecutor
                                 FiniteDomainSmtDifferentialOracle
                                     .IntegerDomain
                                     .Length)]));
-            // Both callers use Total semantics. This generator's arithmetic and
-            // Boolean terms are defined for all assignments to its two integer
-            // variables and one Boolean (at most 50 finite-domain assignments).
-            // Keep the admission check so a future generator change fails closed.
             return FiniteDomainCampaignAdmission.RequireDefinedFormula(factory, formula, cancellationToken);
         }
 
-        private static int PositiveModulo(int value /* SPINT001: all values valid - every integer is normalized with a positive divisor */, int divisor)
+        private static int PositiveModulo(int value, int divisor)
         {
             RepositoryParameterGuard.ThrowIfInvalid(divisor <= 0, nameof(divisor));
 
@@ -414,7 +410,6 @@ internal static class FuzzSourceCaseExecutor
             }
             else
             {
-                // A closed Total clause carries a placeholder value, not a model.
                 var opaque = FrontendTotalLowering.Lower(Factory, symbol, operation, _model.Compilation);
                 term = opaque.Term;
                 variables = opaque.Variables;
@@ -471,8 +466,6 @@ internal static class FuzzSourceCaseExecutor
                 scenario = Bind(completion, arguments, scenario);
                 scenarios.Add(scenario);
             }
-            // C# completes normally only when the target does not fault, whether
-            // or not the completion predicate itself is modeled.
             var normalCompletion = completion.Term;
             if (target.Expression.Classification.IsExact)
             {

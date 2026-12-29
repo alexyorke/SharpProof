@@ -1,30 +1,34 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
   </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="System.Collections.Immutable" />
   </ItemGroup>
-  <ItemGroup>
-    <Compile Include="..\Shared\Polyfills\IsExternalInit.cs"
-             Link="Polyfills\IsExternalInit.cs" />
-  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\SharpProof.Ir\SharpProof.Ir.csproj" />
     <ProjectReference Include="..\SharpProof.Worker.Protocol\SharpProof.Worker.Protocol.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\Polyfills\IsExternalInit.cs" Link="Polyfills\IsExternalInit.cs" />
+    <Compile Include="..\SharpProof.Ir\IrIdentifierAliases.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="SharpProof.Analyzer.Tests" />
     <InternalsVisibleTo Include="SharpProof.CompilerCollector" />
+    <InternalsVisibleTo Include="SharpProof.DeveloperExperience.Tests" />
+    <InternalsVisibleTo Include="SharpProof.Fuzz" />
     <InternalsVisibleTo Include="SharpProof.Gates" />
     <InternalsVisibleTo Include="SharpProof.Gates.Tests" />
-    <InternalsVisibleTo Include="SharpProof.Fuzz" />
-    <InternalsVisibleTo Include="SharpProof.Worker" />
     <InternalsVisibleTo Include="SharpProof.Package.IntegrationTests" />
+    <InternalsVisibleTo Include="SharpProof.Tool" />
+    <InternalsVisibleTo Include="SharpProof.Worker" />
     <InternalsVisibleTo Include="SharpProof.Worker.Tests" />
   </ItemGroup>
-  <ItemGroup>
-    <InternalsVisibleTo Include="SharpProof.Tool" />
-    <InternalsVisibleTo Include="SharpProof.DeveloperExperience.Tests" />
-  </ItemGroup>
+
 </Project>

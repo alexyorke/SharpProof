@@ -1,20 +1,15 @@
 using static SharpProof.Worker.CallableVerificationPolicy;
 using SharpProof.Host;
-using System.Threading.Channels;
 
 namespace SharpProof.Worker;
 
 internal sealed class SharpProofWorker : IDisposable
 {
     private readonly ISmtBackend? _backend;
-    private readonly Func<ISmtBackend>? _backendFactory;
+    private readonly Func<CancellationToken, Task<ISmtBackend>>? _backendFactory;
     private readonly uint? _configuredQueryRlimit;
     private readonly Func<long>? _readConsumedResourceCount;
-    private readonly Channel<byte>? _injectedBackendRunGate;
     private bool _disposed;
-    // An injected backend cannot be renewed after interruption.  Once a run
-    // has timed out or been cancelled, fail closed rather than handing the
-    // potentially poisoned instance to a later request.
     private bool _injectedBackendPoisoned;
     public SharpProofWorker(ISmtBackend backend) : this(
         backend, ReadResources(backend))
@@ -26,17 +21,16 @@ internal sealed class SharpProofWorker : IDisposable
         ArgumentNullException.ThrowIfNull(backend);
         _backend = backend;
         _readConsumedResourceCount = readConsumedResourceCount;
-        _injectedBackendRunGate = CreateInjectedBackendRunGate();
     }
     internal SharpProofWorker(Func<ISmtBackend> backendFactory)
     {
         ArgumentNullException.ThrowIfNull(backendFactory);
-        _backendFactory = backendFactory;
+        _backendFactory = _ => Task.FromResult(backendFactory());
     }
-    private SharpProofWorker(Func<ISmtBackend> backendFactory, uint configuredQueryRlimit)
-        : this(backendFactory)
+    private SharpProofWorker(Func<CancellationToken, Task<ISmtBackend>> backendFactory, uint configuredQueryRlimit)
     {
         System.ArgumentNullException.ThrowIfNull(backendFactory);
+        _backendFactory = backendFactory;
         _configuredQueryRlimit = configuredQueryRlimit;
     }
     public static SharpProofWorker Create(WorkerBudgets budgets)
@@ -44,10 +38,10 @@ internal sealed class SharpProofWorker : IDisposable
         budgets = budgets ?? throw new ArgumentNullException(nameof(budgets));
         var queryRlimit = budgets.QueryRlimit;
         return new SharpProofWorker(
-            () =>
+            async cancellationToken =>
             {
-                ContainerNativeLibrary.InstallZ3ResolverRequired(
-                    typeof(Microsoft.Z3.Context).Assembly);
+                await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(
+                    typeof(Microsoft.Z3.Context).Assembly, cancellationToken).ConfigureAwait(false);
                 return new NativeCallableBackend(
                     new IrSmtBackendOptions(queryRlimit));
             }, queryRlimit);
@@ -79,17 +73,19 @@ internal sealed class SharpProofWorker : IDisposable
         }
 #endif
         var started = operationStarted ?? Stopwatch.GetTimestamp();
+        var identity = await WorkerCacheIdentity.GetCurrentAsync(cancellationToken).ConfigureAwait(false);
+        var versions = identity.Versions();
         var validation = WorkerProtocolJson.Validate(request);
         if (!validation.IsValid)
         {
-            return Failure(string.Empty, WorkerRunFailureReason.InvalidRequest, new WorkerBudgets(), started, validation.Errors);
+            return Failure(versions, string.Empty, WorkerRunFailureReason.InvalidRequest, new WorkerBudgets(), started, validation.Errors);
         }
 
         var budgets = request.Budgets;
         if (_configuredQueryRlimit.HasValue &&
             budgets.QueryRlimit != _configuredQueryRlimit.Value)
         {
-            return Failure(string.Empty, WorkerRunFailureReason.InvalidRequest,
+            return Failure(versions, string.Empty, WorkerRunFailureReason.InvalidRequest,
                 request.Budgets, started,
                 Error("budgets.query_rlimit_mismatch",
                     "The request query rlimit must match the worker creation limit."));
@@ -101,13 +97,17 @@ internal sealed class SharpProofWorker : IDisposable
         using var projectBoundary =
             CancellationTokenSource.CreateLinkedTokenSource(
                 cancellationToken);
-        var remainingProjectMilliseconds =
-            request.Budgets.ProjectWallTimeMilliseconds - Elapsed(started);
-        var projectDeadlineExpired = remainingProjectMilliseconds <= 0;
-        if (!projectDeadlineExpired)
+        var projectDeadlineExpired = false;
+        if (request.Budgets.ProjectWallTimeMilliseconds > 0)
         {
-            projectBoundary.CancelAfter(
-                checked((int)remainingProjectMilliseconds));
+            var remainingProjectMilliseconds =
+                request.Budgets.ProjectWallTimeMilliseconds - Elapsed(started);
+            projectDeadlineExpired = remainingProjectMilliseconds <= 0;
+            if (!projectDeadlineExpired)
+            {
+                projectBoundary.CancelAfter(
+                    checked((int)remainingProjectMilliseconds));
+            }
         }
         void ThrowIfProjectInterrupted()
         {
@@ -116,7 +116,7 @@ internal sealed class SharpProofWorker : IDisposable
         }
         WorkerVerifyResponse Failed(WorkerRunFailureReason reason, string code, string message, string inputHash = "")
         {
-            return Failure(inputHash, reason, request.Budgets, started, Error(code, message), requestHash);
+            return Failure(versions, inputHash, reason, request.Budgets, started, Error(code, message), requestHash);
         }
 
         WorkerVerifyResponse Interrupted(WorkerInputSnapshot? input = null)
@@ -124,21 +124,16 @@ internal sealed class SharpProofWorker : IDisposable
             var canceled = cancellationToken.IsCancellationRequested;
             if (input != null && !interruptedTargets.IsDefault && interruptedResults != null)
             {
-                // Lanes have settled before this projection. Keep their validated
-                // publications and synthesize interruption results only for work not started.
-                ImmutableArray<CallableVerificationResult> publishedResults;
-                lock (interruptedResults)
-                {
-                    publishedResults = interruptedResults.ToImmutable();
-                }
-                var settled = interruptedTargets.Select((target, index) => ((index < 0) ? throw new System.ArgumentException("Value must be initialized.", nameof(index)) : (target is null ? throw new System.ArgumentNullException(nameof(target)) : (publishedResults[index] ?? Unknown(target,
-                    canceled ? WorkerClaimReason.Canceled : WorkerClaimReason.ProjectTimeout,
-                    canceled ? WorkerCallableCoverageReason.Canceled : WorkerCallableCoverageReason.ProjectTimeout))))).ToImmutableArray();
+                var settled = interruptedTargets.Select((target, index) =>
+                    interruptedResults[index] ?? Unknown(target,
+                        canceled ? WorkerClaimReason.Canceled : WorkerClaimReason.ProjectTimeout,
+                        canceled ? WorkerCallableCoverageReason.Canceled : WorkerCallableCoverageReason.ProjectTimeout))
+                    .ToImmutableArray();
                 var projected = ProjectResults(settled);
                 var run = WorkerResultAssembler.Classify(projected.Callables, projected.Claims);
                 return WorkerResultAssembler.Create(input.InputHash, input.CompilerManifest.Manifest,
                     run.Status, run.Failure, projected.Callables, projected.Claims, request.Budgets,
-                    WorkerCacheStatus.Disabled, Elapsed(started), requestHash: requestHash, versions: Versions());
+                    WorkerCacheStatus.Disabled, Elapsed(started), requestHash: requestHash, versions: versions);
             }
             return WorkerResultAssembler.CreateIncomplete(
                 input?.InputHash ?? WorkerResultAssembler.EmptyInputHash, requestHash,
@@ -153,25 +148,24 @@ internal sealed class SharpProofWorker : IDisposable
                             ? "The worker was canceled before loading the compiler manifest."
                             : "The project timed out before loading the compiler manifest.")
                     : null,
-                versions: Versions(), elapsedMilliseconds: Elapsed(started));
+                versions: versions, elapsedMilliseconds: Elapsed(started));
         }
         if (projectDeadlineExpired)
         {
             return Interrupted();
         }
         WorkerInputSnapshot snapshot;
-        ImmutableArray<VerificationLane> solverLanes = [];
-        var laneRenewalGate = new object();
-        var ownsInjectedBackendRunGate = false;
+        ISmtBackend? backend = null;
+        var enteredInjectedBackendRun = false;
         var authoritativeResponseCompleted = false;
         try
         {
             snapshot = preparedInput == null
-                ? WorkerInputSnapshot.Load(request, WorkerCacheIdentity.Current, projectBoundary.Token)
+                ? await WorkerInputSnapshot.LoadAsync(request, identity, projectBoundary.Token).ConfigureAwait(false)
                 : ArtifactValidator.Bind(request,
                     new ValidatedArtifact(preparedInput.CompilerManifest,
                         preparedInput.Callables, preparedInput.ArtifactDigest),
-                    WorkerCacheIdentity.Current);
+                    identity);
         }
         catch (OperationCanceledException) { return Interrupted(); }
         catch (IOException exception) when (exception.Message == WorkerInputSnapshot.ManifestUnavailable)
@@ -197,7 +191,7 @@ internal sealed class SharpProofWorker : IDisposable
         WorkerVerifyResponse FailedAfterManifest(WorkerRunFailureReason reason,
             IEnumerable<WorkerProtocolError> errors, WorkerClaimReason claimReason = WorkerClaimReason.InfrastructureFailure)
         {
-            return ManifestFailure(snapshot.InputHash, snapshot.CompilerManifest.Manifest,
+            return ManifestFailure(versions, snapshot.InputHash, snapshot.CompilerManifest.Manifest,
                 request.Budgets, started, reason, errors, requestHash, claimReason);
         }
 
@@ -232,7 +226,7 @@ internal sealed class SharpProofWorker : IDisposable
                 ThrowIfProjectInterrupted();
                 var assembled = WorkerResultAssembler.Create(snapshot.InputHash, manifest, status, reason, callables, claims,
                     request.Budgets, resultCacheStatus, Elapsed(started), errors,
-                    requestHash, Versions());
+                    requestHash, versions);
                 return assembled;
             }
             var cache = CreateCacheIfEnabled(request,
@@ -251,7 +245,7 @@ internal sealed class SharpProofWorker : IDisposable
                         cached,
                         requestHash,
                         request.Budgets,
-                        Versions(),
+                        versions,
                         WorkerCacheStatus.Hit,
                         Elapsed(started));
                     if (WorkerProtocolJson.Validate(
@@ -270,154 +264,92 @@ internal sealed class SharpProofWorker : IDisposable
             }
             if (_backend != null)
             {
-                var injectedBackendRunGate = _injectedBackendRunGate ??
-                    throw new InvalidOperationException(
-                        "The injected backend run gate was not initialized.");
-                await injectedBackendRunGate.Reader.ReadAsync(
-                        projectBoundary.Token)
-                    .ConfigureAwait(false);
-                ownsInjectedBackendRunGate = true;
+                enteredInjectedBackendRun = true;
             }
             ThrowIfProjectInterrupted();
             var orderedTargets = targets.OrderBy(
                 static target => target.Entry.CallableId, StringComparer.Ordinal).ToImmutableArray();
-            var laneCreation = TryCreateLanes(
-                request.Budgets,
-                CountSolverTargets(orderedTargets),
-                out solverLanes,
-                out var laneError);
-            if (laneCreation != LaneCreationResult.Success)
+            if (orderedTargets.Any(CanVerifyTarget))
             {
-                var backendUnavailable =
-                    laneCreation == LaneCreationResult.BackendUnavailable;
-                return FailedAfterManifest(
-                    backendUnavailable
-                        ? WorkerRunFailureReason.BackendUnavailable
-                        : WorkerRunFailureReason.InfrastructureFailure,
-                    Error(
-                        backendUnavailable
-                            ? "backend.unavailable"
-                            : "worker.infrastructure",
-                        (backendUnavailable
-                            ? "The native SMT backend is unavailable: "
-                            : "The worker could not initialize verification lanes: ") +
-                        laneError),
-                    backendUnavailable
-                        ? WorkerClaimReason.BackendUnavailable
-                        : WorkerClaimReason.InfrastructureFailure);
+                var (failure, acquired, error) = await AcquireBackendAsync(backend, projectBoundary.Token).ConfigureAwait(false);
+                backend = acquired;
+                if (failure != WorkerRunFailureReason.None)
+                {
+                    var unavailable = failure == WorkerRunFailureReason.BackendUnavailable;
+                    return FailedAfterManifest(failure,
+                        Error(unavailable ? "backend.unavailable" : "worker.infrastructure",
+                            (unavailable ? "The native SMT backend is unavailable: " :
+                                "The worker could not initialize the solver: ") + error),
+                        unavailable ? WorkerClaimReason.BackendUnavailable : WorkerClaimReason.InfrastructureFailure);
+                }
             }
             var results = ImmutableArray.CreateBuilder<CallableVerificationResult>(orderedTargets.Length);
             results.Count = orderedTargets.Length;
             interruptedTargets = orderedTargets;
             interruptedResults = results;
-            for (var index = 0; index < orderedTargets.Length; index++)
-            {
-                if (!CanVerifyTarget(orderedTargets[index]))
-                {
-                    lock (results)
-                    {
-                        results[index] = CallableVerificationPolicy.FailedLowering(
-                            orderedTargets[index], projectBoundary.Token);
-                    }
-                }
-            }
-            var costs = new WorkerCallableCost?[orderedTargets.Length];
-            var scheduler = new VerificationTargetScheduler(orderedTargets.Length);
-            var verificationOrder = VerificationOrder(orderedTargets);
-            async Task RunLane(VerificationLane lane)
-            {
-                while (scheduler.TryClaim(out var position))
-                {
-                    var index = verificationOrder[position];
-                    if (!CanVerifyTarget(orderedTargets[index]))
-                    {
-                        continue;
-                    }
-
-                    ThrowIfProjectInterrupted();
-                    var consumedResources = 0L;
-                    var clock = System.Diagnostics.Stopwatch.StartNew();
-                    var result = await VerifyNativeTargetAsync(lane.Backend, orderedTargets[index], request.Budgets,
-                        lane.ReadConsumedResourceCount, request.Budgets.MethodWallTimeMilliseconds,
-                        projectBoundary, cancellationToken, consumed => consumedResources = consumed).ConfigureAwait(false);
-                    lock (results)
-                    {
-                        results[index] = result;
-                        costs[index] = new WorkerCallableCost
-                        {
-                            CallableId = orderedTargets[index].Entry.CallableId,
-                            ConsumedRlimit = consumedResources,
-                            ElapsedMilliseconds = clock.ElapsedMilliseconds
-                        };
-                    }
-                    // A fatal sibling can take priority in the callable summary,
-                    // but any timed-out query still retires the backend.
-                    if ((result.Callable.Reason == WorkerCallableCoverageReason.MethodTimeout ||
-                         result.Claims.Any(static claim => claim.Reason == WorkerClaimReason.MethodTimeout)) &&
-                        !projectBoundary.IsCancellationRequested)
-                    {
-                        var renewal = lane.Renew(solverLanes, laneRenewalGate);
-                        if (renewal != LaneRenewalResult.Success)
-                        {
-                            if (renewal == LaneRenewalResult.Unsupported && _backend != null)
-                            {
-                                _injectedBackendPoisoned = true;
-                            }
-                            scheduler.RecordRetirement(
-                                renewal == LaneRenewalResult.Unsupported
-                                    ? WorkerCallableCoverageReason.MethodTimeout
-                                    : WorkerCallableCoverageReason.InfrastructureFailure,
-                                renewal switch
-                                {
-                                    LaneRenewalResult.Unsupported =>
-                                        WorkerClaimReason.MethodTimeout,
-                                    LaneRenewalResult.BackendUnavailable =>
-                                        WorkerClaimReason.BackendUnavailable,
-                                    _ => WorkerClaimReason.InfrastructureFailure
-                                });
-                            return;
-                        }
-                    }
-                }
-            }
-            await Task.WhenAll(solverLanes.Select(RunLane)).ConfigureAwait(false);
-            if (cancellationToken.IsCancellationRequested)
-            {
-                return Interrupted(snapshot);
-            }
-            ThrowIfProjectInterrupted();
-
-            var (completedRetirementCallableReason, completedRetirementClaimReason) = scheduler.SnapshotRetirement();
-            for (var index = 0; index < results.Count; index++)
+            var costs = ImmutableArray.CreateBuilder<WorkerCallableCost>();
+            WorkerClaimReason? stopped = null;
+            foreach (var index in VerificationOrder(orderedTargets))
             {
                 ThrowIfProjectInterrupted();
-                lock (results)
+                var target = orderedTargets[index];
+                if (!CanVerifyTarget(target))
                 {
-                    if (results[index] == null)
+                    results[index] = CallableVerificationPolicy.FailedLowering(target, projectBoundary.Token);
+                    continue;
+                }
+                if (stopped is { } reason)
+                {
+                    results[index] = Unknown(target, reason, reason == WorkerClaimReason.MethodTimeout
+                        ? WorkerCallableCoverageReason.MethodTimeout
+                        : WorkerCallableCoverageReason.InfrastructureFailure);
+                    continue;
+                }
+
+                var consumedResources = 0L;
+                var clock = Stopwatch.StartNew();
+                var result = await VerifyNativeTargetAsync(backend!, target, budgets,
+                    _readConsumedResourceCount ?? ReadResources(backend!), budgets.MethodWallTimeMilliseconds,
+                    projectBoundary, cancellationToken, consumed => consumedResources = consumed).ConfigureAwait(false);
+                results[index] = result;
+                costs.Add(new WorkerCallableCost
+                {
+                    CallableId = target.Entry.CallableId,
+                    ConsumedRlimit = consumedResources,
+                    ElapsedMilliseconds = clock.ElapsedMilliseconds
+                });
+
+                if ((result.Callable.Reason == WorkerCallableCoverageReason.MethodTimeout ||
+                     result.Claims.Any(static claim => claim.Reason == WorkerClaimReason.MethodTimeout)) &&
+                    !projectBoundary.IsCancellationRequested)
+                {
+                    if (_backend != null)
                     {
-                        results[index] = Unknown(
-                            orderedTargets[index],
-                            completedRetirementClaimReason,
-                            completedRetirementCallableReason);
+                        _injectedBackendPoisoned = true;
+                        stopped = WorkerClaimReason.MethodTimeout;
+                    }
+                    else
+                    {
+                        var (renewalFailure, renewed, _) = await AcquireBackendAsync(backend, projectBoundary.Token).ConfigureAwait(false);
+                        backend = renewed;
+                        stopped = renewalFailure switch
+                        {
+                            WorkerRunFailureReason.None => null,
+                            WorkerRunFailureReason.BackendUnavailable => WorkerClaimReason.BackendUnavailable,
+                            _ => WorkerClaimReason.InfrastructureFailure
+                        };
                     }
                 }
             }
-
-            ImmutableArray<CallableVerificationResult> completedResults;
-            lock (results)
-            {
-                completedResults = results.ToImmutable();
-            }
+            ThrowIfProjectInterrupted();
+            var completedResults = results.ToImmutable();
             var projected = ProjectResults(completedResults);
             var callableResults = projected.Callables;
             var claimResults = projected.Claims;
             ThrowIfProjectInterrupted();
             var run = WorkerResultAssembler.Classify(callableResults, claimResults);
             var response = Assemble(run.Status, run.Failure, callableResults, claimResults, cacheStatus);
-            lock (results)
-            {
-                response = WorkerResultAssembler.WithCosts(response, costs.OfType<WorkerCallableCost>());
-            }
+            response = WorkerResultAssembler.WithCosts(response, costs.OrderBy(static cost => cost.CallableId, StringComparer.Ordinal));
             var completion = CompleteResponse(response, snapshot, request.Budgets,
                 requestHash, started, projectBoundary);
             response = completion.Response;
@@ -433,7 +365,7 @@ internal sealed class SharpProofWorker : IDisposable
                     response,
                     requestHash,
                     request.Budgets,
-                    Versions(),
+                    versions,
                     written ? WorkerCacheStatus.Written : WorkerCacheStatus.Unavailable,
                     Elapsed(started));
             }
@@ -447,32 +379,19 @@ internal sealed class SharpProofWorker : IDisposable
         catch (OperationCanceledException) { return Interrupted(snapshot); }
         finally
         {
-            if (ownsInjectedBackendRunGate && !authoritativeResponseCompleted && projectBoundary.IsCancellationRequested)
+            if (enteredInjectedBackendRun && !authoritativeResponseCompleted && projectBoundary.IsCancellationRequested)
             {
                 _injectedBackendPoisoned = true;
             }
-            foreach (var lane in solverLanes)
+            if (_backend == null)
             {
-                lane.DisposeOwnedBackend();
-            }
-            if (ownsInjectedBackendRunGate)
-            {
-                _ = _injectedBackendRunGate?.Writer.TryWrite(0);
+                DisposeBackend(backend);
             }
         }
     }
     public void Dispose()
     {
         _disposed = true;
-    }
-
-    private static Channel<byte> CreateInjectedBackendRunGate()
-    {
-        var gate = Channel.CreateBounded<byte>(1);
-        // A new bounded channel is empty and open, so its initial token fits.
-        _ = gate.Writer.TryWrite(0);
-
-        return gate;
     }
 
     private static VerificationCache? CreateCacheIfEnabled(
@@ -500,7 +419,7 @@ internal sealed class SharpProofWorker : IDisposable
         }
     }
 
-    private static WorkerVerifyResponse ManifestFailure(
+    private static WorkerVerifyResponse ManifestFailure(WorkerVersionSummary versions,
         string inputHash, WorkerClaimManifest manifest, WorkerBudgets budgets, long started,
         WorkerRunFailureReason reason, IEnumerable<WorkerProtocolError> errors, string requestHash,
         WorkerClaimReason claimReason = WorkerClaimReason.InfrastructureFailure)
@@ -509,21 +428,20 @@ internal sealed class SharpProofWorker : IDisposable
             inputHash, requestHash, manifest, budgets,
             WorkerRunStatus.Failed, reason,
             WorkerCallableCoverageReason.InfrastructureFailure,
-            claimReason, errors, Versions(),
+            claimReason, errors, versions,
             Elapsed(started));
     }
 
-    private static WorkerVerifyResponse Failure(string inputHash, WorkerRunFailureReason reason,
+    private static WorkerVerifyResponse Failure(WorkerVersionSummary versions, string inputHash, WorkerRunFailureReason reason,
         WorkerBudgets budgets, long started, IEnumerable<WorkerProtocolError> errors, string? requestHash = null)
     {
         return WorkerResultAssembler.Create(
             string.IsNullOrEmpty(inputHash) ? WorkerResultAssembler.EmptyInputHash : inputHash,
             WorkerResultAssembler.EmptyManifest(), WorkerRunStatus.Failed, reason,
             [], [], budgets, WorkerCacheStatus.Disabled, Elapsed(started), errors,
-            requestHash, Versions());
+            requestHash, versions);
     }
 
-    // Names the error's source site, so a failed run points at what to fix.
     internal static string CompilerDiagnosticMessage(CompilerDiagnosticArtifact diagnostic)
     {
         System.ArgumentNullException.ThrowIfNull(diagnostic);
@@ -538,17 +456,6 @@ internal sealed class SharpProofWorker : IDisposable
             : diagnostic.Message;
     }
 
-    private static WorkerVersionSummary Versions()
-    {
-        return new()
-        {
-            WorkerVersion = WorkerCacheIdentity.Current.ToolVersion,
-            ApiSpecVersion = WorkerCacheIdentity.Current.ApiSpecVersion,
-            WorkerBinarySha256 = WorkerCacheIdentity.Current.WorkerBinarySha256,
-            ApiSpecContentSha256 = WorkerCacheIdentity.Current.ApiSpecContentSha256
-        };
-    }
-
     private static ImmutableArray<WorkerProtocolError> Error(string code, string message)
     {
         return [new WorkerProtocolError { Code = code, Message = message }];
@@ -557,7 +464,7 @@ internal sealed class SharpProofWorker : IDisposable
     private static void ThrowIfProjectDeadlineInterrupted(long elapsedMilliseconds,
         int projectWallTimeMilliseconds, CancellationTokenSource projectBoundary)
     {
-        if (elapsedMilliseconds >= projectWallTimeMilliseconds)
+        if (projectWallTimeMilliseconds > 0 && elapsedMilliseconds >= projectWallTimeMilliseconds)
         {
             projectBoundary.Cancel();
         }
@@ -573,99 +480,64 @@ internal sealed class SharpProofWorker : IDisposable
 #endif
     }
 
-    private LaneCreationResult TryCreateLanes(
-        WorkerBudgets budgets,
-        int targetCount,
-        out ImmutableArray<VerificationLane> lanes, out string? error)
+    private async Task<(WorkerRunFailureReason Failure, ISmtBackend? Backend, string? Error)> AcquireBackendAsync(
+        ISmtBackend? backend, CancellationToken cancellationToken)
     {
-        lanes = [];
-        error = null;
-        if (targetCount == 0)
-        {
-            return LaneCreationResult.Success;
-        }
-
         if (_backend != null)
         {
             if (_injectedBackendPoisoned)
             {
-                error = "The injected SMT backend was interrupted and cannot be reused.";
-                return LaneCreationResult.InfrastructureFailure;
+                return (WorkerRunFailureReason.InfrastructureFailure, backend, "The injected SMT backend was interrupted and cannot be reused.");
             }
-            lanes = [new VerificationLane(_backend, null, null,
-                _readConsumedResourceCount)];
-            return LaneCreationResult.Success;
+            return (WorkerRunFailureReason.None, _backend, null);
         }
-        var created = ImmutableArray.CreateBuilder<VerificationLane>();
+
         try
         {
-            var backendFactory = _backendFactory ??
-                throw new InvalidOperationException("The backend factory is not configured.");
-            for (var index = 0; index < Math.Min(budgets.MaxParallelism, targetCount); index++)
+            var next = _backendFactory is not null
+                ? await _backendFactory(cancellationToken).ConfigureAwait(false)
+                : throw new InvalidOperationException("The backend factory returned null.");
+            if (next is null)
             {
-                var backend = backendFactory() ??
-                    throw new InvalidOperationException("The backend factory returned null.");
-                if (created.Any(lane => ReferenceEquals(lane.Backend, backend)))
-                {
-                    throw new InvalidOperationException("The backend factory returned the same backend for multiple lanes.");
-                }
-
-                created.Add(new VerificationLane(backend,
-                    backend as IDisposable, _backendFactory));
+                throw new InvalidOperationException("The backend factory returned null.");
             }
-            lanes = created.ToImmutable();
-            return LaneCreationResult.Success;
+            if (ReferenceEquals(next, backend))
+            {
+                return (WorkerRunFailureReason.BackendUnavailable, backend, "The backend factory returned the interrupted backend.");
+            }
+            var previous = backend;
+            backend = next;
+            if (previous is IAsyncDisposable asyncDisposable)
+            {
+                await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+            }
+            else
+            {
+                (previous as IDisposable)?.Dispose();
+            }
+            return (WorkerRunFailureReason.None, backend, null);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException and
             not OperationCanceledException and not AggregateException)
         {
-            foreach (var lane in created)
-            {
-                lane.DisposeOwnedBackend();
-            }
-
-            error = WorkerHost.SingleLineMessage(exception);
-            return WorkerHost.IsBackendUnavailable(exception)
-                ? LaneCreationResult.BackendUnavailable
-                : LaneCreationResult.InfrastructureFailure;
+            var error = WorkerHost.SingleLineMessage(exception);
+            var failure = WorkerHost.IsBackendUnavailable(exception)
+                ? WorkerRunFailureReason.BackendUnavailable
+                : WorkerRunFailureReason.InfrastructureFailure;
+            return (failure, backend, error);
         }
     }
 
-    internal static int CountSolverTargets(
-        IEnumerable<CompilerCallablePreparation> targets)
-    {
-        System.ArgumentNullException.ThrowIfNull(targets);
-        return targets.Count(CanVerifyTarget);
-    }
-
-    // A callable selected only for its calls runs after every declared claim,
-    // so claims nobody wrote cannot spend the project budget first. Within each
-    // tier, schedule heavier callables first to minimize parallel tail latency.
     internal static ImmutableArray<int> VerificationOrder(ImmutableArray<CompilerCallablePreparation> targets)
     {
         RepositoryParameterGuard.RequireInitialized(targets.IsDefault, nameof(targets), "Array must be initialized.");
         return [.. Enumerable.Range(0, targets.Length)
-            .OrderBy(index => targets[index].Entry.SelectionReasons is [WorkerSelectionReason.DiscoveredCallPrecondition])
-            .ThenByDescending(index => EstimateVerificationWork(targets[index]))
-            .ThenBy(index => index)];
+            .OrderBy(index => targets[index].Entry.SelectionReasons is [WorkerSelectionReason.DiscoveredCallPrecondition])];
     }
 
-    private static int EstimateVerificationWork(CompilerCallablePreparation target)
-    {
-        if (target.Total is not { } total)
-        { return 0; }
-        var blocks = total.Program.Blocks;
-        var instructions = 0;
-        for (var index = 0; index < blocks.Length; index++)
-        { instructions += blocks[index].Instructions.Length; }
-        return instructions;
-    }
-
-    private static bool CanVerifyTarget(CompilerCallablePreparation target)
+    internal static bool CanVerifyTarget(CompilerCallablePreparation target)
     { return target.IsSuccess || target.Total != null || target.TotalEntry != null && target.FailureReason != WorkerClaimReason.UnsupportedCallable; }
 
-    // Raw final response admission. Actual output from another owner is a
-    // negative validation input; it never becomes evidence for this snapshot.
     internal static (WorkerVerifyResponse Response, bool IsValid) CompleteResponse(
         WorkerVerifyResponse response, WorkerInputSnapshot snapshot, WorkerBudgets budgets,
         string requestHash, long started, CancellationTokenSource projectBoundary)
@@ -678,12 +550,11 @@ internal sealed class SharpProofWorker : IDisposable
         if (responseValidation.IsValid)
         { return (response, true); }
         var malformedProjection = ProjectMalformedResults(snapshot.Callables);
-        // Use the same deadline enforcement as every verification stage.
         ThrowIfProjectDeadlineInterrupted(Elapsed(started), budgets.ProjectWallTimeMilliseconds, projectBoundary);
         var malformed = WorkerResultAssembler.Create(snapshot.InputHash, snapshot.CompilerManifest.Manifest,
             WorkerRunStatus.Failed, WorkerRunFailureReason.MalformedResult, malformedProjection.Callables,
             malformedProjection.Claims, budgets, WorkerCacheStatus.Rejected, Elapsed(started), responseValidation.Errors,
-            requestHash, Versions());
+            requestHash, snapshot.Identity.Versions());
         return (malformed, false);
     }
 
@@ -721,111 +592,15 @@ internal sealed class SharpProofWorker : IDisposable
         };
     }
 
-    private sealed class VerificationLane(
-        ISmtBackend backend,
-        IDisposable? ownedBackend, Func<ISmtBackend>? backendFactory, Func<long>? resourceReader = null)
+    private static void DisposeBackend(ISmtBackend? backend)
     {
-        private readonly Func<ISmtBackend>? _backendFactory = backendFactory;
-        private IDisposable? _ownedBackend = ownedBackend;
-        private (ISmtBackend Backend, Func<long>? ResourceReader)
-            _backend = ProjectBackend((backend ?? throw new System.ArgumentNullException(nameof(backend))), resourceReader);
-        internal ISmtBackend Backend => _backend.Backend;
-        internal Func<long>? ReadConsumedResourceCount => _backend.ResourceReader;
-        internal LaneRenewalResult Renew(ImmutableArray<VerificationLane> lanes, object renewalGate)
+        try
         {
-            ArgumentNullException.ThrowIfNull(renewalGate);
-            RepositoryParameterGuard.RequireInitialized(lanes.IsDefault, nameof(lanes), "Array must be initialized.");
-            if (_backendFactory == null)
-            {
-                return LaneRenewalResult.Unsupported;
-            }
-
-            lock (renewalGate)
-            {
-                var prior = Backend;
-                IDisposable? replacementOwner = null;
-                try
-                {
-                    var replacement = _backendFactory() ??
-                        throw new InvalidOperationException("The backend factory returned null.");
-                    if (ReferenceEquals(replacement, prior) ||
-                        lanes.Any(lane => !ReferenceEquals(lane, this) &&
-                            ReferenceEquals(lane.Backend, replacement)))
-                    {
-                        return LaneRenewalResult.BackendUnavailable;
-                    }
-
-                    // Do not tear down the currently healthy backend until the
-                    // replacement has been accepted.  A factory can return an
-                    // instance already owned by another lane; disposing the
-                    // prior backend before this check can destroy live work.
-                    var priorOwner = _ownedBackend;
-                    replacementOwner = replacement as IDisposable;
-                    _ownedBackend = null;
-                    priorOwner?.Dispose();
-                    _backend = ProjectBackend(replacement);
-                    _ownedBackend = replacementOwner;
-                    replacementOwner = null;
-                    return LaneRenewalResult.Success;
-                }
-                catch (Exception exception) when (exception is not OutOfMemoryException and
-                    not OperationCanceledException and not AggregateException)
-                {
-                    return WorkerHost.IsBackendUnavailable(exception)
-                        ? LaneRenewalResult.BackendUnavailable
-                        : LaneRenewalResult.InfrastructureFailure;
-                }
-                finally
-                {
-                    DisposeBackend(replacementOwner);
-                }
-            }
+            (backend as IDisposable)?.Dispose();
         }
-        private static (ISmtBackend, Func<long>?) ProjectBackend(
-            ISmtBackend backend,
-            Func<long>? resourceReader = null)
+        catch (Exception exception) when (exception is not OutOfMemoryException and
+            not OperationCanceledException and not AggregateException)
         {
-            return (backend, resourceReader ?? ReadResources(backend));
         }
-        internal void DisposeOwnedBackend()
-        {
-            var ownedBackend = _ownedBackend;
-            _ownedBackend = null;
-            DisposeBackend(ownedBackend);
-        }
-
-        private static void DisposeBackend(IDisposable? ownedBackend)
-        {
-            if (ownedBackend == null)
-            {
-                return;
-            }
-
-            try
-            {
-                ownedBackend.Dispose();
-            }
-            catch (Exception exception) when (exception is not OutOfMemoryException and
-                not OperationCanceledException and not AggregateException)
-            {
-                // Backend cleanup is best-effort and cannot replace a
-                // completed response or interrupt cleanup of later lanes.
-            }
-        }
-    }
-
-    private enum LaneRenewalResult
-    {
-        Success,
-        Unsupported,
-        BackendUnavailable,
-        InfrastructureFailure
-    }
-
-    private enum LaneCreationResult
-    {
-        Success,
-        BackendUnavailable,
-        InfrastructureFailure
     }
 }

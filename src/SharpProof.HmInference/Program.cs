@@ -38,12 +38,21 @@ internal static class Program
         }
     }
 
-    internal static readonly SharpProof.Logging.RepositoryLogger Log = new(Console.Out, Console.Error);
+    internal static readonly RepositoryLogger Log = new(Console.Out, Console.Error);
     private static async Task<int> RunAsync(string[] args, CancellationToken cancellationToken)
     {
         if (args is ["--self-test"])
         {
-            return await (SelfTest(cancellationToken: cancellationToken)).ConfigureAwait(false);
+            return await SelfTest(1, 1, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (args is ["--self-test", var selection])
+        {
+            var parts = selection.Split('/');
+            if (parts.Length != 2 || !int.TryParse(parts[0], out var shard) || !int.TryParse(parts[1], out var shardCount)
+                || shard < 1 || shard > shardCount || shardCount > SelfTestGroups.Length)
+            { Program.Log.Error($"Expected a shard from 1/1 to {SelfTestGroups.Length}/{SelfTestGroups.Length}, such as 2/4."); return 2; }
+            return await SelfTest(shard, shardCount, cancellationToken).ConfigureAwait(false);
         }
 
         if (args is ["--recursive-group-checks"])
@@ -62,7 +71,7 @@ internal static class Program
 
         if (args.Length == 0 || args is ["--help"])
         {
-            Program.Log.Info("HM inference: [--unsafe] <source.cs> [...] | --project <project.csproj> | --solution <solution.sln[x]> | --samples | --hm-samples | --recursive-group-checks | --self-test\nProject options: --framework <tfm> --configuration <name> --property <Name=Value> --no-restore --no-build\nDependencies are restored and declared tool projects are built by default. Loose files are analyzed together as a library. Suggestions change APIs; review manually.");
+            Program.Log.Info("HM inference: [--unsafe] <source.cs> [...] | --project <project.csproj> | --solution <solution.sln[x]> | --samples | --hm-samples | --recursive-group-checks | --self-test [shard/count]\nProject options: --framework <tfm> --configuration <name> --property <Name=Value> --no-restore --no-build\nDependencies are restored and declared tool projects are built by default. Loose files are analyzed together as a library. Suggestions change APIs; review manually.");
             return 0;
         }
 
@@ -238,7 +247,131 @@ internal static class Program
         return $"Recursive group ({signatures.Count} methods): apply all member signatures together: {string.Join("; ", signatures)}";
     }
 
-    private static async Task<int> SelfTest(CancellationToken cancellationToken)
+    // Each group builds its own compilations, so groups can run in any process.
+    // A failing group is reported without hiding the results of later ones.
+    private static readonly (string Name, Func<CancellationToken, Task<int>> Run)[] SelfTestGroups =
+    [
+        ("InferenceChecks", InferenceChecks),
+        ("CompilerPolicyChecks", token => CompilerPolicyChecks.Run(cancellationToken: token)),
+        ("TypeShapeChecks", token => TypeShapeChecks.Run(cancellationToken: token)),
+        ("UnsafeChecks", token => UnsafeChecks.Run(cancellationToken: token)),
+        ("NominalIdentityChecks", token => NominalIdentityChecks.Run(cancellationToken: token)),
+        ("ArrayConstructionChecks", token => ArrayConstructionChecks.Run(cancellationToken: token)),
+        ("PartialMethodChecks", token => PartialMethodChecks.Run(cancellationToken: token)),
+        ("PartialContractChecks", token => PartialContractChecks.Run(cancellationToken: token)),
+        ("DefaultValueChecks", token => Task.FromResult(DefaultValueChecks.Run(cancellationToken: token))),
+        ("IndirectStorageChecks", token => IndirectStorageChecks.Run(cancellationToken: token)),
+        ("InlineArrayChecks", token => Task.FromResult(InlineArrayChecks.Run(cancellationToken: token))),
+        ("InlineArrayConversionChecks", token => Task.FromResult(InlineArrayConversionChecks.Run(cancellationToken: token))),
+        ("LambdaReceiverChecks", token => Task.FromResult(LambdaReceiverChecks.Run(cancellationToken: token))),
+        ("LambdaReceiverChecks.RunApplied", token => LambdaReceiverChecks.RunApplied(cancellationToken: token)),
+        ("QueryChecks", token => Task.FromResult(QueryChecks.Run(cancellationToken: token))),
+        ("QueryRuntimeChecks", token => QueryRuntimeChecks.Run(cancellationToken: token)),
+        ("DefaultValueRuntimeChecks", token => DefaultValueRuntimeChecks.Run(cancellationToken: token)),
+        ("NullJoinChecks", token => Task.FromResult(NullJoinChecks.Run(cancellationToken: token))),
+        ("ConvertedCoalescingChecks", token => Task.FromResult(ConvertedCoalescingChecks.Run(cancellationToken: token))),
+        ("ReturnConversionChecks", token => Task.FromResult(ReturnConversionChecks.Run(cancellationToken: token))),
+        ("ReturnConversionRuntimeChecks", token => ReturnConversionRuntimeChecks.Run(cancellationToken: token)),
+        ("NullJoinRuntimeChecks", token => NullJoinRuntimeChecks.Run(cancellationToken: token)),
+        ("CoalescingRuntimeChecks", token => CoalescingRuntimeChecks.Run(cancellationToken: token)),
+        ("NullableReturnChecks", token => Task.FromResult(NullableReturnChecks.Run(cancellationToken: token))),
+        ("NullableReturnRuntimeChecks", token => NullableReturnRuntimeChecks.Run(cancellationToken: token)),
+        ("FixedLambdaChecks", token => Task.FromResult(FixedLambdaChecks.Run(cancellationToken: token))),
+        ("FixedLambdaRuntimeChecks", token => FixedLambdaRuntimeChecks.Run(cancellationToken: token)),
+        ("FixedArgumentChecks", token => Task.FromResult(FixedArgumentChecks.Run(cancellationToken: token))),
+        ("FixedArgumentRuntimeChecks", token => FixedArgumentRuntimeChecks.Run(cancellationToken: token)),
+        ("StorageConversionChecks", token => Task.FromResult(StorageConversionChecks.Run(cancellationToken: token))),
+        ("StorageConversionRuntimeChecks", token => StorageConversionRuntimeChecks.Run(cancellationToken: token)),
+        ("JoinChecks", token => Task.FromResult(JoinChecks.Run(cancellationToken: token))),
+        ("JoinRuntimeChecks", token => JoinRuntimeChecks.Run(cancellationToken: token)),
+        ("LocalFunctionChecks", token => LocalFunctionChecks.Run(cancellationToken: token)),
+        ("ReferenceChecks", token => ReferenceChecks.Run(cancellationToken: token)),
+        ("ExpressionTreeChecks", token => ExpressionTreeChecks.Run(cancellationToken: token)),
+        ("StructuralValueChecks", token => StructuralValueChecks.Run(cancellationToken: token)),
+        ("CollectionExpressionChecks", token => CollectionExpressionChecks.Run(cancellationToken: token)),
+        ("UserOperatorChecks", token => UserOperatorChecks.Run(cancellationToken: token)),
+        ("InterpolationChecks", token => InterpolationChecks.Run(cancellationToken: token)),
+        ("ProtocolEnumerationChecks", token => ProtocolEnumerationChecks.Run(cancellationToken: token)),
+        ("PatternChecks", token => PatternChecks.Run(cancellationToken: token)),
+        ("DynamicChecks", token => DynamicChecks.Run(cancellationToken: token)),
+        ("CallChecks", token => CallChecks.Run(cancellationToken: token)),
+        ("SyntaxChecks", token => SyntaxChecks.Run(cancellationToken: token)),
+        ("FlowChecks", token => FlowChecks.Run(cancellationToken: token)),
+        ("ExitChecks", token => ExitChecks.Run(cancellationToken: token)),
+        ("NullableAsyncChecks", token => NullableAsyncChecks.Run(cancellationToken: token)),
+        ("ResourceChecks", token => ResourceChecks.Run(cancellationToken: token)),
+        ("BuilderLayoutChecks", token => BuilderLayoutChecks.Run(cancellationToken: token)),
+        ("LegacyBuilderLayoutChecks", token => LegacyBuilderLayoutChecks.Run(cancellationToken: token)),
+        ("CustomBuilderChecks", token => CustomBuilderChecks.Run(cancellationToken: token)),
+        ("ConversionChecks", token => ConversionChecks.Run(cancellationToken: token)),
+        ("ConstraintFlowChecks", token => ConstraintFlowChecks.Run(cancellationToken: token)),
+        ("ConstraintNormalizationChecks", token => ConstraintNormalizationChecks.Run(cancellationToken: token)),
+        ("VariantConstraintChecks", token => VariantConstraintChecks.Run(cancellationToken: token)),
+        ("VariantProjectionChecks", token => VariantProjectionChecks.Run(cancellationToken: token)),
+        ("CallerRefinementChecks", token => CallerRefinementChecks.Run(cancellationToken: token)),
+        ("CallerConstraintChecks", token => CallerConstraintChecks.Run(cancellationToken: token)),
+        ("NullableCallerConstraintChecks", token => NullableCallerConstraintChecks.Run(cancellationToken: token)),
+        ("NullableMethodGroupChecks", token => NullableMethodGroupChecks.Run(cancellationToken: token)),
+        ("UntypedCallerChecks", token => Task.FromResult(UntypedCallerChecks.Run(cancellationToken: token))),
+        ("UntypedCallerRuntimeChecks", token => UntypedCallerRuntimeChecks.Run(cancellationToken: token)),
+        ("NullableConstraintChecks", token => NullableConstraintChecks.Run(cancellationToken: token)),
+        ("InterfaceProjectionChecks", token => InterfaceProjectionChecks.Run(cancellationToken: token)),
+        ("DependentBoundChecks", token => DependentBoundChecks.Run(cancellationToken: token)),
+        ("DependentBoundRuntimeChecks", token => DependentBoundRuntimeChecks.Run(cancellationToken: token)),
+        ("DelegateAsyncChecks", token => DelegateAsyncChecks.Run(cancellationToken: token)),
+        ("DelegateRuntimeChecks", token => DelegateRuntimeChecks.Run(cancellationToken: token)),
+        ("ParameterEnumeratorChecks", token => ParameterEnumeratorChecks.Run(cancellationToken: token)),
+        ("EnumerationChecks", token => EnumerationChecks.Run(cancellationToken: token)),
+        ("EnumerationRuntimeChecks", token => EnumerationRuntimeChecks.Run(cancellationToken: token)),
+        ("ControlFlowChecks", token => ControlFlowChecks.Run(cancellationToken: token)),
+        ("ControlFlowRuntimeChecks", token => ControlFlowRuntimeChecks.Run(cancellationToken: token)),
+        ("DeconstructionChecks", token => DeconstructionChecks.Run(cancellationToken: token)),
+        ("DeconstructionRuntimeChecks", token => DeconstructionRuntimeChecks.Run(cancellationToken: token)),
+        ("BindingChecks", token => Task.FromResult(BindingChecks.Run(cancellationToken: token))),
+        ("StorageChecks", token => StorageChecks.Run(cancellationToken: token)),
+        ("CodeFixChecks", token => CodeFixChecks.Run(cancellationToken: token)),
+        ("RecursiveGroupChecks", token => Task.FromResult(RecursiveGroupChecks.Run(cancellationToken: token))),
+        ("RecursiveConversionChecks", token => Task.FromResult(RecursiveConversionChecks.Run(cancellationToken: token))),
+        ("RecursiveGroupCodeFixChecks", token => RecursiveGroupCodeFixChecks.Run(cancellationToken: token)),
+        ("DeclarationChecks", token => DeclarationChecks.Run(cancellationToken: token)),
+        ("CoreChecks", token => Task.FromResult(CoreChecks.Run(cancellationToken: token))),
+    ];
+
+    private static async Task<int> SelfTest(int shard, int shardCount, CancellationToken cancellationToken)
+    {
+        if (shardCount < 1)
+        { throw new ArgumentOutOfRangeException(nameof(shardCount)); }
+        if (shard < 1 || shard > shardCount)
+        { throw new ArgumentOutOfRangeException(nameof(shard)); }
+        var passed = 0;
+        var failed = new List<string>();
+        var selected = SelfTestGroups.Where((_, index) => index % shardCount == shard - 1).ToArray();
+        for (var i = 0; i < selected.Length; i++)
+        {
+            var (name, run) = selected[i];
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var outcome = "passed";
+            try
+            { passed += await run(cancellationToken).ConfigureAwait(false); }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                outcome = "FAILED";
+                failed.Add(name);
+                Program.Log.Error($"FAIL {name}: {exception}");
+            }
+            Program.Log.Info($"GROUP {i + 1}/{selected.Length} {name} {outcome} in {watch.Elapsed.TotalSeconds:F1}s");
+        }
+
+        if (failed.Count != 0)
+        {
+            Program.Log.Error($"{failed.Count} of {selected.Length} groups failed: {string.Join(", ", failed)}");
+            return 1;
+        }
+        Program.Log.Info($"{passed} checks passed in {selected.Length} groups.");
+        return 0;
+    }
+
+    private static async Task<int> InferenceChecks(CancellationToken cancellationToken)
     {
         (string Name, string Source, string Status, string? Signature)[] cases =
         [
@@ -422,95 +555,11 @@ internal static class Program
 
         passed++;
         Program.Log.Info("PASS PolymorphicRuntime");
-        passed += await CompilerPolicyChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await TypeShapeChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await UnsafeChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await NominalIdentityChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await ArrayConstructionChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await PartialMethodChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await PartialContractChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += DefaultValueChecks.Run(cancellationToken);
-        passed += await IndirectStorageChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += InlineArrayChecks.Run(cancellationToken);
-        passed += InlineArrayConversionChecks.Run(cancellationToken);
-        passed += LambdaReceiverChecks.Run(cancellationToken);
-        passed += await LambdaReceiverChecks.RunApplied(cancellationToken).ConfigureAwait(false);
-        passed += QueryChecks.Run(cancellationToken);
-        passed += await QueryRuntimeChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await DefaultValueRuntimeChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += NullJoinChecks.Run(cancellationToken);
-        passed += ConvertedCoalescingChecks.Run(cancellationToken);
-        passed += ReturnConversionChecks.Run(cancellationToken);
-        passed += await ReturnConversionRuntimeChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await NullJoinRuntimeChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await CoalescingRuntimeChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += NullableReturnChecks.Run(cancellationToken);
-        passed += await NullableReturnRuntimeChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += FixedLambdaChecks.Run(cancellationToken);
-        passed += await FixedLambdaRuntimeChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += FixedArgumentChecks.Run(cancellationToken);
-        passed += await FixedArgumentRuntimeChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += StorageConversionChecks.Run(cancellationToken);
-        passed += await StorageConversionRuntimeChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += JoinChecks.Run(cancellationToken);
-        passed += await JoinRuntimeChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await LocalFunctionChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await ReferenceChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await ExpressionTreeChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await StructuralValueChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await CollectionExpressionChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await UserOperatorChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await InterpolationChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await ProtocolEnumerationChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await PatternChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await DynamicChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await (CallChecks.Run(cancellationToken: cancellationToken)).ConfigureAwait(false);
-        passed += await (SyntaxChecks.Run(cancellationToken: cancellationToken)).ConfigureAwait(false);
-        passed += await (FlowChecks.Run(cancellationToken: cancellationToken)).ConfigureAwait(false);
-        passed += await (ExitChecks.Run(cancellationToken: cancellationToken)).ConfigureAwait(false);
-        passed += await NullableAsyncChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await ResourceChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await BuilderLayoutChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await LegacyBuilderLayoutChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await CustomBuilderChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await ConversionChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await ConstraintFlowChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await ConstraintNormalizationChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await VariantConstraintChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await VariantProjectionChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await CallerRefinementChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await CallerConstraintChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await NullableCallerConstraintChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await NullableMethodGroupChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += UntypedCallerChecks.Run(cancellationToken);
-        passed += await UntypedCallerRuntimeChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await NullableConstraintChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await InterfaceProjectionChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await DependentBoundChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await DependentBoundRuntimeChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await DelegateAsyncChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await DelegateRuntimeChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await ParameterEnumeratorChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await EnumerationChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await EnumerationRuntimeChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await ControlFlowChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await ControlFlowRuntimeChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await DeconstructionChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await DeconstructionRuntimeChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += BindingChecks.Run(cancellationToken);
-        passed += await StorageChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await (CodeFixChecks.Run(cancellationToken: cancellationToken)).ConfigureAwait(false);
-        passed += RecursiveGroupChecks.Run(cancellationToken);
-        passed += RecursiveConversionChecks.Run(cancellationToken);
-        passed += await RecursiveGroupCodeFixChecks.Run(cancellationToken).ConfigureAwait(false);
-        passed += await (DeclarationChecks.Run(cancellationToken: cancellationToken)).ConfigureAwait(false);
-        passed += CoreChecks.Run(cancellationToken: cancellationToken);
         if (failures.Count != 0)
         {
             throw new InvalidOperationException(string.Join("\n", failures));
         }
 
-        Program.Log.Info($"{passed} checks passed.");
-        return 0;
+        return passed;
     }
 }

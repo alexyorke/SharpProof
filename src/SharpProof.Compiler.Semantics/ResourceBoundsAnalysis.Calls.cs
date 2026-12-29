@@ -54,8 +54,6 @@ internal sealed partial class ResourceBoundsAnalysis
             (!target.ReturnsVoid && !SupportedType(target.ReturnType)) ||
             target.Parameters.Any(parameter => parameter.RefKind != RefKind.None || !SupportedType(parameter.Type)))
         { return Unknown("UnsupportedCall"); }
-        // A source body alone says nothing about a type initializer that may
-        // run on a call. Do not silently omit those allocations or callbacks.
         if (!target.ContainingType.StaticConstructors.IsEmpty)
         { return Unknown("CallTypeInitializationUnknown"); }
         if (target.DeclaringSyntaxReferences.Length != 1 ||
@@ -74,8 +72,6 @@ internal sealed partial class ResourceBoundsAnalysis
             if (_unknown is not null)
             { return Cost.Zero; }
         }
-        // Bind symbols, not parameter names. Costs of argument evaluation are
-        // charged once above; a callee's repeated uses only read the size.
         foreach (var argument in invocation.Arguments)
         {
             if (argument.Parameter is not { } parameter)

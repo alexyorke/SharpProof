@@ -7,8 +7,6 @@ namespace SharpProof.CodeFixes;
 
 internal static class CodeFixCompilationValidation
 {
-    // A generated type or method can shadow an imported one without
-    // introducing a compiler error. Only bind names the edit introduced.
     internal static async Task<bool> RebindsExistingCodeAsync(Document changed, SyntaxAnnotation marker, CancellationToken cancellationToken)
     {
         changed = changed ?? throw new ArgumentNullException(nameof(changed));
@@ -39,14 +37,10 @@ internal static class CodeFixCompilationValidation
         return false;
     }
 
-    // Compare the complete compilation, including errors introduced in existing
-    // documents by a newly generated declaration. Unrelated existing errors do
-    // not prevent an otherwise safe edit.
     internal static async Task<bool> HasNewErrorsAsync(Project original, Project changed, CancellationToken cancellationToken)
     {
         original = original ?? throw new ArgumentNullException(nameof(original));
         changed = changed ?? throw new ArgumentNullException(nameof(changed));
-        // These fixes apply to C# projects, which always have a compilation.
         var before = (await original.GetCompilationAsync(cancellationToken).ConfigureAwait(false))!;
         var after = (await changed.GetCompilationAsync(cancellationToken).ConfigureAwait(false))!;
         var changes = new Dictionary<DocumentId, ImmutableArray<TextChange>>();

@@ -4,6 +4,8 @@ using SharpProof.Ir;
 
 namespace SharpProof.Worker.Test;
 
+[TestFixture]
+[NonParallelizable]
 internal sealed class ScalarExceptionInitializationReplayTests
 {
     [Test]
@@ -16,8 +18,11 @@ internal sealed class ScalarExceptionInitializationReplayTests
             CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;
             CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
             var (factory, request) = Request(IrHavocOrigin.Approximation, false);
-            var observed = PassiveCallableVcPlan.ObserveScalarExceptionInitialization(factory, request,
-                PassiveCallableVcPlan.ProbeScalarExceptionInitialization);
+            var observed = PassiveCallableVcPlan.ObserveScalarExceptionInitialization(
+                factory,
+                request,
+                PassiveCallableVcPlan.ProbeScalarExceptionInitialization
+            );
             Assert.That(observed, Is.Not.Null);
             Assert.That(observed!.Boolean, Is.False);
         }
@@ -49,6 +54,7 @@ internal sealed class ScalarExceptionInitializationReplayTests
             CultureInfo.CurrentUICulture = previousUi;
             CultureInfo.CurrentCulture = previous;
         }
+
         Assert.That(observed, Is.False);
         Assert.That(culture.Reads, Is.Zero);
     }
@@ -60,12 +66,13 @@ internal sealed class ScalarExceptionInitializationReplayTests
     {
         var (factory, request) = Request(origin, wrongType);
         var invoked = false;
+
         Assert.That(PassiveCallableVcPlan.ObserveScalarExceptionInitialization(factory, request, kind =>
-        {
-            ArgumentNullException.ThrowIfNull(kind);
-            invoked = true;
-            return true;
-        }), Is.Null);
+            {
+                ArgumentNullException.ThrowIfNull(kind);
+                invoked = true;
+                return true;
+            }), Is.Null);
         Assert.That(invoked, Is.False);
     }
 
@@ -76,7 +83,9 @@ internal sealed class ScalarExceptionInitializationReplayTests
     public void UnownedDescriptionsCannotAuthorizeReplay(string description)
     {
         ArgumentNullException.ThrowIfNull(description);
+
         var factory = new IrFactory();
+
         Assert.That(IrOpaqueCallSite.ScalarExceptionInitializationKind(factory, factory.CreateOperation(description)), Is.Null);
     }
 
@@ -84,11 +93,12 @@ internal sealed class ScalarExceptionInitializationReplayTests
     public void DisagreeingObservationCannotAuthorizeReplay()
     {
         var (factory, request) = Request(IrHavocOrigin.Approximation, false);
+
         Assert.That(PassiveCallableVcPlan.ObserveScalarExceptionInitialization(factory, request, kind =>
-        {
-            ArgumentNullException.ThrowIfNull(kind);
-            return false;
-        }), Is.Null);
+            {
+                ArgumentNullException.ThrowIfNull(kind);
+                return false;
+            }), Is.Null);
     }
 
     private static (IrFactory Factory, IrHavocRequest Request) Request(IrHavocOrigin origin, bool wrongType)

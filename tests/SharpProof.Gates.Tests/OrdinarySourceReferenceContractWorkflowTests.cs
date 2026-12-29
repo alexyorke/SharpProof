@@ -2,8 +2,8 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
 using SharpProof.Analyzer;
-using SharpProof.Compiler.Semantics;
 using SharpProof.Attributes;
+using SharpProof.Compiler.Semantics;
 using SharpProof.CompilerArtifact;
 using SharpProof.CompilerCollector;
 using SharpProof.Frontend;
@@ -25,45 +25,72 @@ public sealed class OrdinarySourceReferenceContractWorkflowTests
             """;
         var options = AnalyzerGateHost.ParseOptions.WithPreprocessorSymbols(Contract.ConditionalSymbol);
         var libraryTree = CSharpSyntaxTree.ParseText(librarySource, options, "SourceHelper.cs");
-        var library = AnalyzerGateHost.CreateCompilation(string.Empty,
-                "OrdinarySourceContractLibrary", includeExternalEffectsFixture: false)
-            .RemoveAllSyntaxTrees().AddSyntaxTrees(libraryTree);
+        var library = AnalyzerGateHost
+            .CreateCompilation(string.Empty, "OrdinarySourceContractLibrary", includeExternalEffectsFixture: false)
+            .RemoveAllSyntaxTrees()
+            .AddSyntaxTrees(libraryTree);
         using var image = new MemoryStream();
         var emitted = library.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+
+        CompilationAssert.EmitSucceeded(emitted);
+
         var sourceMethod = library.GetTypeByMetadataName("SourceHelper")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
-        var compilation = AnalyzerGateHost.CreateCompilation("""
-            public static class Caller {
-                public static int Root(int value) => SourceHelper.Target(value);
-            }
-            """, "OrdinarySourceContractCaller", includeExternalEffectsFixture: false)
+        var compilation = AnalyzerGateHost
+            .CreateCompilation(
+                """
+                public static class Caller {
+                    public static int Root(int value) => SourceHelper.Target(value);
+                }
+                """,
+                "OrdinarySourceContractCaller",
+                includeExternalEffectsFixture: false
+            )
             .AddReferences(library.ToMetadataReference());
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        CompilationAssert.NoErrors(compilation);
+
         var method = compilation.GetTypeByMetadataName("SourceHelper")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
+
         Assert.That(SymbolEqualityComparer.Default.Equals(method, sourceMethod), Is.True);
         Assert.That(method.DeclaringSyntaxReferences, Has.Length.EqualTo(1));
         Assert.That(method.DeclaringSyntaxReferences.Single().SyntaxTree, Is.SameAs(libraryTree));
-        Assert.That(method.Parameters.Single().GetAttributes().Single().AttributeClass!.ToDisplayString(),
-            Is.EqualTo("SharpProof.Attributes.PositiveAttribute"));
+        Assert.That(
+            method.Parameters.Single().GetAttributes().Single().AttributeClass!.ToDisplayString(),
+            Is.EqualTo("SharpProof.Attributes.PositiveAttribute")
+        );
+
         var session = new AnalyzerSession(compilation, CompilerConfiguration.AdvisoryAll, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(session.HasPotentialCallPreconditions(method), Is.True);
+
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, method);
         var binding = new TotalContractBinder(compilation, factory).BindTotalRequires(context);
+
         Assert.That(binding.IsSuccess, Is.True, binding.Failure.ToString());
+
         var clause = binding.Clauses.Single();
+
         Assert.That(clause.Kind, Is.EqualTo(BoundContractKind.Requires));
         Assert.That(clause.SourceSyntax, Is.Not.Null);
+
         var syntax = clause.SourceSyntax!;
+
         Assert.That(syntax.SyntaxTree, Is.SameAs(libraryTree));
         Assert.That(compilation.SyntaxTrees.Contains(libraryTree), Is.False);
+
         var span = factory.GetOperationInfo(clause.SourceOperation).SourceSpan!;
+
         Assert.That(span.Document, Is.EqualTo(libraryTree.FilePath));
         Assert.That(span.Start, Is.EqualTo(syntax.Span.Start));
         Assert.That(span.Length, Is.EqualTo(syntax.Span.Length));
+
         var inventory = new ClaimManifestBuilder(compilation).BuildPotentialCallShadow();
+
         Assert.That(inventory.Gaps, Is.Empty);
+
         var owner = inventory.Owners.Single();
+
         Assert.That(owner.DiscoveryComplete, Is.True);
         Assert.That(SymbolEqualityComparer.Default.Equals(owner.Calls.Single().Target, method), Is.True);
 

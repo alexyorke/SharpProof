@@ -1,8 +1,5 @@
 namespace SharpProof.Worker;
 
-// Native checkers decide effect claims over compiler-owned programs.
-// A proof is a complete may-effect summary; a refutation names the first
-// replayed violating site.
 internal static class NativeEffectClaims
 {
     internal static bool IsNative(WorkerEffectContractKind kind)
@@ -19,11 +16,8 @@ internal static class NativeEffectClaims
         System.ArgumentNullException.ThrowIfNull(budgets);
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(entry);
-        // A trusted complete boundary is a declared assumption about a body
-        // SharpProof does not see; it is published as declared.
         var claims = target.EffectClaims.Where(claim => IsNative(claim.ContractKind) &&
             claim.Certainty != WorkerEffectEvidenceCertainty.TrustedCompleteBoundary).ToImmutableArray();
-        // An invalid contract has nothing to verify, whatever the entry.
         bool Invalid(CompilerEffectClaimArtifact claim)
         { return target.Total is { } total && !total.ValidEffectClaimIds.Contains(claim.ClaimId); }
         var invalid = claims.Where(Invalid).Select(claim => Unknown(target, claim.ClaimId, WorkerClaimReason.UnsupportedContract)).ToImmutableArray();
@@ -127,7 +121,6 @@ internal static class NativeEffectClaims
         return Unknown(target, claimId, check.Outcome is RefutedOutcome ? WorkerClaimReason.CounterexampleNotReplayable : check.Reason);
     }
 
-    // Requires clauses are labelled by ordinal in the passive VC.
     internal static ImmutableHashSet<string> UsedAssumptions(CompilerCallablePreparation target, PassiveCallableCheckResult check)
     {
         ArgumentNullException.ThrowIfNull(check);
@@ -152,12 +145,8 @@ internal static class NativeEffectClaims
         return used.ToImmutable();
     }
 
-    // A witness names a source site; a site without a source position (an
-    // inlined metadata body) leaves the claim Unknown.
     private static WorkerEffectViolationWitness? Witness(CompilerCallablePreparation target, PassiveCallableCheckResult check)
     {
-        // A nonlocal field write can refute purity internally even when the
-        // replay cannot attribute a concrete ownership flag to that write.
         if (check is { WriteWitnessRegion: IrWriteRegion.Field, ReceiverWriteWitness: false })
         { return null; }
         var program = (target.Total ?? throw new InvalidOperationException("A refuted native effect claim requires a total callable.")).Program;

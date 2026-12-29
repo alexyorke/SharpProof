@@ -1,8 +1,5 @@
 namespace SharpProof.Worker;
 
-// The cumulative allocation kernel supplies the byte bound separately. This
-// admission establishes closed primitive-array ownership for its transfer to
-// auxiliary/retained upper bounds; each reference use has a local or dominating owned origin.
 internal static class NativeResourceMemoryEnvelope
 {
     internal const string ModelId = "primitive-array-cumulative-envelope-v2";
@@ -23,10 +20,6 @@ internal static class NativeResourceMemoryEnvelope
             { return false; }
         }
         var remaining = ResourceExpression.MaximumNodes;
-        // Dominance proves initialization, not the value's provenance in isolation.
-        // Every defining instruction and every reference operand is checked below.
-        // With no borrowed reference inputs or external stores, induction over
-        // execution therefore keeps every admitted reference null or locally owned.
         var origins = ReferenceDefinitions(program, ref remaining, cancellation);
         foreach (var block in program.Blocks)
         {
@@ -125,7 +118,6 @@ internal static class NativeResourceMemoryEnvelope
         program = ArgumentNullGuard.NotNull(program, nameof(program));
         RepositoryParameterGuard.ThrowIfInvalid(origin.IsDefault, nameof(origin));
         RepositoryParameterGuard.ThrowIfInvalid(use.IsDefault, nameof(use));
-        // A path from entry to the use that avoids the origin disproves dominance.
         var pending = new Stack<IrBlockId>();
         var visited = new HashSet<IrBlockId>();
         pending.Push(program.Entry);
@@ -139,8 +131,6 @@ internal static class NativeResourceMemoryEnvelope
             { continue; }
             if (block == use)
             { return false; }
-            // IrBasicBlock admits only the closed IIrTerminator implementations;
-            // each has an initialized successor set, including terminal exits.
             var successors = IrInstructionFacts.TryGetSuccessors(program.GetBlock(block).Terminator)!.Value;
             if (successors.First is { } first)
             { pending.Push(first); }

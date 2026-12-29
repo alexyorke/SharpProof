@@ -1,6 +1,6 @@
 using NUnit.Framework;
-using SharpProof.Ir;
 using SharpProof.CompilerArtifact;
+using SharpProof.Ir;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -20,10 +20,20 @@ internal sealed partial class NativeResourceContractTests
     public async Task LifetimeContractsBindNativeBoundsAndModelProvenance(int metric, string body, int upper)
     {
         ArgumentNullException.ThrowIfNull(body);
-        var source = "using SharpProof.Attributes; public static class C { " +
-            $"[ResourceUpperBound((ResourceMetric){metric}, {upper})] public static int[] Target() {{ {body} }} }}";
+
+        var source =
+            "using SharpProof.Attributes; public static class C { "
+            + $"[ResourceUpperBound((ResourceMetric){metric}, {upper})] public static int[] Target() {{ {body} }} }}";
         var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
-        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
         Assert.That(result.ResourceBound!.Metric, Is.EqualTo((WorkerResourceMetric)metric));
         Assert.That(result.ResourceBound.CostModel, Is.EqualTo(WorkerResourceModels.LifetimeCostModel));
@@ -44,10 +54,20 @@ internal sealed partial class NativeResourceContractTests
     public async Task LifetimeUnknownCasesHaveNoPartialNumbersOrUsedAssumptions(int metric, string body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        var source = "using SharpProof.Attributes; public static class C { " +
-            $"[ResourceUpperBound((ResourceMetric){metric}, 1000)] public static int[] Target(int n, int[] input) {{ {body} }} }}";
+
+        var source =
+            "using SharpProof.Attributes; public static class C { "
+            + $"[ResourceUpperBound((ResourceMetric){metric}, 1000)] public static int[] Target(int n, int[] input) {{ {body} }} }}";
         var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
-        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
         Assert.That(result.ResourceBound!.InferredUpperBound, Is.Null);
         Assert.That(result.ResourceBound.ObservedLowerBound, Is.Null);
@@ -60,11 +80,20 @@ internal sealed partial class NativeResourceContractTests
     [TestCase(6)]
     public async Task LifetimeContractsRejectUnboundLayoutEvidence(int metric)
     {
-        var source = "using SharpProof.Attributes; public static class C { " +
-            $"[ResourceUpperBound((ResourceMetric){metric}, 1000)] public static int[] Target() => new int[1]; }}";
+        var source =
+            "using SharpProof.Attributes; public static class C { "
+            + $"[ResourceUpperBound((ResourceMetric){metric}, 1000)] public static int[] Target() => new int[1]; }}";
         var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
         target = target with { Compilation = target.Compilation with { ResourceTargetPlatform = "AnyCpu" } };
-        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
         Assert.That(result.ResourceBound!.UnknownReason, Is.EqualTo("ResourceLayoutAssumptionsNotBound"));
         Assert.That(result.ResourceBound.MetadataAssumptions, Is.Empty);
@@ -74,10 +103,19 @@ internal sealed partial class NativeResourceContractTests
     [TestCase(6)]
     public async Task LifetimeViolationsRequireCompletedConcreteReplay(int metric)
     {
-        var source = "using SharpProof.Attributes; public static class C { " +
-            $"[ResourceUpperBound((ResourceMetric){metric}, 0)] public static int[] Target() {{ var dead = new int[1]; return new int[3]; }} }}";
+        var source =
+            "using SharpProof.Attributes; public static class C { "
+            + $"[ResourceUpperBound((ResourceMetric){metric}, 0)] public static int[] Target() {{ var dead = new int[1]; return new int[3]; }} }}";
         var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
-        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
         Assert.That(result.ResourceBound!.UnknownReason, Is.Null);
         Assert.That(result.ResourceBound.InferredUpperBound, Is.Null);
@@ -85,40 +123,68 @@ internal sealed partial class NativeResourceContractTests
         Assert.That(result.ResourceBound.MetadataAssumptions, Has.Length.EqualTo(1));
         Assert.That(result.EffectWitness!.Detail, Does.Contain("completed execution"));
     }
+
     [TestCase(5, 0)]
     [TestCase(6, 32)]
     public async Task LifetimeProofDoesNotRequireACumulativeProgram(int metric, int upper)
     {
-        var source = "using SharpProof.Attributes; public static class C { " +
-            $"[ResourceUpperBound((ResourceMetric){metric}, {upper})] public static int[] Target() {{ var size=1; return new int[size]; }} }}";
+        var source =
+            "using SharpProof.Attributes; public static class C { "
+            + $"[ResourceUpperBound((ResourceMetric){metric}, {upper})] public static int[] Target() {{ var size=1; return new int[size]; }} }}";
         var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
+
         Assert.That(target.ResourceProgram, Is.Null);
-        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
-        Assert.That(result.ResourceBound!.InferredUpperBound, Is.EqualTo(upper.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        Assert.That(
+            result.ResourceBound!.InferredUpperBound,
+            Is.EqualTo(upper.ToString(System.Globalization.CultureInfo.InvariantCulture))
+        );
         Assert.That(result.ResourceBound.MetadataAssumptions, Has.Length.EqualTo(1));
     }
 
     [Test]
     public async Task LifetimeContractsComposeWithCumulativeBytesWithoutMixingModels()
     {
-        var source = "using SharpProof.Attributes; public static class C { " +
-            "[ResourceUpperBound(ResourceMetric.AllocatedBytes,72)] " +
-            "[ResourceUpperBound(ResourceMetric.PeakAuxiliaryBytes,32)] " +
-            "[ResourceUpperBound(ResourceMetric.RetainedBytes,40)] " +
-            "public static int[] Target() { var dead=new int[1]; return new int[3]; } }";
+        var source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[ResourceUpperBound(ResourceMetric.AllocatedBytes,72)] "
+            + "[ResourceUpperBound(ResourceMetric.PeakAuxiliaryBytes,32)] "
+            + "[ResourceUpperBound(ResourceMetric.RetainedBytes,40)] "
+            + "public static int[] Target() { var dead=new int[1]; return new int[3]; } }";
         var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
-        var results = await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken);
+        var results = await NativeEffectClaims.VerifyAsync(
+            target,
+            CallableEntryFeasibility.Feasible,
+            new WorkerBudgets(),
+            TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(results, Has.Length.EqualTo(3));
         foreach (var result in results)
         {
             Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
-            Assert.That(result.ResourceBound!.CostModel, Is.EqualTo(result.ResourceBound.Metric == WorkerResourceMetric.AllocatedBytes
-                ? WorkerResourceModels.AllocationCostModel : WorkerResourceModels.LifetimeCostModel));
+            Assert.That(
+                result.ResourceBound!.CostModel,
+                Is.EqualTo(
+                    result.ResourceBound.Metric == WorkerResourceMetric.AllocatedBytes
+                        ? WorkerResourceModels.AllocationCostModel
+                        : WorkerResourceModels.LifetimeCostModel
+                )
+            );
             Assert.That(result.ResourceBound.MetadataAssumptions, Has.Length.EqualTo(1));
         }
-        Assert.That(results.Select(static result => result.ResourceBound!.InferredUpperBound),
-            Is.EquivalentTo(LifetimeExpectedBounds));
+
+        Assert.That(results.Select(static result => result.ResourceBound!.InferredUpperBound), Is.EquivalentTo(LifetimeExpectedBounds));
     }
 
     [TestCase(5)]
@@ -129,30 +195,47 @@ internal sealed partial class NativeResourceContractTests
         {
             Metric = (WorkerResourceMetric)metric,
             CostModel = WorkerResourceModels.LifetimeCostModel,
-            UpperBound = ResourceExpressionCodec.Encode(ResourceExpression.Zero, TestContext.CurrentContext.CancellationToken)
+            UpperBound = ResourceExpressionCodec.Encode(ResourceExpression.Zero, TestContext.CurrentContext.CancellationToken),
         };
+
         Assert.That(WorkerProtocolMetadata.HasValidResourceConstraint(WorkerEffectContractKind.ResourceUpperBound, constraint), Is.True);
         constraint = constraint with { CostModel = WorkerResourceModels.AllocationCostModel };
+
         Assert.That(WorkerProtocolMetadata.HasValidResourceConstraint(WorkerEffectContractKind.ResourceUpperBound, constraint), Is.False);
         constraint = constraint with { CostModel = WorkerResourceModels.CostModel };
+
         Assert.That(WorkerProtocolMetadata.HasValidResourceConstraint(WorkerEffectContractKind.ResourceUpperBound, constraint), Is.False);
     }
+
     [TestCase("Contract.Requires(false);", false)]
     [TestCase("Contract.Requires(n < 0 && n > 0);", false)]
     [TestCase("Contract.Requires(n == 37);", true)]
     public async Task LifetimeReplayValidatesRequiresAndSolverSuppliedEntries(string requires, bool violation)
     {
         ArgumentNullException.ThrowIfNull(requires);
-        var source = "using SharpProof.Attributes; public static class C { " +
-            "[ResourceUpperBound(ResourceMetric.RetainedBytes,0)] public static int[] Target(int n) { " +
-            requires + " return new int[3]; } }";
+
+        var source =
+            "using SharpProof.Attributes; public static class C { "
+            + "[ResourceUpperBound(ResourceMetric.RetainedBytes,0)] public static int[] Target(int n) { "
+            + requires
+            + " return new int[3]; } }";
         var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
-        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
         if (violation)
         {
             Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.ResourceBound?.UnknownReason);
             Assert.That(result.ResourceBound!.ObservedLowerBound, Is.EqualTo("40"));
-            Assert.That(result.Model.Any(static value => value is not null && value.Variable == "parameter:0" && value.Value == "37"), Is.True);
+            Assert.That(
+                result.Model.Any(static value => value is not null && value.Variable == "parameter:0" && value.Value == "37"),
+                Is.True
+            );
         }
         else
         {

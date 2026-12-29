@@ -84,8 +84,6 @@ internal sealed class PassiveCallableVcPlan
         { RequireModel = !proofOnly };
     }
 
-    // Each check that an assumed loop invariant holds on an edge into its
-    // header, with the invariant's ordinal.
     internal ImmutableArray<(int Invariant, VerificationQuery Query)> InvariantQueries(bool proofOnly = false)
     {
         return [.. _checkpoints.Select(checkpoint => (checkpoint.Ordinal, new VerificationQuery(Factory, _entry.AddRange(checkpoint.Facts),
@@ -94,7 +92,6 @@ internal sealed class PassiveCallableVcPlan
         { RequireModel = !proofOnly }))];
     }
 
-    // Every invariant checkpoint at once: one query when they all hold.
     internal VerificationQuery AllInvariantsQuery()
     {
         IrTerm goal = Factory.Boolean(true);
@@ -123,8 +120,6 @@ internal sealed class PassiveCallableVcPlan
                 ProofDiagnosticKind.Precondition, new SourceLocationId(ordinal)), _entryParameters))];
     }
 
-    // One occurrence, for a plan with assumed loop invariants. A plan whose
-    // occurrences differ from the expected count proves nothing.
     internal VerificationQuery CallPreconditionQuery(int ordinal, int occurrence, int occurrences)
     {
 #if NET8_0_OR_GREATER
@@ -182,8 +177,6 @@ internal sealed class PassiveCallableVcPlan
 
     internal CallableReplayContext NormalCompletionReplay()
     {
-        // A false owned postcondition makes an actual normal return the only
-        // accepted counterexample. The kernel still validates every SSA fact.
         return CreateReplay(Factory.Boolean(false), Factory.Boolean(true));
     }
 
@@ -214,8 +207,6 @@ internal sealed class PassiveCallableVcPlan
         { RequireModel = !proofOnly };
     }
 
-    // No reachable site uses a disallowed capability: a lock synchronizes, and
-    // an opaque call uses its specified capabilities.
     internal VerificationQuery CapabilityQuery(bool synchronizationAllowed, Func<IrOpaqueCallEffects, bool> callViolates, bool proofOnly = false)
     {
         ArgumentNullGuard.NotNull(callViolates, nameof(callViolates));
@@ -226,8 +217,6 @@ internal sealed class PassiveCallableVcPlan
         { RequireModel = !proofOnly };
     }
 
-    // An effect summary forbids reachable writes, reads, locks and calls whose
-    // effects it does not declare.
     internal VerificationQuery EffectSiteQuery(Func<IrWriteRegion, bool, bool> writeViolates, bool readsViolate, bool locksViolate,
         Func<IrOpaqueCallEffects, bool> callViolates, bool proofOnly = false)
     {
@@ -255,9 +244,6 @@ internal sealed class PassiveCallableVcPlan
         { RequireModel = !proofOnly };
     }
 
-    // Witness search may ignore later facts: a concretely replayed write is
-    // already observable before the rest of the method executes. This query
-    // cannot establish purity, even when the first write is unreachable.
     internal VerificationQuery? FirstPurityPrefixQuery()
     {
         foreach (var write in _writes)
@@ -327,8 +313,6 @@ internal sealed class PassiveCallableVcPlan
         }, cancellationToken);
     }
 
-    // Purity witness replay has a receiver-ownership policy of its own;
-    // general effect replay continues to observe every successful store.
     internal IrProgramExecutionResult ReplayPurityEffects(ImmutableDictionary<IrVarId, IrValue> inputs,
         Action<IrWriteInstruction, bool> writeObserver, Action<IrLockInstruction, bool> lockObserver,
         Action<IrAssignInstruction, IrValue, bool> assignmentObserver, CancellationToken cancellationToken)
@@ -453,14 +437,12 @@ internal sealed class PassiveCallableVcPlan
             throw new ArgumentOutOfRangeException(nameof(kind));
         }
 #endif
-        // Observe this exact scalar fault without executing user culture
-        // callbacks or switching locale to manufacture a replay witness.
+        
         var ui = System.Globalization.CultureInfo.CurrentUICulture;
         var culture = System.Globalization.CultureInfo.CurrentCulture;
         if (ui.GetType() != typeof(System.Globalization.CultureInfo) || culture.GetType() != typeof(System.Globalization.CultureInfo) ||
             ui.Name.Length != 0 || culture.Name.Length != 0)
         { return false; }
-        // The call throws; a value would mean the fault was not observed.
         try
         { return Math.Abs(int.MinValue) == 0; }
         catch (OverflowException exception)
@@ -484,8 +466,6 @@ internal sealed class PassiveCallableVcPlan
         { return null; }
         if (observation == null)
         { return null; }
-        // The Boolean certifies that this replay can expose an extra framework
-        // lock event. False does not assert absence of other framework effects.
         if (type == factory.BooleanType)
         { return factory.CreateBooleanValue(observation.Synchronization != null); }
         return observation.Synchronization is { } synchronization ? factory.CreateReferenceValue(type, synchronization) : null;
@@ -525,10 +505,6 @@ internal sealed class PassiveCallableVcPlan
     internal static object? ObserveResourceLockModule(Guid module, Func<object?> observe)
     {
         ArgumentNullException.ThrowIfNull(observe);
-        // Audited .NET 10.0.16 linux-amd64 CoreLib. For nonempty resource keys,
-        // SR.InternalGetResourceString enters SR._lock before all culture calls.
-        // Other modules retain the existing normal-completion replay projection
-        // but cannot certify this additional synchronization witness.
         return module == new Guid("dfa0074b-07cb-47a4-91f7-a52720081e9c") ? observe() : null;
     }
 
@@ -555,15 +531,11 @@ internal sealed class PassiveCallableVcPlan
         ArgumentNullException.ThrowIfNull(kind);
         if (!IrOpaqueCallSite.IsExceptionInitializationKind(kind))
         { throw new ArgumentOutOfRangeException(nameof(kind)); }
-        // Only the actual invariant, non-derived culture context is eligible.
-        // No locale switch, satellite loading, user culture or arbitrary format
-        // argument is executed to manufacture replay authority.
         var ui = System.Globalization.CultureInfo.CurrentUICulture;
         var culture = System.Globalization.CultureInfo.CurrentCulture;
         if (ui.GetType() != typeof(System.Globalization.CultureInfo) || culture.GetType() != typeof(System.Globalization.CultureInfo) ||
             ui.Name.Length != 0 || culture.Name.Length != 0)
         { return false; }
-#pragma warning disable CA2208 // Observe exact parameterless runtime APIs, rather than validating this helper's arguments.
         Exception probe = kind switch
         {
             "Argument" => new ArgumentException(),
@@ -580,10 +552,8 @@ internal sealed class PassiveCallableVcPlan
             "ObjectDisposedName" => new ObjectDisposedException(nameof(kind)),
             "Aggregate" => new AggregateException(),
             "AggregateNull" => new AggregateException((string?)null),
-            // The whitelist above leaves only KeyNotFoundNull here.
             _ => new KeyNotFoundException((string?)null)
         };
-#pragma warning restore CA2208
         return probe.GetType().Assembly == typeof(Exception).Assembly;
     }
 
@@ -611,8 +581,6 @@ internal sealed class PassiveCallableVcPlan
         if (primitive is not ("System_Boolean" or "System_SByte" or "System_Byte" or "System_Int16" or "System_UInt16" or
             "System_Char" or "System_Int32" or "System_UInt32" or "System_Int64" or "System_UInt64"))
         { throw new ArgumentOutOfRangeException(nameof(primitive)); }
-        // Fixed CoreLib overloads only. Initialization is actually completed
-        // before observing a legitimate already-initialized normal replay state.
         System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(Convert).TypeHandle);
         return primitive switch
         {
@@ -667,8 +635,6 @@ internal sealed class PassiveCallableVcPlan
 
     private static bool ObserveDictionary<T>() where T : struct
     {
-        // This helper is reached only through the fixed primitive switch above.
-        // Observe real CoreLib operations before certifying a warmed normal path.
         var probe = new Dictionary<T, int>();
         probe.Add(default, 1);
         probe[default] = 2;
@@ -714,7 +680,6 @@ internal sealed class PassiveCallableVcPlan
     internal static object ReadDefaultComparer(string primitive)
     {
         ArgumentNullException.ThrowIfNull(primitive);
-        // Fixed CoreLib getters only: never invoke a user type or callback.
         return primitive switch
         {
             "System_SByte" => Comparer<sbyte>.Default,
@@ -735,10 +700,6 @@ internal sealed class PassiveCallableVcPlan
         if (_locks.IsEmpty)
         { return goal; }
         return Factory.Binary(IrBinaryOperator.AndAlso, goal,
-            // The owned resource event describes only a completed framework
-            // critical section. Its remaining callback/runtime effects are
-            // already represented by the constructor's conservative call path.
-            // Ordinary source locks still block proofs past synchronization.
             EffectGoalBuilder.NoReachableSites(Factory, _locks.Where(synchronization =>
                 IrOpaqueCallSite.ExceptionResourceLockKind(Factory, synchronization.Site) == null).Select(synchronization => synchronization.Reach)));
     }

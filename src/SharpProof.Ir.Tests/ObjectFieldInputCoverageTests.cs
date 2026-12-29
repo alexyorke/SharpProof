@@ -26,6 +26,7 @@ public sealed class ObjectFieldInputCoverageTests
     public void OperationsRejectAFieldInputWithTheWrongValueType(string scenario)
     {
         ArgumentNullException.ThrowIfNull(scenario);
+
         var factory = new IrFactory();
         var sequenceType = factory.GetOrCreateSequenceType(factory.IntegerType);
         var owner = factory.CreateVariable("owner", factory.ObjectType);
@@ -34,10 +35,9 @@ public sealed class ObjectFieldInputCoverageTests
             "boolean not" or "and left" or "and right" or "or left" or "or right" or "conditional" => factory.BooleanType,
             "string equality left" or "string equality right" or "string concat left" or "string concat right" => factory.StringType,
             "length" or "sequence receiver" => sequenceType,
-            _ => factory.IntegerType
+            _ => factory.IntegerType,
         };
-        var field = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType,
-            "field:Value", fieldType, isStatic: false);
+        var field = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType, "field:Value", fieldType, isStatic: false);
         var fieldRead = factory.PureOpaque(field, factory.Variable(owner));
         var input = fieldType == factory.BooleanType ? factory.CreateIntegerValue(1) : factory.CreateBooleanValue(true);
         var state = new IrObjectState().WithField(field, input);
@@ -74,7 +74,7 @@ public sealed class ObjectFieldInputCoverageTests
                 "conditional" => factory.Conditional(fieldRead, factory.Integer(1), factory.Integer(2)),
                 "length" => factory.Length(fieldRead),
                 "sequence receiver" => factory.SequenceAccess(fieldRead, factory.Integer(0)),
-                _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+                _ => throw new ArgumentOutOfRangeException(nameof(scenario)),
             };
         }
 

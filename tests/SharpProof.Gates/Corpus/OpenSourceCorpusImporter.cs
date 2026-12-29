@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -19,9 +18,6 @@ internal sealed record OpenSourceCorpusImportPlan(
     public ImmutableArray<CorpusFileUpdate> Updates { get; init; } = Updates.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(Updates)) : Updates;
 }
 
-// Imports one reviewed upstream source from Corpus/sources.json into the
-// checked-in manifest. Other sources, and the IDs of methods that stay
-// selected, are preserved; new methods are appended.
 internal static class OpenSourceCorpusImporter
 {
     internal const string SourceEnvironmentVariable =
@@ -67,13 +63,6 @@ internal static class OpenSourceCorpusImporter
             .ConfigureAwait(false);
     }
 
-    // A draft import writes newly selected methods with Unspecified support
-    // and their observed verdicts so a reviewer can label each one; the
-    // catalog rejects the manifest until every label is set.
-    [SuppressMessage(
-        "Globalization",
-        "CA1308:Normalize strings to uppercase",
-        Justification = "Checked-in corpus manifests publish SHA-256 values in lowercase hexadecimal.")]
     internal static async Task<OpenSourceCorpusImportPlan> PrepareAsync(
         string repositoryRoot,
         string upstreamRoot,
@@ -112,7 +101,7 @@ internal static class OpenSourceCorpusImporter
                 ["config", "--get", "remote.origin.url"],
                 cancellationToken)
             .ConfigureAwait(false);
-        var configuration = LoadSources(repositoryRoot);
+        var configuration = await LoadSourcesAsync(repositoryRoot, cancellationToken).ConfigureAwait(false);
         var source = configuration.Sources.FirstOrDefault(candidate => string.Equals(
                 NormalizeRepositoryUrl(remote),
                 candidate.Repository,
@@ -158,7 +147,7 @@ internal static class OpenSourceCorpusImporter
                 source,
                 cancellationToken)
             .ConfigureAwait(false);
-        var existing = LoadExisting(corpusDirectory);
+        var existing = await LoadExistingAsync(corpusDirectory, cancellationToken).ConfigureAwait(false);
         var manifestSource = new OpenSourceCorpusSource(
             source.Id,
             source.Repository,
@@ -172,8 +161,6 @@ internal static class OpenSourceCorpusImporter
         };
         var merged = Merge(existing, manifestSource, files, candidates, source.MethodQuota);
 
-        // Observe only the imported source; other sources keep their
-        // reviewed expectations untouched.
         var imported = merged.Methods
             .Where(method => string.Equals(method.SourceId, source.Id, StringComparison.Ordinal))
             .ToImmutableArray();
@@ -224,7 +211,7 @@ internal static class OpenSourceCorpusImporter
         return new OpenSourceCorpusImportPlan(document, updates.ToImmutable());
     }
 
-    internal static OpenSourceCorpusSourcesDocument LoadSources(string repositoryRoot)
+    internal static async Task<OpenSourceCorpusSourcesDocument> LoadSourcesAsync(string repositoryRoot, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(repositoryRoot);
         var path = OpenSourceCorpusCatalog.GetSourcesConfigPath(repositoryRoot);
@@ -235,7 +222,7 @@ internal static class OpenSourceCorpusImporter
         }
 
         var document = JsonSerializer.Deserialize<OpenSourceCorpusSourcesDocument>(
-                File.ReadAllText(path),
+                await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false),
                 ConfigJsonOptions) ??
             throw new InvalidDataException("The OSS corpus source configuration is empty.");
         ValidateSources(document);
@@ -334,11 +321,6 @@ internal static class OpenSourceCorpusImporter
             !path.Any(char.IsControl);
     }
 
-    // The copy lives at third-party/<source-id>/<upstream path>.
-    [SuppressMessage(
-        "Globalization",
-        "CA1308:Normalize strings to uppercase",
-        Justification = "Checked-in corpus manifests publish SHA-256 values in lowercase hexadecimal.")]
     private static async Task<OpenSourceCorpusNoticeFile> CopyReviewedFileAsync(
         string upstreamRoot,
         string corpusDirectory,
@@ -363,7 +345,6 @@ internal static class OpenSourceCorpusImporter
         return new OpenSourceCorpusNoticeFile(relative, reviewed.Sha256);
     }
 
-    // Returns the normalized copy whose hash the reviewer recorded.
     internal static string ValidateReviewedUpstreamFile(
         string sourceId,
         OpenSourceCorpusUpstreamFile reviewed,
@@ -386,7 +367,7 @@ internal static class OpenSourceCorpusImporter
         return content;
     }
 
-    private static OpenSourceCorpusDocument? LoadExisting(string corpusDirectory)
+    private static async Task<OpenSourceCorpusDocument?> LoadExistingAsync(string corpusDirectory, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(corpusDirectory);
         var manifestPath = Path.Combine(corpusDirectory, "oss-methods.json");
@@ -396,16 +377,13 @@ internal static class OpenSourceCorpusImporter
         }
 
         var existing = JsonSerializer.Deserialize<OpenSourceCorpusDocument>(
-            File.ReadAllText(manifestPath),
+            await File.ReadAllTextAsync(manifestPath, cancellationToken).ConfigureAwait(false),
             JsonOptions) ?? throw new InvalidDataException(
             "The existing OSS corpus manifest is empty.");
         _ = CorpusInputParsers.ReadExistingSupport(existing);
         return existing;
     }
 
-    // Replaces one source's entry and files. Its methods that are still
-    // candidates keep their order, support, and (absent removals) IDs; new
-    // selections fill the quota and are appended.
     internal static OpenSourceCorpusDocument Merge(
         OpenSourceCorpusDocument? existing,
         OpenSourceCorpusSource source,
@@ -486,8 +464,6 @@ internal static class OpenSourceCorpusImporter
             ordered);
     }
 
-    // Lists every tracked C# file under the roots (less excludes) at the
-    // pinned commit, and the methods the gate can instrument.
     internal static async Task<(
         ImmutableArray<OpenSourceCorpusFile> Files,
         ImmutableArray<ImportCandidate> Candidates)> DiscoverSourcesAsync(
@@ -570,7 +546,6 @@ internal static class OpenSourceCorpusImporter
                      .Where(path => !IsExcluded(source.Excludes, path))
                      .OrderBy(static path => path, StringComparer.Ordinal))
         {
-            // A byte-order mark is encoding, not source text.
             var content = OpenSourceCorpusCatalog.NormalizeLineEndings(
                 Encoding.UTF8.GetString(
                     (await ReadGitBlobAsync(
@@ -586,7 +561,6 @@ internal static class OpenSourceCorpusImporter
         return files.ToImmutable();
     }
 
-    // An exclude names a file or, with a trailing slash, a directory.
     private static bool IsExcluded(ImmutableArray<string> excludes, string path)
     {
         System.ArgumentNullException.ThrowIfNull(path);
@@ -617,8 +591,6 @@ internal static class OpenSourceCorpusImporter
     {
         RepositoryParameterGuard.RequireInitialized(candidates.IsDefault, nameof(candidates), "Array must be initialized.");
         ValidateCapacity(count);
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1512:Use ArgumentOutOfRangeException throw helper",
-            Justification = "Preserve the former builder's capacity exception without an ActualValue.")]
         static void ValidateCapacity(int capacity)
         {
             if (capacity < 0)
@@ -636,7 +608,6 @@ internal static class OpenSourceCorpusImporter
         return selected;
     }
 
-    // Round-robin across source files, in path order, so no file dominates.
     private static ImmutableArray<ImportCandidate> SelectRoundRobin(
         ImmutableArray<ImportCandidate> candidates,
         int count)
@@ -758,14 +729,11 @@ internal static class OpenSourceCorpusImporter
             {
                 GateProcess.KillTree(process);
 
-                // Reap the killed process even when the caller canceled.
                 var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(GateProcess.CleanupTimeoutSeconds));
                 try
                 {
-#pragma warning disable SPINT003
                     await process.WaitForExitAsync(cleanup.Token)
                         .ConfigureAwait(false);
-#pragma warning restore SPINT003
                 }
                 finally
                 {

@@ -11,16 +11,17 @@ internal static class CorpusCatalog
     } =
         [.. Enum.GetValues<CorpusVariant>()];
 
-    public static ImmutableArray<CorpusCase> CreateCases()
+    public static Task<ImmutableArray<CorpusCase>> CreateCasesAsync(CancellationToken cancellationToken)
     {
-        return CreateCases(RepositoryLayout.FindRoot());
+        return CreateCasesAsync(RepositoryLayout.FindRoot(), cancellationToken);
     }
 
-    public static ImmutableArray<CorpusCase> CreateCases(
-        string repositoryRoot)
+    public static async Task<ImmutableArray<CorpusCase>> CreateCasesAsync(
+        string repositoryRoot,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repositoryRoot);
-        return CreateCases(OpenSourceCorpusCatalog.Load(repositoryRoot));
+        return CreateCases(await OpenSourceCorpusCatalog.LoadAsync(repositoryRoot, cancellationToken).ConfigureAwait(false));
     }
 
     internal static ImmutableArray<CorpusCase> CreateCases(
@@ -281,9 +282,6 @@ internal static class CorpusCatalog
         var cases = ImmutableArray.CreateBuilder<CorpusCase>(Variants.Length);
         var baseline = CreateCase(seed, CorpusVariant.Baseline);
         cases.Add(baseline);
-        // Alpha-renaming is meaningful only when the seed actually contains
-        // contract formals. Do not spend a metamorphic slot on an identical
-        // source (effect seeds otherwise produced duplicate cases).
         foreach (var variant in Variants)
         {
             if (variant == CorpusVariant.Baseline)

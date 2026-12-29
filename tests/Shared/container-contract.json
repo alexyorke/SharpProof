@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 3,
+  "contractVersion": 2,
+  "platform": "linux/amd64",
+  "dotnetSdkVersion": "10.0.405",
+  "dotnetMinimumSdkVersion": "9.0.321",
+  "dotnetMinimumSdkFrameworkVersion": "8.0.34",
+  "dotnetTestRuntimeVersion": "8.0.34",
+  "dotnetBaseImage": "mcr.microsoft.com/dotnet/sdk:10.0.405-noble",
+  "dotnetBaseImageDigest": "sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd",
+  "powershellVersionLine": "7.5",
+  "powershellArchiveSha256": "db85ae1f45005ffd20e456890585167257151fa99406ccd7ab344f7cf3a766fd",
+  "z3Version": "4.12.2",
+  "z3LibraryBytes": 30481648,
+  "z3LibrarySha256": "5ba701bbb32fc0923ee98b4adb1b246f7ef60c30fa62065514d8099955678101",
+  "verifierPackageId": "SharpProof.Verifier"
+}

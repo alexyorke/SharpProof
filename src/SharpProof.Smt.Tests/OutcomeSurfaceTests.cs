@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+
 namespace SharpProof.Smt.Test;
 
 [TestFixture]
@@ -25,7 +26,9 @@ public sealed class OutcomeSurfaceTests
         {
             var key = value.ToString();
             if (actual.ContainsKey(key))
-            { throw new ArgumentException(nameof(value)); }
+            {
+                throw new ArgumentException(nameof(value));
+            }
             actual.Add(key, (int)value);
         }
 

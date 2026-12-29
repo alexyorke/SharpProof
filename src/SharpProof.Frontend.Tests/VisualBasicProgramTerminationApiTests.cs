@@ -14,27 +14,46 @@ public sealed class VisualBasicProgramTerminationApiTests
 {
     [TestCase(true)]
     [TestCase(false)]
-    public void ProgramTerminationIsRejectedAndFiniteReturnRemainsExact(bool terminate)
+    public async Task ProgramTerminationIsRejectedAndFiniteReturnRemainsExact(bool terminate)
     {
         var statement = terminate ? "End" : "Return";
-        var source = "Public Class Subject\nPublic Shared Sub Target()\n" + statement + "\nEnd Sub\nPublic Shared Sub Main()\nEnd Sub\nEnd Class";
+        var source =
+            "Public Class Subject\nPublic Shared Sub Target()\n" + statement + "\nEnd Sub\nPublic Shared Sub Main()\nEnd Sub\nEnd Class";
         var tree = VisualBasicSyntaxTree.ParseText(source, path: "termination-" + statement + ".vb");
-        var compilation = VisualBasicCompilation.Create("Termination_" + statement, [tree], TestMetadataReferences.Platform,
-            new VisualBasicCompilationOptions(OutputKind.ConsoleApplication, optionStrict: OptionStrict.On,
-                optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var compilation = VisualBasicCompilation.Create(
+            "Termination_" + statement,
+            [tree],
+            TestMetadataReferences.Platform,
+            new VisualBasicCompilationOptions(
+                OutputKind.ConsoleApplication,
+                optionStrict: OptionStrict.On,
+                optimizationLevel: OptimizationLevel.Release
+            )
+        );
+
+        CompilationAssert.NoErrors(compilation);
+
         using var image = new MemoryStream();
+
         Assert.That(compilation.Emit(image).Success, Is.True);
+
         var model = compilation.GetSemanticModel(tree);
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>()
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodBlockSyntax>()
             .Single(block => block.SubOrFunctionStatement.Identifier.ValueText == "Target");
         var graph = ControlFlowGraph.Create(declaration, model)!;
         var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
+
         Assert.That(target.ReturnsVoid, Is.True);
         Assert.That(graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(compilation));
         Assert.That(graph.OriginalOperation.Descendants().OfType<IEndOperation>().Count(), Is.EqualTo(terminate ? 1 : 0));
-        var terminationEdges = graph.Blocks.Select(block => block.FallThroughSuccessor)
-            .Where(edge => edge?.Semantics == ControlFlowBranchSemantics.ProgramTermination).ToImmutableArray();
+
+        var terminationEdges = graph
+            .Blocks.Select(block => block.FallThroughSuccessor)
+            .Where(edge => edge?.Semantics == ControlFlowBranchSemantics.ProgramTermination)
+            .ToImmutableArray();
+
         Assert.That(terminationEdges.Length, Is.EqualTo(terminate ? 1 : 0));
         foreach (var edge in terminationEdges)
         {
@@ -45,19 +64,22 @@ public sealed class VisualBasicProgramTerminationApiTests
         }
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
+
         Assert.That(context.HasScalarSignature, Is.True);
         Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
+
         var lowered = RoslynProgramLowering.LowerCandidate(graph, context);
+
         Assert.That(lowered.ConstructionLimitExceeded, Is.False);
         Assert.That(lowered.IsExact, Is.EqualTo(!terminate));
         if (terminate)
         {
-            // End terminates the process. This genuine emitted method is API-only:
-            // never invoke its CLR body or execute the rejected IR candidate.
             Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedControlFlow));
             return;
         }
+
         Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.None));
+
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("finite-return", isCollectible: true);
         try
         {

@@ -480,7 +480,6 @@ internal static partial class PortableIrGraphCodec
             }
             var blocks = _blocks.Select(BlockRow).ToImmutableArray();
             _cancellationToken.ThrowIfCancellationRequested();
-            // Every row exists now; runtime facts only name present rows.
             var runtimeTypes = ImmutableArray.CreateBuilder<int>();
             var conversions = ImmutableArray.CreateBuilder<PortableIrRuntimeConversion>();
             foreach (var runtime in _factory.RuntimeTypes)
@@ -665,7 +664,6 @@ internal static partial class PortableIrGraphCodec
                 _factory, program, roots, _variables, instructions, _operations);
         }
 
-        // Runtime types register in tag order before any operation names one.
         private void DecodeRuntimeTypes()
         {
             var runtimeTypes = _graph.RuntimeTypes ?? [];

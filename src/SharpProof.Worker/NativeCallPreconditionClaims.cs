@@ -1,7 +1,5 @@
 namespace SharpProof.Worker;
 
-// Decides each call-precondition claim of a lowered body. A proof covers every
-// occurrence of the call; a refutation is a concretely replayed false marker.
 internal static class NativeCallPreconditionClaims
 {
     internal static ImmutableHashSet<string> ClaimIds(CompilerCallablePreparation target)
@@ -50,7 +48,7 @@ internal static class NativeCallPreconditionClaims
             PublishUnknown(failure);
             return;
         }
-        using var solver = new PassiveCallableSolver(plan!, budgets.QueryRlimit, budgets.MethodRlimit, resourceBudget);
+        await using var solver = new PassiveCallableSolver(plan!, budgets.QueryRlimit, budgets.MethodRlimit, resourceBudget);
         foreach (var (row, ordinal) in rows)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -84,8 +82,6 @@ internal static class NativeCallPreconditionClaims
         }
         if (check.Outcome is not RefutedOutcome || check.Reason != WorkerClaimReason.None || check.CallPreconditionWitness == null)
         { return Unknown(target, claimId, check.Outcome is RefutedOutcome ? WorkerClaimReason.CounterexampleNotReplayable : check.Reason); }
-        // Replay starts past any type or module initializer, which could
-        // change the state the call reads or keep it from running at all.
         var total = target.Total!;
         if (!total.EffectsCompleteAtEntry)
         { return Unknown(target, claimId, WorkerClaimReason.CounterexampleNotReplayable); }

@@ -1,57 +1,99 @@
 #!/usr/bin/env bash
+# Build the prototype in a private copy and run its checks side by side.
+# Usage: verify.sh [shard/count]
+#   HM_JOBS                      checks to run at once (default: half the CPUs)
+#   HM_EVIDENCE                  where logs and evidence go (default: artifacts/hm-inference)
+#   SHARPPROOF_HM_SOURCE_COMMIT  commit to record (default: HEAD)
 set -euo pipefail
-cd /workspace/SharpProof
-export SHARPPROOF_HM_SOURCE_COMMIT
-SHARPPROOF_HM_SOURCE_COMMIT=$(git rev-parse HEAD)
-task_root=$(mktemp -d /tmp/hm-inference.XXXXXX)
-tar --exclude=.git --exclude=artifacts -cf - . | tar -C "$task_root" -xf -
-cd "$task_root"
-dotnet restore SharpProof.HmInference.slnx
-dotnet build SharpProof.HmInference.slnx --no-restore > build.log 2>&1 || {
-  mkdir -p /workspace/SharpProof/artifacts/hm-inference
-  cp build.log /workspace/SharpProof/artifacts/hm-inference/build.log
-  grep -oE 'error [A-Z]+[0-9]+' build.log | sort | uniq -c || true
-  head -45 build.log
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+shard=${1:-1/1}
+if ! [[ $shard =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || (( BASH_REMATCH[1] > BASH_REMATCH[2] )); then
+  echo "Expected a shard such as 2/3, not '$shard'." >&2
+  exit 2
+fi
+index=${BASH_REMATCH[1]} count=${BASH_REMATCH[2]}
+jobs=${HM_JOBS:-$(( $(nproc) > 3 ? $(nproc) / 2 : 1 ))}
+export SHARPPROOF_HM_SOURCE_COMMIT=${SHARPPROOF_HM_SOURCE_COMMIT:-$(git rev-parse HEAD)}
+export HM_EVIDENCE=${HM_EVIDENCE:-$PWD/artifacts/hm-inference}
+logs=$HM_EVIDENCE/logs-$index-of-$count
+rm -rf "$logs"
+mkdir -p "$logs"
+say() { echo "$(date '+%F %T') | $*"; }
+
+work=$(mktemp -d /tmp/hm-inference.XXXXXX)
+tar --exclude=bin --exclude=obj -cf - .editorconfig Directory.Build.props Directory.Packages.props global.json \
+  SharpProof.HmInference.slnx src/Shared src/SharpProof.HmInference* | tar -C "$work" -xf -
+cd "$work"
+say "restore and build"
+{ dotnet restore SharpProof.HmInference.slnx --locked-mode && dotnet build SharpProof.HmInference.slnx --no-restore -warnaserror; } > "$logs/build.log" 2>&1 || {
+  grep -E ' (error|warning) ' "$logs/build.log" | sort -u | head -45
   exit 1
 }
-mkdir -p /workspace/SharpProof/artifacts/hm-inference
-cp build.log /workspace/SharpProof/artifacts/hm-inference/build.log
-tail -5 build.log
-output=$(find artifacts/bin/SharpProof.HmInference -name SharpProof.HmInference.dll -path '*/net10.0/*' | head -1)
-test -n "$output"
-mkdir -p /workspace/SharpProof/artifacts/hm-inference
-bash src/SharpProof.HmInference/verify-projects.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/project-checks.txt
-bash src/SharpProof.HmInference/verify-frameworks.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/framework-checks.txt
-bash src/SharpProof.HmInference/verify-generators.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/generator-checks.txt
-bash src/SharpProof.HmInference/verify-tool-builds.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/tool-build-checks.txt
-bash src/SharpProof.HmInference/verify-unsafe.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/unsafe-checks.txt
-bash src/SharpProof.HmInference/verify-constraints.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/constraint-checks.txt
-bash src/SharpProof.HmInference/verify-aliases.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/alias-import-checks.txt
-bash src/SharpProof.HmInference/verify-arrays.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/array-construction-checks.txt
-bash src/SharpProof.HmInference/verify-inlinearrays.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/inline-array-checks.txt
-bash src/SharpProof.HmInference/verify-storageflow.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/storage-flow-checks.txt
-bash src/SharpProof.HmInference/verify-partials.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/partial-method-checks.txt
-bash src/SharpProof.HmInference/verify-callerconstraints.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/caller-constraint-checks.txt
-bash src/SharpProof.HmInference/verify-nullablecallers.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/nullable-caller-checks.txt
-bash src/SharpProof.HmInference/verify-nullablegroups.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/nullable-group-checks.txt
-bash src/SharpProof.HmInference/verify-nulljoins.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/null-join-checks.txt
-bash src/SharpProof.HmInference/verify-default-values.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/default-value-checks.txt
-bash src/SharpProof.HmInference/verify-queries.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/query-checks.txt
-bash src/SharpProof.HmInference/verify-return-conversions.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/return-conversion-checks.txt
-bash src/SharpProof.HmInference/verify-nullablereturns.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/nullable-return-checks.txt
-bash src/SharpProof.HmInference/verify-fixedlambdas.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/fixed-lambda-checks.txt
-bash src/SharpProof.HmInference/verify-fixedarguments.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/fixed-argument-checks.txt
-bash src/SharpProof.HmInference/verify-storageconversions.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/fixed-storage-checks.txt
-bash src/SharpProof.HmInference/verify-joins.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/expression-join-checks.txt
-bash src/SharpProof.HmInference/verify-localreturns.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/local-return-checks.txt
-bash src/SharpProof.HmInference/verify-performance.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/performance-checks.txt
-bash src/SharpProof.HmInference/verify-builder-layout.sh "$output" | tee /workspace/SharpProof/artifacts/hm-inference/builder-layout-checks.txt
-dotnet "$output" --self-test | tee /workspace/SharpProof/artifacts/hm-inference/tests.txt
-dotnet "$output" --samples | tee /workspace/SharpProof/artifacts/hm-inference/samples.txt
-dotnet "$output" --hm-samples | tee /workspace/SharpProof/artifacts/hm-inference/hm-samples.txt
-# Lock files are source inputs. Export only the new project's restore result.
-cp src/SharpProof.HmInference/packages.lock.json /workspace/SharpProof/src/SharpProof.HmInference/packages.lock.json
-cp src/SharpProof.HmInference.Analyzer/packages.lock.json /workspace/SharpProof/src/SharpProof.HmInference.Analyzer/packages.lock.json
-cp src/SharpProof.HmInference.CodeFixes/packages.lock.json /workspace/SharpProof/src/SharpProof.HmInference.CodeFixes/packages.lock.json
-cp src/SharpProof.HmInference.Core/packages.lock.json /workspace/SharpProof/src/SharpProof.HmInference.Core/packages.lock.json
-bash src/SharpProof.HmInference/verify-package.sh
+here=src/SharpProof.HmInference
+output=$here/bin/Debug/net10.0/SharpProof.HmInference.dll
+
+checks=(package samples hm-samples)
+self_tests=12
+for (( i = 1; i <= self_tests; i++ )); do checks+=("self-test-$i"); done
+for script in "$here"/verify-*.sh; do
+  name=$(basename "$script" .sh)
+  name=${name#verify-}
+  [[ $name == package || $name == performance ]] || checks+=("$name")
+done
+run_check() {
+  case $1 in
+    samples | hm-samples) dotnet "$output" "--$1" ;;
+    self-test-*) dotnet "$output" --self-test "${1#self-test-}/$self_tests" ;;
+    *) bash "$here/verify-$1.sh" "$output" ;;
+  esac
+}
+selected=()
+for i in "${!checks[@]}"; do
+  (( i % count == index - 1 )) && selected+=("${checks[$i]}")
+done
+total=${#selected[@]}
+# This check compares timing samples, so it runs after the others finish.
+(( index == 1 )) && total=$(( total + 1 ))
+
+results=$logs/results.txt
+: > "$results"
+started=$SECONDS
+start_check() {
+  local begin=$SECONDS outcome=passed
+  ( set -euo pipefail; run_check "$1" ) > "$logs/$1.log" 2>&1 || outcome=FAILED
+  echo "$outcome $1 $(( SECONDS - begin ))s" >> "$results"
+}
+progress() {
+  local finished failed elapsed=$(( SECONDS - started )) eta=unknown
+  finished=$(wc -l < "$results")
+  failed=$(grep -c '^FAILED' "$results" || true)
+  (( finished > 0 )) && eta=$(( elapsed * (total - finished) / finished ))s
+  say "$finished/$total checks ($(( finished * 100 / total ))%) | elapsed ${elapsed}s | ETA $eta | failed $failed | running $(jobs -rp | wc -l)"
+}
+wait_below() {
+  local ticks=0
+  while (( $(jobs -rp | wc -l) >= $1 )); do
+    sleep 1
+    (( ++ticks % 10 == 0 )) && progress
+  done
+  return 0
+}
+say "shard $shard: $total checks, $jobs at once"
+for name in "${selected[@]}"; do
+  wait_below "$jobs"
+  start_check "$name" &
+done
+wait_below 1
+if (( index == 1 )); then
+  start_check performance &
+  wait_below 1
+fi
+progress
+sort -k3 -rn -t' ' "$results"
+if grep -q '^FAILED' "$results"; then
+  while read -r _ name _; do
+    echo "=== $name failed; end of $logs/$name.log"
+    tail -45 "$logs/$name.log"
+  done < <(grep '^FAILED' "$results")
+  exit 1
+fi

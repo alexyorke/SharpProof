@@ -19,26 +19,37 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
     [TestCase("s.Split('-', ':', '.')", 3)]
     [TestCase("s.Split(a, b)", 2)]
     [TestCase("s.Split(a, a = b)", 2)]
-    public void StringSplitWithExpandedSeparatorsLowersAgainstNet10(string expression, int count)
+    public async Task StringSplitWithExpandedSeparatorsLowersAgainstNet10(string expression, int count)
     {
-        var (invocation, compilation, lowered, factory) = LowerSplit(expression);
+        var (invocation, compilation, lowered, factory) = await LowerSplitAsync(expression);
+
         Assert.That(invocation.Arguments.Single().ArgumentKind, Is.EqualTo(ArgumentKind.ParamCollection));
         Assert.That(CSharpOperationSemantics.ExpandedStringSeparators(invocation, compilation)?.Elements.Length, Is.EqualTo(count));
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
         var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+
         Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
+
         var call = instructions.OfType<IrCallInstruction>().Single();
+
         Assert.That(call.Arguments.Length, Is.EqualTo(count));
         Assert.That(IrOpaqueCallSite.Effects(factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
-        Assert.That(lowered.Program.Blocks.Select(block => block.Terminator).OfType<IrThrowInstruction>()
-            .Any(thrown => thrown.ExceptionKind == IrExceptionKind.NullReference), Is.True);
+        Assert.That(
+            lowered
+                .Program.Blocks.Select(block => block.Terminator)
+                .OfType<IrThrowInstruction>()
+                .Any(thrown => thrown.ExceptionKind == IrExceptionKind.NullReference),
+            Is.True
+        );
     }
 
     [TestCase("((string)((dynamic)s).GetText()).Split(a, b)")]
     [TestCase("s.Split(a, (char)((dynamic)s).GetSeparator())")]
-    public void StringSplitRequiresLowerableReceiverAndSeparators(string expression)
+    public async Task StringSplitRequiresLowerableReceiverAndSeparators(string expression)
     {
-        var (invocation, compilation, lowered, _) = LowerSplit(expression);
+        var (invocation, compilation, lowered, _) = await LowerSplitAsync(expression);
+
         Assert.That(CSharpOperationSemantics.ExpandedStringSeparators(invocation, compilation), Is.Not.Null);
         Assert.That(lowered.IsExact, Is.False);
     }
@@ -46,49 +57,80 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
     [TestCase("s.Split(new System.ReadOnlySpan<char>(new[] { a, b }))")]
     [TestCase("s.Split(new[] { a, b })")]
     [TestCase("s.Split(a)")]
-    public void StringSplitKeepsOtherOverloadsOutsideTheExpandedSpanRule(string expression)
+    public async Task StringSplitKeepsOtherOverloadsOutsideTheExpandedSpanRule(string expression)
     {
-        var (invocation, compilation, _, _) = LowerSplit(expression);
+        var (invocation, compilation, _, _) = await LowerSplitAsync(expression);
+
         Assert.That(CSharpOperationSemantics.ExpandedStringSeparators(invocation, compilation), Is.Null);
     }
 
-    private static (IInvocationOperation Invocation, Compilation Compilation, FrontendProgramLoweringResult Lowered, IrFactory Factory)
-        LowerSplit(string expression)
+    private static async Task<(
+        IInvocationOperation Invocation,
+        Compilation Compilation,
+        FrontendProgramLoweringResult Lowered,
+        IrFactory Factory
+    )> LowerSplitAsync(string expression)
     {
         ArgumentNullException.ThrowIfNull(expression);
         var source = "public static class Subject { public static string[] Target(string s, char a, char b) => " + expression + "; }";
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp13), "string-split.cs");
-        var directory = Directory.GetDirectories("/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref", "10.*").Order(StringComparer.Ordinal).Last();
-        var references = Directory.GetFiles(Path.Combine(directory, "ref", "net10.0"), "*.dll")
+        var directory = Directory
+            .GetDirectories("/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref", "10.*")
+            .Order(StringComparer.Ordinal)
+            .Last();
+        var references = Directory
+            .GetFiles(Path.Combine(directory, "ref", "net10.0"), "*.dll")
             .Select(static path => MetadataReference.CreateFromFile(path));
-        var compilation = CSharpCompilation.Create("StringSplitSubject", [tree], references,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var compilation = CSharpCompilation.Create(
+            "StringSplitSubject",
+            [tree],
+            references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var model = compilation.GetSemanticModel(tree);
         var invocation = (IInvocationOperation)model.GetOperation(method.ExpressionBody!.Expression)!;
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(method)!);
         var graph = ControlFlowGraph.Create(method, model)!;
-        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
         return (invocation, compilation, lowered, factory);
     }
 
     [TestCase(false)]
     [TestCase(true)]
-    public void GenuineCSharp13ParamsCollectionKeepsExpandedShadowCallOutsideAdmission(bool expanded)
+    public async Task GenuineCSharp13ParamsCollectionKeepsExpandedShadowCallOutsideAdmission(bool expanded)
     {
-        var source = "public static class Subject { public static int Target() => Helper(" +
-            (expanded ? "1, 2" : "null") +
-            "); public static int Helper(params System.Collections.Generic.IEnumerable<int> values) => 17; }";
+        var source =
+            "public static class Subject { public static int Target() => Helper("
+            + (expanded ? "1, 2" : "null")
+            + "); public static int Helper(params System.Collections.Generic.IEnumerable<int> values) => 17; }";
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp13), "params-collection.cs");
-        var compilation = CSharpCompilation.Create("ParamsCollectionShadowSubject", [tree], TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var compilation = CSharpCompilation.Create(
+            "ParamsCollectionShadowSubject",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
+        );
+
+        CompilationAssert.NoErrors(compilation);
+
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+
+        CompilationAssert.EmitSucceeded(emitted);
+
         var load = new AssemblyLoadContext("ParamsCollectionShadowSubject", isCollectible: true);
         try
         {
@@ -97,7 +139,10 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
             Assert.That(runtime.GetMethod("Target")!.Invoke(null, []), Is.EqualTo(17));
             Assert.That(runtime.GetMethod("Helper")!.Invoke(null, [null]), Is.EqualTo(17));
             var model = compilation.GetSemanticModel(tree);
-            var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
+            var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+                .DescendantNodes()
+                .OfType<MethodDeclarationSyntax>()
+                .ToImmutableArray();
             var targetSyntax = methods.Single(m => m.Identifier.ValueText == "Target");
             var helperSyntax = methods.Single(m => m.Identifier.ValueText == "Helper");
             var invocation = (IInvocationOperation)model.GetOperation(targetSyntax.ExpressionBody!.Expression)!;
@@ -119,7 +164,7 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
             var policyCalls = 0;
             bool PreserveActualHelper(IMethodSymbol method)
             {
-                System.ArgumentNullException.ThrowIfNull(method);
+                ArgumentNullException.ThrowIfNull(method);
                 policyCalls++;
                 return SymbolEqualityComparer.Default.Equals(method, invocation.TargetMethod.OriginalDefinition);
             }
@@ -140,8 +185,14 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
             var direct = RoslynProgramLowering.LowerCandidate(helperGraph, helperContext);
             Assert.That(direct.IsExact, Is.True);
             Assert.That(direct.ConstructionLimitExceeded, Is.False);
-            var replay = new IrProgramInterpreter(factory).Execute(direct.Program,
-                ImmutableDictionaryCapture.Create(helperContext.Parameters, p => p.Entry, p => factory.CreateNullValue(factory.GetVariableInfo(p.Entry).Type)));
+            var replay = new IrProgramInterpreter(factory).Execute(
+                direct.Program,
+                ImmutableDictionaryCapture.Create(
+                    helperContext.Parameters,
+                    p => p.Entry,
+                    p => factory.CreateNullValue(factory.GetVariableInfo(p.Entry).Type)
+                )
+            );
             Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             Assert.That(replay.ConsumedApproximation, Is.False);
             Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(17)));

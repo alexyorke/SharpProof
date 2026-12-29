@@ -1,7 +1,5 @@
 namespace SharpProof.Analyzer;
 
-// A callable's Total program as the advisory passes see it, with the source
-// trees its operation spans name.
 internal sealed record AdvisoryLoweredBody(FrontendProgramLoweringResult Lowering, ImmutableArray<BoundTotalContractClause> Clauses,
     ImmutableDictionary<string, SyntaxTree> Trees)
 {
@@ -23,8 +21,6 @@ internal sealed record AdvisoryLoweredBody(FrontendProgramLoweringResult Lowerin
 
 internal static class AdvisoryLowering
 {
-    // Each tree's document path is its ordinal in the compilation; every
-    // callable of a compilation shares the two maps.
     private sealed class Documents
     {
         internal Documents(CSharpCompilation compilation)
@@ -42,9 +38,6 @@ internal static class AdvisoryLowering
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CSharpCompilation, Documents> DocumentMaps = new();
 
-    // Lowers the body the worker would verify, or names why it cannot. A
-    // caller that needs only the body may stop lowering at its first
-    // abstention; the gap it then names can differ from the full lowering.
     internal static (AdvisoryLoweredBody? Body, string? Gap) Lower(CSharpCompilation compilation, IMethodSymbol method,
         SyntaxNode declaration, CancellationToken cancellationToken, bool stopAtFirstAbstention = false)
     {
@@ -55,8 +48,6 @@ internal static class AdvisoryLowering
         var documents = DocumentMaps.GetValue(compilation, static value => new Documents(value));
         if (!documents.Paths.ContainsKey(declaration.SyntaxTree))
         { return (null, "SourceOwnership"); }
-        // An anonymous function carries only effect claims, which this pass
-        // checks; the worker does not verify it.
         var anonymous = declaration is AnonymousFunctionExpressionSyntax;
         if (!SourceBodyGraphs.IsBodyDeclaration(declaration) && !anonymous)
         { return (null, "UnsupportedCallable"); }
@@ -67,7 +58,6 @@ internal static class AdvisoryLowering
             AdmitsAnonymousFunction = anonymous,
             AdmitsAsync = anonymous
         };
-        // Instance initializers and source base calls run on the object being constructed.
         if (method is { MethodKind: MethodKind.Constructor, ContainingType.TypeKind: TypeKind.Class } &&
             !CSharpOperationSemantics.IsPlainConstructor(method, cancellationToken))
         { context.ModelReceiver(); }
@@ -80,7 +70,6 @@ internal static class AdvisoryLowering
         { lowering = RoslynProgramLowering.LowerAutoAccessor(context, autoAccessor); }
         else
         {
-            // A this(...) call runs on the receiver of the delegating constructor.
             if (declaration is ConstructorDeclarationSyntax && CSharpOperationSemantics.ChainsToThis(method, cancellationToken))
             { context.ModelReceiver(); }
             var binding = new TotalContractBinder(compilation, context.Factory).BindTotal(context,
@@ -88,8 +77,6 @@ internal static class AdvisoryLowering
             if (!binding.IsSuccess)
             { return (null, "ContractBinding:" + binding.Failure); }
             clauses = binding.Clauses;
-            // Nothing checks a delegate invocation against a precondition, so
-            // an anonymous function's clauses are not assumed.
             if ((anonymous || context.ProjectsReadOnlyFieldAddress) && !clauses.IsEmpty)
             { return (null, "UnsupportedCallable"); }
             var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, cancellationToken, anonymousContext: context);

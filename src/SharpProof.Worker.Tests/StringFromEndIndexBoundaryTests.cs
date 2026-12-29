@@ -17,14 +17,28 @@ internal sealed class StringFromEndIndexBoundaryTests
             }
             """;
 
-        Assert.Throws<NullReferenceException>(new Action(() => { const string value = null!; _ = value[^1]; }));
-        Assert.Throws<IndexOutOfRangeException>(new Action(() => { _ = Runtime(""); }));
+        Assert.Throws<NullReferenceException>(
+            new Action(() =>
+            {
+                const string value = null!;
+                _ = value[^1];
+            })
+        );
+        Assert.Throws<IndexOutOfRangeException>(
+            new Action(() =>
+            {
+                _ = Runtime("");
+            })
+        );
 
-        using var project = new ShadowTestProject(source, cacheEnabled: false);
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.Errors, Is.Empty);
+
         var claim = response.ClaimResults.Single();
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), claim.Reason.ToString());
     }
 
@@ -32,17 +46,28 @@ internal sealed class StringFromEndIndexBoundaryTests
     [TestCase("value != null && value.Length == 0", WorkerClaimOutcome.Refuted)]
     public async Task FromEndIndexRespectsStringLengthGuard(string precondition, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(precondition);
-        using var project = new ShadowTestProject(
-            "using SharpProof.Attributes; public static class Subject { [DoesNotThrow] " +
-            "public static char Target(string value) { Contract.Requires(" + precondition + "); return value[^1]; } }",
-            cacheEnabled: false);
+        ArgumentNullException.ThrowIfNull(precondition);
+
+        using var project = await ShadowTestProject.CreateAsync(
+            "using SharpProof.Attributes; public static class Subject { [DoesNotThrow] "
+                + "public static char Target(string value) { Contract.Requires("
+                + precondition
+                + "); return value[^1]; } }",
+            cacheEnabled: false
+        );
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.Errors, Is.Empty);
+
         var claim = response.ClaimResults.Single();
+
         Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
     }
 
-    private static char Runtime(string value) { ArgumentNullException.ThrowIfNull(value); return value[^1]; }
+    private static char Runtime(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return value[^1];
+    }
 }

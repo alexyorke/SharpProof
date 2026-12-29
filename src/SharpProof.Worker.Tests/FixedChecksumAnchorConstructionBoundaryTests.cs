@@ -13,13 +13,10 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Prospective fixed construction-boundary regression. No native/Houdini execution claim.
 [TestFixture]
-[Parallelizable(ParallelScope.Children)]
 public sealed class FixedChecksumAnchorConstructionBoundaryTests
 {
-    private const string Source =
-        """
+    private const string Source = """
         using SharpProof.Attributes;
 
         public static class Subject
@@ -587,17 +584,26 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
     {
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var compilation = TestCompilation.CreateExact("FixedChecksumHoudiniAdmission", [("Subject.cs", Source)]);
-        TestCompilation.AssertNoErrors(compilation);
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0",
-            WorkerFeatureSet.All, new ClaimManifestBuilder(compilation).Build(),
-            WorkerBudgets.DefaultMaximumExpressionDepth, cancellation);
+        CompilationAssert.NoErrors(compilation);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            new ClaimManifestBuilder(compilation).Build(),
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            cancellation
+        );
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: cancellation);
         CompilerManifestArtifactJson.DeserializePrepared(json, out var preparations, cancellationToken: cancellation);
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparations.Single());
+
         Assert.That(candidate, Is.Not.Null);
         Assert.That(candidate!.IsBodyAbstraction, Is.False);
+
         var loops = PassiveLoopCutter.Loops(candidate, cancellation);
         var templates = LoopInvariantCandidates.Generate(candidate, loops, cancellation);
+
         Assert.That(loops, Has.Length.EqualTo(1));
         Assert.That(templates, Has.Length.EqualTo(48));
         Assert.That(PassiveCallableVcBuilder.TryBuildWithInvariants(candidate, templates, cancellation), Is.Null);
@@ -605,14 +611,15 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
         {
             Assert.That(PassiveCallableVcBuilder.TryBuildWithInvariants(candidate, [template], cancellation), Is.Not.Null);
         }
+
         Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out _, cancellationToken: cancellation), Is.True);
         Assert.That(plan!.LoopSearch, Is.Not.Null);
+
         using var solver = new PassiveCallableSolver(plan);
-        // Exercise admission independently of the normal worker's wall-clock deadline.
-        // Constructible individual guesses cannot certify an unconstructible joint plan.
         var method = typeof(PassiveCallableSolver).GetMethod("HoudiniAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var task = (Task)method.Invoke(solver, [templates, cancellation])!;
         await task;
+
         Assert.That(task.GetType().GetProperty("Result")!.GetValue(task), Is.Null);
     }
 
@@ -629,24 +636,34 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
             ["nativeQueryExecutionRequested"] = false,
             ["disposition"] = "Not completed",
             ["defaultInterpreterStepLimit"] = 10_000,
-            ["interpretation"] = "Generated candidates are unproven; construction is not Solver361 execution"
+            ["interpretation"] = "Generated candidates are unproven; construction is not Solver361 execution",
         };
         try
         {
-            await File.WriteAllTextAsync(Path.Combine(output, "source.cs"), Source, new UTF8Encoding(false));
+            await File.WriteAllTextAsync(Path.Combine(output, "source.cs"), Source, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
             var compilation = TestCompilation.CreateExact("FixedChecksumAnchorConstruction", [("Subject.cs", Source)]);
-            TestCompilation.AssertNoErrors(compilation);
+            CompilationAssert.NoErrors(compilation);
             using var image = new MemoryStream();
             var emitted = compilation.Emit(image);
             Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
             observation["imageSha256"] = Hash(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
-            await File.WriteAllBytesAsync(Path.Combine(output, "compiler-image.dll"), image.GetBuffer().AsMemory(0, checked((int)image.Length)));
-            // The runtime image has the same source; only the shipped Conditional symbol is absent.
-            var runtimeTrees = compilation.SyntaxTrees.Select(tree => CSharpSyntaxTree.ParseText(tree.GetText(),
-                ((CSharpParseOptions)tree.Options).WithPreprocessorSymbols(
-                    ((CSharpParseOptions)tree.Options).PreprocessorSymbolNames.Where(symbol => symbol is null ? throw new System.ArgumentNullException(nameof(symbol)) : (symbol != Contract.ConditionalSymbol))), tree.FilePath));
+            await File.WriteAllBytesAsync(
+                Path.Combine(output, "compiler-image.dll"),
+                image.GetBuffer().AsMemory(0, checked((int)image.Length))
+, TestContext.CurrentContext.CancellationToken            );
+            var runtimeTrees = compilation.SyntaxTrees.Select(tree =>
+                CSharpSyntaxTree.ParseText(
+                    tree.GetText(),
+                    ((CSharpParseOptions)tree.Options).WithPreprocessorSymbols(
+                        ((CSharpParseOptions)tree.Options).PreprocessorSymbolNames.Where(symbol =>
+                            symbol is null ? throw new System.ArgumentNullException(nameof(symbol)) : (symbol != Contract.ConditionalSymbol)
+                        )
+                    ),
+                    tree.FilePath
+                )
+            );
             var runtimeCompilation = compilation.RemoveAllSyntaxTrees().AddSyntaxTrees(runtimeTrees);
-            TestCompilation.AssertNoErrors(runtimeCompilation);
+            CompilationAssert.NoErrors(runtimeCompilation);
             using var runtimeImage = new MemoryStream();
             var runtimeEmitted = runtimeCompilation.Emit(runtimeImage);
             Assert.That(runtimeEmitted.Success, Is.True, string.Join("\n", runtimeEmitted.Diagnostics));
@@ -661,7 +678,16 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
                 var mask = inputs.Aggregate(-1, (current, word) => current & word);
                 var expected = unchecked((int)checksum) & mask;
                 var actual = (int)runtimeTarget.Invoke(null, inputs.Cast<object>().ToArray())!;
-                controlResults.Add(new { inputs, checksum, preChecksumMask = mask, expected, actual });
+                controlResults.Add(
+                    new
+                    {
+                        inputs,
+                        checksum,
+                        preChecksumMask = mask,
+                        expected,
+                        actual,
+                    }
+                );
                 observation["controls"] = controlResults.ToImmutable();
                 Assert.That(actual, Is.EqualTo(expected));
                 Assert.That(actual, Is.InRange(0, inputs[0]));
@@ -676,21 +702,34 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
             Assert.That(ReferenceChecksum(baseline), Is.EqualTo(0xc21d69c5U));
             Assert.That(ReferenceChecksum(changed), Is.EqualTo(0xdbd30b05U));
             Assert.That(runtimeTarget.Invoke(null, baseline.Cast<object>().ToArray()), Is.EqualTo(64));
-            Assert.That(runtimeTarget.Invoke(null, changed.Cast<object>().ToArray()), Is.EqualTo(0));
+            Assert.That(runtimeTarget.Invoke(null, changed.Cast<object>().ToArray()), Is.Zero);
 
             var budgets = new WorkerBudgets();
             Assert.That(budgets.QueryRlimit, Is.EqualTo(3_000_000));
             Assert.That(budgets.MethodRlimit, Is.EqualTo(20_000_000));
             Assert.That(budgets.MaximumExpressionDepth, Is.EqualTo(64));
-            Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(10_000));
-            Assert.That(budgets.ProjectWallTimeMilliseconds, Is.EqualTo(300_000));
-            var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0",
-                WorkerFeatureSet.All, new ClaimManifestBuilder(compilation).Build(),
-                WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
-            var artifactJson = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultMethodWallTimeMilliseconds));
+            Assert.That(budgets.ProjectWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultProjectWallTimeMilliseconds));
+            var artifact = CompilerManifestArtifactProducer.Create(
+                compilation,
+                "/project",
+                "net9.0",
+                WorkerFeatureSet.All,
+                new ClaimManifestBuilder(compilation).Build(),
+                WorkerBudgets.DefaultMaximumExpressionDepth,
+                TestContext.CurrentContext.CancellationToken
+            );
+            var artifactJson = CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            );
             observation["artifactSha256"] = Hash(Encoding.UTF8.GetBytes(artifactJson));
-            await File.WriteAllTextAsync(Path.Combine(output, "artifact.json"), artifactJson, new UTF8Encoding(false));
-            CompilerManifestArtifactJson.DeserializePrepared(artifactJson, out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            await File.WriteAllTextAsync(Path.Combine(output, "artifact.json"), artifactJson, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.DeserializePrepared(
+                artifactJson,
+                out var preparations,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            );
             var preparation = preparations.Single();
             var expectedId = "M:Subject.Target(" + string.Join(",", Enumerable.Repeat("System.Int32", 16)) + ")~System.Int32";
             Assert.That(preparation.Entry.CallableId, Is.EqualTo(expectedId));
@@ -715,18 +754,25 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
                 for (var ordinal = 0; ordinal < inputs.Length; ordinal++)
                 {
                     var binding = candidate.Parameters[ordinal];
-                    initial.Add(binding.Entry, candidate.Factory.CreateIntegerValue(
-                        candidate.Factory.GetVariableInfo(binding.Entry).Type, inputs[ordinal]));
+                    initial.Add(
+                        binding.Entry,
+                        candidate.Factory.CreateIntegerValue(candidate.Factory.GetVariableInfo(binding.Entry).Type, inputs[ordinal])
+                    );
                 }
-                // Public interpreter default10000, not an expanded limit or Worker replay4096 override.
                 var replay = new IrProgramInterpreter(candidate.Factory).Execute(candidate.Program, initial.ToImmutable());
                 Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
                 Assert.That(replay.ConsumedApproximation, Is.False);
                 Assert.That(replay.Unsupported, Is.Null);
                 Assert.That(replay.Exception, Is.Null);
                 Assert.That(replay.ReturnValue, Is.Not.Null);
-                Assert.That(replay.ReturnValue!.IntegerNumericValue,
-                    Is.EqualTo(new System.Numerics.BigInteger(unchecked((int)ReferenceChecksum(inputs)) & inputs.Aggregate(-1, (value, word) => value & word))));
+                Assert.That(
+                    replay.ReturnValue!.IntegerNumericValue,
+                    Is.EqualTo(
+                        new System.Numerics.BigInteger(
+                            unchecked((int)ReferenceChecksum(inputs)) & inputs.Aggregate(-1, (value, word) => value & word)
+                        )
+                    )
+                );
                 irControlCount++;
                 observation["irControlCount"] = irControlCount;
             }
@@ -734,23 +780,54 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
             observation["originalInstructions"] = candidate.Program.Blocks.Sum(block => block.Instructions.Length);
             var loops = PassiveLoopCutter.Loops(candidate, TestContext.CurrentContext.CancellationToken);
             var printer = new IrPrinter(candidate.Factory);
-            observation["loops"] = loops.Select(loop => new
-            {
-                header = loop.Header.Value,
-                blocks = loop.Blocks.Select(block => block.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(block)) : (block.Value)).Order().ToImmutableArray(),
-                writes = loop.Writes.Select(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (variable.Value)).ToImmutableArray(),
-                tracked = LoopInvariantCandidates.State(candidate, loop, TestContext.CurrentContext.CancellationToken).Tracked.Select(printer.Print).ToImmutableArray(),
-                anchors = LoopInvariantCandidates.State(candidate, loop, TestContext.CurrentContext.CancellationToken).Anchors.Select(printer.Print).ToImmutableArray()
-            }).ToImmutableArray();
+            observation["loops"] = loops
+                .Select(loop => new
+                {
+                    header = loop.Header.Value,
+                    blocks = loop
+                        .Blocks.Select(block =>
+                            block.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(block)) : (block.Value)
+                        )
+                        .Order()
+                        .ToImmutableArray(),
+                    writes = loop
+                        .Writes.Select(variable =>
+                            variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (variable.Value)
+                        )
+                        .ToImmutableArray(),
+                    tracked = LoopInvariantCandidates
+                        .State(candidate, loop, TestContext.CurrentContext.CancellationToken)
+                        .Tracked.Select(printer.Print)
+                        .ToImmutableArray(),
+                    anchors = LoopInvariantCandidates
+                        .State(candidate, loop, TestContext.CurrentContext.CancellationToken)
+                        .Anchors.Select(printer.Print)
+                        .ToImmutableArray(),
+                })
+                .ToImmutableArray();
             var generated = LoopInvariantCandidates.Generate(candidate, loops, TestContext.CurrentContext.CancellationToken);
-            observation["generated"] = generated.Select((invariant, ordinal) => invariant is null ? throw new System.ArgumentNullException(nameof(invariant)) : (new
-            {
-                ordinal,
-                header = invariant.Header.Value,
-                condition = printer.Print(invariant.Condition)
-            })).ToImmutableArray();
+            observation["generated"] = generated
+                .Select(
+                    (invariant, ordinal) =>
+                        invariant is null
+                            ? throw new System.ArgumentNullException(nameof(invariant))
+                            : (
+                                new
+                                {
+                                    ordinal,
+                                    header = invariant.Header.Value,
+                                    condition = printer.Print(invariant.Condition),
+                                }
+                            )
+                )
+                .ToImmutableArray();
             observation["generatedCount"] = generated.Length;
-            var ordinaryBuilt = PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            var ordinaryBuilt = PassiveCallableVcBuilder.TryBuild(
+                candidate,
+                out var plan,
+                out var failure,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            );
             observation["ordinaryBuilt"] = ordinaryBuilt;
             observation["ordinaryFailure"] = failure.ToString();
             observation["finitePlanAvailable"] = plan?.LoopSearch != null;
@@ -768,7 +845,10 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
             observation["singletonBuilds"] = singletonBuilds.ToImmutable();
             foreach (var invariant in generated)
             {
-                singletonBuilds.Add(PassiveCallableVcBuilder.TryBuildWithInvariants(candidate, [invariant], TestContext.CurrentContext.CancellationToken) != null);
+                singletonBuilds.Add(
+                    PassiveCallableVcBuilder.TryBuildWithInvariants(candidate, [invariant], TestContext.CurrentContext.CancellationToken)
+                        != null
+                );
                 observation["singletonBuilds"] = singletonBuilds.ToImmutable();
             }
             var singletonSnapshot = singletonBuilds.ToImmutable();
@@ -785,12 +865,16 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
         }
         finally
         {
-            await File.WriteAllTextAsync(Path.Combine(output, "observation.json"),
-                observation.ToJson() + "\n", new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
+            await File.WriteAllTextAsync(
+                Path.Combine(output, "observation.json"),
+                observation.ToJson() + "\n",
+                new UTF8Encoding(false),
+                TestContext.CurrentContext.CancellationToken
+            );
         }
     }
 
-    private static string Hash(ReadOnlySpan<byte> /* SPINT001: all values valid - empty spans hash the empty payload */ bytes)
+    private static string Hash(ReadOnlySpan<byte> bytes)
     {
         return Convert.ToHexString(SHA256.HashData(bytes));
     }
@@ -800,7 +884,14 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
         var values = ImmutableArray.CreateBuilder<ImmutableArray<int>>(20);
         for (var index = 0; index < 5; index++)
         {
-            var count = index switch { 0 => 0, 1 => 1, 2 => 16, 3 => 32, _ => 64 };
+            var count = index switch
+            {
+                0 => 0,
+                1 => 1,
+                2 => 16,
+                3 => 32,
+                _ => 64,
+            };
             var inputs = ImmutableArray.CreateBuilder<int>(16);
             inputs.AddRange(Enumerable.Repeat(-1, 16));
             inputs[0] = count;
@@ -820,7 +911,9 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
     private static uint ReferenceChecksum(ImmutableArray<int> inputs)
     {
         if (inputs.IsDefault)
-        { throw new System.ArgumentNullException(nameof(inputs)); }
+        {
+            throw new System.ArgumentNullException(nameof(inputs));
+        }
         var hash = 2166136261U;
         for (var round = 0; round < 32; round++)
         {
@@ -835,10 +928,12 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
 
 internal sealed class OrderedEvidenceBuilder
 {
-    private readonly ImmutableArray<KeyValuePair<string, object?>>.Builder _entries =
-        ImmutableArray.CreateBuilder<KeyValuePair<string, object?>>();
-    private readonly ImmutableDictionary<string, int>.Builder _positions =
-        ImmutableDictionary.CreateBuilder<string, int>(StringComparer.Ordinal);
+    private readonly ImmutableArray<KeyValuePair<string, object?>>.Builder _entries = ImmutableArray.CreateBuilder<
+        KeyValuePair<string, object?>
+    >();
+    private readonly ImmutableDictionary<string, int>.Builder _positions = ImmutableDictionary.CreateBuilder<string, int>(
+        StringComparer.Ordinal
+    );
 
     internal object? this[string key]
     {

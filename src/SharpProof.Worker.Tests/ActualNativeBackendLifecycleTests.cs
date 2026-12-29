@@ -32,22 +32,31 @@ public sealed class ActualNativeBackendLifecycleTests
     public async Task SuppliedActualNativeBackendLifecyclePreservesProofOrTypedFailure(bool disposed)
     {
         var compilation = TestCompilation.CreateExact("NativeBackendLifecycle", [("Subject.cs", Source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var emittedImage = new MemoryStream();
         var emitted = compilation.Emit(emittedImage);
+
         Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
-        var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0",
-            WorkerFeatureSet.All, new ClaimManifestBuilder(compilation).Build(),
-            WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
-        using var project = new ShadowTestProject(artifact, cacheEnabled: false);
+
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net9.0",
+            WorkerFeatureSet.All,
+            new ClaimManifestBuilder(compilation).Build(),
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            TestContext.CurrentContext.CancellationToken
+        );
+        using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
         artifact = project.Artifact;
+
         Assert.That(project.Request.Cache.Enabled, Is.False);
         Assert.That(project.Request.Budgets.QueryRlimit, Is.EqualTo(3_000_000));
         Assert.That(project.Request.Budgets.MethodRlimit, Is.EqualTo(20_000_000));
         Assert.That(project.Request.Budgets.MaximumExpressionDepth, Is.EqualTo(64));
         Assert.That(project.Snapshot.Callables, Has.Length.EqualTo(1));
         Assert.That(project.Snapshot.Callables.Single().Total, Is.Not.Null);
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         NativeCallableBackend? backendOwner = null;
         try
         {
@@ -62,8 +71,10 @@ public sealed class ActualNativeBackendLifecycleTests
             var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
             Assert.That(response.CallableResults, Has.Length.EqualTo(1));
             Assert.That(response.ClaimResults, Has.Length.EqualTo(1));
-            Assert.That(response.Manifest.Claims.Select(claim => claim.ClaimId),
-                Is.EqualTo(response.ClaimResults.Select(claim => claim.ClaimId)));
+            Assert.That(
+                response.Manifest.Claims.Select(claim => claim.ClaimId),
+                Is.EqualTo(response.ClaimResults.Select(claim => claim.ClaimId))
+            );
             Assert.That(response.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Disabled));
             Assert.That(response.Summary.CacheHit, Is.False);
             var callable = response.CallableResults.Single();
@@ -94,18 +105,23 @@ public sealed class ActualNativeBackendLifecycleTests
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
             var json = WorkerProtocolJson.SerializeResponse(response);
             Assert.That(WorkerProtocolJson.SerializeResponse(WorkerProtocolJson.DeserializeResponse(json)!), Is.EqualTo(json));
-            await TestContext.Progress.WriteLineAsync("ACTUAL-NATIVE-LIFECYCLE " + JsonSerializer.Serialize(new
-            {
-                sourceSha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Source))),
-                suppliedLifecycle = disposed ? "actual-native-backend-already-disposed" : "actual-native-backend-healthy",
-                runStatus = response.RunStatus.ToString(),
-                failureReason = response.FailureReason.ToString(),
-                callableCoverage = callable.Coverage.ToString(),
-                callableReason = callable.Reason.ToString(),
-                claimOutcome = claim.Outcome.ToString(),
-                claimReason = claim.Reason.ToString(),
-                consumedResources = backend.ConsumedResourceCount
-            }));
+            await TestContext.Out.WriteLineAsync(
+                "ACTUAL-NATIVE-LIFECYCLE "
+                    + JsonSerializer.Serialize(
+                        new
+                        {
+                            sourceSha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Source))),
+                            suppliedLifecycle = disposed ? "actual-native-backend-already-disposed" : "actual-native-backend-healthy",
+                            runStatus = response.RunStatus.ToString(),
+                            failureReason = response.FailureReason.ToString(),
+                            callableCoverage = callable.Coverage.ToString(),
+                            callableReason = callable.Reason.ToString(),
+                            claimOutcome = claim.Outcome.ToString(),
+                            claimReason = claim.Reason.ToString(),
+                            consumedResources = backend.ConsumedResourceCount,
+                        }
+                    )
+            );
         }
         finally
         {

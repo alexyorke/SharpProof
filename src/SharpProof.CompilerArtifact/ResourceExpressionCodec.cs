@@ -5,11 +5,9 @@ using SharpProof.Ir;
 
 namespace SharpProof.CompilerArtifact;
 
-// This validates arithmetic syntax and budgets, not a resource claim. Native
-// callers must bind every input to the owned callable and verify its proof.
 internal static class ResourceExpressionCodec
 {
-    internal const int MaximumPayloadBytes = 1024 * 1024;
+    internal const int MaximumPayloadBytes = CompilerArtifactLimits.MaximumPayloadBytes;
     internal static ResourceExpression DecodeForCallable(byte[] payload, string callableId,
         CompilerTotalEntryPreparation preparation, CancellationToken cancellation)
     {
@@ -36,8 +34,6 @@ internal static class ResourceExpressionCodec
     {
         expression = ArgumentNullGuard.NotNull(expression, nameof(expression));
         cancellation.ThrowIfCancellationRequested();
-        // Immutable construction already bounds expanded node count and depth.
-        // The writer additionally bounds the aggregate encoded payload.
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
         {
@@ -77,7 +73,6 @@ internal static class ResourceExpressionCodec
         { WriteNode(writer, operand, cancellation); }
         writer.WriteEndArray();
         writer.WriteEndObject();
-        // Reserve the final byte for the enclosing envelope object.
         if (writer.BytesCommitted + writer.BytesPending >= MaximumPayloadBytes)
         { throw new ResourceExpressionLimitException(); }
     }

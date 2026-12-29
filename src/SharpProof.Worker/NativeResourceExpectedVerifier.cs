@@ -3,8 +3,6 @@ namespace SharpProof.Worker;
 internal sealed record NativeResourceExpectedCheck(ResourceBooleanDistribution? Distribution,
     ResourceExpression? FalseUpper, ResourceExpression? TrueUpper, ResourceExpression? ExpectedUpper, string? UnknownReason);
 
-// The compiler specializes the entire callable for each immutable entry value.
-// Both costs are checked; averaging never replaces the ordinary worst-case proof.
 internal static class NativeResourceExpectedVerifier
 {
     internal const string ModelId = WorkerResourceModels.Expected;
@@ -52,7 +50,6 @@ internal static class NativeResourceExpectedVerifier
             branch = ArgumentNullGuard.NotNull(branch, nameof(branch));
             if (metric == ResourceCostMetric.AllocatedBytes)
             {
-                // Reviewed count summaries do not certify managed allocation bytes.
                 return layout is null ? null : NativeResourceAllocationVerifier.Verify(branch, callableId, owner, layout, cancellation).ConditionalUpperBound;
             }
             var result = NativeResourceProgramVerifier.Verify(branch, callableId, owner, bindMetadata, cancellation).Cost;

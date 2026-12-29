@@ -23,8 +23,6 @@ internal static class CompanionScaffolding
         var generator = SyntaxGenerator.GetGenerator(workspace, LanguageNames.CSharp);
         var method = (MethodDeclarationSyntax)generator.Declaration(target);
         method = method.WithConstraintClauses(PreserveNullableConstraints(method.ConstraintClauses, target.TypeParameters));
-        // Extension syntax is unnecessary for a companion and can change overload
-        // resolution for existing calls when the new file joins the compilation.
         var parameters = new List<ParameterSyntax>();
         for (var index = 0; index < method.ParameterList.Parameters.Count; index++)
         {
@@ -121,8 +119,6 @@ internal static class CompanionScaffolding
             var document = project.Solution.GetDocument(reference.SyntaxTree);
             if (document == null)
             { return false; }
-            // The scaffold is unconditional. Keep it out of configurations
-            // where the target or a method signature might be absent.
             var declaration = await reference.GetSyntaxAsync(cancellationToken).ConfigureAwait(false);
             var model = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
             if (model != null && HasConditionalSignature(declaration, model, cancellationToken))
@@ -146,8 +142,6 @@ internal static class CompanionScaffolding
         };
         if (IsConditional(declaration.SyntaxTree.GetRoot(cancellationToken), declaration.SpanStart, signatureEnd))
         { return true; }
-        // Global imports may be declared in another source file and select
-        // a different type in a different build configuration.
         foreach (var name in declaration.DescendantNodes(node => node.SpanStart < signatureEnd)
             .OfType<SimpleNameSyntax>().TakeWhile(node => node.SpanStart < signatureEnd))
         {
@@ -189,9 +183,6 @@ internal static class CompanionScaffolding
             }
             else if (directive.IsKind(SyntaxKind.EndIfDirectiveTrivia))
             {
-                // A conditional import can change the meaning of an
-                // otherwise unconditional signature. Scaffolds spell the
-                // bound types and do not copy the source file's imports.
                 if (--depth == 0 && root.DescendantNodes(static node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
                     .OfType<UsingDirectiveSyntax>().Any(import => import.SpanStart > conditionalStart && import.SpanStart < directive.SpanStart))
                 { return true; }
@@ -200,8 +191,6 @@ internal static class CompanionScaffolding
         return depth != 0;
     }
 
-    // Entire declarations in disabled source are missing from the active
-    // compilation's symbols, including partial declarations in other files.
     internal static async Task<bool> HasInactiveCompanionAsync(Compilation compilation, string name,
         ImmutableHashSet<string>? missingMembers, CancellationToken cancellationToken)
     {

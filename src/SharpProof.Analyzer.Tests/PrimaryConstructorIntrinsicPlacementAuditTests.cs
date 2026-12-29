@@ -25,35 +25,37 @@ public sealed class PrimaryConstructorIntrinsicPlacementAuditTests
     public async Task ResultInPrimaryConstructorBaseArgumentReportsPlacementDiagnostic()
     {
         var compilation = AnalyzerTestHost.CreateCompilation(Source, []);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        CompilationAssert.NoErrors(compilation);
+
         var image = AnalyzerTestHost.EmitImage(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
-        var invocation = root.DescendantNodes()
-            .OfType<InvocationExpressionSyntax>().Single();
+        var invocation = root.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var owner = model.GetEnclosingSymbol(invocation.SpanStart);
         var operation = model.GetOperation(invocation)!;
         var target = model.GetSymbolInfo(invocation).Symbol as IMethodSymbol;
-        Assert.That(target, Is.Not.Null);
-        Assert.That(SymbolEqualityComparer.Default.Equals(
-            target!.ContainingType,
-            compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract")), Is.True);
 
-        var runtime = new AssemblyLoadContext(
-            "PrimaryConstructorIntrinsicPlacementAudit", isCollectible: true);
+        Assert.That(target, Is.Not.Null);
+        Assert.That(
+            SymbolEqualityComparer.Default.Equals(
+                target!.ContainingType,
+                compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract")
+            ),
+            Is.True
+        );
+
+        var runtime = new AssemblyLoadContext("PrimaryConstructorIntrinsicPlacementAudit", isCollectible: true);
         string runtimeFailure;
         try
         {
             using var stream = new MemoryStream((image).ToArray(), writable: false);
             var subject = runtime.LoadFromStream(stream).GetType("Subject")!;
-            var exception = Assert.Throws<TargetInvocationException>(
-                (Action)(() => Activator.CreateInstance(subject)))!;
+            var exception = Assert.Throws<TargetInvocationException>((Action)(() => Activator.CreateInstance(subject)))!;
             Assert.That(exception.InnerException, Is.TypeOf<InvalidOperationException>());
             runtimeFailure = exception.InnerException!.Message;
-            Assert.That(runtimeFailure, Is.EqualTo(
-                "Contract.Result<T>() is valid only inside Contract.Ensures(...)."));
+            Assert.That(runtimeFailure, Is.EqualTo("Contract.Result<T>() is valid only inside Contract.Ensures(...)."));
         }
         finally
         {
@@ -61,21 +63,28 @@ public sealed class PrimaryConstructorIntrinsicPlacementAuditTests
         }
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
-        var observed = string.Join("\n", diagnostics.Select(diagnostic =>
-            $"{diagnostic.Id}@{diagnostic.Location.SourceSpan}:" +
-            diagnostic.GetMessage(CultureInfo.InvariantCulture)));
-        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id),
+        var observed = string.Join(
+            "\n",
+            diagnostics.Select(diagnostic =>
+                $"{diagnostic.Id}@{diagnostic.Location.SourceSpan}:" + diagnostic.GetMessage(CultureInfo.InvariantCulture)
+            )
+        );
+
+        Assert.That(
+            diagnostics.Select(diagnostic => diagnostic.Id),
             Is.EqualTo(ExpectedDiagnosticIds),
-            $"Same-compilation emit succeeded; CLR construction threw InvalidOperationException: {runtimeFailure}\n" +
-            $"intrinsic={operation.Kind};ownerKind={owner?.Kind};owner={owner};" +
-            $"apiAssembly={target.ContainingAssembly.Identity};span={invocation.Span}\n" +
-            $"Actual diagnostics: {observed}");
+            $"Same-compilation emit succeeded; CLR construction threw InvalidOperationException: {runtimeFailure}\n"
+                + $"intrinsic={operation.Kind};ownerKind={owner?.Kind};owner={owner};"
+                + $"apiAssembly={target.ContainingAssembly.Identity};span={invocation.Span}\n"
+                + $"Actual diagnostics: {observed}"
+        );
         using (Assert.EnterMultipleScope())
         {
             Assert.That(diagnostics[0].Location.SourceSpan, Is.EqualTo(invocation.Span));
-            Assert.That(diagnostics[0].GetMessage(CultureInfo.InvariantCulture),
-                Does.Contain("Contract.Result").And.Contain("<placement>")
-                    .And.Contain("expected use inside Contract.Ensures"));
+            Assert.That(
+                diagnostics[0].GetMessage(CultureInfo.InvariantCulture),
+                Does.Contain("Contract.Result").And.Contain("<placement>").And.Contain("expected use inside Contract.Ensures")
+            );
         }
     }
 
@@ -90,9 +99,11 @@ public sealed class PrimaryConstructorIntrinsicPlacementAuditTests
             public sealed class Subject() : Parent(1) { }
             """;
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        CompilationAssert.NoErrors(compilation);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
+
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
@@ -106,12 +117,15 @@ public sealed class PrimaryConstructorIntrinsicPlacementAuditTests
             }
             """;
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        CompilationAssert.NoErrors(compilation);
+
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
+
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0024"]);
-        Assert.That(diagnostics[0].GetMessage(CultureInfo.InvariantCulture),
-            Does.Contain("Contract.Result").And.Contain("<placement>")
-                .And.Contain("expected use inside Contract.Ensures"));
+        Assert.That(
+            diagnostics[0].GetMessage(CultureInfo.InvariantCulture),
+            Does.Contain("Contract.Result").And.Contain("<placement>").And.Contain("expected use inside Contract.Ensures")
+        );
     }
 }

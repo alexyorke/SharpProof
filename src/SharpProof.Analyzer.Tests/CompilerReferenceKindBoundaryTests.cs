@@ -10,29 +10,36 @@ namespace SharpProof.Analyzer.Test;
 public sealed class CompilerReferenceKindBoundaryTests
 {
     [Test]
-    public void PublicSdkPropertyClonePreservesBackingMetadataAndRejectsMismatchedKind()
+    public async Task PublicSdkPropertyClonePreservesBackingMetadataAndRejectsMismatchedKind()
     {
         var compilation = AnalyzerTestHost.CreateCompilation(
-            "public static class Subject { public static int Root(int value) => value; }", []);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            "public static class Subject { public static int Root(int value) => value; }",
+            []
+        );
+
+        CompilationAssert.NoErrors(compilation);
+
         var image = AnalyzerTestHost.EmitImage(compilation);
         var directory = Path.Combine(Path.GetTempPath(), "SharpProofReferenceKind-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
         {
             var path = Path.Combine(directory, "Subject.dll");
-            File.WriteAllBytes(path, (image).ToArray());
+            await File.WriteAllBytesAsync(path, (image).ToArray(), TestContext.CurrentContext.CancellationToken);
             var reference = MetadataReference.CreateFromImage(image, filePath: path);
-            var captured = CompilerCompilationCapture.CaptureReferences([reference],
-                CompilerCompilationCapture.ReferenceCaptureLimits.Default, TestContext.CurrentContext.CancellationToken).Single();
+            var captured = CompilerCompilationCapture
+                .CaptureReferences(
+                    [reference],
+                    CompilerCompilationCapture.ReferenceCaptureLimits.Default,
+                    TestContext.CurrentContext.CancellationToken
+                )
+                .Single();
             var loadContext = new System.Runtime.Loader.AssemblyLoadContext("ReferenceKind", isCollectible: true);
             try
             {
                 using var stream = new MemoryStream((image).ToArray(), writable: false);
                 var assembly = loadContext.LoadFromStream(stream);
-                Assert.That(assembly.GetType("Subject", throwOnError: true)!.GetMethod("Root")!
-                    .Invoke(null, [7]), Is.EqualTo(7));
+                Assert.That(assembly.GetType("Subject", throwOnError: true)!.GetMethod("Root")!.Invoke(null, [7]), Is.EqualTo(7));
             }
             finally
             {
@@ -47,11 +54,18 @@ public sealed class CompilerReferenceKindBoundaryTests
                 Assert.That(mismatched.FilePath, Is.EqualTo(path));
                 Assert.That(reference.GetMetadata(), Is.InstanceOf<AssemblyMetadata>());
                 Assert.That(mismatched.GetMetadata(), Is.InstanceOf<AssemblyMetadata>());
-                Assert.That(File.ReadAllBytes(path), Is.EqualTo(image));
+                Assert.That(await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo(image));
             }
-            var exception = Assert.Throws<InvalidDataException>((Action)(() =>
-                CompilerCompilationCapture.CaptureReferences([mismatched],
-                    CompilerCompilationCapture.ReferenceCaptureLimits.Default, TestContext.CurrentContext.CancellationToken)));
+            var exception = Assert.Throws<InvalidDataException>(
+                (Action)(
+                    () =>
+                        CompilerCompilationCapture.CaptureReferences(
+                            [mismatched],
+                            CompilerCompilationCapture.ReferenceCaptureLimits.Default,
+                            TestContext.CurrentContext.CancellationToken
+                        )
+                )
+            );
             Assert.That(exception!.Message, Is.EqualTo("A compiler reference kind does not match its metadata."));
         }
         finally

@@ -1,7 +1,6 @@
 internal static class WorkerTestSources
 {
-    internal const string UnsupportedEffectCallables =
-        """
+    internal const string UnsupportedEffectCallables = """
         using System;
         using System.Threading.Tasks;
         using SharpProof.Attributes;
@@ -25,8 +24,7 @@ internal static class WorkerTestSources
         }
         """;
 
-    internal const string UnsupportedContractCallables =
-        """
+    internal const string UnsupportedContractCallables = """
         using System.Threading.Tasks;
         using SharpProof.Attributes;
 

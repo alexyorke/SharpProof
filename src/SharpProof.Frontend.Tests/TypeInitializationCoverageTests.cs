@@ -4,9 +4,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// Type initializers the classification decides, one per shape: a user conversion, a static written through a ref, an
-// address, an increment or a deconstruction, a property or event of another type, a constructor without a body and a
-// base chain it cannot follow are Effectful; generic and constrained types and a base constructor it can follow admit.
 [TestFixture]
 internal sealed class TypeInitializationCoverageTests
 {
@@ -33,10 +30,25 @@ internal sealed class TypeInitializationCoverageTests
     public void AnInitializerIsClassifiedAsTheRulesDecide(string name, string members, InitializationEffect expected)
     {
         ArgumentNullException.ThrowIfNull(name);
+
         var token = TestContext.CurrentContext.CancellationToken;
-        var tree = CSharpSyntaxTree.ParseText(Shared + "\npublic static class C { " + members + " }", new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: token);
-        var compilation = CSharpCompilation.Create("TypeInit", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
-        Assert.That(compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty, name);
+        var tree = CSharpSyntaxTree.ParseText(
+            Shared + "\npublic static class C { " + members + " }",
+            new CSharpParseOptions(LanguageVersion.Preview),
+            cancellationToken: token
+        );
+        var compilation = CSharpCompilation.Create(
+            "TypeInit",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true)
+        );
+
+        Assert.That(
+            compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
+            Is.Empty,
+            name
+        );
         Assert.That(TypeInitialization.Classify(compilation, compilation.GetTypeByMetadataName("C")!, token), Is.EqualTo(expected), name);
     }
 
@@ -51,25 +63,31 @@ internal sealed class TypeInitializationCoverageTests
         Assert.That(TypeInitialization.HoldsImmutableValue(compilation, field, TestContext.CurrentContext.CancellationToken), Is.False);
     }
 
-    // A sealed object built from immutable inputs holds an immutable value only while nothing can alias its storage.
     [TestCase("", true)]
     [TestCase("void M() { int x = 0; ref int y = ref x; }", false)]
     [TestCase("void M() { int x; int.TryParse(\"1\", out x); }", false)]
     public void AnAliasInTheConstructedTypeLeavesItsValueMutable(string member, bool immutable)
     {
-        var (compilation, type) = Compile("static readonly Box R = new Box(1);",
-            "sealed class Box { private readonly int _v; public Box(int v) { _v = v; } " + member + " }");
+        var (compilation, type) = Compile(
+            "static readonly Box R = new Box(1);",
+            "sealed class Box { private readonly int _v; public Box(int v) { _v = v; } " + member + " }"
+        );
         var field = type.GetMembers("R").OfType<IFieldSymbol>().Single();
 
-        Assert.That(TypeInitialization.HoldsImmutableValue(compilation, field, TestContext.CurrentContext.CancellationToken), Is.EqualTo(immutable));
+        Assert.That(
+            TypeInitialization.HoldsImmutableValue(compilation, field, TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo(immutable)
+        );
     }
 
     [Test]
     public void ASynchronizedInitializerLeavesAConstructedValueUnproven()
     {
-        var (compilation, type) = Compile("static readonly Box R = new Box(1); " +
-            "[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] static C() { }",
-            "sealed class Box { private readonly int _v; public Box(int v) { _v = v; } }");
+        var (compilation, type) = Compile(
+            "static readonly Box R = new Box(1); "
+                + "[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] static C() { }",
+            "sealed class Box { private readonly int _v; public Box(int v) { _v = v; } }"
+        );
         var field = type.GetMembers("R").OfType<IFieldSymbol>().Single();
 
         Assert.That(TypeInitialization.HoldsImmutableValue(compilation, field, TestContext.CurrentContext.CancellationToken), Is.False);
@@ -78,7 +96,10 @@ internal sealed class TypeInitializationCoverageTests
     [Test]
     public void ARecordConstructionDoesNotClaimAnImmutableStatic()
     {
-        var (compilation, type) = Compile("private static readonly Tag R = new Tag(1);", "sealed record Tag { private readonly int _v; public Tag(int v) { _v = v; } }");
+        var (compilation, type) = Compile(
+            "private static readonly Tag R = new Tag(1);",
+            "sealed record Tag { private readonly int _v; public Tag(int v) { _v = v; } }"
+        );
         var field = type.GetMembers("R").OfType<IFieldSymbol>().Single();
 
         Assert.That(TypeInitialization.HoldsImmutableValue(compilation, field, TestContext.CurrentContext.CancellationToken), Is.False);
@@ -86,58 +107,201 @@ internal sealed class TypeInitializationCoverageTests
 
     [TestCase("[System.ThreadStatic] static int P { get; set; } static readonly int R; static C() { P = 1; R = 2; }")]
     [TestCase("struct A { public B Other; } struct B { public A Other; } static readonly System.Type R = typeof(A);")]
-    [TestCase("class Offsets { [System.Runtime.InteropServices.FieldOffset(0)] public int V; } static readonly System.Type R = typeof(Offsets);")]
+    [TestCase(
+        "class Offsets { [System.Runtime.InteropServices.FieldOffset(0)] public int V; } static readonly System.Type R = typeof(Offsets);"
+    )]
     [TestCase("class Uses : Base { public Uses() : base(missing) { } } static readonly Uses R = new Uses();")]
     public void ADeclarationCSharpRejectsIsClassifiedEffectful(string members)
     {
         var (compilation, type) = Compile(members);
 
-        Assert.That(TypeInitialization.Classify(compilation, type, TestContext.CurrentContext.CancellationToken),
-            Is.EqualTo(InitializationEffect.Effectful));
+        Assert.That(
+            TypeInitialization.Classify(compilation, type, TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo(InitializationEffect.Effectful)
+        );
     }
 
     private static (CSharpCompilation Compilation, INamedTypeSymbol Type) Compile(string members, string types = "")
     {
         var token = TestContext.CurrentContext.CancellationToken;
-        var tree = CSharpSyntaxTree.ParseText(Shared + "\n" + types + "\npublic static class C { " + members + " }", new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: token);
-        var compilation = CSharpCompilation.Create("TypeInit", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
+        var tree = CSharpSyntaxTree.ParseText(
+            Shared + "\n" + types + "\npublic static class C { " + members + " }",
+            new CSharpParseOptions(LanguageVersion.Preview),
+            cancellationToken: token
+        );
+        var compilation = CSharpCompilation.Create(
+            "TypeInit",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true)
+        );
         return (compilation, compilation.GetTypeByMetadataName("C")!);
     }
 
     private static IEnumerable<TestCaseData> Cases()
     {
-        yield return new TestCaseData("user-conversion", "static readonly Conv R = 5;", InitializationEffect.Effectful).SetName("user-conversion");
-        yield return new TestCaseData("ref-argument", "static readonly int R; static C() { int x = 0; Bump(ref x); R = x; } static void Bump(ref int v) { v++; }", InitializationEffect.Effectful).SetName("ref-argument");
-        yield return new TestCaseData("address-of", "static unsafe readonly int R; static unsafe C() { int x = 0; int* p = &x; R = *p; }", InitializationEffect.Effectful).SetName("address-of");
-        yield return new TestCaseData("increment-static", "static readonly int R; static C() { Statics.Count++; R = 1; }", InitializationEffect.Effectful).SetName("increment-static");
-        yield return new TestCaseData("deconstruct-static", "static readonly int R; static C() { (Statics.Count, R) = (1, 2); }", InitializationEffect.Effectful).SetName("deconstruct-static");
-        yield return new TestCaseData("tuple-static", "static readonly int R; static C() { (Statics.Count, _) = (1, 2); R = 3; }", InitializationEffect.Effectful).SetName("tuple-static");
-        yield return new TestCaseData("ref-local-static", "static readonly int R; static C() { ref int r = ref Statics.Count; r = 5; R = 1; }", InitializationEffect.Effectful).SetName("ref-local-static");
-        yield return new TestCaseData("property-write", "static readonly int R; static C() { Statics.Prop = 3; R = 1; }", InitializationEffect.Effectful).SetName("property-write");
-        yield return new TestCaseData("property-read", "static readonly int R = Statics.Prop;", InitializationEffect.Effectful).SetName("property-read");
-        yield return new TestCaseData("event-add", "static readonly int R; static C() { Statics.Fired += null; R = 1; }", InitializationEffect.Effectful).SetName("event-add");
-        yield return new TestCaseData("event-field", "static event System.Action E; static readonly int R; static C() { E += null; R = 1; }", InitializationEffect.Effectful).SetName("event-field");
-        yield return new TestCaseData("extern-constructor", "static readonly Ext R = new Ext();", InitializationEffect.Effectful).SetName("extern-constructor");
-        yield return new TestCaseData("generic-static", "static readonly List<int> R = Generic<int>.Items;", InitializationEffect.FreshValues).SetName("generic-static");
-        yield return new TestCaseData("generic-open", "static readonly Generic<string> R = new Generic<string>();", InitializationEffect.FreshValues).SetName("generic-open");
-        yield return new TestCaseData("constrained-class", "static readonly Constrained<string> R = new Constrained<string>();", InitializationEffect.FreshValues).SetName("constrained-class");
-        yield return new TestCaseData("constrained-unmanaged", "static readonly Unmanaged<int> R = new Unmanaged<int>();", InitializationEffect.FreshValues).SetName("constrained-unmanaged");
-        yield return new TestCaseData("constrained-new", "static readonly NewConstrained<Plain> R = new NewConstrained<Plain>();", InitializationEffect.FreshValues).SetName("constrained-new");
-        yield return new TestCaseData("struct-holder", "static readonly Holder R = new Holder();", InitializationEffect.FreshValues).SetName("struct-holder");
-        yield return new TestCaseData("interface-instance", "static readonly IMarker R = new Marked();", InitializationEffect.FreshValues).SetName("interface-instance");
-        yield return new TestCaseData("derived-base", "static readonly Derived R = new Derived();", InitializationEffect.FreshValues).SetName("derived-base");
-        yield return new TestCaseData("static-property-store", "static int P { get; set; } static readonly int R; static C() { P = 1; R = 2; }", InitializationEffect.FreshValues).SetName("static-property-store");
-        yield return new TestCaseData("local-store", "static readonly int R; static C() { int x = 0; x = 1; var a = new int[1]; a[0] = x; R = a[0]; }", InitializationEffect.FreshValues).SetName("local-store");
-        yield return new TestCaseData("pointer-typeof", "static readonly System.Type R = typeof(int*[]);", InitializationEffect.Effectful).SetName("pointer-typeof");
-        yield return new TestCaseData("constraint-not-met", "static readonly System.Type R = typeof(Constrained<string>);", InitializationEffect.Effectful).SetName("constraint-not-met");
-        yield return new TestCaseData("constrained-interface", "interface IOnly<T> where T : class { } class Uses : IOnly<string> { } static readonly System.Type R = typeof(Uses);", InitializationEffect.Effectful).SetName("constrained-interface");
-        yield return new TestCaseData("type-parameter-field", "class Of<T> where T : struct { public T Value; } static readonly System.Type R = typeof(Of<int>);", InitializationEffect.FreshValues).SetName("type-parameter-field");
-        yield return new TestCaseData("synchronized-initializer", "static readonly int[] R; [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] static C() { R = new int[1]; }", InitializationEffect.FreshValues).SetName("synchronized-initializer");
-        yield return new TestCaseData("ref-local-elsewhere", "static readonly int[] R = new int[1]; static void M() { int x = 0; ref int y = ref x; }", InitializationEffect.FreshValues).SetName("ref-local-elsewhere");
-        yield return new TestCaseData("base-argument-effect", "class Two { public Two(int a, int b) { } } class Uses : Two { public Uses() : base(Statics.Prop, 1) { } } static readonly Uses R = new Uses();", InitializationEffect.Effectful).SetName("base-argument-effect");
-        yield return new TestCaseData("too-many-fields", "class Big { " + string.Concat(Enumerable.Range(0, 4200).Select(static index => $"public int F{index};")) + " } static readonly Big R = new Big();", InitializationEffect.FreshValues).SetName("too-many-fields");
-        yield return new TestCaseData("too-many-value-fields", "class Big { " + string.Concat(Enumerable.Range(0, 4200).Select(static index => $"public int F{index};")) + " } static readonly System.Type R = typeof(Big);", InitializationEffect.Effectful).SetName("too-many-value-fields");
-        yield return new TestCaseData("mismatched-chain", "static readonly Mismatched R = new Mismatched();", InitializationEffect.FreshValues).SetName("mismatched-chain");
-        yield return new TestCaseData("mismatched-chain-effectful", "class MismatchedEffect : Base { public MismatchedEffect() : this(Statics.Prop) { } public MismatchedEffect(int v) : base(v) { } } static readonly MismatchedEffect R = new MismatchedEffect();", InitializationEffect.Effectful).SetName("mismatched-chain-effectful");
+        yield return new TestCaseData("user-conversion", "static readonly Conv R = 5;", InitializationEffect.Effectful).SetName(
+            "user-conversion"
+        );
+        yield return new TestCaseData(
+            "ref-argument",
+            "static readonly int R; static C() { int x = 0; Bump(ref x); R = x; } static void Bump(ref int v) { v++; }",
+            InitializationEffect.Effectful
+        ).SetName("ref-argument");
+        yield return new TestCaseData(
+            "address-of",
+            "static unsafe readonly int R; static unsafe C() { int x = 0; int* p = &x; R = *p; }",
+            InitializationEffect.Effectful
+        ).SetName("address-of");
+        yield return new TestCaseData(
+            "increment-static",
+            "static readonly int R; static C() { Statics.Count++; R = 1; }",
+            InitializationEffect.Effectful
+        ).SetName("increment-static");
+        yield return new TestCaseData(
+            "deconstruct-static",
+            "static readonly int R; static C() { (Statics.Count, R) = (1, 2); }",
+            InitializationEffect.Effectful
+        ).SetName("deconstruct-static");
+        yield return new TestCaseData(
+            "tuple-static",
+            "static readonly int R; static C() { (Statics.Count, _) = (1, 2); R = 3; }",
+            InitializationEffect.Effectful
+        ).SetName("tuple-static");
+        yield return new TestCaseData(
+            "ref-local-static",
+            "static readonly int R; static C() { ref int r = ref Statics.Count; r = 5; R = 1; }",
+            InitializationEffect.Effectful
+        ).SetName("ref-local-static");
+        yield return new TestCaseData(
+            "property-write",
+            "static readonly int R; static C() { Statics.Prop = 3; R = 1; }",
+            InitializationEffect.Effectful
+        ).SetName("property-write");
+        yield return new TestCaseData("property-read", "static readonly int R = Statics.Prop;", InitializationEffect.Effectful).SetName(
+            "property-read"
+        );
+        yield return new TestCaseData(
+            "event-add",
+            "static readonly int R; static C() { Statics.Fired += null; R = 1; }",
+            InitializationEffect.Effectful
+        ).SetName("event-add");
+        yield return new TestCaseData(
+            "event-field",
+            "static event System.Action E; static readonly int R; static C() { E += null; R = 1; }",
+            InitializationEffect.Effectful
+        ).SetName("event-field");
+        yield return new TestCaseData("extern-constructor", "static readonly Ext R = new Ext();", InitializationEffect.Effectful).SetName(
+            "extern-constructor"
+        );
+        yield return new TestCaseData(
+            "generic-static",
+            "static readonly List<int> R = Generic<int>.Items;",
+            InitializationEffect.FreshValues
+        ).SetName("generic-static");
+        yield return new TestCaseData(
+            "generic-open",
+            "static readonly Generic<string> R = new Generic<string>();",
+            InitializationEffect.FreshValues
+        ).SetName("generic-open");
+        yield return new TestCaseData(
+            "constrained-class",
+            "static readonly Constrained<string> R = new Constrained<string>();",
+            InitializationEffect.FreshValues
+        ).SetName("constrained-class");
+        yield return new TestCaseData(
+            "constrained-unmanaged",
+            "static readonly Unmanaged<int> R = new Unmanaged<int>();",
+            InitializationEffect.FreshValues
+        ).SetName("constrained-unmanaged");
+        yield return new TestCaseData(
+            "constrained-new",
+            "static readonly NewConstrained<Plain> R = new NewConstrained<Plain>();",
+            InitializationEffect.FreshValues
+        ).SetName("constrained-new");
+        yield return new TestCaseData(
+            "struct-holder",
+            "static readonly Holder R = new Holder();",
+            InitializationEffect.FreshValues
+        ).SetName("struct-holder");
+        yield return new TestCaseData(
+            "interface-instance",
+            "static readonly IMarker R = new Marked();",
+            InitializationEffect.FreshValues
+        ).SetName("interface-instance");
+        yield return new TestCaseData(
+            "derived-base",
+            "static readonly Derived R = new Derived();",
+            InitializationEffect.FreshValues
+        ).SetName("derived-base");
+        yield return new TestCaseData(
+            "static-property-store",
+            "static int P { get; set; } static readonly int R; static C() { P = 1; R = 2; }",
+            InitializationEffect.FreshValues
+        ).SetName("static-property-store");
+        yield return new TestCaseData(
+            "local-store",
+            "static readonly int R; static C() { int x = 0; x = 1; var a = new int[1]; a[0] = x; R = a[0]; }",
+            InitializationEffect.FreshValues
+        ).SetName("local-store");
+        yield return new TestCaseData(
+            "pointer-typeof",
+            "static readonly System.Type R = typeof(int*[]);",
+            InitializationEffect.Effectful
+        ).SetName("pointer-typeof");
+        yield return new TestCaseData(
+            "constraint-not-met",
+            "static readonly System.Type R = typeof(Constrained<string>);",
+            InitializationEffect.Effectful
+        ).SetName("constraint-not-met");
+        yield return new TestCaseData(
+            "constrained-interface",
+            "interface IOnly<T> where T : class { } class Uses : IOnly<string> { } static readonly System.Type R = typeof(Uses);",
+            InitializationEffect.Effectful
+        ).SetName("constrained-interface");
+        yield return new TestCaseData(
+            "type-parameter-field",
+            "class Of<T> where T : struct { public T Value; } static readonly System.Type R = typeof(Of<int>);",
+            InitializationEffect.FreshValues
+        ).SetName("type-parameter-field");
+        yield return new TestCaseData(
+            "synchronized-initializer",
+            "static readonly int[] R; [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] static C() { R = new int[1]; }",
+            InitializationEffect.FreshValues
+        ).SetName("synchronized-initializer");
+        yield return new TestCaseData(
+            "ref-local-elsewhere",
+            "static readonly int[] R = new int[1]; static void M() { int x = 0; ref int y = ref x; }",
+            InitializationEffect.FreshValues
+        ).SetName("ref-local-elsewhere");
+        yield return new TestCaseData(
+            "base-argument-effect",
+            "class Two { public Two(int a, int b) { } } class Uses : Two { public Uses() : base(Statics.Prop, 1) { } } static readonly Uses R = new Uses();",
+            InitializationEffect.Effectful
+        ).SetName("base-argument-effect");
+        yield return new TestCaseData(
+            "too-many-fields",
+            "class Big { "
+                + string.Concat(Enumerable.Range(0, 4200).Select(static index => $"public int F{index};"))
+                + " } static readonly Big R = new Big();",
+            InitializationEffect.FreshValues
+        ).SetName("too-many-fields");
+        yield return new TestCaseData(
+            "too-many-value-fields",
+            "class Big { "
+                + string.Concat(Enumerable.Range(0, 4200).Select(static index => $"public int F{index};"))
+                + " } static readonly System.Type R = typeof(Big);",
+            InitializationEffect.Effectful
+        ).SetName("too-many-value-fields");
+        yield return new TestCaseData(
+            "mismatched-chain",
+            "static readonly Mismatched R = new Mismatched();",
+            InitializationEffect.FreshValues
+        ).SetName("mismatched-chain");
+        yield return new TestCaseData(
+            "mismatched-chain-effectful",
+            "class MismatchedEffect : Base { public MismatchedEffect() : this(Statics.Prop) { } public MismatchedEffect(int v) : base(v) { } } static readonly MismatchedEffect R = new MismatchedEffect();",
+            InitializationEffect.Effectful
+        ).SetName("mismatched-chain-effectful");
     }
 }

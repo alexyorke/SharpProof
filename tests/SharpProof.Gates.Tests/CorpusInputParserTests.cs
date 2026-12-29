@@ -13,28 +13,33 @@ public sealed class CorpusInputParserTests
     private static readonly JsonSerializerOptions ImportJsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Converters = { new JsonStringEnumConverter() }
+        Converters = { new JsonStringEnumConverter() },
     };
 
     [Test]
-    public void ExistingSupportPreservesTheWholeReviewedCatalog()
+    public async Task ExistingSupportPreservesTheWholeReviewedCatalog()
     {
-        var catalog = OpenSourceCorpusCatalog.Load(RepositoryLayout.FindRoot());
+        var catalog = await OpenSourceCorpusCatalog.LoadAsync(RepositoryLayout.FindRoot(), TestContext.CurrentContext.CancellationToken);
         var expected = catalog.Methods.ToImmutableDictionary(
-            method => method.DeclarationSha256, method => method.Support, StringComparer.Ordinal);
+            method => method.DeclarationSha256,
+            method => method.Support,
+            StringComparer.Ordinal
+        );
         var actual = CorpusInputParsers.ReadExistingSupport(catalog);
+
         Assert.That(actual, Is.EquivalentTo(expected));
         Assert.That(actual.KeyComparer, Is.SameAs(StringComparer.Ordinal));
     }
 
     [TestCase("missing", "The existing OSS corpus manifest has no methods array.")]
     [TestCase("null-entry", "The existing OSS corpus manifest contains a null method entry.")]
-    public void ExistingSupportRequiresAnInitializedArrayOfMethods(string input, string message)
+    public async Task ExistingSupportRequiresAnInitializedArrayOfMethods(string input, string message)
     {
-        System.ArgumentNullException.ThrowIfNull(input);
-        System.ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(message);
+
         var path = Path.Combine(RepositoryLayout.FindRoot(), "tests/SharpProof.Gates", "Corpus", "oss-methods.json");
-        var json = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        var json = JsonNode.Parse(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken))!.AsObject();
         if (input == "missing")
         {
             json.Remove("methods");
@@ -44,30 +49,32 @@ public sealed class CorpusInputParserTests
             json["methods"]!.AsArray()[0] = null;
         }
         var parsed = JsonSerializer.Deserialize<OpenSourceCorpusDocument>(json.ToJsonString(), ImportJsonOptions)!;
-        var error = Assert.Throws<InvalidDataException>((Action)(() =>
-            CorpusInputParsers.ReadExistingSupport(parsed)));
+
+        var error = Assert.Throws<InvalidDataException>(() => CorpusInputParsers.ReadExistingSupport(parsed));
         Assert.That(error!.Message, Is.EqualTo(message));
     }
 
     [Test]
-    public void ReviewedAllowancesRemainEmpty()
+    public async Task ReviewedAllowancesRemainEmpty()
     {
         var path = Path.Combine(RepositoryLayout.FindRoot(), "tests/SharpProof.Gates", "Corpus", "proven-to-unknown.json");
-        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken));
         var actual = CorpusInputParsers.ReadAllowances(document.RootElement);
+
         Assert.That(actual, Is.Empty);
         Assert.That(actual.KeyComparer, Is.SameAs(StringComparer.Ordinal));
     }
 
     [Test]
-    public void ParserPreservesAnActualCatalogCaseAndItsExplanation()
+    public async Task ParserPreservesAnActualCatalogCaseAndItsExplanation()
     {
-        var json = CreateAllowanceInput();
+        var json = await CreateAllowanceInputAsync();
         var entry = json["allowances"]!.AsArray()[0]!.AsObject();
         var caseId = entry["caseId"]!.GetValue<string>();
         var reason = entry["reason"]!.GetValue<string>();
         using var document = JsonDocument.Parse(json.ToJsonString());
         var actual = CorpusInputParsers.ReadAllowances(document.RootElement);
+
         Assert.That(actual.Count, Is.EqualTo(1));
         Assert.That(actual[caseId], Is.EqualTo(new ProvenToUnknownAllowance(caseId, reason)));
         Assert.That(actual.KeyComparer, Is.SameAs(StringComparer.Ordinal));
@@ -77,21 +84,20 @@ public sealed class CorpusInputParserTests
     [TestCase("allowances")]
     [TestCase("caseId")]
     [TestCase("reason")]
-    public void AllowancePropertiesAreRequired(string property)
+    public async Task AllowancePropertiesAreRequired(string property)
     {
-        System.ArgumentNullException.ThrowIfNull(property);
-        var json = CreateAllowanceInput();
-        var target = property is "schemaVersion" or "allowances"
-            ? json
-            : json["allowances"]!.AsArray()[0]!.AsObject();
+        ArgumentNullException.ThrowIfNull(property);
+
+        var json = await CreateAllowanceInputAsync();
+        var target = property is "schemaVersion" or "allowances" ? json : json["allowances"]!.AsArray()[0]!.AsObject();
         target.Remove(property);
         AssertAllowanceError(json, $"Corpus JSON is missing required property '{property}'.");
     }
 
     [Test]
-    public void UnsupportedAllowanceSchemaRetainsItsError()
+    public async Task UnsupportedAllowanceSchemaRetainsItsError()
     {
-        var json = CreateAllowanceInput();
+        var json = await CreateAllowanceInputAsync();
         json["schemaVersion"] = 2;
         AssertAllowanceError(json, "Unsupported Proven->Unknown allowance schema.");
     }
@@ -102,45 +108,43 @@ public sealed class CorpusInputParserTests
     [TestCase("reason", null)]
     [TestCase("reason", "")]
     [TestCase("reason", " \t")]
-    public void AllowanceFieldsRequireText(string field, string? value)
+    public async Task AllowanceFieldsRequireText(string field, string? value)
     {
-        System.ArgumentNullException.ThrowIfNull(field);
-        var json = CreateAllowanceInput();
+        ArgumentNullException.ThrowIfNull(field);
+
+        var json = await CreateAllowanceInputAsync();
         json["allowances"]!.AsArray()[0]!.AsObject()[field] = value;
         AssertAllowanceError(json, "Every Proven->Unknown allowance needs a caseId and explanation.");
     }
 
     [Test]
-    public void DuplicateActualCatalogCaseRetainsItsError()
+    public async Task DuplicateActualCatalogCaseRetainsItsError()
     {
-        var json = CreateAllowanceInput();
+        var json = await CreateAllowanceInputAsync();
         var entries = json["allowances"]!.AsArray();
         var caseId = entries[0]!["caseId"]!.GetValue<string>();
         entries.Add(entries[0]!.DeepClone());
         AssertAllowanceError(json, $"Duplicate Proven->Unknown allowance: {caseId}");
     }
 
-    private static JsonObject CreateAllowanceInput()
+    private static async Task<JsonObject> CreateAllowanceInputAsync()
     {
-        var catalog = OpenSourceCorpusCatalog.Load(RepositoryLayout.FindRoot());
+        var catalog = await OpenSourceCorpusCatalog.LoadAsync(RepositoryLayout.FindRoot(), TestContext.CurrentContext.CancellationToken);
         return new JsonObject
         {
             ["schemaVersion"] = 1,
-            ["allowances"] = new JsonArray(new JsonObject
-            {
-                ["caseId"] = catalog.Methods[0].Id,
-                ["reason"] = "Parser control for the existing reviewed corpus case."
-            })
+            ["allowances"] = new JsonArray(
+                new JsonObject { ["caseId"] = catalog.Methods[0].Id, ["reason"] = "Parser control for the existing reviewed corpus case." }
+            ),
         };
     }
 
     private static void AssertAllowanceError(JsonObject json, string message)
     {
-        System.ArgumentNullException.ThrowIfNull(json);
-        System.ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(json);
+        ArgumentNullException.ThrowIfNull(message);
         using var document = JsonDocument.Parse(json.ToJsonString());
-        var error = Assert.Throws<InvalidDataException>((Action)(() =>
-            CorpusInputParsers.ReadAllowances(document.RootElement)));
+        var error = Assert.Throws<InvalidDataException>(() => CorpusInputParsers.ReadAllowances(document.RootElement));
         Assert.That(error!.Message, Is.EqualTo(message));
     }
 }

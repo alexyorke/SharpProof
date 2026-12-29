@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 output=$(realpath "$1")
-evidence=/workspace/SharpProof/artifacts/hm-inference
+evidence="$HM_EVIDENCE"
 fixture=$(mktemp -d '/tmp/hm framework closure.XXXXXX')
 cp global.json "$fixture/global.json"
 mkdir -p "$fixture/Root8" "$fixture/Root9" "$fixture/Dependency" "$fixture/feed"

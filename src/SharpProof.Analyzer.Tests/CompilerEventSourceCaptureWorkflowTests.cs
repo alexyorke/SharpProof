@@ -25,8 +25,13 @@ public sealed class CompilerEventSourceCaptureWorkflowTests
                 [DoesNotThrow]
                 internal static int Root() => 1;
             }
-            """, [], filePath: "custom-event.cs");
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            """,
+            [],
+            filePath: "custom-event.cs"
+        );
+
+        CompilationAssert.NoErrors(compilation);
+
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
         var model = compilation.GetSemanticModel(tree);
@@ -35,6 +40,7 @@ public sealed class CompilerEventSourceCaptureWorkflowTests
         var eventSource = await eventSymbol.DeclaringSyntaxReferences.Single().GetSyntaxAsync();
         var declaration = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var method = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(eventSymbol.IsStatic, Is.True);
@@ -54,14 +60,19 @@ public sealed class CompilerEventSourceCaptureWorkflowTests
         var callable = artifact.Manifest.Callables.Single();
         var claim = artifact.Manifest.Claims.Single();
         var prepared = artifact.Callables.Single();
+
         Assert.That(prepared.Total, Is.Not.Null);
+
         var total = prepared.Total!;
         var constraint = total.ExceptionConstraints.Single();
         var effect = prepared.EffectClaims.Single();
+
         Assert.That(artifact.ReachableSource, Is.Not.Null);
+
         var reachable = artifact.ReachableSource!;
         var sourceRoot = reachable.Roots.Single();
         var body = reachable.Bodies.Single();
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(claim.Kind, Is.EqualTo(WorkerClaimKind.Effect));
@@ -104,32 +115,44 @@ public sealed class CompilerEventSourceCaptureWorkflowTests
                     return 1;
                 }
             }
-            """, [], filePath: "event.cs");
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            """,
+            [],
+            filePath: "event.cs"
+        );
+
+        CompilationAssert.NoErrors(compilation);
+
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
         var syntax = root.DescendantNodes().OfType<AssignmentExpressionSyntax>().Single();
         var operation = compilation.GetSemanticModel(tree).GetOperation(syntax);
+
         Assert.That(operation, Is.InstanceOf<IEventAssignmentOperation>());
+
         var assignment = (IEventAssignmentOperation)operation!;
+
         Assert.That(assignment.Adds, Is.True);
         Assert.That(assignment.EventReference, Is.InstanceOf<IEventReferenceOperation>());
+
         var reference = (IEventReferenceOperation)assignment.EventReference;
         var accessor = reference.Event.AddMethod!;
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(accessor.DeclaringSyntaxReferences, Has.Length.EqualTo(1));
             Assert.That(SymbolEqualityComparer.Default.Equals(accessor.ContainingAssembly, compilation.Assembly), Is.True);
         }
 
-        var declaration = root.DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(item => item.Identifier.ValueText == "Subscribe");
+        var declaration = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(item => item.Identifier.ValueText == "Subscribe");
         var method = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration)!;
         var artifact = await CaptureAsync(compilation);
+
         Assert.That(artifact.ReachableSource, Is.Not.Null);
+
         var reachable = artifact.ReachableSource!;
         var callable = artifact.Manifest.Callables.Single();
         var body = reachable.Bodies.Single(item => item.MethodIdentity == callable.CallableId);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(artifact.Manifest.Claims, Has.Length.EqualTo(1));
@@ -145,8 +168,8 @@ public sealed class CompilerEventSourceCaptureWorkflowTests
 
     private static async Task<CompilerManifestArtifact> CaptureAsync(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        ArgumentNullException.ThrowIfNull(compilation);
+        CompilationAssert.NoErrors(compilation);
         var directory = Path.Combine(Path.GetTempPath(), "SharpProofEventCapture-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
@@ -154,7 +177,7 @@ public sealed class CompilerEventSourceCaptureWorkflowTests
             var path = Path.Combine(directory, "manifest.json");
             var request = Path.Combine(directory, "request");
             const string invocation = "00112233445566778899aabbccddeeff";
-            await File.WriteAllTextAsync(request, invocation);
+            await File.WriteAllTextAsync(request, invocation, TestContext.CurrentContext.CancellationToken);
             var options = ImmutableDictionary.CreateBuilder<string, string>();
             options["build_property.SharpProofProfile"] = "advisory";
             options["build_property.SharpProofFeatures"] = "all";
@@ -165,11 +188,17 @@ public sealed class CompilerEventSourceCaptureWorkflowTests
             options["build_property._SharpProofProjectDirectory"] = directory;
             options["build_property.SharpProofVerifyMaximumExpressionDepth"] = "64";
             options["build_property._SharpProofCompilerCaptureRequestPath"] = request;
-            var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, options.ToImmutable(),
-                analyzer: new FinalCompilationCollectorAnalyzer());
+            var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+                compilation,
+                options.ToImmutable(),
+                analyzer: new FinalCompilationCollectorAnalyzer()
+            );
             Assert.That(diagnostics, Is.Empty);
-            Assert.That(await File.ReadAllTextAsync(request + ".completed"), Is.EqualTo(invocation));
-            return CompilerManifestArtifactJson.Deserialize(await File.ReadAllTextAsync(path), cancellationToken: TestContext.CurrentContext.CancellationToken);
+            Assert.That(await File.ReadAllTextAsync(request + ".completed", TestContext.CurrentContext.CancellationToken), Is.EqualTo(invocation));
+            return CompilerManifestArtifactJson.Deserialize(
+                await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken),
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            );
         }
         finally
         {

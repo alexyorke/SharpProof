@@ -12,7 +12,9 @@ public sealed class NativeValueAdmissionTests
         using var context = new Context();
         using var solver = context.MkSolver();
         using var predicate = context.MkBoolConst("unassigned");
+
         Assert.That(solver.Check(), Is.EqualTo(Status.SATISFIABLE));
+
         using var model = solver.Model;
         using var evaluated = model.Evaluate(predicate, completion: false);
 
@@ -29,7 +31,9 @@ public sealed class NativeValueAdmissionTests
         using var seven = context.MkInt(7);
         using var equation = context.MkEq(value, seven);
         solver.Assert(equation);
+
         Assert.That(solver.Check(), Is.EqualTo(Status.SATISFIABLE));
+
         using var model = solver.Model;
         using var evaluated = model.Evaluate(value, completion: true);
 

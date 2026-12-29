@@ -15,18 +15,38 @@ public sealed class NativeExceptionEffectTests
     [TestCase("System.ArithmeticException", false)]
     public async Task InstanceDelegateFaultUsesOwnedDeclaredExceptionConstraints(string allowed, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(allowed);
-        var source = "using SharpProof.Attributes; public class Receiver { public void Sink() {} } public static class C { " +
-            "[AllowedExceptions(typeof(" + allowed + "))] public static System.Action Target(Receiver instance) { " +
-            "return new System.Action(instance.Sink); } }";
-        var json = CompilerManifestArtifactJson.SerializeProducerValidated(CompilerTotalCallableArtifactTests.CreateArtifact(source), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        CompilerManifestArtifactJson.DeserializePrepared(json, out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        ArgumentNullException.ThrowIfNull(allowed);
+
+        var source =
+            "using SharpProof.Attributes; public class Receiver { public void Sink() {} } public static class C { "
+            + "[AllowedExceptions(typeof("
+            + allowed
+            + "))] public static System.Action Target(Receiver instance) { "
+            + "return new System.Action(instance.Sink); } }";
+        var json = CompilerManifestArtifactJson.SerializeProducerValidated(
+            CompilerTotalCallableArtifactTests.CreateArtifact(source),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        CompilerManifestArtifactJson.DeserializePrepared(
+            json,
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var preparation = preparations.Single();
+
         Assert.That(preparation.Total!.ExceptionConstraints.Single().AllowedKinds.Contains(IrExceptionKind.Argument), Is.EqualTo(proven));
-        var result = await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+
+        var result = await NativeExceptionEffectVerifier.VerifyAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Outcome, proven ? Is.TypeOf<ProvenOutcome>() : Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
         if (!proven)
-        { Assert.That(result.ExceptionWitness!.Kind, Is.EqualTo(IrExceptionKind.Argument)); }
+        {
+            Assert.That(result.ExceptionWitness!.Kind, Is.EqualTo(IrExceptionKind.Argument));
+        }
     }
 
     [TestCase("return x;", true)]
@@ -36,16 +56,34 @@ public sealed class NativeExceptionEffectTests
     [TestCase("Contract.Requires(x > 0 && x < 0); return 10 / x;", true)]
     public async Task SerializedEffectOnlyCallableQualifiesWithoutPostconditions(string body, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        var source = "using SharpProof.Attributes; public static class C { [DoesNotThrow] public static int Target(int x) { " + body + " } }";
-        var json = CompilerManifestArtifactJson.SerializeProducerValidated(CompilerTotalCallableArtifactTests.CreateArtifact(source), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        CompilerManifestArtifactJson.DeserializePrepared(json, out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        ArgumentNullException.ThrowIfNull(body);
+
+        var source =
+            "using SharpProof.Attributes; public static class C { [DoesNotThrow] public static int Target(int x) { " + body + " } }";
+        var json = CompilerManifestArtifactJson.SerializeProducerValidated(
+            CompilerTotalCallableArtifactTests.CreateArtifact(source),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        CompilerManifestArtifactJson.DeserializePrepared(
+            json,
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var preparation = preparations.Single();
+
         Assert.That(preparation.EffectClaims.Single().ContractKind, Is.EqualTo(WorkerEffectContractKind.DoesNotThrow));
-        var native = await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+
+        var native = await NativeExceptionEffectVerifier.VerifyAsync(
+            preparation,
+            new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(native.Outcome, proven ? Is.TypeOf<ProvenOutcome>() : Is.TypeOf<RefutedOutcome>(), native.Reason.ToString());
         if (preparation.EffectClaims.Single().Outcome == WorkerClaimOutcome.Proven)
-        { Assert.That(native.Outcome, Is.TypeOf<ProvenOutcome>(), "Retain inherited compiler proofs."); }
+        {
+            Assert.That(native.Outcome, Is.TypeOf<ProvenOutcome>(), "Retain inherited compiler proofs.");
+        }
         if (native.Outcome is RefutedOutcome)
         {
             using var image = new MemoryStream();
@@ -59,12 +97,24 @@ public sealed class NativeExceptionEffectTests
                 var input = (int)native.EntryModel.Values.Single().IntegerNumericValue;
                 var thrown = Assert.Throws<System.Reflection.TargetInvocationException>(new Action(() => method.Invoke(null, [input])));
                 var candidate = PassiveCallableArtifactAdapter.Enroll(preparation)!;
-                Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out _, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True);
+                Assert.That(
+                    PassiveCallableVcBuilder.TryBuild(
+                        candidate,
+                        out var plan,
+                        out _,
+                        cancellationToken: TestContext.CurrentContext.CancellationToken
+                    ),
+                    Is.True
+                );
                 var replay = plan!.ReplayException(native.EntryModel, TestContext.CurrentContext.CancellationToken);
-                var expected = replay.Exception!.Kind == IrExceptionKind.Overflow ? typeof(OverflowException) : typeof(DivideByZeroException);
+                var expected =
+                    replay.Exception!.Kind == IrExceptionKind.Overflow ? typeof(OverflowException) : typeof(DivideByZeroException);
                 Assert.That(thrown!.InnerException, Is.TypeOf(expected));
             }
-            finally { context.Unload(); }
+            finally
+            {
+                context.Unload();
+            }
         }
     }
 
@@ -76,13 +126,26 @@ public sealed class NativeExceptionEffectTests
     [TestCase("while (x > 0) { x--; } return 10 / x;", false)]
     public async Task SourceExceptionReachabilityUsesUncaughtExits(string body, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
+
         var subject = PassiveSourceSubject.Create("class C { public static int Target(int x) { " + body + " } }");
         var candidate = subject.Enroll();
+
         Assert.That(candidate, Is.Not.Null);
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate!, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, failure.ToString());
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate!,
+                out var plan,
+                out var failure,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            failure.ToString()
+        );
+
         using var solver = new PassiveCallableSolver(plan!);
         var result = await solver.VerifyExceptionsAsync([], cancellationToken: TestContext.CurrentContext.CancellationToken);
+
         Assert.That(result.Outcome, proven ? Is.TypeOf<ProvenOutcome>() : Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
         if (!proven)
         {
@@ -102,8 +165,11 @@ public sealed class NativeExceptionEffectTests
     {
         var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
-        var parameter = new PassiveParameterBinding(factory.CreateVariable("entry", factory.BooleanType),
-            factory.CreateVariable("current", factory.BooleanType), factory.CreateVariable("old", factory.BooleanType));
+        var parameter = new PassiveParameterBinding(
+            factory.CreateVariable("entry", factory.BooleanType),
+            factory.CreateVariable("current", factory.BooleanType),
+            factory.CreateVariable("old", factory.BooleanType)
+        );
         var site = factory.CreateOperation("joined-exceptions");
         var entry = builder.CreateBlock();
         var overflow = builder.CreateBlock();
@@ -114,15 +180,38 @@ public sealed class NativeExceptionEffectTests
         builder.Throw(division, site, IrExceptionKind.DivideByZero, exit);
         builder.ExceptionalExit(exit, site);
         var candidate = new PassiveCallableCandidate("joined", builder.Build(), [parameter], null, [], []);
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, failure.ToString());
+
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate,
+                out var plan,
+                out var failure,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            failure.ToString()
+        );
+
         var allowed = ImmutableHashSet.CreateBuilder<IrExceptionKind>();
         if (allowOverflow)
-        { allowed.Add(IrExceptionKind.Overflow); }
+        {
+            allowed.Add(IrExceptionKind.Overflow);
+        }
         if (allowDivision)
-        { allowed.Add(IrExceptionKind.DivideByZero); }
+        {
+            allowed.Add(IrExceptionKind.DivideByZero);
+        }
         using var solver = new PassiveCallableSolver(plan!);
-        var result = await solver.VerifyExceptionsAsync(allowed.ToImmutable(), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(result.Outcome, allowOverflow && allowDivision ? Is.TypeOf<ProvenOutcome>() : Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
+        var result = await solver.VerifyExceptionsAsync(
+            allowed.ToImmutable(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
+        Assert.That(
+            result.Outcome,
+            allowOverflow && allowDivision ? Is.TypeOf<ProvenOutcome>() : Is.TypeOf<RefutedOutcome>(),
+            result.Reason.ToString()
+        );
         if (result.Outcome is RefutedOutcome)
         {
             var replay = plan!.ReplayException(result.EntryModel, TestContext.CurrentContext.CancellationToken);
@@ -134,11 +223,32 @@ public sealed class NativeExceptionEffectTests
     public async Task AbstractionCannotProveAnOmittedCallEffect()
     {
         var subject = PassiveSourceSubject.Create("class C { public static int Target(int x) { return x; } }").Enroll()!;
-        var candidate = new PassiveCallableCandidate(subject.CallableId, subject.Program, subject.Parameters,
-            subject.Result, subject.Requires, subject.Ensures, isBodyAbstraction: true);
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out _, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True);
+        var candidate = new PassiveCallableCandidate(
+            subject.CallableId,
+            subject.Program,
+            subject.Parameters,
+            subject.Result,
+            subject.Requires,
+            subject.Ensures,
+            isBodyAbstraction: true
+        );
+
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate,
+                out var plan,
+                out _,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True
+        );
+
         using var solver = new PassiveCallableSolver(plan!);
-        Assert.That((await solver.VerifyExceptionsAsync([], cancellationToken: TestContext.CurrentContext.CancellationToken)).Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
+
+        Assert.That(
+            (await solver.VerifyExceptionsAsync([], cancellationToken: TestContext.CurrentContext.CancellationToken)).Reason,
+            Is.EqualTo(WorkerClaimReason.UnsupportedBody)
+        );
         Assert.Throws<ArgumentException>(new Action(() => plan!.ExceptionQuery(ImmutableHashSet.Create((IrExceptionKind)99))));
     }
 
@@ -154,21 +264,47 @@ public sealed class NativeExceptionEffectTests
         subject.Builder.Havoc(entry, subject.Site, IrHavocKind.Variables, IrHavocOrigin.Approximation, subject.Parameter.Current);
         if (consumed)
         {
-            subject.Builder.Branch(entry, subject.Site,
-                subject.Factory.Binary(IrBinaryOperator.Equal, subject.Factory.Variable(subject.Parameter.Current), subject.Factory.Integer(0)), thrown, returned);
+            subject.Builder.Branch(
+                entry,
+                subject.Site,
+                subject.Factory.Binary(
+                    IrBinaryOperator.Equal,
+                    subject.Factory.Variable(subject.Parameter.Current),
+                    subject.Factory.Integer(0)
+                ),
+                thrown,
+                returned
+            );
         }
         else
-        { subject.Builder.Goto(entry, subject.Site, thrown); }
+        {
+            subject.Builder.Goto(entry, subject.Site, thrown);
+        }
         subject.Builder.Throw(thrown, subject.Site, IrExceptionKind.Overflow, exit);
         subject.Builder.Return(returned, subject.Site, subject.Factory.Integer(0));
         subject.Builder.ExceptionalExit(exit, subject.Site);
         var candidate = subject.Candidate(subject.Factory.Boolean(true));
-        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, failure.ToString());
+
+        Assert.That(
+            PassiveCallableVcBuilder.TryBuild(
+                candidate,
+                out var plan,
+                out var failure,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True,
+            failure.ToString()
+        );
+
         using var solver = new PassiveCallableSolver(plan!);
         var result = await solver.VerifyExceptionsAsync([], cancellationToken: TestContext.CurrentContext.CancellationToken);
         if (consumed)
-        { Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable)); }
+        {
+            Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
+        }
         else
-        { Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>()); }
+        {
+            Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>());
+        }
     }
 }

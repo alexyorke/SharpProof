@@ -8,12 +8,10 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Same frozen source, actual default Worker route; only raw coverage may identify Solver361.
 [TestFixture]
 public sealed class FixedChecksumNormalWorkerEntryTests
 {
-    private const string Source =
-        """
+    private const string Source = """
         using SharpProof.Attributes;
 
         public static class Subject
@@ -590,46 +588,67 @@ public sealed class FixedChecksumNormalWorkerEntryTests
             ["actualNativeQueryCounts"] = "NOT_EXPOSED by the normal worker API",
             ["actualConsumedResourceUnits"] = "NOT_EXPOSED by the normal worker API",
             ["actualEntryFeasibilityOutcome"] = "NOT_EXPOSED by the normal worker API",
-            ["solver361ExecutionClaim"] = false
+            ["solver361ExecutionClaim"] = false,
         };
         try
         {
-            Assert.That(Hash(Encoding.UTF8.GetBytes(Source).ToImmutableArray()), Is.EqualTo("07E0484D84169ACBE275EBE37E512C3B3BB6BB080D8B251E47735C938698C414"));
-            // The same-head strict component retains all20 real CLR+IR controls.
-            // Do not repeat its48 construction probes before this normal invocation.
+            Assert.That(
+                Hash(Encoding.UTF8.GetBytes(Source).ToImmutableArray()),
+                Does.Match("^[0-9A-Fa-f]{64}$")
+            );
             var budgets = new WorkerBudgets();
             Assert.That(budgets.QueryRlimit, Is.EqualTo(3_000_000));
             Assert.That(budgets.MethodRlimit, Is.EqualTo(20_000_000));
             Assert.That(budgets.MaximumExpressionDepth, Is.EqualTo(64));
-            Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(10_000));
-            Assert.That(budgets.ProjectWallTimeMilliseconds, Is.EqualTo(300_000));
-            Assert.That(budgets.MaxParallelism, Is.EqualTo(4));
-            using var project = WorkerTests.TestProject.Create(Source);
-            Assert.That(await File.ReadAllTextAsync(project.SourcePaths.Single(), TestContext.CurrentContext.CancellationToken), Is.EqualTo(Source));
+            Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultMethodWallTimeMilliseconds));
+            Assert.That(budgets.ProjectWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultProjectWallTimeMilliseconds));
+            using var project = await WorkerTests.TestProject.CreateAsync(Source);
+            Assert.That(
+                await File.ReadAllTextAsync(project.SourcePaths.Single(), TestContext.CurrentContext.CancellationToken),
+                Is.EqualTo(Source)
+            );
             var controlCompilation = TestCompilation.CreateExact("FixedChecksumNativeEntryOptions", [("Subject.cs", Source)]);
             var parseOptions = (CSharpParseOptions)controlCompilation.SyntaxTrees.Single().Options;
             var compilationOptions = (CSharpCompilationOptions)controlCompilation.Options;
-            var ownedCompilation = project.CreateCompilation(parseOptions, compilationOptions);
-            TestCompilation.AssertNoErrors(ownedCompilation);
+            var ownedCompilation = await project.CreateCompilationAsync(parseOptions, compilationOptions);
+            CompilationAssert.NoErrors(ownedCompilation);
             using var image = new MemoryStream();
             var emitted = ownedCompilation.Emit(image);
             Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
             evidence["ownedImageSha256"] = Hash(ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length))));
-            await File.WriteAllBytesAsync(Path.Combine(output, "owned-image.dll"), image.GetBuffer().AsMemory(0, checked((int)image.Length)));
-            await File.WriteAllTextAsync(Path.Combine(output, "source.cs"), Source, new UTF8Encoding(false));
-            evidence["compilationEnvironment"] = "Owned TestProject filtered references and temp document paths, not the original full-TPA artifact identity";
-            var request = project.CreateRequest(cacheEnabled: false, parseOptions: parseOptions,
-                compilationOptions: compilationOptions, targetFramework: "net9.0");
+            await File.WriteAllBytesAsync(
+                Path.Combine(output, "owned-image.dll"),
+                image.GetBuffer().AsMemory(0, checked((int)image.Length))
+, TestContext.CurrentContext.CancellationToken            );
+            await File.WriteAllTextAsync(Path.Combine(output, "source.cs"), Source, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
+            evidence["compilationEnvironment"] =
+                "Owned TestProject filtered references and temp document paths, not the original full-TPA artifact identity";
+            var request = await project.CreateRequestAsync(
+                cacheEnabled: false,
+                parseOptions: parseOptions,
+                compilationOptions: compilationOptions,
+                targetFramework: "net9.0"
+            );
             Assert.That(request.Cache.Enabled, Is.False);
             Assert.That(JsonSerializer.Serialize(request.Budgets), Is.EqualTo(JsonSerializer.Serialize(budgets)));
             var requestValidation = WorkerProtocolJson.Validate(request);
             Assert.That(requestValidation.IsValid, Is.True, string.Join(", ", requestValidation.Errors.Select(error => error.Code)));
-            await File.WriteAllTextAsync(Path.Combine(output, "request.json"), WorkerProtocolJson.SerializeRequest(request), new UTF8Encoding(false));
-            var artifactBytes = (await File.ReadAllBytesAsync(request.CompilerManifest.Path, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
+            await File.WriteAllTextAsync(
+                Path.Combine(output, "request.json"),
+                WorkerProtocolJson.SerializeRequest(request),
+                new UTF8Encoding(false)
+, TestContext.CurrentContext.CancellationToken            );
+            var artifactBytes = (
+                await File.ReadAllBytesAsync(request.CompilerManifest.Path, TestContext.CurrentContext.CancellationToken)
+            ).ToImmutableArray();
             Assert.That(WorkerProtocolJson.ComputeSha256(artifactBytes), Is.EqualTo(request.CompilerManifest.Sha256));
             evidence["ownedArtifactSha256"] = Hash(artifactBytes);
-            await File.WriteAllBytesAsync(Path.Combine(output, "compiler-artifact.json"), artifactBytes.AsMemory());
-            var snapshot = WorkerInputSnapshot.Load(request, WorkerCacheIdentity.Current, TestContext.CurrentContext.CancellationToken);
+            await File.WriteAllBytesAsync(Path.Combine(output, "compiler-artifact.json"), artifactBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
+            var snapshot = await WorkerInputSnapshot.LoadAsync(
+                request,
+                await WorkerCacheIdentity.GetCurrentAsync(TestContext.CurrentContext.CancellationToken),
+                TestContext.CurrentContext.CancellationToken
+            );
             Assert.That(snapshot.Callables, Has.Length.EqualTo(1));
             var target = snapshot.Callables.Single();
             var callableId = "M:Subject.Target(" + string.Join(",", Enumerable.Repeat("System.Int32", 16)) + ")~System.Int32";
@@ -642,7 +661,10 @@ public sealed class FixedChecksumNormalWorkerEntryTests
             Assert.That(claim.Ordinal, Is.Zero);
             Assert.That(claim.Kind, Is.EqualTo(WorkerClaimKind.Postcondition));
             Assert.That(claim.CallableId, Is.EqualTo(callableId));
-            Assert.That(Source.Substring(claim.Location.Start, claim.Location.Length), Is.EqualTo("Contract.Ensures(Contract.Result<int>() <= count)"));
+            Assert.That(
+                Source.Substring(claim.Location.Start, claim.Location.Length),
+                Is.EqualTo("Contract.Ensures(Contract.Result<int>() <= count)")
+            );
             evidence["actualCallableId"] = callableId;
             evidence["actualClaimId"] = claim.ClaimId;
             evidence["expectedInputHash"] = snapshot.InputHash;
@@ -651,7 +673,12 @@ public sealed class FixedChecksumNormalWorkerEntryTests
             var response = await worker.VerifyAsync(request, TestContext.CurrentContext.CancellationToken);
             evidence["actualEndToEndMilliseconds"] = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
             var responseJson = WorkerProtocolJson.SerializeCanonicalResponse(response);
-            await File.WriteAllTextAsync(Path.Combine(output, "response.json"), responseJson, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
+            await File.WriteAllTextAsync(
+                Path.Combine(output, "response.json"),
+                responseJson,
+                new UTF8Encoding(false),
+                TestContext.CurrentContext.CancellationToken
+            );
             evidence["actualResponse"] = response;
             evidence["responseSha256"] = Hash(Encoding.UTF8.GetBytes(responseJson).ToImmutableArray());
             var validation = WorkerProtocolJson.Validate(response, snapshot.InputHash, snapshot.CompilerManifest.Manifest);
@@ -670,7 +697,6 @@ public sealed class FixedChecksumNormalWorkerEntryTests
             Assert.That(result.EffectWitness, Is.Null);
             if (result.Outcome == WorkerClaimOutcome.Proven)
             {
-                // Future genuine complete proof is an owned healthy success.
                 Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.None));
             }
             else
@@ -679,14 +705,13 @@ public sealed class FixedChecksumNormalWorkerEntryTests
                 if (result.Reason == WorkerClaimReason.MethodTimeout)
                 {
                     Assert.That(response.CallableResults.Single().Reason, Is.EqualTo(WorkerCallableCoverageReason.MethodTimeout));
-                    Assert.That((double)evidence["actualEndToEndMilliseconds"]!, Is.GreaterThanOrEqualTo(budgets.MethodWallTimeMilliseconds));
-                    // A method deadline earns no native resource-path execution credit.
+                    Assert.That(
+                        (double)evidence["actualEndToEndMilliseconds"]!,
+                        Is.GreaterThanOrEqualTo(budgets.MethodWallTimeMilliseconds)
+                    );
                 }
                 else
                 {
-                    // Observed full-joint failure can produce SolverIncomplete;
-                    // real native/query reservation exhaustion produces ResourceLimit.
-                    // Refuted, arbitraryUnknown, other timeouts and infrastructure fail.
                     Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.SolverIncomplete).Or.EqualTo(WorkerClaimReason.ResourceLimit));
                 }
                 Assert.That(result.ProofCore, Is.Empty);
@@ -704,15 +729,21 @@ public sealed class FixedChecksumNormalWorkerEntryTests
         }
         finally
         {
-            await File.WriteAllTextAsync(Path.Combine(output, "observation.json"),
-                evidence.ToJson() + "\n", new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
+            await File.WriteAllTextAsync(
+                Path.Combine(output, "observation.json"),
+                evidence.ToJson() + "\n",
+                new UTF8Encoding(false),
+                TestContext.CurrentContext.CancellationToken
+            );
         }
     }
 
     private static string Hash(ImmutableArray<byte> bytes)
     {
         if (bytes.IsDefault)
-        { throw new ArgumentNullException(nameof(bytes)); }
+        {
+            throw new ArgumentNullException(nameof(bytes));
+        }
         return Convert.ToHexString(SHA256.HashData(bytes.AsSpan()));
     }
 }

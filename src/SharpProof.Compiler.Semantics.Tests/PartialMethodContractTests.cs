@@ -14,13 +14,16 @@ public sealed class PartialMethodContractTests
     [Test]
     public void DirectContractsBindFromTheImplementationAcrossSyntaxTrees()
     {
-        var compilation = CreateCompilation([(
+        var compilation = CreateCompilation([
+            (
                 "Definition.cs",
                 """
                 public static partial class Subject {
                     public static partial long Identity(long value);
                 }
-                """), (
+                """
+            ),
+            (
                 "Implementation.cs",
                 """
                 using SharpProof.Attributes;
@@ -32,28 +35,29 @@ public sealed class PartialMethodContractTests
                         return value;
                     }
                 }
-                """)]);
+                """
+            ),
+        ]);
         var definition = GetMethod(compilation, "Subject", "Identity");
 
-        var result = new ContractBinder(compilation)
-            .Bind(definition);
+        var result = new ContractBinder(compilation).Bind(definition);
 
-        AssertSuccessfulImplementationBinding(
-            result,
-            definition,
-            usesCompanion: false);
+        AssertSuccessfulImplementationBinding(result, definition, usesCompanion: false);
     }
 
     [Test]
     public void ClauseInventoryNormalizesDefinitionToImplementation()
     {
-        var compilation = CreateCompilation([(
+        var compilation = CreateCompilation([
+            (
                 "Definition.cs",
                 """
                 public static partial class Subject {
                     public static partial long Identity(long value);
                 }
-                """), (
+                """
+            ),
+            (
                 "Implementation.cs",
                 """
                 using SharpProof.Attributes;
@@ -63,11 +67,12 @@ public sealed class PartialMethodContractTests
                         return value;
                     }
                 }
-                """)]);
+                """
+            ),
+        ]);
         var definition = GetMethod(compilation, "Subject", "Identity");
 
-        var inventory = new ContractClauseInventoryBuilder(compilation)
-            .Create(definition);
+        var inventory = new ContractClauseInventoryBuilder(compilation).Create(definition);
 
         Assert.That(inventory.ImplementationBody, Is.Not.Null);
         Assert.That(inventory.Clauses, Has.Length.EqualTo(1));
@@ -77,7 +82,8 @@ public sealed class PartialMethodContractTests
     [Test]
     public void ParameterClosedAttributesBindFromEitherPartialPart()
     {
-        var compilation = CreateCompilation([(
+        var compilation = CreateCompilation([
+            (
                 "Definition.cs",
                 """
                 using SharpProof.Attributes;
@@ -85,20 +91,22 @@ public sealed class PartialMethodContractTests
                     public static partial long Identity(
                         [Positive] long value);
                 }
-                """), (
+                """
+            ),
+            (
                 "Implementation.cs",
                 """
                 public static partial class Subject {
                     public static partial long Identity(long value) => value;
                 }
-                """)]);
+                """
+            ),
+        ]);
         var definition = GetMethod(compilation, "Subject", "Identity");
         var implementation = definition.PartialImplementationPart!;
 
-        var fromDefinition = new ContractBinder(compilation)
-            .Bind(definition);
-        var fromImplementation = new ContractBinder(compilation)
-            .Bind(implementation);
+        var fromDefinition = new ContractBinder(compilation).Bind(definition);
+        var fromImplementation = new ContractBinder(compilation).Bind(implementation);
 
         AssertSingleClosedClause(fromDefinition, BoundContractKind.Requires);
         AssertSingleClosedClause(fromImplementation, BoundContractKind.Requires);
@@ -107,13 +115,16 @@ public sealed class PartialMethodContractTests
     [Test]
     public void ReturnClosedAttributesBindFromEitherPartialPart()
     {
-        var compilation = CreateCompilation([(
+        var compilation = CreateCompilation([
+            (
                 "Definition.cs",
                 """
                 public static partial class Subject {
                     public static partial string Identity(string value);
                 }
-                """), (
+                """
+            ),
+            (
                 "Implementation.cs",
                 """
                 using SharpProof.Attributes;
@@ -121,14 +132,14 @@ public sealed class PartialMethodContractTests
                     [return: NonNull]
                     public static partial string Identity(string value) => value;
                 }
-                """)]);
+                """
+            ),
+        ]);
         var definition = GetMethod(compilation, "Subject", "Identity");
         var implementation = definition.PartialImplementationPart!;
 
-        var fromDefinition = new ContractBinder(compilation)
-            .Bind(definition);
-        var fromImplementation = new ContractBinder(compilation)
-            .Bind(implementation);
+        var fromDefinition = new ContractBinder(compilation).Bind(definition);
+        var fromImplementation = new ContractBinder(compilation).Bind(implementation);
 
         AssertSingleClosedClause(fromDefinition, BoundContractKind.Ensures);
         AssertSingleClosedClause(fromImplementation, BoundContractKind.Ensures);
@@ -136,16 +147,18 @@ public sealed class PartialMethodContractTests
 
     [TestCase(MethodKind.PropertyGet)]
     [TestCase(MethodKind.PropertySet)]
-    public void PartialPropertyAccessorsUseImplementationBodies(
-        MethodKind accessorKind)
+    public void PartialPropertyAccessorsUseImplementationBodies(MethodKind accessorKind)
     {
-        var compilation = CreateCompilation([(
+        var compilation = CreateCompilation([
+            (
                 "Definition.cs",
                 """
                 public partial class Subject {
                     public partial int Value { get; set; }
                 }
-                """), (
+                """
+            ),
+            (
                 "Implementation.cs",
                 """
                 using SharpProof.Attributes;
@@ -160,18 +173,17 @@ public sealed class PartialMethodContractTests
                         }
                     }
                 }
-                """)]);
-        var property = compilation.GetTypeByMetadataName("Subject")!
+                """
+            ),
+        ]);
+        var property = compilation
+            .GetTypeByMetadataName("Subject")!
             .GetMembers("Value")
             .OfType<IPropertySymbol>()
-            .Single(static property =>
-                property.PartialImplementationPart != null);
-        var definitionAccessor = accessorKind == MethodKind.PropertyGet
-            ? property.GetMethod!
-            : property.SetMethod!;
+            .Single(static property => property.PartialImplementationPart != null);
+        var definitionAccessor = accessorKind == MethodKind.PropertyGet ? property.GetMethod! : property.SetMethod!;
 
-        var inventory = new ContractClauseInventoryBuilder(compilation)
-            .Create(definitionAccessor);
+        var inventory = new ContractClauseInventoryBuilder(compilation).Create(definitionAccessor);
 
         using (Assert.EnterMultipleScope())
         {
@@ -183,16 +195,18 @@ public sealed class PartialMethodContractTests
 
     [TestCase(MethodKind.PropertyGet)]
     [TestCase(MethodKind.PropertySet)]
-    public void ConstructedPartialPropertyAccessorsKeepSpecialization(
-        MethodKind accessorKind)
+    public void ConstructedPartialPropertyAccessorsKeepSpecialization(MethodKind accessorKind)
     {
-        var compilation = CreateCompilation([(
+        var compilation = CreateCompilation([
+            (
                 "Definition.cs",
                 """
                 public partial class Subject<T> where T : class {
                     public partial T Value { get; set; }
                 }
-                """), (
+                """
+            ),
+            (
                 "Implementation.cs",
                 """
                 using SharpProof.Attributes;
@@ -207,43 +221,38 @@ public sealed class PartialMethodContractTests
                         }
                     }
                 }
-                """)]);
+                """
+            ),
+        ]);
         var generic = compilation.GetTypeByMetadataName("Subject`1")!;
-        var constructed = generic.Construct(
-            compilation.GetSpecialType(SpecialType.System_String));
-        var property = constructed.GetMembers("Value")
-            .OfType<IPropertySymbol>()
-            .Single();
-        var accessor = accessorKind == MethodKind.PropertyGet
-            ? property.GetMethod!
-            : property.SetMethod!;
+        var constructed = generic.Construct(compilation.GetSpecialType(SpecialType.System_String));
+        var property = constructed.GetMembers("Value").OfType<IPropertySymbol>().Single();
+        var accessor = accessorKind == MethodKind.PropertyGet ? property.GetMethod! : property.SetMethod!;
 
-        var result = new ContractBinder(compilation)
-            .BindRequires(accessor);
+        var result = new ContractBinder(compilation).BindRequires(accessor);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
             Assert.That(result.Contracts!.Clauses, Has.Length.EqualTo(1));
-            Assert.That(
-                result.Contracts.Source.ContainingType.TypeArguments[0]
-                    .SpecialType,
-                Is.EqualTo(SpecialType.System_String));
+            Assert.That(result.Contracts.Source.ContainingType.TypeArguments[0].SpecialType, Is.EqualTo(SpecialType.System_String));
         }
     }
 
     [TestCase(MethodKind.EventAdd)]
     [TestCase(MethodKind.EventRemove)]
-    public void ReferencedPartialEventAccessorsUseImplementationBodies(
-        MethodKind accessorKind)
+    public async Task ReferencedPartialEventAccessorsUseImplementationBodies(MethodKind accessorKind)
     {
-        var compilation = CreateCompilation([(
+        var compilation = CreateCompilation([
+            (
                 "Definition.cs",
                 """
                 public partial class Subject {
                     public partial event System.Action Changed;
                 }
-                """), (
+                """
+            ),
+            (
                 "Implementation.cs",
                 """
                 using SharpProof.Attributes;
@@ -258,7 +267,9 @@ public sealed class PartialMethodContractTests
                         }
                     }
                 }
-                """), (
+                """
+            ),
+            (
                 "Consumer.cs",
                 """
                 public static class Consumer {
@@ -274,88 +285,65 @@ public sealed class PartialMethodContractTests
                         subject.Changed -= handler;
                     }
                 }
-                """)]);
-        var definition = compilation.GetTypeByMetadataName("Subject")!
+                """
+            ),
+        ]);
+        var definition = compilation
+            .GetTypeByMetadataName("Subject")!
             .GetMembers("Changed")
             .OfType<IEventSymbol>()
             .Single(static @event =>
-                @event is null ? throw new System.ArgumentNullException(nameof(@event)) : (@event.PartialImplementationPart != null));
+                @event is null ? throw new System.ArgumentNullException(nameof(@event)) : (@event.PartialImplementationPart != null)
+            );
         var implementation = definition.PartialImplementationPart!;
-        var consumerTree = compilation.SyntaxTrees.Single(static tree =>
-            Path.GetFileName(tree.FilePath) == "Consumer.cs");
-        var assignmentKind = accessorKind == MethodKind.EventAdd
-            ? SyntaxKind.AddAssignmentExpression
-            : SyntaxKind.SubtractAssignmentExpression;
-        var eventReference = consumerTree.GetRoot().DescendantNodes()
+        var consumerTree = compilation.SyntaxTrees.Single(static tree => Path.GetFileName(tree.FilePath) == "Consumer.cs");
+        var assignmentKind =
+            accessorKind == MethodKind.EventAdd ? SyntaxKind.AddAssignmentExpression : SyntaxKind.SubtractAssignmentExpression;
+        var eventReference = (await consumerTree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
             .OfType<AssignmentExpressionSyntax>()
             .Single(assignment => assignment.IsKind(assignmentKind))
             .Left;
-        var referencedEvent = (IEventSymbol)compilation
-            .GetSemanticModel(consumerTree)
-            .GetSymbolInfo(eventReference)
-            .Symbol!;
-        var definitionAccessor = accessorKind == MethodKind.EventAdd
-            ? referencedEvent.AddMethod!
-            : referencedEvent.RemoveMethod!;
-        var implementationAccessor = accessorKind == MethodKind.EventAdd
-            ? implementation.AddMethod!
-            : implementation.RemoveMethod!;
+        var referencedEvent = (IEventSymbol)compilation.GetSemanticModel(consumerTree).GetSymbolInfo(eventReference).Symbol!;
+        var definitionAccessor = accessorKind == MethodKind.EventAdd ? referencedEvent.AddMethod! : referencedEvent.RemoveMethod!;
+        var implementationAccessor = accessorKind == MethodKind.EventAdd ? implementation.AddMethod! : implementation.RemoveMethod!;
         var builder = new ContractClauseInventoryBuilder(compilation);
         var expectedClauseCount = accessorKind == MethodKind.EventAdd ? 1 : 2;
 
         var fromDefinition = builder.Create(definitionAccessor);
         var fromImplementation = builder.Create(implementationAccessor);
-        static void AssertValidInventory(
-            ContractClauseInventory inventory,
-            int expectedClauseCount)
+        static void AssertValidInventory(ContractClauseInventory inventory, int expectedClauseCount)
         {
-            System.ArgumentNullException.ThrowIfNull(inventory);
+            ArgumentNullException.ThrowIfNull(inventory);
             Assert.That(inventory.ImplementationBody, Is.Not.Null);
-            Assert.That(
-                inventory.Clauses,
-                Has.Length.EqualTo(expectedClauseCount));
-            Assert.That(
-                inventory.Clauses.All(static clause => clause.IsValid),
-                Is.True);
+            Assert.That(inventory.Clauses, Has.Length.EqualTo(expectedClauseCount));
+            Assert.That(inventory.Clauses.All(static clause => clause.IsValid), Is.True);
         }
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(
-                SymbolEqualityComparer.Default.Equals(
-                    referencedEvent,
-                    definition),
-                Is.True);
-            Assert.That(
-                SymbolEqualityComparer.Default.Equals(
-                    definitionAccessor,
-                    implementationAccessor),
-                Is.False);
+            Assert.That(SymbolEqualityComparer.Default.Equals(referencedEvent, definition), Is.True);
+            Assert.That(SymbolEqualityComparer.Default.Equals(definitionAccessor, implementationAccessor), Is.False);
             AssertValidInventory(fromDefinition, expectedClauseCount);
             AssertValidInventory(fromImplementation, expectedClauseCount);
-            Assert.That(
-                SymbolEqualityComparer.Default.Equals(
-                    fromDefinition.Callable,
-                    implementationAccessor),
-                Is.True);
-            Assert.That(
-                SymbolEqualityComparer.Default.Equals(
-                    fromImplementation.Callable,
-                    implementationAccessor),
-                Is.True);
+            Assert.That(SymbolEqualityComparer.Default.Equals(fromDefinition.Callable, implementationAccessor), Is.True);
+            Assert.That(SymbolEqualityComparer.Default.Equals(fromImplementation.Callable, implementationAccessor), Is.True);
         }
     }
 
     [Test]
     public void CompanionContractsBindFromTheImplementationAcrossSyntaxTrees()
     {
-        var compilation = CreateCompilation([(
+        var compilation = CreateCompilation([
+            (
                 "Target.cs",
                 """
                 public interface ISubject {
                     long Identity(long value);
                 }
-                """), (
+                """
+            ),
+            (
                 "CompanionDefinition.cs",
                 """
                 using SharpProof.Attributes;
@@ -365,7 +353,9 @@ public sealed class PartialMethodContractTests
                         ISubject receiver,
                         long value);
                 }
-                """), (
+                """
+            ),
+            (
                 "CompanionImplementation.cs",
                 """
                 using SharpProof.Attributes;
@@ -379,25 +369,20 @@ public sealed class PartialMethodContractTests
                         return value;
                     }
                 }
-                """)]);
+                """
+            ),
+        ]);
         var target = GetMethod(compilation, "ISubject", "Identity");
 
-        var result = new ContractBinder(compilation)
-            .Bind(target);
+        var result = new ContractBinder(compilation).Bind(target);
 
-        AssertSuccessfulImplementationBinding(
-            result,
-            target,
-            usesCompanion: true);
+        AssertSuccessfulImplementationBinding(result, target, usesCompanion: true);
     }
 
-    private static void AssertSuccessfulImplementationBinding(
-        ContractBindingResult result,
-        IMethodSymbol target,
-        bool usesCompanion)
+    private static void AssertSuccessfulImplementationBinding(ContractBindingResult result, IMethodSymbol target, bool usesCompanion)
     {
-        System.ArgumentNullException.ThrowIfNull(result);
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(target);
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
         var contracts = result.Contracts!;
         using (Assert.EnterMultipleScope())
@@ -405,57 +390,40 @@ public sealed class PartialMethodContractTests
             Assert.That(contracts.Target, Is.EqualTo(target));
             Assert.That(contracts.UsesCompanion, Is.EqualTo(usesCompanion));
             Assert.That(contracts.Source.PartialDefinitionPart, Is.Not.Null);
-            Assert.That(
-                contracts.Source.PartialImplementationPart,
-                Is.Null);
+            Assert.That(contracts.Source.PartialImplementationPart, Is.Null);
             Assert.That(contracts.Clauses, Has.Length.EqualTo(2));
             Assert.That(
-                Path.GetFileName(
-                    contracts.Source.DeclaringSyntaxReferences
-                        .Single()
-                        .SyntaxTree.FilePath),
-                Does.Contain("Implementation.cs"));
+                Path.GetFileName(contracts.Source.DeclaringSyntaxReferences.Single().SyntaxTree.FilePath),
+                Does.Contain("Implementation.cs")
+            );
         }
     }
 
-    private static void AssertSingleClosedClause(
-        ContractBindingResult result,
-        BoundContractKind kind)
+    private static void AssertSingleClosedClause(ContractBindingResult result, BoundContractKind kind)
     {
-        System.ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(result);
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
         var clause = result.Contracts!.Clauses.Single();
         using (Assert.EnterMultipleScope())
         {
             Assert.That(clause.Kind, Is.EqualTo(kind));
-            Assert.That(
-                clause.Evidence,
-                Is.EqualTo(BoundContractEvidence.ClosedAttribute));
+            Assert.That(clause.Evidence, Is.EqualTo(BoundContractEvidence.ClosedAttribute));
         }
     }
 
-    private static IMethodSymbol GetMethod(
-        CSharpCompilation compilation,
-        string typeName,
-        string methodName)
+    private static IMethodSymbol GetMethod(CSharpCompilation compilation, string typeName, string methodName)
     {
-        System.ArgumentNullException.ThrowIfNull(methodName);
-        var type = compilation.GetTypeByMetadataName(typeName) ??
-                   throw new InvalidOperationException(typeName);
-        return type.GetMembers(methodName)
-            .OfType<IMethodSymbol>()
-            .Single();
+        ArgumentNullException.ThrowIfNull(methodName);
+        var type = compilation.GetTypeByMetadataName(typeName) ?? throw new InvalidOperationException(typeName);
+        return type.GetMembers(methodName).OfType<IMethodSymbol>().Single();
     }
 
-    private static CSharpCompilation CreateCompilation(
-        ImmutableArray<(string FileName, string Source)> sources)
+    private static CSharpCompilation CreateCompilation(ImmutableArray<(string FileName, string Source)> sources)
     {
         if (sources.IsDefault)
-        { throw new ArgumentNullException(nameof(sources)); }
-        return TestCompilation.Create(
-            "PartialContracts",
-            sources,
-            LanguageVersion.Preview);
+        {
+            throw new ArgumentNullException(nameof(sources));
+        }
+        return TestCompilation.Create("PartialContracts", sources, LanguageVersion.Preview);
     }
-
 }

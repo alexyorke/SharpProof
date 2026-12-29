@@ -2,9 +2,6 @@ namespace SharpProof.Frontend;
 
 internal static partial class CSharpOperationSemantics
 {
-    // The expanded string.Split(params ReadOnlySpan<char>) overload uses a
-    // compiler-generated span. Explicit spans and other params collections
-    // require their own storage and escape rules.
     internal static ICollectionExpressionOperation? ExpandedStringSeparators(IInvocationOperation invocation, Compilation? compilation)
     {
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
@@ -41,13 +38,15 @@ internal static partial class CSharpOperationSemantics
             IsFrameworkCollectionMember(method);
     }
 
-    // A by-value vector of vectors can carry an ordinary array identity and
-    // length. Reading a row uses the existing conservative reference-element
-    // rule. Managed references to the outer array remain outside this domain.
     internal static bool IsJaggedArrayInput(IParameterSymbol parameter)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
         return parameter.RefKind == RefKind.None && IsJaggedVector(parameter.Type);
+    }
+
+    internal static bool IsVectorValue(ITypeSymbol? type)
+    {
+        return type is IArrayTypeSymbol { IsSZArray: true } && (IsReferenceDomain(type) || IsJaggedVector(type));
     }
 
     internal static bool IsJaggedVector(ITypeSymbol? type)
@@ -59,45 +58,20 @@ internal static partial class CSharpOperationSemantics
         } && IsReferenceDomain(row);
     }
 
-    // Only a direct allocation or its single local binding can be a result.
-    // The IR independently checks the allocation and every assignment.
-    internal static bool HasFreshJaggedReturn(IMethodSymbol method)
+    // The mapper, artifact reader and verifier represent a vector of vectors
+    // as nested sequences. Passing one by value copies its outer reference.
+    internal static bool HasJaggedReturn(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        if (method is not { MethodKind: MethodKind.Ordinary, IsAsync: false, RefKind: RefKind.None } ||
-            !IsJaggedVector(method.ReturnType) || method.DeclaringSyntaxReferences.Length != 1 ||
-            method.Parameters.Any(parameter => parameter.RefKind != RefKind.None) ||
-            method.DeclaringSyntaxReferences[0].GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax declaration)
-        { return false; }
-        if (declaration.ExpressionBody != null)
-        { return declaration.ExpressionBody.Expression is Microsoft.CodeAnalysis.CSharp.Syntax.ArrayCreationExpressionSyntax { Initializer: null }; }
-        if (declaration.Body is not { Statements.Count: > 0 } body ||
-            body.Statements[body.Statements.Count - 1] is not Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax returned ||
-            body.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax>().Take(2).Count() != 1)
-        { return false; }
-        if (returned.Expression is Microsoft.CodeAnalysis.CSharp.Syntax.ArrayCreationExpressionSyntax { Initializer: null })
-        { return true; }
-        return returned.Expression is Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax name &&
-            body.Statements.OfType<Microsoft.CodeAnalysis.CSharp.Syntax.LocalDeclarationStatementSyntax>()
-                .SelectMany(statement => statement.Declaration.Variables)
-                .Any(variable => variable.Identifier.ValueText == name.Identifier.ValueText &&
-                    variable.Initializer?.Value is Microsoft.CodeAnalysis.CSharp.Syntax.ArrayCreationExpressionSyntax { Initializer: null });
+        return !method.IsAsync && method.RefKind == RefKind.None && IsJaggedVector(method.ReturnType) &&
+            method.Parameters.All(static parameter => parameter.RefKind == RefKind.None);
     }
 
-    internal static bool IsFreshJaggedResultLocal(ILocalSymbol local)
+    internal static bool IsJaggedResultLocal(ILocalSymbol local)
     {
         local = RepositoryParameterGuard.NotNull(local, nameof(local));
         return local.RefKind == RefKind.None && IsJaggedVector(local.Type) &&
-            local.ContainingSymbol is IMethodSymbol owner && HasFreshJaggedReturn(owner) &&
-            local.DeclaringSyntaxReferences.Length == 1 &&
-            local.DeclaringSyntaxReferences[0].GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.VariableDeclaratorSyntax
-            {
-                Initializer.Value: Microsoft.CodeAnalysis.CSharp.Syntax.ArrayCreationExpressionSyntax { Initializer: null },
-                Parent.Parent: Microsoft.CodeAnalysis.CSharp.Syntax.LocalDeclarationStatementSyntax { Parent: Microsoft.CodeAnalysis.CSharp.Syntax.BlockSyntax body }
-            } && body.Statements[body.Statements.Count - 1] is Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax
-            {
-                Expression: Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax name
-            } && name.Identifier.ValueText == local.Name;
+            local.ContainingSymbol is IMethodSymbol owner && HasJaggedReturn(owner);
     }
 
     internal static bool IsJaggedResultExpression(IOperation? operation)
@@ -106,8 +80,6 @@ internal static partial class CSharpOperationSemantics
             IsJaggedVector(operation.Type);
     }
 
-    // Only a declaration pattern provides the matched non-null sequence.
-    // Arbitrary jagged locals and initializers remain outside the value domain.
     internal static bool IsJaggedPatternLocal(ILocalSymbol local)
     {
         local = RepositoryParameterGuard.NotNull(local, nameof(local));
@@ -133,7 +105,7 @@ internal static partial class CSharpOperationSemantics
         return operation switch
         {
             IParameterReferenceOperation parameter => IsJaggedArrayInput(parameter.Parameter),
-            ILocalReferenceOperation local => IsJaggedPatternLocal(local.Local) || IsFreshJaggedResultLocal(local.Local),
+            ILocalReferenceOperation local => IsJaggedPatternLocal(local.Local) || IsJaggedResultLocal(local.Local),
             IConversionOperation conversion => IsJaggedObjectCast(conversion),
             IInvocationOperation invocation => IsJaggedResultExpression(invocation),
             _ => false
@@ -160,9 +132,6 @@ internal static partial class CSharpOperationSemantics
         return receiver.Type is IArrayTypeSymbol { IsSZArray: true } array && IsValueDomain(array.ElementType) ? receiver : null;
     }
 
-    // An element access on a single-dimensional array faults on a null array,
-    // then on an index outside it. A multidimensional array's bounds are not
-    // modeled; `outside` is then an approximated flag.
     internal static TotalScalarRule ElementGuard(IrFactory factory, IrTerm receiver, IrTerm? index, IrTerm? outside)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
@@ -190,7 +159,6 @@ internal static partial class CSharpOperationSemantics
             new(IrExceptionKind.IndexOutOfRange, beyond)], FrontendSubsetClassification.Exact);
     }
 
-    // The BCL `string.this[int]` (`Chars`), which reads one UTF-16 unit.
     internal static bool IsStringCharsIndexer(IPropertySymbol property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
@@ -202,9 +170,6 @@ internal static partial class CSharpOperationSemantics
             property.Parameters[0] is { Type.SpecialType: SpecialType.System_Int32, RefKind: RefKind.None };
     }
 
-    // Only the intrinsic string indexer with a literal ^1 has this exact
-    // lowering: read Length, subtract one, then read Chars. Other Index and
-    // Range operations remain outside the supported subset.
     internal static bool IsLastStringIndex(IImplicitIndexerReferenceOperation indexer)
     {
         indexer = RepositoryParameterGuard.NotNull(indexer, nameof(indexer));
@@ -229,8 +194,6 @@ internal static partial class CSharpOperationSemantics
             } chars && chars.Parameters[0].Type.SpecialType == SpecialType.System_Int32;
     }
 
-    // Stores and approximated reads cover single- and multidimensional arrays
-    // of value-domain elements with 8- to 32-bit integer indexes.
     internal static bool IsModeledElementAccess(IArrayElementReferenceOperation access)
     {
         access = RepositoryParameterGuard.NotNull(access, nameof(access));
@@ -266,7 +229,6 @@ internal static partial class CSharpOperationSemantics
         return ArrayReadScalar(factory, receiver, index);
     }
 
-    // The owned array value and fault algebra is independent of compiler-shape admission.
     internal static TotalScalarRule ArrayReadScalar(IrFactory factory, IrTerm receiver, IrTerm index)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
@@ -275,9 +237,6 @@ internal static partial class CSharpOperationSemantics
         var info = factory.GetTypeInfo(index.Type);
         if (info.Kind != IrTypeKind.Integer || info.Width is not (8 or 16 or 32 or 64))
         { return Fail(factory, FrontendAbstention.UnsupportedType); }
-        // Long/ulong indexing inserts native-width conversions whose overflow
-        // can precede even the null check. Source evidence does not bind that
-        // execution architecture, so keep those indexes closed.
         if (info.Width == 64)
         { return Fail(factory, FrontendAbstention.UnsupportedOperationKind); }
         if (info.Width < 32)
@@ -290,19 +249,12 @@ internal static partial class CSharpOperationSemantics
             outside = factory.Binary(IrBinaryOperator.OrElse,
                 factory.Binary(IrBinaryOperator.LessThan, index, factory.Integer(index.Type, 0L)), outside);
         }
-        // The bounds guard precedes the unsigned-to-signed reinterpretation.
         var narrow = index.Type == factory.IntegerType ? index : factory.Cast(factory.IntegerType, index);
         return new(factory.SequenceAccess(receiver, narrow),
             [new(IrExceptionKind.NullReference, factory.Binary(IrBinaryOperator.Equal, receiver, factory.Null(receiver.Type))),
              new(IrExceptionKind.IndexOutOfRange, outside)], FrontendSubsetClassification.Exact);
     }
 
-    // Whether the receiver of a field or element store is state this body
-    // created and still holds alone: a new object or array, or a local that
-    // only ever holds them and is only dereferenced. A constructor that lets
-    // `this` escape makes its object observable. The control flow graph may
-    // capture the receiver and carries no semantic model, so the receiver is
-    // found from its syntax.
     internal static bool IsFreshReceiver(SyntaxNode receiver, Compilation? compilation)
     {
         while (receiver is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax parenthesized)
@@ -336,9 +288,6 @@ internal static partial class CSharpOperationSemantics
         }
         return true;
 
-        // A pattern, catch or foreach variable is bound to an object that
-        // something else already holds. Only a local of a declaration
-        // statement gets every value from its initializer and assignments.
         static bool IsDeclaredByDeclarator(ILocalSymbol local)
         {
             return local.DeclaringSyntaxReferences.Length == 1 &&

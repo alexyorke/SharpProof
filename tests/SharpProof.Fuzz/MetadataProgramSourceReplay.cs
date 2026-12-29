@@ -112,21 +112,16 @@ internal sealed class MetadataProgramSourceReplay
 {
     private readonly int seed;
     private readonly Action<string, long>? timingSink;
-    private readonly int maximumParallelism;
     private readonly ImmutableArray<FuzzFailure>.Builder failures = ImmutableArray.CreateBuilder<FuzzFailure>();
     private int totalCases;
     private int agreements;
     private int proofs;
     private int refutations;
 
-    internal MetadataProgramSourceReplay(int seed, Action<string, long>? timingSink = null,
-        int maximumParallelism = FuzzOptions.DefaultMaximumParallelism)
+    internal MetadataProgramSourceReplay(int seed, Action<string, long>? timingSink = null)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(maximumParallelism, 1);
-        ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
         this.seed = seed;
         this.timingSink = timingSink;
-        this.maximumParallelism = maximumParallelism;
     }
 
     private sealed record PreparedMetadataCase(
@@ -152,6 +147,7 @@ internal sealed class MetadataProgramSourceReplay
     {
         if (cases.IsDefault)
         { throw new ArgumentNullException(nameof(cases)); }
+        await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, cancellationToken).ConfigureAwait(false);
         var count = cases.Length;
         var libraryMembers = cases.Select(item => item.LibraryMember).ToImmutableArray();
         var sourceMembers = cases.Select(item => item.SourceMember).ToImmutableArray();
@@ -221,7 +217,7 @@ internal sealed class MetadataProgramSourceReplay
         }
 
         var prepared = preparedBuilder.MoveToImmutable();
-        var verified = await FuzzRunner.RunIndexedAsync(prepared.Length, maximumParallelism, async (index, token) =>
+        var verified = await FuzzRunner.RunIndexedAsync(prepared.Length, async (index, token) =>
         {
             var item = prepared[index];
             if (item.EarlyFailure != null)

@@ -33,22 +33,45 @@ public sealed class VisualBasicObjectShiftCountCoverageTests
     [TestCase("UInteger", 6U, false)]
     [TestCase("Long", 6L, false)]
     [TestCase("ULong", 6UL, false)]
-    public void ActualObjectCountRefusesMutationAndIntegerCountReplaysExactly(string storageType, object input, bool leftShift)
+    public async Task ActualObjectCountRefusesMutationAndIntegerCountReplaysExactly(string storageType, object input, bool leftShift)
     {
-        System.ArgumentNullException.ThrowIfNull(storageType);
+        ArgumentNullException.ThrowIfNull(storageType);
         ArgumentNullException.ThrowIfNull(input);
+
         var assignment = leftShift ? "<<=" : ">>=";
-        var source = "Public Class Subject\nPublic Shared Function Target(value As " + storageType + ", count As Object) As " + storageType +
-            "\nvalue " + assignment + " count\nReturn value\nEnd Function\nPublic Shared Function Control(value As " + storageType +
-            ", count As Integer) As " + storageType + "\nvalue " + assignment + " count\nReturn value\nEnd Function\nEnd Class";
+        var source =
+            "Public Class Subject\nPublic Shared Function Target(value As "
+            + storageType
+            + ", count As Object) As "
+            + storageType
+            + "\nvalue "
+            + assignment
+            + " count\nReturn value\nEnd Function\nPublic Shared Function Control(value As "
+            + storageType
+            + ", count As Integer) As "
+            + storageType
+            + "\nvalue "
+            + assignment
+            + " count\nReturn value\nEnd Function\nEnd Class";
         var tree = VisualBasicSyntaxTree.ParseText(source, path: "object-shift-count.vb");
-        var compilation = VisualBasicCompilation.Create("ObjectShiftCount", [tree], TestMetadataReferences.Platform,
-            new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optionStrict: OptionStrict.Off,
-                optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var compilation = VisualBasicCompilation.Create(
+            "ObjectShiftCount",
+            [tree],
+            TestMetadataReferences.Platform,
+            new VisualBasicCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                optionStrict: OptionStrict.Off,
+                optimizationLevel: OptimizationLevel.Release
+            )
+        );
+
+        CompilationAssert.NoErrors(compilation);
+
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+
+        CompilationAssert.EmitSucceeded(emitted);
+
         var runtime = new AssemblyLoadContext("ObjectShiftCount", isCollectible: true);
         var expected = leftShift ? 12 : 3;
         try
@@ -68,13 +91,23 @@ public sealed class VisualBasicObjectShiftCountCoverageTests
         }
 
         var model = compilation.GetSemanticModel(tree);
-        var methods = tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().ToImmutableArray();
+        var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodBlockSyntax>()
+            .ToImmutableArray();
+
         Assert.That(methods, Has.Length.EqualTo(2));
+
         var statement = model.GetOperation(methods[0].Statements.OfType<AssignmentStatementSyntax>().Single());
+
         Assert.That(statement, Is.InstanceOf<IExpressionStatementOperation>());
+
         var expression = ((IExpressionStatementOperation)statement!).Operation;
+
         Assert.That(expression, Is.InstanceOf<ICompoundAssignmentOperation>());
+
         var operation = (ICompoundAssignmentOperation)expression;
+
         Assert.That(operation.SemanticModel!.Compilation, Is.SameAs(compilation));
         Assert.That(operation.OperatorKind, Is.EqualTo(leftShift ? BinaryOperatorKind.LeftShift : BinaryOperatorKind.RightShift));
         Assert.That(operation.IsLifted, Is.False);
@@ -82,23 +115,31 @@ public sealed class VisualBasicObjectShiftCountCoverageTests
         Assert.That(operation.InConversion.IsUserDefined, Is.False);
         Assert.That(operation.OutConversion.IsUserDefined, Is.False);
         Assert.That(operation.Value.Type!.SpecialType, Is.EqualTo(SpecialType.System_Object));
+
         var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
+
         Assert.That(context.HasScalarSignature, Is.True);
         Assert.That(SymbolEqualityComparer.Default.Equals(operation.Target.Type, target.Parameters[0].Type), Is.True);
         Assert.That(operation.Target.Type!.SpecialType, Is.EqualTo(target.Parameters[0].Type.SpecialType));
         Assert.That(CSharpOperationSemantics.IsScalar(operation.Target.Type), Is.True);
+
         var expressions = new RoslynTotalExpressionLowerer(context);
         var left = expressions.LowerClause(operation.Target);
         var right = expressions.LowerClause(operation.Value);
+
         Assert.That(left.Classification.IsExact, Is.True);
         Assert.That(right.Classification.IsExact, Is.True);
         Assert.That(factory.GetTypeInfo(left.Value.Type).Kind, Is.EqualTo(IrTypeKind.Integer));
         Assert.That(factory.GetTypeInfo(right.Value.Type).Kind, Is.EqualTo(IrTypeKind.Reference));
+
         var graph = ControlFlowGraph.Create(methods[0], model)!;
+
         Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
+
         var lowering = RoslynProgramLowering.LowerCandidate(graph, context);
+
         Assert.That(lowering.IsExact, Is.False);
         Assert.That(lowering.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedMutation));
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
@@ -107,13 +148,25 @@ public sealed class VisualBasicObjectShiftCountCoverageTests
         var controlFactory = new IrFactory();
         var controlContext = new TotalLoweringContext(controlFactory, control);
         var controlGraph = ControlFlowGraph.Create(methods[1], model)!;
+
         Assert.That(controlContext.OwnsBody(controlGraph.OriginalOperation), Is.True);
+
         var controlLowering = RoslynProgramLowering.LowerCandidate(controlGraph, controlContext);
+
         Assert.That(controlLowering.IsExact, Is.True, controlLowering.Classification.Abstention.ToString());
         Assert.That(controlLowering.ConstructionLimitExceeded, Is.False);
-        var environment = ImmutableDictionaryCapture.Create(controlContext.Parameters, binding => binding.Entry,
-            binding => controlFactory.CreateIntegerValue(controlFactory.GetVariableInfo(binding.Entry).Type, binding.Parameter.Ordinal == 0 ? 6 : 1));
+
+        var environment = ImmutableDictionaryCapture.Create(
+            controlContext.Parameters,
+            binding => binding.Entry,
+            binding =>
+                controlFactory.CreateIntegerValue(
+                    controlFactory.GetVariableInfo(binding.Entry).Type,
+                    binding.Parameter.Ordinal == 0 ? 6 : 1
+                )
+        );
         var replay = new IrProgramInterpreter(controlFactory).Execute(controlLowering.Program, environment);
+
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ConsumedApproximation, Is.False);
         Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(expected)));

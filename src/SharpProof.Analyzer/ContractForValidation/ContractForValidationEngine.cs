@@ -86,15 +86,9 @@ internal static class ContractForValidationEngine
                 companion.AttributeLocation, companion.Target.Name));
         }
 
-        // Metadata companions participate in overlap detection, but analyzer
-        // diagnostics may only point into the compilation being analyzed. The
-        // source participant above is the actionable location for the group.
         return Order(diagnostics.ToImmutable());
     }
 
-    // A companion member may declare effect claims for its target, but not
-    // an EffectContract or ResourceUpperBound: those resolve against the
-    // target's own declaration, so on a companion they would be ignored.
     private static void ReportUnsupportedAttributes(ResolvedCompanion companion, ContractSelectionInventory selections,
         Action<Diagnostic> report)
     {

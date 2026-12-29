@@ -6,24 +6,18 @@ public sealed class AutoPropertyFactsCoverageTests
     [Test]
     public void IsAccessorRejectsNullMethod()
     {
-        Assert.Throws<ArgumentNullException>(
-            (Action)(() =>
-                _ = AutoPropertyFacts.IsAccessor(null!, default)));
+        Assert.Throws<ArgumentNullException>(() => _ = AutoPropertyFacts.IsAccessor(null!, default));
     }
 
     [Test]
     public void IsAutoPropertyRejectsNullProperty()
     {
-        Assert.Throws<ArgumentNullException>(
-            (Action)(() =>
-                _ = AutoPropertyFacts.IsAutoProperty(null!, default)));
+        Assert.Throws<ArgumentNullException>(() => _ = AutoPropertyFacts.IsAutoProperty(null!, default));
     }
 
     [Test]
     public void TryGetBackingFieldRejectsNullProperty()
     {
-        Assert.Throws<ArgumentNullException>(
-            (Action)(() =>
-                _ = AutoPropertyFacts.TryGetBackingField(null!, out _)));
+        Assert.Throws<ArgumentNullException>(() => _ = AutoPropertyFacts.TryGetBackingField(null!, out _));
     }
 }

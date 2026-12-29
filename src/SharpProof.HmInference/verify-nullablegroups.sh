@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 output=$(realpath "$1")
-evidence=/workspace/SharpProof/artifacts/hm-inference
+evidence="$HM_EVIDENCE"
 for policy in warnings promoted; do
   fixture=$(mktemp -d /tmp/hm-nullable-groups.XXXXXX)
   cp global.json "$fixture/global.json"

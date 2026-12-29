@@ -17,7 +17,6 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class VisualBasicNarrowCompoundShiftTests
 {
-    // SP-VB-NARROW-SHIFT-001: genuine compiler graphs must agree with emitted CLR code.
     [TestCase("SByte", (sbyte)6, 8, true, 6)]
     [TestCase("Byte", (byte)6, 8, true, 6)]
     [TestCase("Short", (short)6, 16, true, 6)]
@@ -34,23 +33,46 @@ public sealed class VisualBasicNarrowCompoundShiftTests
     [TestCase("Byte", (byte)128, -1, false, 1)]
     [TestCase("Short", (short)-32768, -1, false, -1)]
     [TestCase("UShort", (ushort)32768, -1, false, 1)]
-    public void VisualBasicShiftMatchesEmittedRuntime(string storageType, object input, int count, bool leftShift, int expected)
+    public async Task VisualBasicShiftMatchesEmittedRuntime(string storageType, object input, int count, bool leftShift, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(storageType);
+        ArgumentNullException.ThrowIfNull(storageType);
         ArgumentNullException.ThrowIfNull(input);
-        var source = "Public Class Subject\nPublic Shared Function Target(value As " + storageType + ", count As Integer) As " + storageType +
-            "\nvalue " + (leftShift ? "<<=" : ">>=") + " count\nReturn value\nEnd Function\nEnd Class";
+
+        var source =
+            "Public Class Subject\nPublic Shared Function Target(value As "
+            + storageType
+            + ", count As Integer) As "
+            + storageType
+            + "\nvalue "
+            + (leftShift ? "<<=" : ">>=")
+            + " count\nReturn value\nEnd Function\nEnd Class";
         var tree = VisualBasicSyntaxTree.ParseText(source, path: "narrow-compound-shift.vb");
-        var compilation = VisualBasicCompilation.Create("NarrowCompoundShift", [tree], TestMetadataReferences.Platform,
-            new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optionStrict: OptionStrict.On,
-                checkOverflow: true, optimizationLevel: OptimizationLevel.Release));
+        var compilation = VisualBasicCompilation.Create(
+            "NarrowCompoundShift",
+            [tree],
+            TestMetadataReferences.Platform,
+            new VisualBasicCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                optionStrict: OptionStrict.On,
+                checkOverflow: true,
+                optimizationLevel: OptimizationLevel.Release
+            )
+        );
         var model = compilation.GetSemanticModel(tree);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodBlockSyntax>()
+            .Single();
         var statement = model.GetOperation(method.Statements.OfType<AssignmentStatementSyntax>().Single());
+
         Assert.That(statement, Is.InstanceOf<IExpressionStatementOperation>());
+
         var expression = ((IExpressionStatementOperation)statement!).Operation;
+
         Assert.That(expression, Is.InstanceOf<ICompoundAssignmentOperation>());
+
         var assignment = (ICompoundAssignmentOperation)expression;
+
         Assert.That(assignment.SemanticModel!.Compilation, Is.SameAs(compilation));
         Assert.That(assignment.OperatorKind, Is.EqualTo(leftShift ? BinaryOperatorKind.LeftShift : BinaryOperatorKind.RightShift));
         Assert.That(assignment.IsLifted, Is.False);
@@ -66,20 +88,37 @@ public sealed class VisualBasicNarrowCompoundShiftTests
     [TestCase("byte", (byte)128, 8, 0)]
     [TestCase("short", (short)16384, 16, -32768)]
     [TestCase("ushort", (ushort)32768, 16, 0)]
-    public void CSharpKeepsPromotedMaskAndCheckedStorage(string storageType, object boundary, int width, int wrapped)
+    public async Task CSharpKeepsPromotedMaskAndCheckedStorage(string storageType, object boundary, int width, int wrapped)
     {
-        System.ArgumentNullException.ThrowIfNull(storageType);
+        ArgumentNullException.ThrowIfNull(storageType);
         ArgumentNullException.ThrowIfNull(boundary);
+
         foreach (var isChecked in ImmutableArray.Create(false, true))
         {
-            var source = "public class Subject { public static " + storageType + " Target(" + storageType +
-                " value, int count) { " + (isChecked ? "checked" : "unchecked") + " { value <<= count; return value; } } }";
+            var source =
+                "public class Subject { public static "
+                + storageType
+                + " Target("
+                + storageType
+                + " value, int count) { "
+                + (isChecked ? "checked" : "unchecked")
+                + " { value <<= count; return value; } } }";
             var tree = CSharpSyntaxTree.ParseText(source, path: "narrow-compound-shift.cs");
-            var compilation = CSharpCompilation.Create("CSharpNarrowCompoundShift", [tree], TestMetadataReferences.Platform,
-                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, checkOverflow: !isChecked,
-                    optimizationLevel: OptimizationLevel.Release));
+            var compilation = CSharpCompilation.Create(
+                "CSharpNarrowCompoundShift",
+                [tree],
+                TestMetadataReferences.Platform,
+                new CSharpCompilationOptions(
+                    OutputKind.DynamicallyLinkedLibrary,
+                    checkOverflow: !isChecked,
+                    optimizationLevel: OptimizationLevel.Release
+                )
+            );
             var model = compilation.GetSemanticModel(tree);
-            var method = tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>().Single();
+            var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+                .DescendantNodes()
+                .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
+                .Single();
             var graph = ControlFlowGraph.Create(method, model)!;
             AssertRuntimeAndReplay(compilation, graph, boundary, 1, wrapped, isChecked);
             var six = Convert.ChangeType(6, boundary.GetType(), CultureInfo.InvariantCulture);
@@ -88,16 +127,22 @@ public sealed class VisualBasicNarrowCompoundShiftTests
         }
     }
 
-    private static void AssertRuntimeAndReplay(Compilation compilation, ControlFlowGraph graph, object input,
-        int count, int expected, bool overflow)
+    private static void AssertRuntimeAndReplay(
+        Compilation compilation,
+        ControlFlowGraph graph,
+        object input,
+        int count,
+        int expected,
+        bool overflow
+    )
     {
-        System.ArgumentNullException.ThrowIfNull(input);
-        System.ArgumentNullException.ThrowIfNull(graph);
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         var runtime = new AssemblyLoadContext("NarrowCompoundShift", isCollectible: true);
         try
         {
@@ -128,9 +173,15 @@ public sealed class VisualBasicNarrowCompoundShiftTests
         var lowering = RoslynProgramLowering.LowerCandidate(graph, context);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
-        var environment = ImmutableDictionaryCapture.Create(context.Parameters, binding => binding.Entry,
-            binding => factory.CreateIntegerValue(factory.GetVariableInfo(binding.Entry).Type,
-                binding.Parameter.Ordinal == 0 ? Convert.ToInt64(input, CultureInfo.InvariantCulture) : count));
+        var environment = ImmutableDictionaryCapture.Create(
+            context.Parameters,
+            binding => binding.Entry,
+            binding =>
+                factory.CreateIntegerValue(
+                    factory.GetVariableInfo(binding.Entry).Type,
+                    binding.Parameter.Ordinal == 0 ? Convert.ToInt64(input, CultureInfo.InvariantCulture) : count
+                )
+        );
         var replay = new IrProgramInterpreter(factory).Execute(lowering.Program, environment);
         Assert.That(replay.ConsumedApproximation, Is.False);
         if (overflow)

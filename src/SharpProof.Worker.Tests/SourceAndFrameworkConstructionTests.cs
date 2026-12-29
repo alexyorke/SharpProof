@@ -3,13 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// End-to-end soundness and exactness tests for:
-// - Implicit parameterless struct creation (`new S()` / `new()`)
-// - Declared source struct constructors (record struct, primary ctor, generic,
-//   safe ref struct, `in` / `params`, modeled struct fallback)
-// - `new string(...)`, `new Span<T>(...)`, `new ReadOnlySpan<T>(...)`
-// - Metadata constructors with `params` and `in` / `ref readonly` parameters
-// - Nested source classes/structs inside the caller's enclosing type chain
 [TestFixture]
 public sealed class SourceAndFrameworkConstructionTests
 {
@@ -66,7 +59,9 @@ public sealed class SourceAndFrameworkConstructionTests
     public async Task ImplicitDefaultStructCreationProvesEffectClaims(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
@@ -74,31 +69,57 @@ public sealed class SourceAndFrameworkConstructionTests
     public async Task ImplicitDefaultStructFieldsStayUnknown(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
-    [TestCase("public static int M(char[] chars, int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var s = new string(chars); return x + 1; }")]
-    [TestCase("public static int M(char c, int n, int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var s = new string(c, n); return x + 1; }")]
-    [TestCase("public static int M(int[] a, int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var s = new System.ReadOnlySpan<int>(a); return x + 1; }")]
-    [TestCase("public static int M(int[] a, int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var s = new System.Span<int>(a, 0, 0); return x + 1; }")]
-    [TestCase("public static int M(System.Exception a, System.Exception b) { Contract.Ensures(Contract.Result<int>() == 5); var agg = new System.AggregateException(\"m\", a, b); return 5; }")]
-    [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var p = new TypePair(typeof(int), typeof(string)); return x + 1; }")]
-    [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var p = new PrimaryMutable(x, 1.5); return x + 1; }")]
-    [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var g = new GenericBox<int>(x); return x + 1; }")]
-    [TestCase("public static int M(double d, int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var s = new StructWithIn(in d); return x + 1; }")]
-    [TestCase("public static int M(int[] a, int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var e = new SafeEnumerator(a); return x + 1; }")]
-    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 2); int i = 0; var s = new string('x', i++ + i++); return i; }")]
-    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 2); int i = 0; var s = new Batch(i++ == 0 ? \"first\" : \"second\", i++ == 1 ? \"last\" : \"other\"); return i; }")]
+    [TestCase(
+        "public static int M(char[] chars, int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var s = new string(chars); return x + 1; }"
+    )]
+    [TestCase(
+        "public static int M(char c, int n, int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var s = new string(c, n); return x + 1; }"
+    )]
+    [TestCase(
+        "public static int M(int[] a, int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var s = new System.ReadOnlySpan<int>(a); return x + 1; }"
+    )]
+    [TestCase(
+        "public static int M(int[] a, int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var s = new System.Span<int>(a, 0, 0); return x + 1; }"
+    )]
+    [TestCase(
+        "public static int M(System.Exception a, System.Exception b) { Contract.Ensures(Contract.Result<int>() == 5); var agg = new System.AggregateException(\"m\", a, b); return 5; }"
+    )]
+    [TestCase(
+        "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var p = new TypePair(typeof(int), typeof(string)); return x + 1; }"
+    )]
+    [TestCase(
+        "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var p = new PrimaryMutable(x, 1.5); return x + 1; }"
+    )]
+    [TestCase(
+        "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var g = new GenericBox<int>(x); return x + 1; }"
+    )]
+    [TestCase(
+        "public static int M(double d, int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var s = new StructWithIn(in d); return x + 1; }"
+    )]
+    [TestCase(
+        "public static int M(int[] a, int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var e = new SafeEnumerator(a); return x + 1; }"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 2); int i = 0; var s = new string('x', i++ + i++); return i; }"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 2); int i = 0; var s = new Batch(i++ == 0 ? \"first\" : \"second\", i++ == 1 ? \"last\" : \"other\"); return i; }"
+    )]
     public async Task OpaqueConstructionsPreserveUnrelatedLocalsAndArgumentOrder(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // Never falsely prove effect claims or value claims on opaque constructors,
-    // and never falsely refute [ZeroAllocations] on `new string(empty)` or `new Span(...)`!
     [TestCase("[ZeroAllocations] public static string M() => new string(System.Array.Empty<char>());", "Unknown")]
     [TestCase("[ZeroAllocations] public static string M(char[] a) => new string(a);", "Unknown")]
     [TestCase("[DoesNotThrow] public static string M(char[] a) => new string(a);", "Unknown")]
@@ -111,45 +132,66 @@ public sealed class SourceAndFrameworkConstructionTests
     [TestCase("public static int M(string x) { Contract.Ensures(Contract.Result<int>() == 0); return new Batch(x).Count; }", "Unknown")]
     [TestCase("[EnforcePure] public static PrimaryMutable M(int x) => new PrimaryMutable(x, 1.0);", "Unknown")]
     [TestCase("[ZeroAllocations] public static PrimaryMutable M(int x) => new PrimaryMutable(x, 1.0);", "Unknown")]
-    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return new PrimaryMutable(x, 1.0).X; }", "Unknown")]
-    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return new GenericBox<int>(x).Item; }", "Unknown")]
-    [TestCase("public static bool M(double d) { Contract.Ensures(Contract.Result<bool>()); double before = d; var s = new StructWithIn(in d); return d == before; }", "Unknown")]
-    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 1); var r = new GuardedRecord(x); return 1; }", "Unknown")]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return new PrimaryMutable(x, 1.0).X; }",
+        "Unknown"
+    )]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return new GenericBox<int>(x).Item; }",
+        "Unknown"
+    )]
+    [TestCase(
+        "public static bool M(double d) { Contract.Ensures(Contract.Result<bool>()); double before = d; var s = new StructWithIn(in d); return d == before; }",
+        "Unknown"
+    )]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 1); var r = new GuardedRecord(x); return 1; }",
+        "Unknown"
+    )]
     public async Task OpaqueConstructionsRemainConservativeAndNeverContradictRuntime(string member, string expectedOutcome)
     {
         ArgumentNullException.ThrowIfNull(member);
         ArgumentNullException.ThrowIfNull(expectedOutcome);
+
         var expected = Enum.Parse<WorkerClaimOutcome>(expectedOutcome);
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(expected), result.Reason.ToString());
     }
 
     [Test]
     public async Task StructConstructorRequiresClauseIsCheckedAndRefutedWhenViolated()
     {
-        const string member = "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 1); var r = new StructWithRequires(x, 1.0); return 1; }";
-        using var project = new ShadowTestProject(Types + "\npublic static class C { " + member + " }\n");
+        const string member =
+            "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 1); var r = new StructWithRequires(x, 1.0); return 1; }";
+        using var project = await ShadowTestProject.CreateAsync(Types + "\npublic static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-        var precondition = response.Manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.CallPrecondition &&
-            claim.CallableId.Contains("C.M", StringComparison.Ordinal));
+
+        var precondition = response.Manifest.Claims.Single(static claim =>
+            claim.Kind == WorkerClaimKind.CallPrecondition && claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+        );
         var result = response.ClaimResults.Single(item => item.ClaimId == precondition.ClaimId);
+
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [Test]
     public async Task NestedSourceTypeInsideEffectfulEnclosingClassPreservesSoundness()
     {
-        using var project = new ShadowTestProject(Types);
+        using var project = await ShadowTestProject.CreateAsync(Types);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
 
         WorkerClaimResult ClaimFor(string methodName)
         {
-            var claim = response.Manifest.Claims.Single(c => c.Kind == WorkerClaimKind.Postcondition &&
-                c.CallableId.Contains("OuterWithStatic." + methodName, StringComparison.Ordinal));
+            var claim = response.Manifest.Claims.Single(c =>
+                c.Kind == WorkerClaimKind.Postcondition && c.CallableId.Contains("OuterWithStatic." + methodName, StringComparison.Ordinal)
+            );
             return response.ClaimResults.Single(r => r.ClaimId == claim.ClaimId);
         }
 
@@ -191,34 +233,38 @@ public sealed class SourceAndFrameworkConstructionTests
                 public static ExtParamsStruct EmptyParamsStruct() => new ExtParamsStruct("h");
             }
             """;
-        using var subject = new MetadataTestSubject(externalSource, consumerSource);
-        using var project = new ShadowTestProject(subject.CreateArtifact());
+        using var subject = await MetadataTestSubject.CreateAsync(externalSource, consumerSource);
+        using var project = await ShadowTestProject.CreateAsync(subject.CreateArtifact());
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
 
         WorkerClaimResult ClaimFor(string methodName)
         {
-            var claim = response.Manifest.Claims.Single(c => c.CallableId.Contains("Subject." + methodName, StringComparison.Ordinal) &&
-                c.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+            var claim = response.Manifest.Claims.Single(c =>
+                c.CallableId.Contains("Subject." + methodName, StringComparison.Ordinal)
+                && c.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+            );
             return response.ClaimResults.Single(r => r.ClaimId == claim.ClaimId);
         }
 
         Assert.That(ClaimFor("PreservesUnrelated").Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
         Assert.That(ClaimFor("ForgetsInLocal").Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
-        // Empty params struct constructor emits no definite allocation (so Unknown, never falsely Refuted or Proven!).
         Assert.That(ClaimFor("EmptyParamsStruct").Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
-        using var project = new ShadowTestProject(Types + "\npublic static class C { " + member + " }\n");
+        using var project = await ShadowTestProject.CreateAsync(Types + "\npublic static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
-            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

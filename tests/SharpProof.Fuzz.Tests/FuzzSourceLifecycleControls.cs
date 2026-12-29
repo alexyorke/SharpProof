@@ -8,37 +8,59 @@ using SharpProof.Fuzz;
 
 namespace SharpProof.Fuzz.Test;
 
+[TestFixture]
 public sealed class FuzzSourceLifecycleControls
 {
     private const string Finite = "public static bool Target(bool value) => value;";
     private const string Partial = Finite + " public static bool NormalCompletion(bool value) => true;";
-    private const string LayoutPrefix = "public static BrokenLayout State; " + Finite +
-        " [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] " +
-        "public struct BrokenLayout { [System.Runtime.InteropServices.FieldOffset(0)] public ";
+    private const string LayoutPrefix =
+        "public static BrokenLayout State; "
+        + Finite
+        + " [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] "
+        + "public struct BrokenLayout { [System.Runtime.InteropServices.FieldOffset(0)] public ";
     private const string LayoutSuffix = " First; [System.Runtime.InteropServices.FieldOffset(0)] public long Second; }";
 
     [Test]
-    public void ActualInt64ReturnRejectsTheBooleanSourceContract()
+    public async Task ActualInt64ReturnRejectsTheBooleanSourceContract()
     {
         const string finite = "public static long Target(bool value) => 7L;";
-        var actual = CompileActualSource(finite);
+        var actual = await CompileActualSourceAsync(finite);
         using var image = actual.Image;
+
         Assert.That(actual.ReturnType, Is.EqualTo(SpecialType.System_Int64));
         AssertLoadedTarget(image, 7L);
         var positive = new GeneratedCSharpCase(GeneratedCSharpExpression.Boolean(true), 0, 0, true);
-        Func<Task> replay = async () => await FuzzRunner.ReplaySourceCasesAsync(
-            [new(positive, finite, [true], Partial, [[true]])], cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var exception = Assert.ThrowsAsync<InvalidOperationException>(replay);
-        Assert.That(exception!.Message, Is.EqualTo("Source campaign methods require static Boolean return values."));
+        Func<Task> replay = async () =>
+            await FuzzRunner.ReplaySourceCasesAsync(
+                [
+                    new(
+                        positive,
+                        finite,
+                        [true],
+                        Partial,
+                        [
+                            [true],
+                        ]
+                    ),
+                ],
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            );
+
+        await Assert.ThatAsync(
+            replay,
+            Throws.TypeOf<InvalidOperationException>().With.Message.EqualTo("Source campaign methods require static Boolean return values.")
+        );
     }
 
     [Test]
-    public void ActualOverlappingManagedLayoutRejectsClrTypeLoad()
+    public async Task ActualOverlappingManagedLayoutRejectsClrTypeLoad()
     {
         const string finite = LayoutPrefix + "object?" + LayoutSuffix;
-        var actual = CompileActualSource(finite);
+        var actual = await CompileActualSourceAsync(finite);
         using var image = actual.Image;
+
         Assert.That(actual.ReturnType, Is.EqualTo(SpecialType.System_Boolean));
+
         var context = new AssemblyLoadContext("SharpProofSourceCampaignBoolean", isCollectible: true);
         try
         {
@@ -54,38 +76,76 @@ public sealed class FuzzSourceLifecycleControls
             context.Unload();
         }
         var positive = new GeneratedCSharpCase(GeneratedCSharpExpression.Boolean(true), 0, 0, true);
-        Func<Task> replay = async () => await FuzzRunner.ReplaySourceCasesAsync(
-            [new(positive, finite, [true], Partial, [[true]])], cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.ThrowsAsync<TypeLoadException>(replay);
+        Func<Task> replay = async () =>
+            await FuzzRunner.ReplaySourceCasesAsync(
+                [
+                    new(
+                        positive,
+                        finite,
+                        [true],
+                        Partial,
+                        [
+                            [true],
+                        ]
+                    ),
+                ],
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            );
+
+        await Assert.ThatAsync(replay, Throws.TypeOf<TypeLoadException>());
     }
 
     [Test]
     public async Task ActualOverlappingIntegerLayoutLoadsAndReplays()
     {
         const string finite = LayoutPrefix + "long" + LayoutSuffix;
-        var actual = CompileActualSource(finite);
+        var actual = await CompileActualSourceAsync(finite);
         using var image = actual.Image;
+
         Assert.That(actual.ReturnType, Is.EqualTo(SpecialType.System_Boolean));
         AssertLoadedTarget(image, true);
         var positive = new GeneratedCSharpCase(GeneratedCSharpExpression.Boolean(true), 0, 0, true);
         var result = await FuzzRunner.ReplaySourceCasesAsync(
-            [new(positive, finite, [true], Partial, [[true]])], cancellationToken: TestContext.CurrentContext.CancellationToken);
+            [
+                new(
+                    positive,
+                    finite,
+                    [true],
+                    Partial,
+                    [
+                        [true],
+                    ]
+                ),
+            ],
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+
         Assert.That(result.Agreements, Is.EqualTo(1));
         Assert.That(result.Failures, Is.Empty);
     }
 
-    private static (MemoryStream Image, SpecialType ReturnType) CompileActualSource(string members)
+    private static async Task<(MemoryStream Image, SpecialType ReturnType)> CompileActualSourceAsync(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
         var tree = CSharpSyntaxTree.ParseText(
             "#nullable enable\npublic static class SharpProofSourceCampaignBoolean {\n" + members + "\n}\n",
-            new CSharpParseOptions(LanguageVersion.CSharp12));
-        var compilation = CSharpCompilation.Create("SharpProofSourceCampaignBoolean", [tree],
+            new CSharpParseOptions(LanguageVersion.CSharp12)
+        );
+        var compilation = CSharpCompilation.Create(
+            "SharpProofSourceCampaignBoolean",
+            [tree],
             TestMetadataReferences.SortedDistinctPlatform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
-                optimizationLevel: OptimizationLevel.Release, checkOverflow: true,
-                nullableContextOptions: NullableContextOptions.Enable));
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                optimizationLevel: OptimizationLevel.Release,
+                checkOverflow: true,
+                nullableContextOptions: NullableContextOptions.Enable
+            )
+        );
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single();
         var symbol = compilation.GetSemanticModel(tree).GetDeclaredSymbol(method);
         Assert.That(symbol, Is.Not.Null);
         Assert.That(symbol!.IsStatic, Is.True);
@@ -105,8 +165,8 @@ public sealed class FuzzSourceLifecycleControls
 
     private static void AssertLoadedTarget(MemoryStream image, object expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(image);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(image);
         var context = new AssemblyLoadContext("SharpProofSourceCampaignBoolean", isCollectible: true);
         try
         {

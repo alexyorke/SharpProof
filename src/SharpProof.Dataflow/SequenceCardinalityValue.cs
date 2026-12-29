@@ -13,7 +13,7 @@ internal enum SequenceCardinalityKind
 /// </summary>
 internal readonly record struct SequenceCardinalityValue
 {
-    internal SequenceCardinalityValue(SequenceCardinalityKind kind, IntervalValue length /* SPINT001: all values valid - Bottom, Top, and every interval are valid abstract-domain inputs */)
+    internal SequenceCardinalityValue(SequenceCardinalityKind kind, IntervalValue length)
     {
         (Kind, Length) = (kind, length);
     }

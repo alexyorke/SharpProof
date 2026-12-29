@@ -3,14 +3,10 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Scalar fields of `this` in a class instance member are modeled like those
-// of any other object: `this` is a never-null trailing input, a value, and
-// the receiver of inlined instance callees.
 [TestFixture]
 internal sealed class WorkerVcThisFieldTests
 {
-    private const string Source =
-        """
+    private const string Source = """
         using SharpProof.Attributes;
         public sealed class Counter {
             private int count;
@@ -99,8 +95,8 @@ internal sealed class WorkerVcThisFieldTests
     [OneTimeSetUp]
     public async Task Verify()
     {
-        using var project = WorkerTests.TestProject.Create(Source);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await WorkerTests.TestProject.CreateAsync(Source);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         s_response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(s_response.Errors, Is.Empty, string.Join("; ", s_response.Errors.Select(error => error.Code + ": " + error.Message)));
@@ -124,8 +120,10 @@ internal sealed class WorkerVcThisFieldTests
     [TestCase("SameAs", WorkerClaimOutcome.Proven)]
     public void FieldsOfThisAreModeled(string method, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
+
         var claim = Claim(method);
+
         Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
     }
 
@@ -133,17 +131,20 @@ internal sealed class WorkerVcThisFieldTests
     public void CounterexampleNamesTheReceiver()
     {
         var claim = Claim("EntryValueIsUnknown");
+
         Assert.That(claim.Model.Select(value => value.Variable), Does.Contain("this"));
     }
 
     private static WorkerClaimResult Claim(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var response = s_response!;
         var name = "M:Counter." + method;
-        var callable = response.Manifest.Callables.Single(callable => callable.CallableId == name ||
-            callable.CallableId.StartsWith(name + "(", StringComparison.Ordinal) ||
-            callable.CallableId.StartsWith(name + "~", StringComparison.Ordinal));
+        var callable = response.Manifest.Callables.Single(callable =>
+            callable.CallableId == name
+            || callable.CallableId.StartsWith(name + "(", StringComparison.Ordinal)
+            || callable.CallableId.StartsWith(name + "~", StringComparison.Ordinal)
+        );
         return response.ClaimResults.Single(result => callable.ClaimIds.Contains(result.ClaimId));
     }
 }

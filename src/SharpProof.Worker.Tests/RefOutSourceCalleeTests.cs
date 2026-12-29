@@ -3,10 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A source callee with ref or out parameters is inlined when each such
-// argument is a local or parameter of the caller passed once, outside any
-// try region of the caller: the variable takes the callee's last assignment
-// on normal return, and an exception that leaves the caller ends it.
 [TestFixture]
 public sealed class RefOutSourceCalleeTests
 {
@@ -35,90 +31,117 @@ public sealed class RefOutSourceCalleeTests
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 1); var y = x; T.Bump(ref y); return y; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 2); var y = x; T.Twice(ref y); return y; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == Contract.Old(x) + 1); T.Bump(ref x); return x; }")]
-    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == (x % 2 == 0 ? x / 2 : -1)); return T.TryHalf(x, out var h) ? h : -1; }")]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == (x % 2 == 0 ? x / 2 : -1)); return T.TryHalf(x, out var h) ? h : -1; }"
+    )]
     [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>() == (x % 2 == 0)); return T.TryHalf(x, out _); }")]
-    [TestCase("public static int M(int x, int y) { Contract.Ensures(Contract.Result<int>() == y - x); var a = x; var b = y; T.Swap(ref a, ref b); return a - b; }")]
+    [TestCase(
+        "public static int M(int x, int y) { Contract.Ensures(Contract.Result<int>() == y - x); var a = x; var b = y; T.Swap(ref a, ref b); return a - b; }"
+    )]
     [TestCase("[EnforcePure] public static int M(int x) { var y = x; T.Bump(ref y); return y; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); var y = x; T.Keep(ref y); return y; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 7); T.Set(out var y); return y; }")]
-    // The callee reads a ref argument when it is entered, after later
-    // arguments have run.
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); var y = 1; T.Keep(ref y, y = x); return y; }")]
-    // A heap write in the callee does not forget a copy-backed ref parameter.
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 7); var y = 0; T.SetAndCount(ref y); return y; }")]
     public async Task ReferenceArgumentsAreModeled(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); var y = x; T.Bump(ref y); return y; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x / 2); return T.TryHalf(x, out var h) ? h : -1; }")]
     [TestCase("[EnforcePure] public static int M(int x) { var y = x; T.Noisy(ref y); return y; }")]
-    // A postcondition reads a parameter's value at exit, which the call changed.
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 1); T.Bump(ref x); return x; }")]
     public async Task WrongClaimsAreNotProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
+
         Assert.That((await ResultAsync(member)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // Static fields and repeated variables stay unmodeled. Inside a try
-    // the unknown call may change the variable even when it throws.
-    [TestCase("public static int F; public static int M() { Contract.Ensures(Contract.Result<int>() == 1); F = 0; T.Bump(ref F); return F; }")]
+    [TestCase(
+        "public static int F; public static int M() { Contract.Ensures(Contract.Result<int>() == 1); F = 0; T.Bump(ref F); return F; }"
+    )]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); var y = x; T.Swap(ref y, ref y); return y; }")]
-    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 1); var y = x; try { T.Bump(ref y); } catch (System.Exception) { } return y; }")]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 1); var y = x; try { T.Bump(ref y); } catch (System.Exception) { } return y; }"
+    )]
     public async Task ReferenceArgumentsWithoutReliableWritebackStayUnknown(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
+
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
     [TestCase("private static readonly int F = 7; [EnforcePure] public static ref readonly int M() => ref F;")]
     [TestCase("private static int F; [ZeroAllocations] public static ref readonly int M() { return ref F; }")]
     [TestCase("private int F; [DoesNotThrow] public ref readonly int M() => ref this.F;")]
-    [TestCase("public readonly struct Shape { public readonly int N; } private readonly Shape F; [ZeroAllocations] public ref readonly Shape M() => ref F;")]
+    [TestCase(
+        "public readonly struct Shape { public readonly int N; } private readonly Shape F; [ZeroAllocations] public ref readonly Shape M() => ref F;"
+    )]
     [TestCase("public struct S { private static int F; [ZeroAllocations] public static ref readonly int M() => ref F; }")]
     public async Task FieldAddressEffectsAreVerifiedWithoutAPointeeValue(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public sealed class C { " + member + " }");
+
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; public sealed class C { " + member + " }");
         var target = project.Snapshot.Callables.Single();
+
         Assert.That(target.Total, Is.Not.Null);
         Assert.That(target.Total!.Result, Is.Null);
+
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+
         var result = response.ClaimResults.Single();
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [TestCase("private static int F; public static ref readonly int M() { Contract.Ensures(Contract.Result<int>() == 0); return ref F; }")]
     [TestCase("private static int F; [EnforcePure] public static ref readonly int M() { F++; return ref F; }")]
     [TestCase("private static int F; [EnforcePure] public static ref int M() => ref F;")]
-    [TestCase("private static int F; [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] [EnforcePure] public static ref readonly int M() => ref F;")]
+    [TestCase(
+        "private static int F; [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] [EnforcePure] public static ref readonly int M() => ref F;"
+    )]
     [TestCase("private static int F; static C() { F++; } [EnforcePure] public static ref readonly int M() => ref F;")]
-    [TestCase("private static int F; static C() { throw new System.InvalidOperationException(); } [DoesNotThrow] public static ref readonly int M() => ref F;")]
-    [TestCase("private static readonly object Gate = new object(); private static int F; [ZeroAllocations] public static ref readonly int M() => ref F;")]
+    [TestCase(
+        "private static int F; static C() { throw new System.InvalidOperationException(); } [DoesNotThrow] public static ref readonly int M() => ref F;"
+    )]
+    [TestCase(
+        "private static readonly object Gate = new object(); private static int F; [ZeroAllocations] public static ref readonly int M() => ref F;"
+    )]
     [TestCase("private static int F; [EnforcePure] public static ref readonly int M(int x) { Contract.Requires(x > 0); return ref F; }")]
     [TestCase("[EnforcePure] public static ref readonly int M(in int x) => ref x;")]
     public async Task ReturningAReferenceDoesNotEstablishAValueContract(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
+
         var result = await ResultAsync(member);
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
     [Test]
     public async Task AStructFieldAddressKeepsItsTypeInitializer()
     {
-        using var project = new ShadowTestProject("using SharpProof.Attributes; public struct S { private static int F; " +
-            "static S() { throw new System.InvalidOperationException(); } [DoesNotThrow] public static ref readonly int M() => ref F; }");
+        using var project = await ShadowTestProject.CreateAsync(
+            "using SharpProof.Attributes; public struct S { private static int F; "
+                + "static S() { throw new System.InvalidOperationException(); } [DoesNotThrow] public static ref readonly int M() => ref F; }"
+        );
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+
         var result = response.ClaimResults.Single();
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
@@ -127,20 +150,28 @@ public sealed class RefOutSourceCalleeTests
     public async Task APreconditionDoesNotMakeTheAddressAValue(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        var result = await ResultAsync("private static int F; [ZeroAllocations] static ref readonly int Read() => ref F; " +
-            "public static bool M(int x) { Contract.Requires(x == 1); Contract.Ensures(Contract.Result<bool>()); F = x; " + body + " }");
+
+        var result = await ResultAsync(
+            "private static int F; [ZeroAllocations] static ref readonly int Read() => ref F; "
+                + "public static bool M(int x) { Contract.Requires(x == 1); Contract.Ensures(Contract.Result<bool>()); F = x; "
+                + body
+                + " }"
+        );
+
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
-        using var project = new ShadowTestProject(Types + "\npublic static class C { " + member + " }\n");
+        ArgumentNullException.ThrowIfNull(member);
+        using var project = await ShadowTestProject.CreateAsync(Types + "\npublic static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
-            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
         return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
     }
 }

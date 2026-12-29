@@ -3,14 +3,10 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A loop that stores only to fields of fixed objects, and to array elements,
-// forgets just those at its header, and invariants may relate the fields to
-// the loop's counters and to their entry values.
 [TestFixture]
 public sealed class WorkerVcLoopFieldTests
 {
-    private const string Source =
-        """
+    private const string Source = """
         using SharpProof.Attributes;
         public sealed class Counter {
             private int count;
@@ -72,11 +68,8 @@ public sealed class WorkerVcLoopFieldTests
     [OneTimeSetUp]
     public async Task Verify()
     {
-        using var project = WorkerTests.TestProject.Create(Source);
-        var request = project.CreateRequest(cacheEnabled: false);
-        // These tests ask whether the loop proofs succeed, not how fast. A
-        // loaded CI runner took FillAndAdd past the default 10 s wall clock;
-        // the resource limits still bound the search.
+        using var project = await WorkerTests.TestProject.CreateAsync(Source);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         request.Budgets.MethodWallTimeMilliseconds = 60000;
         using var worker = SharpProofWorker.Create(request.Budgets);
         s_response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -93,8 +86,10 @@ public sealed class WorkerVcLoopFieldTests
     [TestCase("FillKeepsFlag")]
     public void LoopFieldPostconditionIsProven(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
+
         var claim = Claim(method);
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
@@ -106,12 +101,14 @@ public sealed class WorkerVcLoopFieldTests
 
     private static WorkerClaimResult Claim(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var response = s_response!;
         var name = "M:Counter." + method;
-        var callable = response.Manifest.Callables.Single(callable => callable.CallableId == name ||
-            callable.CallableId.StartsWith(name + "(", StringComparison.Ordinal) ||
-            callable.CallableId.StartsWith(name + "~", StringComparison.Ordinal));
+        var callable = response.Manifest.Callables.Single(callable =>
+            callable.CallableId == name
+            || callable.CallableId.StartsWith(name + "(", StringComparison.Ordinal)
+            || callable.CallableId.StartsWith(name + "~", StringComparison.Ordinal)
+        );
         return response.ClaimResults.Single(result => callable.ClaimIds.Contains(result.ClaimId));
     }
 }

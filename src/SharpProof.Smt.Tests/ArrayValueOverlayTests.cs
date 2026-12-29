@@ -13,11 +13,13 @@ public sealed class ArrayValueOverlayTests
         var initial = factory.CreateBooleanValue(false);
         ImmutableArray<IrValue> elements = [initial];
         var observations = ImmutableDictionary<int, IrValue>.Empty.Add(index, factory.CreateBooleanValue(true));
-        Assert.Throws<UnsupportedIrEncodingException>((Action)(() =>
-        {
-            _ = SmtNativeUtilities.WithArrayObservations(
-                factory, factory.BooleanType, elements, observations);
-        }));
+
+        Assert.Throws<UnsupportedIrEncodingException>(
+            () =>
+                {
+                    _ = SmtNativeUtilities.WithArrayObservations(factory, factory.BooleanType, elements, observations);
+                }
+        );
         Assert.That(elements, Has.Length.EqualTo(1));
         Assert.That(elements[0], Is.SameAs(initial));
     }
@@ -28,6 +30,7 @@ public sealed class ArrayValueOverlayTests
         var factory = new IrFactory();
         IrValue[] buffer = [];
         SmtNativeUtilities.ApplyArrayObservations(factory, factory.BooleanType, buffer, []);
+
         Assert.That(buffer, Is.Empty);
     }
 
@@ -37,8 +40,10 @@ public sealed class ArrayValueOverlayTests
         var factory = new IrFactory();
         var initial = factory.CreateBooleanValue(false);
         IrValue[] buffer = [initial];
-        var exception = Assert.Throws<ArgumentException>((Action)(() =>
-            SmtNativeUtilities.ApplyArrayObservations(factory, factory.BooleanType, buffer, default)));
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => SmtNativeUtilities.ApplyArrayObservations(factory, factory.BooleanType, buffer, default)
+        );
         Assert.That(exception!.ParamName, Is.EqualTo("observed"));
         Assert.That(buffer[0], Is.SameAs(initial));
     }
@@ -50,6 +55,7 @@ public sealed class ArrayValueOverlayTests
         var value = factory.CreateBooleanValue(true);
         IrValue[] buffer = [factory.CreateBooleanValue(false)];
         SmtNativeUtilities.ApplyArrayObservations(factory, factory.BooleanType, buffer, [new(0, value)]);
+
         Assert.That(buffer[0], Is.SameAs(value));
         Assert.That(buffer[0].Boolean, Is.True);
     }
@@ -64,6 +70,7 @@ public sealed class ArrayValueOverlayTests
         IrValue[] buffer = [factory.CreateIntegerValueFromBits(type, 0), factory.CreateIntegerValueFromBits(type, 0)];
         ImmutableArray<KeyValuePair<int, IrValue>> entries = [new(1, second), new(0, first)];
         SmtNativeUtilities.ApplyArrayObservations(factory, type, buffer, entries);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(buffer[0], Is.SameAs(first));
@@ -75,8 +82,7 @@ public sealed class ArrayValueOverlayTests
 
     [TestCase(true, false, 255)]
     [TestCase(false, true, -1)]
-    public void IntegerSignednessViewsRetainBitsAndUseTheTargetType(
-        bool sourceSigned, bool targetSigned, int expectedNumericValue)
+    public void IntegerSignednessViewsRetainBitsAndUseTheTargetType(bool sourceSigned, bool targetSigned, int expectedNumericValue)
     {
         var factory = new IrFactory();
         var sourceType = factory.GetOrCreateIntegerType(8, sourceSigned);
@@ -85,6 +91,7 @@ public sealed class ArrayValueOverlayTests
         var value = factory.CreateIntegerValueFromBits(sourceType, 255UL);
         IrValue[] buffer = [unchanged, factory.CreateIntegerValueFromBits(targetType, 0UL)];
         SmtNativeUtilities.ApplyArrayObservations(factory, targetType, buffer, [new(1, value)]);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(buffer[0], Is.SameAs(unchanged));
@@ -105,8 +112,10 @@ public sealed class ArrayValueOverlayTests
         var initial = factory.CreateBooleanValue(false);
         var buffer = Enumerable.Repeat(initial, count).ToArray();
         var value = factory.CreateBooleanValue(true);
-        Assert.Throws<UnsupportedIrEncodingException>((Action)(() =>
-            SmtNativeUtilities.ApplyArrayObservations(factory, factory.BooleanType, buffer, [new(index, value)])));
+
+        Assert.Throws<UnsupportedIrEncodingException>(
+            () => SmtNativeUtilities.ApplyArrayObservations(factory, factory.BooleanType, buffer, [new(index, value)])
+        );
         Assert.That(buffer.All(element => ReferenceEquals(element, initial)), Is.True);
     }
 
@@ -117,9 +126,11 @@ public sealed class ArrayValueOverlayTests
         var first = factory.CreateBooleanValue(true);
         IrValue[] buffer = [factory.CreateBooleanValue(false)];
         ImmutableArray<KeyValuePair<int, IrValue>> entries = [new(0, first), new(1, factory.CreateBooleanValue(false))];
-        Assert.That(entries.First().Key, Is.EqualTo(0));
-        Assert.Throws<UnsupportedIrEncodingException>((Action)(() =>
-            SmtNativeUtilities.ApplyArrayObservations(factory, factory.BooleanType, buffer, entries)));
+
+        Assert.That(entries.First().Key, Is.Zero);
+        Assert.Throws<UnsupportedIrEncodingException>(
+            () => SmtNativeUtilities.ApplyArrayObservations(factory, factory.BooleanType, buffer, entries)
+        );
         Assert.That(buffer[0], Is.SameAs(first));
     }
 }

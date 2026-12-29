@@ -2,16 +2,10 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    // The ref locals of this body that ElementAliasesOf admitted.
     internal ImmutableHashSet<ILocalSymbol> ElementAliasLocals { get; init; } =
         ImmutableHashSet<ILocalSymbol>.Empty.WithComparer(SymbolEqualityComparer.Default);
     private Dictionary<ILocalSymbol, IArrayElementReferenceOperation>? _elementAliases;
 
-    // A ref local that is bound once, to an element of a one-dimensional array
-    // of scalars, is that element for its whole lifetime: assigning the array
-    // or index variable later does not move it. It is admitted only when every
-    // use reads its value or assigns through it; any use that takes its
-    // address, or that Roslyn captures before a branch, keeps the refusal.
     internal static ImmutableHashSet<ILocalSymbol> ElementAliasesOf(ControlFlowGraph graph, IMethodSymbol owner, Action spend)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
@@ -19,7 +13,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         spend = RepositoryParameterGuard.NotNull(spend, nameof(spend));
         var bound = ImmutableHashSet.CreateBuilder<ILocalSymbol>(SymbolEqualityComparer.Default);
         var refused = ImmutableHashSet.CreateBuilder<ILocalSymbol>(SymbolEqualityComparer.Default);
-        // Only a body that declares a ref local pays for the scan.
         if (owner.ReturnsByRef || owner.ReturnsByRefReadonly || !DeclaresRefLocal(graph.Root))
         { return bound.ToImmutable(); }
         foreach (var block in graph.Blocks)
@@ -69,17 +62,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             null or IBinaryOperation or IUnaryOperation or IConversionOperation or IArrayElementReferenceOperation or
                 ICompoundAssignmentOperation or IIncrementOrDecrementOperation => true,
-            // An `in` parameter would hold the element, not its value.
             IArgumentOperation argument => argument.Parameter?.RefKind == RefKind.None,
             ISimpleAssignmentOperation assignment => !assignment.IsRef,
             _ => false
         };
     }
 
-    // Binding evaluates the array and the index once and applies the null and
-    // bounds checks there. A later use is the same element access over those
-    // held values, so it reads and writes the same memory as any other name
-    // for the array.
     private TotalBodyValue? ElementAliasBody(IOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -90,8 +78,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 IsRef: true, Target: ILocalReferenceOperation declared, Value: IArrayElementReferenceOperation element
             } && ElementAliasLocals.Contains(declared.Local))
         {
-            // An operand that does not lower stays unpinned; the element access
-            // below lowers it again and abstains.
             var array = PinStoreReceiver(element.ArrayReference, block);
             var index = PinStoreReceiver(element.Indices[0], array.Continuation);
             (_elementAliases ??= new(SymbolEqualityComparer.Default))[declared.Local] = element;

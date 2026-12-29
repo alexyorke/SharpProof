@@ -33,7 +33,7 @@
         },
         {
           "choice": "container",
-          "description": "Verify in the pinned Linux amd64 container, with retained evidence and a comparison workflow."
+          "description": "Verify in the pinned Linux amd64 container, with retained evidence."
         },
         {
           "choice": "portable",

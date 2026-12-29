@@ -37,18 +37,23 @@ public sealed class InitializerIntrinsicConstructorMatrixAuditTests
             }
             """;
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        CompilationAssert.NoErrors(compilation);
+
         var image = AnalyzerTestHost.EmitImage(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
-        var constructor = root.DescendantNodes().OfType<ConstructorDeclarationSyntax>()
+        var constructor = root.DescendantNodes()
+            .OfType<ConstructorDeclarationSyntax>()
             .Single(declaration => declaration.ParameterList.Parameters.Count == 0);
         var model = compilation.GetSemanticModel(tree);
         var bodySyntax = (SyntaxNode?)constructor.Body ?? constructor.ExpressionBody!.Expression;
         var bodyOperation = model.GetOperation(bodySyntax)!;
         var ancestorsBuilder = ImmutableArray.CreateBuilder<string>();
         for (var operation = bodyOperation; operation != null; operation = operation.Parent)
-        { ancestorsBuilder.Add(operation.Kind.ToString()); }
+        {
+            ancestorsBuilder.Add(operation.Kind.ToString());
+        }
         var ancestors = ancestorsBuilder.ToImmutable();
         var invocation = constructor.Initializer!.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var runtime = new AssemblyLoadContext("InitializerIntrinsicConstructorMatrixAudit", isCollectible: true);
@@ -58,38 +63,61 @@ public sealed class InitializerIntrinsicConstructorMatrixAuditTests
             var subject = runtime.LoadFromStream(stream).GetType("Subject")!;
             var exception = Assert.Throws<TargetInvocationException>((Action)(() => Activator.CreateInstance(subject)))!;
             Assert.That(exception.InnerException, Is.TypeOf<InvalidOperationException>());
-            Assert.That(exception.InnerException!.Message, Is.EqualTo(old
-                ? "Contract.Old(...) is valid only inside Contract.Ensures(...)."
-                : "Contract.Result<T>() is valid only inside Contract.Ensures(...)."));
+            Assert.That(
+                exception.InnerException!.Message,
+                Is.EqualTo(
+                    old
+                        ? "Contract.Old(...) is valid only inside Contract.Ensures(...)."
+                        : "Contract.Result<T>() is valid only inside Contract.Ensures(...)."
+                )
+            );
         }
-        finally { runtime.Unload(); }
+        finally
+        {
+            runtime.Unload();
+        }
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
-        var observed = string.Join("\n", diagnostics.Select(diagnostic =>
-            $"{diagnostic.Id}@{diagnostic.Location.SourceSpan}:{diagnostic.GetMessage(CultureInfo.InvariantCulture)}"));
-        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(ExpectedDiagnosticIds),
-            $"Valid same-compilation CLR throws for {initializer}/{intrinsic}/{body}; body ancestors={string.Join("/", ancestors)}\nActual diagnostics:{observed}");
+        var observed = string.Join(
+            "\n",
+            diagnostics.Select(diagnostic =>
+                $"{diagnostic.Id}@{diagnostic.Location.SourceSpan}:{diagnostic.GetMessage(CultureInfo.InvariantCulture)}"
+            )
+        );
+
+        Assert.That(
+            diagnostics.Select(diagnostic => diagnostic.Id),
+            Is.EqualTo(ExpectedDiagnosticIds),
+            $"Valid same-compilation CLR throws for {initializer}/{intrinsic}/{body}; body ancestors={string.Join("/", ancestors)}\nActual diagnostics:{observed}"
+        );
         using (Assert.EnterMultipleScope())
         {
             Assert.That(diagnostics[0].Location.SourceSpan, Is.EqualTo(invocation.Span));
-            Assert.That(diagnostics[0].GetMessage(CultureInfo.InvariantCulture),
-                Does.Contain(old ? "Contract.Old" : "Contract.Result").And.Contain("<placement>")
-                    .And.Contain("expected use inside Contract.Ensures"));
+            Assert.That(
+                diagnostics[0].GetMessage(CultureInfo.InvariantCulture),
+                Does.Contain(old ? "Contract.Old" : "Contract.Result")
+                    .And.Contain("<placement>")
+                    .And.Contain("expected use inside Contract.Ensures")
+            );
         }
     }
 
     [Test]
     public async Task ConciseConstructorBodyMisuseStillReports()
     {
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync("""
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            """
             using SharpProof.Attributes;
             public class Parent { public Parent(int value) { } }
             public sealed class Subject : Parent {
                 public Subject() : base(1) => _ = Contract.Result<int>();
             }
-            """, "contracts", []);
+            """,
+            "contracts",
+            []
+        );
+
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0024"]);
-        Assert.That(diagnostics[0].GetMessage(CultureInfo.InvariantCulture),
-            Does.Contain("Contract.Result").And.Contain("<placement>"));
+        Assert.That(diagnostics[0].GetMessage(CultureInfo.InvariantCulture), Does.Contain("Contract.Result").And.Contain("<placement>"));
     }
 
     [Test]
@@ -107,13 +135,18 @@ public sealed class InitializerIntrinsicConstructorMatrixAuditTests
             }
             """;
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(source, "contracts", []);
+
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0024", "SP0024"]);
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(source.Substring(diagnostics[0].Location.SourceSpan.Start, diagnostics[0].Location.SourceSpan.Length),
-                Is.EqualTo("Contract.Result<int>()"));
-            Assert.That(source.Substring(diagnostics[1].Location.SourceSpan.Start, diagnostics[1].Location.SourceSpan.Length),
-                Is.EqualTo("Contract.Old(1)"));
+            Assert.That(
+                source.Substring(diagnostics[0].Location.SourceSpan.Start, diagnostics[0].Location.SourceSpan.Length),
+                Is.EqualTo("Contract.Result<int>()")
+            );
+            Assert.That(
+                source.Substring(diagnostics[1].Location.SourceSpan.Start, diagnostics[1].Location.SourceSpan.Length),
+                Is.EqualTo("Contract.Old(1)")
+            );
         }
     }
 }

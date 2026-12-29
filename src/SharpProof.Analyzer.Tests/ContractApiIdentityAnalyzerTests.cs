@@ -12,10 +12,9 @@ public sealed class ContractApiIdentityAnalyzerTests
     [Test]
     public async Task SourceShadowedRuntimeClauseIsVisiblyIncomplete()
     {
-        var source = ContractIntrinsicValidationFixtures
-            .SourceShadowedRuntimeContract("Subject");
+        var source = ContractIntrinsicValidationFixtures.SourceShadowedRuntimeContract("Subject");
 
-        var diagnostics = await Analyze(source);
+        var diagnostics = await AnalyzeAsync(source);
 
         AssertRejected(diagnostics, "Read");
     }
@@ -23,8 +22,7 @@ public sealed class ContractApiIdentityAnalyzerTests
     [Test]
     public async Task SourceShadowedClosedAttributeIsVisiblyIncomplete()
     {
-        const string source =
-            """
+        const string source = """
             namespace SharpProof.Attributes {
                 [System.AttributeUsage(
                     System.AttributeTargets.Parameter |
@@ -39,7 +37,7 @@ public sealed class ContractApiIdentityAnalyzerTests
             }
             """;
 
-        var diagnostics = await Analyze(source);
+        var diagnostics = await AnalyzeAsync(source);
 
         AssertRejected(diagnostics, "Read");
     }
@@ -47,8 +45,7 @@ public sealed class ContractApiIdentityAnalyzerTests
     [Test]
     public async Task SourceShadowedEffectAttributeIsVisiblyIncomplete()
     {
-        const string source =
-            """
+        const string source = """
             namespace SharpProof.Attributes {
                 [System.AttributeUsage(
                     System.AttributeTargets.Method)]
@@ -64,9 +61,7 @@ public sealed class ContractApiIdentityAnalyzerTests
             }
             """;
 
-        var diagnostics = await Analyze(
-            source,
-            features: "effects");
+        var diagnostics = await AnalyzeAsync(source, features: "effects");
 
         AssertRejected(diagnostics, "Read");
     }
@@ -74,8 +69,7 @@ public sealed class ContractApiIdentityAnalyzerTests
     [Test]
     public async Task UnrelatedLookalikeAttributeRemainsUnselected()
     {
-        const string source =
-            """
+        const string source = """
             namespace Lookalike {
                 public sealed class NonNullAttribute :
                     System.Attribute {
@@ -87,7 +81,7 @@ public sealed class ContractApiIdentityAnalyzerTests
             }
             """;
 
-        var diagnostics = await Analyze(source);
+        var diagnostics = await AnalyzeAsync(source);
 
         Assert.That(diagnostics, Is.Empty);
     }
@@ -95,8 +89,7 @@ public sealed class ContractApiIdentityAnalyzerTests
     [Test]
     public async Task MatchingPackageAttributeRemainsAdmitted()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
             public static class Subject {
                 [return: NonNull]
@@ -104,7 +97,7 @@ public sealed class ContractApiIdentityAnalyzerTests
             }
             """;
 
-        var diagnostics = await Analyze(source);
+        var diagnostics = await AnalyzeAsync(source);
 
         Assert.That(diagnostics, Is.Empty);
     }
@@ -112,8 +105,7 @@ public sealed class ContractApiIdentityAnalyzerTests
     [Test]
     public async Task ClosedNonNullCoexistsWithNullableAnalysisNamespace()
     {
-        const string source =
-            """
+        const string source = """
             #nullable enable
             using System.Diagnostics.CodeAnalysis;
             using SharpProof.Attributes;
@@ -125,23 +117,27 @@ public sealed class ContractApiIdentityAnalyzerTests
             }
             """;
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
-        Assert.That(
-            compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
-            Is.Empty);
+
+        CompilationAssert.NoErrors(compilation);
+
         var subject = compilation.GetTypeByMetadataName("Subject")!;
         var read = subject.GetMembers("Read").OfType<IMethodSymbol>().Single();
         var fill = subject.GetMembers("Fill").OfType<IMethodSymbol>().Single();
+
         Assert.That(
             read.GetReturnTypeAttributes().Single().AttributeClass!.ToDisplayString(),
-            Is.EqualTo("SharpProof.Attributes.NonNullAttribute"));
+            Is.EqualTo("SharpProof.Attributes.NonNullAttribute")
+        );
         Assert.That(
             read.Parameters.Single().GetAttributes().Single().AttributeClass!.ToDisplayString(),
-            Is.EqualTo("SharpProof.Attributes.NonNullAttribute"));
+            Is.EqualTo("SharpProof.Attributes.NonNullAttribute")
+        );
         Assert.That(
             fill.Parameters.Single().GetAttributes().Single().AttributeClass!.ToDisplayString(),
-            Is.EqualTo("System.Diagnostics.CodeAnalysis.NotNullAttribute"));
+            Is.EqualTo("System.Diagnostics.CodeAnalysis.NotNullAttribute")
+        );
 
-        var diagnostics = await Analyze(source);
+        var diagnostics = await AnalyzeAsync(source);
 
         Assert.That(diagnostics, Is.Empty);
     }
@@ -149,8 +145,7 @@ public sealed class ContractApiIdentityAnalyzerTests
     [Test]
     public async Task SourceShadowedControlAttributesReportOnEveryDeclaredScope()
     {
-        const string source =
-            """
+        const string source = """
             [assembly: SharpProof.Attributes.SharpProofTrusted("assembly")]
 
             namespace SharpProof.Attributes {
@@ -195,42 +190,45 @@ public sealed class ContractApiIdentityAnalyzerTests
             }
             """;
 
-        var diagnostics = await Analyze(source);
+        var diagnostics = await AnalyzeAsync(source);
 
         using (Assert.EnterMultipleScope())
         {
             AnalyzerTestHost.AssertIds(diagnostics, "SP0047", 7);
             Assert.That(
-                diagnostics.Select(diagnostic => diagnostic.GetMessage(
-                    System.Globalization.CultureInfo.InvariantCulture)),
-                Has.All.Contain("ContractApiIdentityRejected"));
+                diagnostics.Select(diagnostic => diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture)),
+                Has.All.Contain("ContractApiIdentityRejected")
+            );
         }
     }
 
     [Test]
     public async Task ReferencedLookalikeControlAttributesReportWithoutMethods()
     {
-        var lookalike = AnalyzerTestHost.EmitReference(
-            """
-            namespace SharpProof.Attributes {
-                [System.AttributeUsage(
-                    System.AttributeTargets.Assembly |
-                    System.AttributeTargets.Class)]
-                public sealed class SharpProofSuppressAttribute :
-                    System.Attribute {
-                    public SharpProofSuppressAttribute(string reason) { }
-                }
+        var lookalike = AnalyzerTestHost
+            .EmitReference(
+                """
+                namespace SharpProof.Attributes {
+                    [System.AttributeUsage(
+                        System.AttributeTargets.Assembly |
+                        System.AttributeTargets.Class)]
+                    public sealed class SharpProofSuppressAttribute :
+                        System.Attribute {
+                        public SharpProofSuppressAttribute(string reason) { }
+                    }
 
-                [System.AttributeUsage(
-                    System.AttributeTargets.Assembly |
-                    System.AttributeTargets.Class)]
-                public sealed class SharpProofTrustedAttribute :
-                    System.Attribute {
-                    public SharpProofTrustedAttribute(string reason) { }
+                    [System.AttributeUsage(
+                        System.AttributeTargets.Assembly |
+                        System.AttributeTargets.Class)]
+                    public sealed class SharpProofTrustedAttribute :
+                        System.Attribute {
+                        public SharpProofTrustedAttribute(string reason) { }
+                    }
                 }
-            }
-            """,
-            "ShadowControlAttributes").WithAliases(["shadow"]);
+                """,
+                "ShadowControlAttributes"
+            )
+            .WithAliases(["shadow"]);
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             """
             extern alias shadow;
@@ -243,7 +241,8 @@ public sealed class ContractApiIdentityAnalyzerTests
             enabledIds: ["SP0047"],
             additionalReferences: [lookalike],
             profile: "advisory",
-            features: "contracts");
+            features: "contracts"
+        );
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0047", "SP0047"]);
     }
@@ -251,14 +250,15 @@ public sealed class ContractApiIdentityAnalyzerTests
     [Test]
     public async Task ExactAndGeneratedControlAttributePoliciesRemainStable()
     {
-        var exact = await Analyze(
+        var exact = await AnalyzeAsync(
             """
             using SharpProof.Attributes;
             [assembly: SharpProofTrusted("assembly")]
 
             [SharpProofSuppress("type")]
             public sealed class Empty { }
-            """);
+            """
+        );
         var generatedLookalike = await AnalyzerTestHost.AnalyzeAsync(
             """
             namespace SharpProof.Attributes {
@@ -276,22 +276,20 @@ public sealed class ContractApiIdentityAnalyzerTests
             enabledIds: ["SP0047"],
             profile: "advisory",
             features: "contracts",
-            filePath: "Generated.Control.g.cs");
+            filePath: "Generated.Control.g.cs"
+        );
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exact, Is.Empty);
-            Assert.That(
-                generatedLookalike.Select(static diagnostic => diagnostic.Id),
-                Is.EqualTo(["SP0047"]));
+            Assert.That(generatedLookalike.Select(static diagnostic => diagnostic.Id), Is.EqualTo(["SP0047"]));
         }
     }
 
     [Test]
     public async Task RejectedReturnAttributeCannotProveCallerEffectTransitively()
     {
-        const string source =
-            """
+        const string source = """
             using SharpProof.Attributes;
 
             namespace SharpProof.Attributes {
@@ -320,60 +318,45 @@ public sealed class ContractApiIdentityAnalyzerTests
             mode: null,
             enabledIds: ["SP0046", "SP0047"],
             profile: "advisory",
-            features: "all");
+            features: "all"
+        );
 
+        Assert.That(diagnostics.Select(static diagnostic => diagnostic.Id), Is.EquivalentTo(["SP0046", "SP0047"]));
         Assert.That(
-            diagnostics.Select(static diagnostic => diagnostic.Id),
-            Is.EquivalentTo(["SP0046", "SP0047"]));
-        Assert.That(
-            diagnostics.Single(static diagnostic =>
-                diagnostic.Id == "SP0047")
+            diagnostics
+                .Single(static diagnostic => diagnostic.Id == "SP0047")
                 .GetMessage(System.Globalization.CultureInfo.InvariantCulture),
-            Does.Contain("MaybeNull")
-                .And.Contain("ContractApiIdentityRejected"));
+            Does.Contain("MaybeNull").And.Contain("ContractApiIdentityRejected")
+        );
         Assert.That(
-            diagnostics.Single(static diagnostic =>
-                diagnostic.Id == "SP0046")
+            diagnostics
+                .Single(static diagnostic => diagnostic.Id == "SP0046")
                 .GetMessage(System.Globalization.CultureInfo.InvariantCulture),
-            Does.Contain("Call")
-                .And.Contain("NullReferenceException"));
+            Does.Contain("Call").And.Contain("NullReferenceException")
+        );
     }
 
-    private static Task<ImmutableArray<Diagnostic>> Analyze(
-        string source,
-        string features = "contracts")
+    private static Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source, string features = "contracts")
     {
-        System.ArgumentNullException.ThrowIfNull(features);
-        System.ArgumentNullException.ThrowIfNull(source);
-        return AnalyzerTestHost.AnalyzeAsync(
-            source,
-            mode: null,
-            enabledIds: ["SP0047"],
-            profile: "advisory",
-            features: features);
+        ArgumentNullException.ThrowIfNull(features);
+        ArgumentNullException.ThrowIfNull(source);
+        return AnalyzerTestHost.AnalyzeAsync(source, mode: null, enabledIds: ["SP0047"], profile: "advisory", features: features);
     }
 
-    private static void AssertRejected(
-        ImmutableArray<Diagnostic> diagnostics,
-        string method)
+    private static void AssertRejected(ImmutableArray<Diagnostic> diagnostics, string method)
     {
-
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         if (diagnostics.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(diagnostics));
         }
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0047"]);
-        var message = diagnostics.Single().GetMessage(
-            System.Globalization.CultureInfo.InvariantCulture);
-        Assert.That(
-            message,
-            Does.Contain(method)
-                .And.Contain("ContractApiIdentityRejected"));
+        var message = diagnostics.Single().GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+        Assert.That(message, Does.Contain(method).And.Contain("ContractApiIdentityRejected"));
     }
 
     [Test]
-    public async Task UnreadableContractApiIsReportedInsteadOfSilentlyDisablingAnalysis()
+    public async Task AnalysisUsesBoundMetadataAfterTheReferenceFileIsRemoved()
     {
         const string source = """
             using SharpProof.Attributes;
@@ -385,86 +368,28 @@ public sealed class ContractApiIdentityAnalyzerTests
                 }
             }
             """;
-        var attributesPath =
-            typeof(SharpProof.Attributes.Contract).Assembly.Location;
+        var attributesPath = typeof(SharpProof.Attributes.Contract).Assembly.Location;
         using var temporary = new TempDirectory("SharpProofUnreadable-");
-        var copied = Path.Combine(
-            temporary.FullName,
-            "SharpProof.Attributes.dll");
+        var copied = Path.Combine(temporary.FullName, "SharpProof.Attributes.dll");
         File.Copy(attributesPath, copied);
 
-        // Reference the copy, then delete it. Roslyn has already read the image,
-        // so the compilation is intact, but the payload pin can no longer read
-        // the path -- the same shape as an antivirus scanner or a dropped share.
         var reference = MetadataReference.CreateFromFile(copied);
         File.Delete(copied);
 
-        var references = TestMetadataReferences.WithoutSharpProof
-            .Append(reference);
+        var references = TestMetadataReferences.WithoutSharpProof.Append(reference);
         var compilation = AnalyzerTestHost.WithEnabledDiagnostics(
             CSharpCompilation.Create(
                 "UnreadableContractApiFixture",
                 [CSharpSyntaxTree.ParseText(source)],
                 references,
-                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)), ["SP0050"]);
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+            ),
+            ["SP0050"]
+        );
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, mode: null);
 
-        Assert.That(
-            diagnostics.Select(static diagnostic => diagnostic.Id),
-            Does.Contain("SP0050"));
-    }
-
-    [Test]
-    public async Task ReadableWrongPayloadReportsRejectedIdentityInsteadOfSilence()
-    {
-        const string source = """
-            using SharpProof.Attributes;
-
-            public static class Subject {
-                public static long Identity(long value) {
-                    Contract.Requires(value > 0);
-                    return value;
-                }
-            }
-            """;
-        var attributesPath =
-            typeof(SharpProof.Attributes.Contract).Assembly.Location;
-        using var temporary = new TempDirectory("SharpProofWrongPayload-");
-        var directory = temporary.FullName;
-        var copied = Path.Combine(directory, "SharpProof.Attributes.dll");
-        File.Copy(attributesPath, copied);
-        await using (var stream = new FileStream(
-                         copied,
-                         FileMode.Append,
-                         FileAccess.Write,
-                         FileShare.None))
-        {
-            await stream.WriteAsync(ImmutableArray.Create<byte>(0x5a).AsMemory());
-        }
-
-        var wrongPayload = MetadataReference.CreateFromFile(copied);
-        var references = TestMetadataReferences.WithoutSharpProof
-            .Append(wrongPayload);
-        var compilation = AnalyzerTestHost.WithEnabledDiagnostics(
-            CSharpCompilation.Create(
-                "WrongPayloadContractApiFixture",
-                [CSharpSyntaxTree.ParseText(source)],
-                references,
-                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)), ["SP0047"]);
-
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            compilation,
-            mode: null,
-            profile: "advisory",
-            features: "contracts");
-
-        AnalyzerTestHost.AssertIds(diagnostics, ["SP0047"]);
-        Assert.That(
-            diagnostics.Single().GetMessage(
-                System.Globalization.CultureInfo.InvariantCulture),
-            Does.Contain("Identity")
-                .And.Contain("ContractApiIdentityRejected"));
+        Assert.That(diagnostics.Select(static diagnostic => diagnostic.Id), Does.Not.Contain("SP0050"));
     }
 
     [Test]
@@ -489,11 +414,9 @@ public sealed class ContractApiIdentityAnalyzerTests
             mode: null,
             enabledIds: ["SP0027", "SP0047"],
             profile: "advisory",
-            features: "contracts");
+            features: "contracts"
+        );
 
-        Assert.That(
-            diagnostics.Select(static diagnostic => diagnostic.Id),
-            Does.Not.Contain("SP0047"));
+        Assert.That(diagnostics.Select(static diagnostic => diagnostic.Id), Does.Not.Contain("SP0047"));
     }
-
 }

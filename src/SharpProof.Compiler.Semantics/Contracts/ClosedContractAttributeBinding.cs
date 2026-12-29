@@ -1,7 +1,5 @@
 namespace SharpProof.Compiler.Semantics;
 
-// Projects one compiler-owned value site's closed annotations into owned IR.
-// Every annotation is processed in source order; failure publishes no prefix.
 internal static class ClosedContractAttributeBinding
 {
     internal const int MaximumDiagnosticConditionLength = 512;
@@ -60,8 +58,6 @@ internal static class ClosedContractAttributeBinding
         return new(clauses.ToImmutable(), ContractBindingFailure.None);
     }
 
-    // Projects compiler-owned parameter annotations onto caller-owned IR values.
-    // Reference image authentication and target enrollment remain with callers.
     internal static TotalMetadataRequiresBindingResult BindMetadataValueSites(
         IrFactory factory,
         ContractSelectionInventory symbols,

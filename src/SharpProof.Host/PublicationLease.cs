@@ -1,27 +1,15 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text;
 
 namespace SharpProof.Host;
 
-// Cooperative writers lock each stable directory entry in a common order.
-// Sidecars stay in place: deleting a lock file could split cooperating owners
-// between the old inode and a newly created one.
-internal sealed class PublicationLease : IDisposable
+internal sealed class PublicationLease : IAsyncDisposable
 {
     internal const int TimeoutMilliseconds = 30000;
     private ImmutableList<FileStream> _members = [];
     private PublicationLease() { }
-
-    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
-        Justification = "The returned acquired lease transfers ownership to the caller, which disposes it after publication.")]
-    internal static PublicationLease Acquire(IEnumerable<string> paths, CancellationToken cancellationToken)
-    {
-        System.ArgumentNullException.ThrowIfNull(paths);
-        return AcquireAsync(paths, cancellationToken).GetAwaiter().GetResult();
-    }
 
     internal static async Task<PublicationLease> AcquireAsync(IEnumerable<string> paths, CancellationToken cancellationToken)
     {
@@ -62,7 +50,7 @@ internal sealed class PublicationLease : IDisposable
         catch
         {
             lease._members = memberBuilder.ToImmutable();
-            lease.Dispose();
+            await lease.DisposeAsync().ConfigureAwait(false);
             throw;
         }
     }
@@ -97,8 +85,6 @@ internal sealed class PublicationLease : IDisposable
         var full = Path.GetFullPath(path);
         if (isWindows)
         {
-            // Win32 normalization can trim these aliases before full-path
-            // validation sees them. Check the caller's spelling as well.
             if (path.Split(['\\', '/']).Any(static segment =>
                 segment is not ("." or "..") && (segment.EndsWith('.') || segment.EndsWith(' '))))
             {
@@ -120,9 +106,6 @@ internal sealed class PublicationLease : IDisposable
     internal static void ValidateWindowsMember(string full,
         Func<string, bool>? isLocalNtfs = null, Func<string, bool>? isReparsePoint = null)
     {
-        // Limit native publication to ordinary local NTFS or ReFS paths (including
-        // Windows Dev Drives). Reject aliases that can bypass ownership checks or
-        // select a different lock sidecar.
         if (full.StartsWith(@"\\", StringComparison.Ordinal) || full.Length < 3 ||
             full[1] != ':' || full[2] != '\\')
         {
@@ -159,10 +142,6 @@ internal sealed class PublicationLease : IDisposable
         }
     }
 
-    // An 8.3 short name is a second spelling of a long name, such as
-    // PROGRA~1 for "Program Files": at most eight characters ending in a tilde
-    // and digits, then at most a three-character extension. A longer name that
-    // merely contains a tilde cannot be one.
     internal static bool IsShortNameAlias(string segment)
     {
         System.ArgumentNullException.ThrowIfNull(segment);
@@ -182,7 +161,6 @@ internal sealed class PublicationLease : IDisposable
         return true;
     }
 
-    // Names what the volume is, so the error says why it was refused.
     internal static string DescribeVolume(string root)
     {
         System.ArgumentNullException.ThrowIfNull(root);
@@ -217,11 +195,11 @@ internal sealed class PublicationLease : IDisposable
             (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         foreach (var member in _members)
         {
-            member.Dispose();
+            await member.DisposeAsync().ConfigureAwait(false);
         }
         _members = [];
     }

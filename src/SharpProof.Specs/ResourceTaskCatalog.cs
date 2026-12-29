@@ -1,8 +1,6 @@
 
 namespace SharpProof.Specs;
 
-// Conditional source-work semantics, not a framework allocation summary or
-// evidence that the deployment uses this runtime.
 internal static class ResourceTaskCatalog
 {
     internal const string Model = "task-join-source-at-most-once-v1";

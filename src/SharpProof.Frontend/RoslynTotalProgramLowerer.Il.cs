@@ -5,7 +5,6 @@ internal sealed partial class RoslynTotalProgramLowerer
     private TotalBodyValue? InlineMetadataCall(IInvocationOperation invocation, TotalIlBody body, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        // The matched provider admits static methods; Roslyn binds one argument per parameter.
         var arguments = ImmutableArray.CreateBuilder<IrTerm>(body.Method.Parameters.Length);
         arguments.Count = body.Method.Parameters.Length;
         var preconditions = _calls?.MetadataRequiresEnabled == true ? null : PrepareMetadataCallee(body.Method);
@@ -18,10 +17,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             block = value.Continuation;
             if (!value.Classification.IsExact)
             {
-                // Returning null leaves the call to be lowered as an unknown
-                // call, which lowers every argument again from the caller's
-                // block. That needs the block still open, and arguments that
-                // store nothing: otherwise an effect would run twice.
                 return block == entry && invocation.Arguments.All(written => CannotStore(written.Value)) ? null
                     : new(body.Method.ReturnsVoid ? _context.Factory.Boolean(false)
                         : CSharpOperationSemantics.DefaultValue(_context.Factory, _context.Type(body.Method.ReturnType)), block, value.Classification);
@@ -261,7 +256,6 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private static IrTerm IlStore(IrFactory factory, IrTerm value, IrTypeId type)
     {
-        // Stack validation admits only normalized 0/1 producers at Bool stores.
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
         if (factory.GetTypeInfo(type).Kind is IrTypeKind.Reference or IrTypeKind.String)
         { return value is IrNullTerm ? factory.Null(type) : value; }
@@ -275,7 +269,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         var unsignedSource = suffix.EndsWith("_un", StringComparison.Ordinal);
         if (unsignedSource)
         { suffix = suffix.Substring(0, suffix.Length - 3); }
-        // conv.u8 zero-extends an i32 stack value; conv.i8 sign-extends it.
         if (unsignedSource || !checkedConversion && suffix == "u8")
         { value = factory.Cast(factory.GetOrCreateIntegerType(factory.GetTypeInfo(value.Type).Width, false), value); }
         var target = factory.GetOrCreateIntegerType(int.Parse(suffix.Substring(1), CultureInfo.InvariantCulture) * 8, suffix[0] == 'i');
@@ -304,7 +297,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             "Ble" or "Ble_un" => IrBinaryOperator.LessThanOrEqual,
             "Bgt" or "Bgt_un" or "Cgt" or "Cgt_un" => IrBinaryOperator.GreaterThan,
             "Blt" or "Blt_un" or "Clt" or "Clt_un" => IrBinaryOperator.LessThan,
-            // An opcode this table does not name has no assumed meaning.
             _ => throw new RegionIncompleteException()
         };
         return factory.Binary(operation, left, right);
@@ -312,7 +304,6 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     internal static TotalScalarRule IlArithmetic(IrFactory factory, string code, IrTerm left, IrTerm right)
     {
-        // Normalized Bool values are 0 or 1, so the integer operators also cover bool &, | and ^.
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         left = RepositoryParameterGuard.NotNull(left, nameof(left));
         right = RepositoryParameterGuard.NotNull(right, nameof(right));
@@ -336,7 +327,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             "Mul" or "Mul_ovf" or "Mul_ovf_un" => IrBinaryOperator.Multiply,
             "Div" or "Div_un" => IrBinaryOperator.Divide,
             "Rem" or "Rem_un" => IrBinaryOperator.Remainder,
-            // An opcode this table does not name has no assumed meaning.
             _ => throw new RegionIncompleteException()
         };
         if (operation is IrBinaryOperator.Add or IrBinaryOperator.Subtract or IrBinaryOperator.Multiply)
@@ -349,12 +339,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         return _calls?.PrepareMetadataCallee(_context, method);
     }
 
-    // The clauses of a call into another assembly, checked before the callee
-    // runs: first those of a companion the calling project declares, then the
-    // callee's closed parameter attributes, then the Requires its own project
-    // exported. Each is an obligation of this caller, never an assumption
-    // after the call. `arguments` is indexed by
-    // parameter ordinal and holds values pinned where they were evaluated.
     private void RecordMetadataCallPreconditions(IOperation call, TotalLoweringContext frame, ImmutableArray<IrTerm> arguments,
         IrBlockId block)
     {
@@ -366,8 +350,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         var values = ImmutableArray.CreateBuilder<IrTerm>(frame.Parameters.Length);
         foreach (var parameter in frame.Parameters)
         {
-            // A value whose type does not reconcile with the parameter's leaves
-            // the whole call unchecked, and counted, rather than half checked.
             if (ParameterValue(arguments[parameter.Parameter.Ordinal], factory.GetVariableInfo(parameter.Entry).Type) is not { } value)
             { return; }
             values.Add(value);
@@ -429,8 +411,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         var target = factory.GetTypeInfo(type).Kind;
         if (value is IrNullTerm)
         { return target is IrTypeKind.Reference or IrTypeKind.String or IrTypeKind.Sequence ? factory.Null(type) : null; }
-        // The casts the artifact admits: reference to reference, and any
-        // reference, string or array value to object.
         var source = factory.GetTypeInfo(value.Type).Kind;
         return target == IrTypeKind.Reference && (source == IrTypeKind.Reference ||
             type == factory.ObjectType && source is IrTypeKind.String or IrTypeKind.Sequence) ? Bridge(value, type) : null;

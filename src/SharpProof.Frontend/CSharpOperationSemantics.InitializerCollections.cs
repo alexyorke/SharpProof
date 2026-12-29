@@ -1,41 +1,7 @@
 namespace SharpProof.Frontend;
 
-// Framework collections a type initializer may make as fresh values. Each
-// admitted constructor and Add only allocates and stores: it calls no user
-// code and cannot throw except by running out of memory.
-//
-// - The parameterless and capacity constructors of List, Dictionary,
-//   HashSet, Queue and Stack, and the parameterless ConcurrentQueue and
-//   ConcurrentDictionary constructors, only allocate storage. For a reference-type key, the
-//   Dictionary, HashSet and ConcurrentDictionary constructors read
-//   EqualityComparer<T>.Default, whose framework initializer picks a
-//   framework comparer by reflection and calls no member of T. A negative
-//   capacity throws, so a capacity must be a constant from 0 to 65,536.
-// - A comparer argument must be StringComparer.Ordinal or OrdinalIgnoreCase.
-//   Those properties return framework instances that their framework
-//   initializer makes. The constructors store the comparer, or compare it by
-//   reference with the framework's own comparers, and call none of its
-//   members. The culture comparers are excluded: CurrentCulture reads the
-//   ambient culture, which may be a user subtype, and the invariant ones
-//   load culture data.
-// - A collection initializer calls Add, or for a Dictionary may set the
-//   indexer. List.Add stores any value. HashSet.Add and Dictionary's Add and
-//   indexer hash their key, so the key must be a non-null constant bool,
-//   char, integer, string or enum: the default comparer for such a type, and
-//   the ordinal comparers, are framework code. OrdinalIgnoreCase keys must be
-//   ASCII, which every runtime folds the same way without culture data.
-//   Dictionary.Add throws for a key the dictionary already holds, so its keys
-//   must differ under the comparer. A key may also be `typeof(X)` of a type that
-//   always loads (the caller decides), for a Type key: the runtime
-//   type object hashes and compares by identity in framework code, and two
-//   operands that name one runtime type count as the same key.
-//
-// SharpProof.Worker.Tests' CollectionInitializerTests records these on the
-// supported runtime.
 internal static partial class CSharpOperationSemantics
 {
-    // As for arrays, a larger collection could fail with
-    // OutOfMemoryException.
     private const int MaximumInitializerCollectionSize = 1 << 16;
 
     private enum KeyComparison
@@ -83,8 +49,6 @@ internal static partial class CSharpOperationSemantics
         "System.Collections.Immutable.ImmutableQueue`1",
         "System.Collections.Immutable.ImmutableStack`1");
 
-    // Empty collection expression `[]` targeting one of the admitted framework
-    // collections via its parameterless constructor.
     internal static bool IsCallbackFreeEmptyCollectionExpression(ICollectionExpressionOperation collection)
     {
         collection = RepositoryParameterGuard.NotNull(collection, nameof(collection));
@@ -99,8 +63,6 @@ internal static partial class CSharpOperationSemantics
             IsBoundFrameworkType(type, MetadataFullName(type.OriginalDefinition), collection.SemanticModel?.Compilation);
     }
 
-    // `ImmutableArray<T>.Empty`, `ImmutableHashSet<T>.Empty`, etc., where the
-    // caller checks that every type argument loads.
     internal static bool IsImmutableEmptyCollection(IFieldReferenceOperation reference, out INamedTypeSymbol? type)
     {
         reference = RepositoryParameterGuard.NotNull(reference, nameof(reference));
@@ -112,8 +74,6 @@ internal static partial class CSharpOperationSemantics
             IsBoundImmutableType(type, fullName, reference.SemanticModel?.Compilation);
     }
 
-    // `ImmutableHashSet.Create(StringComparer.Ordinal|OrdinalIgnoreCase, "a", ...)`
-    // over constant strings (ASCII for OrdinalIgnoreCase).
     internal static bool IsCallbackFreeImmutableStringSetCreation(IInvocationOperation invocation)
     {
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
@@ -165,9 +125,6 @@ internal static partial class CSharpOperationSemantics
                 identity.PublicKeyToken.SequenceEqual(MicrosoftToken));
     }
 
-    // Collection expressions may call EnsureCapacity, including an extension
-    // method. An applicable framework instance method keeps that call inside
-    // the reviewed set implementation.
     internal static bool IsCallbackFreeStringSetExpression(ICollectionExpressionOperation collection)
     {
         collection = RepositoryParameterGuard.NotNull(collection, nameof(collection));
@@ -204,10 +161,6 @@ internal static partial class CSharpOperationSemantics
         }
     }
 
-    // A `new` of one of the collections above. values receives the values it
-    // stores other than its keys, which the caller must still admit; keys are
-    // checked here.
-    // loadedType admits a `typeof` key; without it, such keys are refused.
     internal static bool IsCallbackFreeCollectionCreation(IObjectCreationOperation creation, out ImmutableArray<IOperation> values,
         Func<ITypeOfOperation, bool>? loadedType = null)
     {
@@ -216,7 +169,6 @@ internal static partial class CSharpOperationSemantics
         if (creation.Constructor is not { } constructor || creation.Type is not INamedTypeSymbol { TypeArguments.IsEmpty: false } type)
         { return false; }
         var id = constructor.OriginalDefinition.GetDocumentationCommentId() ?? "";
-        // `new ReadOnlyDictionary<K, V>(dict)` only checks non-null and stores the dictionary.
         if (id == ReadOnlyDictionaryCtor && creation.Initializer == null && creation.Arguments.Length == 1 &&
             IsBoundReadOnlyDictionary(type, creation.SemanticModel?.Compilation) &&
             creation.Arguments[0] is { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None } wrapped)
@@ -251,9 +203,6 @@ internal static partial class CSharpOperationSemantics
         return creation.Initializer == null || Entries(creation.Initializer, type, comparison, loadedType, out values);
     }
 
-    // The framework assemblies that define these collections.
-    // ConcurrentDictionary has its own reference and implementation assembly
-    // on .NET.
     private static bool IsInitializerCollectionMember(IMethodSymbol method)
     {
         if (IsFrameworkCollectionMember(method))
@@ -302,8 +251,6 @@ internal static partial class CSharpOperationSemantics
                 } invocation when IsFrameworkCollectionMember(add) && PositionalArguments(invocation.Arguments):
                     var id = add.OriginalDefinition.GetDocumentationCommentId();
                     var arguments = invocation.Arguments;
-                    // HashSet.Add keeps the set as it is for a key it holds;
-                    // Dictionary.Add throws.
                     var admitted = id == ListAdd ? arguments.Length == 1
                         : id == HashSetAdd ? arguments.Length == 1 && Key(arguments[0].Value, type.TypeArguments[0], comparison, loadedType) != null
                         : id == DictionaryAdd && arguments.Length == 2 &&
@@ -313,7 +260,6 @@ internal static partial class CSharpOperationSemantics
                     if (id != HashSetAdd)
                     { stored.Add(arguments[arguments.Length - 1].Value); }
                     break;
-                // The indexer replaces the value a key holds.
                 case ISimpleAssignmentOperation
                 {
                     IsRef: false,
@@ -344,8 +290,6 @@ internal static partial class CSharpOperationSemantics
             .All(static positional => positional);
     }
 
-    // The key as the comparer sees it, or null when hashing it is not known
-    // to be callback-free and fault-free.
     private static object? Key(IOperation value, ITypeSymbol keyType, KeyComparison comparison, Func<ITypeOfOperation, bool>? loadedType)
     {
         if (value is ITypeOfOperation typeOf)
@@ -359,7 +303,6 @@ internal static partial class CSharpOperationSemantics
         if (value.ConstantValue is not { HasValue: true, Value: { } constant } || !IsHashedKeyType(keyType) ||
             !SymbolEqualityComparer.Default.Equals(value.Type, keyType))
         { return null; }
-        // A comparer applies to string keys only.
         if (comparison == KeyComparison.Default || constant is not string text)
         { return comparison == KeyComparison.Default ? constant : null; }
         if (comparison == KeyComparison.Ordinal)
@@ -374,12 +317,6 @@ internal static partial class CSharpOperationSemantics
         return folded.ToString();
     }
 
-    // A name that two `typeof` operands share exactly when they yield the
-    // same runtime type object: C# names that one runtime type has, such as
-    // `nint` and `IntPtr` or tuples with different element names, share it.
-    // Only types of the analyzed assembly and of the framework assemblies
-    // that always load are named; the runtime type's hash and equality are
-    // framework code that calls no user code.
     private static string? RuntimeTypeKey(ITypeSymbol type, IAssemblySymbol assembly)
     {
         if (type is IArrayTypeSymbol array)
@@ -387,7 +324,6 @@ internal static partial class CSharpOperationSemantics
             return RuntimeTypeKey(array.ElementType, assembly) is { } element
                 ? element + (array.IsSZArray ? "[]" : "[" + new string(',', array.Rank - 1) + "*]") : null;
         }
-        // Any other shape, an error type or a type of another assembly has no name here.
         var named = type as INamedTypeSymbol;
         var definition = named?.OriginalDefinition;
         var source = SymbolEqualityComparer.Default.Equals(definition?.ContainingAssembly, assembly);

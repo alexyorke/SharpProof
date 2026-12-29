@@ -3,16 +3,10 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A nonvirtual auto-property's setter stores its backing field, a `??` on a
-// reference is a null test (also when it assigns its own operand), a metadata
-// constructor yields a fresh object and an interface setter is an opaque call,
-// as is a source callee whose body does not lower or a constructor that is not
-// plain.
 [TestFixture]
 public sealed class WorkerVcAutoPropertyTests
 {
-    private const string Source =
-        """
+    private const string Source = """
         using SharpProof.Attributes;
         public sealed class Bag : System.Collections.Generic.IEnumerable<int> {
             public System.Collections.Generic.IEnumerator<int> GetEnumerator() { yield return 1; }
@@ -146,8 +140,8 @@ public sealed class WorkerVcAutoPropertyTests
     [OneTimeSetUp]
     public async Task Verify()
     {
-        using var project = WorkerTests.TestProject.Create(Source);
-        var request = project.CreateRequest(cacheEnabled: false);
+        using var project = await WorkerTests.TestProject.CreateAsync(Source);
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         s_response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(s_response.Errors, Is.Empty);
@@ -171,13 +165,13 @@ public sealed class WorkerVcAutoPropertyTests
     [TestCase("MaskCount")]
     public void PostconditionIsProven(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
+
         var claim = Claim(method);
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // A ref parameter the body writes stores into its caller's variable,
-    // and keeps that value until another write.
     [Test]
     public void WrittenRefParameterIsModeled()
     {
@@ -205,9 +199,13 @@ public sealed class WorkerVcAutoPropertyTests
     [Test]
     public async Task RepeatedSourceCallsProveWithinSharedConstructionLimit()
     {
-        var source = new System.Text.StringBuilder("using SharpProof.Attributes; public static class Subject { public static int Target(int x) { Contract.Requires(x == 0); Contract.Ensures(Contract.Result<int>() == 32); var value = x; ");
+        var source = new System.Text.StringBuilder(
+            "using SharpProof.Attributes; public static class Subject { public static int Target(int x) { Contract.Requires(x == 0); Contract.Ensures(Contract.Result<int>() == 32); var value = x; "
+        );
         for (var index = 0; index < 32; index++)
-        { source.Append("value = Increment(value); "); }
+        {
+            source.Append("value = Increment(value); ");
+        }
         source.Append("return value; } private static int Increment(int value) => unchecked(value + 1);");
         for (var index = 0; index < 64; index++)
         {
@@ -216,37 +214,41 @@ public sealed class WorkerVcAutoPropertyTests
             source.Append("() => 0;");
         }
         source.Append('}');
-        using var project = new ShadowTestProject(source.ToString());
+        using var project = await ShadowTestProject.CreateAsync(source.ToString());
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
         Assert.That(response.Errors, Is.Empty);
+
         var claim = response.ClaimResults.Single();
+
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // A recursive call, one whose callee body does not lower, or one to a
-    // constructor with field initializers is an unknown call after its
-    // callee's preconditions, which stay checked.
     [TestCase(".Depth(")]
     [TestCase(".KeepAfterScale(")]
     [TestCase(".MakeKeyed(")]
-    public void UnknownCallKeepsItsPrecondition(string method)
+    public async Task UnknownCallKeepsItsPrecondition(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
-        using var project = new ShadowTestProject(Source);
+        ArgumentNullException.ThrowIfNull(method);
+
+        using var project = await ShadowTestProject.CreateAsync(Source);
         var caller = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains(method, StringComparison.Ordinal));
+
         Assert.That(caller.Total, Is.Not.Null);
         Assert.That(caller.Total!.CallPreconditions, Is.Not.Empty);
     }
 
     private static WorkerClaimResult Claim(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var response = s_response!;
         var name = "M:Holder." + method;
-        var callable = response.Manifest.Callables.Single(callable => callable.CallableId == name ||
-            callable.CallableId.StartsWith(name + "(", StringComparison.Ordinal) ||
-            callable.CallableId.StartsWith(name + "~", StringComparison.Ordinal));
+        var callable = response.Manifest.Callables.Single(callable =>
+            callable.CallableId == name
+            || callable.CallableId.StartsWith(name + "(", StringComparison.Ordinal)
+            || callable.CallableId.StartsWith(name + "~", StringComparison.Ordinal)
+        );
         return response.DeclaredClaims().Single(result => callable.ClaimIds.Contains(result.ClaimId));
     }
 }

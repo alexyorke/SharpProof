@@ -8,7 +8,8 @@ internal sealed partial class WorkerTests
     [Test]
     public async Task AllNamedCapabilitiesAllowAnUnspecifiedLibraryCall()
     {
-        using var project = TestProject.Create("""
+        using var project = await TestProject.CreateAsync(
+            """
             using System.Linq;
             using SharpProof.Attributes;
             public static class Subject {
@@ -22,8 +23,9 @@ internal sealed partial class WorkerTests
                     SharpProofCapability.NativeInterop)]
                 public static void Caller() { Enumerable.Empty<int>(); }
             }
-            """);
-        var request = project.CreateRequest(cacheEnabled: false);
+            """
+        );
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -33,8 +35,7 @@ internal sealed partial class WorkerTests
         {
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
             Assert.That(response.Errors, Is.Empty);
-            Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven),
-                WorkerProtocolJson.SerializeResponse(response));
+            Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), WorkerProtocolJson.SerializeResponse(response));
             Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.None));
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
         }

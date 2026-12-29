@@ -21,11 +21,22 @@ public sealed class WorkerCandidateConstructorInputCoverageTests
     [TestCase(" ")]
     public void MissingCallableIdentityIsRejected(string identity)
     {
-        System.ArgumentNullException.ThrowIfNull(identity);
+        ArgumentNullException.ThrowIfNull(identity);
+
         var original = EnrollSourceControl();
-        var exception = Assert.Throws<ArgumentException>(new Action(() =>
-            new PassiveCallableCandidate(identity, original.Program, original.Parameters, original.Result,
-                original.Requires, original.Ensures)));
+
+        var exception = Assert.Throws<ArgumentException>(
+            new Action(() =>
+                new PassiveCallableCandidate(
+                    identity,
+                    original.Program,
+                    original.Parameters,
+                    original.Result,
+                    original.Requires,
+                    original.Ensures
+                )
+            )
+        );
 
         Assert.That(exception!.ParamName, Is.EqualTo("callableId"));
     }
@@ -35,13 +46,22 @@ public sealed class WorkerCandidateConstructorInputCoverageTests
     [TestCase("ensures")]
     public void UninitializedConstructorArraysAreRejected(string input)
     {
-        System.ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(input);
+
         var original = EnrollSourceControl();
-        var exception = Assert.Throws<ArgumentException>(new Action(() =>
-            new PassiveCallableCandidate(original.CallableId, original.Program,
-                input == "parameters" ? default : original.Parameters, original.Result,
-                input == "requires" ? default : original.Requires,
-                input == "ensures" ? default : original.Ensures)));
+
+        var exception = Assert.Throws<ArgumentException>(
+            new Action(() =>
+                new PassiveCallableCandidate(
+                    original.CallableId,
+                    original.Program,
+                    input == "parameters" ? default : original.Parameters,
+                    original.Result,
+                    input == "requires" ? default : original.Requires,
+                    input == "ensures" ? default : original.Ensures
+                )
+            )
+        );
 
         Assert.That(exception!.Message, Does.Contain("Candidate arrays must be initialized"));
     }
@@ -50,9 +70,19 @@ public sealed class WorkerCandidateConstructorInputCoverageTests
     public void ResultDependentClauseCannotBeUsedAsAnEntryPrecondition()
     {
         var original = EnrollSourceControl();
-        var exception = Assert.Throws<ArgumentException>(new Action(() =>
-            new PassiveCallableCandidate(original.CallableId, original.Program, original.Parameters, original.Result,
-                original.Ensures, original.Ensures)));
+
+        var exception = Assert.Throws<ArgumentException>(
+            new Action(() =>
+                new PassiveCallableCandidate(
+                    original.CallableId,
+                    original.Program,
+                    original.Parameters,
+                    original.Result,
+                    original.Ensures,
+                    original.Ensures
+                )
+            )
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -65,7 +95,13 @@ public sealed class WorkerCandidateConstructorInputCoverageTests
     {
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(Source);
         CompilerManifestArtifactJson.DeserializePrepared(
-            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            CompilerManifestArtifactJson.SerializeProducerValidated(
+                artifact,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparations.Single());
         using (Assert.EnterMultipleScope())
         {

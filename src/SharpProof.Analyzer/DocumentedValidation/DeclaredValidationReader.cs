@@ -1,8 +1,5 @@
 namespace SharpProof.Analyzer;
 
-// What the declarations on one parameter or return value establish. Unknown
-// means a declaration exists that this reader cannot read, so no conclusion
-// about the subject is safe and the analyzer stays silent.
 internal sealed record DeclaredValidation(
     bool NonNull,
     long? Lower,
@@ -31,8 +28,6 @@ internal sealed record DeclaredValidation(
 
 internal static class IntegralDomain
 {
-    // The integral types the closed Positive and InRange contracts admit,
-    // whose bounds fit in the long used for claims. ulong is excluded.
     internal static bool TryGet(ITypeSymbol type, out long minimum, out long maximum)
     {
         switch (type.SpecialType)
@@ -65,11 +60,6 @@ internal static class IntegralDomain
     }
 }
 
-// Reads the SharpProof declarations on a method's parameters and return value.
-// Attributes are recognized by resolved symbol, so a source type that merely
-// shares a name is not evidence. Clauses are read from the same effective
-// inventory SharpProof binds, and any clause this reader does not understand
-// that mentions the subject makes the subject Unknown.
 internal sealed class DeclaredValidationReader
 {
     private readonly EffectiveContractSourceResolution _resolution;
@@ -129,22 +119,16 @@ internal sealed class DeclaredValidationReader
         {
             if (clause.Placement == ContractClausePlacement.NestedCallable)
             {
-                // A nested lambda or local function declares its own contract. Its clauses say
-                // nothing about this method's parameters or return value.
                 continue;
             }
 
             if (clause.Kind != kind && clause.Kind != BoundContractKind.Assume)
             {
-                // A postcondition on a parameter, or a precondition on the
-                // result, is not a declaration about that subject's entry value.
                 continue;
             }
 
             if (clause.Kind != kind || !clause.IsValid || clause.Invocation.Arguments.FirstOrDefault()?.Value is not { } condition)
             {
-                // An assumption, or a clause SharpProof will not bind as declared,
-                // that mentions the subject may say anything about it.
                 if (Mentions(clause.Invocation, isSubject))
                 {
                     facts = facts.And(DeclaredValidation.Opaque);
@@ -161,7 +145,6 @@ internal sealed class DeclaredValidationReader
 
     private DeclaredValidation ReadAttribute(AttributeData attribute)
     {
-        // An attribute whose class does not resolve states nothing.
         var attributeClass = attribute.AttributeClass;
         if (attributeClass is not null && SymbolEqualityComparer.Default.Equals(attributeClass, _nonNull))
         {
@@ -254,7 +237,6 @@ internal sealed class DeclaredValidationReader
         };
     }
 
-    // Moves the subject to the left: 5 < x reads as x > 5.
     private static BinaryOperatorKind Mirror(BinaryOperatorKind kind)
     {
         return kind switch
@@ -327,8 +309,6 @@ internal sealed class DeclaredValidationReader
         return false;
     }
 
-    // Floating-point promotion can round an integer across a bound. User-defined
-    // conversions can change both numeric values and nullness.
     internal static IOperation Strip(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));

@@ -7,41 +7,70 @@ using Program = SharpProof.Worker.Launcher.Program;
 
 namespace SharpProof.Package.Test;
 
-// A replayed violation is an error at the call under every policy. An
-// unprovable obligation is incomplete coverage, which only require-proven rejects.
 [TestFixture]
+[NonParallelizable]
 internal sealed class CallPreconditionReportingTests
 {
-    private static readonly WorkerSourceLocation CallSite = new() { Path = "Subject.cs", Start = 120, Length = 5, Line = 9, Column = 16 };
-    private static readonly WorkerSourceLocation Declaration = new() { Path = "Subject.cs", Start = 80, Length = 40, Line = 8, Column = 5 };
-    private static readonly WorkerSourceLocation Clause = new() { Path = "Subject.cs", Start = 20, Length = 22, Line = 3, Column = 34 };
+    private static readonly WorkerSourceLocation CallSite = new()
+    {
+        Path = "Subject.cs",
+        Start = 120,
+        Length = 5,
+        Line = 9,
+        Column = 16,
+    };
+    private static readonly WorkerSourceLocation Declaration = new()
+    {
+        Path = "Subject.cs",
+        Start = 80,
+        Length = 40,
+        Line = 8,
+        Column = 5,
+    };
+    private static readonly WorkerSourceLocation Clause = new()
+    {
+        Path = "Subject.cs",
+        Start = 20,
+        Length = 22,
+        Line = 3,
+        Column = 34,
+    };
 
-    private static WorkerVerifyResponse CreateResponse(WorkerClaimOutcome outcome,
-        WorkerClaimReason reason = WorkerClaimReason.CounterexampleNotReplayable)
+    private static WorkerVerifyResponse CreateResponse(
+        WorkerClaimOutcome outcome,
+        WorkerClaimReason reason = WorkerClaimReason.CounterexampleNotReplayable
+    )
     {
         var manifest = new WorkerClaimManifest
         {
-            Callables = [
+            Callables =
+            [
                 new WorkerCallableManifestEntry
                 {
                     CallableId = "M:Subject.Caller",
                     SelectedFeatures = [WorkerSelectedFeature.Contracts],
                     SelectionReasons = [WorkerSelectionReason.DiscoveredCallPrecondition],
                     Location = Declaration,
-                    ClaimIds = ["claim-1"]
-                }
+                    ClaimIds = ["claim-1"],
+                },
             ],
-            Claims = [
+            Claims =
+            [
                 new WorkerClaimManifestEntry
                 {
                     ClaimId = "claim-1",
                     CallableId = "M:Subject.Caller",
                     Kind = WorkerClaimKind.CallPrecondition,
                     Evidence = WorkerClaimEvidence.CallSite,
-                    CallPrecondition = new WorkerCallPreconditionTarget { Callee = "Consumer, Version=2.1.0.0, Culture=neutral, PublicKeyToken=null::M:Subject.F", ClauseOrdinal = 1, ClauseLocation = Clause },
-                    Location = CallSite
-                }
-            ]
+                    CallPrecondition = new WorkerCallPreconditionTarget
+                    {
+                        Callee = "Consumer, Version=2.1.0.0, Culture=neutral, PublicKeyToken=null::M:Subject.F",
+                        ClauseOrdinal = 1,
+                        ClauseLocation = Clause,
+                    },
+                    Location = CallSite,
+                },
+            ],
         };
         WorkerProtocolJson.SealManifest(manifest);
         var unknown = outcome == WorkerClaimOutcome.Unknown;
@@ -50,47 +79,70 @@ internal sealed class CallPreconditionReportingTests
             RequestHash = new('b', 64),
             InputHash = new('a', 64),
             Manifest = manifest,
-            RunStatus = unknown && reason is WorkerClaimReason.MethodTimeout or WorkerClaimReason.ProjectTimeout
-                ? WorkerRunStatus.TimedOut : WorkerRunStatus.Complete,
+            RunStatus =
+                unknown && reason is WorkerClaimReason.MethodTimeout or WorkerClaimReason.ProjectTimeout
+                    ? WorkerRunStatus.TimedOut
+                    : WorkerRunStatus.Complete,
             FailureReason = WorkerRunFailureReason.None,
-            CallableResults = [
+            CallableResults =
+            [
                 new WorkerCallableResult
                 {
                     CallableId = "M:Subject.Caller",
                     Coverage = unknown ? WorkerCallableCoverage.Incomplete : WorkerCallableCoverage.Complete,
-                    Reason = !unknown ? WorkerCallableCoverageReason.None : reason switch
-                    {
-                        WorkerClaimReason.MethodTimeout => WorkerCallableCoverageReason.MethodTimeout,
-                        WorkerClaimReason.ProjectTimeout => WorkerCallableCoverageReason.ProjectTimeout,
-                        _ => WorkerCallableCoverageReason.SemanticUnknown
-                    }
-                }
+                    Reason = !unknown
+                        ? WorkerCallableCoverageReason.None
+                        : reason switch
+                        {
+                            WorkerClaimReason.MethodTimeout => WorkerCallableCoverageReason.MethodTimeout,
+                            WorkerClaimReason.ProjectTimeout => WorkerCallableCoverageReason.ProjectTimeout,
+                            _ => WorkerCallableCoverageReason.SemanticUnknown,
+                        },
+                },
             ],
-            ClaimResults = [
+            ClaimResults =
+            [
                 new WorkerClaimResult
                 {
                     ClaimId = "claim-1",
                     Outcome = outcome,
                     Reason = unknown ? reason : WorkerClaimReason.None,
-                    Model = outcome == WorkerClaimOutcome.Refuted
-                        ? [new WorkerModelValue { Variable = "parameter:0", Kind = "Int32", Value = "0" }] : []
-                }
+                    Model =
+                        outcome == WorkerClaimOutcome.Refuted
+                            ?
+                            [
+                                new WorkerModelValue
+                                {
+                                    Variable = "parameter:0",
+                                    Kind = "Int32",
+                                    Value = "0",
+                                },
+                            ]
+                            : [],
+                },
             ],
             Summary = new WorkerVerificationSummary
             {
                 CacheStatus = WorkerCacheStatus.Disabled,
                 Versions = new WorkerVersionSummary { WorkerVersion = "launcher-test", ApiSpecVersion = "launcher-test" },
-                Budgets = new WorkerBudgets()
-            }
+                Budgets = new WorkerBudgets(),
+            },
         };
     }
 
-    private static (int ExitCode, string Output, string Error) Report(WorkerVerifyResponse response, WorkerVerifyPolicy policy)
+    private static async Task<(int ExitCode, string Output, string Error)> ReportAsync(
+        WorkerVerifyResponse response,
+        WorkerVerifyPolicy policy
+    )
     {
-        System.ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(response);
         using var temporary = new TempDirectory("sharpproof-call-precondition-", TestContext.CurrentContext.WorkDirectory);
         var resultPath = Path.Combine(temporary.FullName, "result.json");
-        File.WriteAllText(resultPath, WorkerProtocolJson.SerializeResponse(response));
+        await File.WriteAllTextAsync(
+            resultPath,
+            WorkerProtocolJson.SerializeResponse(response),
+            TestContext.CurrentContext.CancellationToken
+        );
         var originalOutput = Console.Out;
         var originalError = Console.Error;
         using var output = new StringWriter();
@@ -99,7 +151,13 @@ internal sealed class CallPreconditionReportingTests
         {
             Console.SetOut(output);
             Console.SetError(error);
-            var exitCode = Program.ValidateAndReport(resultPath, new WorkerVerifyRequest { VerifyPolicy = policy }, null, null, null, out var valid, out _);
+            var (exitCode, valid, _) = await Program.ValidateAndReportAsync(
+                resultPath,
+                new WorkerVerifyRequest { VerifyPolicy = policy },
+                null,
+                null,
+                null
+, TestContext.CurrentContext.CancellationToken            );
             Assert.That(valid, Is.True, error.ToString());
             return (exitCode, output.ToString(), error.ToString());
         }
@@ -113,46 +171,66 @@ internal sealed class CallPreconditionReportingTests
     [TestCase(WorkerVerifyPolicy.Advisory)]
     [TestCase(WorkerVerifyPolicy.WarnOnUnknown)]
     [TestCase(WorkerVerifyPolicy.RequireProven)]
-    public void ViolationIsAnErrorAtTheCallUnderEveryPolicy(WorkerVerifyPolicy policy)
+    public async Task ViolationIsAnErrorAtTheCallUnderEveryPolicy(WorkerVerifyPolicy policy)
     {
-        var (exitCode, _, error) = Report(CreateResponse(WorkerClaimOutcome.Refuted), policy);
-        var line = error.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
+        var (exitCode, _, error) = await ReportAsync(CreateResponse(WorkerClaimOutcome.Refuted), policy);
+        var line = error
+            .Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
             .Single(static line => line.StartsWith(VerifierDiagnosticTransport.Prefix, StringComparison.Ordinal));
         using var diagnostic = JsonDocument.Parse(line[VerifierDiagnosticTransport.Prefix.Length..]);
         var root = diagnostic.RootElement;
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exitCode, Is.EqualTo(5));
             Assert.That(root.GetProperty("code").GetString(), Is.EqualTo("SP0051"));
             Assert.That(root.GetProperty("line").GetInt32(), Is.EqualTo(9));
             Assert.That(root.GetProperty("column").GetInt32(), Is.EqualTo(16));
-            Assert.That(root.GetProperty("message").GetString(), Does.Contain("Refuted call precondition in ").And.Contain("Claim claim-1.")
-                .And.Contain("Call to M:Subject.F, clause 1 at Subject.cs(3,34)").And.Contain("= 0").And.Not.Contain("Version="));
+            Assert.That(
+                root.GetProperty("message").GetString(),
+                Does.Contain("Refuted call precondition in ")
+                    .And.Contain("Claim claim-1.")
+                    .And.Contain("Call to M:Subject.F, clause 1 at Subject.cs(3,34)")
+                    .And.Contain("= 0")
+                    .And.Not.Contain("Version=")
+            );
         }
     }
 
     [Test]
-    public void PassReportsTheCallsNoClaimChecked()
+    public async Task PassReportsTheCallsNoClaimChecked()
     {
         var response = CreateResponse(WorkerClaimOutcome.Proven);
         var manifest = response.Manifest with { UncheckedCallSites = 3 };
         WorkerProtocolJson.SealManifest(manifest);
-        var (exitCode, output, _) = Report(response with { Manifest = manifest }, WorkerVerifyPolicy.RequireProven);
-        using var document = JsonDocument.Parse(SarifProjection.Serialize(new WorkerVerifyRequest(), response with { Manifest = manifest }, "/workspace/consumer"));
+        var (exitCode, output, _) = await ReportAsync(response with { Manifest = manifest }, WorkerVerifyPolicy.RequireProven);
+        using var document = JsonDocument.Parse(
+            SarifProjection.Serialize(new WorkerVerifyRequest(), response with { Manifest = manifest }, "/workspace/consumer")
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exitCode, Is.Zero);
             Assert.That(output, Does.Contain("unchecked calls to methods with preconditions=3;"));
-            Assert.That(document.RootElement.GetProperty("runs")[0].GetProperty("invocations")[0].GetProperty("properties").GetProperty("uncheckedCallSites").GetInt32(), Is.EqualTo(3));
+            Assert.That(
+                document
+                    .RootElement.GetProperty("runs")[0]
+                    .GetProperty("invocations")[0]
+                    .GetProperty("properties")
+                    .GetProperty("uncheckedCallSites")
+                    .GetInt32(),
+                Is.EqualTo(3)
+            );
         }
     }
 
     [TestCase(WorkerVerifyPolicy.Advisory, 0)]
     [TestCase(WorkerVerifyPolicy.WarnOnUnknown, 0)]
     [TestCase(WorkerVerifyPolicy.RequireProven, 6)]
-    public void UnprovableObligationFailsOnlyRequireProven(WorkerVerifyPolicy policy, int expected)
+    public async Task UnprovableObligationFailsOnlyRequireProven(WorkerVerifyPolicy policy, int expected)
     {
-        var (exitCode, output, error) = Report(CreateResponse(WorkerClaimOutcome.Unknown), policy);
+        var (exitCode, output, error) = await ReportAsync(CreateResponse(WorkerClaimOutcome.Unknown), policy);
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exitCode, Is.EqualTo(expected));
@@ -163,33 +241,41 @@ internal sealed class CallPreconditionReportingTests
 
     private static IEnumerable<JsonElement> Diagnostics(string error)
     {
-        System.ArgumentNullException.ThrowIfNull(error);
-        return error.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
+        ArgumentNullException.ThrowIfNull(error);
+        return error
+            .Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
             .Where(static line => line.StartsWith(VerifierDiagnosticTransport.Prefix, StringComparison.Ordinal))
             .Select(static line => JsonDocument.Parse(line[VerifierDiagnosticTransport.Prefix.Length..]).RootElement.Clone());
     }
 
     private static List<string?> Property(IEnumerable<JsonElement> elements, string name)
     {
-        System.ArgumentNullException.ThrowIfNull(elements);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(elements);
+        ArgumentNullException.ThrowIfNull(name);
         var values = new List<string?>();
         foreach (var element in elements)
-        { values.Add(element.GetProperty(name).GetString()); }
+        {
+            values.Add(element.GetProperty(name).GetString());
+        }
         return values;
     }
 
-    // Machine load alone must not decide a strict build.
     [TestCase(WorkerClaimReason.MethodTimeout)]
     [TestCase(WorkerClaimReason.ProjectTimeout)]
-    public void TimedOutCallDoesNotFailRequireProven(WorkerClaimReason reason)
+    public async Task TimedOutCallDoesNotFailRequireProven(WorkerClaimReason reason)
     {
         var response = CreateResponse(WorkerClaimOutcome.Unknown, reason);
-        var (exitCode, output, error) = Report(response, WorkerVerifyPolicy.RequireProven);
+        var (exitCode, output, error) = await ReportAsync(response, WorkerVerifyPolicy.RequireProven);
         var diagnostic = Diagnostics(error).Single();
-        using var document = JsonDocument.Parse(SarifProjection.Serialize(new WorkerVerifyRequest { VerifyPolicy = WorkerVerifyPolicy.RequireProven },
-            response, "/workspace/consumer"));
+        using var document = JsonDocument.Parse(
+            SarifProjection.Serialize(
+                new WorkerVerifyRequest { VerifyPolicy = WorkerVerifyPolicy.RequireProven },
+                response,
+                "/workspace/consumer"
+            )
+        );
         var run = document.RootElement.GetProperty("runs")[0];
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exitCode, Is.Zero);
@@ -198,16 +284,24 @@ internal sealed class CallPreconditionReportingTests
             Assert.That(diagnostic.GetProperty("message").GetString(), Does.Contain("do not fail require-proven"));
             Assert.That(output, Does.Contain("unchecked calls to methods with preconditions=1;"));
             Assert.That(Property(run.GetProperty("results").EnumerateArray(), "level"), Is.All.EqualTo("warning"));
-            Assert.That(run.GetProperty("invocations")[0].GetProperty("properties").GetProperty("uncheckedCallSites").GetInt32(), Is.EqualTo(1));
+            Assert.That(
+                run.GetProperty("invocations")[0].GetProperty("properties").GetProperty("uncheckedCallSites").GetInt32(),
+                Is.EqualTo(1)
+            );
         }
     }
 
     [TestCase(WorkerVerifyPolicy.Advisory, "info")]
     [TestCase(WorkerVerifyPolicy.WarnOnUnknown, "warning")]
-    public void TimedOutCallReportsAtItsPolicyLevel(WorkerVerifyPolicy policy, string severity)
+    public async Task TimedOutCallReportsAtItsPolicyLevel(WorkerVerifyPolicy policy, string severity)
     {
-        System.ArgumentNullException.ThrowIfNull(severity);
-        var (exitCode, output, error) = Report(CreateResponse(WorkerClaimOutcome.Unknown, WorkerClaimReason.MethodTimeout), policy);
+        ArgumentNullException.ThrowIfNull(severity);
+
+        var (exitCode, output, error) = await ReportAsync(
+            CreateResponse(WorkerClaimOutcome.Unknown, WorkerClaimReason.MethodTimeout),
+            policy
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exitCode, Is.Zero);
@@ -217,29 +311,47 @@ internal sealed class CallPreconditionReportingTests
     }
 
     [Test]
-    public void DeclaredClaimThatTimesOutStillFailsRequireProven()
+    public async Task DeclaredClaimThatTimesOutStillFailsRequireProven()
     {
         var response = CreateResponse(WorkerClaimOutcome.Unknown, WorkerClaimReason.MethodTimeout);
         var callable = response.Manifest.Callables[0];
         var manifest = response.Manifest with
         {
-            Callables = [callable with { SelectionReasons = [WorkerSelectionReason.DiscoveredPostcondition, WorkerSelectionReason.DiscoveredCallPrecondition], ClaimIds = ["claim-0", "claim-1"] }],
-            Claims = [
+            Callables =
+            [
+                callable with
+                {
+                    SelectionReasons = [WorkerSelectionReason.DiscoveredPostcondition, WorkerSelectionReason.DiscoveredCallPrecondition],
+                    ClaimIds = ["claim-0", "claim-1"],
+                },
+            ],
+            Claims =
+            [
                 new WorkerClaimManifestEntry
                 {
                     ClaimId = "claim-0",
                     CallableId = callable.CallableId,
                     Kind = WorkerClaimKind.Postcondition,
                     Evidence = WorkerClaimEvidence.DirectClause,
-                    Location = Declaration
+                    Location = Declaration,
                 },
-                response.Manifest.Claims[0] with { Ordinal = 1 }
-            ]
+                response.Manifest.Claims[0] with
+                {
+                    Ordinal = 1,
+                },
+            ],
         };
         WorkerProtocolJson.SealManifest(manifest);
         var declared = response.ClaimResults[0] with { ClaimId = "claim-0" };
-        var (exitCode, output, error) = Report(response with { Manifest = manifest, ClaimResults = [declared, response.ClaimResults[0]] },
-            WorkerVerifyPolicy.RequireProven);
+        var (exitCode, output, error) = await ReportAsync(
+            response with
+            {
+                Manifest = manifest,
+                ClaimResults = [declared, response.ClaimResults[0]],
+            },
+            WorkerVerifyPolicy.RequireProven
+        );
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exitCode, Is.EqualTo(6));
@@ -254,13 +366,16 @@ internal sealed class CallPreconditionReportingTests
     [TestCase(WorkerClaimOutcome.Unknown, WorkerVerifyPolicy.Advisory, "SharpProof.Unknown", "review", "none")]
     public void SarifReportsTheCall(WorkerClaimOutcome outcome, WorkerVerifyPolicy policy, string rule, string kind, string level)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
-        System.ArgumentNullException.ThrowIfNull(level);
-        System.ArgumentNullException.ThrowIfNull(rule);
-        using var document = JsonDocument.Parse(SarifProjection.Serialize(new WorkerVerifyRequest { VerifyPolicy = policy },
-            CreateResponse(outcome), "/workspace/consumer"));
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(level);
+        ArgumentNullException.ThrowIfNull(rule);
+
+        using var document = JsonDocument.Parse(
+            SarifProjection.Serialize(new WorkerVerifyRequest { VerifyPolicy = policy }, CreateResponse(outcome), "/workspace/consumer")
+        );
         var result = document.RootElement.GetProperty("runs")[0].GetProperty("results")[0];
         var region = result.GetProperty("locations")[0].GetProperty("physicalLocation").GetProperty("region");
+
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.GetProperty("ruleId").GetString(), Is.EqualTo(rule));
@@ -268,8 +383,10 @@ internal sealed class CallPreconditionReportingTests
             Assert.That(result.GetProperty("level").GetString(), Is.EqualTo(level));
             Assert.That(region.GetProperty("startLine").GetInt32(), Is.EqualTo(9));
             Assert.That(region.GetProperty("startColumn").GetInt32(), Is.EqualTo(16));
-            Assert.That(result.GetProperty("message").GetProperty("text").GetString(),
-                Does.Contain("CallPrecondition").And.Contain("Call to M:Subject.F, clause 1 at Subject.cs(3,34)"));
+            Assert.That(
+                result.GetProperty("message").GetProperty("text").GetString(),
+                Does.Contain("CallPrecondition").And.Contain("Call to M:Subject.F, clause 1 at Subject.cs(3,34)")
+            );
         }
     }
 }

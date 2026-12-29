@@ -54,7 +54,6 @@ internal sealed class ContractApiMetadataNameMatcher
         {
             metadataName = RepositoryParameterGuard.NotNull(metadataName, nameof(metadataName));
             var separator = metadataName.LastIndexOf('.');
-            // Every construction input is a fixed, namespace-qualified catalog name.
             TypeName = metadataName.Substring(separator + 1);
             NamespaceSegments = metadataName
                 .Substring(0, separator)

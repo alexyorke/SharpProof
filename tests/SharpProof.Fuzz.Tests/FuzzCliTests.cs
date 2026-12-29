@@ -6,26 +6,28 @@ using SharpProof.Fuzz;
 
 namespace SharpProof.Fuzz.Test;
 
+[TestFixture]
 [NonParallelizable]
 public sealed class FuzzCliTests
 {
     [Test]
-    public void DefaultArgumentVectorRejectsBeforeLogging()
+    public async Task DefaultArgumentVectorRejectsBeforeLogging()
     {
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
-        var failure = Assert.ThrowsAsync<ArgumentNullException>(new Func<Task>(async () =>
-        {
-            _ = await FuzzRunner.RunCliAsync(default, output, error,
-                TestContext.CurrentContext.CancellationToken);
-        }));
-        Assert.That(failure!.ParamName, Is.EqualTo("arguments"));
+
+        await Assert.ThatAsync(
+            async () =>
+            {
+                _ = await FuzzRunner.RunCliAsync(default, output, error, TestContext.CurrentContext.CancellationToken);
+            },
+            Throws.TypeOf<ArgumentNullException>().With.Property("ParamName").EqualTo("arguments")
+        );
         Assert.That(output.ToString(), Is.Empty);
         Assert.That(error.ToString(), Is.Empty);
     }
 
     [Test]
-    [NonParallelizable]
     public async Task CliPrintsHelpAndCanBeCalledAgain()
     {
         var originalError = Console.Error;
@@ -41,8 +43,7 @@ public sealed class FuzzCliTests
             Console.SetError(originalError);
         }
 
-        Assert.That(error.ToString().Split(Environment.NewLine,
-            StringSplitOptions.RemoveEmptyEntries), Has.Length.EqualTo(2));
+        Assert.That(error.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries), Has.Length.EqualTo(2));
         Assert.That(error.ToString(), Does.Contain("Usage: SharpProof.Fuzz"));
     }
 
@@ -66,8 +67,7 @@ public sealed class FuzzCliTests
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
 
-        var exitCode = await RunEntryPointAsync(
-            ["--cases", "1", "--seed", "12345", "--max-parallelism", "1"], output, error);
+        var exitCode = await RunEntryPointAsync(["--cases", "1", "--seed", "12345"], output, error);
         using var summary = JsonDocument.Parse(output.ToString());
 
         Assert.That(exitCode, Is.Zero, error.ToString());
@@ -86,24 +86,21 @@ public sealed class FuzzCliTests
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
 
-        var exitCode = await FuzzRunner.RunCliAsync(["--cases", "1"], output, error,
-            cancellation.Token);
+        var exitCode = await FuzzRunner.RunCliAsync(["--cases", "1"], output, error, cancellation.Token);
 
         Assert.That(exitCode, Is.EqualTo(130));
         Assert.That(output.ToString(), Is.Empty);
-        Assert.That(error.ToString(), Is.EqualTo("SharpProof fuzz run cancelled." +
-            Environment.NewLine));
+        Assert.That(error.ToString(), Is.EqualTo("SharpProof fuzz run cancelled." + Environment.NewLine));
     }
 
-    private static async Task<int> RunEntryPointAsync(
-        ImmutableArray<string> arguments,
-        TextWriter output,
-        TextWriter error)
+    private static async Task<int> RunEntryPointAsync(ImmutableArray<string> arguments, TextWriter output, TextWriter error)
     {
         if (arguments.IsDefault)
-        { throw new ArgumentNullException(nameof(arguments)); }
-        System.ArgumentNullException.ThrowIfNull(error);
-        System.ArgumentNullException.ThrowIfNull(output);
+        {
+            throw new ArgumentNullException(nameof(arguments));
+        }
+        ArgumentNullException.ThrowIfNull(error);
+        ArgumentNullException.ThrowIfNull(output);
         var originalOutput = Console.Out;
         var originalError = Console.Error;
         Console.SetOut(output);
@@ -117,7 +114,7 @@ public sealed class FuzzCliTests
             {
                 Task<int> task => await task,
                 int exitCode => exitCode,
-                _ => throw new InvalidOperationException("Unexpected executable entrypoint result.")
+                _ => throw new InvalidOperationException("Unexpected executable entrypoint result."),
             };
         }
         finally

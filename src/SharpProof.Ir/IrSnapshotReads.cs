@@ -2,8 +2,6 @@ namespace SharpProof.Ir;
 
 internal static class IrSnapshotReads
 {
-    // Snapshot provenance follows the selected reference value, rather than
-    // every variable in its guard or array index.
     internal static (bool Success, IrTerm? Selector, ImmutableDictionary<IrId, IrTerm> Memo) TrySelector(IrFactory factory, IrTerm owner, Func<IrVarId, bool> snapshot,
         Func<IrTerm, IrTerm> rewriteGuard, Func<bool> spend,
         ImmutableDictionary<IrId, IrTerm> memo, CancellationToken cancellationToken)

@@ -13,19 +13,28 @@ public sealed class CompilerAssemblyBoundaryTests
     public void CompilerFailureDiagnosticRetainsItsPublishedIdentity()
     {
         var collector = new FinalCompilationCollectorAnalyzer().SupportedDiagnostics.Single();
-        var analyzer = new SharpProof.Analyzer.SharpProofAnalyzer().SupportedDiagnostics
-            .Single(static descriptor =>
-            {
-                ArgumentNullException.ThrowIfNull(descriptor);
-                return descriptor.Id == "SP0049";
-            });
+        var analyzer = new SharpProof.Analyzer.SharpProofAnalyzer().SupportedDiagnostics.Single(static descriptor =>
+        {
+            ArgumentNullException.ThrowIfNull(descriptor);
+            return descriptor.Id == "SP0049";
+        });
+
         Assert.That(collector.Id, Is.EqualTo(analyzer.Id));
-        Assert.That(collector.Title.ToString(CultureInfo.InvariantCulture), Is.EqualTo(analyzer.Title.ToString(CultureInfo.InvariantCulture)));
-        Assert.That(collector.MessageFormat.ToString(CultureInfo.InvariantCulture), Is.EqualTo(analyzer.MessageFormat.ToString(CultureInfo.InvariantCulture)));
+        Assert.That(
+            collector.Title.ToString(CultureInfo.InvariantCulture),
+            Is.EqualTo(analyzer.Title.ToString(CultureInfo.InvariantCulture))
+        );
+        Assert.That(
+            collector.MessageFormat.ToString(CultureInfo.InvariantCulture),
+            Is.EqualTo(analyzer.MessageFormat.ToString(CultureInfo.InvariantCulture))
+        );
         Assert.That(collector.Category, Is.EqualTo(analyzer.Category));
         Assert.That(collector.DefaultSeverity, Is.EqualTo(analyzer.DefaultSeverity));
         Assert.That(collector.IsEnabledByDefault, Is.EqualTo(analyzer.IsEnabledByDefault));
-        Assert.That(collector.Description.ToString(CultureInfo.InvariantCulture), Is.EqualTo(analyzer.Description.ToString(CultureInfo.InvariantCulture)));
+        Assert.That(
+            collector.Description.ToString(CultureInfo.InvariantCulture),
+            Is.EqualTo(analyzer.Description.ToString(CultureInfo.InvariantCulture))
+        );
         Assert.That(collector.HelpLinkUri, Is.EqualTo(analyzer.HelpLinkUri));
         Assert.That(collector.CustomTags, Is.EqualTo(analyzer.CustomTags));
     }
@@ -58,6 +67,7 @@ public sealed class CompilerAssemblyBoundaryTests
             }
         }
         var visitedSnapshot = visited.ToImmutable();
+
         Assert.That(visitedSnapshot, Does.Contain("SharpProof.Compiler.Semantics"));
         Assert.That(visitedSnapshot, Does.Contain("SharpProof.CompilerArtifact"));
     }

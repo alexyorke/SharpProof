@@ -14,10 +14,13 @@ public sealed class FiniteDomainInputBoundaryTests
     {
         var factory = new IrFactory();
         var term = factory.Boolean(true);
-        var error = Assert.Throws<ArgumentNullException>((Action)(() =>
-        {
-            _ = IrStructuralShrinker.GetCandidates(missingFactory ? null! : factory, missingFactory ? term : null!);
-        }));
+
+        var error = Assert.Throws<ArgumentNullException>(
+            () =>
+                {
+                    _ = IrStructuralShrinker.GetCandidates(missingFactory ? null! : factory, missingFactory ? term : null!);
+                }
+        );
         Assert.That(error!.ParamName, Is.EqualTo(missingFactory ? "factory" : "term"));
         Assert.That(IrStructuralShrinker.GetCandidates(factory, term), Is.Empty);
         Assert.That(IrStructuralShrinker.StructuralSize(term), Is.EqualTo(1));
@@ -26,7 +29,12 @@ public sealed class FiniteDomainInputBoundaryTests
     [Test]
     public void StructuralSizeRejectsMissingTerm()
     {
-        var error = Assert.Throws<ArgumentNullException>((Action)(() => { _ = IrStructuralShrinker.StructuralSize(null!); }));
+        var error = Assert.Throws<ArgumentNullException>(
+            () =>
+                {
+                    _ = IrStructuralShrinker.StructuralSize(null!);
+                }
+        );
         Assert.That(error!.ParamName, Is.EqualTo("term"));
     }
 
@@ -36,23 +44,43 @@ public sealed class FiniteDomainInputBoundaryTests
     {
         var factory = new IrFactory();
         var formula = factory.Boolean(true);
-        var error = Assert.Throws<ArgumentNullException>((Action)(() =>
-        {
-            _ = FiniteDomainSmtDifferentialOracle.IsDefinedForAllAssignments(
-                missingFactory ? null! : factory, missingFactory ? formula : null!, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        }));
+
+        var error = Assert.Throws<ArgumentNullException>(
+            () =>
+                {
+                    _ = FiniteDomainSmtDifferentialOracle.IsDefinedForAllAssignments(
+                        missingFactory ? null! : factory,
+                        missingFactory ? formula : null!,
+                        cancellationToken: TestContext.CurrentContext.CancellationToken
+                    );
+                }
+        );
         Assert.That(error!.ParamName, Is.EqualTo(missingFactory ? "factory" : "formula"));
-        Assert.That(FiniteDomainSmtDifferentialOracle.IsDefinedForAllAssignments(factory, formula, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True);
+        Assert.That(
+            FiniteDomainSmtDifferentialOracle.IsDefinedForAllAssignments(
+                factory,
+                formula,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True
+        );
     }
 
     [Test]
     public void OwnedIntegerTermIsRejectedAsANonBooleanFormula()
     {
         var factory = new IrFactory();
-        var error = Assert.Throws<ArgumentException>((Action)(() =>
-        {
-            _ = FiniteDomainSmtDifferentialOracle.IsDefinedForAllAssignments(factory, factory.Integer(1), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        }));
+
+        var error = Assert.Throws<ArgumentException>(
+            () =>
+                {
+                    _ = FiniteDomainSmtDifferentialOracle.IsDefinedForAllAssignments(
+                        factory,
+                        factory.Integer(1),
+                        cancellationToken: TestContext.CurrentContext.CancellationToken
+                    );
+                }
+        );
         Assert.That(error!.ParamName, Is.EqualTo("formula"));
         Assert.That(error.Message, Does.Contain("must be Boolean"));
     }
@@ -63,11 +91,30 @@ public sealed class FiniteDomainInputBoundaryTests
         var factory = new IrFactory();
         var text = factory.CreateVariable("text", factory.StringType);
         var formula = factory.Binary(IrBinaryOperator.Equal, factory.Variable(text), factory.String("sample"));
-        Assert.That(FiniteDomainSmtDifferentialOracle.IsDefinedForAllAssignments(factory, formula, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.False);
-        Assert.That(FiniteDomainSmtDifferentialOracle.TryPrepareForCampaign(factory, formula,
-            TestContext.CurrentContext.CancellationToken, out var prepared), Is.False);
+
+        Assert.That(
+            FiniteDomainSmtDifferentialOracle.IsDefinedForAllAssignments(
+                factory,
+                formula,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.False
+        );
+        Assert.That(
+            FiniteDomainSmtDifferentialOracle.TryPrepareForCampaign(
+                factory,
+                formula,
+                TestContext.CurrentContext.CancellationToken,
+                out var prepared
+            ),
+            Is.False
+        );
         Assert.That(prepared, Is.Null);
-        var result = await FiniteDomainSmtDifferentialOracle.CompareAsync(factory, formula, cancellationToken: TestContext.CurrentContext.CancellationToken).ConfigureAwait(false);
+
+        var result = await FiniteDomainSmtDifferentialOracle
+            .CompareAsync(factory, formula, cancellationToken: TestContext.CurrentContext.CancellationToken)
+            .ConfigureAwait(false);
+
         Assert.That(result.Status, Is.EqualTo(FuzzOracleStatus.Abstained));
         Assert.That(result.Actual, Is.Null);
         Assert.That(result.FiniteDomainAssumptions, Is.Zero);
@@ -81,16 +128,32 @@ public sealed class FiniteDomainInputBoundaryTests
         var value = factory.CreateVariable("value", factory.IntegerType);
         var division = factory.Binary(IrBinaryOperator.Divide, factory.Integer(1), factory.Variable(value));
         var formula = factory.Binary(IrBinaryOperator.GreaterThan, division, factory.Integer(0));
-        Assert.That(FiniteDomainSmtDifferentialOracle.IsDefinedForAllAssignments(factory, formula, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True);
-        Assert.That(FiniteDomainSmtDifferentialOracle.TryPrepareForCampaign(factory, formula,
-            TestContext.CurrentContext.CancellationToken, out var prepared), Is.True);
+
+        Assert.That(
+            FiniteDomainSmtDifferentialOracle.IsDefinedForAllAssignments(
+                factory,
+                formula,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True
+        );
+        Assert.That(
+            FiniteDomainSmtDifferentialOracle.TryPrepareForCampaign(
+                factory,
+                formula,
+                TestContext.CurrentContext.CancellationToken,
+                out var prepared
+            ),
+            Is.True
+        );
         Assert.That(prepared, Is.Not.Null);
         Assert.That(prepared!.Formula, Is.SameAs(formula));
         Assert.That(prepared.Variables, Is.EqualTo(ImmutableArray.Create(value)));
         Assert.That(prepared.AssignmentCount, Is.EqualTo(FiniteDomainSmtDifferentialOracle.IntegerDomain.Length));
         Assert.That(prepared.AnyTrue, Is.True);
-        var atZero = new IrInterpreter(factory).Evaluate(factory.Binary(IrBinaryOperator.Divide,
-            factory.Integer(1), factory.Integer(0)));
+
+        var atZero = new IrInterpreter(factory).Evaluate(factory.Binary(IrBinaryOperator.Divide, factory.Integer(1), factory.Integer(0)));
+
         Assert.That(atZero.Status, Is.EqualTo(IrEvaluationStatus.Value));
         Assert.That(atZero.Value!.Integer, Is.EqualTo(-1));
     }
@@ -105,16 +168,37 @@ public sealed class FiniteDomainInputBoundaryTests
         var nonzero = factory.Binary(IrBinaryOperator.NotEqual, variable, factory.Integer(0));
         var positive = factory.Binary(IrBinaryOperator.GreaterThan, division, factory.Integer(0));
         var formula = factory.Binary(IrBinaryOperator.AndAlso, nonzero, positive);
-        Assert.That(FiniteDomainSmtDifferentialOracle.IsDefinedForAllAssignments(factory, formula, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True);
-        Assert.That(FiniteDomainSmtDifferentialOracle.TryPrepareForCampaign(factory, formula,
-            TestContext.CurrentContext.CancellationToken, out var prepared), Is.True);
+
+        Assert.That(
+            FiniteDomainSmtDifferentialOracle.IsDefinedForAllAssignments(
+                factory,
+                formula,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            ),
+            Is.True
+        );
+        Assert.That(
+            FiniteDomainSmtDifferentialOracle.TryPrepareForCampaign(
+                factory,
+                formula,
+                TestContext.CurrentContext.CancellationToken,
+                out var prepared
+            ),
+            Is.True
+        );
         Assert.That(prepared, Is.Not.Null);
         Assert.That(prepared!.Formula, Is.SameAs(formula));
         Assert.That(prepared.Variables, Is.EqualTo(ImmutableArray.Create(value)));
         Assert.That(prepared.AssignmentCount, Is.EqualTo(FiniteDomainSmtDifferentialOracle.IntegerDomain.Length));
         Assert.That(prepared.AnyTrue, Is.True);
-        var direct = await FiniteDomainSmtDifferentialOracle.CompareAsync(factory, formula, cancellationToken: TestContext.CurrentContext.CancellationToken).ConfigureAwait(false);
-        var projected = await FiniteDomainSmtDifferentialOracle.ComparePreparedAsync(factory, prepared, cancellationToken: TestContext.CurrentContext.CancellationToken).ConfigureAwait(false);
+
+        var direct = await FiniteDomainSmtDifferentialOracle
+            .CompareAsync(factory, formula, cancellationToken: TestContext.CurrentContext.CancellationToken)
+            .ConfigureAwait(false);
+        var projected = await FiniteDomainSmtDifferentialOracle
+            .ComparePreparedAsync(factory, prepared, cancellationToken: TestContext.CurrentContext.CancellationToken)
+            .ConfigureAwait(false);
+
         Assert.That(direct.Status, Is.EqualTo(FuzzOracleStatus.Agreement));
         Assert.That(direct.Expected, Is.EqualTo(FiniteDomainSatisfiability.Satisfiable));
         Assert.That(direct.Actual, Is.EqualTo(FiniteDomainSatisfiability.Satisfiable));

@@ -20,17 +20,29 @@ public sealed class IrDefaultObjectReplayTests
         heap.Invalidate();
         heap.RegisterFreshObject(value);
         if (invalidateAgain)
-        { heap.Invalidate(); }
-        var result = new IrInterpreter(factory).Evaluate(factory.PureOpaque(field, factory.Variable(owner)),
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(owner, value), null, heap, default);
+        {
+            heap.Invalidate();
+        }
+        var result = new IrInterpreter(factory).Evaluate(
+            factory.PureOpaque(field, factory.Variable(owner)),
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(owner, value),
+            null,
+            heap,
+            default
+        );
+
         Assert.That(result.Status, Is.EqualTo(invalidateAgain ? IrEvaluationStatus.Unsupported : IrEvaluationStatus.Value));
         Assert.That(heap.ConsumedApproximation, Is.EqualTo(invalidateAgain));
         if (!invalidateAgain)
         {
             if (boolean)
-            { Assert.That(result.Value!.Boolean, Is.False); }
+            {
+                Assert.That(result.Value!.Boolean, Is.False);
+            }
             else
-            { Assert.That(result.Value!.Integer, Is.Zero); }
+            {
+                Assert.That(result.Value!.Integer, Is.Zero);
+            }
         }
     }
 
@@ -43,8 +55,14 @@ public sealed class IrDefaultObjectReplayTests
         var value = factory.CreateReferenceValue(factory.ObjectType, new object());
         var heap = new IrHeap();
         heap.RegisterFreshObject(value);
-        var result = new IrInterpreter(factory).Evaluate(factory.PureOpaque(field, factory.Variable(owner)),
-            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(owner, value), null, heap, default);
+        var result = new IrInterpreter(factory).Evaluate(
+            factory.PureOpaque(field, factory.Variable(owner)),
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(owner, value),
+            null,
+            heap,
+            default
+        );
+
         Assert.That(result.Status, Is.EqualTo(IrEvaluationStatus.Unsupported));
     }
 }

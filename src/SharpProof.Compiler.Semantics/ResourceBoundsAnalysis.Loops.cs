@@ -61,8 +61,6 @@ internal sealed partial class ResourceBoundsAnalysis
         ResourceLoopKind rankKind;
         if (increasing && kind is BinaryOperatorKind.Add or BinaryOperatorKind.Multiply)
         {
-            // A nonnegative size envelope is insufficient for an increasing
-            // rank: clamping a negative initializer would lose real iterations.
             if (!_localInitialConstants.TryGetValue(counter.Local, out var start) || start < 0)
             { return Unknown("UnsupportedLoopStart"); }
             if (!checkedStep && (comparison.Maximum is not { } limit ||
@@ -86,8 +84,6 @@ internal sealed partial class ResourceBoundsAnalysis
         }
         else
         { return Unknown("UnprovedLoopProgress"); }
-        // Every continuing path must reach this tail update. The closed body
-        // visitor rejects other counter writes, aliases, jumps and continues.
         ForgetWrittenLocals(loop.Body);
         _counters.Add(counter.Local, new Bound(envelope.Expression, ResourceExpression.Zero));
         var body = Sequence(operations.Take(operations.Length - 1), depth + 1);
@@ -117,8 +113,6 @@ internal sealed partial class ResourceBoundsAnalysis
         var rightPhase = ReadCounterPhase(otherwise, right, rightInitial);
         if (leftPhase is null || rightPhase is null)
         { return Unknown("UnprovedLoopProgress"); }
-        // Each continuing branch changes only its selected positive counter.
-        // The other phase's initial value therefore remains a valid envelope.
         ForgetWrittenLocals(loop.Body);
         _counters.Add(left, new Bound(leftInitial.Expression, ResourceExpression.Zero));
         _counters.Add(right, new Bound(rightInitial.Expression, ResourceExpression.Zero));
@@ -144,9 +138,6 @@ internal sealed partial class ResourceBoundsAnalysis
         }
     }
 
-    // A fact recorded before a loop holds only until the first write, and any
-    // iteration can reach a read after a write that the visitor has not seen
-    // yet. Run this after reading the loop's own header facts.
     private void ForgetWrittenLocals(IOperation body)
     {
         body = ArgumentNullGuard.NotNull(body, nameof(body));
@@ -309,9 +300,6 @@ internal sealed partial class ResourceBoundsAnalysis
         {
             var maximum = declaration.Symbol.Type.SpecialType == SpecialType.System_Int32
                 ? new BigInteger(int.MaxValue) : new BigInteger(long.MaxValue);
-            // For unchecked progress, every possible last update must stay
-            // representable. Checked overflow stops the execution and therefore
-            // can only reduce this mathematical prefix bound.
             if (!checkedStep && (comparison.Maximum is not { } limit ||
                 (kind == BinaryOperatorKind.Add ? limit - 1 + amount > maximum : (limit - 1) * amount > maximum)))
             { return Unknown("LoopCounterMayOverflow"); }
@@ -329,8 +317,6 @@ internal sealed partial class ResourceBoundsAnalysis
             { return Unknown("LoopCounterMayOverflow"); }
             if (kind == BinaryOperatorKind.Divide && (lower != 0 || amount <= 1))
             { return Unknown("UnprovedLoopProgress"); }
-            // Admitted lower bounds are nonnegative. The final subtraction is
-            // >= 1 - Int64.MaxValue and therefore cannot wrap.
             count = kind == BinaryOperatorKind.Subtract ? DivideCeiling(Difference(initial, lower), amount)
                 : GeometricCount(initial, amount, descending: true);
             envelope = initial;
