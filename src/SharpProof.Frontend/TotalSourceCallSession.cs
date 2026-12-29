@@ -646,7 +646,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         bool referenceArguments = false, bool exactTarget = false, bool readOnlyArguments = false,
         ImmutableArray<(int Ordinal, IrVarId Storage)> sharedReferences = default, bool awaited = false, bool detached = false,
         bool unknownInitializer = false, bool unexpanded = false, bool copyResult = false, bool opaqueTask = false,
-        bool chainedConstructor = false)
+        bool chainedConstructor = false, INamedTypeSymbol? initializedOwner = null)
     {
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -890,7 +890,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 method.MethodKind != MethodKind.Constructor)
         { return false; }
         var sameType = !caller.UncheckedTypeInitialization &&
-            SymbolEqualityComparer.Default.Equals(caller.Target.ContainingType, method.ContainingType);
+            (SymbolEqualityComparer.Default.Equals(caller.Target.ContainingType, method.ContainingType) ||
+                method.IsStatic && SymbolEqualityComparer.Default.Equals(initializedOwner, method.ContainingType));
         var mayInitialize = !sameType && !HasNoTypeInitialization(method.ContainingType);
         var coversInitializer = unexpanded && CSharpOperationSemantics.IsComputingFieldGetter(method);
         var beforeFieldInitInstance = mayInitialize && !unknownInitializer && !coversInitializer &&

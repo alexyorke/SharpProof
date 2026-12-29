@@ -436,7 +436,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target(int x) => StaticHelpers.Guarded(x);", true)]
     [TestCase("int Target(string s) => s.Extension();", true)]
     [TestCase("int Target(int x) => StaticHelpers.Count(x, 2);", true)]
-    [TestCase("int Target() => StaticHelpers.ReadsField();", false)]
+    [TestCase("int Target() => StaticHelpers.ReadsField();", true)]
     [TestCase("int Target() => StaticHelpers.WritesField();", false)]
     [TestCase("int Target() => StaticHelpers.ReadsAuto();", false)]
     [TestCase("int Target() => StaticHelpers.Auto;", true)]
