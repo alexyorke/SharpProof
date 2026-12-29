@@ -129,6 +129,120 @@ internal sealed partial class RoslynTotalExpressionLowerer
             : new(next.Value, next.Continuation, FrontendSubsetClassification.Exact);
     }
 
+    private TotalBodyValue? UnmodeledStructConstructorStore(IOperation operation, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (_context.Target is not { MethodKind: MethodKind.Constructor, IsStatic: false } ||
+            _context.Target.ContainingType.TypeKind != TypeKind.Struct ||
+            CSharpOperationSemantics.IsModeledStruct(_context.Target.ContainingType) ||
+            Reject(operation, depth) != FrontendAbstention.None)
+        { return null; }
+        var writeSite = FreshReceiver ? _context.FreshWriteSite(operation) : _context.Site(operation);
+        if (operation is ISimpleAssignmentOperation { IsRef: false } simple)
+        {
+            if (IsUnmodeledStructThis(simple.Target))
+            {
+                var right = LowerBodyValue(simple.Value, block, depth + 1);
+                if (!right.Classification.IsExact)
+                { return right; }
+                _builder!.Write(right.Continuation, writeSite, IrWriteRegion.Field);
+                return new(right.Value, right.Continuation, FrontendSubsetClassification.Exact);
+            }
+            if (TryUnmodeledConstructorTarget(simple.Target, allowReadOnly: true, out _))
+            {
+                var right = LowerBodyValue(simple.Value, block, depth + 1);
+                if (!right.Classification.IsExact)
+                { return right; }
+                _builder!.Write(right.Continuation, writeSite, IrWriteRegion.Field);
+                return new(right.Value, right.Continuation, FrontendSubsetClassification.Exact);
+            }
+            return null;
+        }
+        var target = operation switch
+        {
+            ICompoundAssignmentOperation compounded => compounded.Target,
+            IIncrementOrDecrementOperation incremented => incremented.Target,
+            _ => null
+        };
+        if (target == null || !TryUnmodeledConstructorTarget(target, allowReadOnly: false, out var field))
+        { return null; }
+        var original = _context.Temporary(_context.Type(field!.Type));
+        _builder!.Havoc(block, _context.Site(target), IrHavocKind.Variables, IrHavocOrigin.Approximation, original);
+        var old = _factory.Variable(original);
+        TotalBodyValue next;
+        if (operation is IIncrementOrDecrementOperation increment)
+        { next = ApplyClassifiedRule(operation, IncrementRule(increment, old, block), block); }
+        else if (AdmitStringAppend(operation))
+        { next = AppendString((ICompoundAssignmentOperation)operation, old, block, depth); }
+        else
+        {
+            var compound = (ICompoundAssignmentOperation)operation;
+            var right = LowerBodyValue(compound.Value, block, depth + 1);
+            if (!right.Classification.IsExact)
+            { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
+            var rule = CompoundRule(compound, old, right.Value, right.Continuation);
+            next = ApplyClassifiedRule(operation, rule, right.Continuation);
+        }
+        if (!next.Classification.IsExact)
+        { return next; }
+        _builder.Write(next.Continuation, writeSite, IrWriteRegion.Field);
+        return operation is IIncrementOrDecrementOperation { IsPostfix: true }
+            ? new(old, next.Continuation, FrontendSubsetClassification.Exact)
+            : new(next.Value, next.Continuation, FrontendSubsetClassification.Exact);
+
+        bool TryUnmodeledConstructorTarget(IOperation candidate, bool allowReadOnly, out IFieldSymbol? resolvedField)
+        {
+            resolvedField = null;
+            var property = candidate as IPropertyReferenceOperation ?? _context.CapturedProperty(candidate);
+            if (property is { Arguments.Length: 0 } && IsUnmodeledStructThis(property.Instance) &&
+                CSharpOperationSemantics.UnmodeledStructAutoPropertyField(property.Property) is { } backing &&
+                backing is { IsStatic: false, IsConst: false, IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None } &&
+                (allowReadOnly || !backing.IsReadOnly) &&
+                CSharpOperationSemantics.IsValueDomain(backing.Type))
+            {
+                resolvedField = backing;
+                return true;
+            }
+            var fieldRef = candidate as IFieldReferenceOperation ?? _context.CapturedField(candidate);
+            if (fieldRef == null ||
+                fieldRef.Field is not { IsStatic: false, IsConst: false, IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None } leaf ||
+                !CSharpOperationSemantics.IsValueDomain(leaf.Type))
+            { return false; }
+            if (IsUnmodeledStructThis(fieldRef.Instance))
+            {
+                if (!allowReadOnly && leaf.IsReadOnly)
+                { return false; }
+                resolvedField = leaf;
+                return true;
+            }
+            if (!IsMutableStructField(fieldRef))
+            { return false; }
+            var holder = fieldRef.Instance;
+            while (holder is IFieldReferenceOperation nested && IsMutableStructField(nested))
+            {
+                Spend?.Invoke();
+                holder = nested.Instance;
+            }
+            if (!IsUnmodeledStructThis(holder))
+            { return false; }
+            resolvedField = leaf;
+            return true;
+
+            static bool IsMutableStructField(IFieldReferenceOperation reference)
+            {
+                return reference is
+                {
+                    Instance: not null,
+                    Field:
+                    {
+                        IsStatic: false, IsReadOnly: false, IsVolatile: false, IsFixedSizeBuffer: false,
+                        RefKind: RefKind.None, ContainingType: { TypeKind: TypeKind.Struct, IsTupleType: false }
+                    }
+                };
+            }
+        }
+    }
+
     private TotalBodyValue? UnmodeledStructFieldStore(IOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));

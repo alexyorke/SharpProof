@@ -116,7 +116,8 @@ internal static class SourceBodyGraphs
             switch (declaration)
             {
                 case ConstructorDeclarationSyntax constructor:
-                    return CSharpOperationSemantics.IsDirectObjectConstructor(method, true, cancellationToken, allowMetadataBase: true)
+                    return CSharpOperationSemantics.IsDirectObjectConstructor(method, true, cancellationToken, allowMetadataBase: true) ||
+                            CSharpOperationSemantics.IsUnmodeledStructConstructor(method, cancellationToken)
                         ? ControlFlowGraph.Create(constructor, model, cancellationToken) : null;
                 case LocalFunctionStatementSyntax local:
                     if (model.GetOperation(local, cancellationToken) is not { } operation ||

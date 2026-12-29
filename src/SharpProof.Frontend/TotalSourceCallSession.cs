@@ -50,6 +50,16 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             type.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared);
     }
 
+    internal bool MarkUncheckedBeforeFieldInit(INamedTypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        if (!OpaqueCalls || !UnknownInitializerCalls || !HasNoExplicitStaticConstructor(type))
+        { return false; }
+        HasUncheckedStaticInitializer = true;
+        SourceInitializationEffectsComplete = false;
+        return true;
+    }
+
     internal IMethodSymbol? TryTakeUnknownInitializer(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
@@ -689,7 +699,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             KnownSourceValue(method.ReturnType) != null;
         var opaqueMethod = contractOnly && unexpanded && method.MethodKind == MethodKind.Ordinary;
         var opaqueConstructor = contractOnly && method.MethodKind == MethodKind.Constructor &&
-            method.ContainingType.TypeKind == TypeKind.Class;
+            (method.ContainingType.TypeKind == TypeKind.Class ||
+                chainedConstructor && method.ContainingType.TypeKind == TypeKind.Struct);
         var opaqueCallable = opaqueMethod || opaqueConstructor || conversion || contractOnly && (unexpanded || unknownInitializer) &&
             method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet;
         var extension = opaqueMethod && instance != null && method.ContainingType.IsExtension;
@@ -719,6 +730,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     cancellationToken, allowMetadataBase: OpaqueCalls && chainedConstructor) &&
                     !(contractOnly && (method.ContainingType.TypeKind == TypeKind.Class ||
                         CSharpOperationSemantics.IsUnmodeledSourceStruct(method.ContainingType) ||
+                        chainedConstructor && method.ContainingType.TypeKind == TypeKind.Struct ||
                         unknownInitializer && method.ContainingType.TypeKind == TypeKind.Struct))
                 : method.MethodKind == MethodKind.LocalFunction ? instance != null : method.IsStatic != (instance == null)) ||
             instance != null && !extension && (instance.Type?.IsReferenceType != true || !method.ContainingType.IsReferenceType) &&
@@ -823,7 +835,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var reference = method.DeclaringSyntaxReferences[0];
         var declaration = reference.GetSyntax(cancellationToken);
         var primaryConstructor = contractOnly && method.MethodKind == MethodKind.Constructor &&
-            method.ContainingType.TypeKind == TypeKind.Class &&
+            (method.ContainingType.TypeKind == TypeKind.Class ||
+                chainedConstructor && method.ContainingType.TypeKind == TypeKind.Struct) &&
             declaration is TypeDeclarationSyntax { ParameterList: not null };
         var autoAccessor = contractOnly && unknownInitializer &&
             method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet &&
@@ -903,12 +916,16 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             !method.IsAsync && (!contractOnly || unexpanded) &&
             HasNoExplicitStaticConstructor(method.ContainingType) &&
             HasNoBeforeFieldInitStaticAccess(method, declaration);
+        var beforeFieldInitChainedConstructor = mayInitialize && !unknownInitializer && !coversInitializer &&
+            UnknownInitializerCalls && contractOnly && chainedConstructor &&
+            method.MethodKind == MethodKind.Constructor && method.ContainingType.TypeKind == TypeKind.Class &&
+            HasNoExplicitStaticConstructor(method.ContainingType);
         if (unknownInitializer ? !mayInitialize :
-            mayInitialize && !coversInitializer && !beforeFieldInitInstance && !beforeFieldInitStatic)
+            mayInitialize && !coversInitializer && !beforeFieldInitInstance && !beforeFieldInitStatic && !beforeFieldInitChainedConstructor)
         { return false; }
         var initializes = unknownInitializer || coversInitializer && mayInitialize;
-        HasUncheckedStaticInitializer |= beforeFieldInitStatic;
-        if (initializes || beforeFieldInitStatic)
+        HasUncheckedStaticInitializer |= beforeFieldInitStatic || beforeFieldInitChainedConstructor;
+        if (initializes || beforeFieldInitStatic || beforeFieldInitChainedConstructor)
         { SourceInitializationEffectsComplete = false; }
         if (!Spend(method.Parameters.Length * 3 + 1))
         { return false; }
@@ -1052,7 +1069,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         frame.UsesCallSiteArguments = useCallSiteArguments;
         if (!represented || prepareCallee == null || !prepareCallee(frame))
         { frame = null; return false; }
-        if ((iterator || conversion || opaqueAsync || opaqueLocal || initializes || useCallSiteArguments ||
+        if ((iterator || conversion || opaqueAsync || opaqueLocal || initializes || beforeFieldInitChainedConstructor || useCallSiteArguments ||
             unexpanded && Root?.MethodKind == MethodKind.AnonymousFunction) && !frame.SourceCallPreconditions.IsEmpty)
         { frame = null; return false; }
         if (contractOnly)

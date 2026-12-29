@@ -314,6 +314,72 @@ internal static partial class CSharpOperationSemantics
                 { ParameterList: not null };
     }
 
+    internal static bool IsPrimaryTypeConstructor(IMethodSymbol constructor, CancellationToken cancellationToken)
+    {
+        constructor = RepositoryParameterGuard.NotNull(constructor, nameof(constructor));
+        return constructor is { MethodKind: MethodKind.Constructor, ContainingType.TypeKind: TypeKind.Class or TypeKind.Struct,
+            DeclaringSyntaxReferences.Length: 1 } &&
+            constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax
+                { ParameterList: not null };
+    }
+
+    internal static bool IsUnmodeledStructConstructor(IMethodSymbol constructor, CancellationToken cancellationToken)
+    {
+        constructor = RepositoryParameterGuard.NotNull(constructor, nameof(constructor));
+        if (constructor is not { MethodKind: MethodKind.Constructor, IsStatic: false, IsExtern: false } ||
+            constructor.ContainingType is not { TypeKind: TypeKind.Struct } type ||
+            IsModeledStruct(type))
+        { return false; }
+        foreach (var reference in constructor.DeclaringSyntaxReferences)
+        {
+            if (reference.GetSyntax(cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax)
+            { return false; }
+        }
+        return true;
+    }
+
+    internal static bool HasInstanceMemberInitializer(INamedTypeSymbol type, CancellationToken cancellationToken)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        foreach (var reference in type.DeclaringSyntaxReferences)
+        {
+            if (reference.GetSyntax(cancellationToken) is Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration &&
+                HasInstanceMemberInitializer(declaration.Members))
+            { return true; }
+        }
+        return false;
+    }
+
+    private static bool HasInstanceMemberInitializer(SyntaxList<Microsoft.CodeAnalysis.CSharp.Syntax.MemberDeclarationSyntax> members)
+    {
+        foreach (var member in members)
+        {
+            switch (member)
+            {
+                case Microsoft.CodeAnalysis.CSharp.Syntax.FieldDeclarationSyntax field
+                    when !field.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword):
+                    foreach (var variable in field.Declaration.Variables)
+                    {
+                        if (variable.Initializer != null)
+                        { return true; }
+                    }
+                    break;
+                case Microsoft.CodeAnalysis.CSharp.Syntax.PropertyDeclarationSyntax property
+                    when !property.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword) && property.Initializer != null:
+                    return true;
+                case Microsoft.CodeAnalysis.CSharp.Syntax.EventFieldDeclarationSyntax eventField
+                    when !eventField.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword):
+                    foreach (var variable in eventField.Declaration.Variables)
+                    {
+                        if (variable.Initializer != null)
+                        { return true; }
+                    }
+                    break;
+            }
+        }
+        return false;
+    }
+
     internal static bool IsPlainConstructor(IMethodSymbol constructor, CancellationToken cancellationToken, bool allowSourceBase = false)
     {
         constructor = RepositoryParameterGuard.NotNull(constructor, nameof(constructor));
@@ -355,36 +421,6 @@ internal static partial class CSharpOperationSemantics
             { return false; }
         }
         return true;
-
-        static bool HasInstanceMemberInitializer(SyntaxList<Microsoft.CodeAnalysis.CSharp.Syntax.MemberDeclarationSyntax> members)
-        {
-            foreach (var member in members)
-            {
-                switch (member)
-                {
-                    case Microsoft.CodeAnalysis.CSharp.Syntax.FieldDeclarationSyntax field
-                        when !field.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword):
-                        foreach (var variable in field.Declaration.Variables)
-                        {
-                            if (variable.Initializer != null)
-                            { return true; }
-                        }
-                        break;
-                    case Microsoft.CodeAnalysis.CSharp.Syntax.PropertyDeclarationSyntax property
-                        when !property.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword) && property.Initializer != null:
-                        return true;
-                    case Microsoft.CodeAnalysis.CSharp.Syntax.EventFieldDeclarationSyntax eventField
-                        when !eventField.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword):
-                        foreach (var variable in eventField.Declaration.Variables)
-                        {
-                            if (variable.Initializer != null)
-                            { return true; }
-                        }
-                        break;
-                }
-            }
-            return false;
-        }
     }
 
     internal static bool HasSourceBaseChain(INamedTypeSymbol type, CancellationToken cancellationToken)
