@@ -1194,8 +1194,37 @@ public sealed class BlockerCensusTests
         "(lowers exactly)"
     )]
     [TestCase(
-        "public struct S<T> { public T N; public async System.Threading.Tasks.Task T() { } }",
-        "ContractBinding: UnsupportedTarget: async struct member"
+        "public struct S<T> { public T N; public async System.Threading.Tasks.Task Run() { await System.Threading.Tasks.Task.CompletedTask; } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public readonly struct S<T> { public readonly int N; public async System.Threading.Tasks.ValueTask<int> Read() => N; }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        """
+        using System;
+        using System.Threading.Tasks;
+        public readonly record struct Result<T>(bool IsSuccess, T Value, Exception Error)
+        {
+            public async Task Handle(Func<T, Task> consume, Func<Exception, Task> fail)
+            {
+                if (IsSuccess)
+                    await consume(Value).ConfigureAwait(false);
+                else
+                    await fail(Error).ConfigureAwait(false);
+            }
+        }
+        """,
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public struct S : System.IAsyncDisposable { int n; async System.Threading.Tasks.ValueTask System.IAsyncDisposable.DisposeAsync() { n++; } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public struct S { public int N; public async void Fire() { await System.Threading.Tasks.Task.CompletedTask; ++N; } }",
+        "(lowers exactly)"
     )]
     public void AsyncStructMembersUseTheirStateMachineReceiver(string source, string label)
     {

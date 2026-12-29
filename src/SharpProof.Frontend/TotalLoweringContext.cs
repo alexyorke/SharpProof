@@ -177,11 +177,20 @@ internal sealed partial class TotalLoweringContext
     internal static bool IsAdmittedAsync(IMethodSymbol method, bool allowRootBuilders = false)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        var ordinaryReceiver = method.IsStatic || method.ContainingType.IsReferenceType;
-        return method.IsAsync && (!HasMethodBuilder(method) || allowRootBuilders && HasPoolingValueTaskBuilder(method)) && (method.ReturnsVoid
-            ? ordinaryReceiver && allowRootBuilders && HasDefaultAsyncVoidBuilder(method)
-            : AsyncResultKind(method.ReturnType) != AsyncReturnKind.None && (ordinaryReceiver ||
-                method.MethodKind == MethodKind.Ordinary && CSharpOperationSemantics.IsModeledStruct(method.ContainingType)));
+        if (!method.IsAsync || HasMethodBuilder(method) && !(allowRootBuilders && HasPoolingValueTaskBuilder(method)))
+        { return false; }
+        // The state machine owns a copy of a struct receiver. At the root an
+        // unmodeled copy can use the ordinary unknown-field-read rules. Inlining
+        // still requires a modeled receiver so we can bind it to the caller.
+        var supportedReceiver = method.IsStatic || method.ContainingType.IsReferenceType ||
+            (allowRootBuilders
+                ? method.MethodKind is MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation &&
+                    method.ContainingType is { TypeKind: TypeKind.Struct, IsRefLikeType: false }
+                : method.MethodKind == MethodKind.Ordinary && CSharpOperationSemantics.IsModeledStruct(method.ContainingType));
+        if (!supportedReceiver)
+        { return false; }
+        return method.ReturnsVoid ? allowRootBuilders && HasDefaultAsyncVoidBuilder(method)
+            : AsyncResultKind(method.ReturnType) != AsyncReturnKind.None;
     }
 
     internal static bool HasPoolingValueTaskBuilder(IMethodSymbol method)
