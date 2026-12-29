@@ -35,6 +35,7 @@ internal sealed partial class TotalSourceCallSession
     }
 
     private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<UnlowerableKey, byte>> s_knownUnlowerable = new();
+    private HashSet<UnlowerableKey>? _sessionUnexpandable;
 
     internal bool SawActiveRecursion { get; set; }
 
@@ -65,8 +66,18 @@ internal sealed partial class TotalSourceCallSession
         bool hasReceiver)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return OpaqueCalls && s_knownUnlowerable.TryGetValue(_compilation, out var map) &&
-            map.ContainsKey(new UnlowerableKey(method, SessionUnlowerableFlags(), hasReceiver));
+        var key = new UnlowerableKey(method, SessionUnlowerableFlags(), hasReceiver);
+        return OpaqueCalls && (_sessionUnexpandable?.Contains(key) == true ||
+            s_knownUnlowerable.TryGetValue(_compilation, out var map) && map.ContainsKey(key));
+    }
+
+    internal void MarkSessionUnexpandable(
+        IMethodSymbol method,
+        bool hasReceiver)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        (_sessionUnexpandable ??= new(UnlowerableKeyComparer.Instance)).Add(
+            new UnlowerableKey(method, SessionUnlowerableFlags(), hasReceiver));
     }
 
     internal void MarkKnownUnlowerable(

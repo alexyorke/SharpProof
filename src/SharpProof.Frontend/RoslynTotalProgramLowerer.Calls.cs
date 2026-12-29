@@ -1167,9 +1167,10 @@ internal sealed partial class RoslynTotalProgramLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (_preserveSourceCall != null || property.Property.GetMethod is not { } getter)
         { return null; }
+        var leading = property.Property.IsStatic && property == _expressions.LeadingInitialization;
         return ExactVirtualTarget(getter, property.Instance, baseCall: property.Instance?.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.BaseExpressionSyntax) is { } exact
-            ? InlineSourceMember(property, exact, property.Instance, property.Arguments, block, depth, exactTarget: true)
-            : InlineSourceMember(property, getter, property.Instance, property.Arguments, block, depth);
+            ? InlineSourceMember(property, exact, property.Instance, property.Arguments, block, depth, exactTarget: true, leadingStatic: leading)
+            : InlineSourceMember(property, getter, property.Instance, property.Arguments, block, depth, leadingStatic: leading);
     }
 
     private TotalBodyValue? InlineSourceSetter(IOperation store, IPropertyReferenceOperation property, IOperation assigned, IrBlockId block, int depth)
@@ -1177,9 +1178,10 @@ internal sealed partial class RoslynTotalProgramLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (_preserveSourceCall != null || property.Property.SetMethod is not { } setter)
         { return null; }
+        var leading = property.Property.IsStatic && property == _expressions.LeadingInitialization;
         return ExactVirtualTarget(setter, property.Instance, baseCall: property.Instance?.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.BaseExpressionSyntax) is { } exact
-            ? InlineSourceMember(store, exact, property.Instance, property.Arguments, block, depth, assigned, exactTarget: true)
-            : InlineSourceMember(store, setter, property.Instance, property.Arguments, block, depth, assigned);
+            ? InlineSourceMember(store, exact, property.Instance, property.Arguments, block, depth, assigned, exactTarget: true, leadingStatic: leading)
+            : InlineSourceMember(store, setter, property.Instance, property.Arguments, block, depth, assigned, leadingStatic: leading);
     }
 
     private TotalBodyValue? InlineReferenceReturnMember(IOperation operation, IMethodSymbol method, IOperation? instance,
@@ -1202,7 +1204,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         ImmutableArray<IArgumentOperation> callArguments, IrBlockId block, int depth, IOperation? assigned,
         Func<IrBlockId, IrBlockId>? prelude, Func<IrTerm?>? constructedReceiver, OperatorOperands operatorOperands,
         bool exactTarget, bool opaqueConstructor, bool awaited, bool expansionFailed, bool opaqueTask = false,
-        bool projectReferenceReturn = false)
+        bool projectReferenceReturn = false, bool leadingStatic = false)
     {
         var operands = operatorOperands.Operations;
         awaited = awaited && method.IsAsync;
@@ -1321,6 +1323,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             _calls?.MayRunLeadingCallInitializer(method.ContainingType) == true;
         var usedUnknownInitializer = false;
         var poolMark = _calls?.ExpansionMark() ?? 0;
+        var usedLeadingInitializer = false;
         using (expansionFailed ? default : _calls?.ChargeCallee() ?? default)
         {
             if (_calls == null || opaqueConstructor && references != null ||
@@ -1356,9 +1359,17 @@ internal sealed partial class RoslynTotalProgramLowerer
                                 : references == null && readOnly == null && (!awaited || TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition)) &&
                                     _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
                                         contractOnly: true, operands: operands, exactTarget: exactTarget, awaited: awaited,
-                                        detached: detached, unknownInitializer: true, projectReferenceReturn: projectReferenceReturn)))))
+                                        detached: detached, unknownInitializer: true, projectReferenceReturn: projectReferenceReturn)) ||
+                    leadingStatic && constructedReceiver == null && references == null && readOnly == null && !awaited && !detached &&
+                        method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet &&
+                        _calls.CanTakeLeadingInitializer(method.ContainingType) &&
+                        _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
+                            contractOnly: true, unexpanded: unexpanded, operands: operands, exactTarget: exactTarget,
+                            unknownInitializer: true, projectReferenceReturn: projectReferenceReturn) && (usedLeadingInitializer = true))))
             { return null; }
         }
+        if (usedLeadingInitializer)
+        { _ = _calls!.TryTakeLeadingInitializer(method.ContainingType); }
         var callee = frame!;
         if (referencesHeap && !callee.SourceCallPreconditions.IsEmpty)
         { return null; }
@@ -1424,6 +1435,11 @@ internal sealed partial class RoslynTotalProgramLowerer
                 _calls.RestoreTotalSpent(totalBefore);
             }
             var discarded = externalFilterSearch && detached || !trial.Value.Result.IsExact || !HasRoomFor(trial.Value.Result.Program);
+            if (canMemoizeUnlowerable && discarded && !sawRecursion &&
+                (trial.Value.Result.ConstructionLimitExceeded || _calls.CalleeRanOut || !HasRoomFor(trial.Value.Result.Program)))
+            {
+                _calls.MarkSessionUnexpandable(callee.Target, callee.Receiver != null);
+            }
             if (discarded || externalFilterSearch)
             { _calls.DiscardExpansion(poolMark); }
             if (discarded &&

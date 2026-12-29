@@ -35,10 +35,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         if (lengthValue != null && lengthValue.ConstantValue is not { HasValue: true, Value: int and >= 0 })
         {
-            current = ApplyRule(operation, new TotalScalarRule(_factory.Boolean(true),
-                [new(IrExceptionKind.Unknown, Unknown(operation, current))], FrontendSubsetClassification.Exact), current).Continuation;
+            current = ApplyFaults(operation,
+                [new(IrExceptionKind.Unknown, Unknown(operation, current))], current);
         }
-        return Capture(operation, new(Unknown(operation, current, _context.Type(span)), current, FrontendSubsetClassification.Exact));
+        return new(Unknown(operation, current, _context.Type(span)), current, FrontendSubsetClassification.Exact);
     }
 
     private static IOperation? ChildFor(IOperation[] children, ExpressionSyntax written)

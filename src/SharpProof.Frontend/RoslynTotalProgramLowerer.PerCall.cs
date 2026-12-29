@@ -20,7 +20,8 @@ internal sealed partial class RoslynTotalProgramLowerer
     private TotalBodyValue? InlineSourceMember(IOperation invocation, IMethodSymbol method, IOperation? instance,
         ImmutableArray<IArgumentOperation> callArguments, IrBlockId block, int depth, IOperation? assigned = null,
         Func<IrBlockId, IrBlockId>? prelude = null, Func<IrTerm?>? constructedReceiver = null, OperatorOperands operands = default,
-        bool exactTarget = false, bool opaqueConstructor = false, bool awaited = false, bool projectReferenceReturn = false)
+        bool exactTarget = false, bool opaqueConstructor = false, bool awaited = false, bool projectReferenceReturn = false,
+        bool leadingStatic = false)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var poolMark = _calls?.ExpansionMark() ?? 0;
@@ -28,20 +29,20 @@ internal sealed partial class RoslynTotalProgramLowerer
         { _calls.CalleeRanOut = false; }
         var bound = BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
             constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: false,
-            projectReferenceReturn: projectReferenceReturn);
+            projectReferenceReturn: projectReferenceReturn, leadingStatic: leadingStatic);
         if (bound != null || _calls == null)
         { return bound; }
         var ranOut = _calls.CalleeRanOut;
         _calls.DiscardExpansion(poolMark);
         bound = BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
             constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true,
-            projectReferenceReturn: projectReferenceReturn);
+            projectReferenceReturn: projectReferenceReturn, leadingStatic: leadingStatic);
         if (bound == null && awaited && !ranOut)
         {
             _calls.DiscardExpansion(poolMark);
             bound = BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
                 constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true, opaqueTask: true,
-                projectReferenceReturn: projectReferenceReturn);
+                projectReferenceReturn: projectReferenceReturn, leadingStatic: leadingStatic);
         }
         if (bound != null || !ranOut)
         { return bound; }
@@ -55,14 +56,19 @@ internal sealed partial class RoslynTotalProgramLowerer
         using var charge = _calls!.ChargeCallee();
         var key = externalFilterSearch || _captureShadowCallAncestry ? null : callee.ReuseKey();
         var bindings = callee.BindingVariables();
-        if (key != null && _calls.Recall(key) is { } kept &&
-            CalleeCopy.Create(_context.Factory, kept, bindings) is { } copy && _calls.TryCharge(kept))
-        { return (kept.Lowerer, kept.Result, copy); }
+        if (key != null && _calls.Recall(key) is { } kept)
+        {
+            if ((!kept.Result.IsExact || !HasRoomFor(kept.Result.Program)) && _calls.Spend())
+            { return (kept.Lowerer, kept.Result, IrInstructionMap.Identity); }
+            if (CalleeCopy.Create(_context.Factory, kept, bindings) is { } copy && _calls.TryCharge(kept))
+            { return (kept.Lowerer, kept.Result, copy); }
+        }
         var recording = _calls.Record();
         var lowerer = new RoslynTotalProgramLowerer(callee, _cancellationToken, _calls, externalFilterSearch,
             shadowAncestry: callAncestry, captureShadowCallAncestry: _captureShadowCallAncestry)
         {
-            StopAtFirstAbstention = true
+            StopAtFirstAbstention = true,
+            CompactIr = CompactIr
         };
         var start = _context.Factory.Mark();
         var lowered = lowerer.Lower(graph);
