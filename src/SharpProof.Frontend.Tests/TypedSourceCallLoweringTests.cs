@@ -29,7 +29,6 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("object Target(dynamic x) => x.Member;")]
-    [TestCase("int Target(dynamic x) => (int)x;")]
     [TestCase("bool Target(dynamic x) => x == null;")]
     [TestCase("object Target(ref dynamic x) => x;")]
     public void RuntimeBindingAndByReferenceDynamicParametersRemainUnsupported(string member)
@@ -59,6 +58,31 @@ public sealed class TypedSourceCallLoweringTests
             .Where(static write => write.Region == IrWriteRegion.Field && !write.IsFieldStore);
 
         Assert.That(writes, Has.Exactly(1).Items);
+    }
+
+    [TestCase("public readonly record struct Box { public int Value { get; } public Box(int x) { Value=x; } }", "return new Box(6).Value;", 6)]
+    [TestCase(
+        "public readonly record struct Box { public int Value { get; } = 2; public Box(Box source) { Value = Value + source.Value; } }",
+        "return new Box(default(Box)).Value;",
+        2
+    )]
+    [TestCase("public record struct Box { public int Value; public Box(int x) { Value=x; } }", "var x=new Box(3); var y=x; y.Value++; return x.Value*10+y.Value;", 34)]
+    public void RecordStructConstructionPreservesFieldValuesAndCopySemantics(string declaration, string body, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(body);
+
+        using var subject = TypedProgramSubject.Create("int Target() { " + body + " }", declaration);
+        Assert.That(subject.Invoke([]), Is.EqualTo(expected));
+
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+
+        var execution = subject.Execute(lowered, []);
+        Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(execution.ConsumedApproximation, Is.False);
+        Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
     }
 
     [TestCase(
@@ -1877,6 +1901,31 @@ public sealed class TypedSourceCallLoweringTests
         var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
 
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
+    [TestCase("Box<int> Target(int value) => value;")]
+    [TestCase("Box<T> Target<T>(T value) => value;")]
+    [TestCase("Box<int> Target(Input<int> value) => value;")]
+    [TestCase("Box<T> Target<T>(Input<T> value) => value;")]
+    public void ConstructedValueConversionsUseTheCallSiteSignature(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(
+            member,
+            """
+            public readonly struct Input<T> { }
+            public readonly struct Box<T>
+            {
+                public static implicit operator Box<T>(T value) => default;
+                public static implicit operator Box<T>(Input<T> value) => default;
+            }
+            """
+        );
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
     }
 
     [TestCase("B<int> Target(A<int> x) => x;", "", true)]
