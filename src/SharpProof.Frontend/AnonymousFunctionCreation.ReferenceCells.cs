@@ -55,7 +55,9 @@ internal static partial class AnonymousFunctionCreation
             declaration is BaseMethodDeclarationSyntax { Modifiers: var modifiers } && modifiers.Any(SyntaxKind.UnsafeKeyword) ||
             body.DescendantNodesAndSelf(node => node == body || node is not AnonymousFunctionExpressionSyntax).Any(node => --remaining < 0 ||
                 node is LocalFunctionStatementSyntax function && !function.Modifiers.Any(SyntaxKind.StaticKeyword) &&
-                    groups?.Contains(function.SpanStart) != true ||
+                    groups?.Contains(function.SpanStart) != true &&
+                    (RegionDataFlow.Analyze(model, function) is not { Succeeded: true } localFlow ||
+                        localFlow.WrittenInside.Any(symbol => references.Contains(symbol) || unforgettables.Contains(symbol))) ||
                 node is FixedStatementSyntax or UnsafeStatementSyntax or RefExpressionSyntax or RefTypeSyntax or MakeRefExpressionSyntax or
                     RefValueExpressionSyntax or PointerTypeSyntax or FunctionPointerTypeSyntax ||
                 node.IsKind(SyntaxKind.AddressOfExpression)) ||
@@ -84,7 +86,7 @@ internal static partial class AnonymousFunctionCreation
         if (type.SpecialType == SpecialType.System_String)
         {
             // Restoring a string cell after a callback need not restore its contents.
-            return owner.MethodKind == MethodKind.Ordinary && !owner.IsAsync &&
+            return owner.MethodKind == MethodKind.Ordinary &&
                 owner.Parameters.All(static parameter => parameter.RefKind == RefKind.None) &&
                 SourceBodyGraphs.StableCapture(symbol, owner, model, cancellationToken);
         }
