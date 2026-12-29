@@ -98,7 +98,11 @@ public sealed class VirtualMethodGroupTests
     )]
     [TestCase(
         "[DoesNotThrow] public Action M() { ICounter c = null; try { return c.Fixed; } catch (ArgumentException) { return null; } }",
-        "Unknown"
+        "Proven"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public Action M() { ICounter c = null; try { return c.Fixed; } catch (NullReferenceException) { return null; } }",
+        "Refuted"
     )]
     [TestCase("[EnforcePure] public Action M(Base b) { Contract.Requires(b != null); return b.Bump; }", "Proven")]
     [TestCase("[ZeroAllocations] public Action M(Base b) { Contract.Requires(b != null); return b.Bump; }", "Refuted")]
