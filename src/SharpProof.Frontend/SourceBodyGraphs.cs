@@ -113,10 +113,13 @@ internal static class SourceBodyGraphs
         if (Captures(operation, operation.Symbol, cancellationToken))
         {
             var captures = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-            if (context is not { AdmitsAnonymousFunction: true } ||
+            if (operation.Symbol.IsStatic || context is not { AdmitsAnonymousFunction: true } ||
                 !SymbolEqualityComparer.Default.Equals(context.Target, operation.Symbol) ||
                 Captures(operation, operation.Symbol, cancellationToken, inputs: captures) ||
                 !checkExpressionTree && IsInExpressionTree(anonymous, model, cancellationToken))
+            { return null; }
+            var owner = operation.Symbol.ContainingSymbol as IMethodSymbol;
+            if (captures.Count != 0 && (owner == null || !captures.All(variable => StableCapture(variable, owner, model, cancellationToken))))
             { return null; }
             if (operation.Descendants().Any(static use => use is IInstanceReferenceOperation
                 { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }))
@@ -129,10 +132,7 @@ internal static class SourceBodyGraphs
             }
             if (captures.Count != 0)
             {
-                if (operation.Symbol.ContainingSymbol is not IMethodSymbol owner ||
-                    !captures.All(variable => StableCapture(variable, owner, model, cancellationToken)))
-                { return null; }
-                context.ModelCaptureInputs(owner, [.. captures.OrderBy(static symbol => symbol.Locations.FirstOrDefault()?.SourceSpan.Start)]);
+                context.ModelCaptureInputs(owner!, [.. captures.OrderBy(static symbol => symbol.Locations.FirstOrDefault()?.SourceSpan.Start)]);
             }
         }
         IOperation root = operation;
