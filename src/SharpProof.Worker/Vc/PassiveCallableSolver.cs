@@ -165,7 +165,8 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
         void ObserveWrite(IrWriteInstruction instruction, bool approximation)
         {
             ArgumentNullException.ThrowIfNull(instruction);
-            if (approximation || write != null || !IrWriteSites.IsObservable(_plan.Factory, instruction))
+            if (approximation || write != null || !IrWriteSites.IsObservable(_plan.Factory, instruction) ||
+                IrWriteSites.IsMayBeFresh(_plan.Factory, instruction))
             { return; }
             var receiver = instruction.Region is IrWriteRegion.Field or IrWriteRegion.Parameter
                 ? FromReceiver(instruction.Target) : null;

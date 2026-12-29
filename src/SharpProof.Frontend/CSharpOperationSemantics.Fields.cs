@@ -349,7 +349,7 @@ internal static partial class CSharpOperationSemantics
         if (operation is IConversionOperation
             {
                 OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsUserDefined: false },
-                Type: INamedTypeSymbol { IsTupleType: true } target,
+                Type: INamedTypeSymbol target,
                 Operand: ITupleOperation { Type: INamedTypeSymbol { IsTupleType: true } source } literal
             } && SymbolEqualityComparer.Default.Equals(source.TupleUnderlyingType ?? source, target.TupleUnderlyingType ?? target))
         { operation = literal; }
@@ -357,7 +357,7 @@ internal static partial class CSharpOperationSemantics
             IsFrameworkTupleConstruction(type) && IsUnmodeledStruct(type) ? tuple : null;
     }
 
-    private static bool IsFrameworkTupleConstruction(INamedTypeSymbol type)
+    internal static bool IsFrameworkTupleConstruction(INamedTypeSymbol type)
     {
         for (var level = type; IsFrameworkSymbol(level.OriginalDefinition); level = (INamedTypeSymbol)level.TypeArguments[7])
         {
@@ -427,7 +427,7 @@ internal static partial class CSharpOperationSemantics
             HasUnmodeledContents(field.ContainingType) && IsValueDomain(field.Type);
     }
 
-    private static bool HasUnmodeledContents(ITypeSymbol type)
+    internal static bool HasUnmodeledContents(ITypeSymbol type)
     {
         return IsUnmodeledStruct(type) ||
             type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: true, SpecialType: SpecialType.None };

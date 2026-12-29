@@ -412,6 +412,12 @@ internal static partial class CSharpOperationSemantics
                 "System.Text.Encoding.Extensions" =>
                 identity.PublicKeyToken.SequenceEqual(MicrosoftToken),
             "System.Memory" or "System.Text.Json" or "netstandard" => identity.PublicKeyToken.SequenceEqual(NetStandardToken),
+            "System.ValueTuple" when symbol is INamedTypeSymbol
+            {
+                Name: "ValueTuple",
+                ContainingType: null,
+                ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
+            } => identity.PublicKeyToken.SequenceEqual(NetStandardToken),
             _ => false
         };
     }
