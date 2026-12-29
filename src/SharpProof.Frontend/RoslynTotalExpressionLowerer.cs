@@ -2056,7 +2056,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     }
 
     internal TotalBodyValue? LowerOpaqueConstruction(IObjectCreationOperation creation, IrBlockId block, int depth,
-        bool allowSource = false, ImmutableArray<(int Ordinal, IrVarId? Local)> readOnly = default)
+        bool allowSource = false, ImmutableArray<(int Ordinal, IrVarId? Local)> references = default)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -2072,7 +2072,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 _factory.GetTypeInfo(_context.Type(type)).Kind != IrTypeKind.Reference) ||
             IsSharpProofApi(constructor.ContainingNamespace) ||
             constructor.Parameters.Any(parameter => parameter.RefKind != RefKind.None &&
-                (readOnly.IsDefaultOrEmpty || parameter.RefKind is not (RefKind.In or RefKind.RefReadOnlyParameter))))
+                (references.IsDefaultOrEmpty || !allowSource && !parameter.RefKind.IsReadOnlyParameter())))
         { return null; }
         var hasExpandedArray = false;
         var invalidArgument = false;
@@ -2083,7 +2083,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue) && !expanded;
             hasExpandedArray |= expanded;
         }
-        var preconditions = allowSource || !readOnly.IsDefaultOrEmpty ? null : MetadataCallee?.Invoke(constructor);
+        var preconditions = allowSource || !references.IsDefaultOrEmpty ? null : MetadataCallee?.Invoke(constructor);
         if (invalidArgument || hasExpandedArray && preconditions != null)
         { return null; }
         var values = ImmutableArray.CreateBuilder<IrTerm>(creation.Arguments.Length);
@@ -2093,9 +2093,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             var index = ordered == null ? step : ordered[step];
             var argument = creation.Arguments[index];
-            if (!readOnly.IsDefaultOrEmpty &&
-                argument.Parameter!.RefKind is RefKind.In or RefKind.RefReadOnlyParameter &&
-                FindOutputLocal(readOnly, argument.Parameter.Ordinal) is { } variable)
+            if (argument.Parameter!.RefKind == RefKind.Out)
+            {
+                values[index] = CSharpOperationSemantics.DefaultValue(_factory, _context.Type(argument.Parameter.Type));
+                continue;
+            }
+            if (!references.IsDefaultOrEmpty &&
+                argument.Parameter.RefKind is RefKind.Ref or RefKind.In or RefKind.RefReadOnlyParameter &&
+                FindOutputLocal(references, argument.Parameter.Ordinal) is { } variable)
             {
                 values[index] = _factory.Variable(variable);
                 continue;
@@ -2118,7 +2123,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(argument.Value), block, depth + 1);
             if (!lowered.Classification.IsExact)
             { return Approximate(creation, lowered.Continuation, lowered.Classification.Abstention); }
-            values[index] = preconditions == null ? lowered.Value : Pin(argument.Value, lowered.Value, lowered.Continuation);
+            values[index] = preconditions == null && references.IsDefaultOrEmpty
+                ? lowered.Value : Pin(argument.Value, lowered.Value, lowered.Continuation);
             block = lowered.Continuation;
         }
         if (preconditions != null &&
@@ -2132,6 +2138,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var member = OpaqueCallMember(constructor, valueSnapshot, _factory.BooleanType, out var display);
         var effects = deferAllocation || allowSource ? IrOpaqueCallEffects.All : OpaqueEffects?.Invoke(constructor) ?? IrOpaqueCallEffects.All;
         _builder!.CallSnapshot(created.Continuation, _context.OpaqueCallSite(creation, effects, display), null, member, null, valueSnapshot);
+        // A constructor can mutate a reference before throwing. The exceptional
+        // successor must see those writes as well as the normal successor.
+        if (!references.IsDefaultOrEmpty)
+        { ForgetOutputs(creation, created.Continuation, references); }
         ImmutableArray<TotalThrow> faults = [];
         if ((effects & IrOpaqueCallEffects.Throws) != 0)
         {
@@ -2147,8 +2157,6 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             result = _factory.Variable(target);
         }
         var completion = ApplyRule(creation, new TotalScalarRule(result, faults, FrontendSubsetClassification.Exact), created.Continuation);
-        if (!readOnly.IsDefaultOrEmpty)
-        { ForgetOutputs(creation, completion.Continuation, readOnly); }
         if (!deferAllocation)
         { return completion; }
         var deferred = AllocateValue(creation, completion.Continuation);
