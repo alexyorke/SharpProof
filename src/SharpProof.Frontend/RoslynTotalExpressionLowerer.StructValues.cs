@@ -277,9 +277,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (!lowered.Classification.IsExact)
             { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
             receiver = lowered.Value;
-            var checkedReceiver = ApplyRule(operation,
-                CSharpOperationSemantics.FieldWrite(_factory, receiver, receiver), lowered.Continuation);
-            block = checkedReceiver.Continuation;
+            block = ApplyGuard(operation, CSharpOperationSemantics.FieldWrite(_factory, receiver, receiver), lowered.Continuation);
         }
         var right = LowerBodyValue(assignment.Value, block, depth + 1);
         if (!right.Classification.IsExact)

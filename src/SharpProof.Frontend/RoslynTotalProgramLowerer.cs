@@ -55,6 +55,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private readonly TotalRegionWork _regionWork = new(cancellationToken, calls);
 
     internal bool StopAtFirstAbstention { get; init; }
+    internal bool CompactIr { get; init; }
 
     private static bool IsCoalescingArrayElement(ITypeSymbol? type)
     {
@@ -114,7 +115,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             // A plain class constructor has no earlier instance initializer or
             // user base call. The parameterless object constructor is inert.
             if (_context.IsSpecificationOperation(expression) ||
-                _context.Target.MethodKind == MethodKind.Constructor && CSharpOperationSemantics.IsObjectConstructorCall(expression))
+                _context.Target.MethodKind == MethodKind.Constructor && CSharpOperationSemantics.IsObjectConstructorCall(expression) ||
+                expression is ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } } localInit &&
+                    IsEntryInput(localInit.Value))
             { continue; }
             current = expression;
             break;
@@ -180,13 +183,23 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 {
                     IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } or IDiscardOperation
                 } store => store.Value,
+                ISimpleAssignmentOperation { IsRef: false, Target: IMemberReferenceOperation { Member.IsStatic: true } staticTarget } store =>
+                    IsEntryInput(store.Value) ? staticTarget : store.Value,
+                IIncrementOrDecrementOperation { Target: IMemberReferenceOperation { Member.IsStatic: true } staticTarget } => staticTarget,
+                ICompoundAssignmentOperation { Target: IMemberReferenceOperation { Member.IsStatic: true } staticTarget } => staticTarget,
                 IFlowCaptureOperation capture => capture.Value,
+                IParenthesizedOperation parenthesized => parenthesized.Operand,
                 IConversionOperation { OperatorMethod: null } conversion => conversion.Operand,
-                IBinaryOperation => FirstObservedInput(current),
+                IBinaryOperation { OperatorKind: not (BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr) } binary =>
+                    FirstObservedInput(binary),
                 IUnaryOperation { OperatorMethod: null } unary => unary.Operand,
                 IIsNullOperation test => test.Operand,
                 IIsPatternOperation pattern => pattern.Value,
-                IArrayElementReferenceOperation element => element.ArrayReference,
+                IConditionalOperation conditional => conditional.Condition,
+                ICoalesceOperation coalesce => coalesce.Value,
+                ITupleOperation tuple => FirstObservedInput(tuple),
+                IArrayElementReferenceOperation element => IsEntryInput(element.ArrayReference)
+                    ? FirstObservedInput(element) : element.ArrayReference,
                 IMemberReferenceOperation member => member.Instance,
                 _ => null
             };
@@ -239,10 +252,13 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         if (value.ConstantValue.HasValue ||
             value is IDefaultValueOperation ||
             value is IParameterReferenceOperation { Parameter.RefKind: RefKind.None } ||
+            // Only stores of entry inputs to locals can precede the leading operation.
+            value is ILocalReferenceOperation { Local.RefKind: RefKind.None } ||
             value is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
         { return true; }
         return value switch
         {
+            IParenthesizedOperation parenthesized => IsEntryInput(parenthesized.Operand, depth + 1),
             IUnaryOperation
             {
                 OperatorMethod: null, IsChecked: false,
@@ -590,6 +606,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             FreshReceiver = freshReceiver,
             AllowObjectWidening = _calls?.MetadataRequiresEnabled == true,
             AllowOpaqueCalls = _preserveSourceCall == null && _calls?.OpaqueCalls == true,
+            CompactIr = CompactIr,
             ShadowCallSkeleton = _preserveSourceCall != null,
             OpaqueEffects = _calls?.OpaqueEffects,
             MetadataCallee = _preserveSourceCall == null ? PrepareMetadataCallee : null,
@@ -984,11 +1001,17 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     _context.RecordFieldCapture(otherFieldCapture.Id, otherField);
                     return pinned.Continuation;
                 }
+            case IFlowCaptureOperation { Value: IPropertyReferenceOperation { Arguments.Length: 0, Property.IsStatic: true, Instance: null } staticProperty } staticPropertyCapture
+                when _context.IsStoreTargetCapture(staticPropertyCapture.Id) &&
+                    _expressions.IsCapturableStaticPropertyStore(staticProperty):
+                _context.RecordPropertyCapture(staticPropertyCapture.Id, staticProperty);
+                return block;
             case IFlowCaptureOperation { Value: IFieldReferenceOperation { Field.IsStatic: true, Instance: null } staticField } staticFieldCapture
                 when _context.IsStoreTargetCapture(staticFieldCapture.Id) &&
                     (CSharpOperationSemantics.IsSupportedFieldWrite(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true) ||
                         _expressions.IsInitializedStaticWrite(staticField.Field, simpleAssignment: true) ||
-                        _calls?.MayRunUnknownInitializer(staticField.Field.ContainingType) == true &&
+                        (_calls?.MayRunUnknownInitializer(staticField.Field.ContainingType) == true ||
+                            staticField == _expressions.LeadingInitialization && _calls?.CanTakeLeadingInitializer(staticField.Field.ContainingType) == true) &&
                             CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true)):
                 _context.RecordFieldCapture(staticFieldCapture.Id, staticField);
                 return block;
