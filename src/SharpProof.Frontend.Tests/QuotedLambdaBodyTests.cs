@@ -23,6 +23,11 @@ public sealed class QuotedLambdaBodyTests
         Assert.That(owner.IsExact, Is.True);
         var instructions = owner.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
         var construction = instructions.OfType<IrCallInstruction>().Single();
+        var outcome = instructions.OfType<IrHavocInstruction>().Single(static havoc => havoc.Variables.Length == 2);
+        var treeType = subject.Factory.GetMemberInfo(construction.Member).ReturnType;
+        Assert.That(treeType, Is.Not.EqualTo(subject.Factory.BooleanType));
+        Assert.That(subject.Factory.GetVariableInfo(outcome.Variables[0]).Type, Is.EqualTo(subject.Factory.BooleanType));
+        Assert.That(subject.Factory.GetVariableInfo(outcome.Variables[1]).Type, Is.EqualTo(treeType));
         Assert.That(IrOperationSites.Describe(subject.Factory, construction.Operation),
             Is.EqualTo(IrOpaqueCallSite.Describe(IrOpaqueCallEffects.All, "expression-tree")));
         Assert.That(instructions.OfType<IrThrowInstruction>().Any(static item => item.ExceptionKind == IrExceptionKind.NullReference), Is.False);
