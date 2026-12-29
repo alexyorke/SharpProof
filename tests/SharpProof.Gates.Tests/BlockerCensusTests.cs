@@ -449,6 +449,8 @@ public sealed class BlockerCensusTests
     )]
     [TestCase("public static void M(dynamic value) { }", "(lowers exactly)")]
     [TestCase("public static object M(dynamic value) => value;", "(lowers exactly)")]
+    [TestCase("public static object M(string text) { dynamic x = text; return x; }", "(lowers exactly)")]
+    [TestCase("public static object M(object item) { dynamic x = null; x = item; return (object)x; }", "(lowers exactly)")]
     [TestCase("static int Read(int n, dynamic state = null) => n; public static int M() => Read(1);", "(lowers exactly)")]
     [TestCase(
         "static ref T Read<T>(ref System.ArraySegment<T> s) => ref s.Array[0]; public static int M(System.ArraySegment<int> s) { var x = Read(ref s); return x; }",
