@@ -2363,10 +2363,7 @@ public sealed class BlockerCensusTests
         );
     }
 
-    [TestCase("public static void M(int* value) { }", "parameter of pointer")]
-    [TestCase("public static void M(delegate*<int> callback) { }", "parameter of function pointer")]
     [TestCase("public static void M(ref dynamic value) { }", "Ref parameter of dynamic")]
-    [TestCase("public static int* M(ref int x) => null;", "return of pointer")]
     [TestCase("public static int[][] M(ref int x) => new int[0][];", "return of array")]
     public void UnsupportedSignatureNamesTheTypeThatBlocksTheBody(string member, string expected)
     {
@@ -2378,6 +2375,46 @@ public sealed class BlockerCensusTests
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(labels, Is.EqualTo(new[] { "ContractBinding: UnsupportedTarget: " + expected }));
+    }
+
+    [TestCase("public static void M(int* value) { }")]
+    [TestCase("public static int* M(int* value) => value;")]
+    [TestCase("public static int* M(ref int x) => null;")]
+    [TestCase("public static int* M() => default;")]
+    [TestCase("public static void M(ref int* value, int* other) { value = other; }")]
+    [TestCase("public static void M(out int* value) { value = null; }")]
+    [TestCase("public static bool M(in int* value) => value != null;")]
+    [TestCase("public static void M(delegate*<int> callback) { }")]
+    [TestCase("public static delegate*<int> M(delegate*<int> callback) => callback;")]
+    [TestCase("public static delegate* unmanaged[Cdecl]<void*, int> M() => null;")]
+    [TestCase("public static void M(ref delegate*<int> callback, delegate*<int> other) { callback = other; }")]
+    [TestCase("public static void M(out delegate*<int> callback) { callback = null; }")]
+    [TestCase("public static void* M(int* value) => value;")]
+    [TestCase("public static bool M(int* a, byte* b) => a == b;")]
+    public void PointerAndFunctionPointerSignaturesLowerExactly(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var (compilation, declaration) = Compile("public static unsafe class C { " + member + " }");
+        compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true));
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [TestCase("public static int M(int* value) => *value;")]
+    [TestCase("public static int M(delegate*<int> callback) => callback();")]
+    [TestCase("public static int* M(int* value) => value + 1;")]
+    public void UnsafePointerBodyOperationsStillFailClosedWithoutSignatureBlocking(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var (compilation, declaration) = Compile("public static unsafe class C { " + member + " }");
+        compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true));
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.Not.EqualTo(ExactRow));
+        Assert.That(labels.All(static label => !label.StartsWith("ContractBinding:", StringComparison.Ordinal)), Is.True, string.Join(" ; ", labels));
     }
 
     [Test]
