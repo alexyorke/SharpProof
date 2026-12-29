@@ -391,12 +391,7 @@ public sealed class WorkerVcReferenceTests
 
     [TestCase("int Target(int[] x, long index) { Contract.Ensures(true); return x[index]; }")]
     [TestCase("int Target(int[] x, ulong index) { Contract.Ensures(true); return x[index]; }")]
-    [TestCase("int[][] Target() { Contract.Ensures(true); return []; }")]
-    [TestCase("int[][] Target(int[][] rows) { Contract.Ensures(true); return rows; }")]
-    [TestCase("int[][] Target(int[][] rows) { Contract.Ensures(true); var local = new int[1][]; local = rows; return local; }")]
-    [TestCase("int[][] Target(int[] row) { Contract.Ensures(true); return new int[][] { row }; }")]
     [TestCase("int[][][] Target() { Contract.Ensures(true); return new int[1][][]; }")]
-    [TestCase("int[][] Target(bool flag, int[][] rows) { Contract.Ensures(true); if (flag) return rows; return new int[1][]; }")]
     [TestCase("int[] Target(int[] x) { Contract.Ensures(true); return [..x, x.Length]; }")]
     [TestCase("System.Collections.Generic.List<int> Target(int[] x) { Contract.Ensures(true); return [..x, x.Length]; }")]
     public void UnsupportedReferenceOperationsRemainUnenrolled(string member)
@@ -444,6 +439,40 @@ public sealed class WorkerVcReferenceTests
             (await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome,
             Is.TypeOf<ProvenOutcome>()
         );
+    }
+
+    [TestCase("return rows;", "result == rows")]
+    [TestCase("var local = new int[1][]; local = rows; return local;", "result == rows")]
+    [TestCase("if (flag) return rows; return new int[1][];", "(result == rows) == flag")]
+    [TestCase("return flag ? rows : new int[1][];", "(result == rows) == flag")]
+    [TestCase("return new int[][] { row };", "result != rows && result.Length == 1")]
+    [TestCase("return [row, row];", "result != rows && result.Length == 2")]
+    [TestCase("return [];", "result != null && result.Length == 0")]
+    [TestCase("return null;", "result == null")]
+    public async Task JaggedResultsPreserveIdentityThroughTheArtifact(string body, string predicate)
+    {
+        var claim = predicate.Replace("result", "Contract.Result<int[][]>()", StringComparison.Ordinal);
+        using var project = await ShadowTestProject.CreateAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public static class Subject {
+                public static int[][] Target(int[][] rows, int[] row, bool flag) {
+                    Contract.Ensures({{claim}});
+                    Contract.Ensures(!({{claim}}));
+                    {{body}}
+                }
+            }
+            """
+        );
+        var candidate = PassiveCallableArtifactAdapter.Enroll(project.Snapshot.Callables.Single());
+        Assert.That(candidate, Is.Not.Null);
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate!, out var plan, out var reason, token), Is.True, reason.ToString());
+        using var solver = new PassiveCallableSolver(plan!);
+        var proof = await solver.VerifyEnsuresAsync(0, cancellationToken: token);
+        var refutation = await solver.VerifyEnsuresAsync(1, cancellationToken: token);
+        Assert.That(proof.Outcome, Is.TypeOf<ProvenOutcome>(), proof.Reason.ToString());
+        Assert.That(refutation.Outcome, Is.TypeOf<RefutedOutcome>(), refutation.Reason.ToString());
     }
 
     [TestCase("int", true)]
