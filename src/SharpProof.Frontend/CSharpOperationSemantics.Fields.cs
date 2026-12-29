@@ -77,7 +77,7 @@ internal static partial class CSharpOperationSemantics
             field.ContainingType.IsReferenceType && !field.IsVolatile && (!field.IsReadOnly || initializing) && !field.IsConst &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsFloatingPoint(field.Type) ||
                 simpleAssignment && !field.IsStatic && field.Type.TypeKind == TypeKind.Dynamic ||
-                simpleAssignment && (IsStructFieldType(field.Type) || field.Type is ITypeParameterSymbol { AllowsRefLikeType: false })) &&
+                simpleAssignment && (IsPointerType(field.Type) || IsStructFieldType(field.Type) || field.Type is ITypeParameterSymbol { AllowsRefLikeType: false })) &&
             (!field.IsStatic || field.ContainingType.StaticConstructors.Length == 0);
     }
 
@@ -162,7 +162,7 @@ internal static partial class CSharpOperationSemantics
             instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
             HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsModeledStruct(field.Type) ||
-                (field.Type.TypeKind == TypeKind.Dynamic || IsStructFieldType(field.Type) ||
+                (field.Type.TypeKind == TypeKind.Dynamic || IsStructFieldType(field.Type) || IsPointerType(field.Type) ||
                     field.Type is ITypeParameterSymbol { AllowsRefLikeType: false }) && field.ContainingType.IsReferenceType ||
                 field.Type is ITypeParameterSymbol { AllowsRefLikeType: false } && IsOpenStructConstructor(target)) &&
             (field.ContainingType.IsReferenceType || IsModeledStruct(field.ContainingType) || IsOpenStructConstructor(target));
@@ -246,7 +246,7 @@ internal static partial class CSharpOperationSemantics
         return field is { IsStatic: true, IsVolatile: false, IsReadOnly: false, IsConst: false } &&
             SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsFloatingPoint(field.Type) ||
-                simpleAssignment && (IsStructFieldType(field.Type) || field.Type is ITypeParameterSymbol { AllowsRefLikeType: false })) && field.ContainingType.IsReferenceType &&
+                simpleAssignment && (IsStructFieldType(field.Type) || IsPointerType(field.Type) || field.Type is ITypeParameterSymbol { AllowsRefLikeType: false })) && field.ContainingType.IsReferenceType &&
             !field.GetAttributes().Any(static attribute => attribute.AttributeClass is
             {
                 Name: "ThreadStaticAttribute",

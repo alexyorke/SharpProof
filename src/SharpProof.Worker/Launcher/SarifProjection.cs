@@ -171,7 +171,9 @@ internal static class SarifProjection
             ? " [implementation-IL proof assumes the compile-time referenced binary is the runtime binary]"
             : string.Empty;
         var witness = effectWitness == null
-            ? string.Empty
+            ? result.EquivalenceWitness is { } eqWitness
+                ? " [" + eqWitness.Counterexample + "]"
+                : string.Empty
             : " [concrete " + effectWitness.Kind + ": " + effectWitness.Detail +
                 " at " + effectWitness.Location.Path + ":" + effectWitness.Location.Line +
                 ":" + effectWitness.Location.Column + "]";
