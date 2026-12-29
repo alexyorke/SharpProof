@@ -29,7 +29,7 @@ internal static class WorkerProtocolMetadata
         WorkerAssumptionPolicy.Unspecified, WorkerAssumptionPolicy.Allow, WorkerAssumptionPolicy.Warn, WorkerAssumptionPolicy.Error,
         WorkerSelectedFeature.Unspecified, WorkerSelectedFeature.Effects, WorkerSelectedFeature.Contracts,
         WorkerSelectionReason.Unspecified, WorkerSelectionReason.ExplicitAnnotation, WorkerSelectionReason.DiscoveredPostcondition, WorkerSelectionReason.DiscoveredCallPrecondition,
-        WorkerClaimKind.Unspecified, WorkerClaimKind.Postcondition, WorkerClaimKind.Effect, WorkerClaimKind.CallPrecondition,
+        WorkerClaimKind.Unspecified, WorkerClaimKind.Postcondition, WorkerClaimKind.Effect, WorkerClaimKind.CallPrecondition, WorkerClaimKind.Equivalence,
         WorkerClaimEvidence.Unspecified, WorkerClaimEvidence.DirectClause, WorkerClaimEvidence.CompanionClause,
         WorkerClaimEvidence.ReturnAttribute, WorkerClaimEvidence.Attribute, WorkerClaimEvidence.CallSite,
         WorkerEffectContractKind.Unspecified, WorkerEffectContractKind.EnforcePure, WorkerEffectContractKind.ZeroAllocations,
@@ -103,6 +103,7 @@ internal static class WorkerProtocolMetadata
                 or (WorkerClaimKind.Postcondition, WorkerClaimEvidence.CompanionClause, WorkerEffectContractKind.Unspecified)
                 or (WorkerClaimKind.Postcondition, WorkerClaimEvidence.ReturnAttribute, WorkerEffectContractKind.Unspecified)
                 or (WorkerClaimKind.CallPrecondition, WorkerClaimEvidence.CallSite, WorkerEffectContractKind.Unspecified)
+                or (WorkerClaimKind.Equivalence, WorkerClaimEvidence.Attribute, WorkerEffectContractKind.Unspecified)
                 or (WorkerClaimKind.Effect, WorkerClaimEvidence.Attribute, WorkerEffectContractKind.EnforcePure)
                 or (WorkerClaimKind.Effect, WorkerClaimEvidence.Attribute, WorkerEffectContractKind.ZeroAllocations)
                 or (WorkerClaimKind.Effect, WorkerClaimEvidence.Attribute, WorkerEffectContractKind.AllowedCapabilities)
@@ -312,9 +313,30 @@ internal static class WorkerProtocolMetadata
             metadata.Parameter is >= 0 and < 128 &&
             !string.IsNullOrWhiteSpace(metadata.Attribute) && metadata.Attribute.Length <= 256;
     }
+    internal static bool HasValidEquivalenceTarget(WorkerClaimKind kind, WorkerEquivalenceTarget? target)
+    {
+        if (kind != WorkerClaimKind.Equivalence)
+        { return target is null; }
+        return target is not null &&
+            !string.IsNullOrWhiteSpace(target.EquivalenceId) &&
+            !string.IsNullOrWhiteSpace(target.PeerCallableId) &&
+            !string.IsNullOrWhiteSpace(target.PeerName) &&
+            IsSourceLocationValid(target.PeerLocation);
+    }
+    internal static bool IsEquivalenceWitnessValid(WorkerEquivalenceWitness? value)
+    {
+        return value is not null &&
+            !string.IsNullOrWhiteSpace(value.EquivalenceId) &&
+            !string.IsNullOrWhiteSpace(value.LeftCallable) &&
+            !string.IsNullOrWhiteSpace(value.RightCallable) &&
+            !string.IsNullOrWhiteSpace(value.LeftOutcome) &&
+            !string.IsNullOrWhiteSpace(value.RightOutcome) &&
+            !string.IsNullOrWhiteSpace(value.Counterexample);
+    }
     internal static readonly ImmutableArray<WorkerProtocolRule<WorkerClaimManifestEntry>> ManifestClaimRules = [
         new("claim_resource_constraint", static value => HasValidResourceConstraint(value.EffectContractKind, value.ResourceUpperBound)),
         new("claim_call_precondition", static value => HasValidCallPrecondition(value.Kind, value.CallPrecondition)),
+        new("claim_equivalence", static value => HasValidEquivalenceTarget(value.Kind, value.Equivalence)),
         new("claim_ordinal", static value => value.Ordinal >= 0),
         new("claim_kind", static value => WorkerProtocolJson.IsDefined(value.Kind, WorkerClaimKind.Unspecified)),
         new("claim_evidence", static value => WorkerProtocolJson.IsDefined(value.Evidence, WorkerClaimEvidence.Unspecified)),

@@ -269,6 +269,19 @@ internal sealed class SharpProofWorker : IDisposable
             ThrowIfProjectInterrupted();
             var orderedTargets = targets.OrderBy(
                 static target => target.Entry.CallableId, StringComparer.Ordinal).ToImmutableArray();
+            var hasEquivalenceClaims = manifest.Claims.Any(static claim => claim.Kind == WorkerClaimKind.Equivalence);
+            var targetsById = hasEquivalenceClaims
+                ? ImmutableDictionaryCapture.Create(orderedTargets, static target => target.Entry.CallableId, static target => target, StringComparer.Ordinal)
+                : ImmutableDictionary<string, CompilerCallablePreparation>.Empty;
+            var equivalenceClaimsByCallable = hasEquivalenceClaims
+                ? ImmutableDictionaryCapture.Create(
+                    manifest.Claims
+                        .Where(static claim => claim.Kind == WorkerClaimKind.Equivalence)
+                        .GroupBy(static claim => claim.CallableId, StringComparer.Ordinal),
+                    static group => group.Key,
+                    static group => group.OrderBy(static claim => claim.Ordinal).ToImmutableArray(),
+                    StringComparer.Ordinal)
+                : ImmutableDictionary<string, ImmutableArray<WorkerClaimManifestEntry>>.Empty;
             if (orderedTargets.Any(CanVerifyTarget))
             {
                 var (failure, acquired, error) = await AcquireBackendAsync(backend, projectBoundary.Token).ConfigureAwait(false);
@@ -308,9 +321,13 @@ internal sealed class SharpProofWorker : IDisposable
 
                 var consumedResources = 0L;
                 var clock = Stopwatch.StartNew();
+                var targetEquivalenceClaims = equivalenceClaimsByCallable.TryGetValue(target.Entry.CallableId, out var eqClaims)
+                    ? eqClaims
+                    : [];
                 var result = await VerifyNativeTargetAsync(backend!, target, budgets,
                     _readConsumedResourceCount ?? ReadResources(backend!), budgets.MethodWallTimeMilliseconds,
-                    projectBoundary, cancellationToken, consumed => consumedResources = consumed).ConfigureAwait(false);
+                    projectBoundary, cancellationToken, consumed => consumedResources = consumed,
+                    targetEquivalenceClaims, targetsById).ConfigureAwait(false);
                 results[index] = result;
                 costs.Add(new WorkerCallableCost
                 {
