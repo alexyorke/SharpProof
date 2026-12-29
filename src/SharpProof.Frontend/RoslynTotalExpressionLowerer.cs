@@ -27,6 +27,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     internal Func<IInvocationOperation, IrBlockId, int, TotalBodyValue?>? SourceCall { get; init; }
     internal Func<INamedTypeSymbol, bool>? TypeInitializationFree { get; init; }
     internal Func<INamedTypeSymbol, IMethodSymbol?>? UnknownStaticInitializer { get; init; }
+    internal IFieldReferenceOperation? LeadingStaticField { get; init; }
+    private INamedTypeSymbol? _initializedAtEntry;
     internal bool AdmitsArrayWidening { get; init; } = true;
 
     internal Func<bool>? RootBody { get; init; }
@@ -914,9 +916,17 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(initializedRead.Field))
         {
             var owner = initializedRead.Field.ContainingType;
-            if (TypeInitializationFree?.Invoke(owner) == true || IsInitializedOwnType(owner))
+            if (TypeInitializationFree?.Invoke(owner) == true || IsInitializedOwnType(owner) ||
+                SymbolEqualityComparer.Default.Equals(owner, _initializedAtEntry))
             { return FieldRead(operation, initializedRead.Field, null, block, depth); }
-            if (UnknownStaticInitializer?.Invoke(owner) is { } initializer)
+            var initializer = UnknownStaticInitializer?.Invoke(owner);
+            if (initializer == null && initializedRead == LeadingStaticField)
+            {
+                initializer = Calls?.TryTakeLeadingInitializer(owner);
+                if (initializer != null)
+                { _initializedAtEntry = owner; }
+            }
+            if (initializer != null)
             {
                 var initialized = EmitOpaqueCall(operation, initializer, [], block, null, IrOpaqueCallEffects.All);
                 return FieldRead(operation, initializedRead.Field, null, initialized.Continuation, depth);

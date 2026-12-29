@@ -59,6 +59,20 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return type.StaticConstructors.First(static constructor => !constructor.IsImplicitlyDeclared);
     }
 
+    internal IMethodSymbol? TryTakeLeadingInitializer(INamedTypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        if (!OpaqueCalls || !UnknownInitializerCalls || type.TypeKind != TypeKind.Class ||
+            !SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _compilation.Assembly) ||
+            type.StaticConstructors.Length != 1 || !type.StaticConstructors[0].IsImplicitlyDeclared)
+        { return null; }
+        // A beforefieldinit initializer may already have run before entry.
+        // Even a handler for the read would not cover every possible fault.
+        HasUncheckedStaticInitializer = true;
+        SourceInitializationEffectsComplete = false;
+        return type.StaticConstructors[0];
+    }
+
     private static bool MayBeRefLike(ITypeSymbol type)
     {
         return type.IsRefLikeType || type is ITypeParameterSymbol { AllowsRefLikeType: true };

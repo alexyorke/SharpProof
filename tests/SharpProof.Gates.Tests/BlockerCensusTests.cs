@@ -2030,18 +2030,43 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(StaticPropertyRow), string.Join(" ; ", labels));
     }
 
-    [Test]
-    public void RefusedFieldNamesTheInitializer()
+    [TestCase("return D.Seed;", true)]
+    [TestCase("return 1 + D.Seed;", true)]
+    [TestCase("System.Console.WriteLine(); return D.Seed;", false)]
+    public void ImplicitInitializerNeedsAnUnconditionalLeadingFieldRead(string body, bool admitted)
     {
         var (compilation, declaration) = Compile(
-            "public static class D { public static int Seed = System.Environment.ProcessorCount; } public class C { public static int M() => D.Seed; }",
+            "public static class D { public static int Seed = System.Environment.ProcessorCount; } public class C { public static int M() { "
+                + body + " } }",
             LanguageVersion.Preview
         );
 
         Assert.That(
             BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken),
-            Is.EqualTo(StaticFieldRow)
+            Is.EqualTo(admitted ? ExactRow : StaticFieldRow)
         );
+    }
+
+    [TestCase("bool M(string key) => D.Names.TryGetValue(key, out var value);")]
+    [TestCase("string M(string key) => Format(Format(key, D.Options), D.Options);")]
+    public void LeadingCacheAccessMayBeAReceiverOrArgument(string member)
+    {
+        var (compilation, declaration) = Compile(
+            """
+            public static class D {
+                public static readonly System.Collections.Generic.Dictionary<string, int> Names = new() { ["one"] = 1 };
+                public static readonly object Options = Create();
+                private static object Create() { System.Console.WriteLine(); return new object(); }
+            }
+            public class C {
+                static string Format(string value, object options) => value;
+                public static
+            """ + " " + member + " }",
+            LanguageVersion.Preview
+        );
+
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
     [TestCase(
