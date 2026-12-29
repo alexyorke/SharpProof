@@ -1496,6 +1496,32 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
+    [Test]
+    public void AwaitedLocalResponseCanFollowAMissingValue()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System.Threading.Tasks;
+            public sealed class Response
+            {
+                public string Content { get; set; }
+                public static async Task<Response> Get(Response existing, string[] parts)
+                {
+                    return existing ?? await Read().ConfigureAwait(false);
+                    async Task<Response> Read()
+                    {
+                        await Task.Yield();
+                        return new Response { Content = parts[0] };
+                    }
+                }
+            }
+            """
+        );
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
     [TestCase("class C { ~C() { } }", "(lowers exactly)")]
     [TestCase("class B { } class C : B { int value; ~C() => value = 1; }", "(lowers exactly)")]
     [TestCase("class C { ~C() { throw new System.Exception(); } }", "(lowers exactly)")]

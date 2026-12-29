@@ -178,8 +178,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         if (method.MethodKind == MethodKind.LocalFunction)
         {
             if (!OpaqueCalls || !UnknownInitializerCalls || method.ReturnType.IsRefLikeType ||
-                method.IsAsync && !ImmediatelyReturnsTask(method, operation, caller) ||
-                Root is not { MethodKind: MethodKind.Ordinary, ContainingType.TypeKind: TypeKind.Class, IsAsync: false } ||
+                Root is not { MethodKind: MethodKind.Ordinary, ContainingType.TypeKind: TypeKind.Class } ||
+                (Root.IsAsync
+                    ? !opaqueTask || !method.IsAsync || !IsAdmittedLocalAsync(method)
+                    : method.IsAsync && !ImmediatelyReturnsTask(method, operation, caller)) ||
                 !SymbolEqualityComparer.Default.Equals(method.OriginalDefinition.ContainingSymbol, Root) ||
                 method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type.IsRefLikeType ||
                     p.Type is ITypeParameterSymbol { AllowsRefLikeType: true }))
@@ -656,7 +658,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         var opaqueAsync = contractOnly && (unexpanded || unknownInitializer) && (detached || awaited) && method.IsAsync &&
-            (CanBindOpaqueAsync(method) || opaqueTask && awaited && CanBindOpaqueTask(method) || !awaited && method.MethodKind == MethodKind.LocalFunction && IsAdmittedLocalAsync(method) ||
+            (CanBindOpaqueAsync(method) || opaqueTask && awaited && CanBindOpaqueTask(method) ||
+                (!awaited || opaqueTask) && method.MethodKind == MethodKind.LocalFunction && IsAdmittedLocalAsync(method) ||
                 unknownInitializer && TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition));
         var asynchronous = (awaited || detached) && method.IsAsync && !contractOnly && TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition);
         detached = asynchronous && !awaited;
@@ -850,6 +853,16 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 caller.OwnerCapturedStorage(() => Spend(), this) is not { IsDefault: false } captures ||
                 !opaqueAsync && !captures.All(caller.HasCapturedScalarStorage))
             { return false; }
+            if (opaqueTask && !captures.IsEmpty)
+            {
+                // Havoc at the call cannot cover an escaping callback that reassigns a captured
+                // variable later. Check the owner as a whole, including sibling local functions.
+                var model = CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree);
+                if (declaration.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Body is not { } ownerBody ||
+                    RegionDataFlow.Analyze(model, ownerBody) is not { Succeeded: true } flow ||
+                    flow.WrittenInside.Any(variable => captures.Contains(variable, SymbolEqualityComparer.Default)))
+                { return false; }
+            }
         }
         else if (declaration is LocalFunctionStatementSyntax localFunction)
         {

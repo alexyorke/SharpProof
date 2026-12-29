@@ -353,6 +353,19 @@ public sealed class AsyncMethodTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
+    [TestCase("[DoesNotThrow]", "return new Box { F = a[0] }.F;")]
+    [TestCase("[EnforcePure]", "a[0]++; return new Box { F = 1 }.F;")]
+    public async Task AwaitedLocalCallsDoNotHideFaultsOrWrites(string claim, string body)
+    {
+        var result = await ResultAsync(
+            claim + " public static async Task<int> M(int[] a) { return await Read().ConfigureAwait(false); "
+                + "async Task<int> Read() { await Task.Yield(); " + body + " } }",
+            requireTotal: true
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
     private static async Task<WorkerClaimResult> ResultAsync(string member, bool requireTotal = false, bool structReceiver = false)
     {
         ArgumentNullException.ThrowIfNull(member);

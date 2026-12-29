@@ -697,6 +697,42 @@ public sealed class AsyncLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
+    [TestCase("return await Read();")]
+    [TestCase("return await Read().ConfigureAwait(false);")]
+    [TestCase("return existing ?? await Read().ConfigureAwait(false);")]
+    public void AwaitedLocalCallsRetainTheUnknownCallAndAwait(string body)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<string> Target(string existing, string[] items) { " + body +
+            " async System.Threading.Tasks.Task<string> Read() { await System.Threading.Tasks.Task.Yield(); return new Reply { Text = items[0] }.Text; } }",
+            "public sealed class Reply { public string Text { get; set; } }",
+            admitsAsync: true,
+            admitsUnknownCalls: true
+        );
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var calls = OpaqueMembers(subject, lowering);
+        Assert.That(calls.Count(name => name.Contains("Read", StringComparison.Ordinal)), Is.EqualTo(1), string.Join(", ", calls));
+        Assert.That(calls.Count(static name => name == "await"), Is.EqualTo(1));
+    }
+
+    [TestCase("items = null;")]
+    [TestCase("Reset();")]
+    public void AwaitedLocalCallsDeclineReassignedCaptures(string assignment)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<string> Target(string[] items) { return await Read(); "
+                + "async System.Threading.Tasks.Task<string> Read() { await System.Threading.Tasks.Task.Yield(); "
+                + assignment + " return new Reply { Text = items[0] }.Text; } "
+                + (assignment == "Reset();" ? "void Reset() => items = null;" : "") + " }",
+            "public sealed class Reply { public string Text { get; set; } }",
+            admitsAsync: true,
+            admitsUnknownCalls: true
+        );
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     [TestCase("Run")]
     [TestCase("Read")]
     public async Task APoolingBuilderIsAdmittedOnlyAtItsOwnRoot(string name)
