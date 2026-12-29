@@ -168,13 +168,16 @@ public sealed class BaseConstructorChainAdmissionTests
     [TestCase("System.EventArgs", "", 0)]
     [TestCase("System.Collections.Generic.List<int>", ": base(3)", 1)]
     [TestCase("System.Exception", ": base(\"message\")", 1)]
-    public void MetadataBasesKeepAnEffectfulCallBetweenInitializersAndBody(string baseType, string initializer, int argumentCount)
+    [TestCase("Parent", ": base(3)", 1,
+        "public class Parent { string item = Registry.Value; public Parent(int n) { Registry.Last = this; } } " +
+        "static class Registry { public static readonly string Value = System.Environment.MachineName; public static object Last; }")]
+    public void OpaqueBasesKeepAnEffectfulCallBetweenInitializersAndBody(string baseType, string initializer, int argumentCount, string support = "")
     {
         ArgumentNullException.ThrowIfNull(baseType);
         ArgumentNullException.ThrowIfNull(initializer);
         using var subject = TypedProgramSubject.Create(
             "int Target() => 0;",
-            $"public sealed class C : {baseType} {{ int value = 1; public C() {initializer} {{ value = 2; }} }}"
+            support + $"public sealed class C : {baseType} {{ int value = 1; public C() {initializer} {{ value = 2; }} }}"
         );
         var token = TestContext.CurrentContext.CancellationToken;
         var constructor = subject.Compilation.GetTypeByMetadataName("C")!.InstanceConstructors.Single();
@@ -381,9 +384,10 @@ public sealed class BaseConstructorChainAdmissionTests
         Assert.That(CSharpOperationSemantics.IsSourceBaseConstructorCall(exception, Type("OverException")), Is.False);
     }
 
-    [TestCase("", true)]
-    [TestCase("static Split() { System.Console.WriteLine(1); }", false)]
-    public void PartialDerivedConstructionKeepsItsOpaqueCallBoundary(string typeInitializer, bool hasOpaqueCall)
+    [TestCase("", true, 0)]
+    [TestCase("int first = 2;", true, 1)]
+    [TestCase("static Split() { System.Console.WriteLine(1); }", false, 0)]
+    public void PartialDerivedConstructionRequiresOneInitializerPart(string typeInitializer, bool admitted, int opaqueCalls)
     {
         ArgumentNullException.ThrowIfNull(typeInitializer);
 
@@ -396,12 +400,12 @@ public sealed class BaseConstructorChainAdmissionTests
         );
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
 
-        Assert.That(lowering.IsExact, Is.EqualTo(hasOpaqueCall));
-        if (hasOpaqueCall)
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted));
+        if (admitted)
         {
             Assert.That(
                 lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(),
-                Has.Exactly(1).Items
+                Has.Exactly(opaqueCalls).Items
             );
         }
     }
@@ -739,6 +743,54 @@ public sealed class BaseConstructorChainAdmissionTests
             var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
             Assert.That(lowered.IsExact, Is.True, typeName + ": " + lowered.Classification.Abstention);
         }
+    }
+
+    [TestCase("class", "int _value = Source.Number; public Item() { }", true, true)]
+    [TestCase("record", "int _value = Source.Number; public Item() { }", true, true)]
+    [TestCase("record", "int _value = Source.Value; public Item() { }", true, true)]
+    [TestCase("record", "int _prior = System.Console.Read(); int _value = Source.Number; public Item() { }", true, false)]
+    [TestCase("class", "int _value = Source.Number; public Item() { }", false, false)]
+    [TestCase("record", "int _value; public Item() : this(Source.Number) { } Item(int n) => _value = n;", true, true)]
+    [TestCase("class", "int _value; public Item() : this(System.Console.Read(), Source.Number) { } Item(int n, int x) => _value = x;", true, false)]
+    public async Task OnlyALeadingConstructorReadCanRetainAnUnknownStaticInitialization(
+        string kind, string members, bool allowUnknown, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(members);
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            $$"""
+            public static class Source {
+                public static readonly int Number = System.Console.Read();
+                public static int Value { get; } = System.Console.Read();
+            }
+            public sealed {{kind}} Item { {{members}} }
+            """
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        var type = subject.Compilation.GetTypeByMetadataName("Item")!;
+        var constructor = type.InstanceConstructors.Single(static member => member.Parameters.IsEmpty);
+        var syntax = await constructor.DeclaringSyntaxReferences.Single().GetSyntaxAsync(token);
+        var model = subject.Compilation.GetSemanticModel(syntax.SyntaxTree);
+        var graph = SourceBodyGraphs.CreateGraph(syntax, constructor, model, token)!;
+        var context = new TotalLoweringContext(subject.Factory, constructor) { AdmitsUnknownInitializerCalls = allowUnknown };
+        context.ModelReceiver();
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (!admitted)
+        { return; }
+
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        var read = instructions.OfType<IrHavocInstruction>().Single(havoc => IrOperationSites.ReadsStaticField(subject.Factory, havoc.Operation));
+        var store = instructions.OfType<IrWriteInstruction>().Single(static write => write.IsFieldStore);
+        Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+        Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(instructions.OfType<IrThrowInstruction>().Single().ExceptionKind, Is.EqualTo(IrExceptionKind.Unknown));
+        Assert.That(read.Id.Value, Is.GreaterThan(call.Id.Value));
+        Assert.That(store.Id.Value, Is.GreaterThan(read.Id.Value));
     }
 
     private static readonly CSharpCompilation Compilation = CSharpCompilation.Create(

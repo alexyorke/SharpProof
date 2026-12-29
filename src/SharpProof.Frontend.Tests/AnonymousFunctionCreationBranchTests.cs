@@ -432,6 +432,45 @@ public sealed class AnonymousFunctionCreationBranchTests
     }
 
     [Test]
+    public async Task AnonymousInterfaceCallInvalidatesForwardedState()
+    {
+        var (context, lowered) = await LowerAnonymousAsync("""
+            public ref struct State { public int Count; }
+            public delegate void Send<T>(ref State state, T value);
+            public interface ISink { void Write(ref State state, object value); }
+            public static class C {
+                public static Send<T> Target<T>(ISink sink) =>
+                    (ref State state, T value) => sink.Write(ref state, value);
+            }
+            """);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static b => b.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single(c =>
+            context.Factory.GetString(context.Factory.GetMemberInfo(c.Member).Name).Contains("Write", StringComparison.Ordinal));
+        Assert.That(IrOpaqueCallSite.Effects(context.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.IsInductiveRootCall(context.Factory, call.Operation), Is.False);
+        Assert.That(instructions.OfType<IrWriteInstruction>().Any(static w => w.Region == IrWriteRegion.Parameter), Is.True);
+    }
+
+    [TestCase("void Write(ref int x, in int y);", "sink.Write(ref value, in value)")]
+    [TestCase("void Write(ref int x, ref int y);", "sink.Write(ref value, ref value)")]
+    [TestCase("void Write(ref int x);", "sink.Write(ref a[0])")]
+    [TestCase("ref int Write(ref int x);", "sink.Write(ref value)")]
+    public async Task AnonymousInterfaceCallStillRejectsUnmodeledReferenceAliasing(string declaration, string call)
+    {
+        var (_, lowered) = await LowerAnonymousAsync($$"""
+            public interface ISink { {{declaration}} }
+            public delegate void Send(ref int value, int[] a);
+            public static class C {
+                public static Send Target(ISink sink) => (ref int value, int[] a) => {{call}};
+            }
+            """);
+
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [Test]
     public async Task AnonymousReferenceReadHasNoParameterWrite()
     {
         var (_, lowered) = await LowerAnonymousAsync("""
@@ -476,9 +515,9 @@ public sealed class AnonymousFunctionCreationBranchTests
             .OfType<AnonymousFunctionExpressionSyntax>()
             .Single();
         var owner = SourceBodyGraphs.BodySymbol(syntax, model, Token)!;
-        var graph = SourceBodyGraphs.CreateGraph(syntax, owner, model, Token);
-        Assert.That(graph, Is.Not.Null);
         var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(syntax, owner, model, Token, anonymousContext: context);
+        Assert.That(graph, Is.Not.Null);
         var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, Token, opaqueCalls: true);
         return (context, lowered);
     }
@@ -508,6 +547,20 @@ public sealed class AnonymousFunctionCreationBranchTests
 
         var creation = model.GetOperation(outer, Token)!.Descendants().OfType<IDelegateCreationOperation>().Single();
 
+        Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, Token), Is.Null);
+    }
+
+    [TestCase("public class C(int n) { public System.Func<int> F = () => n; }")]
+    [TestCase("public class C(int n) { public System.Func<int> F { get; } = () => n; }")]
+    [TestCase("public class C { public static System.Func<int> F = () => 1; }")]
+    public async Task InitializerDelegateAdmissionRequiresAnInstanceMemberAndNoCapturedStorage(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var (compilation, tree) = Compile(source);
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var function = (await tree.GetRootAsync(Token)).DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().Single();
+        var creation = (IDelegateCreationOperation)model.GetOperation(function, Token)!.Parent!;
         Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, Token), Is.Null);
     }
 
@@ -761,6 +814,27 @@ public sealed class AnonymousFunctionCreationBranchTests
             ),
             Is.False
         );
+    }
+
+    [TestCase("Take(() => s = null, s);", true)]
+    [TestCase("Take(() => s = null, s); System.GC.KeepAlive(s);", false)]
+    [TestCase("System.GC.KeepAlive(s); Take(() => s = null, s);", false)]
+    [TestCase("for (int i = 0; i < 2; i++) Take(() => s = null, s);", false)]
+    [TestCase("Take(() => s = null, Read(s));", false)]
+    [TestCase("Edit(() => s = null, ref s);", false)]
+    [TestCase("Take(Wrap(() => s = null), s);", false)]
+    public async Task ADirectDelegateArgumentIsNotExposedToItsByValueSibling(string body, bool safe)
+    {
+        var (compilation, tree) = Compile(
+            "public static class C { static void Take(System.Action a, string b) { a(); } "
+                + "static void Edit(System.Action a, ref string b) { a(); } "
+                + "static string Read(string s) => s; static System.Action Wrap(System.Action a) { a(); return a; } "
+                + "public static void Target(string s) { " + body + " } }"
+        );
+        var owner = await MethodOfAsync(compilation, tree, "Target");
+        var storage = ImmutableArray.Create<ISymbol>(owner.Parameters[0]);
+
+        Assert.That(AnonymousFunctionCreation.StorageUnreadAfterExposure(owner, storage, storage, compilation, null, Token), Is.EqualTo(safe));
     }
 
     [Test]
