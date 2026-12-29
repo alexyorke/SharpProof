@@ -904,7 +904,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && CSharpOperationSemantics.OpaqueTypeTestOperand(operation) is { } typeTestOperand)
         { return LowerOpaqueTypeTest(operation, typeTestOperand, block, depth); }
         if (depth < 256 && operation is IFieldReferenceOperation fieldRead &&
-            CSharpOperationSemantics.IsSupportedFieldRead(fieldRead.Field))
+            (CSharpOperationSemantics.IsSupportedFieldRead(fieldRead.Field) ||
+                AllowOpaqueCalls && !ShadowCallSkeleton && fieldRead.Instance != null && IsDynamicInstanceField(fieldRead.Field)))
         { return FieldRead(operation, fieldRead.Field, fieldRead.Instance, block, depth); }
         if (depth < 256 && operation is IFieldReferenceOperation { Field.IsVolatile: true } volatileField &&
             VolatileFieldRead(volatileField, block, depth) is { } acquired)
@@ -2392,10 +2393,17 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return created;
     }
 
+    private static bool IsDynamicInstanceField(IFieldSymbol field)
+    {
+        return field.Type.TypeKind == TypeKind.Dynamic && HasModeledFieldStorage(field);
+    }
+
     private IFieldSymbol? BodyGetterField(IPropertyReferenceOperation property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
-        var field = CSharpOperationSemantics.GetterField(property.Property, CSharpOperationSemantics.IsBaseAccess(property.Instance));
+        var field = CSharpOperationSemantics.GetterField(property.Property, CSharpOperationSemantics.IsBaseAccess(property.Instance),
+            AllowOpaqueCalls && !ShadowCallSkeleton && property.Instance != null && property.Type?.TypeKind == TypeKind.Dynamic
+                ? IsDynamicInstanceField : null);
         var owner = property.Property.ContainingType;
         return field == null || property.Property.IsStatic || !CSharpOperationSemantics.IsModeledStruct(owner) ||
             owner.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) ||
@@ -2463,6 +2471,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return !field.IsStatic && (field.ContainingType.IsReferenceType || CSharpOperationSemantics.IsModeledStruct(field.ContainingType)) &&
             CSharpOperationSemantics.HasIndependentFieldStorage(field) &&
             (CSharpOperationSemantics.IsScalar(field.Type) || CSharpOperationSemantics.IsReferenceDomain(field.Type) ||
+                field.Type.TypeKind == TypeKind.Dynamic && field.ContainingType.IsReferenceType && !field.IsVolatile ||
                 CSharpOperationSemantics.IsModeledStruct(field.Type));
     }
 

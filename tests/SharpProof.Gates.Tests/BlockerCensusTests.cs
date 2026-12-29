@@ -451,6 +451,22 @@ public sealed class BlockerCensusTests
     [TestCase("public static object M(dynamic value) => value;", "(lowers exactly)")]
     [TestCase("public static object M(string text) { dynamic x = text; return x; }", "(lowers exactly)")]
     [TestCase("public static object M(object item) { dynamic x = null; x = item; return (object)x; }", "(lowers exactly)")]
+    [TestCase("public static bool M(dynamic value) => value is string;", "(lowers exactly)")]
+    [TestCase("public static int M(dynamic value) => value is string text ? text.Length : 0;", "(lowers exactly)")]
+    [TestCase("public static int M(dynamic value) => value is not int n ? 0 : n;", "(lowers exactly)")]
+    [TestCase(
+        "public sealed class Wrapper { private readonly dynamic wrapped; public void M(bool disposing) { if (disposing && wrapped is System.IDisposable d) { try { d.Dispose(); } catch { } } } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static bool M(dynamic value) => value is System.Text.Json.JsonElement { ValueKind: System.Text.Json.JsonValueKind.Number } number;",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public sealed class Resource { public dynamic Flags { get; set; } } " +
+            "public static int M(Resource item) => item.Flags is System.Text.Json.JsonElement { ValueKind: System.Text.Json.JsonValueKind.Number } flags ? flags.GetInt32() : 0;",
+        "(lowers exactly)"
+    )]
     [TestCase("static int Read(int n, dynamic state = null) => n; public static int M() => Read(1);", "(lowers exactly)")]
     [TestCase(
         "static ref T Read<T>(ref System.ArraySegment<T> s) => ref s.Array[0]; public static int M(System.ArraySegment<int> s) { var x = Read(ref s); return x; }",
