@@ -43,7 +43,7 @@ public sealed class DynamicReferenceWitnessTypeTests
         {
             Assert.That(outcome, Is.TypeOf<RefutedOutcome>(), outcome.ToString());
             var model = ((RefutedOutcome)outcome).Model.Assignments;
-            Assert.That(model[view].Reference, Is.SameAs(array ? model[builtin] : model[builtin].String));
+            Assert.That(model[view].Reference, Is.SameAs<object>(array ? model[builtin] : model[builtin].String));
         }
         else
         {

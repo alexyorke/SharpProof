@@ -425,12 +425,12 @@ internal sealed class IrKernelTests
         {
             Assert.That(changingRoots.EnumerationCount, Is.EqualTo(1));
             Assert.That(result, Has.Length.EqualTo(1));
-            Assert.That(result[0], Is.SameAs(hasReplacement ? factory.Integer(7) : root));
+            Assert.That(result[0], Is.SameAs<IrTerm>(hasReplacement ? factory.Integer(7) : root));
         }
 
         var stableResult = IrSubstitution.SubstituteMany(factory, ImmutableArray.Create(root), replacements);
 
-        Assert.That(stableResult[0], Is.SameAs(hasReplacement ? factory.Integer(7) : root));
+        Assert.That(stableResult[0], Is.SameAs<IrTerm>(hasReplacement ? factory.Integer(7) : root));
     }
 
     [Test]
