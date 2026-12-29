@@ -504,6 +504,10 @@ internal sealed partial class RoslynTotalProgramLowerer
         var hasReadOnly = false;
         foreach (var parameter in constructor.Parameters)
         {
+            // A statically selected constructor receives dynamic by value as
+            // an object. Runtime overload resolution takes a different path.
+            if (parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic })
+            { continue; }
             if (!CSharpOperationSemantics.IsValueDomain(parameter.Type) ||
                 parameter.RefKind != RefKind.None && (!parameter.RefKind.IsReadOnlyParameter() || type.IsRefLikeType))
             { return null; }
