@@ -1707,6 +1707,12 @@ internal sealed partial class RoslynTotalProgramLowerer
                     { _ = shared.Add(parameter.Ordinal); }
                     (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, storage));
                     break;
+                case IInstanceReferenceOperation instance when references == null && _expressions.IsImplicitThis(instance) &&
+                    _context.Receiver is { } receiver && _context.Target.ContainingType.IsReadOnly &&
+                    CSharpOperationSemantics.IsModeledStruct(_context.Target.ContainingType) &&
+                    SymbolEqualityComparer.Default.Equals(parameter.Type, instance.Type):
+                    (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, receiver.Current));
+                    break;
                 case var value when IsUnchangingPlace(value):
                     (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                     break;

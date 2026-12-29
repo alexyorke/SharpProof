@@ -30,6 +30,8 @@ public sealed class ReadonlyStructValueTests
             public static bool operator !=(in Token a, in Token b) => a.Index != b.Index;
             public static Token operator +(in Token a, int offset) => new Token(a.Index + offset);
             public bool Same(Token other) => this == other;
+            public int ReadWith(Token other) => Sum(this, other);
+            public static int Sum(in Token a, in Token b) => a.Index + b.Index;
         }
         public readonly struct Pair
         {
@@ -146,6 +148,14 @@ public sealed class ReadonlyStructValueTests
             "Token? a = new Token(x); Token? b = new Token(y); return a == b; }"
     )]
     [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); Token? a = null; Token? b = null; return a == b; }")]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 3); " +
+            "return new Token(x).ReadWith(new Token(3)); }"
+    )]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 8); " +
+            "var a = new Token(x); return Token.Sum(in a, a = new Token(4)); }"
+    )]
     [TestCase(
         "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 1); var t = new Token(x); t += 1; return t.Index; }"
     )]

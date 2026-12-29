@@ -2048,6 +2048,10 @@ public sealed class BlockerCensusTests
     }
 
     [TestCase("public Span Plus(Span other) => this + other;")]
+    [TestCase(
+        "private static Span Max(in Span a, in Span b) => a.ticks < b.ticks ? b : a; " +
+            "public static Span High(in Span a, in Span b, in Span c) => Max(a, Max(b, c));"
+    )]
     [TestCase("public bool Same(Span other) => this == other;")]
     [TestCase("public static bool Same(Span? first, Span? second) => first == second;")]
     [TestCase(
