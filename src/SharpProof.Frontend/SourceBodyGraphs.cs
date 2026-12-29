@@ -155,8 +155,11 @@ internal static class SourceBodyGraphs
 
     // Bind an enclosing cell once at function entry only if it cannot change.
     // A write in a sibling closure can run between reads, even across an await.
-    private static bool StableCapture(ISymbol variable, IMethodSymbol owner, SemanticModel model, CancellationToken cancellationToken)
+    internal static bool StableCapture(ISymbol variable, IMethodSymbol owner, SemanticModel model, CancellationToken cancellationToken)
     {
+        variable = RepositoryParameterGuard.NotNull(variable, nameof(variable));
+        owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
+        model = RepositoryParameterGuard.NotNull(model, nameof(model));
         if (!SymbolEqualityComparer.Default.Equals(variable.ContainingSymbol, owner))
         { return false; }
         if (variable is IParameterSymbol { RefKind: RefKind.None, IsThis: false } parameter &&
