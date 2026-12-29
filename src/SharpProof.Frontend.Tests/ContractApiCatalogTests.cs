@@ -31,6 +31,7 @@ public sealed class ContractApiCatalogTests
                 "SharpProof.Attributes.InRangeAttribute",
                 "SharpProof.Attributes.SharpProofSuppressAttribute",
                 "SharpProof.Attributes.SharpProofTrustedAttribute",
+                "SharpProof.Attributes.EquivalentToAttribute",
             ])
         );
         Assert.That(

@@ -23,7 +23,8 @@ internal enum WorkerClaimKind
     Unspecified = 0,
     Postcondition = 1,
     Effect = 2,
-    CallPrecondition = 3
+    CallPrecondition = 3,
+    Equivalence = 4
 }
 
 internal enum WorkerClaimEvidence
@@ -278,6 +279,20 @@ internal sealed record WorkerCallPreconditionTarget
     }
 }
 
+internal sealed record WorkerEquivalenceTarget
+{
+    [JsonRequired]
+    public string EquivalenceId { get; init; } = string.Empty;
+    [JsonRequired]
+    public string PeerCallableId { get; init; } = string.Empty;
+    [JsonRequired]
+    public string PeerName { get; init; } = string.Empty;
+    [JsonRequired]
+    public WorkerSourceLocation PeerLocation { get; init; } = new();
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SignatureMismatch { get; init; }
+}
+
 internal sealed record WorkerMetadataClauseLocation
 {
     [JsonRequired]
@@ -335,6 +350,8 @@ internal sealed record WorkerClaimManifestEntry
     public WorkerResourceConstraint? ResourceUpperBound { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WorkerCallPreconditionTarget? CallPrecondition { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkerEquivalenceTarget? Equivalence { get; init; }
     [JsonRequired]
     public WorkerSourceLocation Location { get; init; } = new();
 }
