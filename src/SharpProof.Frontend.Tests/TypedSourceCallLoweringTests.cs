@@ -3200,13 +3200,23 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    [TestCase("int Target(S s) => Read(in s); static int Read(in S s) => s.N;")]
+    [TestCase("int Target(S s) => Read(s); static int Read<T>(in T s) => 0;")]
+    public void AReadOnlySourceMethodExpandsWithoutRetry(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, "public struct S { public int N; }");
+        var lowered = subject.LowerSourceCalls();
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+    }
+
     [TestCase("int Target(I s, int n) { try { return s.Read(in n); } catch { return n; } }")]
     [TestCase("int Target(I s, int n) => s.Read(in n);")]
     [TestCase("int Target(I s, int n) => s.Read(n + 1);")]
     [TestCase("int Target(I s, in int n) => s.Read(in n);")]
     [TestCase("int Target(B s, int n) => s.Read(in n);")]
-    [TestCase("int Target(S s) => Read(in s); static int Read(in S s) => s.N;")]
-    [TestCase("int Target(S s) => Read(s); static int Read<T>(in T s) => 0;")]
     public void ReadOnlySourceRetryKeepsAllEffects(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
