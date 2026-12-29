@@ -399,7 +399,25 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             public static int WritesField() { Mutable = 2; return 1; }
             public static int ReadsAuto() => Auto;
             public static int CallsSameType(int x) => Plain(x);
+            public static int CallsAcrossTypes(int x) => NestedHelpers.Second(x);
+            public static int CallsViaFieldReader() => ReadsField();
+            public static int CallsExplicit() => ExplicitHelpers.Read();
+            public static int Repeats(int x) => x == 0 ? x : Repeats(x - 1);
             public static int ReadsProperty => 1;
+            public static int ReadsStorage => s_token + 1;
+            public static int FreeGetter { get { return 42; } }
+        }
+
+        public static class NestedHelpers
+        {
+            private static readonly int s_token = Side.Touch();
+            public static int Second(int x) => StaticHelpers.Plain(x);
+        }
+
+        public static class ExplicitHelpers
+        {
+            static ExplicitHelpers() { Side.Touch(); }
+            public static int Read() => 4;
         }
 
         public class Enclosing
@@ -421,9 +439,15 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target() => StaticHelpers.ReadsField();", false)]
     [TestCase("int Target() => StaticHelpers.WritesField();", false)]
     [TestCase("int Target() => StaticHelpers.ReadsAuto();", false)]
-    [TestCase("int Target(int x) => StaticHelpers.CallsSameType(x);", false)]
-    [TestCase("int Target() => StaticHelpers.Auto;", false)]
-    [TestCase("int Target() => StaticHelpers.ReadsProperty;", false)]
+    [TestCase("int Target() => StaticHelpers.Auto;", true)]
+    [TestCase("int Target() => StaticHelpers.ReadsProperty;", true)]
+    [TestCase("int Target() => StaticHelpers.FreeGetter;", true)]
+    [TestCase("int Target() => StaticHelpers.ReadsStorage;", false)]
+    [TestCase("int Target(int x) => StaticHelpers.CallsSameType(x);", true)]
+    [TestCase("int Target(int x) => StaticHelpers.CallsAcrossTypes(x);", true)]
+    [TestCase("int Target() => StaticHelpers.CallsViaFieldReader();", false)]
+    [TestCase("int Target() => StaticHelpers.CallsExplicit();", false)]
+    [TestCase("int Target(int x) => StaticHelpers.Repeats(x);", false)]
     [TestCase("int Target(int x) => Enclosing.Nested.Plain(x);", false)]
     public void BeforeFieldInitStaticMethodsLowerWhenTheyReachNoStaticState(string member, bool admitted)
     {

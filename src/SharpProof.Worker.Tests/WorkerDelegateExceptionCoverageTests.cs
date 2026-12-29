@@ -5,6 +5,33 @@ namespace SharpProof.Worker.Test;
 
 internal sealed partial class WorkerTests
 {
+    [TestCase("AllowedExceptions(typeof(System.ArgumentException))", WorkerClaimOutcome.Proven)]
+    [TestCase("AllowedExceptions(typeof(System.NullReferenceException))", WorkerClaimOutcome.Refuted)]
+    [TestCase("ZeroAllocations", WorkerClaimOutcome.Unknown, WorkerClaimReason.CounterexampleNotReplayable)]
+    [TestCase("EnforcePure", WorkerClaimOutcome.Proven)]
+    public async Task ExplicitDelegateCopiesPreserveAllocationAndBindingEffects(
+        string attribute,
+        WorkerClaimOutcome expected,
+        WorkerClaimReason reason = WorkerClaimReason.None
+    )
+    {
+        using var project = await TestProject.CreateAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public static class Subject {
+                [{{attribute}}]
+                public static System.Action Target(System.Action input) => new System.Action(input);
+            }
+            """
+        );
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
+        using var worker = SharpProofWorker.Create(request.Budgets);
+        var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        AssertClaimVerdict(response, expected, reason);
+    }
+
     [TestCase("System.ArgumentException", WorkerClaimOutcome.Proven)]
     [TestCase("System.ArithmeticException", WorkerClaimOutcome.Refuted)]
     public async Task InstanceDelegateConstructionPreservesDeclaredExceptionBoundary(string allowedException, WorkerClaimOutcome expected)

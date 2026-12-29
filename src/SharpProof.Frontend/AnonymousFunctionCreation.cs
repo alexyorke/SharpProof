@@ -310,7 +310,10 @@ internal static partial class AnonymousFunctionCreation
             symbol.ContainingSymbol is IFieldSymbol { IsStatic: false } or IPropertySymbol { IsStatic: false };
         var nestedDelegate = delegateType != null && expression is AnonymousFunctionExpressionSyntax &&
             owner is { MethodKind: MethodKind.AnonymousFunction, ContainingSymbol: IMethodSymbol };
-        if (!initializer && (owner == null || owner.DeclaringSyntaxReferences.Length != 1 || !nestedDelegate && !IsAdmittedOwner(owner)))
+        // Static constructors have no receiver or parameters. Only reuse the
+        // delegate creation path when their lambdas need no closure storage.
+        var requireNoClosure = nestedDelegate || owner?.MethodKind == MethodKind.StaticConstructor;
+        if (!initializer && (owner == null || owner.DeclaringSyntaxReferences.Length != 1 || !requireNoClosure && !IsAdmittedOwner(owner)))
         { return null; }
         var model = CompilationModelProvider.GetSemanticModel(compilation, expression.SyntaxTree);
         var remaining = MaximumWork;
@@ -361,11 +364,12 @@ internal static partial class AnonymousFunctionCreation
                 { (queryReferenced ??= new(SymbolEqualityComparer.Default)).Add(parameter.Parameter); }
             }
         }
-        var flow = RegionDataFlow.Analyze(model, expression)!;
+        if (RegionDataFlow.Analyze(model, expression) is not { Succeeded: true } flow)
+        { return null; }
         // Field and property initializers have no enclosing method frame.
         // Without captures there is no storage to bind to that frame.
         if (owner == null)
-        { return !usesThis && flow is { Succeeded: true, CapturedInside.IsEmpty: true } ? false : null; }
+        { return !usesThis && flow.CapturedInside.IsEmpty ? false : null; }
         var captured = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         bool? primaryDelegateSafe = null;
         foreach (var capture in flow.CapturedInside)
@@ -392,7 +396,7 @@ internal static partial class AnonymousFunctionCreation
             captured.Add(capture);
         }
         if (!flow.Succeeded || usesThis && owner.MethodKind == MethodKind.Constructor ||
-            nestedDelegate && (usesThis || captured.Count != 0))
+            requireNoClosure && (usesThis || captured.Count != 0))
         { return null; }
         if (captured.Count != 0)
         {
