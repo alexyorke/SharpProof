@@ -61,6 +61,31 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(writes, Has.Exactly(1).Items);
     }
 
+    [TestCase("public readonly record struct Box { public int Value { get; } public Box(int x) { Value=x; } }", "return new Box(6).Value;", 6)]
+    [TestCase(
+        "public readonly record struct Box { public int Value { get; } = 2; public Box(Box source) { Value = Value + source.Value; } }",
+        "return new Box(default(Box)).Value;",
+        2
+    )]
+    [TestCase("public record struct Box { public int Value; public Box(int x) { Value=x; } }", "var x=new Box(3); var y=x; y.Value++; return x.Value*10+y.Value;", 34)]
+    public void RecordStructConstructionPreservesFieldValuesAndCopySemantics(string declaration, string body, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(body);
+
+        using var subject = TypedProgramSubject.Create("int Target() { " + body + " }", declaration);
+        Assert.That(subject.Invoke([]), Is.EqualTo(expected));
+
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+
+        var execution = subject.Execute(lowered, []);
+        Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(execution.ConsumedApproximation, Is.False);
+        Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
+    }
+
     [TestCase("public sealed class Box { public int Value=5; }", "var box=new Box(); return box.Value;", 5)]
     [TestCase("public sealed class Box { public int Value=5; public Box() { Value+=2; } }", "var box=new Box(); return box.Value;", 7)]
     [TestCase(

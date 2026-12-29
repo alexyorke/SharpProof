@@ -2112,6 +2112,32 @@ public sealed class BlockerCensusTests
     }
 
     [Test]
+    public void ARecordStructConstructorInitializesItsGetOnlyProperties()
+    {
+        var (compilation, _) = Compile(
+            """
+            public enum Category { Data, Validation }
+            public readonly record struct Issue
+            {
+                public string Message { get; }
+                public Category Kind { get; }
+                public int Code { get; }
+                public Issue(string message, Category kind)
+                {
+                    Message = message;
+                    Kind = kind;
+                    Code = (int)kind;
+                }
+                public int GetCode() => Code;
+            }
+            """
+        );
+        var entries = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(entries.Single(static entry => entry.Kind == "constructor").Labels, Is.EqualTo(ExactRow));
+    }
+
+    [Test]
     public void ARecordConstructorWithOnlyItsOwnBodyLowersExactly()
     {
         var (compilation, _) = Compile(

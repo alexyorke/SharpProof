@@ -319,7 +319,7 @@ internal static partial class CSharpOperationSemantics
             constructor.ContainingType is { TypeKind: TypeKind.Struct } && !IsModeledStruct(constructor.ContainingType))
         { return false; }
         var type = constructor.ContainingType;
-        if (type.IsRecord &&
+        if (type is { IsRecord: true, TypeKind: TypeKind.Class } &&
             (constructor.IsImplicitlyDeclared || type.BaseType?.SpecialType != SpecialType.System_Object ||
              !HasSourceBaseChain(type, cancellationToken) || ChainsToThis(constructor, cancellationToken) ||
              constructor.Parameters.Length == 1 && SymbolEqualityComparer.Default.Equals(constructor.Parameters[0].Type, type)))
@@ -338,7 +338,8 @@ internal static partial class CSharpOperationSemantics
         foreach (var reference in type.DeclaringSyntaxReferences)
         {
             if (reference.GetSyntax(cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration ||
-                declaration.ParameterList != null || (!includeInitializers || type.IsRecord) && HasInstanceMemberInitializer(declaration.Members))
+                declaration.ParameterList != null || (!includeInitializers || type is { IsRecord: true, TypeKind: TypeKind.Class }) &&
+                    HasInstanceMemberInitializer(declaration.Members))
             { return false; }
         }
         return true;
