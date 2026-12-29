@@ -508,15 +508,16 @@ internal sealed partial class RoslynTotalProgramLowerer
             // Constructor arguments must denote storage we can invalidate on both exits.
             if (type.TypeKind != TypeKind.Class || !constructor.Parameters.All(IsOrdinaryOutputOrInput) ||
                 HasHeapReferenceArgument(creation.Arguments) || HasCapturedReferenceArgument(creation.Arguments, creation) ||
-                ReferenceArguments(creation.Arguments, [], allowOpaqueStorage: true, includeReadOnly: true) is not { } storage)
+                ReferenceArguments(creation.Arguments, [], allowOpaqueStorage: true) is not { } storage)
             { return null; }
             references = storage;
         }
-        else if (hasReadOnly)
+        if (hasReadOnly)
         {
-            if (!OutsideProtectedRegions() || ReadOnlyArguments(creation.Arguments, null, []) is not { } admitted)
+            if (!OutsideProtectedRegions() ||
+                ReadOnlyArguments(creation.Arguments, hasOutputs ? references : null, []) is not { } admitted)
             { return null; }
-            references = admitted;
+            references = hasOutputs ? CombineExposedOutputs(references, admitted, null) : admitted;
         }
         if (!_calls.HasNoPreconditions(_context, constructor))
         { return null; }

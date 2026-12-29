@@ -18,6 +18,7 @@ public sealed class SourceConstructorReferenceTests
 
             public Failure(ref int x) : base("write") { x++; }
             public Failure(ref int x, ref int y) : base("pair") { x++; y++; }
+            public Failure(ref int x, in int y, bool copy) : base("mixed") { if (copy) x = y; }
             public Failure(string message, out int x) : base(message) { x = 1; }
         }
         """;
@@ -47,6 +48,7 @@ public sealed class SourceConstructorReferenceTests
 
     [TestCase("int Target() { int x = 0; new Failure(ref x); return x; }")]
     [TestCase("int Target(int a, int b) { new Failure(ref a, ref b); return a + b; }")]
+    [TestCase("int Target(int a, int b) { new Failure(ref a, in b, true); return a; }")]
     [TestCase("int Target() { new Failure(\"message\", out var x); return x; }")]
     [TestCase("int Target() { int x = 0; try { new Failure(ref x); } catch { return x; } return x; }")]
     public void WritesToLocalStorageSurviveConstructorControlFlow(string member)
@@ -59,6 +61,7 @@ public sealed class SourceConstructorReferenceTests
     }
 
     [TestCase("object Target(int x) => new Failure(ref x, ref x);")]
+    [TestCase("object Target(int x) => new Failure(ref x, in x, true);")]
     [TestCase("object Target(int[] xs) => new Failure(ref xs[0]);")]
     public void UnsupportedAddressesAreNotCopiedIntoTemporaryStorage(string member)
     {
