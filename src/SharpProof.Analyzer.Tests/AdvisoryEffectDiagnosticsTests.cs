@@ -7,6 +7,7 @@ namespace SharpProof.Analyzer.Test;
 public sealed class AdvisoryEffectDiagnosticsTests
 {
     [TestCase("[ZeroAllocations]", "var box = new object(); return x;", "SP0045", "'new object()' may allocate")]
+    [TestCase("[ZeroAllocations]", "dynamic value = x; return (int)value;", "SP0045", "'x' may allocate")]
     [TestCase("[DoesNotThrow]", "return 10 / x;", "SP0046", "System.DivideByZeroException")]
     [TestCase("[EnforcePure]", "State = x; return x;", "SP0002", "")]
     [TestCase("[AllowedCapabilities(SharpProofCapability.None)]", "lock (gate) { } return x;", "SP0016", "Synchronization")]
