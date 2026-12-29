@@ -13,6 +13,48 @@ namespace SharpProof.Worker.Test;
 public sealed class CompilerTotalCallableArtifactTests
 {
     [Test]
+    public void ChainedOpaqueCallOutcomesSurviveRoundTrip()
+    {
+        var preparation = RoundTrip(
+            """
+            using SharpProof.Attributes;
+            public static class Subject
+            {
+                [ZeroAllocations]
+                public static string Root(string input) => input.Trim().ToLower();
+            }
+            """
+        );
+        var program = preparation.Total!.Program;
+        var outcome = program.Blocks.SelectMany(block => block.Instructions).OfType<IrHavocInstruction>()
+            .Single(havoc => havoc.Variables.Length == 2);
+        Assert.That(program.Factory.GetVariableInfo(outcome.Variables[0]).Type, Is.EqualTo(program.Factory.BooleanType));
+        Assert.That(program.Factory.GetVariableInfo(outcome.Variables[1]).Type, Is.EqualTo(program.Factory.StringType));
+    }
+
+    [Test]
+    public void TwoLocalChoicesWithoutACallRemainInvalid()
+    {
+        var factory = new IrFactory();
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        var done = builder.CreateBlock();
+        var operation = factory.CreateOperation();
+        var flag = factory.CreateVariable("flag", factory.BooleanType);
+        var value = factory.CreateVariable("value", factory.StringType);
+        builder.Havoc(entry, operation, IrHavocKind.Variables, flag, value);
+        builder.Branch(entry, operation, factory.Variable(flag), done, done);
+        builder.Return(done, operation);
+        var preparation = new CompilerTotalCallablePreparation("M:Subject.Root", builder.Build(), [], null, []);
+        var dto = CompilerTotalCallableArtifactCodec.Encode(preparation)!;
+        var failure = Assert.Throws<InvalidDataException>(
+            new Action(() => CompilerTotalCallableArtifactCodec.DecodeShadowBody(
+                preparation.CallableId, dto, TestContext.CurrentContext.CancellationToken))
+        );
+        Assert.That(failure!.Message, Is.EqualTo("The Total source program contains unsupported executable evidence."));
+    }
+
+    [Test]
     public void AbsentOptionalTotalArtifactsProduceNoPreparation()
     {
         Assert.That(CompilerTotalCallableArtifactCodec.Decode(null, null!, default, TestContext.CurrentContext.CancellationToken), Is.Null);

@@ -700,10 +700,11 @@ internal static class CompilerTotalCallableArtifactCodec
         var resultType = result is { } variable ? program.Factory.GetVariableInfo(variable).Type : (IrTypeId?)null;
         foreach (var block in program.Blocks)
         {
-            foreach (var instruction in block.Instructions)
+            for (var index = 0; index < block.Instructions.Length; index++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                Require(IsSourceInstruction(instruction, result, parameters),
+                var instruction = block.Instructions[index];
+                Require(IsSourceInstruction(program.Factory, block, index, result, parameters),
                     "The Total source program contains unsupported executable evidence.");
                 if (instruction is IrReturnInstruction { Value: not null } returned)
                 {
@@ -757,23 +758,46 @@ internal static class CompilerTotalCallableArtifactCodec
         }
     }
 
-    private static bool IsSourceInstruction(IrInstruction instruction, IrVarId? result,
+    private static bool IsSourceInstruction(IrFactory factory, IrBasicBlock block, int index, IrVarId? result,
         IEnumerable<CompilerTotalParameter> parameters)
     {
+        var instruction = block.Instructions[index];
         if (instruction is IrHavocInstruction havoc)
         {
             if (havoc.HavocKind == IrHavocKind.Memory)
             { return havoc.Origin == IrHavocOrigin.Approximation && havoc.Variables.IsEmpty; }
             return havoc.HavocKind == IrHavocKind.Variables && havoc.Origin == IrHavocOrigin.Approximation &&
-                havoc.Variables.Length == 1 &&
-                havoc.Variables[0] != result && !parameters.Any(parameter => havoc.Variables[0] == parameter.Entry ||
-                    havoc.Variables[0] == parameter.Current || havoc.Variables[0] == parameter.Old);
+                (havoc.Variables.Length == 1 || IsCallOutcome(factory, block, index, havoc)) &&
+                havoc.Variables.All(variable => variable != result && !parameters.Any(parameter =>
+                    variable == parameter.Entry || variable == parameter.Current || variable == parameter.Old));
         }
         if (instruction is IrCallInstruction call)
         { return call.Receiver == null && call.Target == null; }
         return instruction.Kind is IrInstructionKind.Allocate or IrInstructionKind.Write or IrInstructionKind.Lock or IrInstructionKind.Assign or
             IrInstructionKind.Branch or IrInstructionKind.Goto or IrInstructionKind.Return or IrInstructionKind.Throw or
             IrInstructionKind.ExceptionalExit or IrInstructionKind.Assume;
+    }
+
+    // An opaque receiver call may forget its throw flag and return value together.
+    // Both remain local temporaries. The branch must immediately test that flag.
+    private static bool IsCallOutcome(IrFactory factory, IrBasicBlock block, int index, IrHavocInstruction havoc)
+    {
+        if (havoc.Variables.Length != 2 || index != block.Instructions.Length - 2 ||
+            block.Terminator is not IrBranchInstruction { Condition: IrVariableTerm flag } ||
+            flag.Variable != havoc.Variables[0] || flag.Type != factory.BooleanType)
+        { return false; }
+        // Aliased inputs may have been invalidated between the call and its outcome.
+        var previous = index - 1;
+        while (previous > 0 &&
+            block.Instructions[previous] is IrAssignInstruction { Value: IrVariableTerm assigned } assignment &&
+            block.Instructions[previous - 1] is IrHavocInstruction { Variables.Length: 1 } forgotten &&
+            forgotten.Variables[0] == assigned.Variable && forgotten.Operation == assignment.Operation)
+        { previous -= 2; }
+        return previous >= 0 && block.Instructions[previous] is IrCallInstruction { Target: null, Receiver: null } call &&
+            (previous == index - 1 || block.Instructions[index - 1].Operation == call.Operation) &&
+            IrOpaqueCallSite.IsOpaqueCall(factory, call.Operation) &&
+            (IrOpaqueCallSite.Effects(factory, call.Operation) & IrOpaqueCallEffects.Throws) != 0 &&
+            factory.GetVariableInfo(havoc.Variables[1]).Type == factory.GetMemberInfo(call.Member).ReturnType;
     }
 
     private static void ValidateBodyAbstraction(IrProgram program, IrVarId? result,
@@ -839,7 +863,7 @@ internal static class CompilerTotalCallableArtifactCodec
             foreach (var instruction in block.Instructions)
             {
                 Spend();
-                Require(IsSourceInstruction(instruction, result, parameters),
+                Require(IsSourceInstruction(program.Factory, block, ordinal, result, parameters),
                     "The Total source program contains unsupported executable evidence.");
                 if (instruction is IrReturnInstruction returned)
                 { Require(returned.Value?.Type == resultType, "The Total return type disagrees with its canonical result."); }
