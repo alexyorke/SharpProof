@@ -1412,6 +1412,11 @@ internal sealed partial class RoslynTotalProgramLowerer
                 _calls.RestoreTotalSpent(totalBefore);
             }
             var discarded = externalFilterSearch && detached || !trial.Value.Result.IsExact || !HasRoomFor(trial.Value.Result.Program);
+            if (canMemoizeUnlowerable && discarded && !sawRecursion &&
+                (trial.Value.Result.ConstructionLimitExceeded || _calls.CalleeRanOut || !HasRoomFor(trial.Value.Result.Program)))
+            {
+                _calls.MarkSessionUnexpandable(callee.Target, callee.Receiver != null);
+            }
             if (discarded || externalFilterSearch)
             { _calls.DiscardExpansion(poolMark); }
             if (discarded &&

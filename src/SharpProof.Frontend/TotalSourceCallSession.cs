@@ -495,7 +495,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         if (!_capturedStorage.TryGetValue(owner, out var captures))
         {
             captures = AnonymousFunctionCreation.OwnerCapturedStorage(owner, _compilation, spend, cancellationToken);
-            _capturedStorage.Add(owner, captures);
+            if (!captures.IsDefault)
+            { _capturedStorage.Add(owner, captures); }
         }
         return captures;
     }
@@ -956,7 +957,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             { return false; }
         }
         var iterator = false;
-        if (primaryConstructor || autoAccessor || _iterators.TryGetValue(method.OriginalDefinition, out iterator))
+        if (primaryConstructor || autoAccessor || unexpanded && !CanBeIterator(method) || _iterators.TryGetValue(method.OriginalDefinition, out iterator))
         {
             if (!Spend())
             { return false; }
@@ -1494,17 +1495,43 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return eligible;
     }
 
+    private static bool CanBeIterator(IMethodSymbol method)
+    {
+        if (method.ReturnsVoid || method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.LocalFunction) ||
+            method.ReturnType is not INamedTypeSymbol { TypeKind: TypeKind.Interface } returnType)
+        { return false; }
+        return returnType.OriginalDefinition.SpecialType is
+            SpecialType.System_Collections_IEnumerable or
+            SpecialType.System_Collections_IEnumerator or
+            SpecialType.System_Collections_Generic_IEnumerable_T or
+            SpecialType.System_Collections_Generic_IEnumerator_T ||
+            returnType.Arity == 1 && returnType.Name is "IAsyncEnumerable" or "IAsyncEnumerator" &&
+            returnType.ContainingNamespace is
+            {
+                Name: "Generic",
+                ContainingNamespace:
+                {
+                    Name: "Collections",
+                    ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
+                }
+            };
+    }
+
     private bool TryCheckTypeInitialization(INamedTypeSymbol type, out bool eligible)
     {
         eligible = false;
         for (var current = type; current != null; current = current.ContainingType)
         {
+            if (current.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared))
+            {
+                if (!Spend())
+                { return false; }
+                return true;
+            }
             foreach (var member in current.GetMembers())
             {
                 if (!Spend())
                 { return false; }
-                if (member is IMethodSymbol { MethodKind: MethodKind.StaticConstructor, IsImplicitlyDeclared: false })
-                { return true; }
                 if (!member.IsStatic || member is IFieldSymbol { IsConst: true })
                 { continue; }
                 foreach (var reference in member.DeclaringSyntaxReferences)
