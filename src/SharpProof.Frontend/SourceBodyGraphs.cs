@@ -117,7 +117,6 @@ internal static class SourceBodyGraphs
         { return null; }
         if (Captures(operation, operation.Symbol, cancellationToken) &&
             (context is not { AdmitsAnonymousFunction: true } ||
-                !checkExpressionTree && IsInExpressionTree(anonymous, model, cancellationToken) ||
                 !BindStableInputs(operation, operation.Symbol, model, context, cancellationToken)))
         { return null; }
         IOperation root = operation;
@@ -206,7 +205,9 @@ internal static class SourceBodyGraphs
         static bool IsInputType(ITypeSymbol type)
         {
             return CSharpOperationSemantics.IsScalar(type) || CSharpOperationSemantics.IsReferenceDomain(type) ||
-                CSharpOperationSemantics.IsFloatingPoint(type);
+                CSharpOperationSemantics.IsFloatingPoint(type) ||
+                type is INamedTypeSymbol
+                    { IsUnmanagedType: true, IsRefLikeType: false, IsReadOnly: true, DeclaringSyntaxReferences.IsEmpty: true };
         }
     }
 

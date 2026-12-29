@@ -10,6 +10,33 @@ namespace SharpProof.Frontend.Test;
 public sealed class QuotedLambdaBodyTests
 {
     [Test]
+    public async Task AQuotedProjectionReceivesItsEnclosingInputWhenInvoked()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "System.Linq.Expressions.Expression<System.Func<int, int>> Target(int offset) => value => value * 10 + offset;"
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var lambda = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var method = SourceBodyGraphs.BodySymbol(lambda, model, token)!;
+        var context = new TotalLoweringContext(subject.Factory, method) { Compilation = subject.Compilation, AdmitsAnonymousFunction = true };
+
+        Assert.That(SourceBodyGraphs.CreateGraph(lambda, method, model, token, standaloneContext: context), Is.Null);
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, checkExpressionTree: false, standaloneContext: context);
+        Assert.That(graph, Is.Not.Null);
+        Assert.That(context.EntryVariables.Distinct().Count(), Is.EqualTo(2));
+        var projection = RoslynProgramLowering.LowerCandidate(graph!, context);
+        Assert.That(projection.IsExact, Is.True);
+        var inputs = ImmutableDictionaryCapture.Create(context.Inputs, binding => binding.Entry,
+            binding => subject.Value(binding.Entry, binding == context.Inputs[0] ? 3 : 7));
+        var result = new IrProgramInterpreter(subject.Factory).Execute(projection.Program, inputs);
+        var compiled = ((Expression<Func<int, int>>)subject.Invoke([7])!).Compile();
+        Assert.That(result.ConsumedApproximation, Is.False);
+        Assert.That(result.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(compiled(3))));
+    }
+
+    [Test]
     public async Task ReadingTheProjectedMemberIsDeferredUntilInvocation()
     {
         using var subject = TypedProgramSubject.Create("System.Linq.Expressions.Expression<System.Func<string, int>> Target() => text => text.Length;");

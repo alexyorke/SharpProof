@@ -2368,16 +2368,22 @@ public sealed class BlockerCensusTests
     [TestCase("public static Expression<Func<Uri, string>> M() => u => u.Host;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<Row, object>> M() => row => new { row.Count, row.Name };", "(lowers exactly)")]
     [TestCase("public static Expression<Func<Row, Row>> M() => row => new Row { Name = row.Name, Count = row.Count };", "(lowers exactly)")]
-    [TestCase("public static Expression<Func<Row, object>> M(int k) => row => new { row.Count, k };", "UnsupportedCallable: expression tree")]
+    [TestCase("public static Expression<Func<Row, object>> M(int k) => row => new { row.Count, k };", "(lowers exactly)")]
     [TestCase("public static Expression<Func<Row, bool>> M() => row => row.Count > 0;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<Row, long>> M() => row => row.Count;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<Row, string>> M() => row => row.Count > 0 ? row.Name : \"\";", "(lowers exactly)")]
     [TestCase("public static Expression<Func<Row, bool>> M() => row => row.Parent != null;", "(lowers exactly)")]
-    [TestCase("public static Expression<Func<Row, string>> M(Row owner) => row => owner.Name;", "UnsupportedCallable: expression tree")]
+    [TestCase("public static Expression<Func<Row, string>> M(Row owner) => row => owner.Name;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<Row, int>> M() => row => row.Mutating;", "UnsupportedCallable: expression tree")]
     [TestCase("public static Expression<Func<int, bool>> M() => x => Probe(x);", "UnsupportedCallable: expression tree")]
-    [TestCase("public static Expression<Func<int, bool>> M(int n) => x => x > n;", "UnsupportedCallable: expression tree")]
+    [TestCase("public static Expression<Func<int, bool>> M(int n) => x => x > n;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<int, bool>> M() => x => x != 0 && 100 / x > 1;", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, bool>> M(Guid key) => row => row.Tag == key;", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, bool>> M() { int n = 3; return row => row.Count > n; }", "(lowers exactly)")]
+    [TestCase(
+        "public static Expression<Func<int, bool>> M(int n) { n++; return x => x > n; }",
+        "UnsupportedCallable: captures state or nests a function"
+    )]
     [TestCase("public static Expression<Func<int, bool>> M() => x => !(x > 0);", "(lowers exactly)")]
     [TestCase("public static Expression<Func<int, int>> M() => x => checked(x + 1);", "(lowers exactly)")]
     [TestCase("public static Expression<Func<long, long>> M() => x => -x;", "(lowers exactly)")]
@@ -2386,7 +2392,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static Expression<Func<int?, bool>> M() => x => x > 0;", "UnsupportedCallable: expression tree")]
     [TestCase(
         "public static int M(string s) { Expression<Func<int, bool>> e = x => x > s.Length; return s.Length; }",
-        "UnsupportedCallable: expression tree"
+        "(lowers exactly)"
     )]
     [TestCase(
         "public static int M() { Expression<Func<int, bool>> e = x => x > 1; return __refvalue(__makeref(e), int); }",
