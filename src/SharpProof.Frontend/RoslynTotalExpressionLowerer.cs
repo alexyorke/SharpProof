@@ -1316,7 +1316,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         else if (nesting < 256 && current is IInterpolatedStringOperation { ConstantValue.HasValue: false } interpolated &&
             CSharpOperationSemantics.StringOnlyInterpolationOperands(interpolated) is { IsDefault: false } operands)
         {
-            var handled = interpolated.Parts.Length > 4;
+            // With no handler, Roslyn splices even long string-only interpolations
+            // into the surrounding concatenation and checks its length at the end.
+            var handled = interpolated.Parts.Length > 4 && !LacksInterpolationHandler(interpolated);
             foreach (var operand in operands)
             { handled |= CollectSplicedOperands(operand, nesting + 1, leaves); }
             return handled;
@@ -1333,8 +1335,18 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         RepositoryParameterGuard.RequireInitialized(leaves.IsDefault, nameof(leaves), "Array must be initialized.");
         if (handled && HasSourceHandler(_context.Compilation ?? operation.SemanticModel?.Compilation))
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
+        var checkedThrough = -1;
         if (handled && leaves.Skip(2).Any(HasHoistedValue))
-        { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
+        {
+            if (operation is not IInterpolatedStringOperation interpolation ||
+                CSharpOperationSemantics.StringOnlyInterpolationOperands(interpolation) is not { IsDefault: false } parts ||
+                !leaves.SequenceEqual(parts))
+            { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
+            checkedThrough = LastHoistedPart(interpolation);
+            if (!CanPlanStringPrefix(interpolation, checkedThrough) ||
+                !interpolation.Parts.Take(checkedThrough).OfType<IInterpolationOperation>().All(IsAppended))
+            { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
+        }
         var operands = ImmutableArray.CreateBuilder<IrTerm>();
         var constant = ImmutableArray.CreateBuilder<string>();
         if (prefix != null)
@@ -1342,7 +1354,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         for (var index = 0; index < leaves.Length; index++)
         {
             var leaf = leaves[index];
-            if (handled && index >= 2 && !leaf.ConstantValue.HasValue &&
+            if (handled && index >= 2 && index > checkedThrough && !leaf.ConstantValue.HasValue &&
                 leaf is not (IParameterReferenceOperation or ILocalReferenceOperation))
             {
                 FlushConstant();
