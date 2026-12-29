@@ -487,8 +487,8 @@ public sealed class StaticFieldLoweringTests
 
     [TestCase("int Target() { return BeforeFieldInit.Value; }", false)]
     [TestCase("int Target(bool flag) => Selector.Choose(flag);", false)]
-    [TestCase("int Target(bool flag) => Selector.Sometimes(flag);", true)]
-    [TestCase("int Target() => Selector.AfterWrite();", true)]
+    [TestCase("int Target(int[] a, bool flag) { int n = a[0]; return n + Selector.Sometimes(flag); }", true)]
+    [TestCase("int Target(int[] a) { int n = a[0]; return n + Selector.AfterWrite(); }", true)]
     [TestCase("int Target() { System.Console.WriteLine(); return Selector.Get(); }", true)]
     [TestCase("bool flag; public static int Target() => Selector.Choose(flag);", true)]
     [TestCase("int Target() => Selector.Choose(System.Environment.UserInteractive);", true)]

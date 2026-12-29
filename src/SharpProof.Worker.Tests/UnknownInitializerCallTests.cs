@@ -34,6 +34,7 @@ public sealed class UnknownInitializerCallTests
 
     [TestCase("Explicit.Run(); return 1;")]
     [TestCase("FieldsOnly.Run(); return 1;")]
+    [TestCase("FieldsOnly.Read(); return 1;")]
     [TestCase("var value = FieldsOnly.s_start; return 1;")]
     [TestCase("_ = new FieldsOnly(); return 1;")]
     [TestCase("var item = new FieldsOnly(5); return 1;")]
@@ -55,6 +56,8 @@ public sealed class UnknownInitializerCallTests
     [TestCase("int before = b.Value; _ = new FieldsOnly(); return before == b.Value ? 1 : 0;")]
     [TestCase("int before = b.Value; var v = Explicit.AutoValue; return before == b.Value ? 1 : 0;")]
     [TestCase("return Explicit.One();")]
+    [TestCase("return FieldsOnly.Read();")]
+    [TestCase("FieldsOnly.Read(); return b.Value;")]
     [TestCase("return FieldsOnly.s_start;")]
     [TestCase("int before = b.Value; var value = FieldsOnly.s_start; return before == b.Value ? 1 : 0;")]
     [TestCase("var task = Explicit.RunAsync(); return task == null ? 0 : 1;")]
@@ -72,6 +75,7 @@ public sealed class UnknownInitializerCallTests
     // The runtime may run a beforefieldinit initializer before the constructor
     // that first needs it, and so before anything the caller did earlier.
     [TestCase("int before = b.Value; _ = new FieldsOnly(); return before;")]
+    [TestCase("int before = b.Value; _ = FieldsOnly.Read(); return before;")]
     [TestCase("int before = b.Value; var item = new FieldsOnly(0); return before;")]
     [TestCase("int before = b.Value; if (before == 1) { _ = new FieldsOnly(); } return before;")]
     [TestCase("int before = 0; _ = new FieldsOnly(before = b.Value); return before;")]
@@ -86,7 +90,7 @@ public sealed class UnknownInitializerCallTests
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
-    [TestCase("FieldsOnly.Read(); return 1;")]
+    [TestCase("int before = b.Value; FieldsOnly.Read(); return 1;")]
     [TestCase("var x = Explicit.Positive(1); return 1;")]
     [TestCase("Explicit.AttributedValue = 1; return 1;")]
     public async Task OtherCallsIntoSuchTypesStayUnsupported(string body)

@@ -844,7 +844,7 @@ public sealed class AsyncLoweringTests
     public void AwaitedStaticMethodsRequireAnIndependentInitializer(string task, string access, bool admitted)
     {
         using var subject = TypedProgramSubject.Create(
-            "async System.Threading.Tasks.Task<string> Target(System.Func<string> create) { return await Helpers.Use(create).ConfigureAwait(false); }",
+            "async System.Threading.Tasks.Task<string> Target(int[] values, System.Func<string> create) { _ = values[0]; return await Helpers.Use(create).ConfigureAwait(false); }",
             "public static class Helpers { static readonly int State = System.Environment.TickCount; public static async System.Threading.Tasks."
                 + task + "<T> Use<T>(System.Func<T> factory) { await System.Threading.Tasks.Task.Yield(); "
                 + access + " return factory(); } }",
@@ -862,6 +862,8 @@ public sealed class AsyncLoweringTests
     }
 
     [TestCase("return await Helper.Read(key);", true)]
+    [TestCase("return await Helper.Read(key + 1);", true)]
+    [TestCase("return await Helper.ReadText(text);", true)]
     [TestCase("var item = await Helper.Read(key).ConfigureAwait(false); return item;", true)]
     [TestCase("return await Helper.Read(1);", true)]
     [TestCase("return await Helper.Read(values[0]);", false)]
@@ -870,7 +872,7 @@ public sealed class AsyncLoweringTests
     public void ALeadingAwaitCanIncludeImplicitInitialization(string body, bool admitted)
     {
         using var subject = TypedProgramSubject.Create(
-            "async System.Threading.Tasks.Task<int> Target(int key, int[] values) { " + body + " }",
+            "async System.Threading.Tasks.Task<int> Target(int key, string text, int[] values) { " + body + " }",
             """
             public static class Helper
             {
@@ -879,6 +881,11 @@ public sealed class AsyncLoweringTests
                 {
                     await System.Threading.Tasks.Task.Yield();
                     return State + key;
+                }
+                public static async System.Threading.Tasks.Task<int> ReadText(string text)
+                {
+                    await System.Threading.Tasks.Task.Yield();
+                    return State + text.Length;
                 }
             }
             """,
