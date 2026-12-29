@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <!-- The code-fix package owns the SharpProof.HmInference ID; restore rejects duplicates. -->
+    <PackageId>SharpProof.HmInference.Cli</PackageId>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../SharpProof.HmInference.Core/SharpProof.HmInference.Core.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
+    <PackageReference Include="Microsoft.CodeAnalysis.VisualBasic.Workspaces" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" />
+    <PackageReference Include="Microsoft.Build.Locator" />
+    <PackageReference Include="Microsoft.NET.StringTools" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Build" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Build.Framework" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Build.Tasks.Core" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Build.Utilities.Core" ExcludeAssets="runtime" PrivateAssets="all" />
+    <ProjectReference Include="../SharpProof.HmInference.Analyzer/SharpProof.HmInference.Analyzer.csproj" />
+    <ProjectReference Include="../SharpProof.HmInference.CodeFixes/SharpProof.HmInference.CodeFixes.csproj" />
+    <Compile Remove="IndirectStorage.cs;PartialContracts.cs;PartialMethods.cs;AliasImports.cs;DynamicOperations.cs;CallerRefinement.cs;VariantConstraints.cs;LegacyBuilderLayouts.cs;LocalBuilderLayouts.cs;NestedBuilderLayouts.cs;BuilderLayouts.cs;DependentConstraints.cs;ConstraintNormalization.cs;Pinning.cs;UnsafeInference.cs;Resources.cs;Interpolation.cs;UserOperators.cs;CollectionExpressions.cs;NominalTypes.cs;NamedTypeShapes.cs;MemberBindings.cs;EnumerationProtocols.cs;Patterns.cs;ArgumentConversions.cs;AsyncBuilders.cs;Deconstruction.cs;Enumeration.cs;QueryInference.cs;DelegateInference.cs;ConstraintRules.cs;StructuredFlow.cs;NullableAsync.cs;Inference.cs;RecursiveGroups.cs;CSharpTypes.cs;Types.cs;HmInferenceAnalyzer.cs;HmCore.cs" />
+    <None Update="Samples/*.cs.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
