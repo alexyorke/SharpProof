@@ -1096,7 +1096,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return userConversionCall; }
         if (depth < 256 && SourceOperator != null && operation is IBinaryOperation
             {
-                OperatorMethod: { DeclaringSyntaxReferences.IsEmpty: false } sourceBinary, IsLifted: false,
+                OperatorMethod: { DeclaringSyntaxReferences.IsEmpty: false } sourceBinary,
                 OperatorKind: not (BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr)
             } binaryOperator &&
             SourceOperator(operation, sourceBinary, [binaryOperator.LeftOperand, binaryOperator.RightOperand], block, depth) is { } sourceBinaryCall)
@@ -3200,7 +3200,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             operation.OutConversion is { Exists: true, IsIdentity: false } ||
             method.MethodKind != MethodKind.UserDefinedOperator || !method.IsStatic || method.IsAbstract || method.IsVirtual ||
             method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Length != 2 ||
-            method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
+            method.Parameters.Any(static parameter => parameter.RefKind is not (RefKind.None or RefKind.In)) ||
             !SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, operation.Target.Type) ||
             !SymbolEqualityComparer.Default.Equals(method.Parameters[1].Type, operation.Value.Type) ||
             !SymbolEqualityComparer.Default.Equals(method.ReturnType, operation.Target.Type))
