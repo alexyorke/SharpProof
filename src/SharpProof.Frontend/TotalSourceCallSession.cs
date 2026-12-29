@@ -925,7 +925,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             method.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) &&
             (!contractOnly || unexpanded && HasNoBeforeFieldInitStaticAccess(method, declaration));
         var beforeFieldInitStatic = mayInitialize && !unknownInitializer && !coversInitializer && UnknownInitializerCalls &&
-            method.IsStatic && method.MethodKind == MethodKind.Ordinary && !method.IsAsync && (!contractOnly || unexpanded) &&
+            method.IsStatic && method.MethodKind == MethodKind.Ordinary && (!method.IsAsync || opaqueAwait) && (!contractOnly || unexpanded) &&
             HasNoExplicitStaticConstructor(method.ContainingType) &&
             HasNoBeforeFieldInitStaticAccess(method, declaration);
         if (unknownInitializer ? !mayInitialize :
@@ -1211,6 +1211,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     deconstruction.Value.Type is INamedTypeSymbol { IsTupleType: true },
                 IImplicitIndexerReferenceOperation implicitIndexer =>
                     IsSafeMember(implicitIndexer.LengthSymbol) && IsSafeMember(implicitIndexer.IndexerSymbol),
+                // CheckBody visits the local body as well. A synchronous helper inside
+                // the awaited method introduces no new initializer on its own.
+                ILocalFunctionOperation { Symbol: { IsAsync: false, IsExtern: false, IsStatic: false,
+                    ContainingSymbol: IMethodSymbol { IsAsync: true, MethodKind: MethodKind.Ordinary } } } => true,
                 IAnonymousFunctionOperation or ILocalFunctionOperation or ICollectionExpressionOperation or
                     ITypeParameterObjectCreationOperation or ITranslatedQueryOperation or
                     IDynamicInvocationOperation or IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation or

@@ -795,6 +795,32 @@ public sealed class AsyncLoweringTests
         Assert.That(OpaqueMembers(subject, lowering), Has.None.EqualTo("await"));
     }
 
+    [TestCase("Task", "", true)]
+    [TestCase("ValueTask", "", true)]
+    [TestCase("Task", "_ = State;", false)]
+    [TestCase("ValueTask", "_ = State;", false)]
+    [TestCase("ValueTask", "void Refresh() { _ = factory(); } Refresh();", true)]
+    [TestCase("ValueTask", "void Refresh() { _ = State; } Refresh();", false)]
+    public void AwaitedStaticMethodsRequireAnIndependentInitializer(string task, string access, bool admitted)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<string> Target(System.Func<string> create) { return await Helpers.Use(create).ConfigureAwait(false); }",
+            "public static class Helpers { static readonly int State = System.Environment.TickCount; public static async System.Threading.Tasks."
+                + task + "<T> Use<T>(System.Func<T> factory) { await System.Threading.Tasks.Task.Yield(); "
+                + access + " return factory(); } }",
+            admitsAsync: true,
+            admitsUnknownCalls: true
+        );
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var calls = OpaqueMembers(subject, lowering);
+            Assert.That(calls.Any(name => name.Contains("Use", StringComparison.Ordinal)), Is.True);
+            Assert.That(calls, Does.Contain("await"));
+        }
+    }
+
     [TestCase("Run")]
     [TestCase("Read")]
     public async Task APoolingBuilderIsAdmittedOnlyAtItsOwnRoot(string name)

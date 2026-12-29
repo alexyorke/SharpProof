@@ -1604,6 +1604,40 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
+    [Test]
+    public void AwaitedFactoryCanHaveAnUnrelatedStaticInitializer()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System;
+            using System.Threading.Tasks;
+            public static class Helpers
+            {
+                private static readonly int Delay = Environment.TickCount;
+                public static async ValueTask<T> Create<T>(Func<T> factory) where T : class
+                {
+                    await Task.Yield();
+                    T result = null;
+                    Refresh();
+                    return result;
+
+                    void Refresh() { result = factory(); }
+                }
+            }
+            public interface IFactory { ValueTask<object> Create(); }
+            public sealed class Factory : IFactory
+            {
+                private object Build() => new object();
+                async ValueTask<object> IFactory.Create() => await Helpers.Create(Build).ConfigureAwait(false);
+            }
+            """
+        );
+        CompilationAssert.NoErrors(compilation);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
     [TestCase("class C { ~C() { } }", "(lowers exactly)")]
     [TestCase("class B { } class C : B { int value; ~C() => value = 1; }", "(lowers exactly)")]
     [TestCase("class C { ~C() { throw new System.Exception(); } }", "(lowers exactly)")]

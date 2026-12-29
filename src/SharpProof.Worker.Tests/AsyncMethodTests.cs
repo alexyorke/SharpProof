@@ -379,6 +379,20 @@ public sealed class AsyncMethodTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
+    [TestCase("Task")]
+    [TestCase("ValueTask")]
+    public async Task AwaitedMethodsWithAnUnrelatedInitializerStillHaveUnknownEffects(string task)
+    {
+        var result = await ResultAsync(
+            "[EnforcePure] public static async Task<int> M(int[] a) => await Helper.Write(a); "
+                + "private static class Helper { private static readonly int N = System.Environment.TickCount; public static async "
+                + task + "<int> Write(int[] a) { await Task.Yield(); return ++a[0]; } }",
+            requireTotal: true
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
     private static async Task<WorkerClaimResult> ResultAsync(string member, bool requireTotal = false, bool structReceiver = false)
     {
         ArgumentNullException.ThrowIfNull(member);
