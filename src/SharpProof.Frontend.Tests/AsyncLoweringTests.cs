@@ -31,7 +31,13 @@ public sealed class AsyncLoweringTests
                 return ++N;
             }
         }
-        public struct GenericCounter<T> { public T N; public async System.Threading.Tasks.Task Bump() { } }
+        public struct GenericCounter<T>
+        {
+            public T Item;
+            public int N;
+            public async System.Threading.Tasks.Task<int> Read() => N;
+            public async System.Threading.Tasks.Task Bump() { N++; }
+        }
         public static class Pooled
         {
             [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder))]
@@ -418,6 +424,7 @@ public sealed class AsyncLoweringTests
     [TestCase("Step")]
     [TestCase("Read")]
     [TestCase("StepAfterAwait")]
+    [TestCase("Fire")]
     public async Task AsyncStructRootsOwnTheirReceiverCopy(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -435,7 +442,16 @@ public sealed class AsyncLoweringTests
         var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);
         var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, default)!;
 
-        Assert.That(RoslynProgramLowering.LowerCandidate(graph, context).IsExact, Is.True);
+        var lowering = RoslynProgramLowering.LowerCandidate(graph, context);
+        Assert.That(lowering.IsExact, Is.True);
+        if (method.ReturnsVoid)
+        {
+            Assert.That(TotalLoweringContext.IsAdmittedAsync(method), Is.False);
+            Assert.That(
+                OpaqueMembers(subject, lowering),
+                Does.Contain("async-void-start").And.Contain("async-void-complete").And.Not.Contain("async-task")
+            );
+        }
     }
 
     [TestCase("await When((dynamic)input);", true, true)]
@@ -583,11 +599,35 @@ public sealed class AsyncLoweringTests
         Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
     }
 
-    [TestCase("Counter", "Fire")]
-    [TestCase("GenericCounter`1", "Bump")]
+    [TestCase("Read", true)]
+    [TestCase("Bump", false)]
+    public async Task UnmodeledAsyncStructRootsKeepReadsUnknownAndRefuseMutations(string name, bool exact)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", Helpers);
+        var method = subject.Compilation.GetTypeByMetadataName("GenericCounter`1")!.GetMembers(name).OfType<IMethodSymbol>().Single();
+        var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAsync = true };
+        context.ModelReceiver();
+        Assert.That(context.HasScalarSignature, Is.True);
+        Assert.That(context.Receiver, Is.Null);
+        Assert.That(TotalLoweringContext.IsAdmittedAsync(method), Is.False);
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        var declaration = await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(token);
+        var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);
+        var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, token)!;
+        var lowering = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.EqualTo(exact), lowering.Classification.Abstention.ToString());
+        if (exact)
+        {
+            var havocs = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrHavocInstruction>();
+            Assert.That(havocs.Any(static instruction => instruction.Origin == IrHavocOrigin.Approximation), Is.True);
+        }
+    }
+
     [TestCase("Pooled", "Override")]
     [TestCase("Pooled", "OverrideTask")]
-    public void AsyncMembersWithAnotherReceiverOrBuilderAreNotAdmitted(string type, string name)
+    public void AsyncMembersWithAnotherBuilderAreNotAdmitted(string type, string name)
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(name);

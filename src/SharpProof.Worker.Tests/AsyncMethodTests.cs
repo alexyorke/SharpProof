@@ -323,12 +323,14 @@ public sealed class AsyncMethodTests
     [TestCase("public int N; [EnforcePure] public async Task M() { N++; }", "Proven")]
     [TestCase("public int N; [EnforcePure] public async ValueTask<int> M() { await ValueTask.CompletedTask; return ++N; }", "Proven")]
     [TestCase("public Box Item; [EnforcePure] public async Task M() { Item.F++; }", "Unknown")]
+    [TestCase("public int N; [EnforcePure] public async void M() { N++; }", "Unknown")]
+    [TestCase("public int N; [DoesNotThrow] public async void M() { await Task.CompletedTask; N++; }", "Unknown")]
     public async Task AStructRootOwnsItsReceiverButSharesTheObjectsItHolds(string member, string outcome)
     {
         ArgumentNullException.ThrowIfNull(member);
         ArgumentNullException.ThrowIfNull(outcome);
 
-        var result = await ResultAsync(member, structReceiver: true);
+        var result = await ResultAsync(member, requireTotal: true, structReceiver: true);
 
         Assert.That(result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), result.Reason.ToString());
     }
