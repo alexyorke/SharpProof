@@ -519,12 +519,10 @@ public sealed class CorpusGateTests
         };
         await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(document), TestContext.CurrentContext.CancellationToken);
 
-        Assert.That(
-            (await Assert.ThrowsAsync<InvalidDataException>(
-                async () => await OpenSourceCorpusCatalog.LoadAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken)
-            ))!.Message,
-            Does.Contain(message)
+        var error = await Assert.ThrowsAsync<InvalidDataException>(
+            async () => await OpenSourceCorpusCatalog.LoadAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken)
         );
+        Assert.That(error!.Message, Does.Contain(message));
     }
 
     [Test]
