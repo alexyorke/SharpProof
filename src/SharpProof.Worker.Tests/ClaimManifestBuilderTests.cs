@@ -1058,9 +1058,9 @@ public sealed class ClaimManifestBuilderTests
         try
         {
             System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
-            var enUs = Build([("Ã¤.cs", definition), ("z.cs", implementation)]);
+            var enUs = Build([("ä.cs", definition), ("z.cs", implementation)]);
             System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("sv-SE");
-            var svSe = Build([("Ã¤.cs", definition), ("z.cs", implementation)]);
+            var svSe = Build([("ä.cs", definition), ("z.cs", implementation)]);
 
             Assert.That(
                 svSe.Manifest.Claims.Select(static claim => claim.ClaimId),

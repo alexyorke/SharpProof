@@ -19,6 +19,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[NonParallelizable]
 internal sealed partial class WorkerTests
 {
     [Test]
