@@ -817,8 +817,11 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (_context.Compilation is not { } compilation)
             { throw new RegionIncompleteException(detail: "static initializer model"); }
             var model = CompilationModelProvider.GetSemanticModel(compilation, clause.SyntaxTree);
-            var candidate = (property == null, model.GetOperation(clause, _cancellationToken), property);
-            if (!TryConstructionInitializerValue(owner, candidate, _cancellationToken, out var initializer) ||
+            var operation = model.GetOperation(clause, _cancellationToken);
+            var candidate = (property == null, operation, property);
+            if (!TryConstructionInitializerValue(owner, candidate, _cancellationToken, out var initializer) &&
+                (property?.PartialImplementationPart is not { } implementation ||
+                 !TryConstructionInitializerValue(owner, (false, operation, implementation), _cancellationToken, out initializer)) ||
                 !CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(initializer.Field))
             { throw new RegionIncompleteException(detail: "static initializer storage"); }
             var value = LowerConstructionValue(initializer.Value, block, 0);

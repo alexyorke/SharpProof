@@ -47,7 +47,16 @@ public sealed class StaticConstructorInitializerReplayTests
         );
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.ToString());
         var writes = new List<int>();
-        var options = new IrProgramReplayOptions(static _ => null)
+        var options = new IrProgramReplayOptions(request =>
+        {
+            var type = factory.GetVariableInfo(request.Variable).Type;
+            return factory.GetTypeInfo(type).Kind switch
+            {
+                IrTypeKind.Boolean => factory.CreateBooleanValue(false),
+                IrTypeKind.Integer => factory.CreateIntegerValue(type, 1L),
+                _ => factory.CreateNullValue(type)
+            };
+        })
         {
             WriteObserver = write =>
             {
@@ -98,7 +107,16 @@ public sealed class StaticConstructorInitializerReplayTests
 
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.ToString());
         var writes = new List<string>();
-        var options = new IrProgramReplayOptions(static _ => null)
+        var options = new IrProgramReplayOptions(request =>
+        {
+            var type = factory.GetVariableInfo(request.Variable).Type;
+            return factory.GetTypeInfo(type).Kind switch
+            {
+                IrTypeKind.Boolean => factory.CreateBooleanValue(false),
+                IrTypeKind.Integer => factory.CreateIntegerValue(type, 1L),
+                _ => factory.CreateNullValue(type)
+            };
+        })
         {
             WriteObserver = write =>
             {
