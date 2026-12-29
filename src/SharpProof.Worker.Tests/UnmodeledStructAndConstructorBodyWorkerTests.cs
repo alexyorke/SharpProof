@@ -29,12 +29,18 @@ internal sealed class UnmodeledStructAndConstructorBodyWorkerTests
     [TestCase(
         "public struct Positive { public double Scale; public int Count; "
             + "[AllowedExceptions(typeof(System.ArgumentException))] "
-            + "public Positive(int count, double scale) { if (count < 0) throw new System.ArgumentException(); Count = count; Scale = scale; } }",
+            + "public Positive(int count, double scale) { if (count < 0) throw new System.ArgumentException(\"negative\"); Count = count; Scale = scale; } }",
         WorkerClaimOutcome.Proven
     )]
     [TestCase(
         "public struct Positive { public double Scale; public int Count; "
-            + "[DoesNotThrow] public Positive(int count, double scale) { if (count < 0) throw new System.ArgumentException(); Count = count; Scale = scale; } }",
+            + "[AllowedExceptions(typeof(System.DivideByZeroException))] "
+            + "public Positive(int divisor, double scale) { Count = 100 / divisor; Scale = scale; } }",
+        WorkerClaimOutcome.Proven
+    )]
+    [TestCase(
+        "public struct Positive { public double Scale; public int Count; "
+            + "[DoesNotThrow] public Positive(int count, double scale) { if (count < 0) throw new System.ArgumentException(\"negative\"); Count = count; Scale = scale; } }",
         WorkerClaimOutcome.Refuted
     )]
     [TestCase(
