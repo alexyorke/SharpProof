@@ -136,7 +136,8 @@ public sealed class DestructorBaseFinalizerLoweringTests
                     var line = factory.GetOperationInfo(write.Operation).SourceSpan!.Line;
                     trace.Add("write:" + line);
                 }
-                else if (instruction is IrCallInstruction)
+                else if (instruction is IrCallInstruction call &&
+                    factory.GetString(factory.GetMemberInfo(call.Member).Name).Contains("base-finalizer", StringComparison.Ordinal))
                 {
                     trace.Add("base-finalizer");
                 }

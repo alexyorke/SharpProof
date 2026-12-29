@@ -26,30 +26,36 @@ internal static class SourceBodyGraphs
             if (!member.IsStatic || member.IsImplicitlyDeclared ||
                 member is not (IFieldSymbol { IsConst: false } or IPropertySymbol or IEventSymbol))
             { continue; }
-            // The implementing declaration carries any initializer on a partial property or event.
-            if (member is IPropertySymbol { PartialImplementationPart: { } propertyImplementation })
+            if (member is IPropertySymbol { PartialDefinitionPart: not null } or
+                IEventSymbol { PartialDefinitionPart: not null })
+            { continue; }
+            ISymbol? partialImplementation = member switch
             {
-                if (HasMemberInitializer(member, cancellationToken) ||
-                    !members.Contains(propertyImplementation, SymbolEqualityComparer.Default))
-                { return default; }
-                continue;
-            }
-            if (member is IEventSymbol { PartialImplementationPart: { } eventImplementation })
+                IPropertySymbol { PartialImplementationPart: { } propertyImplementation } => propertyImplementation,
+                IEventSymbol { PartialImplementationPart: { } eventImplementation } => eventImplementation,
+                _ => null
+            };
+            var foundForMember = false;
+            if (!Collect(member, ref foundForMember) ||
+                partialImplementation != null && !Collect(partialImplementation, ref foundForMember))
+            { return default; }
+
+            bool Collect(ISymbol source, ref bool found)
             {
-                if (HasMemberInitializer(member, cancellationToken) ||
-                    !members.Contains(eventImplementation, SymbolEqualityComparer.Default))
-                { return default; }
-                continue;
-            }
-            foreach (var reference in member.DeclaringSyntaxReferences)
-            {
-                var clause = MemberInitializer(reference.GetSyntax(cancellationToken));
-                if (clause == null)
-                { continue; }
-                var container = clause.FirstAncestorOrSelf<TypeDeclarationSyntax>();
-                if (container == null || !parts.TryGetValue(container, out var part))
-                { return default; }
-                clauses.Add((part, member as IPropertySymbol, clause));
+                foreach (var reference in source.DeclaringSyntaxReferences)
+                {
+                    var clause = MemberInitializer(reference.GetSyntax(cancellationToken));
+                    if (clause == null)
+                    { continue; }
+                    if (partialImplementation != null && found)
+                    { return false; }
+                    var container = clause.FirstAncestorOrSelf<TypeDeclarationSyntax>();
+                    if (container == null || !parts.TryGetValue(container, out var part))
+                    { return false; }
+                    clauses.Add((part, member as IPropertySymbol, clause));
+                    found = true;
+                }
+                return true;
             }
         }
         return [.. clauses.OrderBy(static item => item.Part).ThenBy(static item => item.Clause.SpanStart)
@@ -61,16 +67,6 @@ internal static class SourceBodyGraphs
             PropertyDeclarationSyntax property => property.Initializer,
             _ => null
         };
-
-        static bool HasMemberInitializer(ISymbol symbol, CancellationToken token)
-        {
-            foreach (var reference in symbol.DeclaringSyntaxReferences)
-            {
-                if (MemberInitializer(reference.GetSyntax(token)) != null)
-                { return true; }
-            }
-            return false;
-        }
     }
 
     internal static bool IsBodyDeclaration(SyntaxNode? declaration)

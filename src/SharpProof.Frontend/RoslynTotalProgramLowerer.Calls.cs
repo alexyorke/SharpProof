@@ -1009,10 +1009,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         else
         {
             if (candidate.Property is not { } symbol || candidate.Operation is not IPropertyInitializerOperation initializer ||
-                type.GetMembers().OfType<IFieldSymbol>().FirstOrDefault(field =>
-                    SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, symbol) ||
-                    symbol.PartialDefinitionPart != null &&
-                        SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, symbol.PartialDefinitionPart)) is not { } backing)
+                type.GetMembers().OfType<IFieldSymbol>().FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, symbol)) is not { } backing)
             { return false; }
             value = (backing, initializer.Value);
         }

@@ -500,8 +500,8 @@ public sealed class BaseConstructorChainAdmissionTests
         Assert.That(fields[outer], Is.EqualTo(10));
     }
 
-    [TestCase("public struct S(int x) { public int X = x; public S() : this(1) { X = 2; } }", "S")]
-    [TestCase("public readonly record struct S(int X) { public S() : this(1) { } }", "S")]
+    [TestCase("public readonly struct S(int x) { public readonly int X = x; public S() : this(1) { } }", "S")]
+    [TestCase("public readonly struct S(int x, int y) { public readonly int X = x; public readonly int Y = y; public S() : this(1) { } public S(int x) : this(x, 2) { } }", "S")]
     [TestCase("public record S(int X) { public S() : this(1) { } }", "S")]
     [TestCase("public record S(int X) { protected S(S other) { X = other.X; } }", "S")]
     [TestCase("public record Base(int X); public record S(int X, int Y) : Base(X) { public S(int x) : this(x, 0) { } }", "S")]
@@ -515,21 +515,25 @@ public sealed class BaseConstructorChainAdmissionTests
         using var subject = TypedProgramSubject.Create("int Target() => 0;", source, languageVersion: LanguageVersion.CSharp13);
         var token = TestContext.CurrentContext.CancellationToken;
         var type = subject.Compilation.GetTypeByMetadataName(typeName)!;
-        var constructor = type.InstanceConstructors.Single(static candidate =>
+        var constructors = type.InstanceConstructors.Where(static candidate =>
             !candidate.IsImplicitlyDeclared &&
             candidate.DeclaringSyntaxReferences.Length == 1 &&
-            candidate.DeclaringSyntaxReferences[0].GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax);
-        var syntax = await constructor.DeclaringSyntaxReferences.Single().GetSyntaxAsync(token);
-        var model = subject.Compilation.GetSemanticModel(syntax.SyntaxTree);
-        var graph = SourceBodyGraphs.CreateGraph(syntax, constructor, model, token);
+            candidate.DeclaringSyntaxReferences[0].GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax).ToArray();
+        Assert.That(constructors, Is.Not.Empty);
+        foreach (var constructor in constructors)
+        {
+            var syntax = await constructor.DeclaringSyntaxReferences.Single().GetSyntaxAsync(token);
+            var model = subject.Compilation.GetSemanticModel(syntax.SyntaxTree);
+            var graph = SourceBodyGraphs.CreateGraph(syntax, constructor, model, token);
 
-        Assert.That(graph, Is.Not.Null);
+            Assert.That(graph, Is.Not.Null);
 
-        var context = new TotalLoweringContext(subject.Factory, constructor) { AdmitsUnknownInitializerCalls = true };
-        context.ModelReceiver();
-        var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+            var context = new TotalLoweringContext(subject.Factory, constructor) { AdmitsUnknownInitializerCalls = true };
+            context.ModelReceiver();
+            var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
 
-        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+            Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        }
     }
 
     [TestCase("class", "int _value = Source.Number; public Item() { }", true, true)]
