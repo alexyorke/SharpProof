@@ -441,7 +441,13 @@ internal sealed partial class TotalLoweringContext
                 binding.Parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } ||
                 UsesCallSiteArguments && binding.Parameter is { RefKind: RefKind.None, Type: IArrayTypeSymbol, HasExplicitDefaultValue: true, ExplicitDefaultValue: null })) &&
         (ReturnsDynamicReference || ReturnedType() is not { } returned || CSharpOperationSemantics.IsValueDomain(returned) ||
-            IsAsyncJaggedResult(returned) || CSharpOperationSemantics.HasFreshJaggedReturn(Target));
+            IsAsyncJaggedResult(returned) || CSharpOperationSemantics.HasJaggedReturn(Target));
+
+    internal bool IsJaggedResult(ITypeSymbol? type)
+    {
+        return IsAsyncJaggedResult(type) || CSharpOperationSemantics.HasJaggedReturn(Target) &&
+            SymbolEqualityComparer.Default.Equals(type, Target.ReturnType);
+    }
 
     internal bool IsAsyncJaggedResult(ITypeSymbol? type)
     {

@@ -590,7 +590,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     {
         element = RepositoryParameterGuard.NotNull(element, nameof(element));
         var array = _compilation.CreateArrayTypeSymbol(element);
-        return CSharpOperationSemantics.IsReferenceDomain(array) && Spend() ? EmptyArrayModel(array) : null;
+        return CSharpOperationSemantics.IsVectorValue(array) && Spend() ? EmptyArrayModel(array) : null;
     }
 
     private (IMethodSymbol Method, TotalScalarCallModel Model)? EmptyArrayModel(IArrayTypeSymbol array)
