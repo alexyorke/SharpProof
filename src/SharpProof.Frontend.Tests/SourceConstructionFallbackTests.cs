@@ -10,7 +10,7 @@ public sealed class SourceConstructionFallbackTests
         public sealed class Notifier { public event System.Action Changed = () => { }; public int N = 1; public Notifier(int n) { N = n; } }
         public sealed class Subscriber { public event System.Action Changed; public int N = 1; void Run() { } public Subscriber(int n) { N = n; Changed += Run; } }
         public sealed class Primary(int value) { public int Value => value; }
-        public sealed record Positional(int Value);
+        public sealed record Positional(int Value) { public int Value { get; init; } = Value + 1; }
         public record PositionalBase(int Value);
         public sealed record PositionalDerived(int Value) : PositionalBase(Value + 1);
         public class PrimaryBase(int value) { public int Value => value; }

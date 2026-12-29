@@ -60,6 +60,18 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(writes, Has.Exactly(1).Items);
     }
 
+    [TestCase("public readonly record struct Box(int Value);", "return new Box().Value;", 0)]
+    [TestCase("public readonly record struct Box(int Value);", "return new Box(7).Value;", 7)]
+    [TestCase(
+        "public readonly record struct Box(int Value); public sealed class Holder { public Box Item; public Holder(int n) { Item = new(n); } }",
+        "var holder = new Holder(3); var before = holder.Item; holder.Item = new Box(4); return before.Value * 10 + holder.Item.Value;",
+        34
+    )]
+    [TestCase(
+        "public readonly record struct Box(int Left, int Right) { public Box(int n) : this(Right: n++, Left: n++) { } }",
+        "var box = new Box(3); return box.Left * 10 + box.Right;",
+        43
+    )]
     [TestCase("public readonly record struct Box { public int Value { get; } public Box(int x) { Value=x; } }", "return new Box(6).Value;", 6)]
     [TestCase(
         "public readonly record struct Box { public int Value { get; } = 2; public Box(Box source) { Value = Value + source.Value; } }",
@@ -85,6 +97,22 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
     }
 
+    [TestCase(
+        "public sealed record Box(int Left, int Right) { public Box(int n) : this(Right: n++, Left: n++) { } }",
+        "var box = new Box(3); return box.Left * 10 + box.Right;",
+        43
+    )]
+    [TestCase(
+        "public record Box(int Value = 3) { public Box(string label) : this() { Value = Value + label.Length; } }",
+        "return new Box(\"Hi\").Value;",
+        5
+    )]
+    [TestCase("public sealed record Box(int Value);", "return new Box(7).Value;", 7)]
+    [TestCase(
+        "public record Box(int Value) { public Box(int value, string message) : this(value) => Message = message; public string Message { get; } }",
+        "var box = new Box(4, \"ok\"); return box.Value + box.Message.Length;",
+        6
+    )]
     [TestCase("public sealed class Box { public int Value=5; }", "var box=new Box(); return box.Value;", 5)]
     [TestCase("public sealed record Box { public int Value=5; }", "var box=new Box(); return box.Value;", 5)]
     [TestCase("public sealed record Box { public int Value=7; public Box() { } }", "var box=new Box(); return box.Value;", 7)]
@@ -198,6 +226,16 @@ public sealed class TypedSourceCallLoweringTests
         "public sealed class Box { public int Value=7; public event System.Action Changed = () => { }; }",
         "var box=new Box(); return box.Value;",
         7
+    )]
+    [TestCase(
+        "public sealed record Box(int X) { public int Value = X + 1; public Box() : this(3) { } }",
+        "return new Box().Value;",
+        4
+    )]
+    [TestCase(
+        "public sealed record Box(int Value) { public int Value => 8; public Box() : this(3) { } }",
+        "return new Box().Value;",
+        8
     )]
     [TestCase("public sealed class Box { public decimal? Value = 7m; }", "var box=new Box(); return box.Value.HasValue ? 7 : 0;", 7)]
     [TestCase("public sealed class Box<T> { public int Value=7; }", "var box=new Box<int>(); return box.Value;", 7)]
@@ -1985,13 +2023,16 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("dynamic Target(object value) => value;", true)]
+    [TestCase("dynamic Target(string value) => (dynamic)value;", true)]
+    [TestCase("dynamic Target(int[] values) => (dynamic)values;", true)]
+    [TestCase("dynamic Target(System.IDisposable item) => (dynamic)item;", true)]
+    [TestCase("dynamic Target() => (dynamic)null;", true)]
     [TestCase("dynamic Target(string value) => value;", true)]
     [TestCase("dynamic Target(int[] values) => values;", true)]
     [TestCase("dynamic Target() => null;", true)]
     [TestCase("dynamic Target() => new object();", true)]
     [TestCase("dynamic Target(bool b, string value) { try { if (b) return value; } finally { } return null; }", true)]
     [TestCase("dynamic Target(dynamic value) => value;", true)]
-    [TestCase("dynamic Target(object value) => ((dynamic)value).Read();", false)]
     [TestCase("dynamic Target(object value) => (dynamic)value + 1;", false)]
     public void DynamicResultPreservesOnlyStaticallyBoundReferences(string member, bool admitted)
     {

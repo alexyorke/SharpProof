@@ -467,6 +467,11 @@ public sealed class BlockerCensusTests
     )]
     [TestCase("public static void M(dynamic value) { }", "(lowers exactly)")]
     [TestCase(
+        "public class Handler { public class Command { } public sealed class Envelope { public Command Body { get; set; } } " +
+            "private void Run<T>(T item, Envelope e) where T : Command { } public void M(Envelope e) { Run((dynamic)e.Body, e); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
         "public sealed class Builder { public class Template { public Template(Builder owner, string sql, dynamic parameters) { } } " +
             "public Template M(string sql, dynamic parameters = null) => new Template(this, sql, (object)parameters); }",
         "(lowers exactly)"
@@ -1421,7 +1426,7 @@ public sealed class BlockerCensusTests
     )]
     [TestCase(
         "public static class C { static int G(System.Func<int,int> f) => f(1); public static int T(object o) { int Local(int y) => o == null ? y : 0; return G(Local); } }",
-        "UnsupportedOperationKind: MethodReference"
+        "(lowers exactly)"
     )]
     [TestCase(
         "public static class C { static int G(System.Func<int,int> f) => f(1); public static int T() { static int Local(int y) => y; return G(Local); } }",
@@ -1537,6 +1542,35 @@ public sealed class BlockerCensusTests
     }
 
     [Test]
+    public void AwaitedGenericTupleCanWidenAResponseToItsBaseType()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System;
+            using System.Threading.Tasks;
+            public class Model { }
+            public sealed class Response : Model { }
+            public class Wrapper
+            {
+                private async Task<(T Result, string Error)> Try<T>(Func<Task<T>> get, bool report = true)
+                {
+                    try { return (await get(), default); }
+                    catch (Exception error) { return (default, error.Message); }
+                }
+                public async Task<(Model Value, string Error)> Get(Task<Response> source)
+                {
+                    return await Try(async () => await source);
+                }
+            }
+            """
+        );
+        CompilationAssert.NoErrors(compilation);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
     public void ExplicitDelegateCopiesCanWrapAnAsyncCallback()
     {
         var (compilation, declaration) = Compile(
@@ -1646,6 +1680,69 @@ public sealed class BlockerCensusTests
                         await Task.Yield();
                         return new[] { new Response { Value = items[0] } };
                     }
+                }
+            }
+            """
+        );
+        CompilationAssert.NoErrors(compilation);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
+    public void AwaitedLocalReadsValueBindingsUpdatedInItsCaller()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System.Threading.Tasks;
+            public sealed class Result
+            {
+                public int Value { get; set; }
+                private static void Advance(ref int position) => position++;
+                public static async ValueTask<Result[]> Get(int position)
+                {
+                    Advance(ref position);
+                    int offset = 1;
+                    return await Read().ConfigureAwait(false);
+                    async ValueTask<Result[]> Read()
+                    {
+                        await Task.Yield();
+                        return new[] { new Result { Value = position + offset } };
+                    }
+                }
+            }
+            """
+        );
+        CompilationAssert.NoErrors(compilation);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
+    public void FirstAwaitCanCallAFactoryReadingAnImplicitlyInitializedField()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System;
+            using System.Threading.Tasks;
+            public enum Mode { Normal, Special }
+            public static class Factory
+            {
+                private static readonly Guid Id = new Guid("b7729a58-aa8c-436e-81b2-d481950c71ff");
+                public static async Task<object> Create(uint key, Mode mode)
+                {
+                    await Task.Yield();
+                    return new { Id, key, mode };
+                }
+            }
+            public sealed class Wrapper
+            {
+                public static async Task<object> Get(uint key, Mode mode)
+                {
+                    var value = await Factory.Create(key, mode).ConfigureAwait(false);
+                    return value;
                 }
             }
             """
@@ -2595,6 +2692,25 @@ public sealed class BlockerCensusTests
         }
     }
 
+    [TestCase("sealed record")]
+    [TestCase("readonly record struct")]
+    public void ForwardingConstructorUsesThePositionalRecordProperties(string kind)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        var (compilation, _) = Compile(
+            $$"""
+            public {{kind}} Point(int X, int Y)
+            {
+                public Point(int n) : this(n, n + 1) { }
+                public int Difference() => Y - X;
+            }
+            """
+        );
+        var entries = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(entries.Single(static entry => entry.Kind == "constructor").Labels, Is.EqualTo(ExactRow));
+    }
+
     [TestCase("public Leaf() { }")]
     [TestCase("public Leaf(byte first, byte second) : base(first, second) { }")]
     public void AConstructedIntermediateBaseWithNoOwnInitializersKeepsItsBaseCall(string constructor)
@@ -2725,6 +2841,89 @@ public sealed class BlockerCensusTests
         );
         var constructors = BlockerCensus.NonMethodEntries(compilation, token).Where(static entry => entry.Kind == "constructor").ToArray();
         Assert.That(constructors, Is.Not.Empty);
+        foreach (var constructor in constructors)
+        {
+            Assert.That(constructor.Labels, Is.EqualTo(ExactRow), string.Join(", ", constructor.Labels));
+        }
+    }
+
+    [TestCase("System.Threading.Tasks.Task.Run((System.Func<System.Threading.Tasks.Task>)RunAsync)")]
+    [TestCase("System.Threading.Tasks.Task.Run(RunAsync)")]
+    [TestCase("System.Threading.Tasks.Task.Run((System.Func<System.Threading.Tasks.Task>)this.RunAsync)")]
+    public void ConstructorCanPassAMethodGroupToAnExternalCall(string creation)
+    {
+        ArgumentNullException.ThrowIfNull(creation);
+        var (compilation, _) = Compile(
+            "using System; using System.Threading.Tasks; public sealed class C { readonly Task work; public C() { work = " +
+            creation + "; } Task RunAsync() => Task.CompletedTask; }"
+        );
+        var entries = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken);
+        var constructor = entries.Single(static entry => entry.Kind == "constructor");
+        Assert.That(constructor.Labels, Is.EqualTo(ExactRow), string.Join(", ", constructor.Labels));
+    }
+
+    [Test]
+    public void ConstructorCanPassALocalFactoryOrInvokeItDirectly()
+    {
+        var (compilation, _) = Compile(
+            """
+            public sealed class Item
+            {
+                public object Value { get; }
+                public Item(object options, bool cached)
+                {
+                    if (cached) Value = GetOrAdd(Create);
+                    else Value = Create();
+                    object Create() => options;
+                }
+                static object GetOrAdd(System.Func<object> factory) => factory();
+            }
+            """
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var constructor = BlockerCensus.NonMethodEntries(compilation, token).Single(static entry => entry.Kind == "constructor");
+        Assert.That(constructor.Labels, Is.EqualTo(ExactRow), string.Join(", ", constructor.Labels));
+    }
+
+    [Test]
+    public void DelegatingStructConstructorRetainsOpaqueValueArguments()
+    {
+        var (compilation, _) = Compile(
+            """
+            public record struct TimeSlot(System.DateTimeOffset Start, int Duration)
+            {
+                public TimeSlot(System.DateTime value) : this(new System.DateTimeOffset(value), 5) { }
+                public int Minutes() => Duration;
+            }
+            """
+        );
+        var entries = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(entries.Single(static entry => entry.Kind == "constructor").Labels, Is.EqualTo(ExactRow));
+    }
+
+    [Test]
+    public void GenericReadonlyStructConstructorsRetainConditionalStores()
+    {
+        var (compilation, _) = Compile(
+            """
+            using System.Collections.Generic;
+            public readonly partial record struct Option<T>
+            {
+                private readonly T _value = default;
+                private readonly List<string> _errors = null;
+                public Option(T value) => _value = value;
+                public Option(string issue) => _errors = [issue];
+                public Option(List<string> issues) => _errors = issues?.Count == 0 ? null : issues;
+            }
+            public readonly partial record struct Option<T> { public T Get() => _value; }
+            """
+        );
+        var constructors = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken)
+            .Where(static entry => entry.Kind == "constructor").ToArray();
+
+        Assert.That(constructors, Has.Length.EqualTo(3));
         foreach (var constructor in constructors)
         {
             Assert.That(constructor.Labels, Is.EqualTo(ExactRow), string.Join(", ", constructor.Labels));

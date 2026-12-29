@@ -120,7 +120,7 @@ internal static partial class CSharpOperationSemantics
                 Name: "StructLayoutAttribute", ContainingNamespace: { Name: "InteropServices" }
             }))
         { return false; }
-        if ((!named.IsReadOnly || named.IsRecord) && named.DeclaringSyntaxReferences.Any(static reference =>
+        if (!named.IsReadOnly && named.DeclaringSyntaxReferences.Any(static reference =>
             reference.GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax { ParameterList: null }))
         { return false; }
         foreach (var member in named.GetMembers())
@@ -131,6 +131,23 @@ internal static partial class CSharpOperationSemantics
             { return false; }
         }
         return true;
+    }
+
+    // A constructor body can retain writes to a generic struct without deciding
+    // how a particular instantiation will store, copy, or read the value.
+    internal static bool IsOpenStructConstructor(IMethodSymbol method)
+    {
+        return method is { MethodKind: MethodKind.Constructor, IsStatic: false, IsImplicitlyDeclared: false,
+            ContainingType: { TypeKind: TypeKind.Struct, IsReadOnly: true, IsRefLikeType: false, IsGenericType: true,
+                IsDefinition: true } owner } &&
+            owner.TypeParameters.All(static parameter => !parameter.AllowsRefLikeType);
+    }
+
+    internal static bool CanLowerOpenStructConstructor(IMethodSymbol method)
+    {
+        return IsOpenStructConstructor(method) && method.ContainingType.GetMembers().OfType<IFieldSymbol>().All(static field =>
+            field.IsStatic || field is { IsReadOnly: true, IsFixedSizeBuffer: false, IsVolatile: false, RefKind: RefKind.None } &&
+                HasIndependentFieldStorage(field) && IsValueDomain(field.Type));
     }
 
     internal static bool IsConstructorReadOnlyStore(IFieldSymbol field, IOperation? instance, IMethodSymbol target, IAssemblySymbol sourceAssembly)
@@ -146,8 +163,9 @@ internal static partial class CSharpOperationSemantics
             HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsModeledStruct(field.Type) ||
                 (field.Type.TypeKind == TypeKind.Dynamic || IsStructFieldType(field.Type) ||
-                    field.Type is ITypeParameterSymbol { AllowsRefLikeType: false }) && field.ContainingType.IsReferenceType) &&
-            (field.ContainingType.IsReferenceType || IsModeledStruct(field.ContainingType));
+                    field.Type is ITypeParameterSymbol { AllowsRefLikeType: false }) && field.ContainingType.IsReferenceType ||
+                field.Type is ITypeParameterSymbol { AllowsRefLikeType: false } && IsOpenStructConstructor(target)) &&
+            (field.ContainingType.IsReferenceType || IsModeledStruct(field.ContainingType) || IsOpenStructConstructor(target));
     }
 
     internal static IFieldSymbol? GetOnlyAutoPropertyField(IPropertySymbol property)
@@ -194,10 +212,17 @@ internal static partial class CSharpOperationSemantics
             .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
     }
 
+    internal static bool IsNestedVectorField(IFieldSymbol field)
+    {
+        return !field.IsStatic && !field.IsVolatile && field.ContainingType.IsReferenceType &&
+            IsNestedVector(field.Type) && HasIndependentFieldStorage(field);
+    }
+
     internal static bool IsSupportedFieldRead(IFieldSymbol field)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
-        return HasIndependentFieldStorage(field) && !field.IsVolatile && !field.HasConstantValue && IsValueDomain(field.Type) &&
+        return HasIndependentFieldStorage(field) && !field.IsVolatile && !field.HasConstantValue &&
+            (IsValueDomain(field.Type) || IsNestedVectorField(field)) &&
             (field.IsStatic ? field.ContainingType.StaticConstructors.Length == 0
                 : field.ContainingType.IsReferenceType || IsModeledStruct(field.ContainingType));
     }
