@@ -58,7 +58,7 @@ public sealed class BaseConstructorChainAdmissionTests
     [TestCase("Below", false)]
     [TestCase("AfterFinalizer", false)]
     [TestCase("WithOwnFinalizer", false)]
-    [TestCase("RecLeaf", false)]
+    [TestCase("RecLeaf", true)]
     [TestCase("OnPrimary", false)]
     public void BaseChainsMustBeSourceClasses(string name, bool expected)
     {
@@ -111,28 +111,29 @@ public sealed class BaseConstructorChainAdmissionTests
         }
     }
 
-    [TestCase("OrdinaryRecord", true)]
-    [TestCase("SealedRecord", true)]
-    [TestCase("CopyRecord", false)]
-    [TestCase("ChainedRecord", false)]
-    [TestCase("DerivedRecord", false)]
-    [TestCase("FinalizingRecord", false)]
-    [TestCase("InitializedRecord", false)]
-    public void RecordConstructorsMustRunOnlyTheirDeclaredBody(string name, bool expected)
+    [TestCase("OrdinaryRecord", true, true)]
+    [TestCase("SealedRecord", true, true)]
+    [TestCase("CopyRecord", true, true)]
+    [TestCase("ChainedRecord", false, true)]
+    [TestCase("DerivedRecord", false, true)]
+    [TestCase("FinalizingRecord", false, false)]
+    [TestCase("InitializedRecord", false, true)]
+    public void RecordConstructorsRequireTheAppropriateInitializerSupport(string name, bool plain, bool direct)
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var constructor = Type(name)
             .InstanceConstructors.Single(static candidate => !candidate.IsImplicitlyDeclared && candidate.Parameters.Length == 1);
 
-        Assert.That(CSharpOperationSemantics.IsPlainConstructor(constructor, token), Is.EqualTo(expected));
-        Assert.That(CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, token), Is.EqualTo(expected));
+        Assert.That(CSharpOperationSemantics.IsPlainConstructor(constructor, token), Is.EqualTo(plain));
+        Assert.That(CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, token), Is.EqualTo(direct));
     }
 
     [Test]
-    public void SynthesizedAndPositionalRecordConstructorsRemainOutsideTheDirectPath()
+    public void SynthesizedCopiesAndPositionalRecordConstructorsRemainOutsideTheDirectPath()
     {
         var token = TestContext.CurrentContext.CancellationToken;
-        foreach (var constructor in Type("Rec").InstanceConstructors.Concat(Type("PositionalRecord").InstanceConstructors))
+        var copy = Type("Rec").InstanceConstructors.Single(static method => !method.Parameters.IsEmpty);
+        foreach (var constructor in Type("PositionalRecord").InstanceConstructors.Append(copy))
         {
             Assert.That(CSharpOperationSemantics.IsPlainConstructor(constructor, token), Is.False);
             Assert.That(CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, token), Is.False);
@@ -143,7 +144,6 @@ public sealed class BaseConstructorChainAdmissionTests
     [TestCase("Leaf", true)]
     [TestCase("OwnInitializer", true)]
     [TestCase("Delegating", true)]
-    [TestCase("UnderMetadata", false)]
     [TestCase("UnderFinalizer", false)]
     [TestCase("OnPrimary", false)]
     public async Task DirectGraphsRetainTheSourceConstructorCall(string name, bool expected)
@@ -163,6 +163,63 @@ public sealed class BaseConstructorChainAdmissionTests
                 .Single();
             Assert.That(CSharpOperationSemantics.IsChainedConstructorCall(call, constructor), Is.True);
         }
+    }
+
+    [TestCase("System.EventArgs", "", 0)]
+    [TestCase("System.Collections.Generic.List<int>", ": base(3)", 1)]
+    [TestCase("System.Exception", ": base(\"message\")", 1)]
+    public void MetadataBasesKeepAnEffectfulCallBetweenInitializersAndBody(string baseType, string initializer, int argumentCount)
+    {
+        ArgumentNullException.ThrowIfNull(baseType);
+        ArgumentNullException.ThrowIfNull(initializer);
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            $"public sealed class C : {baseType} {{ int value = 1; public C() {initializer} {{ value = 2; }} }}"
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        var constructor = subject.Compilation.GetTypeByMetadataName("C")!.InstanceConstructors.Single();
+        var syntax = constructor.DeclaringSyntaxReferences.Single().GetSyntax(token);
+        var graph = SourceBodyGraphs.CreateGraph(syntax, constructor, subject.Compilation.GetSemanticModel(syntax.SyntaxTree), token);
+        Assert.That(graph, Is.Not.Null);
+
+        var context = new TotalLoweringContext(subject.Factory, constructor) { AdmitsUnknownInitializerCalls = true };
+        context.ModelReceiver();
+        var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(call.Arguments, Has.Length.EqualTo(argumentCount));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        var writes = instructions.OfType<IrWriteInstruction>().Where(static write => write.IsFieldStore).ToArray();
+        Assert.That(writes, Has.Length.EqualTo(2));
+        Assert.That(IrWriteSites.IsObservable(subject.Factory, writes[1]), Is.True);
+
+        var receiver = context.Receiver!.Entry;
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty.Add(
+            receiver,
+            subject.Factory.CreateReferenceValue(subject.Factory.GetVariableInfo(receiver).Type, new object())
+        );
+        foreach (var throws in new[] { false, true })
+        {
+            var executed = new List<IrInstruction>();
+            var options = new IrProgramReplayOptions(_ => subject.Factory.CreateBooleanValue(throws))
+            {
+                CompletedInstructionObserver = (instruction, _, _) =>
+                {
+                    if (instruction is IrCallInstruction or IrWriteInstruction)
+                    { executed.Add(instruction); }
+                }
+            };
+            var result = new IrProgramInterpreter(subject.Factory).Execute(lowered.Program, inputs, 1000, options, token);
+            Assert.That(result.Status, Is.EqualTo(throws ? IrProgramExecutionStatus.Exception : IrProgramExecutionStatus.Returned));
+            Assert.That(executed, Is.EqualTo(throws
+                ? new IrInstruction[] { writes[0], call }
+                : new IrInstruction[] { writes[0], call, writes[1] }));
+        }
+
+        var strict = new TotalLoweringContext(new IrFactory(), constructor);
+        strict.ModelReceiver();
+        Assert.That(RoslynProgramLowering.LowerCandidate(graph!, strict, static _ => true, null, token, opaqueCalls: false).IsExact, Is.False);
     }
 
     [TestCase("D1", true)]
@@ -260,13 +317,16 @@ public sealed class BaseConstructorChainAdmissionTests
         Assert.That(effects, Is.EquivalentTo(new[] { IrOpaqueCallEffects.All, IrOpaqueCallEffects.Writes }));
     }
 
-    [Test]
-    public async Task DelegatingRootEvaluatesArgumentsThenInitializersThenBodiesOnOneReceiver()
+    [TestCase("class")]
+    [TestCase("record")]
+    public async Task DelegatingRootEvaluatesArgumentsThenInitializersThenBodiesOnOneReceiver(string kind)
     {
+        ArgumentNullException.ThrowIfNull(kind);
+
         using var subject = TypedProgramSubject.Create(
             "int Target() => 0;",
-            """
-            public sealed class C {
+            $$"""
+            public sealed {{kind}} C {
                 private int seed = 1;
                 private int inner, middle, outer;
                 public C() : this(System.Console.Read()) { outer = middle + 1; }

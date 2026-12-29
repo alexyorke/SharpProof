@@ -82,6 +82,10 @@ public sealed class InitializedStaticReadTests
     [TestCase(
         "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return LoudFieldsOnly.Count >= 0 ? x + 1 : x + 1; }"
     )]
+    [TestCase("[DoesNotThrow] public static int M() => LoudFieldsOnly.Count;")]
+    [TestCase("[EnforcePure] public static int M() => LoudFieldsOnly.Count;")]
+    [TestCase("[ZeroAllocations] public static int M() => LoudFieldsOnly.Count;")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); return LoudFieldsOnly.Count; }")]
     public async Task TheReadStaysConservative(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
