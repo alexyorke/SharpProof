@@ -41,7 +41,7 @@ public sealed class CorpusCatalogWorkflowTests
         var contents = manifest.ToJsonString();
         await File.WriteAllTextAsync(path, contents, TestContext.CurrentContext.CancellationToken);
 
-        var error = Assert.ThrowsAsync<InvalidDataException>(
+        var error = await Assert.ThrowsAsync<InvalidDataException>(
             async () => await OpenSourceCorpusCatalog.LoadAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken)
         );
 
@@ -50,12 +50,12 @@ public sealed class CorpusCatalogWorkflowTests
     }
 
     [Test]
-    public void MissingPinnedManifestReportsItsExpectedLocation()
+    public async Task MissingPinnedManifestReportsItsExpectedLocation()
     {
         using var temporary = new TempDirectory("SharpProof-missing-catalog-");
         var path = Path.Combine(OpenSourceCorpusCatalog.GetCorpusDirectory(temporary.FullName), "oss-methods.json");
 
-        var error = Assert.ThrowsAsync<InvalidDataException>(
+        var error = await Assert.ThrowsAsync<InvalidDataException>(
             async () => await OpenSourceCorpusCatalog.LoadAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken)
         );
 
@@ -93,7 +93,7 @@ public sealed class CorpusCatalogWorkflowTests
         var contents = manifest.ToJsonString();
         await File.WriteAllTextAsync(path, contents, TestContext.CurrentContext.CancellationToken);
 
-        var error = Assert.ThrowsAsync<InvalidDataException>(
+        var error = await Assert.ThrowsAsync<InvalidDataException>(
             async () => await OpenSourceCorpusCatalog.LoadAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken)
         );
 
@@ -186,7 +186,7 @@ public sealed class CorpusCatalogWorkflowTests
         var contents = manifest.ToJsonString();
         await File.WriteAllTextAsync(path, contents, TestContext.CurrentContext.CancellationToken);
 
-        var error = Assert.ThrowsAsync<InvalidDataException>(
+        var error = await Assert.ThrowsAsync<InvalidDataException>(
             async () => await OpenSourceCorpusCatalog.LoadAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken)
         );
 
