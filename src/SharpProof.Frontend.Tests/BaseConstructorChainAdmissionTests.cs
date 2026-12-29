@@ -145,7 +145,7 @@ public sealed class BaseConstructorChainAdmissionTests
     [TestCase("OwnInitializer", true)]
     [TestCase("Delegating", true)]
     [TestCase("UnderFinalizer", false)]
-    [TestCase("OnPrimary", false)]
+    [TestCase("OnPrimary", true)]
     public async Task DirectGraphsRetainTheSourceConstructorCall(string name, bool expected)
     {
         var token = TestContext.CurrentContext.CancellationToken;
@@ -287,6 +287,68 @@ public sealed class BaseConstructorChainAdmissionTests
             CSharpOperationSemantics.ConstructorDispatchesOnThis(constructor, Compilation, TestContext.CurrentContext.CancellationToken),
             Is.EqualTo(expected)
         );
+    }
+
+    [TestCase("2", false, true, 1)]
+    [TestCase("2", true, false, 1)]
+    [TestCase("Zero()", false, false, 0)]
+    [TestCase("2", false, true, 1, true)]
+    [TestCase("2", true, false, 1, true)]
+    [TestCase("Zero()", false, false, 0, true)]
+    public void PrimaryCallEvaluatesArgumentsBeforeTheCallAndRunsTheCallerBodyOnlyOnReturn(
+        string divisor, bool throws, bool returned, int calls, bool baseCall = false)
+    {
+        ArgumentNullException.ThrowIfNull(divisor);
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            $$"""
+            public class Parent(int value) { protected int Value { get; } = value; }
+            public sealed class C{{(baseCall ? " : Parent" : "(int seed)")}}
+            {
+                int stored{{(baseCall ? "" : " = seed")}};
+                public C() : {{(baseCall ? "base" : "this")}}(8 / {{divisor}}) { stored = 71; }
+                static int Zero() => 0;
+            }
+            """,
+            languageVersion: LanguageVersion.CSharp13
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        var constructor = subject.Compilation.GetTypeByMetadataName("C")!.InstanceConstructors.Single(static method => method.Parameters.IsEmpty);
+        var syntax = constructor.DeclaringSyntaxReferences.Single().GetSyntax(token);
+        var graph = SourceBodyGraphs.CreateGraph(syntax, constructor, subject.Compilation.GetSemanticModel(syntax.SyntaxTree), token);
+        Assert.That(graph, Is.Not.Null);
+        var context = new TotalLoweringContext(subject.Factory, constructor) { AdmitsUnknownInitializerCalls = true };
+        context.ModelReceiver();
+        var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var factory = subject.Factory;
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(call.Arguments, Has.Length.EqualTo(1));
+
+        var receiver = context.Receiver!.Entry;
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty.Add(
+            receiver,
+            factory.CreateReferenceValue(factory.GetVariableInfo(receiver).Type, new object())
+        );
+        var completed = new List<IrInstruction>();
+        var replay = new IrProgramReplayOptions(_ => factory.CreateBooleanValue(throws))
+        {
+            CompletedInstructionObserver = (instruction, _, _) => completed.Add(instruction)
+        };
+        var result = new IrProgramInterpreter(factory).Execute(lowered.Program, inputs, 1000, replay, token);
+        Assert.That(result.Status, Is.EqualTo(returned ? IrProgramExecutionStatus.Returned : IrProgramExecutionStatus.Exception), result.Unsupported?.Detail);
+        Assert.That(completed.OfType<IrCallInstruction>().Count(), Is.EqualTo(calls));
+        var writes = completed.OfType<IrWriteInstruction>().ToArray();
+        Assert.That(writes, Has.Length.EqualTo(returned ? 1 : 0));
+        if (writes.Length > 0)
+        {
+            Assert.That(completed.IndexOf(call), Is.LessThan(completed.IndexOf(writes[0])));
+            Assert.That(IrWriteSites.IsObservable(factory, writes[0]), Is.True);
+        }
+        var strict = new TotalLoweringContext(new IrFactory(), constructor);
+        strict.ModelReceiver();
+        Assert.That(RoslynProgramLowering.LowerCandidate(graph!, strict, static _ => true, null, token, opaqueCalls: false).IsExact, Is.False);
     }
 
     [Test]
