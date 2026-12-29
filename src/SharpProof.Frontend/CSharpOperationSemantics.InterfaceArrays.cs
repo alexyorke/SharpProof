@@ -9,16 +9,12 @@ internal static partial class CSharpOperationSemantics
             property.ContainingType.TypeKind != TypeKind.Interface || property.ContainingType.TypeArguments.Length != 1 ||
             property.GetMethod is not { } getter || !IsFrameworkCollectionMember(getter))
         { return false; }
-        return property.OriginalDefinition.GetDocumentationCommentId() switch
-        {
-            "P:System.Collections.Generic.ICollection`1.Count" =>
-                property.Parameters.IsEmpty && property.Type.SpecialType == SpecialType.System_Int32,
-            "P:System.Collections.Generic.IList`1.Item(System.Int32)" =>
+        return IsFrameworkGenericInterface(property.ContainingType, "ICollection`1", 1) &&
+                property.Name == "Count" && property.Parameters.IsEmpty && property.Type.SpecialType == SpecialType.System_Int32 ||
+            IsFrameworkGenericInterface(property.ContainingType, "IList`1", 1) &&
                 property.IsIndexer && property.Parameters.Length == 1 &&
                 property.Parameters[0].RefKind == RefKind.None && property.Parameters[0].Type.SpecialType == SpecialType.System_Int32 &&
-                SymbolEqualityComparer.Default.Equals(property.Type, property.ContainingType.TypeArguments[0]),
-            _ => false
-        };
+                SymbolEqualityComparer.Default.Equals(property.Type, property.ContainingType.TypeArguments[0]);
     }
 
     internal static IOperation? ArrayCollectionReceiver(IPropertyReferenceOperation property)
@@ -31,8 +27,7 @@ internal static partial class CSharpOperationSemantics
             { OperatorMethod: null, Conversion: { Exists: true, IsReference: true } } conversion)
         { return null; }
         if (conversion.Type is not INamedTypeSymbol target ||
-            target.OriginalDefinition.GetDocumentationCommentId() is not
-                ("T:System.Collections.Generic.ICollection`1" or "T:System.Collections.Generic.IList`1") ||
+            !IsFrameworkGenericInterface(target, "ICollection`1", 1) && !IsFrameworkGenericInterface(target, "IList`1", 1) ||
             !SymbolEqualityComparer.Default.Equals(target.ContainingAssembly, property.Property.ContainingAssembly))
         { return null; }
         var operand = conversion.Operand;

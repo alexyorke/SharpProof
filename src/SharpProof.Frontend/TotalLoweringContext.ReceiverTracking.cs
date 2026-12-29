@@ -336,8 +336,8 @@ internal sealed partial class TotalLoweringContext
 
     internal bool IsIntegerComparerType(ITypeSymbol? type)
     {
-        return type is INamedTypeSymbol { Name: "Comparer", TypeArguments.Length: 1 } named &&
-            named.OriginalDefinition.GetDocumentationCommentId() == "T:System.Collections.Generic.Comparer`1" &&
+        return type is INamedTypeSymbol { TypeArguments.Length: 1 } named &&
+            CSharpOperationSemantics.IsFrameworkComparerType(named) &&
             CSharpOperationSemantics.IsComparisonIntegerType(SpecializeReceiverElement(named.TypeArguments[0])) &&
             named.GetMembers("Compare").OfType<IMethodSymbol>().Any(CSharpOperationSemantics.IsIntegerComparerDeclaration);
     }
@@ -674,8 +674,9 @@ internal sealed partial class TotalLoweringContext
 
     internal static bool IsArrayInterface(ITypeSymbol? type)
     {
-        return type is INamedTypeSymbol { Name: "IList" or "ICollection", Arity: 1 } named && named.OriginalDefinition.GetDocumentationCommentId() is
-            "T:System.Collections.Generic.IList`1" or "T:System.Collections.Generic.ICollection`1" &&
+        return type is INamedTypeSymbol named &&
+            (CSharpOperationSemantics.IsFrameworkGenericInterface(named, "IList`1", 1) ||
+                CSharpOperationSemantics.IsFrameworkGenericInterface(named, "ICollection`1", 1)) &&
             named.GetMembers().OfType<IPropertySymbol>().Any(CSharpOperationSemantics.IsArrayCollectionDeclaration);
     }
 
