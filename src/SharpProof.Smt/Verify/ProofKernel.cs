@@ -218,19 +218,7 @@ internal sealed class ProofKernel(ISmtBackend backend)
             }
 
             var type = query.Factory.GetVariableInfo(assignment.Key).Type;
-            return type == assignment.Value.Type &&
-                (type == query.Factory.BooleanType || query.Factory.GetTypeInfo(type).Kind == IrTypeKind.Integer ||
-                    IsReferenceDomain(type));
-        }
-
-        bool IsReferenceDomain(IrTypeId type, int arrayDepth = IrTypeInfo.MaximumSequenceDepth)
-        {
-            RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
-            var info = query.Factory.GetTypeInfo(type);
-            return info.Kind == IrTypeKind.Sequence && info.ElementType is { } element && arrayDepth > 0
-                ? element == query.Factory.BooleanType || query.Factory.GetTypeInfo(element).Kind == IrTypeKind.Integer ||
-                    IsReferenceDomain(element, arrayDepth - 1)
-                : info.Kind is IrTypeKind.Reference or IrTypeKind.String;
+            return type == assignment.Value.Type && query.Factory.IsTotalValueType(type);
         }
     }
 

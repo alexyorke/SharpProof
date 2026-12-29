@@ -21,7 +21,10 @@ public sealed class ArrayReceiverModelOwnershipTests
     [TestCase("int Target(dynamic[] rows) => rows.Length;", true)]
     [TestCase("int Target(dynamic[,] rows) => rows.Length;", true)]
     [TestCase("int Target(dynamic[][] rows) => rows.Length;", true)]
-    [TestCase("int Target(int[][][][][][][][][] rows) => rows.Length;", false)]
+    [TestCase("int Target(double[][][] outputs, int i) => outputs[i].Length;", true)]
+    [TestCase("int Target(int[][][][] rows) => rows[0][1].Length;", true)]
+    [TestCase("int Target(int[][][,] rows) => rows.Length;", true)]
+    [TestCase("int Target(ref int[][][] rows) => rows.Length;", false)]
     [TestCase("int[][] Target(int[][] rows) => rows;", true)]
     public void JaggedArrayAdmissionIsLimitedToByValueVectors(string members, bool expected)
     {
@@ -104,7 +107,11 @@ public sealed class ArrayReceiverModelOwnershipTests
     [TestCase("object[] Target(dynamic[] values) => values;", true)]
     [TestCase("dynamic[,] Target(int rows, int cols) => new dynamic[rows, cols];", true)]
     [TestCase("dynamic[][] Target(int n) => new dynamic[n][];", true)]
-    [TestCase("int[][][][][][][][][] Target() => null;", false)]
+    [TestCase("int[][][] Target(int[][] rows) => new[] { rows, rows };", true)]
+    [TestCase("int[][][] Target(int x, int y, int z) { var rows = new int[x][][]; for (int i = 0; i < x; i++) { rows[i] = new int[y][]; for (int j = 0; j < y; j++) rows[i][j] = new int[z]; } return rows; }", true)]
+    [TestCase("T[][][] Target<T>(int x, int y) { var rows = new T[x][][]; for (int i = 0; i < rows.Length; i++) { T[][] row = new T[y][]; rows[i] = row; } return rows; }", true)]
+    [TestCase("int[][][][] Target(int[][][][] rows) => rows;", true)]
+    [TestCase("int[][][] Target(ref int[][][] rows) => rows;", false)]
     [TestCase("int[][] Target(bool use, int[][] rows) { if (use) return rows; return new int[1][]; }", true)]
     public void JaggedArrayResultsPreserveByValueReferencesAndAllocations(string members, bool expected)
     {
@@ -136,6 +143,7 @@ public sealed class ArrayReceiverModelOwnershipTests
     [TestCase("int[][] Target(out int count, int[][] rows) { count = rows.Length; return rows; }", true)]
     [TestCase("int[][] Target(in int n) => new int[n][];", false)]
     [TestCase("int[][][] Target(ref int x) { x++; return new int[x][][]; }", true)]
+    [TestCase("int[][] Target(out int[][] alias) { alias = new int[1][]; return alias; }", true)]
     public void ArrayReferenceParametersAndCombinedArrayReturnsLowerAtRoot(string member, bool writesParameter)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -181,6 +189,78 @@ public sealed class ArrayReceiverModelOwnershipTests
         }
     }
 
+    [TestCase("int Target(Storage box) => box.Rows.Length;")]
+    [TestCase("int Target(Storage box, int i) => box.Rows[i].Length;")]
+    [TestCase("int[][][] Target(Storage box) => box.Rows;")]
+    public void NestedArrayFieldsUseTheDeclaredVectorType(string method)
+    {
+        using var subject = TypedProgramSubject.Create(method, "public class Storage { public int[][][] Rows; }");
+        var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase(true, 3)]
+    [TestCase(false, 2)]
+    public void JaggedArrayReturnsCanUseAScalarOutput(bool large, int expected)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int[][][] Target(bool large, out int length) { length = large ? 3 : 2; return new int[length][][]; }"
+        );
+        subject.Context.AdmitsReferenceParameters = true;
+        subject.Context.AdmitsOutParameters = true;
+        var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var writes = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>();
+        Assert.That(writes.Any(static write => write.Region == IrWriteRegion.Parameter), Is.True);
+        var replay = subject.Execute(lowered, [large, 99]);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ReturnValue!.Elements, Has.Length.EqualTo(expected));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+    }
+
+    [TestCase("int[][] Target(int[][] rows) => Forward(rows); static int[][] Forward(int[][] value) => value;")]
+    [TestCase("int Target(int[][] rows) => Size(rows); static int Size(int[][] value) => value.Length;")]
+    [TestCase("int[][] Target(int n) => Allocate(n); static int[][] Allocate(int n) => new int[n][];")]
+    [TestCase("int[][] Target(int[][] rows) { static int[][] Keep(int[][] value) => value; return Keep(rows); }")]
+    public void SourceCallsCanPassAndReturnNestedVectors(string method)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+
+        using var subject = TypedProgramSubject.Create(method);
+        var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: false);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+    }
+
+    [TestCase("int Target(int[][] rows) => Size(ref rows); static int Size(ref int[][] value) => value.Length;")]
+    [TestCase("int Target() => Size(); static int Size(int[][] value = null) => value.Length;")]
+    [TestCase("int Target(int[] row) => Size(row); static int Size(params int[][] value) => value.Length;")]
+    public void SourceFramesRequireAnExplicitByValueNestedArray(string method)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+
+        using var subject = TypedProgramSubject.Create(method);
+        var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: false);
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [Test]
+    public void SourceFramesPreserveNestedArrayIdentity()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int[][] Target(int[][] rows) => Forward(rows); static int[][] Forward(int[][] input) => input;"
+        );
+        var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var entry = subject.Context.Parameters.Single().Entry;
+        var type = subject.Factory.GetVariableInfo(entry).Type;
+        var rows = subject.Factory.CreateSequenceValue(type, []);
+        var replay = new IrProgramInterpreter(subject.Factory).Execute(lowered.Program, ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, rows));
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue, Is.SameAs(rows));
+    }
+
     [TestCase("new int[][] { first, second, first }")]
     [TestCase("[first, second, first]")]
     public void JaggedInitializersStoreEachRowReferenceInOrder(string initializer)
@@ -205,6 +285,36 @@ public sealed class ArrayReceiverModelOwnershipTests
             Assert.That(replay.Heap!.TryReadElement(replay.ReturnValue, index, out var stored), Is.True);
             Assert.That(stored, Is.SameAs(index == 1 ? b : a));
         }
+    }
+
+    [TestCase("int Target(int[][] rows) { var local = rows; return local.Length; }")]
+    [TestCase("int Target(int[][][] values) { var row = values[0]; return row.Length; }")]
+    [TestCase("int Target(int[][] values, bool use) { var local = use ? values : null; return local == null ? 0 : local.Length; }")]
+    [TestCase("int Target(int[][] values, bool use) { var local = use ? Lookup(values) : null; return local?[0]?.Length ?? 0; } static int[][] Lookup(int[][] values) => values;")]
+    [TestCase("int Target(int[][] rows) => Forward(rows).Length; static int[][] Forward(int[][] value) => value;")]
+    [TestCase("int Target(int n) { var local = new int[n][]; return local.Length; }")]
+    [TestCase("int Target(int n) { var local = new int[n][]; if (n > 0) local[0] = new int[1]; return local.Length; }")]
+    [TestCase("int Target(int a) { var x = new object[][] { new object[1] }; return x.Length; }")]
+    [TestCase("int Target() { try { int[][] rows = null; return rows == null ? 0 : 1; } catch { return 2; } }")]
+    [TestCase("int Target(int[] row) { int[][] local = [row, row]; return local.Length; }")]
+    public void NestedVectorLocalsAreIndependentOfReturnType(string method)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+
+        using var subject = TypedProgramSubject.Create(method);
+        var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("int Target(int[][] rows) { ref var copy = ref rows; return copy.Length; }")]
+    [TestCase("int Target(int n) { var local = new int[n][,]; return local.Length; }")]
+    [TestCase("int Target(object values) { var rows = (int[][])values; return rows.Length; }")]
+    public void NestedVectorLocalsRequireSupportedByValueStorage(string method)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+
+        using var subject = TypedProgramSubject.Create(method);
+        Assert.That(subject.LowerSourceCalls(arrayModels: true, opaqueCalls: false).IsExact, Is.False);
     }
 
     [Test]

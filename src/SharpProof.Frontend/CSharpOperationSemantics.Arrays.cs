@@ -39,17 +39,17 @@ internal static partial class CSharpOperationSemantics
     }
 
     // Admits managed array types outside IsReferenceDomain: multi-level jagged
-    // arrays up to MaximumSequenceDepth, mixed rectangular/jagged arrays, and
+    // arrays up to the portable type depth, mixed rectangular/jagged arrays, and
     // arrays whose leaf element is dynamic. Pointer/function-pointer arrays stay closed.
     internal static bool IsAdmittedArray(ITypeSymbol? type)
     {
         if (type is not IArrayTypeSymbol array || IsReferenceDomain(array))
         { return false; }
-        var depth = 0;
+        var depth = 1;
         ITypeSymbol current = array;
         while (current is IArrayTypeSymbol nested)
         {
-            if (++depth > IrTypeInfo.MaximumSequenceDepth)
+            if (++depth > IrTypeInfo.MaximumDepth)
             { return false; }
             current = nested.ElementType;
         }
@@ -65,6 +65,19 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsVectorValue(ITypeSymbol? type)
     {
         return type is IArrayTypeSymbol { IsSZArray: true } && (IsReferenceDomain(type) || IsAdmittedArray(type));
+    }
+
+    // Element and field reads stay limited to vectors at every level.
+    internal static bool IsNestedVector(ITypeSymbol? type)
+    {
+        return type is IArrayTypeSymbol { ElementType: IArrayTypeSymbol } && IsAdmittedArray(type) && IsVectorChain(type);
+    }
+
+    private static bool IsVectorChain(ITypeSymbol type)
+    {
+        while (type is IArrayTypeSymbol { IsSZArray: true } array)
+        { type = array.ElementType; }
+        return type is not IArrayTypeSymbol && IsValueDomain(type);
     }
 
     internal static bool IsJaggedVector(ITypeSymbol? type)
@@ -85,15 +98,17 @@ internal static partial class CSharpOperationSemantics
         return !method.IsAsync && method.RefKind == RefKind.None && IsAdmittedArray(method.ReturnType);
     }
 
-    internal static bool IsJaggedResultLocal(ILocalSymbol local)
+    internal static bool IsNestedVectorLocal(ILocalSymbol local)
     {
         local = RepositoryParameterGuard.NotNull(local, nameof(local));
-        return local.RefKind == RefKind.None && IsAdmittedArray(local.Type) &&
-            local.ContainingSymbol is IMethodSymbol owner &&
-            (HasJaggedReturn(owner) && SymbolEqualityComparer.Default.Equals(local.Type, owner.ReturnType) ||
-                !owner.IsAsync && owner.Parameters.Any(parameter =>
-                    parameter.RefKind is RefKind.Ref or RefKind.Out &&
-                    SymbolEqualityComparer.Default.Equals(parameter.Type, local.Type)));
+        // Async jagged results still use opaque object storage at the await boundary.
+        return local.RefKind == RefKind.None && local.ContainingSymbol is IMethodSymbol owner &&
+            (IsNestedVector(local.Type) && (!owner.IsAsync || !IsNestedVector(TotalLoweringContext.ReturnedType(owner))) ||
+                IsAdmittedArray(local.Type) &&
+                    (HasJaggedReturn(owner) && SymbolEqualityComparer.Default.Equals(local.Type, owner.ReturnType) ||
+                        !owner.IsAsync && owner.Parameters.Any(parameter =>
+                            parameter.RefKind is RefKind.Ref or RefKind.Out &&
+                            SymbolEqualityComparer.Default.Equals(parameter.Type, local.Type))));
     }
 
     internal static bool IsJaggedResultExpression(IOperation? operation)
@@ -127,9 +142,12 @@ internal static partial class CSharpOperationSemantics
         return operation switch
         {
             IParameterReferenceOperation parameter => IsAdmittedArray(parameter.Parameter.Type),
-            ILocalReferenceOperation local => IsJaggedPatternLocal(local.Local) || IsJaggedResultLocal(local.Local),
+            IArrayElementReferenceOperation element => IsNestedVector(element.Type) && IsModeledElementAccess(element),
+            IFieldReferenceOperation field => IsNestedVectorField(field.Field),
+            IFlowCaptureReferenceOperation capture => IsNestedVector(capture.Type),
+            ILocalReferenceOperation local => IsJaggedPatternLocal(local.Local) || IsNestedVectorLocal(local.Local),
             IConversionOperation conversion => IsJaggedObjectCast(conversion),
-            IInvocationOperation invocation => IsJaggedResultExpression(invocation),
+            IInvocationOperation invocation => HasJaggedReturn(invocation.TargetMethod),
             _ => false
         };
     }
@@ -220,13 +238,17 @@ internal static partial class CSharpOperationSemantics
     {
         access = RepositoryParameterGuard.NotNull(access, nameof(access));
         return access.ArrayReference.Type is IArrayTypeSymbol array && array.Rank == access.Indices.Length &&
-            IsValueDomain(array.ElementType) && access.Indices.All(index =>
+            (IsValueDomain(array.ElementType) || IsNestedVector(array)) && access.Indices.All(index =>
                 index.Type?.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int16 or SpecialType.System_SByte or
                     SpecialType.System_Byte or SpecialType.System_UInt16 or SpecialType.System_Char or SpecialType.System_UInt32);
     }
 
     internal static bool ArrayStoreNeedsCompatibility(ITypeSymbol element)
     {
+        // Array types are sealed, but a nested row can still be a covariant
+        // view. The runtime may require a narrower element at the leaf.
+        while (element is IArrayTypeSymbol array)
+        { element = array.ElementType; }
         if (element.IsValueType)
         { return false; }
         if (!element.IsSealed)

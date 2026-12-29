@@ -391,7 +391,6 @@ public sealed class WorkerVcReferenceTests
 
     [TestCase("int Target(int[] x, long index) { Contract.Ensures(true); return x[index]; }")]
     [TestCase("int Target(int[] x, ulong index) { Contract.Ensures(true); return x[index]; }")]
-    [TestCase("int[][][][][][][][][] Target() { Contract.Ensures(true); return null; }")]
     [TestCase("int[] Target(int[] x) { Contract.Ensures(true); return [..x, x.Length]; }")]
     [TestCase("System.Collections.Generic.List<int> Target(int[] x) { Contract.Ensures(true); return [..x, x.Length]; }")]
     public void UnsupportedReferenceOperationsRemainUnenrolled(string member)
@@ -441,6 +440,14 @@ public sealed class WorkerVcReferenceTests
         );
     }
 
+    [TestCase("int[][][]", "return new int[1][][];", "result != null && result.Length == 1 && result != rows")]
+    [TestCase("double[][][]", "return rows;", "result == rows")]
+    [TestCase("int[][][][]", "return rows;", "result == rows")]
+    public Task NestedVectorContractsPreserveAliasesAndFreshness(string type, string body, string predicate)
+    {
+        return CheckJaggedResultAsync(type, type + " rows", body, predicate);
+    }
+
     [TestCase("return rows;", "result == rows")]
     [TestCase("var local = new int[1][]; local = rows; return local;", "result == rows")]
     [TestCase("if (flag) return rows; return new int[1][];", "(result == rows) == flag")]
@@ -449,22 +456,44 @@ public sealed class WorkerVcReferenceTests
     [TestCase("return [row, row];", "result != rows && result.Length == 2")]
     [TestCase("return [];", "result != null && result.Length == 0")]
     [TestCase("return null;", "result == null")]
-    public async Task JaggedResultsPreserveIdentityThroughTheArtifact(string body, string predicate)
+    public Task JaggedResultsPreserveIdentityThroughTheArtifact(string body, string predicate)
     {
-        var claim = predicate.Replace("result", "Contract.Result<int[][]>()", StringComparison.Ordinal);
+        return CheckJaggedResultAsync("int[][]", "int[][] rows, int[] row, bool flag", body, predicate);
+    }
+
+    [TestCase("return rows;", "result == rows")]
+    [TestCase("return new int[2][];", "result != null && result != rows && result.Length == 2")]
+    public Task JaggedArraySourceCallsPreserveAliasesAndFreshness(string helperBody, string predicate)
+    {
+        return CheckJaggedResultAsync(
+            "int[][]",
+            "int[][] rows",
+            "return Forward(rows);",
+            predicate,
+            "private static int[][] Forward(int[][] rows) { " + helperBody + " }"
+        );
+    }
+
+    private static async Task CheckJaggedResultAsync(string type, string parameters, string body, string predicate, string helper = "")
+    {
+        var claim = predicate.Replace("result", "Contract.Result<" + type + ">()", StringComparison.Ordinal);
         using var project = await ShadowTestProject.CreateAsync(
             $$"""
             using SharpProof.Attributes;
             public static class Subject {
-                public static int[][] Target(int[][] rows, int[] row, bool flag) {
+                public static {{type}} Target({{parameters}}) {
                     Contract.Ensures({{claim}});
                     Contract.Ensures(!({{claim}}));
                     {{body}}
                 }
+                {{helper}}
             }
             """
         );
-        var candidate = PassiveCallableArtifactAdapter.Enroll(project.Snapshot.Callables.Single());
+        var target = project.Snapshot.Callables.Single(callable =>
+            callable.Entry.CallableId.Contains("Subject.Target", StringComparison.Ordinal)
+        );
+        var candidate = PassiveCallableArtifactAdapter.Enroll(target);
         Assert.That(candidate, Is.Not.Null);
         var token = TestContext.CurrentContext.CancellationToken;
         Assert.That(PassiveCallableVcBuilder.TryBuild(candidate!, out var plan, out var reason, token), Is.True, reason.ToString());

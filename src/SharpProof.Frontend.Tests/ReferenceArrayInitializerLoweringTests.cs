@@ -97,7 +97,7 @@ public sealed class ReferenceArrayInitializerLoweringTests
     [TestCase("System.Collections.IEnumerable Target(int[] a) { var rows = new[] { a }; return rows; }")]
     [TestCase("System.Collections.IEnumerable Target(int[,] a) => new[] { a };")]
     [TestCase("System.Collections.IEnumerable Target(int[][] a) => new[] { a };")]
-    [TestCase("int Target(int a) { var x = new object[][] { new object[1] }; return x.Length; }")]
+    [TestCase("int Target(int a) { var x = new object[][,] { new object[1, 1] }; return x.Length; }")]
     [TestCase("int Target(int a) { var x = new object[] { __refvalue(__makeref(a), int) }; return x.Length; }")]
     [TestCase("int Target(int a) { var x = new object[,] { { a, a } }; return x.Length; }")]
     [TestCase("int Target(int a) { Cell c = default; var x = new Cell[] { __refvalue(__makeref(c), Cell) }; return x.Length; }")]

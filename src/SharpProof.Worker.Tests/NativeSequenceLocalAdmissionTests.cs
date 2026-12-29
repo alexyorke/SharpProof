@@ -14,6 +14,10 @@ public sealed class NativeSequenceLocalAdmissionTests
     [TestCase(2, true)]
     [TestCase(3, false)]
     [TestCase(3, true)]
+    [TestCase(IrTypeInfo.MaximumDepth - 1, false)]
+    [TestCase(IrTypeInfo.MaximumDepth - 1, true)]
+    [TestCase(IrTypeInfo.MaximumDepth, false)]
+    [TestCase(IrTypeInfo.MaximumDepth, true)]
     public async Task LegalSequenceLocalDefinitionsRespectTheNativeModuleDomain(int depth, bool havoc)
     {
         await CheckLocalDefinitionAsync("integer", depth, havoc);
@@ -25,18 +29,24 @@ public sealed class NativeSequenceLocalAdmissionTests
     [TestCase("boolean", 2, true)]
     [TestCase("boolean", 3, false)]
     [TestCase("boolean", 3, true)]
+    [TestCase("boolean", IrTypeInfo.MaximumDepth, false)]
+    [TestCase("boolean", IrTypeInfo.MaximumDepth, true)]
     [TestCase("reference", 1, false)]
     [TestCase("reference", 1, true)]
     [TestCase("reference", 2, false)]
     [TestCase("reference", 2, true)]
     [TestCase("reference", 3, false)]
     [TestCase("reference", 3, true)]
+    [TestCase("reference", IrTypeInfo.MaximumDepth, false)]
+    [TestCase("reference", IrTypeInfo.MaximumDepth, true)]
     [TestCase("string", 1, false)]
     [TestCase("string", 1, true)]
     [TestCase("string", 2, false)]
     [TestCase("string", 2, true)]
     [TestCase("string", 3, false)]
     [TestCase("string", 3, true)]
+    [TestCase("string", IrTypeInfo.MaximumDepth, false)]
+    [TestCase("string", IrTypeInfo.MaximumDepth, true)]
     public async Task RemainingLegalSequenceLeafTypesKeepTheSameLocalAdmissionBoundary(string leaf, int depth, bool havoc)
     {
         await CheckLocalDefinitionAsync(leaf, depth, havoc);
@@ -58,7 +68,8 @@ public sealed class NativeSequenceLocalAdmissionTests
         {
             type = factory.GetOrCreateSequenceType(type);
         }
-        var rejected = depth > 2;
+        // A rank-one vector adds one level above its leaf.
+        var rejected = depth >= IrTypeInfo.MaximumDepth;
         var builder = new IrProgramBuilder(factory);
         var block = builder.CreateBlock("entry");
         var site = factory.CreateOperation("sequence-local-definition");

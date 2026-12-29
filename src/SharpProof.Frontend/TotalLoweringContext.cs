@@ -444,6 +444,33 @@ internal sealed partial class TotalLoweringContext
         (ReturnsDynamicReference || ReturnedType() is not { } returned || CSharpOperationSemantics.IsValueDomain(returned) ||
             IsAsyncJaggedResult(returned) || CSharpOperationSemantics.HasJaggedReturn(Target));
 
+    internal bool SupportsNestedVector(IOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        var type = operation.Type;
+        if (Target.IsAsync && CSharpOperationSemantics.IsNestedVector(ReturnedType()))
+        { return IsAsyncJaggedResult(type); }
+        if (!CSharpOperationSemantics.IsNestedVector(type))
+        { return false; }
+        // Locals and branch temporaries copy a reference independently of the
+        // enclosing result type. A direct argument is checked by the callee.
+        var parent = operation.Parent;
+        while (parent is IConversionOperation { OperatorMethod: null, IsImplicit: true })
+        { parent = parent.Parent; }
+        if (operation is IFlowCaptureReferenceOperation || parent is IFlowCaptureOperation ||
+            parent is ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation target } &&
+                CSharpOperationSemantics.IsNestedVectorLocal(target.Local))
+        { return true; }
+        if (!CSharpOperationSemantics.HasJaggedReturn(Target))
+        { return false; }
+        for (var current = Target.ReturnType; current is IArrayTypeSymbol array; current = array.ElementType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(type, current))
+            { return true; }
+        }
+        return false;
+    }
+
     internal bool IsJaggedResult(ITypeSymbol? type)
     {
         return IsAsyncJaggedResult(type) || CSharpOperationSemantics.HasJaggedReturn(Target) &&
@@ -474,6 +501,12 @@ internal sealed partial class TotalLoweringContext
         return type != null && (IsJaggedResult(type) ||
             Parameters.Any(binding => IsWritableArrayReference(binding.Parameter) &&
                 SymbolEqualityComparer.Default.Equals(binding.Parameter.Type, type)));
+    }
+
+    internal bool SupportsArray(IOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        return SupportsNestedVector(operation) || AcceptsAdmittedArray(operation.Type);
     }
 
     internal bool ReturnsDynamicReference => Target is
