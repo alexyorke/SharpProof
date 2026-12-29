@@ -1,0 +1,88 @@
+using System.Linq.Expressions;
+using System.Numerics;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using NUnit.Framework;
+using SharpProof.Ir;
+
+namespace SharpProof.Frontend.Test;
+
+[TestFixture]
+public sealed class QuotedLambdaBodyTests
+{
+    [Test]
+    public async Task ReadingTheProjectedMemberIsDeferredUntilInvocation()
+    {
+        using var subject = TypedProgramSubject.Create("System.Linq.Expressions.Expression<System.Func<string, int>> Target() => text => text.Length;");
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var lambda = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var method = SourceBodyGraphs.BodySymbol(lambda, model, token)!;
+
+        var owner = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(owner.IsExact, Is.True);
+        var instructions = owner.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var construction = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(IrOperationSites.Describe(subject.Factory, construction.Operation),
+            Is.EqualTo(IrOpaqueCallSite.Describe(IrOpaqueCallEffects.All, "expression-tree")));
+        Assert.That(instructions.OfType<IrThrowInstruction>().Any(static item => item.ExceptionKind == IrExceptionKind.NullReference), Is.False);
+        Assert.That(SourceBodyGraphs.CreateGraph(lambda, method, model, token), Is.Null);
+
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, checkExpressionTree: false);
+        Assert.That(graph, Is.Not.Null);
+        var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAnonymousFunction = true };
+        var projection = RoslynProgramLowering.LowerCandidate(graph!, context);
+        Assert.That(projection.IsExact, Is.True);
+
+        var compiled = ((Expression<Func<string, int>>)subject.Invoke([])!).Compile();
+        var interpreter = new IrProgramInterpreter(subject.Factory);
+        var input = context.EntryVariables.Single();
+        var text = ImmutableDictionaryCapture.Create(context.Inputs, static binding => binding.Entry,
+            _ => subject.Factory.CreateStringValue("word"));
+        var value = interpreter.Execute(projection.Program, text);
+        Assert.That(value.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(compiled("word"))));
+        Assert.That(value.ConsumedApproximation, Is.False);
+
+        var missing = ImmutableDictionaryCapture.Create(context.Inputs, static binding => binding.Entry,
+            _ => subject.Factory.CreateNullValue(subject.Factory.GetVariableInfo(input).Type));
+        Assert.That(interpreter.Execute(projection.Program, missing).Exception!.Kind, Is.EqualTo(IrExceptionKind.NullReference));
+        Assert.Throws<NullReferenceException>(() => compiled(null!));
+    }
+
+    [Test]
+    public void IndependentSelectorsInLargeOwnersNeedNoClosureStorage()
+    {
+        var chain = string.Concat(Enumerable.Repeat(".Parent", 20));
+        var selectors = string.Concat(Enumerable.Repeat($"selector = row => row{chain}.Name; ", 100));
+        using var subject = TypedProgramSubject.Create(
+            "System.Linq.Expressions.Expression<System.Func<Row, string>> Target() { " +
+            "System.Linq.Expressions.Expression<System.Func<Row, string>> selector; " + selectors + "return selector; }",
+            "public sealed class Row { public string Name { get; set; } public Row Parent { get; set; } }"
+        );
+
+        var owner = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
+        Assert.That(owner.IsExact, Is.True, owner.Classification.Abstention.ToString());
+        var sites = owner.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Where(call => IrOperationSites.Describe(subject.Factory, call.Operation) ==
+                IrOpaqueCallSite.Describe(IrOpaqueCallEffects.All, "expression-tree"));
+        Assert.That(sites.Count(), Is.EqualTo(100));
+    }
+
+    [TestCase("row => row.Change")]
+    [TestCase("row => row.Number + captured")]
+    [TestCase("row => row.Refresh()")]
+    public async Task EffectfulOrCapturedSelectorsStayUnavailable(string selector)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "System.Linq.Expressions.Expression<System.Func<Row, int>> Target(int captured) => " + selector + ";",
+            "public class Row { public int Number; public int Change => Number++; public int Refresh() => Number++; }"
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var lambda = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var method = SourceBodyGraphs.BodySymbol(lambda, model, token)!;
+        Assert.That(SourceBodyGraphs.CreateGraph(lambda, method, model, token, checkExpressionTree: false), Is.Null);
+    }
+}

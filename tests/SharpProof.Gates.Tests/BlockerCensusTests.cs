@@ -2199,14 +2199,24 @@ public sealed class BlockerCensusTests
         Assert.That(entries.Single(static entry => entry.Kind == "lambda").Labels, Is.EqualTo(ExactRow));
     }
 
+    [TestCase("public static Expression<Func<Row, string>> M() => row => row.Name;", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, int>> M() => row => row.Parent.Count;", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, Guid>> M() => row => row.Tag;", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, object>> M() => row => row.Tag;", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, bool>> M() => row => row.Count > 0;", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, long>> M() => row => row.Count;", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, string>> M() => row => row.Count > 0 ? row.Name : \"\";", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, bool>> M() => row => row.Parent != null;", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, string>> M(Row owner) => row => owner.Name;", "UnsupportedCallable: expression tree")]
+    [TestCase("public static Expression<Func<Row, int>> M() => row => row.Mutating;", "UnsupportedCallable: expression tree")]
     [TestCase("public static Expression<Func<int, bool>> M() => x => Probe(x);", "UnsupportedCallable: expression tree")]
     [TestCase("public static Expression<Func<int, bool>> M(int n) => x => x > n;", "UnsupportedCallable: expression tree")]
     [TestCase("public static Expression<Func<int, bool>> M() => x => x != 0 && 100 / x > 1;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<int, bool>> M() => x => !(x > 0);", "(lowers exactly)")]
     [TestCase("public static Expression<Func<int, int>> M() => x => checked(x + 1);", "(lowers exactly)")]
     [TestCase("public static Expression<Func<long, long>> M() => x => -x;", "(lowers exactly)")]
-    [TestCase("public static Expression<Func<int, long>> M() => x => x;", "UnsupportedCallable: expression tree")]
-    [TestCase("public static Expression<Func<decimal, bool>> M() => x => x > 0;", "UnsupportedCallable: expression tree")]
+    [TestCase("public static Expression<Func<int, long>> M() => x => x;", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<decimal, bool>> M() => x => x > 0;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<int?, bool>> M() => x => x > 0;", "UnsupportedCallable: expression tree")]
     [TestCase(
         "public static int M(string s) { Expression<Func<int, bool>> e = x => x > s.Length; return s.Length; }",
@@ -2221,6 +2231,7 @@ public sealed class BlockerCensusTests
     {
         var (compilation, declaration) = Compile(
             "using System; using System.Linq.Expressions; public static class C { "
+                + "public sealed class Row { public string Name { get; set; } public int Count; public Guid Tag; public Row Parent { get; set; } public int Mutating => Count++; } "
                 + "static bool Probe(int x) { throw new Exception(); } "
                 + member
                 + " }"
@@ -2231,7 +2242,8 @@ public sealed class BlockerCensusTests
 
         var tree = declaration.DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
 
-        Assert.That(BlockerCensus.Blockers(compilation, tree, token), Is.EqualTo(new[] { expected }));
+        var labels = BlockerCensus.Blockers(compilation, tree, token);
+        Assert.That(labels, Is.EqualTo(new[] { expected }), string.Join(", ", labels));
     }
 
     [Test]
