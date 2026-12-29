@@ -357,9 +357,9 @@ internal sealed partial class TotalLoweringContext
     internal bool MutatesOwnReceiver => CopiesReceiver && Receiver != null && !Target.IsStatic && !Target.IsReadOnly &&
         Target.MethodKind != MethodKind.Constructor && CSharpOperationSemantics.IsMutableModeledStruct(Target.ContainingType);
 
-    private ImmutableArray<TotalInputBinding> _auditCaptureInputs = [];
+    private ImmutableArray<TotalInputBinding> _captureInputs = [];
 
-    internal void ModelAuditCaptures(IMethodSymbol owner, ImmutableArray<ISymbol> captures)
+    internal void ModelCaptureInputs(IMethodSymbol owner, ImmutableArray<ISymbol> captures)
     {
         owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
         RepositoryParameterGuard.ThrowIfInvalid(captures.IsDefaultOrEmpty, nameof(captures));
@@ -378,14 +378,14 @@ internal sealed partial class TotalLoweringContext
                 Factory.CreateVariable(OldName(inputs.Count), type)));
         }
         CaptureOwner = frame;
-        _auditCaptureInputs = inputs.MoveToImmutable();
+        _captureInputs = inputs.MoveToImmutable();
     }
 
     internal ImmutableArray<TotalInputBinding> Inputs
     {
         get
         {
-            var count = Parameters.Length + (Receiver == null ? 0 : 1) + _auditCaptureInputs.Length;
+            var count = Parameters.Length + (Receiver == null ? 0 : 1) + _captureInputs.Length;
             if (count == 0)
             { return []; }
             var inputs = ImmutableArray.CreateBuilder<TotalInputBinding>(count);
@@ -393,7 +393,7 @@ internal sealed partial class TotalLoweringContext
             { inputs.Add(Parameters[index].Input); }
             if (Receiver != null)
             { inputs.Add(Receiver); }
-            inputs.AddRange(_auditCaptureInputs);
+            inputs.AddRange(_captureInputs);
             return inputs.MoveToImmutable();
         }
     }
