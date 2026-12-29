@@ -51,7 +51,9 @@ public sealed class BlockerCensusTests
         "lambda = (lowers exactly)",
         "anonymous method = (lowers exactly)",
         "lambda = UnsupportedCallable: captures state or nests a function",
-        "lambda = ContractBinding: UnsupportedTarget: by-reference parameters in a combination not admitted",
+        "lambda = (lowers exactly)",
+        "lambda = (lowers exactly)",
+        "lambda = (lowers exactly)",
         "accessor = ContractBinding: UnsupportedTarget: declaration has no body",
         "constructor = (lowers exactly)",
         "constructor = UnsupportedCallable: constructor of a derived class",
@@ -1609,6 +1611,10 @@ public sealed class BlockerCensusTests
                 public System.Func<System.Threading.Tasks.Task<int>> Capture(int k) => async () => k;
                 public delegate void Change(ref int value);
                 public Change Writer() => (ref int value) => value++;
+                public delegate bool Sample(ref System.ArraySegment<byte> options);
+                public Sample Read() => (ref System.ArraySegment<byte> options) => true;
+                public delegate void Create(out System.DateTime value);
+                public Create Factory() => (out System.DateTime value) => value = default;
             }
             public interface IBox { int Size { get; } }
             public sealed class Initial { private int n = 1; public Initial() { n++; } }
