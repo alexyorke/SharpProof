@@ -2199,6 +2199,33 @@ public sealed class BlockerCensusTests
     }
 
     [Test]
+    public void GenericReadonlyStructConstructorsRetainConditionalStores()
+    {
+        var (compilation, _) = Compile(
+            """
+            using System.Collections.Generic;
+            public readonly partial record struct Option<T>
+            {
+                private readonly T _value = default;
+                private readonly List<string> _errors = null;
+                public Option(T value) => _value = value;
+                public Option(string issue) => _errors = [issue];
+                public Option(List<string> issues) => _errors = issues?.Count == 0 ? null : issues;
+            }
+            public readonly partial record struct Option<T> { public T Get() => _value; }
+            """
+        );
+        var constructors = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken)
+            .Where(static entry => entry.Kind == "constructor").ToArray();
+
+        Assert.That(constructors, Has.Length.EqualTo(3));
+        foreach (var constructor in constructors)
+        {
+            Assert.That(constructor.Labels, Is.EqualTo(ExactRow), string.Join(", ", constructor.Labels));
+        }
+    }
+
+    [Test]
     public void ARecordConstructorWithOnlyItsOwnBodyLowersExactly()
     {
         var (compilation, _) = Compile(
