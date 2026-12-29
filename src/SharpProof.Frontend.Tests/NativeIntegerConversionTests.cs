@@ -32,6 +32,44 @@ public sealed class NativeIntegerConversionTests
             Does.Contain(subject.Context.Type(subject.Context.Target.ReturnType)));
     }
 
+    [TestCase("nint Target(ulong x) => checked((nint)x);", (ulong)int.MaxValue, false, false)]
+    [TestCase("nint Target(ulong x) => checked((nint)x);", (ulong)int.MaxValue + 1, true, false)]
+    [TestCase("nint Target(ulong x) => checked((nint)x);", (ulong)long.MaxValue, true, false)]
+    [TestCase("nint Target(ulong x) => checked((nint)x);", (ulong)long.MaxValue + 1, true, true)]
+    [TestCase("nint Target(long x) => checked((nint)x);", (long)int.MinValue, false, false)]
+    [TestCase("nint Target(long x) => checked((nint)x);", (long)int.MinValue - 1, true, false)]
+    [TestCase("nuint Target(long x) => checked((nuint)x);", -1L, true, true)]
+    [TestCase("nuint Target(long x) => checked((nuint)x);", 0L, false, false)]
+    [TestCase("nuint Target(ulong x) => checked((nuint)x);", (ulong)uint.MaxValue, false, false)]
+    [TestCase("nuint Target(ulong x) => checked((nuint)x);", (ulong)uint.MaxValue + 1, true, false)]
+    [TestCase("nuint Target(ulong x) => checked((nuint)x);", ulong.MaxValue, true, false)]
+    public void CheckedNativeTargetsReplayBothPointerWidths(string member, object input, bool overflow32, bool overflow64)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(input);
+        using var subject = TypedProgramSubject.Create(member);
+        var result = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var inputs = ImmutableDictionaryCapture.Create(
+            subject.Context.Parameters,
+            binding => binding.Entry,
+            binding => subject.Value(binding.Entry, input)
+        );
+        var factory = subject.Factory;
+        foreach (var (is32, overflow) in new[] { (true, overflow32), (false, overflow64) })
+        {
+            var options = new IrProgramReplayOptions(request =>
+            {
+                var type = factory.GetVariableInfo(request.Variable).Type;
+                return type == factory.BooleanType ? factory.CreateBooleanValue(is32) : factory.CreateReferenceValue(type, new object());
+            });
+            var replay = new IrProgramInterpreter(factory).Execute(
+                result.Program, inputs, 1000, options, TestContext.CurrentContext.CancellationToken
+            );
+            Assert.That(replay.Status, Is.EqualTo(overflow ? IrProgramExecutionStatus.Exception : IrProgramExecutionStatus.Returned));
+        }
+    }
+
     [TestCase("long Target(nint x) => (long)(x + 1);", true)]
     [TestCase("long Target(nint x) => (long)x;", false)]
     [TestCase("long Target(nint? x) => (long)(x + 1);", true)]
