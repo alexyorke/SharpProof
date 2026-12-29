@@ -107,7 +107,8 @@ internal static class SourceBodyGraphs
     private static ControlFlowGraph? CreateAnonymousFunctionGraph(AnonymousFunctionExpressionSyntax anonymous,
         SemanticModel model, bool checkExpressionTree, TotalLoweringContext? context, CancellationToken cancellationToken)
     {
-        if ((checkExpressionTree && IsInExpressionTree(anonymous, model, cancellationToken)) ||
+        if (IsInExpressionTree(anonymous, model, cancellationToken) &&
+                (checkExpressionTree || QuotedLambdaBody.Conversion(model, anonymous, cancellationToken) == null) ||
             model.GetOperation(anonymous, cancellationToken) is not IAnonymousFunctionOperation operation)
         { return null; }
         if (Captures(operation, operation.Symbol, cancellationToken))
