@@ -437,7 +437,7 @@ internal sealed partial class TotalLoweringContext
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         var type = operation.Type;
-        if (Target.IsAsync)
+        if (Target.IsAsync && CSharpOperationSemantics.IsNestedVector(ReturnedType()))
         { return IsAsyncJaggedResult(type); }
         if (!CSharpOperationSemantics.IsNestedVector(type))
         { return false; }

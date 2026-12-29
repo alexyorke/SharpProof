@@ -140,6 +140,20 @@ public sealed class AsyncLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
+    [TestCase("async System.Threading.Tasks.Task<int> Target(int[][] rows) { var copy = rows; await System.Threading.Tasks.Task.CompletedTask; return copy.Length; }")]
+    [TestCase("async System.Threading.Tasks.Task<int> Target(double[][][] rows) { await System.Threading.Tasks.Task.CompletedTask; var plane = rows[0]; return plane.Length; }")]
+    [TestCase("async System.Threading.Tasks.Task<int> Target(int[][] rows) { var values = Collect(rows); return values[0].Length; } static int[][] Collect(int[][] rows) => rows;")]
+    [TestCase("async System.Threading.Tasks.Task Target(System.Collections.Generic.List<int[]> rows) { var values = rows.ToArray(); if (values.Length == 0) return; await System.Threading.Tasks.Task.CompletedTask; }")]
+    [TestCase("async System.Threading.Tasks.Task<int> Target(int n) { var rows = new int[n][]; return rows.Length; }")]
+    public void AsyncBodiesCanCarryTypedNestedVectorLocals(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
     [TestCase("async System.Threading.Tasks.Task<byte[][]> Target(Cache cache) => await cache.Read();", true)]
     [TestCase(
         "async System.Threading.Tasks.Task<byte[][]> Target(System.Threading.Tasks.Task<byte[][]> task) => await task.ConfigureAwait(false);",
@@ -190,6 +204,7 @@ public sealed class AsyncLoweringTests
         "async System.Threading.Tasks.Task<byte[][]> Target(System.Threading.Tasks.Task<byte[][]> task) { var rows = await task; rows[0][0] = 1; return rows; }"
     )]
     [TestCase("async System.Threading.Tasks.Task<byte> Target(System.Threading.Tasks.Task<byte[][]> task) => (await task)[0][0];")]
+    [TestCase("async System.Threading.Tasks.Task<int> Target(System.Threading.Tasks.Task<byte[][]> task) { var rows = await task; return rows.Length; }")]
     [TestCase("async System.Threading.Tasks.Task<byte[][][]> Target() => null;")]
     [TestCase("async System.Threading.Tasks.Task<byte[]> Target(System.Collections.Generic.List<byte[]> rows) => rows.ToArray()[0];")]
     public void JaggedResultsDoNotOpenNestedAccess(string member)

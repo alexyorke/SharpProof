@@ -83,8 +83,10 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsNestedVectorLocal(ILocalSymbol local)
     {
         local = RepositoryParameterGuard.NotNull(local, nameof(local));
-        return local.RefKind == RefKind.None && local.ContainingSymbol is IMethodSymbol { IsAsync: false } &&
-            IsNestedVector(local.Type);
+        // Async jagged results still use opaque object storage at the await boundary.
+        return local.RefKind == RefKind.None && IsNestedVector(local.Type) &&
+            local.ContainingSymbol is IMethodSymbol owner &&
+            (!owner.IsAsync || !IsNestedVector(TotalLoweringContext.ReturnedType(owner)));
     }
 
     internal static bool IsJaggedResultExpression(IOperation? operation)
