@@ -55,6 +55,55 @@ internal sealed partial class NativeSpecifiedCallTests
         );
     }
 
+    [TestCase("var local = rows; return local.Length;", "rows.Length")]
+    [TestCase("var local = new int[3][]; return local.Length;", "3")]
+    [TestCase("var local = flag ? rows : null; return local == null ? 0 : local.Length;", "flag ? rows.Length : 0")]
+    [TestCase("var local = rows; local = new int[2][]; return local.Length;", "2")]
+    public async Task JaggedArrayLocalsTrackAliasesAndAssignments(string body, string expected)
+    {
+        const string parameters = "int[][] rows, bool flag";
+        const string requires = "Contract.Requires(rows != null); ";
+        await CheckInterfaceArrayContractAsync(
+            parameters,
+            requires + "Contract.Ensures(Contract.Result<int>() == (" + expected + ")); " + body,
+            WorkerClaimOutcome.Proven
+        );
+        await CheckInterfaceArrayContractAsync(
+            parameters,
+            requires + "Contract.Ensures(Contract.Result<int>() != (" + expected + ")); " + body,
+            WorkerClaimOutcome.Refuted
+        );
+    }
+
+    [Test]
+    public async Task JaggedArrayLocalsKeepFaultsAndEffectsVisible()
+    {
+        await CheckInterfaceArrayEffectsAsync(
+            "[DoesNotThrow]",
+            "int[][] rows",
+            "var local = rows; return local.Length;",
+            false,
+            null,
+            null
+        );
+        await CheckInterfaceArrayEffectsAsync(
+            "[DoesNotThrow, ZeroAllocations, EnforcePure]",
+            "int[][] rows",
+            "Contract.Requires(rows != null); var local = rows; return local.Length;",
+            true,
+            true,
+            true
+        );
+        await CheckInterfaceArrayEffectsAsync(
+            "[DoesNotThrow, ZeroAllocations, EnforcePure]",
+            "int[][] rows",
+            "var local = new int[2][]; return local.Length;",
+            true,
+            false,
+            true
+        );
+    }
+
     [Test]
     public async Task JaggedArrayInputsRetainOuterAndInnerFaults()
     {

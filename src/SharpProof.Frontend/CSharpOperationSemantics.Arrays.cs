@@ -78,11 +78,11 @@ internal static partial class CSharpOperationSemantics
             method.Parameters.All(static parameter => parameter.RefKind == RefKind.None);
     }
 
-    internal static bool IsJaggedResultLocal(ILocalSymbol local)
+    internal static bool IsNestedVectorLocal(ILocalSymbol local)
     {
         local = RepositoryParameterGuard.NotNull(local, nameof(local));
-        return local.RefKind == RefKind.None && IsNestedVector(local.Type) &&
-            local.ContainingSymbol is IMethodSymbol owner && HasJaggedReturn(owner);
+        return local.RefKind == RefKind.None && local.ContainingSymbol is IMethodSymbol { IsAsync: false } &&
+            IsNestedVector(local.Type);
     }
 
     internal static bool IsJaggedResultExpression(IOperation? operation)
@@ -118,9 +118,10 @@ internal static partial class CSharpOperationSemantics
             IParameterReferenceOperation parameter => IsJaggedArrayInput(parameter.Parameter),
             IArrayElementReferenceOperation element => IsNestedVector(element.Type) && IsModeledElementAccess(element),
             IFieldReferenceOperation field => IsNestedVectorField(field.Field),
-            ILocalReferenceOperation local => IsJaggedPatternLocal(local.Local) || IsJaggedResultLocal(local.Local),
+            IFlowCaptureReferenceOperation capture => IsNestedVector(capture.Type),
+            ILocalReferenceOperation local => IsJaggedPatternLocal(local.Local) || IsNestedVectorLocal(local.Local),
             IConversionOperation conversion => IsJaggedObjectCast(conversion),
-            IInvocationOperation invocation => IsJaggedResultExpression(invocation),
+            IInvocationOperation invocation => HasJaggedReturn(invocation.TargetMethod),
             _ => false
         };
     }

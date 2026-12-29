@@ -183,6 +183,36 @@ public sealed class ArrayReceiverModelOwnershipTests
         }
     }
 
+    [TestCase("int Target(int[][] rows) { var local = rows; return local.Length; }")]
+    [TestCase("int Target(int[][][] values) { var row = values[0]; return row.Length; }")]
+    [TestCase("int Target(int[][] values, bool use) { var local = use ? values : null; return local == null ? 0 : local.Length; }")]
+    [TestCase("int Target(int[][] values, bool use) { var local = use ? Lookup(values) : null; return local?[0]?.Length ?? 0; } static int[][] Lookup(int[][] values) => values;")]
+    [TestCase("int Target(int[][] rows) => Forward(rows).Length; static int[][] Forward(int[][] value) => value;")]
+    [TestCase("int Target(int n) { var local = new int[n][]; return local.Length; }")]
+    [TestCase("int Target(int n) { var local = new int[n][]; if (n > 0) local[0] = new int[1]; return local.Length; }")]
+    [TestCase("int Target(int a) { var x = new object[][] { new object[1] }; return x.Length; }")]
+    [TestCase("int Target() { try { int[][] rows = null; return rows == null ? 0 : 1; } catch { return 2; } }")]
+    [TestCase("int Target(int[] row) { int[][] local = [row, row]; return local.Length; }")]
+    public void NestedVectorLocalsAreIndependentOfReturnType(string method)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+
+        using var subject = TypedProgramSubject.Create(method);
+        var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("int Target(int[][] rows) { ref var copy = ref rows; return copy.Length; }")]
+    [TestCase("int Target(int n) { var local = new int[n][,]; return local.Length; }")]
+    [TestCase("int Target(object values) { var rows = (int[][])values; return rows.Length; }")]
+    public void NestedVectorLocalsRequireSupportedByValueStorage(string method)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+
+        using var subject = TypedProgramSubject.Create(method);
+        Assert.That(subject.LowerSourceCalls(arrayModels: true, opaqueCalls: false).IsExact, Is.False);
+    }
+
     [Test]
     public void RowFactoryCallsKeepTheirEffectsAndResultStores()
     {
