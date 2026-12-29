@@ -131,10 +131,15 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
 
     private static bool CanBindOpaqueTask(IMethodSymbol method)
     {
-        return method.MethodKind == MethodKind.Ordinary && method.ContainingType.TypeKind == TypeKind.Class &&
-            method.ReturnType.IsReferenceType && TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition) &&
-            method.Parameters.All(static p => p.RefKind == RefKind.None && !p.Type.IsRefLikeType &&
-                p.Type is not ITypeParameterSymbol { AllowsRefLikeType: true });
+        if (method.MethodKind != MethodKind.Ordinary || method.Parameters.Any(static p => p.RefKind != RefKind.None ||
+            p.Type.IsRefLikeType || p.Type is ITypeParameterSymbol { AllowsRefLikeType: true }))
+        { return false; }
+        if (method.ContainingType.TypeKind == TypeKind.Class)
+        { return method.ReturnType.IsReferenceType && TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition); }
+        // An unmodeled receiver prevents inlining, but a default Task or ValueTask
+        // builder still lets us represent the call and the await separately.
+        return !method.IsStatic && CSharpOperationSemantics.IsUnmodeledStruct(method.ContainingType) &&
+            !TotalLoweringContext.HasMethodBuilder(method) && TotalLoweringContext.IsTaskType(method.ReturnType);
     }
 
     internal static bool IsExtensionsValueTask(ITypeSymbol type)

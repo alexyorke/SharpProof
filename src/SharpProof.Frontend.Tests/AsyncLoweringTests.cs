@@ -647,6 +647,56 @@ public sealed class AsyncLoweringTests
         Assert.That(new TotalLoweringContext(new IrFactory(), method) { AdmitsAsync = true }.HasScalarSignature, Is.False);
     }
 
+    [TestCase("return await item.Read();", "Read")]
+    [TestCase("return await item.Peek().ConfigureAwait(false);", "Peek")]
+    [TestCase("await item.Advance(); return 1;", "Advance")]
+    [TestCase("try { return await item.Read(); } catch { return 0; }", "Read")]
+    public void AnUnmodeledStructAwaitRetainsTheCallAndItsContinuation(string body, string member)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<int> Target(Cursor<int> item) { " + body + " }",
+            """
+            public struct Cursor<T>
+            {
+                public T Value;
+                public int Position;
+                public async System.Threading.Tasks.Task<int> Read() => ++Position;
+                public async System.Threading.Tasks.ValueTask<int> Peek() => Position;
+                public async System.Threading.Tasks.Task Advance() { ++Position; }
+            }
+            """,
+            admitsAsync: true,
+            admitsUnknownCalls: true
+        );
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var calls = OpaqueMembers(subject, lowering);
+        Assert.That(calls.Count(name => name.Contains("." + member, StringComparison.Ordinal)), Is.EqualTo(1), string.Join(", ", calls));
+        Assert.That(calls.Count(static name => name == "await"), Is.EqualTo(1));
+        var storage = subject.Context.Parameters.Single().Current;
+        var havocs = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrHavocInstruction>();
+        Assert.That(havocs.Any(instruction => instruction.Variables.Contains(storage)), Is.False);
+    }
+
+    [Test]
+    public void AnUnmodeledReceiverCannotBypassTheCustomBuilderRestriction()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<int> Target(Cursor<int> item) => await item.Read();",
+            """
+            public readonly struct Cursor<T>
+            {
+                [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncTaskMethodBuilder<>))]
+                public async System.Threading.Tasks.Task<int> Read() => 1;
+            }
+            """,
+            admitsAsync: true,
+            admitsUnknownCalls: true
+        );
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     [TestCase("Run")]
     [TestCase("Read")]
     public async Task APoolingBuilderIsAdmittedOnlyAtItsOwnRoot(string name)

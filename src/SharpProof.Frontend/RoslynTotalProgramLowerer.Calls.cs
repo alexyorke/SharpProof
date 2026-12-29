@@ -1820,7 +1820,8 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private IrVarId? UnmodeledMutatedReceiverStorage(IMethodSymbol method, IOperation? instance)
     {
-        return instance != null && !method.IsStatic && method.MethodKind != MethodKind.Constructor &&
+        // An async state machine mutates its own copy, never the caller's slot.
+        return instance != null && !method.IsStatic && !method.IsAsync && method.MethodKind != MethodKind.Constructor &&
             method.ContainingType.TypeKind == TypeKind.Struct &&
             !CSharpOperationSemantics.IsModeledStruct(method.ContainingType) &&
             !method.ContainingType.IsReadOnly && !method.IsReadOnly &&

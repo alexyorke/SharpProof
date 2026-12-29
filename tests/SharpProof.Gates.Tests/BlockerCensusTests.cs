@@ -1201,6 +1201,31 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
     }
 
+    [Test]
+    public void AwaitedStructCallsKeepTheResultOfAGenericTask()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System;
+            using System.Threading.Tasks;
+            public readonly record struct Item<T>(T Value)
+            {
+                public async Task<U> Transform<U>(Func<T, Task<U>> callback) => await callback(Value);
+            }
+            public static class Pipeline
+            {
+                public static async Task<U> Run<T,U>(Task<Item<T>> input, Func<T,Task<U>> callback)
+                {
+                    var item = await input.ConfigureAwait(false);
+                    return await item.Transform(callback).ConfigureAwait(false);
+                }
+            }
+            """
+        );
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
     [TestCase("public struct S { public int N; public async System.Threading.Tasks.Task<int> T() { N++; return N; } }", "(lowers exactly)")]
     [TestCase(
         "public struct S { public int N; public async System.Threading.Tasks.ValueTask<int> T() { await System.Threading.Tasks.ValueTask.CompletedTask; return ++N; } }",
