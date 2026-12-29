@@ -70,16 +70,22 @@ public sealed class EventOperationTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    [TestCase(
-        "public struct Holder { public Box Self() { return new Box(); } } public class Box { public event System.Action E; ",
-        "public bool Has() { Holder h = default; return ((System.Func<Box>)h.Self)().E != null; }"
-    )]
     [TestCase("public struct Box { public event System.Action E; ", "public bool Has() { return E != null; }")]
     public async Task AnEventReadThatDoesNotLowerStaysUnknown(string type, string member)
     {
         var result = await VerifyAsync(Probed(member, "!probe || !Contract.Result<bool>()", type));
 
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task AnEventReadFromAStructMethodGroupLowers()
+    {
+        const string type = "public struct Holder { public Box Self() { return new Box(); } } public class Box { public event System.Action E; ";
+        const string member = "public bool Has() { Holder h = default; return ((System.Func<Box>)h.Self)().E != null; }";
+        var control = await VerifyAsync(Probed(member, "!probe || !Contract.Result<bool>()", type));
+
+        Assert.That(control.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), control.Reason.ToString());
     }
 
     private static string Probed(string member, string claim, string type = Box)

@@ -12,6 +12,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Gates.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 internal sealed class NativeEffectOracleGateTests
 {
     [Test]
