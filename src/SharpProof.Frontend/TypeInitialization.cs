@@ -880,7 +880,7 @@ internal static class TypeInitialization
             var sourceBase = type.TypeKind == TypeKind.Class && type.BaseType?.SpecialType != SpecialType.System_Object;
             if (!IsSource(type) || type.IsAbstract && !asBase || type.IsStatic || type.IsRecord && immutableValues ||
                 type.TypeKind is not (TypeKind.Class or TypeKind.Struct) ||
-                sourceBase && (immutableValues || !HasAdmittedSourceBaseChain(type)) ||
+                sourceBase && (immutableValues || !CSharpOperationSemantics.HasSourceBaseChain(type, cancellationToken)) ||
                 type.GetMembers().Any(static member => member is IMethodSymbol { MethodKind: MethodKind.Destructor }) ||
                 !_activeConstructors.Add(constructor))
             { return InitializationEffect.Effectful; }
@@ -895,7 +895,7 @@ internal static class TypeInitialization
                 {
                     return !constructor.Parameters.IsEmpty ? InitializationEffect.Effectful
                         : !sourceBase ? effect
-                        : TryAdmittedImplicitBaseConstructor(type, out var implicitBase) && implicitBase != null
+                        : CSharpOperationSemantics.TryImplicitBaseConstructor(type, cancellationToken, out var implicitBase) && implicitBase != null
                         ? Max(effect, BaseConstructor(implicitBase, type, owner, [], constructor))
                         : InitializationEffect.Effectful;
                 }
@@ -905,7 +905,7 @@ internal static class TypeInitialization
                 {
                     return !sourceBase ? effect
                         : primary.BaseList?.Types.OfType<PrimaryConstructorBaseTypeSyntax>().Any() != true &&
-                            TryAdmittedImplicitBaseConstructor(type, out var primaryBase) && primaryBase != null
+                            CSharpOperationSemantics.TryImplicitBaseConstructor(type, cancellationToken, out var primaryBase) && primaryBase != null
                         ? Max(effect, BaseConstructor(primaryBase, type, owner, [], constructor))
                         : InitializationEffect.Effectful;
                 }
@@ -943,47 +943,6 @@ internal static class TypeInitialization
                 { _baseConstructors--; }
                 _activeConstructors.Remove(constructor);
             }
-        }
-
-        private bool HasAdmittedSourceBaseChain(INamedTypeSymbol type)
-        {
-            if (CSharpOperationSemantics.HasSourceBaseChain(type, cancellationToken))
-            { return true; }
-            if (type.GetMembers().Any(static member => member is IMethodSymbol { MethodKind: MethodKind.Destructor }))
-            { return false; }
-            var depth = 0;
-            for (var ancestor = type.BaseType; ancestor is not { SpecialType: SpecialType.System_Object }; ancestor = ancestor.BaseType)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (ancestor is not { TypeKind: TypeKind.Class } || ++depth > 16 ||
-                    ancestor.DeclaringSyntaxReferences.IsEmpty ||
-                    !SymbolEqualityComparer.Default.Equals(ancestor.ContainingAssembly, type.ContainingAssembly) ||
-                    ancestor.GetMembers().Any(static member => member is IMethodSymbol { MethodKind: MethodKind.Destructor }))
-                { return false; }
-                foreach (var reference in ancestor.DeclaringSyntaxReferences)
-                {
-                    if (reference.GetSyntax(cancellationToken) is not TypeDeclarationSyntax { ParameterList: null })
-                    { return false; }
-                }
-            }
-            return true;
-        }
-
-        private static bool TryAdmittedImplicitBaseConstructor(INamedTypeSymbol type, out IMethodSymbol? constructor)
-        {
-            constructor = null;
-            foreach (var candidate in type.BaseType!.InstanceConstructors)
-            {
-                if (candidate.Parameters.IsEmpty)
-                {
-                    if (constructor != null || candidate.DeclaredAccessibility == Accessibility.Private)
-                    { return false; }
-                    constructor = candidate;
-                }
-                else if (candidate.Parameters.All(static parameter => parameter.IsOptional || parameter.IsParams))
-                { return false; }
-            }
-            return constructor != null;
         }
 
         private InitializationEffect BaseConstructor(IMethodSymbol baseConstructor, INamedTypeSymbol derived, INamedTypeSymbol owner,
