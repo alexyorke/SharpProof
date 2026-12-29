@@ -39,7 +39,7 @@ public sealed class OrdinaryCatalogPathWorkflowTests
         var contents = manifest.ToJsonString();
         await File.WriteAllTextAsync(path, contents, TestContext.CurrentContext.CancellationToken);
 
-        var error = Assert.ThrowsAsync<InvalidDataException>(
+        var error = await Assert.ThrowsAsync<InvalidDataException>(
             async () => await OpenSourceCorpusCatalog.LoadAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken)
         );
 

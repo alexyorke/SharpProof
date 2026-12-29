@@ -12,16 +12,18 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class CompilerTotalCallableArtifactTests
 {
-    [Test]
-    public void ChainedOpaqueCallOutcomesSurviveRoundTrip()
+    [TestCase("=> input.Trim().ToLower();")]
+    [TestCase("{ input.Trim(); return input; }")]
+    public void OpaqueCallOutcomesSurviveRoundTrip(string body)
     {
+        ArgumentNullException.ThrowIfNull(body);
         var preparation = RoundTrip(
-            """
+            $$"""
             using SharpProof.Attributes;
             public static class Subject
             {
                 [ZeroAllocations]
-                public static string Root(string input) => input.Trim().ToLower();
+                public static string Root(string input) {{body}}
             }
             """
         );
