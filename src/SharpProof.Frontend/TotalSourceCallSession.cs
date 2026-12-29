@@ -862,7 +862,13 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 var model = CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree);
                 if (declaration.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Body is not { } ownerBody ||
                     RegionDataFlow.Analyze(model, ownerBody) is not { Succeeded: true } flow ||
-                    flow.WrittenInside.Any(variable => captures.Contains(variable, SymbolEqualityComparer.Default)))
+                    flow.WrittenInside.Any(variable => variable is IParameterSymbol && captures.Contains(variable, SymbolEqualityComparer.Default)))
+                { return false; }
+                // WrittenInside includes the declaration initializer. Check the uses of a
+                // captured reference local separately for writes after it was initialized.
+                if (captures.Any(static symbol => symbol is ILocalSymbol) &&
+                    (model.GetOperation(ownerBody, cancellationToken) is not { } body ||
+                        !AnonymousFunctionCreation.HasStableLocalBindings(body, captures, () => Spend(), cancellationToken)))
                 { return false; }
             }
         }

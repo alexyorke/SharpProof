@@ -717,6 +717,25 @@ public sealed class AsyncLoweringTests
         Assert.That(calls.Count(static name => name == "await"), Is.EqualTo(1));
     }
 
+    [TestCase("", true)]
+    [TestCase("items = null;", false)]
+    [TestCase("Reset(ref items);", false)]
+    public void AwaitedLocalCallsPermitOnlyStableCapturedLocalBindings(string assignment, bool admitted)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<string> Target(string[] source) { var items = source; return await Read(); "
+                + "async System.Threading.Tasks.Task<string> Read() { await System.Threading.Tasks.Task.Yield(); "
+                + assignment + " return new Reply { Text = items[0] }.Text; } } "
+                + "static void Reset(ref string[] arg) { arg = null; }",
+            "public sealed class Reply { public string Text { get; set; } }",
+            admitsAsync: true,
+            admitsUnknownCalls: true
+        );
+
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
+    }
+
     [TestCase("items = null;")]
     [TestCase("Reset();")]
     public void AwaitedLocalCallsDeclineReassignedCaptures(string assignment)

@@ -1575,6 +1575,35 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
+    [Test]
+    public void AwaitedLocalReadsAnInitializedReferenceLocal()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            public sealed class Response
+            {
+                public string Value { get; set; }
+                public static async Task<IReadOnlyList<Response>> Get(string[] input)
+                {
+                    var items = input;
+                    return await Read().ConfigureAwait(false);
+                    async Task<IReadOnlyList<Response>> Read()
+                    {
+                        await Task.Yield();
+                        return new[] { new Response { Value = items[0] } };
+                    }
+                }
+            }
+            """
+        );
+        CompilationAssert.NoErrors(compilation);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
     [TestCase("class C { ~C() { } }", "(lowers exactly)")]
     [TestCase("class B { } class C : B { int value; ~C() => value = 1; }", "(lowers exactly)")]
     [TestCase("class C { ~C() { throw new System.Exception(); } }", "(lowers exactly)")]

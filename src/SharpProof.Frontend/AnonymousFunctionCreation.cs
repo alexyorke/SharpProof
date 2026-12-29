@@ -661,6 +661,23 @@ internal static partial class AnonymousFunctionCreation
         return false;
     }
 
+    internal static bool HasStableLocalBindings(IOperation body, ImmutableArray<ISymbol> captures, Func<bool> spend,
+        CancellationToken cancellationToken)
+    {
+        body = RepositoryParameterGuard.NotNull(body, nameof(body));
+        spend = RepositoryParameterGuard.NotNull(spend, nameof(spend));
+        RepositoryParameterGuard.RequireInitialized(captures.IsDefault, nameof(captures), "Array must be initialized.");
+        var watched = new HashSet<ISymbol>(captures, SymbolEqualityComparer.Default);
+        foreach (var operation in body.Descendants())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!spend() || operation is ILocalReferenceOperation reference && watched.Contains(reference.Local) &&
+                (reference.Local.RefKind != RefKind.None || !reference.Local.Type.IsReferenceType || MayChange(reference, 0)))
+            { return false; }
+        }
+        return true;
+    }
+
     private static bool MayChange(IOperation use, int depth)
     {
         if (depth > 32 || use.Parent is not { } parent || use.Syntax.Parent is RefExpressionSyntax)
