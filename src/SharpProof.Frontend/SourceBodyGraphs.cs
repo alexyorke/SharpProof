@@ -6,6 +6,41 @@ namespace SharpProof.Frontend;
 
 internal static class SourceBodyGraphs
 {
+    // Roslyn's graph for the explicit static constructor omits the initializers
+    // that run immediately before its body. Keep source order, including the
+    // order of variables in a declaration. Order across partial types is unspecified.
+    internal static ImmutableArray<(IPropertySymbol? Property, EqualsValueClauseSyntax Clause)> StaticInitializerClauses(
+        INamedTypeSymbol type, CancellationToken cancellationToken)
+    {
+        var clauses = ImmutableArray.CreateBuilder<(IPropertySymbol? Property, EqualsValueClauseSyntax Clause)>();
+        foreach (var member in type.GetMembers())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!member.IsStatic || member.IsImplicitlyDeclared ||
+                member is not (IFieldSymbol { IsConst: false } or IPropertySymbol or IEventSymbol))
+            { continue; }
+            // The implementing declaration may have its own initializer.
+            if (member is IPropertySymbol { PartialImplementationPart: not null } or
+                IEventSymbol { PartialImplementationPart: not null })
+            { return default; }
+            foreach (var reference in member.DeclaringSyntaxReferences)
+            {
+                var clause = reference.GetSyntax(cancellationToken) switch
+                {
+                    VariableDeclaratorSyntax variable => variable.Initializer,
+                    PropertyDeclarationSyntax property => property.Initializer,
+                    _ => null
+                };
+                if (clause == null)
+                { continue; }
+                if (member is IEventSymbol || type.DeclaringSyntaxReferences.Length != 1)
+                { return default; }
+                clauses.Add((member as IPropertySymbol, clause));
+            }
+        }
+        return [.. clauses.OrderBy(static item => item.Clause.SpanStart)];
+    }
+
     internal static bool IsBodyDeclaration(SyntaxNode? declaration)
     {
         return declaration is MethodDeclarationSyntax or OperatorDeclarationSyntax or ConversionOperatorDeclarationSyntax or

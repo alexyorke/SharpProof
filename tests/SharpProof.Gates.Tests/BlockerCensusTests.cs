@@ -1463,6 +1463,18 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
+    [Test]
+    public void ExplicitDelegateCopiesCanWrapAnAsyncCallback()
+    {
+        var (compilation, declaration) = Compile(
+            "public static class C { public static void Pass(System.AsyncCallback input) { "
+                + "System.GC.KeepAlive(new System.AsyncCallback(input)); } }"
+        );
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
     [TestCase("class C { ~C() { } }", "(lowers exactly)")]
     [TestCase("class B { } class C : B { int value; ~C() => value = 1; }", "(lowers exactly)")]
     [TestCase("class C { ~C() { throw new System.Exception(); } }", "(lowers exactly)")]
@@ -1564,14 +1576,21 @@ public sealed class BlockerCensusTests
             + "public static class Lookup { public static object Get(System.Type type) => null; }",
         "(lowers exactly)"
     )]
-    [TestCase("public class C { public static int Value = 1; static C() { } }", "UnsupportedCallable: static constructor")]
-    [TestCase("public class C { public static int Value { get; } = 1; static C() { } }", "UnsupportedCallable: static constructor")]
+    [TestCase("public class C { public static int Value = 1; static C() { } }", "(lowers exactly)")]
+    [TestCase("public class C { public static int Value { get; } = 1; static C() { } }", "(lowers exactly)")]
+    [TestCase("public class C<T> { static readonly object Lock = new(); static C() { } }", "(lowers exactly)")]
+    [TestCase("public class C { static readonly int X = 1, Y = X + 2; static C() { } }", "(lowers exactly)")]
     [TestCase(
         "public class C { public static event System.Action Handler = delegate { }; static C() { } }",
         "UnsupportedCallable: static constructor"
     )]
     [TestCase(
         "public partial class C { static C() { } } public partial class C { private static int x = 3; }",
+        "UnsupportedCallable: static constructor"
+    )]
+    [TestCase(
+        "public partial class C { static C() { } public static partial int X { get; } "
+            + "public static partial int X { get => field; } = 1; }",
         "UnsupportedCallable: static constructor"
     )]
     public async Task StaticConstructorsRequireTheEntireInitializerBody(string source, string expected)
@@ -2133,22 +2152,23 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
-    [Test]
-    public void OtherTypeReadOfAnEffectfulStaticPropertyStaysRefused()
+    [TestCase("return Count;", true)]
+    [TestCase("System.Console.WriteLine(); return Count;", false)]
+    public void AStaticPropertyWithAnEffectfulInitializerNeedsALeadingRead(string body, bool admitted)
     {
         var (compilation, declaration) = Compile(
-            """
+            $$"""
             public static class C
             {
                 public static int Count { get; } = Bump();
                 private static int Bump() { System.Console.WriteLine(); return 1; }
-                public sealed class Reader { public static int M() => Count; }
+                public sealed class Reader { public static int M() { {{body}} } }
             }
             """
         );
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
 
-        Assert.That(labels, Is.EqualTo(StaticPropertyRow), string.Join(" ; ", labels));
+        Assert.That(labels, Is.EqualTo(admitted ? ExactRow : StaticPropertyRow), string.Join(" ; ", labels));
     }
 
     [TestCase("return D.Seed;", true)]

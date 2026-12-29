@@ -388,7 +388,7 @@ internal static class BlockerCensus
     {
         if (declaration is not ConstructorDeclarationSyntax { Initializer: null } constructor ||
             method.IsExtern || method.IsImplicitlyDeclared ||
-            HasStaticMemberInitializer(method.ContainingType, cancellationToken))
+            SourceBodyGraphs.StaticInitializerClauses(method.ContainingType, cancellationToken).IsDefault)
         { return null; }
         try
         {
