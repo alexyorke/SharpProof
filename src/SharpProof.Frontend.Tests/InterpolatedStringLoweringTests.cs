@@ -37,6 +37,30 @@ public sealed class InterpolatedStringLoweringTests
     }
 
     [Test]
+    public void JoinedHandlerCarriesItsPrefixAcrossAConditionalAccess()
+    {
+        using var subject = TypedProgramSubject.Create(
+            """string Target(string a, System.Type outer, System.Type? inner) => $"Could not get {nameof(a)} type {outer.FullName}. " + $"Set {nameof(inner)} on {nameof(outer)} for {inner?.FullName}.{a}.";""");
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var checks = lowered.Program.Blocks.Count(block => block.Name is { } name && subject.Factory.GetString(name) == "interpolation:prefix");
+        Assert.That(checks, Is.EqualTo(4));
+    }
+
+    [Test]
+    public void JoinedHandlerChecksTheLeftPrefixBeforeTheFirstBranch()
+    {
+        using var subject = TypedProgramSubject.Create(
+            """string Target(string a, string b, bool flag) => $"[{a} : {b}]" + $"key {(flag ? a : b)} = {b}.";""");
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: false);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var checks = lowered.Program.Blocks.Count(block => block.Name is { } name && subject.Factory.GetString(name) == "interpolation:prefix");
+        Assert.That(checks, Is.EqualTo(1));
+    }
+
+    [Test]
     public void ASplicedInterpolationCannotReuseStandalonePrefixChecks()
     {
         using var subject = TypedProgramSubject.Create("""string Target(string a, string b, bool f) => a + $"{a}:{(f ? a : b)}:{b}";""");
