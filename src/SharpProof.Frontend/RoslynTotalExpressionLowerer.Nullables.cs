@@ -398,7 +398,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 (!compound.OutConversion.Exists || compound.OutConversion.IsIdentity) &&
                 LiftedShape(compound.OperatorKind, targetType, valueType, targetType) != LiftedKind.None:
                 return LiftedStore(operation, compound.Target, compound, block, depth, null, returnsOld: false);
-            case IConversionOperation { OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsUserDefined: false }, Type.SpecialType: SpecialType.System_Object } boxing when
+            case IConversionOperation { OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsUserDefined: false } } boxing when
+                (boxing.Type?.SpecialType == SpecialType.System_Object || boxing.Type?.TypeKind == TypeKind.Dynamic) &&
                 CSharpOperationSemantics.ModeledNullableUnderlying(boxing.Operand.Type) is { } boxed && IsBoxableValue(boxed):
                 return BoxedNullable(operation, boxing.Operand, boxed, block, depth);
             case IInvocationOperation { Instance: { } instance, Arguments.Length: <= 1 } member when
@@ -758,8 +759,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var getter = targetNullable == null
             ? conversion.Operand.Type!.GetMembers("Value").OfType<IPropertySymbol>().FirstOrDefault()?.GetMethod
             : null;
-        var checkedContext = sameBase ? false : ConversionChecked(conversion);
-        if (!sameBase && (!IsNumericOrEnum(sourceBase) || !IsNumericOrEnum(targetBase) || checkedContext == null) ||
+        TupleConversionEffects tupleEffects = default;
+        var tupleConversion = !sameBase && TryClassifyTupleConversion(conversion, sourceBase, targetBase, out tupleEffects);
+        var checkedContext = sameBase || tupleConversion ? false : ConversionChecked(conversion);
+        if (!sameBase && !tupleConversion && (!IsNumericOrEnum(sourceBase) || !IsNumericOrEnum(targetBase) || checkedContext == null) ||
             targetNullable == null && getter == null)
         { return null; }
         var isChecked = checkedContext!.Value;
@@ -777,7 +780,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
             _builder.Throw(fault, site, IrExceptionKind.Unknown, ExceptionTarget?.Invoke(IrExceptionKind.Unknown, site) ?? _exceptionalExit);
             current = held;
         }
-        if (!sameBase && CSharpOperationSemantics.ConversionMayOverflow(sourceBase, targetBase, isChecked))
+        if (tupleConversion)
+        { current = ApplyTupleConversionEffects(conversion, tupleEffects, current); }
+        else if (!sameBase && CSharpOperationSemantics.ConversionMayOverflow(sourceBase, targetBase, isChecked))
         {
             current = ApplyRule(conversion, new TotalScalarRule(_factory.Boolean(true),
                 [new(IrExceptionKind.Overflow, Unknown(conversion, current))],

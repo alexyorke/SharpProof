@@ -911,7 +911,7 @@ public sealed class AsyncLoweringTests
     [TestCase("(Derived Item, bool Enabled)", "(Derived Data, bool Active)", true)]
     [TestCase("(Converted Item, bool Enabled)", "(Base Data, bool Active)", false)]
     [TestCase("Converted", "Base", false)]
-    [TestCase("int", "object", false)]
+    [TestCase("int", "object", true)]
     public void TupleElementConversionsPreserveAwaitAndRequireBuiltInWidening(string input, string output, bool admitted)
     {
         using var subject = TypedProgramSubject.Create(
@@ -933,7 +933,12 @@ public sealed class AsyncLoweringTests
         Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
         if (admitted)
         {
-            Assert.That(OpaqueMembers(subject, lowering).Count(static name => name == "await"), Is.EqualTo(1));
+            var members = OpaqueMembers(subject, lowering);
+            Assert.That(members.Count(static name => name == "await"), Is.EqualTo(1));
+            if (input == "int")
+            {
+                Assert.That(members, Does.Contain("boxing"));
+            }
         }
     }
 

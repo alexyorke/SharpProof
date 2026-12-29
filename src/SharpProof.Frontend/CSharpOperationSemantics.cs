@@ -69,8 +69,8 @@ internal static partial class CSharpOperationSemantics
 
     internal static IrTerm Literal(IrFactory factory, ITypeSymbol? type, object? value)
     {
-        if (value == null && (type == null || IsReferenceDomain(type) || IsPointerType(type)))
-        { return factory.Null(new RoslynTypeMapper(factory).GetTypeId(type)); }
+        if (value == null && (type == null || IsReferenceDomain(type) || IsPointerType(type) || type.TypeKind == TypeKind.Dynamic))
+        { return factory.Null(type?.TypeKind == TypeKind.Dynamic ? factory.ObjectType : new RoslynTypeMapper(factory).GetTypeId(type)); }
         if (type?.SpecialType == SpecialType.System_String && value is string text)
         { return factory.String(text); }
         if (type == null)

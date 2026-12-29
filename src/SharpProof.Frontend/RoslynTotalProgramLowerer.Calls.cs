@@ -1706,7 +1706,11 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (parameter.RefKind is RefKind.Ref or RefKind.Out && references != null ||
                 parameter.RefKind.IsReadOnlyParameter() && HasLocalReference(readOnly, parameter.Ordinal))
             { continue; }
-            if (callee.UsesCallSiteArguments && (parameter.Type.TypeKind == TypeKind.Dynamic || TotalSourceCallSession.IsOmittedNullArray(parameter, argument)))
+            if (callee.UsesCallSiteArguments &&
+                (TotalSourceCallSession.IsOmittedNullArray(parameter, argument) ||
+                    parameter.Type.TypeKind == TypeKind.Dynamic && argument.ArgumentKind == ArgumentKind.DefaultValue &&
+                    argument.IsImplicit && parameter.ExplicitDefaultValue == null &&
+                    argument.Value.ConstantValue is { HasValue: true, Value: null }))
             {
                 argumentBuffer[parameter.Ordinal] = _context.Factory.Null(_context.Factory.ObjectType);
                 continue;

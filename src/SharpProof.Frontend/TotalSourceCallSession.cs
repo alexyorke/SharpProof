@@ -854,7 +854,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     !(opaqueCallable && (parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } ||
                         IsOmittedNullArray(parameter, arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == parameter.Ordinal))))) ||
             !method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
-                !(vectorCall && CSharpOperationSemantics.HasJaggedReturn(method)) ||
+                !(vectorCall && CSharpOperationSemantics.HasJaggedReturn(method)) &&
+                !(opaqueCallable && method.ReturnType.TypeKind == TypeKind.Dynamic) ||
             !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _compilation.Assembly) ||
             method.DeclaringSyntaxReferences.Length != 1 || argumentCount + (assigned ? 1 : 0) != method.Parameters.Length)
         { return false; }
@@ -903,8 +904,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             { useCallSiteArguments = true; }
             if (parameter.Type.TypeKind == TypeKind.Dynamic)
             {
-                if (argument.ArgumentKind != ArgumentKind.DefaultValue || !argument.IsImplicit || parameter.ExplicitDefaultValue != null ||
-                    argument.Value.ConstantValue is not { HasValue: true, Value: null })
+                var omittedNull = argument.ArgumentKind == ArgumentKind.DefaultValue && argument.IsImplicit &&
+                    parameter.ExplicitDefaultValue == null && argument.Value.ConstantValue is { HasValue: true, Value: null };
+                if (!omittedNull && (method.MethodKind == MethodKind.Constructor ||
+                    argument.ArgumentKind != ArgumentKind.Explicit || parameter.RefKind != RefKind.None))
                 { return false; }
                 useCallSiteArguments = true;
             }
