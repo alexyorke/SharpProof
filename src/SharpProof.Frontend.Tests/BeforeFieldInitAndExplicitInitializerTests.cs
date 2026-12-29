@@ -414,6 +414,30 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             public static int Second(int x) => StaticHelpers.Plain(x);
         }
 
+        public sealed partial class Factory
+        {
+            private static readonly int s_token = Side.Touch();
+            public int Number;
+            public static Factory Create(int x) => new Factory { Number = x };
+            public static Factory ReadStatic() => new Factory { Number = s_token };
+        }
+
+        public sealed partial class Factory { public string Text; }
+
+        public sealed partial class Initializer
+        {
+            private static readonly int s_token = Side.Touch();
+            public static Initializer Create() => new Initializer();
+        }
+        public sealed partial class Initializer { public int Number = s_token; }
+
+        public sealed class ExplicitConstruction
+        {
+            private static readonly int s_token = Side.Touch();
+            private ExplicitConstruction() { System.Console.WriteLine(s_token); }
+            public static ExplicitConstruction Create() => new ExplicitConstruction();
+        }
+
         public static class ExplicitHelpers
         {
             static ExplicitHelpers() { Side.Touch(); }
@@ -445,6 +469,10 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target() => StaticHelpers.ReadsStorage;", false)]
     [TestCase("int Target(int x) => StaticHelpers.CallsSameType(x);", true)]
     [TestCase("int Target(int x) => StaticHelpers.CallsAcrossTypes(x);", true)]
+    [TestCase("Factory Target(int x) => Factory.Create(x);", true)]
+    [TestCase("Factory Target() => Factory.ReadStatic();", false)]
+    [TestCase("Initializer Target() => Initializer.Create();", false)]
+    [TestCase("ExplicitConstruction Target() => ExplicitConstruction.Create();", false)]
     [TestCase("int Target() => StaticHelpers.CallsViaFieldReader();", false)]
     [TestCase("int Target() => StaticHelpers.CallsExplicit();", false)]
     [TestCase("int Target(int x) => StaticHelpers.Repeats(x);", false)]
@@ -474,6 +502,22 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
                 Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
             }
         }
+    }
+
+    [Test]
+    public void StaticFactoryAllocatesAndInitializesWithoutAStaticRead()
+    {
+        using var subject = TypedProgramSubject.Create("Factory Target(int x) => Factory.Create(x);", StaticDeclarations);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsUnknownInitializerCalls = true };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            subject.Graph, context, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true
+        );
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        Assert.That(instructions.OfType<IrWriteInstruction>().Any(static write => write.Region == IrWriteRegion.Field), Is.True);
+        Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+        Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
     }
 
     [Test]

@@ -416,7 +416,9 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         if (constructor.IsImplicitlyDeclared)
         {
-            if (!creation.Arguments.IsEmpty || _calls == null || !_calls.HasNoTypeInitialization(constructor.ContainingType))
+            if (!creation.Arguments.IsEmpty || _calls == null ||
+                !_calls.HasNoTypeInitialization(constructor.ContainingType) &&
+                    !(_context.UncheckedTypeInitialization && _calls.IsStaticFreeConstruction(_context.Target, constructor)))
             { return null; }
             if (constructor.ContainingType.BaseType?.SpecialType == SpecialType.System_Object)
             {

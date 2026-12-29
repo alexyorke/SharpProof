@@ -1086,6 +1086,22 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return true;
     }
 
+    // Allocating the factory's own type need not touch static state. Require
+    // the compiler-generated constructor to do nothing beyond object..ctor.
+    // The caller still scans every expression in the object initializer.
+    internal bool IsStaticFreeConstruction(IMethodSymbol factory, IMethodSymbol constructor)
+    {
+        return UnknownInitializerCalls && OpaqueCalls &&
+            factory is { IsStatic: true, MethodKind: MethodKind.Ordinary } &&
+            constructor is { IsImplicitlyDeclared: true, Parameters.IsEmpty: true,
+                ContainingType: { TypeKind: TypeKind.Class, IsRecord: false, IsGenericType: false,
+                    BaseType.SpecialType: SpecialType.System_Object } type } &&
+            SymbolEqualityComparer.Default.Equals(factory.ContainingType, type) &&
+            SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _compilation.Assembly) &&
+            HasNoExplicitStaticConstructor(type) &&
+            CSharpOperationSemantics.IsDirectObjectConstructor(constructor, false, cancellationToken);
+    }
+
     internal bool HasNoBeforeFieldInitStaticAccess(IMethodSymbol method, SyntaxNode declaration, int depth = 0)
     {
         var definition = method.OriginalDefinition;
@@ -1145,6 +1161,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
 
         bool IsSafeOperation(IOperation node, SemanticModel model)
         {
+            if (node is IObjectCreationOperation { Constructor: { } constructor } &&
+                IsStaticFreeConstruction(method, constructor))
+            { return true; }
             var initializedType = node switch
             {
                 IFieldReferenceOperation { Field: { IsStatic: true, HasConstantValue: false } field } => field.ContainingType,
