@@ -14,8 +14,8 @@ internal sealed partial class TotalLoweringContext
         var flags = 0;
         var bit = 0;
         foreach (var flag in (ReadOnlySpan<bool>)[AwaitsAsync, DetachesAsync, BindsOpaqueAsyncCall, CopiesReferenceResult,
-            WritesBackReferences, ForgetsReferenceOutputs, CopiesReceiver, AdmitsOutParameters, AdmitsReferenceParameters,
-            UsesCallSiteArguments, Receiver != null, Result != null])
+            ProjectsReferenceAddress, WritesBackReferences, ForgetsReferenceOutputs, CopiesReceiver, AdmitsOutParameters,
+            AdmitsReferenceParameters, UsesCallSiteArguments, Receiver != null, Result != null])
         { flags |= (flag ? 1 : 0) << bit++; }
         var types = ImmutableArray.CreateBuilder<IrTypeId>();
         foreach (var variable in BindingVariables())

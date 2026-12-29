@@ -151,6 +151,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
             RootBody = IsRootBody,
             InConstructionInitializer = InConstructionInitializer,
+            InRootConstructionInitializer = InRootConstructionInitializer,
             SourceGetter = InlineSourceGetter,
             InitializedStatic = InitializedStaticValue,
             ImmutableStatic = HoldsImmutableStatic,
@@ -330,6 +331,10 @@ internal sealed partial class RoslynTotalProgramLowerer
                 var value = Value(expression, block);
                 _builder.Assign(value.Continuation, site, result, Bridge(value.Value, _context.Factory.GetVariableInfo(result).Type));
                 block = value.Continuation;
+            }
+            else if (source.BranchValue is { } referenceExpression && _context.ProjectsReferenceAddress)
+            {
+                block = LowerReferenceReturn(referenceExpression, block);
             }
             if (branch.FinallyRegions.IsEmpty)
             { Return(block, site, _context.Result is { } returned ? _context.Factory.Variable(returned) : null); }

@@ -3,8 +3,104 @@ namespace SharpProof.Frontend;
 internal sealed partial class TotalLoweringContext
 {
     private HashSet<CaptureId>? _storeTargetCaptures;
+    private HashSet<CaptureId>? _referenceReturnCaptures;
     private Dictionary<CaptureId, IPropertyReferenceOperation>? _propertyCaptures;
     private Dictionary<CaptureId, IArrayElementReferenceOperation>? _arrayElementCaptures;
+
+    internal void TrackReferenceReturnCaptures(ControlFlowGraph graph)
+    {
+        graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
+        if (!ProjectsReferenceAddress)
+        { return; }
+        HashSet<CaptureId>? candidates = null;
+        HashSet<CaptureId>? nonAddress = null;
+        List<(CaptureId Target, CaptureId Source)>? chains = null;
+        foreach (var block in graph.Blocks)
+        {
+            foreach (var root in block.Operations)
+            {
+                if (root is IFlowCaptureOperation capture &&
+                    UnwrapReferenceCapture(capture.Value) is { } chained)
+                {
+                    (chains ??= []).Add((capture.Id, chained.Id));
+                    ScanNonReference(capture.Value, chained);
+                    continue;
+                }
+                ScanNonReference(root, null);
+            }
+            if (block.BranchValue is { } branch)
+            {
+                if (block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Return &&
+                    UnwrapReferenceCapture(branch) is { } returned)
+                {
+                    (candidates ??= []).Add(returned.Id);
+                    ScanNonReference(branch, returned);
+                }
+                else
+                { ScanNonReference(branch, null); }
+            }
+        }
+        if (candidates == null || candidates.Count == 0)
+        { return; }
+        if (chains != null)
+        {
+            var changed = true;
+            while (changed)
+            {
+                changed = false;
+                foreach (var (target, source) in chains)
+                {
+                    if (candidates.Contains(target) && candidates.Add(source))
+                    { changed = true; }
+                }
+            }
+            foreach (var (target, source) in chains)
+            {
+                if (!candidates.Contains(target))
+                { (nonAddress ??= []).Add(source); }
+            }
+        }
+        foreach (var id in candidates)
+        {
+            if (nonAddress == null || !nonAddress.Contains(id))
+            { (_referenceReturnCaptures ??= []).Add(id); }
+        }
+
+        static IFlowCaptureReferenceOperation? UnwrapReferenceCapture(IOperation operation)
+        {
+            while (true)
+            {
+                switch (operation)
+                {
+                    case IParenthesizedOperation parenthesized:
+                        operation = parenthesized.Operand;
+                        break;
+                    case IConversionOperation { OperatorMethod: null, Conversion.IsIdentity: true } conversion:
+                        operation = conversion.Operand;
+                        break;
+                    case IFieldReferenceOperation { Field.IsStatic: false, Field.ContainingType.IsValueType: true, Instance: { } instance }:
+                        operation = instance;
+                        break;
+                    case IFlowCaptureReferenceOperation reference:
+                        return reference;
+                    default:
+                        return null;
+                }
+            }
+        }
+
+        void ScanNonReference(IOperation root, IFlowCaptureReferenceOperation? allowed)
+        {
+            foreach (var node in root.DescendantsAndSelf())
+            {
+                if (node is IFlowCaptureReferenceOperation reference && !ReferenceEquals(reference, allowed))
+                { (nonAddress ??= []).Add(reference.Id); }
+            }
+        }
+    }
+
+    internal bool IsReferenceReturnCapture(CaptureId capture)
+    { return _referenceReturnCaptures != null && _referenceReturnCaptures.Contains(capture); }
 
     internal void TrackStoreTargetCaptures(ControlFlowGraph graph)
     {
