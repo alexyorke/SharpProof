@@ -150,7 +150,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             }
             if (TryUnmodeledConstructorTarget(simple.Target, allowReadOnly: true, out var targetField))
             {
-                if (CSharpOperationSemantics.IsOpenStructConstructor(_context.Target) &&
+                if (CSharpOperationSemantics.CanLowerOpenStructConstructor(_context.Target) &&
                     _context.Receiver != null &&
                     CSharpOperationSemantics.IsConstructorReadOnlyStore(BoundField(targetField!),
                         (simple.Target as IFieldReferenceOperation)?.Instance ??

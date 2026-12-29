@@ -849,7 +849,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return LowerStaticInitializers(target.ContainingType, entry); }
         if (target.MethodKind != MethodKind.Constructor || !IsRootBody())
         { return entry; }
-        if (!CSharpOperationSemantics.IsOpenStructConstructor(target) &&
+        if (!CSharpOperationSemantics.CanLowerOpenStructConstructor(target) &&
             CSharpOperationSemantics.IsUnmodeledStructConstructor(target, _cancellationToken))
         { return LowerUnmodeledStructInitializers(target, entry); }
         if (!TryConstructionInitializers(target, out var initializers, allowMetadataBase: true))
@@ -966,7 +966,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             SymbolEqualityComparer.Default.Equals(definition.Parameters[0].Type, recordType))
         { return true; }
         var openStruct = IsRootBody() && SymbolEqualityComparer.Default.Equals(constructor, _context.Target) &&
-            CSharpOperationSemantics.IsOpenStructConstructor(constructor);
+            CSharpOperationSemantics.CanLowerOpenStructConstructor(constructor);
         // This inventory covers only the current type. The base call is
         // lowered separately, even when this level has no initializers.
         if (CSharpOperationSemantics.ChainsToThis(constructor, _cancellationToken) ||

@@ -317,7 +317,7 @@ internal sealed partial class TotalLoweringContext
     {
         if (Receiver != null || Target.IsStatic || Target.ContainingType.IsExtension ||
             !Target.ContainingType.IsReferenceType && !CSharpOperationSemantics.IsModeledStruct(Target.ContainingType) &&
-            !CSharpOperationSemantics.IsOpenStructConstructor(Target) &&
+            !CSharpOperationSemantics.CanLowerOpenStructConstructor(Target) &&
             !CSharpOperationSemantics.IsDelegatingOpaqueStructConstructor(Target, default))
         { return; }
         var ordinal = Parameters.Length;
