@@ -54,16 +54,75 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 CSharpOperationSemantics.IsBoundFrameworkType(element.Property.ContainingType, "System.ReadOnlySpan`1", compilation));
     }
 
+    internal bool IsAdmittedSpanEnumeratorCurrent(IPropertyReferenceOperation element)
+    {
+        element = RepositoryParameterGuard.NotNull(element, nameof(element));
+        var compilation = _context.Compilation ?? element.SemanticModel?.Compilation;
+        return AllowOpaqueCalls && element is
+            {
+                Instance: not null, Arguments.IsEmpty: true,
+                Property: { IsIndexer: false, IsStatic: false, Name: "Current", Parameters.IsEmpty: true, GetMethod: { } getter }
+            } && (getter.ReturnsByRef || getter.ReturnsByRefReadonly) &&
+            CSharpOperationSemantics.IsValueDomain(element.Type) &&
+            element.Property.ContainingType is INamedTypeSymbol { Name: "Enumerator", Arity: 0, ContainingType: { } owner } &&
+            (CSharpOperationSemantics.IsBoundFrameworkType(owner, "System.Span`1", compilation) ||
+                CSharpOperationSemantics.IsBoundFrameworkType(owner, "System.ReadOnlySpan`1", compilation));
+    }
+
     private bool IsSpanElementValue(IPropertyReferenceOperation element)
     {
+        return IsByRefPropertyValueUse(element, element.Property.GetMethod?.ReturnsByRefReadonly == true);
+    }
+
+    private bool IsByRefPropertyValueUse(IPropertyReferenceOperation element, bool isReadOnlyRef)
+    {
+        IOperation current = element;
         var parent = element.Parent;
+        while (parent is IParenthesizedOperation)
+        {
+            current = parent;
+            parent = parent.Parent;
+        }
         var keepsReference = parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } or
-                ISimpleAssignmentOperation { IsRef: true } or IAddressOfOperation ||
+                ISimpleAssignmentOperation { IsRef: true } or
+                IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None } or
+                IVariableInitializerOperation { Parent: IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None } } or
+                IConditionalOperation { IsRef: true } or
+                IAddressOfOperation ||
+            parent is IFlowCaptureOperation capture && _context.IsStoreTargetCapture(capture.Id) && !IsAdmittedSpanElement(element) ||
             parent is null or IReturnOperation && (_context.Target.ReturnsByRef || _context.Target.ReturnsByRefReadonly);
-        return !keepsReference && (element.Type!.IsReferenceType || CSharpOperationSemantics.IsScalar(element.Type) ||
-            CSharpOperationSemantics.IsFloatingPoint(element.Type) ||
-            parent is null or IArgumentOperation or IReturnOperation ||
-            parent is ISimpleAssignmentOperation assignment && assignment.Value == element);
+        if (keepsReference)
+        { return false; }
+        if (parent is ISimpleAssignmentOperation simple && simple.Target == current ||
+            parent is ICompoundAssignmentOperation compound && compound.Target == current ||
+            parent is IIncrementOrDecrementOperation step && step.Target == current ||
+            parent is ICoalesceAssignmentOperation coalesce && coalesce.Target == current)
+        { return false; }
+        if (element.Type!.IsReferenceType || CSharpOperationSemantics.IsScalar(element.Type) ||
+            CSharpOperationSemantics.IsFloatingPoint(element.Type))
+        { return true; }
+        return parent is null or IArgumentOperation or IReturnOperation or IVariableInitializerOperation or
+                IConversionOperation or IBinaryOperation or IUnaryOperation or ICoalesceOperation or
+                IConditionalOperation or IInterpolationOperation or IArrayInitializerOperation or
+                ICollectionExpressionOperation or ITupleOperation ||
+            parent is ISimpleAssignmentOperation assignment && assignment.Value == current ||
+            parent is IDeconstructionAssignmentOperation deconstruction && deconstruction.Value == current ||
+            parent is IIsPatternOperation pattern && pattern.Value == current ||
+            isReadOnlyRef && (
+                parent is IFieldReferenceOperation { Field.IsStatic: false } fieldRead &&
+                    fieldRead.Instance == current &&
+                    !(fieldRead.Parent is IAssignmentOperation fieldAssign && fieldAssign.Target == fieldRead ||
+                        fieldRead.Parent is IIncrementOrDecrementOperation fieldStep && fieldStep.Target == fieldRead ||
+                        fieldRead.Parent is IAddressOfOperation or IArgumentOperation { Parameter.RefKind: not RefKind.None }) ||
+                parent is IPropertyReferenceOperation { Property: { IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false } } propRead &&
+                    propRead.Instance == current &&
+                    !(propRead.Parent is IAssignmentOperation propAssign && propAssign.Target == propRead ||
+                        propRead.Parent is IIncrementOrDecrementOperation propStep && propStep.Target == propRead ||
+                        propRead.Parent is IAddressOfOperation or IArgumentOperation { Parameter.RefKind: not RefKind.None }) ||
+                parent is IInvocationOperation { TargetMethod.IsStatic: false } call &&
+                    call.Instance == current &&
+                    (call.TargetMethod.IsReadOnly || call.TargetMethod.ContainingType.IsReadOnly ||
+                        !CSharpOperationSemantics.IsModeledStruct(element.Type)));
     }
 
     private TotalBodyValue? SpanElement(IOperation operation, IrBlockId block, int depth)
@@ -95,17 +154,40 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             IPropertyReferenceOperation element when IsAdmittedSpanElement(element) && IsSpanElementValue(element) =>
                 LowerSpanElement(element, block, depth),
+            IPropertyReferenceOperation element when IsAdmittedSpanEnumeratorCurrent(element) &&
+                IsByRefPropertyValueUse(element, element.Property.GetMethod!.ReturnsByRefReadonly) =>
+                LowerSpanEnumeratorCurrent(element, block, depth),
             ISimpleAssignmentOperation { IsRef: false, Target: IPropertyReferenceOperation element } store when
                 IsAdmittedSpanElement(element) => SpanElementUpdate(store, element.Property.GetMethod!, LowerSpanElement(element, block, depth), depth),
+            ISimpleAssignmentOperation { IsRef: false, Target: IPropertyReferenceOperation element } store when
+                IsAdmittedSpanEnumeratorCurrent(element) && element.Property.GetMethod!.ReturnsByRef =>
+                SpanElementUpdate(store, element.Property.GetMethod!, LowerSpanEnumeratorCurrent(element, block, depth), depth),
             ISimpleAssignmentOperation { IsRef: false, Target: IFlowCaptureReferenceOperation target } captured when
                 _context.CapturedProperty(target) is { } element && IsAdmittedSpanElement(element) =>
                 SpanElementWrite(captured, element.Property.GetMethod!, captured.Value, block, depth),
             IIncrementOrDecrementOperation { Target: IPropertyReferenceOperation element } increment when
                 IsAdmittedSpanElement(element) => SpanElementUpdate(increment, element.Property.GetMethod!, LowerSpanElement(element, block, depth), depth),
+            IIncrementOrDecrementOperation { Target: IPropertyReferenceOperation element } increment when
+                IsAdmittedSpanEnumeratorCurrent(element) && element.Property.GetMethod!.ReturnsByRef =>
+                SpanElementUpdate(increment, element.Property.GetMethod!, LowerSpanEnumeratorCurrent(element, block, depth), depth),
             ICompoundAssignmentOperation { Target: IPropertyReferenceOperation element } compound when
                 IsAdmittedSpanElement(element) => SpanElementUpdate(compound, element.Property.GetMethod!, LowerSpanElement(element, block, depth), depth),
+            ICompoundAssignmentOperation { Target: IPropertyReferenceOperation element } compound when
+                IsAdmittedSpanEnumeratorCurrent(element) && element.Property.GetMethod!.ReturnsByRef =>
+                SpanElementUpdate(compound, element.Property.GetMethod!, LowerSpanEnumeratorCurrent(element, block, depth), depth),
             _ => null
         };
+    }
+
+    internal TotalBodyValue LowerSpanEnumeratorCurrent(IPropertyReferenceOperation element, IrBlockId block, int depth)
+    {
+        element = RepositoryParameterGuard.NotNull(element, nameof(element));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var enumerator = LowerBodyValue(element.Instance!, block, depth + 1);
+        if (!enumerator.Classification.IsExact)
+        { return Approximate(element, enumerator.Continuation, enumerator.Classification.Abstention); }
+        return EmitOpaqueCall(element, element.Property.GetMethod!, [], enumerator.Continuation, null,
+            IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.Throws);
     }
 
     internal TotalBodyValue LowerSpanElement(IPropertyReferenceOperation element, IrBlockId block, int depth)
