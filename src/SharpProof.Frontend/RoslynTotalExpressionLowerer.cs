@@ -1584,6 +1584,31 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return EmitOpaqueCall(invocation, method, [buffer.Value, handle.Value], handle.Continuation, null, IrOpaqueCallEffects.All);
     }
 
+    internal bool IsValueCopyUse(IOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        if (operation is not (IInvocationOperation or IPropertyReferenceOperation))
+        { return false; }
+        var current = operation;
+        while (current.Parent is IParenthesizedOperation parenthesized)
+        { current = parenthesized; }
+        return current.Parent switch
+        {
+            ISimpleAssignmentOperation { IsRef: false } assignment => ReferenceEquals(assignment.Value, current),
+            IArgumentOperation { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None } argument =>
+                ReferenceEquals(argument.Value, current),
+            IReturnOperation returned => ReferenceEquals(returned.ReturnedValue, current) &&
+                !_context.Target.ReturnsByRef && !_context.Target.ReturnsByRefReadonly,
+            IBinaryOperation or IUnaryOperation or IConversionOperation or IIsNullOperation or
+                IIsTypeOperation or IIsPatternOperation or IDiscardOperation => true,
+            IConditionalOperation { IsRef: false } => true,
+            IFieldReferenceOperation field => ReferenceEquals(field.Instance, current) && operation.Type?.IsReferenceType == true,
+            IPropertyReferenceOperation property => ReferenceEquals(property.Instance, current) && operation.Type?.IsReferenceType == true,
+            IInvocationOperation call => ReferenceEquals(call.Instance, current) && operation.Type?.IsReferenceType == true,
+            _ => false
+        };
+    }
+
     private TotalBodyValue? OpaqueCall(IOperation operation, IMethodSymbol method, IOperation? instance,
         ImmutableArray<IArgumentOperation> arguments, IrBlockId block, int depth, IOperation? assigned = null,
         ImmutableArray<(int Ordinal, IrVarId? Local)> validatedReferences = default, bool sourceAccessor = false,
@@ -1591,14 +1616,23 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         var dispatched = method.IsVirtual || method.IsAbstract || method.IsOverride || method.ContainingType.TypeKind == TypeKind.Interface;
         var recordClone = IsRecordClone(method);
+        var copiedRefReturn = assigned == null && (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
+            method.ContainingType.TypeKind is TypeKind.Class or TypeKind.Interface &&
+            !method.ReturnType.IsRefLikeType && IsValueCopyUse(operation);
+        var byRefPropertyRead = (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
+            assigned == null && method.DeclaringSyntaxReferences.IsEmpty &&
+            operation is IPropertyReferenceOperation propertyReference &&
+            SymbolEqualityComparer.Default.Equals(propertyReference.Property.GetMethod, method) &&
+            !IsAdmittedSpanElement(propertyReference) && !IsAdmittedSpanEnumeratorCurrent(propertyReference) &&
+            IsByRefPropertyValueUse(propertyReference, method.ReturnsByRefReadonly);
         if (!AllowOpaqueCalls || !method.DeclaringSyntaxReferences.IsEmpty && !dispatched && !sourceAccessor && !recordClone ||
             method.MethodKind == MethodKind.Constructor &&
                 SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _context.Target.ContainingAssembly) ||
             IsSharpProofApi(method.ContainingNamespace) ||
-            !allowReferenceReturn && (method.ReturnsByRef || method.ReturnsByRefReadonly) || method.IsStatic != (instance == null) ||
+            !allowReferenceReturn && !copiedRefReturn && !byRefPropertyRead && (method.ReturnsByRef || method.ReturnsByRefReadonly) || method.IsStatic != (instance == null) ||
             instance != null && !CSharpOperationSemantics.IsValueDomain(instance.Type) ||
             !method.ReturnsVoid && method.ReturnType.TypeKind != TypeKind.Dynamic && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
-                !(operation is IInvocationOperation && _context.SupportsNestedVector(operation)) ||
+                !(operation is IInvocationOperation or IPropertyReferenceOperation && _context.SupportsNestedVector(operation)) ||
             assigned != null && !CSharpOperationSemantics.IsValueDomain(assigned.Type))
         { return null; }
         var hasOutParameter = false;
