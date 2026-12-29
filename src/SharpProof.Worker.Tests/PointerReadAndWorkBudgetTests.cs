@@ -1,0 +1,123 @@
+using NUnit.Framework;
+using SharpProof.CompilerCollector;
+using SharpProof.Worker.Protocol;
+
+namespace SharpProof.Worker.Test;
+
+[TestFixture]
+public sealed class PointerReadAndWorkBudgetTests
+{
+    private const string Preamble = """
+        #nullable enable
+        using System;
+        using SharpProof.Attributes;
+
+        public unsafe struct Packet
+        {
+            public fixed byte Bytes[16];
+            public fixed int Ints[4];
+            public fixed double Doubles[4];
+        }
+        public struct Point
+        {
+            public int X;
+            public int Y;
+        }
+        """;
+
+    [TestCase("[DoesNotThrow] public static unsafe byte M(Packet p) => p.Bytes[0];")]
+    [TestCase("[EnforcePure] public static unsafe byte M(Packet p) => p.Bytes[15];")]
+    [TestCase("[ZeroAllocations] public static unsafe byte M(Packet p) => p.Bytes[3];")]
+    [TestCase("[DoesNotThrow] public static unsafe int M(Packet p, int i) { if (i >= 0 && i < 4) return p.Ints[i]; return 0; }")]
+    [TestCase("[ZeroAllocations] public static unsafe int M(Packet p, int i) { if (i >= 0 && i < 4) return p.Ints[i]; return 0; }")]
+    [TestCase("[EnforcePure] public static unsafe double M(Packet p, int i) { if (i >= 0 && i < 4) return p.Doubles[i]; return 0; }")]
+    [TestCase(
+        "public static unsafe int M(int[] a, nint addr) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; var v = *(int*)addr; return a[0]; }"
+    )]
+    [TestCase(
+        "public static unsafe int M<T>(int[] a, nint addr) where T : unmanaged { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; var v = *(T*)addr; return a[0]; }"
+    )]
+    [TestCase(
+        "public static unsafe int M(int[] a, nint addr) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; var v = ((Point*)addr)->X; return a[0]; }"
+    )]
+    public async Task SoundClaimsOnPointerAndFixedBufferReadsAreProven(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var result = await ResultAsync(Preamble + "\npublic static class C { " + member + " }\n");
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("[DoesNotThrow] public static unsafe byte M(Packet p, int i) => p.Bytes[i];")]
+    [TestCase("[EnforcePure] public static unsafe byte M(Packet p, int i) => p.Bytes[i];")]
+    [TestCase("[DoesNotThrow] public static unsafe int M(nint addr) => *(int*)addr;")]
+    [TestCase("[EnforcePure] public static unsafe int M(nint addr) => *(int*)addr;")]
+    [TestCase("[ZeroAllocations] public static unsafe int M(nint addr) => *(int*)addr;")]
+    [TestCase("[DoesNotThrow] public static unsafe T M<T>(nint addr) where T : unmanaged => *(T*)addr;")]
+    [TestCase("[EnforcePure] public static unsafe T M<T>(nint addr) where T : unmanaged => *(T*)addr;")]
+    [TestCase("[ZeroAllocations] public static unsafe T M<T>(nint addr) where T : unmanaged => *(T*)addr;")]
+    [TestCase("[DoesNotThrow] public static unsafe int M(nint addr, int i) => ((int*)addr)[i];")]
+    [TestCase("[DoesNotThrow] public static unsafe void M(nint addr) { if (*(int*)addr != 0) throw new InvalidOperationException(); }")]
+    [TestCase("[DoesNotThrow] public static unsafe void M(Packet p) { if (p.Bytes[0] != 0) throw new InvalidOperationException(); }")]
+    public async Task UnsoundClaimsOnPointerAndUncheckedFixedBufferReadsAreNotProven(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var result = await ResultAsync(Preamble + "\npublic static class C { " + member + " }\n");
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task PureMethodCallingLargeServiceClassIsProvenWithinWorkBudget()
+    {
+        var members = string.Concat(Enumerable.Range(0, 400).Select(i => $"public int M{i}() => {i};\n"));
+        var source = $$"""
+            #nullable enable
+            using SharpProof.Attributes;
+            public sealed class BigService
+            {
+                {{members}}
+            }
+            public static class C
+            {
+                [EnforcePure]
+                public static int M(BigService s)
+                {
+                    Contract.Requires(s != null);
+                    return s.M0() + s.M1() + s.M2();
+                }
+            }
+            """;
+
+        var result = await ResultAsync(source);
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    private static async Task<WorkerClaimResult> ResultAsync(string source)
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var compilation = TestCompilation.Create("PointerReadWorkBudgetWorker", [("Subject.cs", source)], allowUnsafe: true);
+        CompilationAssert.NoErrors(compilation);
+        var artifact = CompilerManifestArtifactProducer.Create(
+            compilation,
+            "/project",
+            "net8.0",
+            WorkerFeatureSet.All,
+            new ClaimManifestBuilder(compilation).Build(),
+            WorkerBudgets.DefaultMaximumExpressionDepth,
+            token
+        );
+        using var project = await ShadowTestProject.CreateAsync(artifact);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, token);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
+        return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
+    }
+}
