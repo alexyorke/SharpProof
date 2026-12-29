@@ -41,6 +41,18 @@ public sealed class CapturedIndexerStoreTests
     [TestCase(
         "[DoesNotThrow] public void M(byte[] a, bool h) { Contract.Requires(a != null && a.Length > 0); a[0] = h && (a = null) == null ? (byte)1 : (byte)2; }"
     )]
+    [TestCase(
+        "[DoesNotThrow] public void M(double[] a, bool h) { Contract.Requires(a != null && a.Length > 0); a[0] = h && (a = null) == null ? 1.0 : 2.0; }"
+    )]
+    [TestCase(
+        "public int M(long[] a, bool h) { Contract.Requires(a != null && a.Length > 0); Contract.Ensures(Contract.Result<int>() == (h ? 2 : 1)); int i = 0; a[i++] = h && i++ == 1 ? 1L : 2L; return i; }"
+    )]
+    [TestCase(
+        "[AllowedExceptions(typeof(System.DivideByZeroException))] public void M(double[] a, int n) { Contract.Requires(a == null && n == 0); a[0] = 1 / n > 0 ? 1.0 : 2.0; }"
+    )]
+    [TestCase(
+        "[AllowedExceptions(typeof(System.NullReferenceException))] public void M(double[][] a, int n) { Contract.Requires(a == null && n == 0); a[0][0] = 1 / n > 0 ? 1.0 : 2.0; }"
+    )]
     public async Task AnIndexerStoreWithABranchingValueIsStoredAfterTheBranches(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -66,6 +78,8 @@ public sealed class CapturedIndexerStoreTests
         "[EnforcePure] public void M(byte[] a, bool x) { Contract.Requires(a != null && a.Length > 0); a[0] = x ? (byte)1 : (byte)2; }"
     )]
     [TestCase("[DoesNotThrow] public void M(int[] a, bool x) { a[0] = x ? 1 : 2; }")]
+    [TestCase("[DoesNotThrow] public void M(double[][] a, bool x) { a[0][0] = x ? 1.0 : 2.0; }")]
+    [TestCase("[EnforcePure] public void M(long[] a, bool x) { a[0] = x ? 1L : 2L; }")]
     public async Task AnIndexerStoreWithABranchingValueIsNotMoreThanItIs(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

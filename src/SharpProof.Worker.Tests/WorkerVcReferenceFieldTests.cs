@@ -13,8 +13,14 @@ internal sealed class WorkerVcReferenceFieldTests
             public Node Next;
             public string Name;
             public int[] Items;
+            public int[][][] Grid;
         }
         public static class Subject {
+            public static int NestedLength([NonNull] Node node) {
+                Contract.Requires(node.Grid != null);
+                Contract.Ensures(Contract.Result<int>() == node.Grid.Length);
+                return node.Grid.Length;
+            }
             public static int NextValue([NonNull] Node node) {
                 Contract.Requires(node.Next != null && node.Next.Value > 0);
                 Contract.Ensures(Contract.Result<int>() > 0);
@@ -71,6 +77,7 @@ internal sealed class WorkerVcReferenceFieldTests
     [TestCase("StoreNull", WorkerClaimOutcome.Refuted)]
     [TestCase("Rename", WorkerClaimOutcome.Proven)]
     [TestCase("ArrayField", WorkerClaimOutcome.Proven)]
+    [TestCase("NestedLength", WorkerClaimOutcome.Proven)]
     [TestCase("UnknownNext", WorkerClaimOutcome.Refuted)]
     public void ReferenceFieldsAreModeled(string method, WorkerClaimOutcome expected)
     {
