@@ -121,6 +121,15 @@ internal static class SourceBodyGraphs
         }
     }
 
+    internal static bool IsAdmittedReferenceReturn(IMethodSymbol method)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        return (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
+            !method.IsAbstract && !method.IsExtern && !method.IsAsync &&
+            CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
+            !CSharpOperationSemantics.HasSynchronizedEntry(method);
+    }
+
     internal static IMethodSymbol? BodySymbol(SyntaxNode declaration, SemanticModel model, CancellationToken cancellationToken)
     {
         declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
@@ -158,7 +167,8 @@ internal static class SourceBodyGraphs
                     }
                     return CSharpOperationSemantics.IsDirectObjectConstructor(method, true, cancellationToken, allowMetadataBase: true) ||
                         constructor.Initializer == null && CSharpOperationSemantics.CanLowerOpenStructConstructor(method) ||
-                        CSharpOperationSemantics.IsDelegatingOpaqueStructConstructor(method, cancellationToken)
+                        CSharpOperationSemantics.IsDelegatingOpaqueStructConstructor(method, cancellationToken) ||
+                        CSharpOperationSemantics.IsUnmodeledStructConstructor(method, cancellationToken)
                         ? ControlFlowGraph.Create(constructor, model, cancellationToken) : null;
                 case LocalFunctionStatementSyntax local:
                     if (model.GetOperation(local, cancellationToken) is not { } operation ||

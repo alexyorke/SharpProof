@@ -75,6 +75,10 @@ public sealed class RootReferenceParameterTests
     [TestCase("[DoesNotThrow] public static int M(in int? x) { return x.GetValueOrDefault(); }")]
     [TestCase("[DoesNotThrow] public static void M(out Cell? x) { x = null; }")]
     [TestCase("[DoesNotThrow] public static int M(in Cell? x) => x.HasValue ? x.Value.Number : 0;")]
+    [TestCase("[DoesNotThrow] public static int M(ref readonly Cell? x) => x.HasValue ? x.Value.Number : 0;")]
+    [TestCase("[DoesNotThrow] public static Box M(in Cell Number) => new Box { Number = Number.Number };")]
+    [TestCase("[DoesNotThrow] public static Box M(ref readonly Cell Number) => new Box { Number = Number.Number };")]
+    [TestCase("[DoesNotThrow] public static Box M(in int? Number) => new Box { Number = Number ?? 0 };")]
     [TestCase("[DoesNotThrow] public static int M(ref Cell? x) { x = new Cell(1); return x.Value.Number; }")]
     [TestCase(
         "[DoesNotThrow] public static int M(ref Cell? x, ref Cell? y) { x = new Cell(1); var copy = x; y = null; return copy.Value.Number; }"

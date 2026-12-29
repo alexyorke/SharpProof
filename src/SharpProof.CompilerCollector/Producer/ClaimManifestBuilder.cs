@@ -364,7 +364,8 @@ internal sealed partial class ClaimManifestBuilder(
             seed.Declaration != null && seed.Model != null && CallableSubset.IsSupported(seed.Method, seed.Declaration,
                 allowOutParameter: true, allowAsync: true, allowRefLikeInputs: !analyzerEffectsSelected) ||
             analyzerEffectsSelected && postconditions.IsEmpty && seed.Declaration is MethodDeclarationSyntax addressDeclaration &&
-                seed.Model is { } addressModel && SourceBodyGraphs.IsReadOnlyFieldAddress(seed.Method, addressDeclaration, addressModel, cancellationToken) ||
+                seed.Model is { } addressModel && (SourceBodyGraphs.IsReadOnlyFieldAddress(seed.Method, addressDeclaration, addressModel, cancellationToken) ||
+                    SourceBodyGraphs.IsAdmittedReferenceReturn(seed.Method)) ||
             analyzerEffectsSelected && seed.Method.IsAsync &&
                 ResourceForkJoinPlan.TryCreate(seed.Method, _compilation, cancellationToken) is { ConfiguredAwait: true };
         var supported =
