@@ -111,7 +111,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var guard = CSharpOperationSemantics.ElementGuard(_factory, receiver, null, Outside(back, _factory.Integer(1), length));
-        block = ApplyRule(access, guard, block).Continuation;
+        block = ApplyGuard(access, guard, block);
         var value = _context.Temporary(_context.Type(access.Type));
         _builder!.Havoc(block, _context.Site(access), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
         return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);

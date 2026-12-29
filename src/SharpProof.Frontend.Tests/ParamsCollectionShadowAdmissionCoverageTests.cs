@@ -44,14 +44,16 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
         );
     }
 
-    [TestCase("((string)((dynamic)s).GetText()).Split(a, b)")]
-    [TestCase("s.Split(a, (char)((dynamic)s).GetSeparator())")]
-    public async Task StringSplitRequiresLowerableReceiverAndSeparators(string expression)
+    [TestCase("((string)((dynamic)s).GetText()).Split(a, b)", true)]
+    [TestCase("s.Split(a, (char)((dynamic)s).GetSeparator())", true)]
+    [TestCase("((string)((dynamic)s).GetText(ref s)).Split(a, b)", false)]
+    [TestCase("s.Split(a, (char)((dynamic)s).GetSeparator(ref s))", false)]
+    public async Task StringSplitRequiresLowerableReceiverAndSeparators(string expression, bool exact)
     {
         var (invocation, compilation, lowered, _) = await LowerSplitAsync(expression);
 
         Assert.That(CSharpOperationSemantics.ExpandedStringSeparators(invocation, compilation), Is.Not.Null);
-        Assert.That(lowered.IsExact, Is.False);
+        Assert.That(lowered.IsExact, Is.EqualTo(exact));
     }
 
     [TestCase("s.Split(new System.ReadOnlySpan<char>(new[] { a, b }))")]

@@ -55,6 +55,9 @@ internal sealed class IrNullableTypeShape : IrTypeShape
 
 internal sealed class IrTypeInfo
 {
+    // The portable graph counts the leaf type as well as each enclosing sequence.
+    internal const int MaximumDepth = 256;
+
     private readonly IrTypeShape _shape;
 
     internal IrValue CreateDefaultValue(IrFactory factory)

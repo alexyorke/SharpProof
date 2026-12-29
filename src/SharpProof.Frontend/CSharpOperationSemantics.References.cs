@@ -19,15 +19,16 @@ internal static partial class CSharpOperationSemantics
 
     internal static bool IsFrameworkTupleType(ITypeSymbol? type)
     {
-        return type is INamedTypeSymbol { IsTupleType: true, TupleElements.Length: >= 2 and <= 7 } tuple &&
-            IsFrameworkSymbol(tuple.OriginalDefinition);
+        return type is INamedTypeSymbol { IsTupleType: true, TupleElements.Length: >= 2 } tuple &&
+            IsFrameworkTupleConstruction(tuple);
     }
 
     internal static bool IsReferenceDomain(ITypeSymbol? type)
     {
         return type?.SpecialType is SpecialType.System_Object or SpecialType.System_String ||
             type?.TypeKind is TypeKind.Class or TypeKind.Interface or TypeKind.Delegate ||
-            type is IArrayTypeSymbol array && array.ElementType is not IArrayTypeSymbol && IsValueDomain(array.ElementType);
+            type is IArrayTypeSymbol array && array.ElementType is not IArrayTypeSymbol &&
+                (IsValueDomain(array.ElementType) || array.ElementType.TypeKind == TypeKind.Dynamic);
     }
 
     internal static IConversionOperation? ReferenceUpcast(IOperation operation)
@@ -96,7 +97,7 @@ internal static partial class CSharpOperationSemantics
             {
                 IsImplicit: true, IsTryCast: false, OperatorMethod: null,
                 Conversion: { Exists: true, IsIdentity: false, IsImplicit: true, IsReference: false, IsUserDefined: false },
-                Type: { IsReferenceType: true, TypeKind: TypeKind.Class or TypeKind.Interface } target,
+                Type: { IsReferenceType: true, TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Dynamic } target,
                 Operand.Type: { IsReferenceType: false } source
             } || !IsOpaqueDomain(source) ||
             compilation is not Microsoft.CodeAnalysis.CSharp.CSharpCompilation csharp)
@@ -109,9 +110,15 @@ internal static partial class CSharpOperationSemantics
         return IsScalar(type) || IsReferenceDomain(type) || IsOpaqueDomain(type);
     }
 
+    internal static bool IsPointerType(ITypeSymbol? type)
+    {
+        return type?.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer;
+    }
+
     internal static bool IsOpaqueDomain(ITypeSymbol? type)
     {
         return type is ITypeParameterSymbol ||
+            IsPointerType(type) ||
             type is { IsValueType: true, TypeKind: TypeKind.Struct or TypeKind.Enum } && !IsScalar(type);
     }
 
@@ -257,14 +264,18 @@ internal static partial class CSharpOperationSemantics
         IOperation Unwrap(IOperation operand)
         {
             return operand is IConversionOperation { IsImplicit: true, OperatorMethod: null } conversion &&
-                conversion.Type?.SpecialType == SpecialType.System_Object && conversion.Conversion.IsReference &&
-                (IsReferenceDomain(conversion.Operand.Type) || conversion.Operand.ConstantValue is { HasValue: true, Value: null })
+                (conversion.Type?.SpecialType == SpecialType.System_Object && conversion.Conversion.IsReference &&
+                    (IsReferenceDomain(conversion.Operand.Type) || conversion.Operand.ConstantValue is { HasValue: true, Value: null }) ||
+                 conversion.Type is IPointerTypeSymbol { PointedAtType.SpecialType: SpecialType.System_Void } &&
+                    !conversion.Conversion.IsUserDefined && !conversion.IsTryCast &&
+                    (IsPointerType(conversion.Operand.Type) ||
+                        conversion.Operand is ILiteralOperation { ConstantValue: { HasValue: true, Value: null } }))
                 ? conversion.Operand : operand;
         }
         var left = Unwrap(operation.LeftOperand);
         var right = Unwrap(operation.RightOperand);
-        var leftReference = IsReferenceDomain(left.Type);
-        var rightReference = IsReferenceDomain(right.Type);
+        var leftReference = IsReferenceDomain(left.Type) || IsPointerType(left.Type);
+        var rightReference = IsReferenceDomain(right.Type) || IsPointerType(right.Type);
         var sameReferences = leftReference && rightReference && SymbolEqualityComparer.Default.Equals(left.Type, right.Type);
         var referenceAndNull = leftReference && right.ConstantValue is { HasValue: true, Value: null } ||
             rightReference && left.ConstantValue is { HasValue: true, Value: null };
@@ -303,6 +314,21 @@ internal static partial class CSharpOperationSemantics
             (structConversion.Conversion.IsIdentity || IsTargetTypedCreation(structConversion)) &&
             operands[0].Type == new RoslynTypeMapper(factory).GetTypeId(operation.Type))
         { return Exact(operands[0]); }
+        if (operation is IConversionOperation pointerConversion && IsPointerType(operation.Type))
+        {
+            var target = new RoslynTypeMapper(factory).GetTypeId(operation.Type);
+            if (pointerConversion.OperatorMethod == null && !pointerConversion.Conversion.IsUserDefined && !pointerConversion.IsTryCast)
+            {
+                if (operands[0] is IrNullTerm &&
+                    (pointerConversion.Operand.Type == null || IsPointerType(pointerConversion.Operand.Type)))
+                { return Exact(factory.Null(target)); }
+                if ((pointerConversion.Conversion.IsIdentity || IsTargetTypedBranch(pointerConversion)) && operands[0].Type == target)
+                { return Exact(operands[0]); }
+                if (IsPointerType(pointerConversion.Operand.Type) && factory.CanCast(target, operands[0]))
+                { return Exact(factory.Cast(target, operands[0])); }
+            }
+            return Fail(factory, FrontendAbstention.UnsupportedOperationKind);
+        }
         if (operation is IConversionOperation conversion && IsReferenceDomain(operation.Type))
         {
             var target = new RoslynTypeMapper(factory).GetTypeId(operation.Type);

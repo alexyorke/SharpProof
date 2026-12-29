@@ -72,12 +72,12 @@ internal sealed class FieldSemanticsCoverageTests
     }
 
     [Test]
-    public void AStaticOfAStructIsNotAdmittedAndNeitherIsOneFromAnotherAssembly()
+    public void AStaticOfAStructIsAdmittedButOneFromAnotherAssemblyIsNot()
     {
         var (compilation, _) = Compile();
         var inStruct = compilation.GetTypeByMetadataName("StructHolder")!.GetMembers("Plain").OfType<IFieldSymbol>().Single();
 
-        Assert.That(CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(inStruct, compilation.Assembly), Is.False);
+        Assert.That(CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(inStruct, compilation.Assembly), Is.True);
 
         var library = CSharpCompilation.Create(
             "Other",
@@ -96,7 +96,7 @@ internal sealed class FieldSemanticsCoverageTests
     [TestCase("ReadonlyPrimary", true, false)]
     [TestCase("Immutable", true, false)]
     [TestCase("Mutable", true, true)]
-    [TestCase("Positional", false, false)]
+    [TestCase("Positional", true, false)]
     [TestCase("MutablePositional", false, false)]
     public void StructStorageRequiresIndependentFieldsAndSupportedConstruction(string name, bool modeled, bool mutable)
     {

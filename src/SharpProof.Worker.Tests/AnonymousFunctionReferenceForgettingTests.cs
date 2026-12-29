@@ -10,6 +10,8 @@ public sealed class AnonymousFunctionReferenceForgettingTests
 
     private const string Exposed = "var box = new Box(); Action a = () => GC.KeepAlive(box); ";
 
+    private const string ExposedLocal = "var box = new Box(); void Use() => GC.KeepAlive(box); ";
+
     [TestCase("bool", Exposed + "var first = box; num(a); return first == box;", "Contract.Result<bool>()")]
     [TestCase("bool", Exposed + "num(a); var first = box; num(null); return first == box;", "Contract.Result<bool>()")]
     [TestCase(
@@ -42,7 +44,32 @@ public sealed class AnonymousFunctionReferenceForgettingTests
         "Contract.Result<int>() == 0"
     )]
     [TestCase("bool", "int? maybe = 1; Action a = () => GC.KeepAlive(maybe); num(a); return maybe == 1;", "Contract.Result<bool>()")]
+    [TestCase("bool", "var box = new Box(); Action a = () => { box = null; }; num(a); return box != null;", "Contract.Result<bool>()")]
+    [TestCase(
+        "bool",
+        "var box = new Box(); int Local(int y) => box == null ? y : 0; Func<int, int> f = Local; num(() => f(1)); return box != null;",
+        "Contract.Result<bool>()"
+    )]
     [TestCase("bool", "return Make(num, true) != null;", "Contract.Result<bool>()")]
+    [TestCase("bool", ExposedLocal + "var first = box; num(Use); return first == box;", "Contract.Result<bool>()")]
+    [TestCase("int", ExposedLocal + "box.Value = 0; num(Use); return box.Value;", "Contract.Result<int>() == 0")]
+    [TestCase("bool", ExposedLocal + "num(Use); return box != null;", "Contract.Result<bool>()")]
+    [TestCase("bool", ExposedLocal + "Action a = Use; var first = box; num(a); return first == box;", "Contract.Result<bool>()")]
+    [TestCase(
+        "int",
+        "var items = new int[1]; void Use() => GC.KeepAlive(items); num(Use); return items.Length;",
+        "Contract.Result<int>() == 1"
+    )]
+    [TestCase(
+        "bool",
+        "var text = input.ToString(); void Use() => GC.KeepAlive(text); var first = text; num(Use); return first == text;",
+        "Contract.Result<bool>()"
+    )]
+    [TestCase(
+        "int",
+        "var box = new Box(); var count = 0; void Use() { count++; GC.KeepAlive(box); } num(Use); GC.KeepAlive(box); return count;",
+        "Contract.Result<int>() == 0"
+    )]
     public async Task UnknownCallCanReplaceACapturedReference(string type, string body, string claim)
     {
         var result = await ResultAsync(type, body, claim);
@@ -51,6 +78,7 @@ public sealed class AnonymousFunctionReferenceForgettingTests
     }
 
     [TestCase("int", Exposed + "var kept = 3; num(a); GC.KeepAlive(box); return kept;", "Contract.Result<int>() == 3")]
+    [TestCase("int", ExposedLocal + "var kept = 3; num(Use); GC.KeepAlive(box); return kept;", "Contract.Result<int>() == 3")]
     [TestCase(
         "bool",
         Exposed + "var copy = box; var same = copy; num(a); GC.KeepAlive(box); return copy == same;",

@@ -81,7 +81,8 @@ public sealed class VolatileFieldReadTests
         "public static int M(Cell c) { Contract.Requires(c != null && c.Shared > 0); Contract.Ensures(Contract.Result<int>() > 0); return c.Shared; }",
         "Unknown"
     )]
-    [TestCase("[DoesNotThrow] public static void M(Cell c) { Contract.Requires(c != null); c.Shared = 1; }", "Unknown")]
+    [TestCase("[DoesNotThrow] public static void M(Cell c) { Contract.Requires(c != null); c.Shared = 1; }", "Proven")]
+    [TestCase("[DoesNotThrow] public static void M(Cell c) { c.Shared = 1; }", "Refuted")]
     [TestCase("[DoesNotThrow] public static void M(Cell c) { Contract.Requires(c != null); c.Shared++; }", "Unknown")]
     public async Task AVolatileReadIsAFreshSynchronizedValue(string member, string outcome)
     {

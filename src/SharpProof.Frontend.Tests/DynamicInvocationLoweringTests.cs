@@ -6,6 +6,7 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class DynamicInvocationLoweringTests
 {
+    [TestCase("dynamic Target(object value) => ((dynamic)value).Read();", 1)]
     [TestCase("bool Target(dynamic d) => object.ReferenceEquals(d, null);", 2)]
     [TestCase("int Target(dynamic d) { if (object.ReferenceEquals(d, null)) return 0; return 1; }", 2)]
     [TestCase("object Target(dynamic d) => string.Concat(d, 2, 3);", 3)]
@@ -28,6 +29,26 @@ public sealed class DynamicInvocationLoweringTests
         Assert.That(call.Arguments, Has.Length.EqualTo(inputCount));
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
         Assert.That(instructions.OfType<IrThrowInstruction>().Select(static t => t.ExceptionKind), Does.Contain(IrExceptionKind.Unknown));
+    }
+
+    [TestCase("void Target(Box b, System.Action h) { b.Other += (System.Action)((dynamic)h).GetHandler(); }")]
+    [TestCase("void Target(object x, bool h) { ((byte[])((dynamic)x).Read())[0] |= h ? (byte)4 : (byte)8; }")]
+    [TestCase("void Target(byte[] a, bool h) { a[(int)((dynamic)a).Read()] |= h ? (byte)4 : (byte)8; }")]
+    [TestCase("string Target(string[] a, int i, string x) => ((string[])((dynamic)a).GetArray())[i] ??= x;")]
+    [TestCase("string Target(string[] a, int i, string x) => a[(int)((dynamic)a).GetIndex()] ??= x;")]
+    [TestCase("int Target(System.Collections.Generic.List<int> data) => ((System.Collections.Generic.List<int>)((dynamic)data).GetList())[^1]++;")]
+    [TestCase("void Target(System.Collections.Generic.List<string> d, string s) { ((System.Collections.Generic.List<string>)((dynamic)d).GetList())[^1] += s; }")]
+    [TestCase("void Target(System.Text.StringBuilder s, char c) { ((System.Text.StringBuilder)((dynamic)s).GetBuilder())[^1] = c; }")]
+    public void AnExplicitDynamicCastKeepsTheCallWhenComputingAStore(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, "public sealed class Box { public System.Action Other; }", admitsUnknownCalls: true);
+        var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var calls = result.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>();
+        var dispatch = calls.Single(call =>
+            subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name) == "opaque-call:dynamic-dispatch");
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, dispatch.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
     [Test]

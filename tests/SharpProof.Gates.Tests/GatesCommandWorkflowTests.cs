@@ -7,6 +7,7 @@ namespace SharpProof.Gates.Test;
 
 [TestFixture]
 [Platform("Linux")]
+[Parallelizable(ParallelScope.Children)]
 public sealed class GatesCommandWorkflowTests : IDisposable
 {
     private TempDirectory? repository;
@@ -15,17 +16,31 @@ public sealed class GatesCommandWorkflowTests : IDisposable
     [OneTimeSetUp]
     public void CopyOrdinaryBuiltExecutableIntoAnIsolatedRepository()
     {
-        repository = new TempDirectory("SharpProof-gates-command-");
-        runtimeDirectory = Path.Combine(repository.FullName, "runtime");
-        var builtDirectory = Path.GetDirectoryName(typeof(CorpusGate).Assembly.Location)!;
-        CopyDirectory(builtDirectory, runtimeDirectory);
-        var root = RepositoryLayout.FindRoot();
-        CopyDirectory(
-            Path.Combine(root, "tests/SharpProof.Gates", "Corpus"),
-            Path.Combine(repository.FullName, "tests/SharpProof.Gates", "Corpus")
-        );
-        File.Copy(Path.Combine(root, "SharpProof.slnx"), Path.Combine(repository.FullName, "SharpProof.slnx"));
-        File.Copy(Path.Combine(root, "global.json"), Path.Combine(repository.FullName, "global.json"));
+        repository = CreateIsolatedRepository(out runtimeDirectory);
+    }
+
+    private static TempDirectory CreateIsolatedRepository(out string runtimeDir)
+    {
+        var temp = new TempDirectory("SharpProof-gates-command-");
+        try
+        {
+            runtimeDir = Path.Combine(temp.FullName, "runtime");
+            var builtDirectory = Path.GetDirectoryName(typeof(CorpusGate).Assembly.Location)!;
+            CopyDirectory(builtDirectory, runtimeDir);
+            var root = RepositoryLayout.FindRoot();
+            CopyDirectory(
+                Path.Combine(root, "tests/SharpProof.Gates", "Corpus"),
+                Path.Combine(temp.FullName, "tests/SharpProof.Gates", "Corpus")
+            );
+            File.Copy(Path.Combine(root, "SharpProof.slnx"), Path.Combine(temp.FullName, "SharpProof.slnx"));
+            File.Copy(Path.Combine(root, "global.json"), Path.Combine(temp.FullName, "global.json"));
+            return temp;
+        }
+        catch
+        {
+            temp.Dispose();
+            throw;
+        }
     }
 
     [OneTimeTearDown]
@@ -118,10 +133,11 @@ public sealed class GatesCommandWorkflowTests : IDisposable
     [Test]
     public async Task CorpusUpdateCommandReproducesTheReviewedSnapshot()
     {
-        var snapshot = Path.Combine(repository!.FullName, "tests/SharpProof.Gates", "Corpus", "expected.canonical.snapshot");
+        using var isolatedRepository = CreateIsolatedRepository(out var isolatedRuntimeDirectory);
+        var snapshot = Path.Combine(isolatedRepository.FullName, "tests/SharpProof.Gates", "Corpus", "expected.canonical.snapshot");
         var before = (await File.ReadAllBytesAsync(snapshot, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
 
-        var result = await RunAsync(["corpus-update"]);
+        var result = await RunAsync(["corpus-update"], isolatedRepository.FullName, isolatedRuntimeDirectory);
 
         Assert.That(result.ExitCode, Is.Zero, result.Error);
         Assert.That(result.Error, Is.Empty);
@@ -131,17 +147,22 @@ public sealed class GatesCommandWorkflowTests : IDisposable
 
     private Task<GateProcessResult> RunAsync(ImmutableArray<string> arguments)
     {
+        return RunAsync(arguments, repository!.FullName, runtimeDirectory!);
+    }
+
+    private static Task<GateProcessResult> RunAsync(ImmutableArray<string> arguments, string workingDirectory, string runtimeDir)
+    {
         if (arguments.IsDefault)
         {
             throw new System.ArgumentNullException(nameof(arguments));
         }
-        var start = GateProcess.CreateCaptured("dotnet", repository!.FullName);
+        var start = GateProcess.CreateCaptured("dotnet", workingDirectory);
         start.ArgumentList.Add("exec");
         start.ArgumentList.Add("--runtimeconfig");
-        start.ArgumentList.Add(Path.Combine(runtimeDirectory!, "SharpProof.Gates.Tests.runtimeconfig.json"));
+        start.ArgumentList.Add(Path.Combine(runtimeDir, "SharpProof.Gates.Tests.runtimeconfig.json"));
         start.ArgumentList.Add("--depsfile");
-        start.ArgumentList.Add(Path.Combine(runtimeDirectory!, "SharpProof.Gates.Tests.deps.json"));
-        start.ArgumentList.Add(Path.Combine(runtimeDirectory!, "SharpProof.Gates.dll"));
+        start.ArgumentList.Add(Path.Combine(runtimeDir, "SharpProof.Gates.Tests.deps.json"));
+        start.ArgumentList.Add(Path.Combine(runtimeDir, "SharpProof.Gates.dll"));
         foreach (var argument in arguments)
         {
             start.ArgumentList.Add(argument);

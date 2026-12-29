@@ -3,7 +3,16 @@ namespace SharpProof.Frontend;
 internal sealed partial class TotalLoweringContext
 {
     private HashSet<ISymbol>? _forgottenReferences;
+    private HashSet<ISymbol>? _escapedAddresses;
     private bool _hasCapturedString;
+
+    internal void MarkEscapedAddress(ISymbol symbol)
+    {
+        symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
+        (_escapedAddresses ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(symbol);
+    }
+
+    internal bool HasEscapedAddresses => _escapedAddresses is { Count: > 0 };
 
     private bool IsStringStorage(ISymbol symbol)
     {
@@ -14,14 +23,17 @@ internal sealed partial class TotalLoweringContext
     internal void PrepareCapturedReferences(ControlFlowGraph graph, TotalSourceCallSession? calls, CancellationToken cancellationToken)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
-        if (_forgottenReferences != null || CaptureOwner != null || Compilation == null ||
-            !FactsOf(graph).Original.Any(static operation => operation is IAnonymousFunctionOperation))
+        if (_forgottenReferences != null || CaptureOwner != null || Compilation == null)
+        { return; }
+        var original = FactsOf(graph).Original;
+        if (!original.Any(static operation => operation is IAnonymousFunctionOperation or
+                IMethodReferenceOperation { Method: { MethodKind: MethodKind.LocalFunction, IsStatic: false } }))
         { return; }
         var storage = OwnerCapturedStorage(null, calls);
         if (storage.IsDefault || ReferenceStorageUnreadAfterExposure(storage, null))
         { return; }
         _forgottenReferences = AnonymousFunctionCreation.ForgettableCapturedReferences(
-            Target, storage, Compilation, SpecializeSourceType, cancellationToken);
+            Target, storage, Compilation, SpecializeSourceType, original, cancellationToken);
     }
 
     internal bool ForgetsCapturedReferences => _forgottenReferences != null;
@@ -33,6 +45,7 @@ internal sealed partial class TotalLoweringContext
         // the object referenced by older copies. Invalidate every current string
         // in this frame, even when only its postcondition reads it again.
         return HasCapturedScalarStorage(symbol) || _forgottenReferences?.Contains(symbol) == true ||
+            _escapedAddresses?.Contains(symbol) == true ||
             _hasCapturedString && IsStringStorage(symbol);
     }
 }

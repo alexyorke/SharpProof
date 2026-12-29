@@ -1394,8 +1394,7 @@ public sealed class RequiresAndControlTests
             public sealed class ValidSubject {
                 public int SelectedByCompanion() {
                     int one = 1;
-                    ref int value = ref one;
-                    return value;
+                    return __refvalue(__makeref(one), int);
                 }
             }
 
@@ -1411,8 +1410,7 @@ public sealed class RequiresAndControlTests
             public sealed class MalformedSubject {
                 public int SelectedByMalformedCompanion() {
                     int one = 1;
-                    ref int value = ref one;
-                    return value;
+                    return __refvalue(__makeref(one), int);
                 }
             }
 

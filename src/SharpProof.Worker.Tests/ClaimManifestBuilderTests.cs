@@ -15,7 +15,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-[NonParallelizable]
+[Parallelizable(ParallelScope.Children)]
 public sealed class ClaimManifestBuilderTests
 {
     private static readonly ImmutableArray<int> DenseOrdinals = [0, 1];
@@ -643,7 +643,7 @@ public sealed class ClaimManifestBuilderTests
         Assert.That(result.Manifest.Callables, Has.Length.EqualTo(2));
         Assert.That(result.Manifest.Claims, Has.Length.EqualTo(2));
         Assert.That(
-            prepared.All(static entry => entry.Total == null && entry.FailureReason == WorkerClaimReason.UnsupportedCallable),
+            prepared.All(static entry => entry.Total != null && entry.FailureReason == WorkerClaimReason.UnsupportedCallable),
             Is.True
         );
         Assert.That(result.Manifest.Callables.Select(static entry => entry.CallableId).Distinct().Count(), Is.EqualTo(2));
@@ -1040,6 +1040,7 @@ public sealed class ClaimManifestBuilderTests
     }
 
     [Test]
+    [NonParallelizable]
     public void AttributeClaimOrderingIsCultureInvariant()
     {
         const string definition =

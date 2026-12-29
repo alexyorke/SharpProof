@@ -72,6 +72,7 @@ internal sealed partial record ManifestCallableTarget(
     public WorkerCallableManifestEntry Entry { get; init; } = Entry ?? throw new ArgumentNullException(nameof(Entry));
     public ImmutableArray<ManifestClaim> Claims { get; init; } = Claims.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(Claims)) : Claims;
     public ImmutableArray<ManifestEffectClaim> EffectClaims { get; init; } = EffectClaims.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(EffectClaims)) : EffectClaims;
+    internal ImmutableArray<WorkerClaimManifestEntry> EquivalenceClaims { get; init; } = [];
 }
 
 internal sealed partial record ManifestClaim(

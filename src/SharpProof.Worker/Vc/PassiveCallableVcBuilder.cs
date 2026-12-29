@@ -216,8 +216,8 @@ internal sealed class PassiveCallableVcBuilder
                 instruction is IrAssumeInstruction assume && HasStringConcat(assume.Condition));
         var order = IrBlockOrder.TryCreateAcyclicOrder(program, amount => { Spend(amount); return true; }, out var failure);
         if (failure != IrAcyclicOrderFailure.None ||
-            _candidate.Result is { } result && (!Scalar(_factory.GetVariableInfo(result).Type) ||
-                !Scalar(_factory.GetVariableInfo(result).Type, arrayDepth: 1) && !program.HasAssignedArrayResult(result)) ||
+            _candidate.Result is { } result && (!_factory.IsTotalValueType(_factory.GetVariableInfo(result).Type) ||
+                _factory.IsNestedSequence(_factory.GetVariableInfo(result).Type) && !program.HasAssignedArrayResult(result)) ||
             _candidate.Requires.Any(clause => !Term(clause.Value, entryFields: true) || !Term(clause.Safe, entryFields: true)) ||
             _candidate.Ensures.Any(clause => !Term(clause.Value) || !Term(clause.Safe)))
         { return null; }
@@ -265,7 +265,7 @@ internal sealed class PassiveCallableVcBuilder
         foreach (var parameter in _candidate.Parameters)
         {
             Spend();
-            if (!Scalar(_factory.GetVariableInfo(parameter.Entry).Type))
+            if (!_factory.IsTotalValueType(_factory.GetVariableInfo(parameter.Entry).Type))
             { return null; }
             initial[parameter.Entry] = _factory.Variable(parameter.Entry);
             initial[parameter.Current] = _factory.Variable(parameter.Entry);
@@ -605,7 +605,7 @@ internal sealed class PassiveCallableVcBuilder
                         {
                             Spend();
                             var type = _factory.GetVariableInfo(variable).Type;
-                            if (!Scalar(type))
+                            if (!_factory.IsTotalValueType(type))
                             { return null; }
                             var replacement = Fresh(type);
                             if (havoc.Origin == IrHavocOrigin.Approximation)
@@ -950,7 +950,7 @@ internal sealed class PassiveCallableVcBuilder
                 { _entryFieldReferenceOrder.Add(term.Id); }
                 _entryFieldReferences[term.Id] = term;
             }
-            return !Scalar(term.Type) || term is not (IrBooleanTerm or IrIntegerTerm or IrStringTerm or IrVariableTerm or IrNullTerm or IrEmptyArrayTerm or IrLengthTerm or IrSequenceAccessTerm or IrUnaryTerm or IrBinaryTerm or IrConditionalTerm or IrCastTerm or IrOpaqueTerm or IrTypeTestTerm) ||
+            return !_factory.IsTotalValueType(term.Type) || term is not (IrBooleanTerm or IrIntegerTerm or IrStringTerm or IrVariableTerm or IrNullTerm or IrEmptyArrayTerm or IrLengthTerm or IrSequenceAccessTerm or IrUnaryTerm or IrBinaryTerm or IrConditionalTerm or IrCastTerm or IrOpaqueTerm or IrTypeTestTerm) ||
                 term is IrOpaqueTerm opaque && !IrFieldSites.IsFieldRead(_factory, term) && !IrInvariantRelations.IsRelation(_factory, term) &&
                     IrOpaqueCallSite.DefaultComparerValueKind(_factory, opaque) == null ||
                 term is IrSequenceAccessTerm && _factory.GetTypeInfo(term.Type).Kind is not (IrTypeKind.Boolean or IrTypeKind.Integer) ||
@@ -1085,14 +1085,6 @@ internal sealed class PassiveCallableVcBuilder
                     _factory.TryGetClosedClassReferenceBase(type, out _)));
     }
 
-    private bool Scalar(IrTypeId type, int arrayDepth = 2)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
-        var info = _factory.GetTypeInfo(type);
-        return type == _factory.BooleanType || info is { Kind: IrTypeKind.Integer, Width: 8 or 16 or 32 or 64 } ||
-            info.Kind == IrTypeKind.Reference || type == _factory.StringType || info.Kind == IrTypeKind.Sequence &&
-                arrayDepth > 0 && info.ElementType is { } element && Scalar(element, arrayDepth - 1);
-    }
     private IrTerm Equal(IrTerm left, IrTerm right)
     { return _factory.Binary(IrBinaryOperator.Equal, left, right); }
     private IrTerm And(IrTerm left, IrTerm right)

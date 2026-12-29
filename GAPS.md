@@ -1,6 +1,6 @@
 # OSS audit coverage gaps
 
-SharpProof lowers **2,632,195 of 3,285,399 declarations (80.12%)** exactly across [500 pinned repositories](tests/oss-corpus/README.md). The [inventory](#all-reported-reasons) lists all 3,784 remaining reasons, including 1,035 seen just once. Exact lowering accounts for the whole body. Purity requires a separate verdict.
+In the last 500-repository audit baseline, SharpProof lowered **2,632,195 of 3,285,399 declarations (80.12%)** exactly across [500 pinned repositories](tests/oss-corpus/sources.json). The [inventory](#all-reported-reasons) below has since been pruned against `origin/master` ([`0f30c7e90`](https://github.com/alexyorke/SharpProof/commit/0f30c7e90078ddbfe6a976df7aa11c06be15ea59)) to remove **73** blocker reasons completely resolved by merged `gap/*` and `codex/gap-*` PRs, leaving **3,711** remaining reasons (including **1,024** seen just once in the baseline). Exact lowering accounts for the whole body. Purity requires a separate verdict.
 
 ## Scope and changes reviewed
 
@@ -8,17 +8,33 @@ The [full audit](https://github.com/alexyorke/SharpProof/actions/runs/5219443910
 
 [The extraction fixes in #1045](https://github.com/alexyorke/SharpProof/pull/1045) preserve generated sources when a later build skips compilation, let four repositories create Git snapshots inside the Linux build container, and make a restrictive `rusttext` source file readable by the audit.
 
-A follow-up audit ran the first 100 repositories in manifest order on [`eb5bdfff7`](https://github.com/alexyorke/SharpProof/commit/eb5bdfff7cd96fc9394dfdf89c47a640e2255b87). The figures below use its 96 complete reports with identical declaration sets. The other 404 repositories retain the full audit results, including `garnet`, `ilspy`, `kavita` and `restsharp`, whose cached inputs differed. Later merges require another replay.
+A follow-up audit ran the first 100 repositories in manifest order on [`eb5bdfff7`](https://github.com/alexyorke/SharpProof/commit/eb5bdfff7cd96fc9394dfdf89c47a640e2255b87). The historical 500-repository figures below use its 96 complete reports with identical declaration sets; the other 404 repositories retain the full audit results, including `garnet`, `ilspy`, `kavita` and `restsharp`, whose cached inputs differed.
 
 | Measurement | Exact | Incomplete | Distinct reasons |
 | --- | ---: | ---: | ---: |
 | [Previous full inventory](https://github.com/alexyorke/SharpProof/blob/386a7458e/GAPS.md) | 2,594,608 | 690,791 | 3,794 |
 | All 500 at `c11da3a97` | 2,629,867 | 655,532 | 3,789 |
-| After 96 matching replays | 2,632,195 | 653,204 | 3,784 |
+| After 96 matching replays (`eb5bdfff7`) | 2,632,195 | 653,204 | 3,784 |
+| Pruned against `origin/master` (`0f30c7e90`) | — *(replay pending)* | — *(replay pending)* | 3,711 |
 
-Since the previous full inventory, 37,587 declarations gained exact coverage and none lost it. The comparison matched all declarations by repository, project and framework, file, line, method name and kind. It preserved duplicate entries and normalized the NuGet cache directory.
+### Inventory pruning at `0f30c7e90`
 
-The new inventory drops 90 reasons and adds 80. A further 25,874 declarations remained incomplete but reported different reasons. For example, the earlier audit refused 7,286 constructors that chain through `this(...)` and 10,014 async anonymous functions at entry. Neither entry restriction appears in the new reports. A fix can expose another operation in the same body. The table shows the most frequent transitions for declarations with one reason in each audit.
+Between `c11da3a97` and `0f30c7e90`, merged `gap/*` and `codex/gap-*` PRs completely eliminated **73** distinct blocker labels (accounting for 20,821 method occurrences, 3,537 sole-method occurrences, and 10,190 non-method occurrences in the baseline), which have been removed from `#all-reported-reasons`:
+
+- **`ContractBinding` (14 removed):** pointer and function-pointer parameters, returns, and `ref`/`out` pointer parameters (#1439); by-value `dynamic` parameters and returns (#1325, #1373) and `out dynamic` parameters (#1335); `ref`/`out` struct and nullable parameters (#1334, #1337); and `async` struct members (#1414).
+- **`UnsupportedType` (41 removed):** 34 pointer and function-pointer expression, assignment, conversion, and mutation labels now admitted into the value domain (#1439); 5 `dynamic` local, parameter, field, and auto-property store labels (#1325, #1373, #1412); and 2 `System_IntPtr` local and struct-field labels (#1343, #1371, #1427).
+- **`ConversionMayChangeValue` (8 removed):** native integer (`System_IntPtr`/`System_UIntPtr`) reference conversions (#1343, #1371, #1462) and scalar unboxing conversions to `bool`, `char`, `long`, and `ulong` (#1327, #1462).
+- **`UnsupportedCallable` (5 removed):** base finalizers, static constructors, and constructors beside a primary constructor (#1338, #1435); unmodeled struct constructors (#1427); and plain constructors of types with member initializers (#1377, #1443).
+- **`UnsupportedControlFlow` (3 removed):** `dynamic`, pointer, and function-pointer local variables (#1373, #1439).
+- **`UnsupportedOperationKind` (2 removed):** `InstanceReference` of `System.ValueType` (`base.ToString`/`GetHashCode`/`Equals` on structs) and `InstanceReference` of `class` in class constructors (#1430).
+
+Many additional high-frequency blocker families were **partially resolved** across `gap/*` and `codex/gap-*` PRs—including calls targeting types with static initializers (#1455), static fields and properties (#1411), method groups, capturing lambdas, and stable captures (#1442), derived and record constructors (#1324, #1410, #1427), root field initializers and source struct members (#1443), volatile/struct/type-parameter field stores (#1412), `ref` returns and `in`/`ref readonly` parameters (#1434), `ref`/`out` source calls (#1461), source class construction and instance calls (#1459), `Span<T>.Enumerator.Current` and iterators (#1471), pointer/fixed-buffer reads and lowering work budget (#1463), and native/nullable conversions and user-defined operators (#1462). Because edge cases for those exact labels still trigger on `0f30c7e90`, their rows are retained in `#all-reported-reasons` with their historical 500-repository counts until a full 500-repository replay is run.
+
+On the pinned four-library `blocker-census` (`aalhour-c-sharp-algorithms`, `morelinq`, `nodatime`, `humanizer`) at `0f30c7e90`, **2,884 of 3,048 methods (94.62%)** and **2,600 of 2,761 non-method entries (94.17%)** lower exactly.
+
+Since the previous full inventory (`386a7458e`), 37,587 declarations gained exact coverage and none lost it. The comparison matched all declarations by repository, project and framework, file, line, method name and kind. It preserved duplicate entries and normalized the NuGet cache directory.
+
+The `eb5bdfff7` inventory dropped 90 reasons and added 80. A further 25,874 declarations remained incomplete but reported different reasons. For example, the earlier audit refused 7,286 constructors that chain through `this(...)` and 10,014 async anonymous functions at entry. Neither entry restriction appears in the newer reports. A fix can expose another operation in the same body. The table shows the most frequent transitions for declarations with one reason in each audit.
 
 | Previous reason | Remaining reason | Declarations |
 | --- | --- | ---: |
@@ -28,7 +44,7 @@ The new inventory drops 90 reasons and adds 80. A further 25,874 declarations re
 | `UnsupportedCallable: constructor of a type with member initializers` | `UnsupportedControlFlow: field initializer UnsupportedOperationKind` | 889 |
 | `UnsupportedCallable: constructor that calls this(...)` | `UnsupportedOperationKind: call source class instance [same-type]` | 567 |
 
-The follow-up compared 1,919,963 declarations. It found 2,328 more exact results and no losses. The table groups the largest gains by the only reason the first pass reported.
+The 96-repository follow-up compared 1,919,963 declarations. It found 2,328 more exact results and no losses. The table groups the largest gains by the only reason the first pass reported.
 
 | Previous sole reason | Newly exact declarations |
 | --- | ---: |
@@ -40,38 +56,39 @@ The follow-up compared 1,919,963 declarations. It found 2,328 more exact results
 
 ## Remaining frontend work
 
-These are the most common reasons reported alone on methods with bodies. A method can still encounter another blocker after the first one clears.
+These remain the highest-volume unresolved sole reasons from the 500-repository baseline on methods with bodies. All six labels still trigger on `0f30c7e90` in reduced form (for example, non-leading accesses and calls on types with effectful static initializers, non-forgettable lambda captures, and remaining object-initializer or chained construction shapes), so their historical counts are preserved pending a full replay. A method can still encounter another blocker after the first one clears.
 
-| Sole reason | Methods | Repositories |
-| --- | ---: | ---: |
-| `UnsupportedOperationKind: call source class static [type-initializer]` | 13,710 | 247 |
-| `UnsupportedOperationKind: field source class static` | 7,598 | 230 |
-| `UnsupportedOperationKind: AnonymousFunction` | 5,418 | 309 |
-| `UnsupportedOperationKind: call source class instance [type-initializer]` | 4,302 | 149 |
-| `UnsupportedOperationKind: new source class` | 4,108 | 179 |
-| `UnsupportedOperationKind: property source class static` | 4,049 | 160 |
+| Sole reason | Baseline methods | Repositories | Remaining shape on `0f30c7e90` |
+| --- | ---: | ---: | --- |
+| `UnsupportedOperationKind: call source class static [type-initializer]` | 13,710 | 247 | Non-leading calls to effectful `beforefieldinit` types and static-accessing explicit `.cctor` callees (#1455 lowered leading and static-free cases). |
+| `UnsupportedOperationKind: field source class static` | 7,598 | 230 | Non-leading reads of static fields on types with effectful initializers, `[ThreadStatic]`, and unmodeled types (#1411 lowered leading and struct cases). |
+| `UnsupportedOperationKind: AnonymousFunction` | 5,418 | 309 | Lambdas with non-forgettable mutable captures or unsupported closure shapes (#1442 lowered forgettable reference writes and expanded captures). |
+| `UnsupportedOperationKind: call source class instance [type-initializer]` | 4,302 | 149 | Non-leading instance calls on types with effectful static initializers (#1455 lowered leading and static-free cases). |
+| `UnsupportedOperationKind: new source class` | 4,108 | 179 | Effectful static initializers on non-leading allocations and unmodeled object/collection initializers (#1459 lowered remaining common shapes). |
+| `UnsupportedOperationKind: property source class static` | 4,049 | 160 | Non-leading reads of static properties on types with effectful initializers (#1411 lowered leading and static-ctor auto-property cases). |
 
-Of the 653,204 incomplete declarations, 173,809 have no body. These comprise 124,485 methods and 49,324 other declarations.
+Of the 653,204 incomplete declarations in the baseline, 173,809 have no body. These comprise 124,485 methods and 49,324 other declarations.
 
-For bodies outside ordinary methods, the most common blockers are captured state or nested functions (153,744), derived constructors (85,885) and expression trees (33,734).
+For bodies outside ordinary methods, the largest remaining categories are captured state or nested functions (baseline 153,744, reduced by #1326/#1442), derived and record constructors with finalizers or deep chains (baseline 85,885 + 1,109, largely covered by #1324/#1410/#1427/#1459), and expression trees (baseline 33,734, reduced by #1345/#1389). Base finalizers, static constructors, unmodeled struct constructors, and secondary primary constructors are now resolved.
 
-Beyond the leading reasons, the inventory still includes pointer and dynamic signatures, async return types, compound writes through fields and properties, and by-reference calls. For initialization failures, check whether the type initializer runs before a static call and which field initializer the constructor reaches. For array failures, check the element type and whether the failure occurs during construction or a later write.
+Beyond the leading reasons, the inventory still includes jagged-array and custom async return signatures, non-value-domain `ref` returns, compound and mutating writes through fields, properties, indexers, and structs, unsafe pointer writes and pointer arithmetic, `Span<T>.Enumerator.Current` reference-keeping uses, and aliased or unmodeled by-reference calls. Pointer, function-pointer, and by-value/`out` `dynamic` signatures and local storage are now resolved. For initialization failures, check whether the type initializer runs before a static call and which field initializer the constructor reaches. For array failures, check the element type, dimension index type, and whether the failure occurs during construction or a later write.
 
 ## Selected methods
 
-The separate [500-method gate](tests/SharpProof.Gates/Corpus/verdicts-by-source.md) samples four libraries. The [snapshot at `2e73eb9a9`](https://github.com/alexyorke/SharpProof/blob/2e73eb9a905dafa5bd15814b2a2f4733ebcfa016/tests/SharpProof.Gates/Corpus/expected.canonical.snapshot) records 52 proven, 53 refuted and 395 unknown methods. The table counts only unknowns.
+The separate [500-method gate](tests/SharpProof.Gates/Corpus/oss-methods.json) samples four libraries (`aalhour-c-sharp-algorithms`, `morelinq`, `nodatime`, `humanizer`). The current [canonical snapshot](tests/SharpProof.Gates/Corpus/expected.canonical.snapshot) at `0f30c7e90` records **53 proven, 53 refuted and 394 unknown** methods (compared with 52 proven, 53 refuted and 395 unknown at `2e73eb9a9`: `OSS0479` moved from `SP0047 TypeInitializer` to proven, and `OSS0018`, `OSS0035`, and `OSS0091` moved from `SP0047 UnsupportedOperationKind` to `SP0002`). The table counts only unknowns.
 
 | Diagnostic | Methods | Examples to investigate |
 | --- | ---: | --- |
-| `SP0002` | 317 | Observable effects and whether fresh state escapes (`OSS0308`, `OSS0229`, `OSS0326`). |
-| `SP0047 UnsupportedOperationKind` | 67 | Locate the first unsupported operation in the method body (`OSS0018`, `OSS0035`, `OSS0203`, `OSS0475`). |
+| `SP0002` | 320 | Observable effects and whether fresh state escapes (`OSS0308`, `OSS0229`, `OSS0326`). |
+| `SP0047 UnsupportedOperationKind` | 64 | Locate the first unsupported operation in the method body (`OSS0019`, `OSS0040`, `OSS0203`, `OSS0475`). |
 | `SP0047 UnsupportedTarget` | 9 | By-reference parameters and overrides (`OSS0008`, `OSS0009`, `OSS0012`, `OSS0095`, `OSS0096`, `OSS0104`, `OSS0212`, `OSS0470`, `OSS0471`). |
 | `SP0047 UnsupportedControlFlow` | 1 | Nested enumeration and early returns in `BellmanFordShortestPaths._checkOptimalityConditions` (`OSS0171`). |
-| `SP0047 TypeInitializer` | 1 | The dictionary initializer on `IcelandicNumberToWordsConverter` (`OSS0479`). |
 
-The following cases still report `UnsupportedOperationKind`. Each example identifies a construct to inspect in the affected body.
+Across all methods in those four libraries, `SharpProof.Gates blocker-census` at `0f30c7e90` lowers **2,884 of 3,048 methods (94.62%)** and **2,600 of 2,761 non-method entries (94.17%)** exactly.
 
-- Check graph comparisons and null tests (`OSS0018`, `OSS0019`).
+The following selected methods still report `SP0047 UnsupportedOperationKind` in `expected.canonical.snapshot`. Each example identifies a construct to inspect in the affected body.
+
+- Check tree comparisons and null tests (`OSS0019`).
 - Trace construction into array slots and calls with `out` arguments (`OSS0082`, `OSS0163`, `OSS0083`, `OSS0164`).
 - Inspect pattern matching in switches and nullable equality (`OSS0203`, `OSS0283`, `OSS0226`).
 - Trace captured variables, method groups and callbacks (`OSS0234`, `OSS0235`, `OSS0237`, `OSS0272`, `OSS0293`, `OSS0405`, `OSS0422`).
@@ -146,43 +163,25 @@ To reproduce a case, use the [audit instructions](docs/analyzer-audit.md#run-it)
        13        13         5  ContractBinding: UnsupportedTarget: In parameter of nullable
         5         5       111  ContractBinding: UnsupportedTarget: In parameter of struct
         2         2         0  ContractBinding: UnsupportedTarget: Out parameter of array
-       20        20         0  ContractBinding: UnsupportedTarget: Out parameter of dynamic
-       37        37         0  ContractBinding: UnsupportedTarget: Out parameter of nullable
-       30        30         0  ContractBinding: UnsupportedTarget: Out parameter of pointer
-        0         0         4  ContractBinding: UnsupportedTarget: Out parameter of struct
         1         1         0  ContractBinding: UnsupportedTarget: Ref parameter of array
-        0         0        18  ContractBinding: UnsupportedTarget: Ref parameter of nullable
-      290       290         4  ContractBinding: UnsupportedTarget: Ref parameter of pointer
-        0         0       150  ContractBinding: UnsupportedTarget: Ref parameter of struct
         4         4         4  ContractBinding: UnsupportedTarget: RefReadOnlyParameter parameter of struct
         7         7         0  ContractBinding: UnsupportedTarget: async method builder
         3         3         0  ContractBinding: UnsupportedTarget: async result of array
       368       368        18  ContractBinding: UnsupportedTarget: async return of class
         2         2         0  ContractBinding: UnsupportedTarget: async return of struct
-      141       141         0  ContractBinding: UnsupportedTarget: async struct member
        15        15         1  ContractBinding: UnsupportedTarget: async void
         0         0        32  ContractBinding: UnsupportedTarget: by-reference parameters in a combination not admitted
         0         0     4,375  ContractBinding: UnsupportedTarget: callable shape
   124,485   124,485    49,324  ContractBinding: UnsupportedTarget: declaration has no body
        43        43         9  ContractBinding: UnsupportedTarget: parameter of array
-       26        26       294  ContractBinding: UnsupportedTarget: parameter of dynamic
-       61        61         9  ContractBinding: UnsupportedTarget: parameter of function pointer
-    1,653     1,653       428  ContractBinding: UnsupportedTarget: parameter of pointer
       524       524     1,429  ContractBinding: UnsupportedTarget: ref return
       442       442        85  ContractBinding: UnsupportedTarget: return of array
-        0         0        93  ContractBinding: UnsupportedTarget: return of dynamic
-       16        16       459  ContractBinding: UnsupportedTarget: return of function pointer
-      154       154       345  ContractBinding: UnsupportedTarget: return of pointer
 ```
 
 ### `ConversionMayChangeValue`
 
 ```text
   Methods      Sole     Other  Reason
-        1         0         0  ConversionMayChangeValue: ArrayElementReference of System_IntPtr
-        7         0         0  ConversionMayChangeValue: LocalReference of System_IntPtr
-        1         0         0  ConversionMayChangeValue: LocalReference of System_UIntPtr
-        3         3         0  ConversionMayChangeValue: ParameterReference of System_IntPtr
         1         1         0  ConversionMayChangeValue: call source class instance [throws] [same-type]
         1         0         0  ConversionMayChangeValue: conversion to System_Byte
         1         0         0  ConversionMayChangeValue: conversion to System_Char
@@ -195,10 +194,6 @@ To reproduce a case, use the [audit instructions](docs/analyzer-audit.md#run-it)
       115        28         5  ConversionMayChangeValue: conversion to System_UInt64
         2         0         0  ConversionMayChangeValue: conversion to enum
         7         0         0  ConversionMayChangeValue: field source struct
-       12         6         0  ConversionMayChangeValue: unboxing to System_Boolean
-        6         0         0  ConversionMayChangeValue: unboxing to System_Char
-        6         0         0  ConversionMayChangeValue: unboxing to System_Int64
-        6         0         0  ConversionMayChangeValue: unboxing to System_UInt64
 ```
 
 ### `ExpressionDepthLimit`
@@ -250,15 +245,10 @@ To reproduce a case, use the [audit instructions](docs/analyzer-audit.md#run-it)
 ```text
   Methods      Sole     Other  Reason
         0         0         6  UnsupportedCallable
-        0         0        94  UnsupportedCallable: base finalizer
         0         0   153,744  UnsupportedCallable: captures state or nests a function
-        0         0       414  UnsupportedCallable: constructor beside a primary constructor
         0         0    85,885  UnsupportedCallable: constructor of a derived class
         0         0     1,109  UnsupportedCallable: constructor of a record
-        0         0         6  UnsupportedCallable: constructor of a type with member initializers
-        0         0     5,087  UnsupportedCallable: constructor of an unmodeled struct
         0         0    33,734  UnsupportedCallable: expression tree
-        0         0       963  UnsupportedCallable: static constructor
 ```
 
 ### `UnsupportedControlFlow`
@@ -342,9 +332,6 @@ To reproduce a case, use the [audit instructions](docs/analyzer-audit.md#run-it)
         1         1         0  UnsupportedControlFlow: field source enum static
        15        15         0  UnsupportedControlFlow: field source struct
       325       325         6  UnsupportedControlFlow: local of <no-assembly>::/ArrayType:
-      335       335        16  UnsupportedControlFlow: local of <no-assembly>::/DynamicType:dynamic
-       19        19         3  UnsupportedControlFlow: local of <no-assembly>::/FunctionPointerType:
-      550       550        26  UnsupportedControlFlow: local of <no-assembly>::/PointerType:
         1         0         0  UnsupportedControlFlow: property DataStructures.Graphs.WeightedEdge
         1         1         0  UnsupportedControlFlow: property MediaBrowser.Controller.Entities.BaseItem
         3         3         3  UnsupportedControlFlow: property Microsoft.AspNetCore.Http.HttpRequest
@@ -929,8 +916,6 @@ To reproduce a case, use the [audit instructions](docs/analyzer-audit.md#run-it)
         2         2         0  UnsupportedOperationKind: InlineArrayAccess of System_UInt16
         3         1         0  UnsupportedOperationKind: InlineArrayAccess of System_UInt32
         1         1         6  UnsupportedOperationKind: InlineArrayAccess of struct
-       27        27         0  UnsupportedOperationKind: InstanceReference of System_ValueType
-        0         0     1,514  UnsupportedOperationKind: InstanceReference of class
       801       610       147  UnsupportedOperationKind: InstanceReference of struct
       226        15         6  UnsupportedOperationKind: InterpolatedString of System_String
       137        11        13  UnsupportedOperationKind: Interpolation
@@ -3573,8 +3558,6 @@ To reproduce a case, use the [audit instructions](docs/analyzer-audit.md#run-it)
 ```text
   Methods      Sole     Other  Reason
        27        18        16  UnsupportedType
-        0         0         1  UnsupportedType: AddressOf of function pointer
-      100         2         5  UnsupportedType: AddressOf of pointer
        11         0         0  UnsupportedType: ArrayCreation of array [initializer,array elements]
        74         0         7  UnsupportedType: ArrayCreation of array [sized,array elements]
         1         1         0  UnsupportedType: ArrayElementReference of System_String
@@ -3592,12 +3575,6 @@ To reproduce a case, use the [audit instructions](docs/analyzer-audit.md#run-it)
        17        16         0  UnsupportedType: CollectionExpression of array [elements]
         2         0         0  UnsupportedType: CompoundAssignment of dynamic to local
         1         0         0  UnsupportedType: CompoundAssignment of dynamic to parameter
-        1         0         0  UnsupportedType: CompoundAssignment of pointer to None
-        2         0         0  UnsupportedType: CompoundAssignment of pointer to field of another object
-       28         7         0  UnsupportedType: CompoundAssignment of pointer to field of this
-        2         0         0  UnsupportedType: CompoundAssignment of pointer to field of this struct
-       55         0         0  UnsupportedType: CompoundAssignment of pointer to local
-        0         0         1  UnsupportedType: CompoundAssignment of pointer to property source interface virtual explicit
         2         0         0  UnsupportedType: Conditional of System_Double
         8         2         0  UnsupportedType: Conditional of System_Int32
         3         0         0  UnsupportedType: Conditional of System_String
@@ -3606,15 +3583,10 @@ To reproduce a case, use the [audit instructions](docs/analyzer-audit.md#run-it)
         1         1         0  UnsupportedType: Conditional of type parameter
         3         2         0  UnsupportedType: ConditionalAccess of nullable
         1         0         0  UnsupportedType: Decrement of dynamic to parameter
-        2         0         0  UnsupportedType: Decrement of pointer to local
-       10         0         0  UnsupportedType: DefaultValue of pointer
         4         0         0  UnsupportedType: DynamicIndexerAccess of dynamic
        42         0         0  UnsupportedType: DynamicInvocation of dynamic
        20         0         1  UnsupportedType: DynamicMemberReference of dynamic
         1         0         0  UnsupportedType: Increment of dynamic to parameter
-        1         0         0  UnsupportedType: Increment of pointer to None
-        2         0         0  UnsupportedType: Increment of pointer to field of this
-       64         0         0  UnsupportedType: Increment of pointer to local
         6         2         5  UnsupportedType: InstanceReference of class
       166         1         9  UnsupportedType: InterpolatedString of System_String
        72        48         6  UnsupportedType: Literal
@@ -3627,18 +3599,13 @@ To reproduce a case, use the [audit instructions](docs/analyzer-audit.md#run-it)
        11         0         0  UnsupportedType: LocalReference of System_Double
        40         5         0  UnsupportedType: LocalReference of System_Int32
         4         0         0  UnsupportedType: LocalReference of System_Int64
-        0         0         2  UnsupportedType: LocalReference of System_IntPtr
        10         5         0  UnsupportedType: LocalReference of System_String
       222         5         7  UnsupportedType: LocalReference of array
        63        21         1  UnsupportedType: LocalReference of class
-       64         0        11  UnsupportedType: LocalReference of dynamic
        18         0         4  UnsupportedType: LocalReference of enum
-        1         0         1  UnsupportedType: LocalReference of function pointer
         7         2         0  UnsupportedType: LocalReference of nullable
-    3,785         0        34  UnsupportedType: LocalReference of pointer
        65        11         0  UnsupportedType: LocalReference of struct
        25         5         0  UnsupportedType: LocalReference of type parameter
-    6,611        16        61  UnsupportedType: None of pointer
         3         3         5  UnsupportedType: ParameterReference of System_Boolean
         4         1         7  UnsupportedType: ParameterReference of System_Double
        21        15         7  UnsupportedType: ParameterReference of System_Int32
@@ -3647,7 +3614,6 @@ To reproduce a case, use the [audit instructions](docs/analyzer-audit.md#run-it)
         1         1         0  UnsupportedType: ParameterReference of System_UInt32
         1         0         0  UnsupportedType: ParameterReference of array
        42        25         9  UnsupportedType: ParameterReference of class
-       13         1         0  UnsupportedType: ParameterReference of dynamic
         0         0        38  UnsupportedType: ParameterReference of enum
         1         1         0  UnsupportedType: ParameterReference of nullable
        69        52        20  UnsupportedType: ParameterReference of struct
@@ -3665,7 +3631,6 @@ To reproduce a case, use the [audit instructions](docs/analyzer-audit.md#run-it)
         2         0         0  UnsupportedType: SimpleAssignment of System_Int32 to property source struct explicit
        19         0         1  UnsupportedType: SimpleAssignment of System_Int64 to field of this struct
        20         0         0  UnsupportedType: SimpleAssignment of System_Int64 to property source struct auto
-        1         0         0  UnsupportedType: SimpleAssignment of System_IntPtr to field of this struct
         1         0         0  UnsupportedType: SimpleAssignment of System_Single to field of this struct
         4         0         0  UnsupportedType: SimpleAssignment of System_String to field of this struct
       205         0         0  UnsupportedType: SimpleAssignment of System_String to property source struct auto init
@@ -3686,33 +3651,14 @@ To reproduce a case, use the [audit instructions](docs/analyzer-audit.md#run-it)
         1         0         0  UnsupportedType: SimpleAssignment of dynamic to Discard
        10         5         0  UnsupportedType: SimpleAssignment of dynamic to DynamicIndexerAccess
       157       112         4  UnsupportedType: SimpleAssignment of dynamic to DynamicMemberReference
-        2         1         6  UnsupportedType: SimpleAssignment of dynamic to field of this
        13         1         0  UnsupportedType: SimpleAssignment of dynamic to indexer
-        3         0         0  UnsupportedType: SimpleAssignment of dynamic to local
         1         0         0  UnsupportedType: SimpleAssignment of dynamic to parameter
        18        15         0  UnsupportedType: SimpleAssignment of dynamic to property metadata
-       82        66         2  UnsupportedType: SimpleAssignment of dynamic to property source auto
         7         7         0  UnsupportedType: SimpleAssignment of dynamic to property source interface virtual auto
         2         2         1  UnsupportedType: SimpleAssignment of dynamic to static field
        14         0         0  UnsupportedType: SimpleAssignment of enum to property source struct auto init
-        2         0         0  UnsupportedType: SimpleAssignment of function pointer to field of a struct value
-        6         3         6  UnsupportedType: SimpleAssignment of function pointer to static field
-        1         1         0  UnsupportedType: SimpleAssignment of function pointer to static property
         1         0         0  UnsupportedType: SimpleAssignment of interface to property source struct auto init
         4         0         2  UnsupportedType: SimpleAssignment of nullable to property source struct auto init
-      234         0         0  UnsupportedType: SimpleAssignment of pointer to None
-        2         0         4  UnsupportedType: SimpleAssignment of pointer to array element
-       33         3        94  UnsupportedType: SimpleAssignment of pointer to field of a struct value
-       10         2         0  UnsupportedType: SimpleAssignment of pointer to field of another object
-      122        16        25  UnsupportedType: SimpleAssignment of pointer to field of this
-       59        11         0  UnsupportedType: SimpleAssignment of pointer to field of this struct
-    5,175         0         0  UnsupportedType: SimpleAssignment of pointer to local
-        2         1         0  UnsupportedType: SimpleAssignment of pointer to property metadata struct
-        3         0         0  UnsupportedType: SimpleAssignment of pointer to property source auto
-        1         0         0  UnsupportedType: SimpleAssignment of pointer to property source auto init
-        1         0         0  UnsupportedType: SimpleAssignment of pointer to property source interface virtual explicit
-        1         0         0  UnsupportedType: SimpleAssignment of pointer to property source struct auto
-        5         0         0  UnsupportedType: SimpleAssignment of pointer to static field
        12         0         0  UnsupportedType: SimpleAssignment of struct to field of this struct
         4         0         0  UnsupportedType: SimpleAssignment of struct to property source struct auto
        18         0         0  UnsupportedType: SimpleAssignment of struct to property source struct auto init
@@ -3881,8 +3827,6 @@ To reproduce a case, use the [audit instructions](docs/analyzer-audit.md#run-it)
       137        41         0  UnsupportedType: conversion to System_UIntPtr
         5         0         0  UnsupportedType: conversion to array
       156         8         5  UnsupportedType: conversion to dynamic
-        9         0         0  UnsupportedType: conversion to function pointer
-      925        39        10  UnsupportedType: conversion to pointer
        71        44        27  UnsupportedType: conversion to struct
        29        21         0  UnsupportedType: conversion to type parameter
         1         0         0  UnsupportedType: downcast to System_String

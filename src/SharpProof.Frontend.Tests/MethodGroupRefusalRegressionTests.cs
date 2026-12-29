@@ -57,6 +57,8 @@ public sealed class MethodGroupRefusalRegressionTests
     [TestCase("System.Action Target(string s) { return Next(s).Bump; } static string Next(string s) => s;")]
     [TestCase("System.Action Target() { return ((string)null).Bump; }")]
     [TestCase("System.Action Target(string s) { var local = s; return local.Bump; }")]
+    [TestCase("System.Action Target(string s) { return (s ?? string.Empty).Bump; }")]
+    [TestCase("System.Action Target(string s) { return new System.Action((s ?? string.Empty).Bump); }")]
     public void ClosedExtensionGroupsCaptureTheirReceiver(string members)
     {
         using var subject = TypedProgramSubject.Create(members, "public static class Ext { public static void Bump(this string s) { } }");
@@ -114,8 +116,6 @@ public sealed class MethodGroupRefusalRegressionTests
         Assert.That(lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<SharpProof.Ir.IrWriteInstruction>(), Is.Empty);
     }
 
-    [TestCase("System.Action Target(string s) { return (s ?? string.Empty).Bump; }")]
-    [TestCase("System.Action Target(string s) { return new System.Action((s ?? string.Empty).Bump); }")]
     [TestCase("System.Action Target(string s) { return Next(s ?? string.Empty).Bump; } static string Next(string s) => s;")]
     public void ClosedExtensionGroupsWithBranchingReceiversStillStop(string members)
     {
@@ -126,14 +126,15 @@ public sealed class MethodGroupRefusalRegressionTests
 
     [TestCase("System.Action Target(string s) { return s.Bump; }")]
     [TestCase("System.Action Target(string s) { return new System.Action(s.Bump); }")]
-    public void ClosedExtensionGroupsRequireCertifiedBinding(string members)
+    public void ClosedExtensionGroupsWithStaticInitRequireOpaqueCalls(string members)
     {
         using var subject = TypedProgramSubject.Create(
             members,
             "public static class Ext { static Ext() { throw new System.Exception(); } public static void Bump(this string s) { } }"
         );
 
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+        Assert.That(subject.LowerSourceCalls(false).IsExact, Is.False);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.True);
     }
 
     [TestCase("int Target() { System.Action a = Next().Bump; return 1; } static string Next() => new string('x', 1);")]
@@ -254,6 +255,14 @@ public sealed class MethodGroupRefusalRegressionTests
     [TestCase("System.Func<string> Target<T>(T x) where T : class { return x.ToString; }")]
     [TestCase("System.Func<int, int> Target<T>(T x) where T : Base { return x.Twice; }")]
     [TestCase("System.Func<int, int> Target<T>(T x) where T : class, IShape { return x.Area; }")]
+    [TestCase("int Target(Shape s) { System.Func<int, int> f = s.Twice; return 1; }")]
+    [TestCase("System.Func<string> Target(int x) { return x.ToString; }")]
+    [TestCase("System.Action Target(System.Action d) { return d.Invoke; }")]
+    [TestCase("System.Action Target(System.Action d) { return new System.Action(d.Invoke); }")]
+    [TestCase("System.Func<System.Delegate[]> Target(System.Action d) { return d.GetInvocationList; }")]
+    [TestCase("System.Func<System.Type> Target(object o) { return o.GetType; }")]
+    [TestCase("System.Func<double, double> Target() { return System.Math.Sin; }")]
+    [TestCase("System.Func<System.Collections.Generic.IEnumerable<int>, bool> Target() { return System.Linq.Enumerable.Any<int>; }")]
     public void InstanceMethodGroupConversionLowers(string members)
     {
         using var subject = TypedProgramSubject.Create(members, InstanceTargets);
@@ -262,9 +271,8 @@ public sealed class MethodGroupRefusalRegressionTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention + " :: " + members);
     }
 
-    [TestCase("int Target(Shape s) { System.Func<int, int> f = s.Twice; return 1; }")]
     [TestCase("int Target<T>(T s) where T : IShape { System.Func<int, int> f = s.Area; return 1; }")]
-    [TestCase("int Target(string s) { int Local(int y) { return s.Length + y; } System.Func<int, int> f = Local; return 1; }")]
+    [TestCase("int Target(int? x) { System.Func<string> f = x.ToString; return 1; }")]
     [TestCase("int Target(int x) { int Local(int y) { x++; return y; } System.Func<int, int> f = Local; return 1; }")]
     public void OtherMethodGroupsStillStop(string members)
     {
@@ -274,13 +282,14 @@ public sealed class MethodGroupRefusalRegressionTests
     }
 
     [TestCase("int Target(int x) { int Local(int y) { return x + y; } System.Func<int, int> f = Local; return 1; }")]
+    [TestCase("int Target(string s) { int Local(int y) { return s.Length + y; } System.Func<int, int> f = Local; return 1; }")]
     [TestCase(
         "int Target() { int Local(int y) { int z = y; System.Func<int> g = () => z; return g(); } System.Func<int, int> f = Local; return 1; }"
     )]
     [TestCase(
         "int Target() { int Local(int y) { System.Func<int, int> g = Local; return g(y); } System.Func<int, int> f = Local; return 1; }"
     )]
-    public void ScalarLocalFunctionGroupsLower(string members)
+    public void LocalFunctionGroupsLower(string members)
     {
         using var subject = TypedProgramSubject.Create(members, InstanceTargets);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);

@@ -37,6 +37,7 @@ internal static partial class AnonymousFunctionCreation
             OperatorDeclarationSyntax op => (SyntaxNode?)op.Body ?? op.ExpressionBody?.Expression,
             ConversionOperatorDeclarationSyntax conversion => (SyntaxNode?)conversion.Body ?? conversion.ExpressionBody?.Expression,
             AccessorDeclarationSyntax accessor => (SyntaxNode?)accessor.Body ?? accessor.ExpressionBody?.Expression,
+            LocalFunctionStatementSyntax local => (SyntaxNode?)local.Body ?? local.ExpressionBody?.Expression,
             ArrowExpressionClauseSyntax arrow => arrow.Expression,
             AnonymousFunctionExpressionSyntax anonymous when owner.ContainingSymbol is IMethodSymbol => anonymous.Body,
             _ => null
@@ -136,6 +137,7 @@ internal static partial class AnonymousFunctionCreation
         {
             BaseMethodDeclarationSyntax method => (SyntaxNode?)method.Body ?? method.ExpressionBody?.Expression,
             AccessorDeclarationSyntax accessor => (SyntaxNode?)accessor.Body ?? accessor.ExpressionBody?.Expression,
+            LocalFunctionStatementSyntax local => (SyntaxNode?)local.Body ?? local.ExpressionBody?.Expression,
             ArrowExpressionClauseSyntax arrow => arrow.Expression,
             _ => null
         };
@@ -208,12 +210,7 @@ internal static partial class AnonymousFunctionCreation
             spend?.Invoke();
             if (--remaining < 0)
             { return false; }
-            var variable = operation switch
-            {
-                ILocalReferenceOperation local => (ISymbol)local.Local,
-                IParameterReferenceOperation parameter => parameter.Parameter,
-                _ => null
-            };
+            var variable = ReferencedStorage(operation);
             if (variable == null || !target.Contains(variable) || WithinFunction(operation, root))
             { continue; }
             if (operation.Syntax.Span.End > exposure ||
@@ -292,17 +289,19 @@ internal static partial class AnonymousFunctionCreation
     internal static bool? Captures(IDelegateCreationOperation creation, Compilation? compilation, CancellationToken cancellationToken)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return Captures(creation, compilation, cancellationToken, out _, out _, out var unreadWrites) is { } captures && unreadWrites.IsEmpty
+        return Captures(creation, compilation, cancellationToken, out _, out _, out var unreadWrites, out var referenceWrites) is { } captures &&
+            unreadWrites.IsEmpty && referenceWrites.IsEmpty
             ? captures : null;
     }
 
     internal static bool? Captures(IDelegateCreationOperation creation, Compilation? compilation, CancellationToken cancellationToken,
-        out bool newShape, out bool writesCaptures, out ImmutableArray<ISymbol> unreadWrites)
+        out bool newShape, out bool writesCaptures, out ImmutableArray<ISymbol> unreadWrites, out ImmutableArray<ISymbol> referenceWrites)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         newShape = false;
         writesCaptures = false;
         unreadWrites = ImmutableArray<ISymbol>.Empty;
+        referenceWrites = ImmutableArray<ISymbol>.Empty;
         var (symbol, syntax, original) = creation.Target switch
         {
             IAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax, anonymous),
@@ -310,7 +309,8 @@ internal static partial class AnonymousFunctionCreation
             _ => default
         };
         return creation.Type is { TypeKind: TypeKind.Delegate } delegateType
-            ? Captures(symbol, syntax, original, delegateType, compilation, cancellationToken, ref newShape, ref writesCaptures, ref unreadWrites)
+            ? Captures(symbol, syntax, original, delegateType, compilation, cancellationToken, ref newShape, ref writesCaptures,
+                ref unreadWrites, ref referenceWrites)
             : null;
     }
 
@@ -328,13 +328,16 @@ internal static partial class AnonymousFunctionCreation
         var newShape = false;
         var writesCaptures = false;
         var unreadWrites = ImmutableArray<ISymbol>.Empty;
-        var captures = Captures(symbol, syntax, original, delegateType: null, compilation, cancellationToken, ref newShape, ref writesCaptures, ref unreadWrites);
+        var referenceWrites = ImmutableArray<ISymbol>.Empty;
+        var captures = Captures(symbol, syntax, original, delegateType: null, compilation, cancellationToken, ref newShape, ref writesCaptures,
+            ref unreadWrites, ref referenceWrites);
         return writesCaptures ? null : captures;
     }
 
     private static bool? Captures(IMethodSymbol? symbol, SyntaxNode? syntax, IAnonymousFunctionOperation? original,
         ITypeSymbol? delegateType, Compilation? compilation,
-        CancellationToken cancellationToken, ref bool newShape, ref bool writesCaptures, ref ImmutableArray<ISymbol> unreadWrites)
+        CancellationToken cancellationToken, ref bool newShape, ref bool writesCaptures, ref ImmutableArray<ISymbol> unreadWrites,
+        ref ImmutableArray<ISymbol> referenceWrites)
     {
         ExpressionSyntax? expression = syntax is AnonymousFunctionExpressionSyntax anonymousSyntax
             ? anonymousSyntax
@@ -343,9 +346,9 @@ internal static partial class AnonymousFunctionCreation
         { return null; }
         var owner = symbol.ContainingSymbol as IMethodSymbol;
         var initializer = original != null && delegateType != null && expression is AnonymousFunctionExpressionSyntax &&
-            symbol.ContainingSymbol is IFieldSymbol { IsStatic: false } or IPropertySymbol { IsStatic: false };
+            symbol.ContainingSymbol is IFieldSymbol or IPropertySymbol or IEventSymbol;
         var nestedDelegate = delegateType != null && expression is AnonymousFunctionExpressionSyntax &&
-            owner is { MethodKind: MethodKind.AnonymousFunction, ContainingSymbol: IMethodSymbol };
+            owner is { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction, ContainingSymbol: IMethodSymbol };
         // Static constructors have no receiver or parameters. Only reuse the
         // delegate creation path when their lambdas need no closure storage.
         var requireNoClosure = nestedDelegate || owner?.MethodKind == MethodKind.StaticConstructor;
@@ -383,8 +386,12 @@ internal static partial class AnonymousFunctionCreation
             cancellationToken.ThrowIfCancellationRequested();
             if (--remaining < 0 ||
                 operation is ILocalFunctionOperation { Symbol: { IsStatic: false } localFunction } && !DeclaredWithin(localFunction, symbol) ||
-                operation is IInvocationOperation { TargetMethod: { MethodKind: MethodKind.LocalFunction, IsStatic: false } invokedLocal } && !DeclaredWithin(invokedLocal, symbol) ||
-                operation is IMethodReferenceOperation { Method: { MethodKind: MethodKind.LocalFunction, IsStatic: false } referencedLocal } && !DeclaredWithin(referencedLocal, symbol))
+                operation is IInvocationOperation { TargetMethod: { MethodKind: MethodKind.LocalFunction, IsStatic: false } invokedLocal } &&
+                    !DeclaredWithin(invokedLocal, symbol) &&
+                    !LocalFunctionHasNoCaptures(invokedLocal.OriginalDefinition, compilation, ref remaining, cancellationToken) ||
+                operation is IMethodReferenceOperation { Method: { MethodKind: MethodKind.LocalFunction, IsStatic: false } referencedLocal } &&
+                    !DeclaredWithin(referencedLocal, symbol) &&
+                    !LocalFunctionHasNoCaptures(referencedLocal.OriginalDefinition, compilation, ref remaining, cancellationToken))
             { return null; }
             if (operation is ILocalFunctionOperation or
                 IInvocationOperation { TargetMethod.MethodKind: MethodKind.LocalFunction } or
@@ -440,15 +447,11 @@ internal static partial class AnonymousFunctionCreation
             var body = declaration.SyntaxTree == expression.SyntaxTree ? model.GetOperation(declaration, cancellationToken) : null;
             var writes = false;
             HashSet<ISymbol>? unread = null;
+            HashSet<ISymbol>? directReferences = null;
             if (body == null || body.Descendants().Any(operation =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var variable = operation switch
-                {
-                    ILocalReferenceOperation local => (ISymbol)local.Local,
-                    IParameterReferenceOperation parameter => parameter.Parameter,
-                    _ => null
-                };
+                var variable = ReferencedStorage(operation);
                 if (--remaining < 0)
                 { return true; }
                 if (variable == null || !captured.Contains(variable) || !WithinFunction(operation, body) || !MayChange(operation, 0))
@@ -456,7 +459,11 @@ internal static partial class AnonymousFunctionCreation
                 if (!WithinAnonymousFunction(operation, body))
                 { return true; }
                 writes = true;
-                if (!IsScalarLambdaWrite(operation, variable, body))
+                if (IsScalarLambdaWrite(operation, variable, body))
+                { return false; }
+                if (IsForgettableReferenceLambdaWrite(operation, variable, body))
+                { (directReferences ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(variable); }
+                else
                 { (unread ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(variable); }
                 return false;
             }))
@@ -466,6 +473,11 @@ internal static partial class AnonymousFunctionCreation
             {
                 newShape = true;
                 unreadWrites = unread.ToImmutableArray();
+            }
+            if (directReferences != null)
+            {
+                newShape = true;
+                referenceWrites = directReferences.ToImmutableArray();
             }
         }
         return usesThis || captured.Count != 0;
@@ -480,7 +492,52 @@ internal static partial class AnonymousFunctionCreation
             !SymbolEqualityComparer.Default.Equals(constructor.ContainingType.OriginalDefinition, owner.ContainingType.OriginalDefinition) ||
             constructor.DeclaringSyntaxReferences.Length != 1)
         { return false; }
-        return constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is ClassDeclarationSyntax { ParameterList: not null };
+        return constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is TypeDeclarationSyntax { ParameterList: not null };
+    }
+
+    internal static bool LocalFunctionHasNoCaptures(IMethodSymbol function, Compilation compilation, ref int remaining,
+        CancellationToken cancellationToken, HashSet<IMethodSymbol>? visited = null)
+    {
+        function = function.OriginalDefinition;
+        if (function.MethodKind != MethodKind.LocalFunction)
+        { return false; }
+        if (function.IsStatic)
+        { return true; }
+        visited ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+        if (!visited.Add(function))
+        { return true; }
+        if (function.DeclaringSyntaxReferences.Length != 1 ||
+            function.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not LocalFunctionStatementSyntax syntax ||
+            !compilation.ContainsSyntaxTree(syntax.SyntaxTree))
+        { return false; }
+        var model = CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree);
+        if (model.GetOperation(syntax, cancellationToken) is not { } body)
+        { return false; }
+        foreach (var operation in body.Descendants())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (--remaining < 0)
+            { return false; }
+            switch (operation)
+            {
+                case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }:
+                    return false;
+                case IInvocationOperation { TargetMethod: { MethodKind: MethodKind.LocalFunction, IsStatic: false } callee }
+                    when !SymbolEqualityComparer.Default.Equals(callee.OriginalDefinition, function) &&
+                        !DeclaredWithin(callee.OriginalDefinition, function):
+                    if (!LocalFunctionHasNoCaptures(callee, compilation, ref remaining, cancellationToken, visited))
+                    { return false; }
+                    break;
+                case IMethodReferenceOperation { Method: { MethodKind: MethodKind.LocalFunction, IsStatic: false } referenced }
+                    when !SymbolEqualityComparer.Default.Equals(referenced.OriginalDefinition, function) &&
+                        !DeclaredWithin(referenced.OriginalDefinition, function):
+                    if (!LocalFunctionHasNoCaptures(referenced, compilation, ref remaining, cancellationToken, visited))
+                    { return false; }
+                    break;
+            }
+        }
+        return RegionDataFlow.Analyze(model, syntax) is { Succeeded: true } flow &&
+            !flow.CapturedInside.Any(capture => !DeclaredWithin(capture, function));
     }
 
     internal static IOperation? FrameCapture(IOperation body, IMethodSymbol owner, Func<IOperation, bool>? elided, CancellationToken cancellationToken,
@@ -636,6 +693,7 @@ internal static partial class AnonymousFunctionCreation
     private static bool IsAdmittedOwner(IMethodSymbol owner)
     {
         return owner.MethodKind is MethodKind.Ordinary or MethodKind.Constructor or MethodKind.PropertyGet or MethodKind.PropertySet or
+            MethodKind.EventAdd or MethodKind.EventRemove or
             MethodKind.UserDefinedOperator or MethodKind.Conversion or MethodKind.ExplicitInterfaceImplementation;
     }
 
@@ -670,7 +728,14 @@ internal static partial class AnonymousFunctionCreation
         return false;
     }
 
-    internal static bool HasStableLocalBindings(IOperation body, ImmutableArray<ISymbol> captures, Func<bool> spend,
+    private static ISymbol? ReferencedStorage(IOperation operation) => operation switch
+    {
+        ILocalReferenceOperation local => local.Local,
+        IParameterReferenceOperation parameter => parameter.Parameter,
+        _ => null
+    };
+
+    internal static bool HasStableNestedCaptures(IOperation body, ImmutableArray<ISymbol> captures, Func<bool> spend,
         CancellationToken cancellationToken)
     {
         body = RepositoryParameterGuard.NotNull(body, nameof(body));
@@ -680,14 +745,18 @@ internal static partial class AnonymousFunctionCreation
         foreach (var operation in body.Descendants())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!spend() || operation is ILocalReferenceOperation reference && watched.Contains(reference.Local) &&
-                (reference.Local.RefKind != RefKind.None || !reference.Local.Type.IsReferenceType || MayChange(reference, 0)))
+            if (!spend())
+            { return false; }
+            var variable = ReferencedStorage(operation);
+            // Owner updates execute in the caller's graph. Only a nested callable can
+            // overwrite a shared binding after it escapes the directly awaited call.
+            if (variable != null && watched.Contains(variable) && WithinFunction(operation, body) && MayChange(operation, 0))
             { return false; }
         }
         return true;
     }
 
-    private static bool MayChange(IOperation use, int depth)
+    internal static bool MayChange(IOperation use, int depth)
     {
         if (depth > 32 || use.Parent is not { } parent || use.Syntax.Parent is RefExpressionSyntax)
         { return true; }

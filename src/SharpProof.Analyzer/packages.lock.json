@@ -54,9 +54,9 @@
       },
       "System.Collections.Immutable": {
         "type": "Direct",
-        "requested": "[9.0.18, )",
-        "resolved": "9.0.18",
-        "contentHash": "5V1SJde+JzfcFzU5YCB2aDrua2tPuVv1pt75FtS00j68HUmQEJaxDm54DE9ZXlSgNPcEY+QFlRQ3xFwDg/gHew==",
+        "requested": "[9.0.23, )",
+        "resolved": "9.0.23",
+        "contentHash": "9U+wDqXSr6XvZdrIZ4bKPEkJnL4FDS2RxwbxyjmGsWPIQMpJ3FWOYAKuw1DbXRvMeCpvauJXH7SV6E+d3mCFzQ==",
         "dependencies": {
           "System.Memory": "4.5.5",
           "System.Runtime.CompilerServices.Unsafe": "6.0.0"
@@ -126,13 +126,13 @@
           "SharpProof.Dataflow": "[1.0.0, )",
           "SharpProof.Frontend": "[1.0.0, )",
           "SharpProof.Specs": "[1.0.0, )",
-          "System.Collections.Immutable": "[9.0.18, )"
+          "System.Collections.Immutable": "[9.0.23, )"
         }
       },
       "sharpproof.dataflow": {
         "type": "Project",
         "dependencies": {
-          "System.Collections.Immutable": "[9.0.18, )"
+          "System.Collections.Immutable": "[9.0.23, )"
         }
       },
       "sharpproof.frontend": {
@@ -141,19 +141,20 @@
           "Microsoft.CodeAnalysis.CSharp": "[4.14.0, )",
           "Microsoft.CodeAnalysis.Common": "[4.14.0, )",
           "SharpProof.Ir": "[1.0.0, )",
-          "System.Collections.Immutable": "[9.0.18, )"
+          "System.Collections.Immutable": "[9.0.23, )"
         }
       },
       "sharpproof.ir": {
         "type": "Project",
         "dependencies": {
-          "System.Collections.Immutable": "[9.0.18, )"
+          "System.Collections.Immutable": "[9.0.23, )"
         }
       },
       "sharpproof.specs": {
         "type": "Project",
         "dependencies": {
-          "SharpProof.Ir": "[1.0.0, )"
+          "SharpProof.Ir": "[1.0.0, )",
+          "System.Collections.Immutable": "[9.0.23, )"
         }
       }
     }

@@ -129,14 +129,13 @@ public sealed class BaseConstructorChainAdmissionTests
     }
 
     [Test]
-    public void SynthesizedCopiesAndPositionalRecordConstructorsRemainOutsideTheDirectPath()
+    public void PositionalRecordsNeedTheInitializerPathAndSynthesizedCopiesRemainOutsideIt()
     {
         var token = TestContext.CurrentContext.CancellationToken;
-        var copy = Type("Rec").InstanceConstructors.Single(static method => !method.Parameters.IsEmpty);
-        foreach (var constructor in Type("PositionalRecord").InstanceConstructors.Append(copy))
+        foreach (var constructor in Type("PositionalRecord").InstanceConstructors)
         {
             Assert.That(CSharpOperationSemantics.IsPlainConstructor(constructor, token), Is.False);
-            Assert.That(CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, token), Is.False);
+            Assert.That(CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, token), Is.EqualTo(!constructor.IsImplicitlyDeclared));
         }
     }
 
@@ -498,6 +497,287 @@ public sealed class BaseConstructorChainAdmissionTests
         var outer = IrFieldSites.Prefix + CompilerIdentityBridge.CreateSymbolDisplay(type.GetMembers("outer").Single());
 
         Assert.That(fields[outer], Is.EqualTo(10));
+    }
+
+    [TestCase("2", false, true, 1)]
+    [TestCase("2", true, false, 1)]
+    [TestCase("Zero()", false, false, 0)]
+    public void PositionalRecordSecondaryConstructorRunsPrimaryCallBeforeBody(
+        string divisor, bool throws, bool returned, int calls)
+    {
+        ArgumentNullException.ThrowIfNull(divisor);
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            $$"""
+            public record Parent(int Value);
+            public sealed record C(int Seed, int Extra) : Parent(Seed)
+            {
+                int stored = Seed;
+                public C() : this(8 / {{divisor}}, 1) { stored = 71; }
+                static int Zero() => 0;
+            }
+            """,
+            languageVersion: LanguageVersion.CSharp13
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        var constructor = subject.Compilation.GetTypeByMetadataName("C")!.InstanceConstructors.Single(
+            static method => !method.IsImplicitlyDeclared && method.Parameters.IsEmpty);
+        var syntax = constructor.DeclaringSyntaxReferences.Single().GetSyntax(token);
+        var graph = SourceBodyGraphs.CreateGraph(syntax, constructor, subject.Compilation.GetSemanticModel(syntax.SyntaxTree), token);
+        Assert.That(graph, Is.Not.Null);
+        Assert.That(CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, token), Is.False);
+
+        var context = new TotalLoweringContext(subject.Factory, constructor) { AdmitsUnknownInitializerCalls = true };
+        context.ModelReceiver();
+        var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var factory = subject.Factory;
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(call.Arguments, Has.Length.EqualTo(2));
+
+        var receiver = context.Receiver!.Entry;
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty.Add(
+            receiver,
+            factory.CreateReferenceValue(factory.GetVariableInfo(receiver).Type, new object())
+        );
+        var completed = new List<IrInstruction>();
+        var replay = new IrProgramReplayOptions(_ => factory.CreateBooleanValue(throws))
+        {
+            CompletedInstructionObserver = (instruction, _, _) => completed.Add(instruction)
+        };
+        var result = new IrProgramInterpreter(factory).Execute(lowered.Program, inputs, 1000, replay, token);
+        Assert.That(result.Status, Is.EqualTo(returned ? IrProgramExecutionStatus.Returned : IrProgramExecutionStatus.Exception), result.Unsupported?.Detail);
+        Assert.That(completed.OfType<IrCallInstruction>().Count(), Is.EqualTo(calls));
+        var writes = completed.OfType<IrWriteInstruction>().ToArray();
+        Assert.That(writes, Has.Length.EqualTo(returned ? 1 : 0));
+        if (writes.Length > 0)
+        {
+            Assert.That(completed.IndexOf(call), Is.LessThan(completed.IndexOf(writes[0])));
+            Assert.That(IrWriteSites.IsObservable(factory, writes[0]), Is.True);
+        }
+
+        var strict = new TotalLoweringContext(new IrFactory(), constructor);
+        strict.ModelReceiver();
+        Assert.That(RoslynProgramLowering.LowerCandidate(graph!, strict, static _ => true, null, token, opaqueCalls: false).IsExact, Is.False);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void DerivedRecordCopyConstructorKeepsSynthesizedBaseCallAndSkipsMemberInitializers(bool positional)
+    {
+        var source = positional
+            ? """
+              public record Base(int Seed);
+              public sealed record C(int Seed, int Extra) : Base(Seed)
+              {
+                  int stored = 1;
+                  public C(C other) : base(other) { stored = 2; }
+              }
+              """
+            : """
+              public record Base { public int Seed { get; init; } }
+              public sealed record C : Base
+              {
+                  int stored = 1;
+                  public C(C other) : base(other) { stored = 2; }
+              }
+              """;
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", source, languageVersion: LanguageVersion.CSharp13);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var type = subject.Compilation.GetTypeByMetadataName("C")!;
+        var constructor = type.InstanceConstructors.Single(
+            candidate => !candidate.IsImplicitlyDeclared && candidate.Parameters.Length == 1 &&
+                SymbolEqualityComparer.Default.Equals(candidate.Parameters[0].Type, type));
+        var syntax = constructor.DeclaringSyntaxReferences.Single().GetSyntax(token);
+        var graph = SourceBodyGraphs.CreateGraph(syntax, constructor, subject.Compilation.GetSemanticModel(syntax.SyntaxTree), token);
+        Assert.That(graph, Is.Not.Null);
+
+        var context = new TotalLoweringContext(subject.Factory, constructor) { AdmitsUnknownInitializerCalls = true };
+        context.ModelReceiver();
+        var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(call.Arguments, Has.Length.EqualTo(1));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        var writes = instructions.OfType<IrWriteInstruction>().Where(static write => write.IsFieldStore).ToArray();
+        Assert.That(writes, Has.Length.EqualTo(1));
+        Assert.That(Array.IndexOf(instructions, call), Is.LessThan(Array.IndexOf(instructions, writes[0])));
+        Assert.That(IrWriteSites.IsObservable(subject.Factory, writes[0]), Is.True);
+
+        var strict = new TotalLoweringContext(new IrFactory(), constructor);
+        strict.ModelReceiver();
+        Assert.That(RoslynProgramLowering.LowerCandidate(graph!, strict, static _ => true, null, token, opaqueCalls: false).IsExact, Is.False);
+    }
+
+    [TestCase(
+        "public class Grand(int v) { public int V => v; } public class Mid : Grand { public Mid(int v) : base(v) { } } public sealed class C : Mid { int x = 1; public C() : base(2) { x = 3; } }",
+        2
+    )]
+    [TestCase(
+        "public record Base(int V); public sealed record C : Base { int x = 1; public C() : base(2) { x = 3; } }",
+        2
+    )]
+    [TestCase(
+        "public class Mid : System.EventArgs { int m = 1; } public sealed class C : Mid { int x = 2; public C() { x = 3; } }",
+        3
+    )]
+    [TestCase(
+        "public class Base { protected Base() { Init(); } protected virtual void Init() { } } public sealed class C : Base { int x = 1; public C() { x = 2; } }",
+        2
+    )]
+    public void DerivedClassAndRecordChainsPreserveInitializerOrderAroundOpaqueBaseCalls(string declarations, int expectedWrites)
+    {
+        ArgumentNullException.ThrowIfNull(declarations);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", declarations, languageVersion: LanguageVersion.CSharp13);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var constructor = subject.Compilation.GetTypeByMetadataName("C")!.InstanceConstructors.Single(
+            static candidate => !candidate.IsImplicitlyDeclared);
+        var syntax = constructor.DeclaringSyntaxReferences.Single().GetSyntax(token);
+        var graph = SourceBodyGraphs.CreateGraph(syntax, constructor, subject.Compilation.GetSemanticModel(syntax.SyntaxTree), token);
+        Assert.That(graph, Is.Not.Null);
+
+        var context = new TotalLoweringContext(subject.Factory, constructor) { AdmitsUnknownInitializerCalls = true };
+        context.ModelReceiver();
+        var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        var writes = instructions.OfType<IrWriteInstruction>().Where(static write => write.IsFieldStore).ToArray();
+        Assert.That(writes, Has.Length.EqualTo(expectedWrites));
+        var receiver = context.Receiver!.Entry;
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty.Add(
+            receiver,
+            subject.Factory.CreateReferenceValue(subject.Factory.GetVariableInfo(receiver).Type, new object())
+        );
+        foreach (var throws in new[] { false, true })
+        {
+            var executed = new List<IrInstruction>();
+            var options = new IrProgramReplayOptions(_ => subject.Factory.CreateBooleanValue(throws))
+            {
+                CompletedInstructionObserver = (instruction, _, _) =>
+                {
+                    if (instruction is IrCallInstruction or IrWriteInstruction)
+                    { executed.Add(instruction); }
+                }
+            };
+            var result = new IrProgramInterpreter(subject.Factory).Execute(lowered.Program, inputs, 1000, options, token);
+            Assert.That(result.Status, Is.EqualTo(throws ? IrProgramExecutionStatus.Exception : IrProgramExecutionStatus.Returned), result.Unsupported?.Detail);
+            var executedCalls = executed.OfType<IrCallInstruction>().ToArray();
+            Assert.That(executedCalls, Is.EqualTo(new[] { call }));
+            var executedWrites = executed.OfType<IrWriteInstruction>().Where(static write => write.IsFieldStore).ToArray();
+            if (throws)
+            {
+                Assert.That(executedWrites, Has.Length.EqualTo(expectedWrites - 1));
+                Assert.That(executed.IndexOf(call), Is.EqualTo(executed.Count - 1));
+            }
+            else
+            {
+                Assert.That(executedWrites, Has.Length.EqualTo(expectedWrites));
+                Assert.That(executed.IndexOf(executedWrites[0]), Is.LessThan(executed.IndexOf(call)));
+                Assert.That(executed.IndexOf(call), Is.LessThan(executed.IndexOf(executedWrites[^1])));
+                Assert.That(IrWriteSites.IsObservable(subject.Factory, executedWrites[^1]), Is.True);
+            }
+        }
+
+        var strict = new TotalLoweringContext(new IrFactory(), constructor);
+        strict.ModelReceiver();
+        Assert.That(RoslynProgramLowering.LowerCandidate(graph!, strict, static _ => true, null, token, opaqueCalls: false).IsExact, Is.False);
+    }
+
+    [Test]
+    public void FinalizingPositionalRecordRemainsRejected()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            "public sealed record C(int Seed) { public C() : this(1) { } ~C() { } }",
+            languageVersion: LanguageVersion.CSharp13
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        var constructor = subject.Compilation.GetTypeByMetadataName("C")!.InstanceConstructors.Single(
+            static candidate => !candidate.IsImplicitlyDeclared && candidate.Parameters.IsEmpty);
+        var syntax = constructor.DeclaringSyntaxReferences.Single().GetSyntax(token);
+
+        Assert.That(
+            SourceBodyGraphs.CreateGraph(syntax, constructor, subject.Compilation.GetSemanticModel(syntax.SyntaxTree), token),
+            Is.Null
+        );
+    }
+
+    [Test]
+    public void GenericDerivedAndRecordConstructorsLowerOwnFieldInitializers()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            """
+            public sealed class DerivedBox<T> : System.EventArgs
+            {
+                private int count = 1;
+                private double scale = 1.5;
+                private T? item = default;
+                private string? label = null;
+                public DerivedBox() { count = 2; }
+            }
+            public sealed record RecordBox<T>
+            {
+                public T? Value { get; } = default;
+                public double Weight { get; } = 2.5;
+                public RecordBox() { }
+            }
+            """,
+            languageVersion: LanguageVersion.CSharp13
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        foreach (var typeName in new[] { "DerivedBox`1", "RecordBox`1" })
+        {
+            var constructor = subject.Compilation.GetTypeByMetadataName(typeName)!.InstanceConstructors.Single(
+                static candidate => !candidate.IsImplicitlyDeclared);
+            var syntax = constructor.DeclaringSyntaxReferences.Single().GetSyntax(token);
+            var graph = SourceBodyGraphs.CreateGraph(syntax, constructor, subject.Compilation.GetSemanticModel(syntax.SyntaxTree), token);
+            Assert.That(graph, Is.Not.Null, typeName);
+            var context = new TotalLoweringContext(new IrFactory(), constructor) { AdmitsUnknownInitializerCalls = true };
+            context.ModelReceiver();
+            var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+            Assert.That(lowered.IsExact, Is.True, typeName + ": " + lowered.Classification.Abstention);
+        }
+    }
+
+    [TestCase("public readonly struct S(int x) { public readonly int X = x; public S() : this(1) { } }", "S")]
+    [TestCase("public readonly struct S(int x, int y) { public readonly int X = x; public readonly int Y = y; public S() : this(1) { } public S(int x) : this(x, 2) { } }", "S")]
+    [TestCase("public record S(int X) { public S() : this(1) { } }", "S")]
+    [TestCase("public record S(int X) { protected S(S other) { X = other.X; } }", "S")]
+    [TestCase("public record Base(int X); public record S(int X, int Y) : Base(X) { public S(int x) : this(x, 0) { } }", "S")]
+    [TestCase("public record Base(int X); public record S : Base { public S(int x) : base(x) { } }", "S")]
+    [TestCase("public record Base(int X); public record S(int X, int Y) : Base(X) { protected S(S other) : base(other) { Y = other.Y; } }", "S")]
+    public async Task SecondaryAndDerivedConstructorsBesidePrimaryConstructorsLowerOpaquePrimaryCalls(string source, string typeName)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(typeName);
+
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", source, languageVersion: LanguageVersion.CSharp13);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var type = subject.Compilation.GetTypeByMetadataName(typeName)!;
+        var constructors = type.InstanceConstructors.Where(static candidate =>
+            !candidate.IsImplicitlyDeclared &&
+            candidate.DeclaringSyntaxReferences.Length == 1 &&
+            candidate.DeclaringSyntaxReferences[0].GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax).ToArray();
+        Assert.That(constructors, Is.Not.Empty);
+        foreach (var constructor in constructors)
+        {
+            var syntax = await constructor.DeclaringSyntaxReferences.Single().GetSyntaxAsync(token);
+            var model = subject.Compilation.GetSemanticModel(syntax.SyntaxTree);
+            var graph = SourceBodyGraphs.CreateGraph(syntax, constructor, model, token);
+
+            Assert.That(graph, Is.Not.Null);
+
+            var context = new TotalLoweringContext(subject.Factory, constructor) { AdmitsUnknownInitializerCalls = true };
+            context.ModelReceiver();
+            var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+
+            Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        }
     }
 
     [TestCase("class", "int _value = Source.Number; public Item() { }", true, true)]

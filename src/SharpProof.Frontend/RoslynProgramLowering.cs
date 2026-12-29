@@ -26,7 +26,7 @@ internal static class RoslynProgramLowering
         ArgumentNullGuard.NotNull(context, nameof(context));
         ArgumentNullGuard.NotNull(declaration, nameof(declaration));
         if (declaration.Body != null || declaration.ExpressionBody != null || !context.HasScalarSignature ||
-            CSharpOperationSemantics.HasSynchronizedEntry(context.Target) ||
+            CSharpOperationSemantics.HasSynchronizedEntry(context.Target) && !context.Target.IsStatic && context.Target.ContainingType.IsValueType ||
             context.Target.AssociatedSymbol is not IPropertySymbol property ||
             !property.ContainingType.GetMembers().OfType<IFieldSymbol>().Any(field =>
                 SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property)))
@@ -44,6 +44,13 @@ internal static class RoslynProgramLowering
         {
             builder.Assign(block, structural, binding.Current, factory.Variable(binding.Entry));
             builder.Assign(block, structural, binding.PreState, factory.Variable(binding.Entry));
+        }
+        if (CSharpOperationSemantics.HasSynchronizedEntry(context.Target))
+        {
+            IrTerm receiver = !context.Target.IsStatic && context.Receiver is { } instance
+                ? factory.Variable(instance.Current)
+                : factory.Null(factory.ObjectType);
+            builder.Lock(block, site, receiver);
         }
         if (getter)
         {
@@ -103,18 +110,18 @@ internal static class RoslynProgramLowering
         { context.FirstAbstentionObserver?.Invoke(result.Abstentions[0]); }
         if (result.IsExact || lowerer.AbstainedBeforeExpansion || !result.ConstructionLimitExceeded && !calls.BoundExpansion)
         { return result; }
-        var unexpanded = LowerUnexpanded(onlyPlainCalls: false, RoslynTotalProgramLowerer.SecondPassCopyRoom);
+        var unexpanded = LowerUnexpanded(onlyPlainCalls: false, RoslynTotalProgramLowerer.SecondPassCopyRoom, compactIr: result.ConstructionLimitExceeded);
         if (unexpanded.IsExact)
         { return unexpanded; }
         if (!result.ConstructionLimitExceeded)
         { return result; }
-        var plain = LowerUnexpanded(onlyPlainCalls: true, copyRoom: 0);
+        var plain = LowerUnexpanded(onlyPlainCalls: true, copyRoom: 0, compactIr: true);
         return plain.IsExact ? plain : result;
 
-        FrontendProgramLoweringResult LowerUnexpanded(bool onlyPlainCalls, int copyRoom)
+        FrontendProgramLoweringResult LowerUnexpanded(bool onlyPlainCalls, int copyRoom, bool compactIr)
         {
             return new RoslynTotalProgramLowerer(context, cancellationToken, CreateCalls(refusesExpansion: true, onlyPlainCalls))
-            { StopAtFirstAbstention = true, CopyRoom = copyRoom }.Lower(graph);
+            { StopAtFirstAbstention = true, CopyRoom = copyRoom, CompactIr = compactIr }.Lower(graph);
         }
 
         TotalSourceCallSession CreateCalls(bool refusesExpansion, bool onlyPlainCalls)

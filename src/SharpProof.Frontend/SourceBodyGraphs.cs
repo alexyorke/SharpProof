@@ -7,38 +7,66 @@ namespace SharpProof.Frontend;
 internal static class SourceBodyGraphs
 {
     // Roslyn's graph for the explicit static constructor omits the initializers
-    // that run immediately before its body. Keep source order, including the
-    // order of variables in a declaration. Order across partial types is unspecified.
+    // that run immediately before its body. Keep declaration order across parts
+    // and variables in a declaration, matching Roslyn's emitted .cctor order.
     internal static ImmutableArray<(IPropertySymbol? Property, EqualsValueClauseSyntax Clause)> StaticInitializerClauses(
         INamedTypeSymbol type, CancellationToken cancellationToken)
     {
-        var clauses = ImmutableArray.CreateBuilder<(IPropertySymbol? Property, EqualsValueClauseSyntax Clause)>();
-        foreach (var member in type.GetMembers())
+        var parts = new Dictionary<SyntaxNode, int>(type.DeclaringSyntaxReferences.Length);
+        for (var index = 0; index < type.DeclaringSyntaxReferences.Length; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            parts[type.DeclaringSyntaxReferences[index].GetSyntax(cancellationToken)] = index;
+        }
+        var members = type.GetMembers();
+        var clauses = ImmutableArray.CreateBuilder<(int Part, IPropertySymbol? Property, EqualsValueClauseSyntax Clause)>();
+        foreach (var member in members)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!member.IsStatic || member.IsImplicitlyDeclared ||
                 member is not (IFieldSymbol { IsConst: false } or IPropertySymbol or IEventSymbol))
             { continue; }
-            // The implementing declaration may have its own initializer.
-            if (member is IPropertySymbol { PartialImplementationPart: not null } or
-                IEventSymbol { PartialImplementationPart: not null })
-            { return default; }
-            foreach (var reference in member.DeclaringSyntaxReferences)
+            if (member is IPropertySymbol { PartialDefinitionPart: not null } or
+                IEventSymbol { PartialDefinitionPart: not null })
+            { continue; }
+            ISymbol? partialImplementation = member switch
             {
-                var clause = reference.GetSyntax(cancellationToken) switch
+                IPropertySymbol { PartialImplementationPart: { } propertyImplementation } => propertyImplementation,
+                IEventSymbol { PartialImplementationPart: { } eventImplementation } => eventImplementation,
+                _ => null
+            };
+            var foundForMember = false;
+            if (!Collect(member, ref foundForMember) ||
+                partialImplementation != null && !Collect(partialImplementation, ref foundForMember))
+            { return default; }
+
+            bool Collect(ISymbol source, ref bool found)
+            {
+                foreach (var reference in source.DeclaringSyntaxReferences)
                 {
-                    VariableDeclaratorSyntax variable => variable.Initializer,
-                    PropertyDeclarationSyntax property => property.Initializer,
-                    _ => null
-                };
-                if (clause == null)
-                { continue; }
-                if (member is IEventSymbol || type.DeclaringSyntaxReferences.Length != 1)
-                { return default; }
-                clauses.Add((member as IPropertySymbol, clause));
+                    var clause = MemberInitializer(reference.GetSyntax(cancellationToken));
+                    if (clause == null)
+                    { continue; }
+                    if (partialImplementation != null && found)
+                    { return false; }
+                    var container = clause.FirstAncestorOrSelf<TypeDeclarationSyntax>();
+                    if (container == null || !parts.TryGetValue(container, out var part))
+                    { return false; }
+                    clauses.Add((part, member as IPropertySymbol, clause));
+                    found = true;
+                }
+                return true;
             }
         }
-        return [.. clauses.OrderBy(static item => item.Clause.SpanStart)];
+        return [.. clauses.OrderBy(static item => item.Part).ThenBy(static item => item.Clause.SpanStart)
+            .Select(static item => (item.Property, item.Clause))];
+
+        static EqualsValueClauseSyntax? MemberInitializer(SyntaxNode node) => node switch
+        {
+            VariableDeclaratorSyntax variable => variable.Initializer,
+            PropertyDeclarationSyntax property => property.Initializer,
+            _ => null
+        };
     }
 
     internal static bool IsBodyDeclaration(SyntaxNode? declaration)
@@ -93,6 +121,15 @@ internal static class SourceBodyGraphs
         }
     }
 
+    internal static bool IsAdmittedReferenceReturn(IMethodSymbol method)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        return (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
+            !method.IsAbstract && !method.IsExtern && !method.IsAsync &&
+            CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
+            !CSharpOperationSemantics.HasSynchronizedEntry(method);
+    }
+
     internal static IMethodSymbol? BodySymbol(SyntaxNode declaration, SemanticModel model, CancellationToken cancellationToken)
     {
         declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
@@ -122,7 +159,16 @@ internal static class SourceBodyGraphs
             switch (declaration)
             {
                 case ConstructorDeclarationSyntax constructor:
-                    return CSharpOperationSemantics.IsDirectObjectConstructor(method, true, cancellationToken, allowMetadataBase: true)
+                    if (method.MethodKind == MethodKind.StaticConstructor)
+                    {
+                        return constructor.Initializer == null && !method.IsExtern && !method.IsImplicitlyDeclared &&
+                            !StaticInitializerClauses(method.ContainingType, cancellationToken).IsDefault
+                            ? ControlFlowGraph.Create(constructor, model, cancellationToken) : null;
+                    }
+                    return CSharpOperationSemantics.IsDirectObjectConstructor(method, true, cancellationToken, allowMetadataBase: true) ||
+                        constructor.Initializer == null && CSharpOperationSemantics.CanLowerOpenStructConstructor(method) ||
+                        CSharpOperationSemantics.IsDelegatingOpaqueStructConstructor(method, cancellationToken) ||
+                        CSharpOperationSemantics.IsUnmodeledStructConstructor(method, cancellationToken)
                         ? ControlFlowGraph.Create(constructor, model, cancellationToken) : null;
                 case LocalFunctionStatementSyntax local:
                     if (model.GetOperation(local, cancellationToken) is not { } operation ||
@@ -132,13 +178,10 @@ internal static class SourceBodyGraphs
                                 local.DescendantNodes().Any(static node => node is YieldStatementSyntax) ||
                                 !BindStableInputs(operation, method, model, standaloneContext, cancellationToken)))
                     { return null; }
-                    var owner = local.Ancestors().FirstOrDefault(node => node is LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax ||
-                        IsBodyDeclaration(node));
-                    var ownerSymbol = owner == null ? null : model.GetDeclaredSymbol(owner, cancellationToken) as IMethodSymbol ??
-                        (owner.Parent?.Parent is BasePropertyDeclarationSyntax property
-                            ? (model.GetDeclaredSymbol(property, cancellationToken) as IPropertySymbol)?.GetMethod : null);
-                    return owner is null or AnonymousFunctionExpressionSyntax || ownerSymbol == null ? null
-                        : CreateGraph(owner, ownerSymbol, model, cancellationToken)?.GetLocalFunctionControlFlowGraph(method, cancellationToken);
+                    IOperation localRoot = operation;
+                    while (localRoot.Parent is { } localParent)
+                    { localRoot = localParent; }
+                    return FindLocalFunctionGraph(ControlFlowGraph.Create(localRoot.Syntax, model, cancellationToken), method, cancellationToken);
                 case AnonymousFunctionExpressionSyntax anonymous:
                     return CreateAnonymousFunctionGraph(anonymous, model, checkExpressionTree, standaloneContext, cancellationToken);
                 default:
@@ -176,10 +219,23 @@ internal static class SourceBodyGraphs
             Captures(operation, method, cancellationToken, inputs: captures))
         { return false; }
         var owner = method.ContainingSymbol as IMethodSymbol;
-        if (captures.Count != 0 && (owner == null || !captures.All(variable => StableCapture(variable, owner, model, cancellationToken))))
-        { return false; }
-        if (operation.Descendants().Any(static use => use is IInstanceReferenceOperation
-            { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }))
+        var needsReceiver = operation.Descendants().Any(static use => use is IInstanceReferenceOperation
+            { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance });
+        var boundCaptures = new List<ISymbol>();
+        foreach (var variable in captures)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (variable is IParameterSymbol primary && IsPrimaryConstructorRead(primary, method, operation, cancellationToken))
+            {
+                needsReceiver = true;
+                continue;
+            }
+            var enclosing = FindEnclosingOwner(method, variable);
+            if (enclosing == null || !StableCapture(variable, enclosing, model, cancellationToken))
+            { return false; }
+            boundCaptures.Add(variable);
+        }
+        if (needsReceiver)
         {
             if (method.ContainingType.TypeKind != TypeKind.Class)
             { return false; }
@@ -187,11 +243,45 @@ internal static class SourceBodyGraphs
             if (context.Receiver == null)
             { return false; }
         }
-        if (captures.Count != 0)
+        if (boundCaptures.Count != 0)
         {
-            context.ModelCaptureInputs(owner!, [.. captures.OrderBy(static symbol => symbol.Locations.FirstOrDefault()?.SourceSpan.Start)]);
+            if (owner == null)
+            { return false; }
+            context.ModelCaptureInputs(owner, [.. boundCaptures.OrderBy(static symbol => symbol.Locations.FirstOrDefault()?.SourceSpan.Start)]);
         }
         return true;
+
+        static IMethodSymbol? FindEnclosingOwner(IMethodSymbol current, ISymbol variable)
+        {
+            for (var enclosing = current.ContainingSymbol as IMethodSymbol; enclosing != null; enclosing = enclosing.ContainingSymbol as IMethodSymbol)
+            {
+                if (SymbolEqualityComparer.Default.Equals(variable.ContainingSymbol, enclosing))
+                { return enclosing; }
+            }
+            return null;
+        }
+
+        static bool IsPrimaryConstructorRead(IParameterSymbol parameter, IMethodSymbol target, IOperation body, CancellationToken token)
+        {
+            if (parameter.RefKind != RefKind.None || parameter.Type.IsRefLikeType ||
+                target.ContainingType.TypeKind != TypeKind.Class ||
+                parameter.ContainingSymbol is not IMethodSymbol { MethodKind: MethodKind.Constructor, IsStatic: false } constructor ||
+                !SymbolEqualityComparer.Default.Equals(constructor.ContainingType.OriginalDefinition, target.ContainingType.OriginalDefinition) ||
+                constructor.DeclaringSyntaxReferences.Length != 1 ||
+                constructor.DeclaringSyntaxReferences[0].GetSyntax(token) is not TypeDeclarationSyntax { ParameterList: not null } ||
+                !(CSharpOperationSemantics.IsReferenceDomain(parameter.Type) || CSharpOperationSemantics.IsScalar(parameter.Type) ||
+                    CSharpOperationSemantics.IsFloatingPoint(parameter.Type) ||
+                    parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: false } ||
+                    parameter.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T }))
+            { return false; }
+            foreach (var use in body.Descendants().OfType<IParameterReferenceOperation>())
+            {
+                token.ThrowIfCancellationRequested();
+                if (SymbolEqualityComparer.Default.Equals(use.Parameter, parameter) && AnonymousFunctionCreation.MayChange(use, 0))
+                { return false; }
+            }
+            return true;
+        }
     }
 
     // Bind an enclosing cell once at function entry only if it cannot change.
@@ -207,34 +297,67 @@ internal static class SourceBodyGraphs
             IsInputType(parameter.Type) && owner.DeclaringSyntaxReferences.Length == 1)
         {
             var declaration = owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
-            SyntaxNode? body = declaration switch
-            {
-                ConstructorDeclarationSyntax { Initializer: not null } => null,
-                BaseMethodDeclarationSyntax method => (SyntaxNode?)method.Body ?? method.ExpressionBody?.Expression,
-                LocalFunctionStatementSyntax local => (SyntaxNode?)local.Body ?? local.ExpressionBody?.Expression,
-                AccessorDeclarationSyntax accessor => (SyntaxNode?)accessor.Body ?? accessor.ExpressionBody?.Expression,
-                AnonymousFunctionExpressionSyntax lambda => lambda.Body,
-                _ => null
-            };
-            return body != null && Unwritten(body);
+            if (declaration is ConstructorDeclarationSyntax { Initializer: { } initializer } && !Unwritten(initializer))
+            { return false; }
+            var body = OwnerBodySyntax(declaration);
+            return body != null && Unwritten(body) &&
+                (parameter.Type is not ITypeParameterSymbol { IsReferenceType: false } || UnchangedInBody(parameter, body));
         }
 
         // Starting in C# 5, each iteration owns its own read-only variable.
         if (variable is ILocalSymbol { RefKind: RefKind.None, IsForEach: true } item &&
             model.SyntaxTree.Options is CSharpParseOptions { LanguageVersion: >= LanguageVersion.CSharp5 })
-        { return IsInputType(item.Type); }
+        {
+            if (!IsInputType(item.Type))
+            { return false; }
+            if (item.Type is not ITypeParameterSymbol { IsReferenceType: false })
+            { return true; }
+            var ownerBody = owner.DeclaringSyntaxReferences.Length == 1
+                ? OwnerBodySyntax(owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken)) : null;
+            return ownerBody != null && UnchangedInBody(item, ownerBody);
+        }
 
+        if (variable is not ILocalSymbol { RefKind: RefKind.None, DeclaringSyntaxReferences.Length: 1 } localVariable ||
+            !IsInputType(localVariable.Type))
+        { return false; }
+
+        var declaringSyntax = localVariable.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
         // A local initializer is itself a write. Exclude that one assignment
         // while checking both its expression and the rest of the enclosing body.
-        return variable is ILocalSymbol { RefKind: RefKind.None, DeclaringSyntaxReferences.Length: 1 } localVariable &&
-            IsInputType(localVariable.Type) &&
-            localVariable.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is VariableDeclaratorSyntax
+        if (declaringSyntax is VariableDeclaratorSyntax
             {
                 Initializer.Value: { } expression,
                 Parent: VariableDeclarationSyntax { Variables.Count: 1, Parent: LocalDeclarationStatementSyntax statement }
-            } &&
-            RegionDataFlow.Analyze(model, statement) is { Succeeded: true } flow &&
-            !flow.WrittenOutside.Contains(variable, SymbolEqualityComparer.Default) && Unwritten(expression);
+            })
+        {
+            if (RegionDataFlow.Analyze(model, statement) is not { Succeeded: true } flow ||
+                flow.WrittenOutside.Contains(variable, SymbolEqualityComparer.Default) || !Unwritten(expression))
+            { return false; }
+            if (localVariable.Type is not ITypeParameterSymbol { IsReferenceType: false })
+            { return true; }
+            var ownerBody = owner.DeclaringSyntaxReferences.Length == 1
+                ? OwnerBodySyntax(owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken)) : null;
+            return ownerBody != null && UnchangedInBody(localVariable, ownerBody);
+        }
+
+        if (declaringSyntax is CatchDeclarationSyntax { Parent: CatchClauseSyntax catchClause })
+        {
+            if (!Unwritten(catchClause.Block) || catchClause.Filter != null && !Unwritten(catchClause.Filter))
+            { return false; }
+            return localVariable.Type is not ITypeParameterSymbol { IsReferenceType: false } ||
+                UnchangedInBody(localVariable, catchClause.Block) &&
+                (catchClause.Filter == null || UnchangedInBody(localVariable, catchClause.Filter));
+        }
+
+        if (declaringSyntax is VariableDeclaratorSyntax { Initializer.Value: not null, Parent: VariableDeclarationSyntax { Parent: LocalDeclarationStatementSyntax or UsingStatementSyntax } } ||
+            declaringSyntax is SingleVariableDesignationSyntax designation && !IsInLoopHeader(designation))
+        {
+            var ownerBody = owner.DeclaringSyntaxReferences.Length == 1
+                ? OwnerBodySyntax(owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken)) : null;
+            return ownerBody != null && UnwrittenLocalAfterBinding(localVariable, ownerBody, requireNoGoto: declaringSyntax is SingleVariableDesignationSyntax);
+        }
+
+        return false;
 
         bool Unwritten(SyntaxNode region)
         {
@@ -243,12 +366,98 @@ internal static class SourceBodyGraphs
                 !analysis.UnsafeAddressTaken.Contains(variable, SymbolEqualityComparer.Default);
         }
 
+        bool UnchangedInBody(ISymbol symbol, SyntaxNode region)
+        {
+            if (model.GetOperation(region, cancellationToken) is not { } root)
+            { return false; }
+            var remaining = 4096;
+            foreach (var operation in root.DescendantsAndSelf())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (--remaining < 0)
+                { return false; }
+                var referenced = operation switch
+                {
+                    ILocalReferenceOperation local => (ISymbol)local.Local,
+                    IParameterReferenceOperation parameter => parameter.Parameter,
+                    _ => null
+                };
+                if (referenced != null && SymbolEqualityComparer.Default.Equals(referenced, symbol) &&
+                    AnonymousFunctionCreation.MayChange(operation, 0))
+                { return false; }
+            }
+            return true;
+        }
+
+        bool UnwrittenLocalAfterBinding(ILocalSymbol local, SyntaxNode ownerBody, bool requireNoGoto)
+        {
+            if (RegionDataFlow.Analyze(model, ownerBody) is not { Succeeded: true } bodyFlow ||
+                bodyFlow.UnsafeAddressTaken.Contains(local, SymbolEqualityComparer.Default))
+            { return false; }
+            var remaining = 4096;
+            if (requireNoGoto)
+            {
+                foreach (var node in ownerBody.DescendantNodes())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (--remaining < 0 || node is GotoStatementSyntax or LabeledStatementSyntax)
+                    { return false; }
+                }
+            }
+            if (model.GetOperation(ownerBody, cancellationToken) is not { } root)
+            { return false; }
+            foreach (var operation in root.DescendantsAndSelf())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (--remaining < 0)
+                { return false; }
+                if (operation is ILocalReferenceOperation use &&
+                    SymbolEqualityComparer.Default.Equals(use.Local, local) &&
+                    use.Parent is not IDeclarationExpressionOperation &&
+                    AnonymousFunctionCreation.MayChange(use, 0))
+                { return false; }
+            }
+            return true;
+        }
+
+        static SyntaxNode? OwnerBodySyntax(SyntaxNode declaration) => declaration switch
+        {
+            BaseMethodDeclarationSyntax method => (SyntaxNode?)method.Body ?? method.ExpressionBody?.Expression,
+            LocalFunctionStatementSyntax local => (SyntaxNode?)local.Body ?? local.ExpressionBody?.Expression,
+            AccessorDeclarationSyntax accessor => (SyntaxNode?)accessor.Body ?? accessor.ExpressionBody?.Expression,
+            ArrowExpressionClauseSyntax arrow => arrow.Expression,
+            AnonymousFunctionExpressionSyntax lambda => lambda.Body,
+            _ => null
+        };
+
+        static bool IsInLoopHeader(SyntaxNode designation)
+        {
+            for (var current = designation.Parent; current != null; current = current.Parent)
+            {
+                switch (current)
+                {
+                    case WhileStatementSyntax whileLoop when whileLoop.Condition.Span.Contains(designation.Span):
+                    case DoStatementSyntax doLoop when doLoop.Condition.Span.Contains(designation.Span):
+                    case ForStatementSyntax forLoop when !forLoop.Statement.Span.Contains(designation.Span):
+                    case CommonForEachStatementSyntax forEach when !forEach.Statement.Span.Contains(designation.Span):
+                        return true;
+                    case MemberDeclarationSyntax or LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax:
+                        return false;
+                }
+            }
+            return false;
+        }
+
         static bool IsInputType(ITypeSymbol type)
         {
+            if (CompilerIdentityBridge.GetNullableUnderlyingType(type) is { } underlying)
+            { return IsInputType(underlying); }
             return CSharpOperationSemantics.IsScalar(type) || CSharpOperationSemantics.IsReferenceDomain(type) ||
                 CSharpOperationSemantics.IsFloatingPoint(type) ||
-                type is INamedTypeSymbol
-                    { IsUnmanagedType: true, IsRefLikeType: false, IsReadOnly: true, DeclaringSyntaxReferences.IsEmpty: true };
+                type is ITypeParameterSymbol { AllowsRefLikeType: false } ||
+                type is INamedTypeSymbol { IsRefLikeType: false, IsReadOnly: true } named && CSharpOperationSemantics.IsValueDomain(named) ||
+                type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments.Length: 1 } nullable &&
+                    IsInputType(nullable.TypeArguments[0]);
         }
     }
 
@@ -307,6 +516,37 @@ internal static class SourceBodyGraphs
             : FindAnonymousFunctionGraph(graph!.GetLocalFunctionControlFlowGraph(owner, cancellationToken), anonymous, cancellationToken);
     }
 
+    private static ControlFlowGraph? FindLocalFunctionGraph(ControlFlowGraph? graph, IMethodSymbol method,
+        CancellationToken cancellationToken)
+    {
+        if (graph == null)
+        { return null; }
+        var target = method.OriginalDefinition;
+        var span = target.DeclaringSyntaxReferences.Length == 1 ? target.DeclaringSyntaxReferences[0] : null;
+        foreach (var candidate in graph.LocalFunctions)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (SymbolEqualityComparer.Default.Equals(candidate.OriginalDefinition, target))
+            { return graph.GetLocalFunctionControlFlowGraph(candidate, cancellationToken); }
+            if (span != null && candidate.DeclaringSyntaxReferences.Any(reference =>
+                reference.SyntaxTree == span.SyntaxTree && reference.Span.Contains(span.Span)))
+            { return FindLocalFunctionGraph(graph.GetLocalFunctionControlFlowGraph(candidate, cancellationToken), method, cancellationToken); }
+        }
+        if (span == null)
+        { return null; }
+        foreach (var block in graph.Blocks)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IEnumerable<IOperation> operations = block.BranchValue is { } value ? block.Operations.Append(value) : block.Operations;
+            foreach (var flow in operations.SelectMany(static operation => operation.DescendantsAndSelf()).OfType<IFlowAnonymousFunctionOperation>())
+            {
+                if (flow.Syntax.SyntaxTree == span.SyntaxTree && flow.Syntax.Span.Contains(span.Span))
+                { return FindLocalFunctionGraph(graph.GetAnonymousFunctionControlFlowGraph(flow, cancellationToken), method, cancellationToken); }
+            }
+        }
+        return null;
+    }
+
     private static bool Captures(IOperation body, IMethodSymbol method, CancellationToken cancellationToken,
         ImmutableHashSet<IMethodSymbol>.Builder? visited = null, HashSet<ISymbol>? inputs = null)
     {
@@ -315,20 +555,51 @@ internal static class SourceBodyGraphs
             visited = ImmutableHashSet.CreateBuilder<IMethodSymbol>(SymbolEqualityComparer.Default);
             visited.Add(method);
         }
-        return body.Descendants().Any(operation => operation switch
+        var pending = new Stack<IOperation>();
+        foreach (var child in body.ChildOperations)
+        { pending.Push(child); }
+        while (pending.Count != 0)
         {
-            ILocalReferenceOperation local => NeedsFrame(local, local.Local),
-            IParameterReferenceOperation parameter => NeedsFrame(parameter, parameter.Parameter),
-            IInstanceReferenceOperation instance => inputs == null && (method.MethodKind != MethodKind.AnonymousFunction ||
-                instance.ReferenceKind == InstanceReferenceKind.ContainingTypeInstance),
-            ILocalFunctionOperation => true,
-            IAnonymousFunctionOperation nested => inputs != null ||
-                method is not { MethodKind: MethodKind.AnonymousFunction, ContainingSymbol: IMethodSymbol } ||
-                nested.Syntax is not AnonymousFunctionExpressionSyntax,
-            IInvocationOperation invocation => LocalFunctionCaptures(body, invocation.TargetMethod, visited, cancellationToken),
-            IMethodReferenceOperation reference => LocalFunctionCaptures(body, reference.Method, visited, cancellationToken),
-            _ => false
-        });
+            cancellationToken.ThrowIfCancellationRequested();
+            var operation = pending.Pop();
+            switch (operation)
+            {
+                case ILocalFunctionOperation nestedLocal:
+                    if (Captures(nestedLocal, nestedLocal.Symbol, cancellationToken, visited))
+                    { return true; }
+                    continue;
+                case IAnonymousFunctionOperation nested:
+                    if (method is not { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction, ContainingSymbol: IMethodSymbol } ||
+                        nested.Syntax is not AnonymousFunctionExpressionSyntax ||
+                        Captures(nested, nested.Symbol, cancellationToken, visited))
+                    { return true; }
+                    continue;
+                case ILocalReferenceOperation local:
+                    if (NeedsFrame(local, local.Local))
+                    { return true; }
+                    break;
+                case IParameterReferenceOperation parameter:
+                    if (NeedsFrame(parameter, parameter.Parameter))
+                    { return true; }
+                    break;
+                case IInstanceReferenceOperation instance:
+                    if (inputs == null && (method.MethodKind != MethodKind.AnonymousFunction ||
+                        instance.ReferenceKind == InstanceReferenceKind.ContainingTypeInstance))
+                    { return true; }
+                    break;
+                case IInvocationOperation invocation:
+                    if (LocalFunctionCaptures(body, invocation.TargetMethod, visited, cancellationToken))
+                    { return true; }
+                    break;
+                case IMethodReferenceOperation reference:
+                    if (LocalFunctionCaptures(body, reference.Method, visited, cancellationToken))
+                    { return true; }
+                    break;
+            }
+            foreach (var child in operation.ChildOperations)
+            { pending.Push(child); }
+        }
+        return false;
 
         bool NeedsFrame(IOperation reference, ISymbol variable)
         {

@@ -50,6 +50,10 @@ internal sealed class RoslynTypeMapper(IrFactory factory, RoslynTypeMapper? call
 
     private IrTypeId Map(ITypeSymbol type)
     {
+        if (type.TypeKind == TypeKind.Dynamic)
+        {
+            return _factory.ObjectType;
+        }
         if (type.TypeKind == TypeKind.Error)
         {
             return _factory.GetOrCreateReferenceType(
@@ -64,7 +68,8 @@ internal sealed class RoslynTypeMapper(IrFactory factory, RoslynTypeMapper? call
 
         if (type is IArrayTypeSymbol array && (array.IsSZArray))
         {
-            var element = GetTypeId(array.ElementType);
+            // dynamic[] and object[] have the same CLR identity, including their storage element.
+            var element = array.ElementType.TypeKind == TypeKind.Dynamic ? _factory.ObjectType : GetTypeId(array.ElementType);
             return _factory.GetOrCreateSequenceType(
                 CompilerIdentityBridge.InternType(_factory, array), element,
                 CompilerIdentityBridge.CreateTypeDisplay(array));

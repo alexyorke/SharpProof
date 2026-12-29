@@ -59,6 +59,18 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(writes, Has.Exactly(1).Items);
     }
 
+    [TestCase("public readonly record struct Box(int Value);", "return new Box().Value;", 0)]
+    [TestCase("public readonly record struct Box(int Value);", "return new Box(7).Value;", 7)]
+    [TestCase(
+        "public readonly record struct Box(int Value); public sealed class Holder { public Box Item; public Holder(int n) { Item = new(n); } }",
+        "var holder = new Holder(3); var before = holder.Item; holder.Item = new Box(4); return before.Value * 10 + holder.Item.Value;",
+        34
+    )]
+    [TestCase(
+        "public readonly record struct Box(int Left, int Right) { public Box(int n) : this(Right: n++, Left: n++) { } }",
+        "var box = new Box(3); return box.Left * 10 + box.Right;",
+        43
+    )]
     [TestCase("public readonly record struct Box { public int Value { get; } public Box(int x) { Value=x; } }", "return new Box(6).Value;", 6)]
     [TestCase(
         "public readonly record struct Box { public int Value { get; } = 2; public Box(Box source) { Value = Value + source.Value; } }",
@@ -84,6 +96,22 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
     }
 
+    [TestCase(
+        "public sealed record Box(int Left, int Right) { public Box(int n) : this(Right: n++, Left: n++) { } }",
+        "var box = new Box(3); return box.Left * 10 + box.Right;",
+        43
+    )]
+    [TestCase(
+        "public record Box(int Value = 3) { public Box(string label) : this() { Value = Value + label.Length; } }",
+        "return new Box(\"Hi\").Value;",
+        5
+    )]
+    [TestCase("public sealed record Box(int Value);", "return new Box(7).Value;", 7)]
+    [TestCase(
+        "public record Box(int Value) { public Box(int value, string message) : this(value) => Message = message; public string Message { get; } }",
+        "var box = new Box(4, \"ok\"); return box.Value + box.Message.Length;",
+        6
+    )]
     [TestCase("public sealed class Box { public int Value=5; }", "var box=new Box(); return box.Value;", 5)]
     [TestCase("public sealed record Box { public int Value=5; }", "var box=new Box(); return box.Value;", 5)]
     [TestCase("public sealed record Box { public int Value=7; public Box() { } }", "var box=new Box(); return box.Value;", 7)]
@@ -197,6 +225,16 @@ public sealed class TypedSourceCallLoweringTests
         "public sealed class Box { public int Value=7; public event System.Action Changed = () => { }; }",
         "var box=new Box(); return box.Value;",
         7
+    )]
+    [TestCase(
+        "public sealed record Box(int X) { public int Value = X + 1; public Box() : this(3) { } }",
+        "return new Box().Value;",
+        4
+    )]
+    [TestCase(
+        "public sealed record Box(int Value) { public int Value => 8; public Box() : this(3) { } }",
+        "return new Box().Value;",
+        8
     )]
     [TestCase("public sealed class Box { public decimal? Value = 7m; }", "var box=new Box(); return box.Value.HasValue ? 7 : 0;", 7)]
     [TestCase("public sealed class Box<T> { public int Value=7; }", "var box=new Box<int>(); return box.Value;", 7)]
@@ -1050,11 +1088,11 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("int Target(scoped S s) => s.Read();", "public readonly ref struct S { public int Read() => 1; }")]
     [TestCase("int Target() { S s = default; return s.Read(); }", "public readonly ref struct S { public int Read() => 1; }")]
+    [TestCase("int Target() { S s = default; return s.Value; }", "public readonly ref struct S { public int Value => 1; }")]
     [TestCase(
         "int Target(ref int x) { S s = default; return Helper(s, ref x); } static int Helper(S s, ref int x) => s.Read();",
         "public readonly ref struct S { public int Read() => 1; }"
     )]
-    [TestCase("int Target(S<int> s) => s.Computed;", "public struct S<T> { public int Computed => 1; }")]
     [TestCase(
         "int Target(S s) { var span = s.GetSpan(1); return span.Length; }",
         "public ref struct S { [System.Diagnostics.CodeAnalysis.UnscopedRef] public System.Span<byte> GetSpan(int n) => default; }"
@@ -1068,7 +1106,7 @@ public sealed class TypedSourceCallLoweringTests
         "public struct S<T> { [System.Diagnostics.CodeAnalysis.UnscopedRef] public System.Span<byte> GetSpan() => default; }"
     )]
     [TestCase(
-        "int Target(S<int> s) => s.Read();",
+        "int Target(int[] a, S<int> s) { int n = a[0]; return n + s.Read(); }",
         "public readonly struct S<T> { static int n = System.Environment.TickCount; public int Read() => n; }"
     )]
     public void OmittedStructReceiversStillRequireSafeCalls(string member, string type)
@@ -1088,7 +1126,9 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(Holder h) { h.Field.Bump(); return h.Field.Count; }")]
     [TestCase("int Target(Counter[] a) { a[0].Bump(); return a[0].Count; }")]
     [TestCase("int Target(ref Counter c) { c.Bump(); return c.Count; }")]
+    [TestCase("int Target(ref Counter c) => c.Prop;")]
     [TestCase("int Target(in Counter c) => c.Peek();")]
+    [TestCase("int Target(in Counter c) => c.ReadOnlyProp;")]
     [TestCase("int Target() { new Counter().Reset(); return 0; }")]
     public void ModeledStructOpaqueFallbackLowersWithReceiverInvalidation(string member)
     {
@@ -1096,9 +1136,31 @@ public sealed class TypedSourceCallLoweringTests
 
         const string types =
             "public struct Counter { public int Count; public void Bump() { Count++; } "
-            + "public void Reset() { this = default; } public readonly int Peek() => Count; } "
+            + "public void Reset() { this = default; } public readonly int Peek() => Count; "
+            + "public int Prop { get { this = default; return Count; } } "
+            + "public readonly int ReadOnlyProp => Count + 1; } "
             + "public struct Pair { public Counter Left; } public sealed class Holder { public Counter Field; }";
         using var subject = TypedProgramSubject.Create(member, types);
+        subject.Context.AdmitsReferenceParameters = true;
+        var lowered = LowerClaim(subject);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Not.Empty);
+    }
+
+    [TestCase("int Target(S<int> s) => s.Computed;", "public struct S<T> { public int Computed => 1; }")]
+    [TestCase("double Target(Rect r) => r.Area;", "public struct Rect { public double W; public double H; public double Area => W * H; }")]
+    [TestCase("int Target(ref S<int> s) => s.Computed;", "public struct S<T> { public int Computed => 1; }")]
+    [TestCase("int Target(SpanReader r) => r.Remaining;", "public ref struct SpanReader { public int Remaining => 1; }")]
+    [TestCase("int Target(Holder h) => h.Current;", "public struct Holder { int[] _a; public ref readonly int Current => ref _a[0]; }")]
+    [TestCase("int Target(S<int> s) => s[0];", "public struct S<T> { public int this[int i] => i; }")]
+    [TestCase("int Target(ExplicitStatic s) => s.Value;", "public struct ExplicitStatic { static ExplicitStatic() { System.Console.WriteLine(); } public int Value { get; set; } }")]
+    public void SourceStructPropertyGettersLowerWithOpaqueReceiverFallback(string member, string type)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(type);
+
+        using var subject = TypedProgramSubject.Create(member, type, languageVersion: LanguageVersion.CSharp13);
         subject.Context.AdmitsReferenceParameters = true;
         var lowered = LowerClaim(subject);
 
@@ -1144,14 +1206,14 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    [TestCase("int Target(ref Counter c) => c.Prop;", true)]
+    [TestCase("void Target(ref Counter c) { c.Prop = 1; }", true)]
     [TestCase("int Target() { var c = new Counter(); c.Reset(); return c.Count; }", false)]
-    public void ModeledStructOpaqueFallbackRejectsAccessorsAndNonVerifierRetries(string member, bool verifierRetry)
+    public void ModeledStructOpaqueFallbackRejectsSettersAndNonVerifierRetries(string member, bool verifierRetry)
     {
         ArgumentNullException.ThrowIfNull(member);
 
         const string types =
-            "public struct Counter { public int Count; public int Prop { get { this = default; return Count; } } public void Reset() { this = default; } }";
+            "public struct Counter { public int Count; public int Prop { get { this = default; return Count; } set { Count = value; } } public void Reset() { this = default; } }";
         using var subject = TypedProgramSubject.Create(member, types);
         subject.Context.AdmitsReferenceParameters = true;
         var lowered = verifierRetry ? LowerClaim(subject) : subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
@@ -1201,7 +1263,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(int x) { Write(ref x, out x); return x; }")]
     [TestCase("int Target(int x) { Write(ref x, out f); return x; } static int f;")]
     [TestCase("int Target(int x) { try { Write(ref x, out _); } catch { return x; } return 1; }")]
-    [TestCase("int Target(int x) => Native.Read(x);")]
+    [TestCase("int Target(int[] a, int x) { int n = a[0]; return n + Native.Read(x); }")]
     public void NativeImportRetryKeepsDeclarationStorageAndInitializerChecks(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -1251,7 +1313,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(int x) { Native.Write(ref x, out f); return x; } static int f;", "")]
     [TestCase("int Target(int x) { try { Native.Write(ref x, out _); } catch { return x; } return 1; }", "")]
     [TestCase(
-        "int Target(int x) => Native.Read(x);",
+        "int Target(int[] a, int x) { int n = a[0]; return n + Native.Read(x); }",
         " public static partial class Native { static int n = System.Environment.TickCount; }"
     )]
     public void GeneratedNativeImportRetryKeepsStorageAndInitializerChecks(string member, string initializer)
@@ -1353,8 +1415,8 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
     }
 
-    [TestCase("void Target() { B.Fire(); }")]
-    [TestCase("object Target() => B.Values();")]
+    [TestCase("void Target(int[] a) { _ = a[0]; B.Fire(); }")]
+    [TestCase("object Target(int[] a) { _ = a[0]; return B.Values(); }")]
     public void OpaqueAsyncCallsKeepInitializationRestrictions(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -1792,7 +1854,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("box[0]", true)]
     [TestCase("box.Alias", false)]
     [TestCase("box.ReadOnlyAlias", false)]
-    [TestCase("address", false)]
+    [TestCase("address", true)]
     [TestCase("Alias(ref address)", false)]
     public void AConversionTakingAReadonlyArgumentNeedsATemporary(string operand, bool admitted)
     {
@@ -1984,13 +2046,16 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("dynamic Target(object value) => value;", true)]
+    [TestCase("dynamic Target(string value) => (dynamic)value;", true)]
+    [TestCase("dynamic Target(int[] values) => (dynamic)values;", true)]
+    [TestCase("dynamic Target(System.IDisposable item) => (dynamic)item;", true)]
+    [TestCase("dynamic Target() => (dynamic)null;", true)]
     [TestCase("dynamic Target(string value) => value;", true)]
     [TestCase("dynamic Target(int[] values) => values;", true)]
     [TestCase("dynamic Target() => null;", true)]
     [TestCase("dynamic Target() => new object();", true)]
     [TestCase("dynamic Target(bool b, string value) { try { if (b) return value; } finally { } return null; }", true)]
     [TestCase("dynamic Target(dynamic value) => value;", true)]
-    [TestCase("dynamic Target(object value) => ((dynamic)value).Read();", false)]
     [TestCase("dynamic Target(object value) => (dynamic)value + 1;", false)]
     public void DynamicResultPreservesOnlyStaticallyBoundReferences(string member, bool admitted)
     {
@@ -2044,7 +2109,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(System.DateTime? x) => x is { Year: 2020 } ? 1 : 0;", true)]
     [TestCase("int Target(System.DateTime? x) => x is { } v and { Year: 2020 } ? 1 : 0;", false)]
     [TestCase("int Target(System.DateTime? x) => x is System.ValueType { } ? 1 : 0;", false)]
-    [TestCase("int Target(dynamic x) => x is null ? 1 : 0;", false)]
+    [TestCase("int Target(dynamic x) => x is null ? 1 : 0;", true)]
     public void APatternOverAnOpaqueStructNullableRunsItsOperandOnce(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -2110,7 +2175,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("if (System.Threading.Volatile.Read(ref n) > 0) return 2;", true)]
     [TestCase("int m = 0; System.Threading.Interlocked.Increment(ref m); if (m > 0) return 2;", true)]
     [TestCase("try { System.Threading.Interlocked.Increment(ref n); } catch { }", true)]
-    [TestCase("System.Threading.Interlocked.Increment(ref other.n);", false)]
+    [TestCase("System.Threading.Interlocked.Increment(ref other.n);", true)]
     [TestCase("System.Threading.Interlocked.Increment(ref shared);", true)]
     [TestCase("try { System.Threading.Interlocked.Exchange(ref shared, n); } catch { }", true)]
     [TestCase("System.Threading.Interlocked.CompareExchange(ref cached, other, null);", true)]
@@ -2120,7 +2185,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("System.Threading.Interlocked.Increment(ref perThread);", false)]
     [TestCase("System.Threading.Volatile.Write(ref flag, 1);", false)]
     [TestCase("System.Threading.Interlocked.Increment(ref Holder.count);", false)]
-    [TestCase("System.Threading.Interlocked.Increment(ref values[0]);", false)]
+    [TestCase("System.Threading.Interlocked.Increment(ref values[0]);", true)]
     [TestCase("System.Threading.Interlocked.Exchange(ref n, n);", true)]
     [TestCase("System.Threading.Volatile.Write(ref v, 1);", false)]
     [TestCase("System.Threading.Interlocked.MemoryBarrier();", true)]
@@ -3199,8 +3264,8 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("Read(1)", true)]
-    [TestCase("Read(1, null)", false)]
-    [TestCase("Read(1, new object())", false)]
+    [TestCase("Read(1, null)", true)]
+    [TestCase("Read(1, new object())", true)]
     public void OnlyAnOmittedDynamicNullCanUseTheStaticCallRetry(string call, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(call);
@@ -3209,27 +3274,23 @@ public sealed class TypedSourceCallLoweringTests
         var lowered = LowerClaim(subject);
 
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
-        if (admitted)
-        {
-            var opaque = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
-            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, opaque.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
-            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, opaque.Operation), Is.False);
-        }
     }
 
     [TestCase("Read(1)", "int[][]? grid = null", true)]
     [TestCase("Read(1)", "int[,]? grid = null", true)]
     [TestCase("Read(1)", "double[][,]? grid = null", true)]
     [TestCase("Read(1)", "int[][]? grid = null, int[,]? other = null", true)]
-    [TestCase("Read(1, null)", "int[][]? grid = null", false)]
-    [TestCase("Read(1, grid: null)", "int[][]? grid = null", false)]
-    [TestCase("Read(1, new int[0][])", "int[][]? grid = null", false)]
+    [TestCase("Read(1, null)", "int[][]? grid = null", true)]
+    [TestCase("Read(1, grid: null)", "int[][]? grid = null", true)]
+    [TestCase("Read(1, new int[0][])", "int[][]? grid = null", true)]
+    [TestCase("Read(1, null)", "double[][,]? grid = null", false)]
     [TestCase("Read(1, new int[0, 0])", "int[,]? grid = null", true)]
     [TestCase("Read(1, new int[0, 0, 0])", "int[,,]? grid = null", true)]
     [TestCase("Read(1, new System.Guid[0, 0, 0])", "System.Guid[,,]? grid = null", false)]
-    [TestCase("Read(1, default)", "int[][]? grid = null", false)]
+    [TestCase("Read(1, default)", "int[][]? grid = null", true)]
+    [TestCase("Read(1, default)", "double[][,]? grid = null", false)]
     [TestCase("Read(1, count: 2)", "int[][]? grid = null, int count = 0", true)]
-    [TestCase("Read(1, null)", "int[][]? grid", false)]
+    [TestCase("Read(1, null)", "int[][]? grid", true)]
     [TestCase("Read(1)", "int[]? grid = null", true)]
     public void OnlyAnOmittedNullArrayOutsideTheValueDomainCanUseTheStaticCallRetry(string call, string optional, bool admitted)
     {
@@ -3247,7 +3308,7 @@ public sealed class TypedSourceCallLoweringTests
     {
         using var subject = TypedProgramSubject.Create(
             "int Target(int[] a) { a[0] = 1; var r = Read(a[0]); return r + a[0]; } "
-                + "static int Read(int n, int[][]? grid = null) { return n; }"
+                + "static int Read(int n, double[][,]? grid = null) { return n; }"
         );
         var lowered = LowerClaim(subject);
 

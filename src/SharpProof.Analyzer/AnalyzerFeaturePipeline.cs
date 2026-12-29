@@ -100,6 +100,7 @@ internal static partial class AnalyzerFeaturePipeline
 
         EffectContractDiagnostics.ValidateArguments(method, session, context.ReportDiagnostic);
         ClosedContractDiagnostics.Validate(method, session, context.ReportDiagnostic);
+        EquivalenceDiagnostics.ValidateMethodAttributes(method, session, context.ReportDiagnostic, context.CancellationToken);
         var rejectedContractApi =
             session.Attributes.GetRejectedSelectionFeatures(
                 method,

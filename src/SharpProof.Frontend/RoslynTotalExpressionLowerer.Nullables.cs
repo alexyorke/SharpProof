@@ -273,7 +273,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             {
                 IsTryCast: false,
                 Conversion: { Exists: true, IsUserDefined: true },
-                Type.IsReferenceType: true,
                 OperatorMethod:
                 {
                     MethodKind: MethodKind.Conversion,
@@ -285,11 +284,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     Parameters.Length: 1
                 } method
             } conversion when AllowOpaqueCalls && !ShadowCallSkeleton &&
-                CompilerIdentityBridge.GetNullableUnderlyingType(conversion.Operand.Type) is { } source &&
-                method.Parameters[0].RefKind == RefKind.None && CSharpOperationSemantics.IsValueDomain(source) &&
-                SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, source) &&
-                SymbolEqualityComparer.Default.Equals(method.ReturnType, conversion.Type):
-                return LiftedReferenceConversion(conversion, method, source, block, depth);
+                (CompilerIdentityBridge.GetNullableUnderlyingType(conversion.Operand.Type) != null &&
+                    CompilerIdentityBridge.GetNullableUnderlyingType(method.Parameters[0].Type) == null ||
+                 CompilerIdentityBridge.GetNullableUnderlyingType(conversion.Type) != null &&
+                    CompilerIdentityBridge.GetNullableUnderlyingType(method.ReturnType) == null):
+                return LiftedUserConversion(conversion, method, block, depth);
             case IConversionOperation { OperatorMethod: null, IsTryCast: false, Conversion: { IsImplicit: true, IsUserDefined: false } } identity when
                 (CSharpOperationSemantics.ModeledNullableUnderlying(operation.Type) is { } ||
                     AllowOpaqueCalls && identity.Operand is IObjectCreationOperation &&
@@ -331,7 +330,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 Type: INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable,
                 Operand.Type: INamedTypeSymbol { TypeKind: TypeKind.Struct } source
             } wrap when AllowOpaqueCalls && CSharpOperationSemantics.ModeledNullableUnderlying(nullable) == null &&
-                SymbolEqualityComparer.Default.Equals(source, nullable.TypeArguments[0]):
+                SymbolEqualityComparer.Default.Equals(UnwrapTupleUnderlying(source), UnwrapTupleUnderlying(nullable.TypeArguments[0])):
                 return UnknownNullableResult(operation, wrap.Operand, block, depth);
             case IConversionOperation
             {
@@ -744,7 +743,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         return CSharpOperationSemantics.IsFloatingPoint(type) ||
             CSharpOperationSemantics.IsLiftedArithmeticType(type) ||
-            CSharpOperationSemantics.IsEnum(type);
+            CSharpOperationSemantics.IsEnum(type) ||
+            CSharpOperationSemantics.IsNativeInteger(type);
     }
 
     private TotalBodyValue? OpaqueNullableConversion(IConversionOperation conversion, IrBlockId block, int depth)
@@ -754,7 +754,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var targetNullable = CompilerIdentityBridge.GetNullableUnderlyingType(conversion.Type);
         var sourceBase = sourceNullable ?? conversion.Operand.Type!;
         var targetBase = targetNullable ?? conversion.Type!;
-        var sameBase = SymbolEqualityComparer.Default.Equals(sourceBase, targetBase);
+        var sameBase = SymbolEqualityComparer.Default.Equals(UnwrapTupleUnderlying(sourceBase), UnwrapTupleUnderlying(targetBase));
         var getter = targetNullable == null
             ? conversion.Operand.Type!.GetMembers("Value").OfType<IPropertySymbol>().FirstOrDefault()?.GetMethod
             : null;
@@ -786,46 +786,180 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return Capture(conversion, new(Unknown(conversion, current, _context.Type(conversion.Type)), current, FrontendSubsetClassification.Exact));
     }
 
-    private TotalBodyValue? LiftedReferenceConversion(IConversionOperation operation, IMethodSymbol method, ITypeSymbol source,
-        IrBlockId block, int depth)
+    private TotalBodyValue? LiftedUserConversion(IConversionOperation operation, IMethodSymbol method, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (IsSharpProofApi(method.ContainingNamespace) || !CSharpOperationSemantics.IsReferenceDomain(operation.Type) ||
-            !method.DeclaringSyntaxReferences.IsEmpty &&
-                (TypeInitializationFree?.Invoke(method.ContainingType) != true || HasNoPreconditions?.Invoke(method, _context) != true))
+        if (IsSharpProofApi(method.ContainingNamespace) ||
+            operation.Operand.Type is not { IsRefLikeType: false } operandType ||
+            operation.Type is not { IsRefLikeType: false } resultType ||
+            method.Parameters[0].Type is not { IsRefLikeType: false } paramType ||
+            method.ReturnType is not { IsRefLikeType: false } returnType ||
+            !CSharpOperationSemantics.IsValueDomain(paramType) || !CSharpOperationSemantics.IsValueDomain(returnType))
+        { return null; }
+        var sourceNullable = CompilerIdentityBridge.GetNullableUnderlyingType(operandType);
+        var targetNullable = CompilerIdentityBridge.GetNullableUnderlyingType(resultType);
+        var paramNullable = CompilerIdentityBridge.GetNullableUnderlyingType(paramType);
+        var returnNullable = CompilerIdentityBridge.GetNullableUnderlyingType(returnType);
+        var liftedInput = sourceNullable != null && paramNullable == null;
+        var liftedOutput = targetNullable != null && returnNullable == null;
+        if (!liftedInput && !liftedOutput)
+        { return null; }
+        var sourceBase = liftedInput ? sourceNullable! : operandType;
+        var targetBase = liftedOutput ? targetNullable! : resultType;
+        if (sourceBase.IsRefLikeType || targetBase.IsRefLikeType ||
+            !CSharpOperationSemantics.IsValueDomain(sourceBase) || !CSharpOperationSemantics.IsValueDomain(targetBase) ||
+            !CSharpOperationSemantics.IsValueDomain(resultType))
+        { return null; }
+        if (method.DeclaringSyntaxReferences.IsEmpty)
+        {
+            if (MetadataCallee?.Invoke(method) != null)
+            { return null; }
+        }
+        else if ((TypeInitializationFree?.Invoke(method.ContainingType) != true && !IsInitializedOwnType(method.ContainingType)) ||
+            HasNoPreconditions?.Invoke(method, _context) != true)
+        { return null; }
+        var parameter = method.Parameters[0];
+        (int Ordinal, IrVarId? Local)? exposure = null;
+        if (liftedInput)
+        {
+            if (parameter.RefKind != RefKind.None && !parameter.RefKind.IsReadOnlyParameter())
+            { return null; }
+        }
+        else if (!TryMetadataReadOnlyExposure(operation.Operand, parameter, out exposure))
+        { return null; }
+        var exactInput = SymbolEqualityComparer.Default.Equals(sourceBase, paramType);
+        var exactOutput = SymbolEqualityComparer.Default.Equals(returnType, targetBase);
+        Microsoft.CodeAnalysis.CSharp.CSharpCompilation? csharp = null;
+        var isChecked = false;
+        if (!exactInput || !exactOutput)
+        {
+            csharp = _context.Compilation as Microsoft.CodeAnalysis.CSharp.CSharpCompilation;
+            if (csharp == null || ConversionChecked(operation) is not { } check ||
+                !exactInput && !CanStandardConvert(csharp, sourceBase, paramType) ||
+                !exactOutput && !CanStandardConvert(csharp, returnType, targetBase))
+            { return null; }
+            isChecked = check;
+        }
+        var unwrapGetter = liftedInput && !liftedOutput && !resultType.IsReferenceType
+            ? operandType.GetMembers("Value").OfType<IPropertySymbol>().FirstOrDefault()?.GetMethod
+            : null;
+        if (liftedInput && !liftedOutput && !resultType.IsReferenceType && unwrapGetter == null)
         { return null; }
         var operand = LowerBodyValue(operation.Operand, block, depth + 1);
         if (!operand.Classification.IsExact)
         { return Approximate(operation, operand.Continuation, operand.Classification.Abstention); }
-        var parts = CSharpOperationSemantics.ModeledNullableUnderlying(operation.Operand.Type) != null
-            ? ReferenceParts(operation.Operand.Type!, operand.Value)
-            : UnknownNullableParts(operation, source, operand.Continuation);
+        var effects = exactInput && exactOutput && exposure == null && method.DeclaringSyntaxReferences.IsEmpty
+            ? OpaqueEffects?.Invoke(method) ?? IrOpaqueCallEffects.All
+            : IrOpaqueCallEffects.All;
+        ImmutableArray<(int Ordinal, IrVarId? Local)> exposed = exposure is { } item ? [item] : default;
+        if (!liftedInput)
+        {
+            var arg = exactInput
+                ? new TotalBodyValue(operand.Value, operand.Continuation, FrontendSubsetClassification.Exact)
+                : ApplyStandardConversion(operation, csharp!, operand.Value, sourceBase, paramType, isChecked, operand.Continuation);
+            if (!arg.Classification.IsExact)
+            { return arg; }
+            var calledDirect = EmitOpaqueCall(operation, method, [arg.Value], arg.Continuation, null, effects, exposedOutputs: exposed);
+            var convertedDirect = exactOutput
+                ? calledDirect
+                : ApplyStandardConversion(operation, csharp!, calledDirect.Value, returnType, targetBase, isChecked, calledDirect.Continuation);
+            if (!convertedDirect.Classification.IsExact)
+            { return convertedDirect; }
+            return !liftedOutput ? convertedDirect
+                : CSharpOperationSemantics.ModeledNullableUnderlying(resultType) != null
+                    ? WrapNullable(operation, resultType, convertedDirect.Value, convertedDirect.Continuation)
+                    : Capture(operation, new(Unknown(operation, convertedDirect.Continuation, _context.Type(resultType)),
+                        convertedDirect.Continuation, FrontendSubsetClassification.Exact));
+        }
+        var parts = CSharpOperationSemantics.ModeledNullableUnderlying(operandType) != null
+            ? ReferenceParts(operandType, operand.Value)
+            : UnknownNullableParts(operation, sourceBase, operand.Continuation);
         var site = _context.Site(operation);
-        var result = _context.Temporary(_context.Type(operation.Type));
+        var resultIrType = _context.Type(resultType);
+        var result = _context.Temporary(resultIrType);
         var present = _builder!.CreateBlock("nullable:conversion");
         var absent = _builder.CreateBlock("nullable:conversion-null");
         var join = _builder.CreateBlock("nullable:conversion-join");
         _builder.Branch(operand.Continuation, site, parts.HasValue, present, absent);
-        var called = EmitOpaqueCall(operation, method, [parts.Value], present, null, IrOpaqueCallEffects.All);
-        _builder.Assign(called.Continuation, site, result, called.Value);
-        _builder.Goto(called.Continuation, site, join);
-        _builder.Assign(absent, site, result, _factory.Null(called.Value.Type));
-        _builder.Goto(absent, site, join);
+        var argPresent = exactInput
+            ? new TotalBodyValue(parts.Value, present, FrontendSubsetClassification.Exact)
+            : ApplyStandardConversion(operation, csharp!, parts.Value, sourceBase, paramType, isChecked, present);
+        if (!argPresent.Classification.IsExact)
+        { return argPresent; }
+        var called = EmitOpaqueCall(operation, method, [argPresent.Value], argPresent.Continuation, null, effects);
+        var converted = exactOutput
+            ? called
+            : ApplyStandardConversion(operation, csharp!, called.Value, returnType, targetBase, isChecked, called.Continuation);
+        if (!converted.Classification.IsExact)
+        { return converted; }
+        if (liftedOutput && CSharpOperationSemantics.ModeledNullableUnderlying(resultType) != null)
+        {
+            var wrapped = WrapNullable(operation, resultType, converted.Value, converted.Continuation);
+            _builder.Assign(wrapped.Continuation, site, result, wrapped.Value);
+            _builder.Goto(wrapped.Continuation, site, join);
+        }
+        else if (liftedOutput)
+        {
+            _builder.Assign(converted.Continuation, site, result, Unknown(operation, converted.Continuation, resultIrType));
+            _builder.Goto(converted.Continuation, site, join);
+        }
+        else
+        {
+            _builder.Assign(converted.Continuation, site, result, _context.BridgeValue(converted.Value, resultIrType));
+            _builder.Goto(converted.Continuation, site, join);
+        }
+        if (unwrapGetter != null)
+        {
+            var fault = EmitOpaqueCall(operation, unwrapGetter, [], absent, null, IrOpaqueCallEffects.All).Continuation;
+            _builder.Throw(fault, site, IrExceptionKind.Unknown, ExceptionTarget?.Invoke(IrExceptionKind.Unknown, site) ?? _exceptionalExit);
+        }
+        else if (resultType.IsReferenceType || CSharpOperationSemantics.ModeledNullableUnderlying(resultType) != null)
+        {
+            _builder.Assign(absent, site, result, _factory.Null(resultIrType));
+            _builder.Goto(absent, site, join);
+        }
+        else
+        {
+            _builder.Assign(absent, site, result, Unknown(operation, absent, resultIrType));
+            _builder.Goto(absent, site, join);
+        }
         return new(_factory.Variable(result), join, FrontendSubsetClassification.Exact);
     }
 
     private TotalBodyValue? EmitLiftedMetadataOperator(IOperation operation, IMethodSymbol method,
         ImmutableArray<IOperation> operands, IrBlockId block, int depth)
     {
+        return EmitLiftedOperator(operation, method, operands, block, depth, allowSource: false);
+    }
+
+    private TotalBodyValue? EmitLiftedSourceOperator(IOperation operation, IMethodSymbol method,
+        ImmutableArray<IOperation> operands, IrBlockId block, int depth)
+    {
+        return EmitLiftedOperator(operation, method, operands, block, depth, allowSource: true);
+    }
+
+    private TotalBodyValue? EmitLiftedOperator(IOperation operation, IMethodSymbol method,
+        ImmutableArray<IOperation> operands, IrBlockId block, int depth, bool allowSource)
+    {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (operation is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } ||
+        if (!AllowOpaqueCalls || ShadowCallSkeleton ||
+            operation is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } ||
             method.MethodKind != MethodKind.UserDefinedOperator || !method.IsStatic || method.IsAbstract || method.IsVirtual ||
-            !method.DeclaringSyntaxReferences.IsEmpty || IsSharpProofApi(method.ContainingNamespace) ||
+            IsSharpProofApi(method.ContainingNamespace) ||
             method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Length != operands.Length ||
-            method.Parameters.Any(parameter => parameter.RefKind != RefKind.None || !CSharpOperationSemantics.IsValueDomain(parameter.Type)) ||
-            !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
-            !CSharpOperationSemantics.IsValueDomain(operation.Type) ||
-            MetadataCallee?.Invoke(method) != null)
+            method.Parameters.Any(parameter => (parameter.RefKind != RefKind.None && !parameter.RefKind.IsReadOnlyParameter()) ||
+                parameter.Type.IsRefLikeType || !CSharpOperationSemantics.IsValueDomain(parameter.Type)) ||
+            method.ReturnType.IsRefLikeType || !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
+            !CSharpOperationSemantics.IsValueDomain(operation.Type))
+        { return null; }
+        if (method.DeclaringSyntaxReferences.IsEmpty)
+        {
+            if (allowSource || MetadataCallee?.Invoke(method) != null)
+            { return null; }
+        }
+        else if (!allowSource ||
+            (TypeInitializationFree?.Invoke(method.ContainingType) != true && !IsInitializedOwnType(method.ContainingType)) ||
+            HasNoPreconditions?.Invoke(method, _context) != true)
         { return null; }
         foreach (var operand in operands)
         {
@@ -842,8 +976,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var arguments = ImmutableArray.CreateBuilder<IrTerm>(method.Parameters.Length);
         foreach (var parameter in method.Parameters)
         { arguments.Add(Unknown(operation, present, _context.Type(parameter.Type))); }
-        var called = EmitOpaqueCall(operation, method, arguments.MoveToImmutable(), present, null,
-            OpaqueEffects?.Invoke(method) ?? IrOpaqueCallEffects.All);
+        var effects = method.DeclaringSyntaxReferences.IsEmpty && method.Parameters.All(static p => p.RefKind == RefKind.None)
+            ? OpaqueEffects?.Invoke(method) ?? IrOpaqueCallEffects.All
+            : IrOpaqueCallEffects.All;
+        var called = EmitOpaqueCall(operation, method, arguments.MoveToImmutable(), present, null, effects);
         _builder.Goto(called.Continuation, site, join);
         _builder.Goto(absent, site, join);
         return Capture(operation, new(Unknown(operation, join, _context.Type(operation.Type)), join, FrontendSubsetClassification.Exact));
