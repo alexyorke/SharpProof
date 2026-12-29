@@ -8,6 +8,7 @@ namespace SharpProof.Frontend.Test;
 public sealed class DynamicLocalStorageTests
 {
     [TestCase("object Target(object input) { dynamic x = input; return x; }")]
+    [TestCase("object Target(object input) { dynamic value = input; if (value is object item) return item; return null; }")]
     [TestCase("object Target(object input) { dynamic x = null; x = input; return (object)x; }")]
     [TestCase("dynamic Target(object input) { dynamic x = input; dynamic y = x; x = null; return y; }")]
     [TestCase("object Target(object input) { dynamic x = input; if (input == null) x = new object(); return x; }")]

@@ -5,7 +5,7 @@ using SharpProof.Ir;
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
-public sealed class DynamicPropertyStorageTests
+public sealed class DynamicInstanceStorageTests
 {
     [TestCase("void Target(Box b, object value) { b.Value = value; }", "set")]
     [TestCase("void Target(Box b, dynamic value) { b.Value = value; }", "set")]
@@ -28,12 +28,15 @@ public sealed class DynamicPropertyStorageTests
         Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
     }
 
-    [TestCase("object Target(object value) { var b = new Box { Value = value }; return b.Value; }")]
-    [TestCase("object Target(object value) { var b = new Box(); b.Value = value; return b.Value; }")]
-    public void AnAutoPropertyRoundTripsTheSameReference(string member)
+    [TestCase("object Target(object value) { var b = new Box { Value = value }; return b.Value; }", "public dynamic Value { get; set; }")]
+    [TestCase("object Target(object value) { var b = new Box(); b.Value = value; return b.Value; }", "public dynamic Value { get; set; }")]
+    [TestCase("object Target(object value) { var b = new Box { Value = value }; return b.Value; }", "public dynamic Value;")]
+    [TestCase("object Target(object value) { var b = new Box(); b.Value = value; return b.Value; }", "public dynamic Value;")]
+    public void InstanceStorageRoundTripsTheSameReference(string member, string declaration)
     {
         ArgumentNullException.ThrowIfNull(member);
-        using var subject = TypedProgramSubject.Create(member, "public sealed class Box { public dynamic Value { get; set; } }");
+        ArgumentNullException.ThrowIfNull(declaration);
+        using var subject = TypedProgramSubject.Create(member, "public sealed class Box { " + declaration + " }");
         var input = new object();
         Assert.That(subject.Invoke([input]), Is.SameAs(input));
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
@@ -44,6 +47,16 @@ public sealed class DynamicPropertyStorageTests
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ConsumedApproximation, Is.False);
         Assert.That(replay.ReturnValue!.Payload, Is.SameAs(input));
+    }
+
+    [TestCase("public sealed class Box { public volatile dynamic Value; }")]
+    [TestCase("[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] public sealed class Box { [System.Runtime.InteropServices.FieldOffset(0)] public dynamic Value; }")]
+    public void OrdinaryStorageRequiresIndependentNonvolatileFields(string declaration)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        using var subject = TypedProgramSubject.Create("void Target(Box b, object input) { b.Value = input; }", declaration);
+        var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.False);
     }
 
     [Test]

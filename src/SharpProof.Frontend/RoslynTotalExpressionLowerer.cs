@@ -3319,6 +3319,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 _context.IsDynamicOutput(target.Parameter) ||
             type?.TypeKind == TypeKind.Dynamic && AllowOpaqueCalls &&
                 operation is ILocalReferenceOperation { Local.RefKind: RefKind.None } or
+                    ISimpleAssignmentOperation { IsRef: false, Target: IFieldReferenceOperation } or
                     ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } } ||
             operation is ILiteralOperation { ConstantValue.HasValue: true, ConstantValue.Value: null }
             ? FrontendAbstention.None : FrontendAbstention.UnsupportedType;

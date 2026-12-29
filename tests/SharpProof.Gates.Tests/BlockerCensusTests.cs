@@ -461,6 +461,7 @@ public sealed class BlockerCensusTests
         "(lowers exactly)"
     )]
     [TestCase("public static void M(dynamic value) { }", "(lowers exactly)")]
+    [TestCase("public class Box { public dynamic Value; public void M(object input) { Value = input; } }", "(lowers exactly)")]
     [TestCase("public sealed class Box { public dynamic Value { get; set; } } public static Box M(string[] input) => new Box { Value = input };", "(lowers exactly)")]
     [TestCase("public sealed class Box { public dynamic Value { get; init; } } public static Box M(object input) => new Box { Value = input };", "(lowers exactly)")]
     [TestCase("public static bool M(out dynamic value) { value = null; return false; }", "(lowers exactly)")]
@@ -2273,6 +2274,8 @@ public sealed class BlockerCensusTests
     }
 
     [TestCase("public Box(dynamic value) { object stored = value; }")]
+    [TestCase("private readonly dynamic _value; public Box(object value) => _value = value;")]
+    [TestCase("public dynamic Value { get; } public Box(object value) => Value = value;")]
     [TestCase("public dynamic Value { get; set; }")]
     [TestCase("public dynamic this[dynamic value] => value;")]
     [TestCase("public System.Func<dynamic, object> Identity() => value => value;")]
