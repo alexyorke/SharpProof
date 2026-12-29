@@ -919,7 +919,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             {
                 if (IsOmittedNullDynamic(parameter, argument))
                 {
-                    if (opaqueCallable)
+                    if (opaqueCallable && !dynamicCallable)
                     { useCallSiteArguments = true; }
                 }
                 else if (argument.ArgumentKind != ArgumentKind.Explicit)
