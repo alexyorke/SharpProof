@@ -27,7 +27,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     internal Func<IInvocationOperation, IrBlockId, int, TotalBodyValue?>? SourceCall { get; init; }
     internal Func<INamedTypeSymbol, bool>? TypeInitializationFree { get; init; }
     internal Func<INamedTypeSymbol, IMethodSymbol?>? UnknownStaticInitializer { get; init; }
-    internal IMemberReferenceOperation? LeadingStaticMember { get; init; }
+    internal IMemberReferenceOperation? LeadingStaticMember { get; set; }
     private INamedTypeSymbol? _initializedAtEntry;
     internal bool AdmitsArrayWidening { get; init; } = true;
 
@@ -329,6 +329,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         Spend?.Invoke();
         if (_context.PinnedOperand(operation) is { } pinnedOperand)
         { return new(pinnedOperand, block, FrontendSubsetClassification.Exact); }
+        if (operation is IFlowCaptureReferenceOperation { Type: null } branch &&
+            _handlerConditions?.TryGetValue(branch.Id, out var condition) == true)
+        { return new(_factory.Variable(condition), block, FrontendSubsetClassification.Exact); }
         if (RoslynVersionCompatibility.CheckDispatch(operation, _context.Compilation) == CompilerSupport.Unsupported)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
 
@@ -593,12 +596,6 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             if (operation is IDynamicInvocationOperation dynamicCall)
             { return LowerDynamicInvocation(dynamicCall, block, depth); }
-            if (operation is IConversionOperation
-                {
-                    Conversion.IsIdentity: true, OperatorMethod: null, Type.SpecialType: SpecialType.System_Object,
-                    Operand: IDynamicInvocationOperation dynamicResult
-                })
-            { return LowerBodyValue(dynamicResult, block, depth + 1); }
             if (operation is IUnaryOperation
                 {
                     OperatorKind: UnaryOperatorKind.True or UnaryOperatorKind.False, OperatorMethod: null,
@@ -635,7 +632,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 IsImplicit: true, IsTryCast: false, OperatorMethod: null,
                 Conversion: { Exists: true, IsUserDefined: false }, Type.TypeKind: TypeKind.Dynamic,
                 Operand: ILiteralOperation { ConstantValue: { HasValue: true, Value: null } }
-            } && _context.AcceptsDynamicResult)
+            })
         { return new(_factory.Null(_factory.ObjectType), block, FrontendSubsetClassification.Exact); }
         if (depth < 256 && (AllowObjectWidening || AllowOpaqueCalls) && operation is IConversionOperation
             {
@@ -644,7 +641,6 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             } widening &&
             (widening.Type?.SpecialType == SpecialType.System_Object && widening.Conversion.IsReference ||
                 widening is { IsImplicit: true, Type.TypeKind: TypeKind.Dynamic } &&
-                (_context.AcceptsDynamicResult || _context.AdmitsDynamicCommand && widening.Operand.Type?.SpecialType == SpecialType.System_Object) &&
                 (widening.Conversion.IsReference || widening.Conversion.IsIdentity)))
         {
             var operand = LowerBodyValue(widening.Operand, block, depth + 1);
@@ -657,10 +653,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IConversionOperation
             {
                 IsTryCast: false, OperatorMethod: null, Conversion.IsIdentity: true, Type.SpecialType: SpecialType.System_Object,
-                Operand: IParameterReferenceOperation { Parameter.Type.TypeKind: TypeKind.Dynamic } dynamicArgument
-            } && (dynamicArgument.Parameter.RefKind == RefKind.None && _context.OwnsParameter(dynamicArgument.Parameter) ||
-                _context.IsDynamicOutput(dynamicArgument.Parameter)))
-        { return LowerBodyValue(dynamicArgument, block, depth + 1); }
+                Operand: { Type.TypeKind: TypeKind.Dynamic } dynamicValue
+            })
+        { return LowerBodyValue(dynamicValue, block, depth + 1); }
         if (depth < 256 && (AllowObjectWidening || AllowOpaqueCalls) && operation is IConversionOperation upcast &&
             (IsDirectJaggedReturn(upcast) || CSharpOperationSemantics.ReferenceUpcast(upcast) != null &&
                 (upcast.Operand.Type is not IArrayTypeSymbol || CanWidenArray(upcast))))
@@ -855,6 +850,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return utf8; }
         if (depth < 256 && AllowOpaqueCalls && CSharpOperationSemantics.UnmodeledStructReadReceiver(operation) is { } structValue)
         { return UnmodeledStructRead(operation, structValue, block, depth); }
+        // Reading this by value copies the struct. When its layout is opaque,
+        // keep the value unknown without inventing receiver storage or a call.
+        if (depth < 256 && AllowOpaqueCalls &&
+            operation is IInstanceReferenceOperation { IsImplicit: false, ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type: { } selfType } &&
+            !_context.Target.IsStatic && _context.Target.MethodKind != MethodKind.Constructor &&
+            SymbolEqualityComparer.Default.Equals(selfType, _context.Target.ContainingType) && CSharpOperationSemantics.IsUnmodeledStruct(selfType))
+        { return UnknownStructValue(operation, block); }
         if (depth < 256 && operation is IPropertyReferenceOperation sourceProperty &&
             BodyGetterField(sourceProperty) == null &&
             SourceGetter?.Invoke(sourceProperty, block, depth) is { } gotten)
@@ -1008,11 +1010,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return LowerOpaqueTypeTest(operation, typeTestOperand, block, depth); }
         if (depth < 256 && operation is IFieldReferenceOperation fieldRead &&
             (CSharpOperationSemantics.IsSupportedFieldRead(fieldRead.Field) ||
-                AllowOpaqueCalls && !ShadowCallSkeleton && fieldRead is
-                {
-                    Field: { Type.TypeKind: TypeKind.Dynamic, ContainingType.IsReferenceType: true, IsStatic: false, IsVolatile: false },
-                    Instance: not null
-                } && CSharpOperationSemantics.HasIndependentFieldStorage(fieldRead.Field)))
+                AllowOpaqueCalls && !ShadowCallSkeleton && fieldRead.Instance != null && IsDynamicInstanceField(fieldRead.Field)))
         { return FieldRead(operation, fieldRead.Field, fieldRead.Instance, block, depth); }
         if (depth < 256 && operation is IFieldReferenceOperation { Field.IsVolatile: true } volatileField &&
             VolatileFieldRead(volatileField, block, depth) is { } acquired)
@@ -1089,7 +1087,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return userConversionCall; }
         if (depth < 256 && SourceOperator != null && operation is IBinaryOperation
             {
-                OperatorMethod: { DeclaringSyntaxReferences.IsEmpty: false } sourceBinary, IsLifted: false,
+                OperatorMethod: { DeclaringSyntaxReferences.IsEmpty: false } sourceBinary,
                 OperatorKind: not (BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr)
             } binaryOperator &&
             SourceOperator(operation, sourceBinary, [binaryOperator.LeftOperand, binaryOperator.RightOperand], block, depth) is { } sourceBinaryCall)
@@ -1310,7 +1308,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             // With no handler, Roslyn splices even long string-only interpolations
             // into the surrounding concatenation and checks its length at the end.
-            var handled = interpolated.Parts.Length > 4 && !LacksInterpolationHandler(interpolated);
+            var handled = JoinedPrefix(interpolated) != null ||
+                interpolated.Parts.Length > 4 && !LacksInterpolationHandler(interpolated);
             foreach (var operand in operands)
             { handled |= CollectSplicedOperands(operand, nesting + 1, leaves); }
             return handled;
@@ -1330,14 +1329,22 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var checkedThrough = -1;
         if (handled && leaves.Skip(2).Any(HasHoistedValue))
         {
-            if (operation is not IInterpolatedStringOperation interpolation ||
+            var interpolation = operation as IInterpolatedStringOperation;
+            var offset = 0;
+            if (operation is IBinaryOperation { RightOperand: IInterpolatedStringOperation right } && JoinedPrefix(right) != null)
+            {
+                interpolation = right;
+                offset = 1;
+            }
+            if (interpolation == null ||
                 CSharpOperationSemantics.StringOnlyInterpolationOperands(interpolation) is not { IsDefault: false } parts ||
-                !leaves.SequenceEqual(parts))
+                !leaves.Skip(offset).SequenceEqual(parts))
             { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
             checkedThrough = LastHoistedPart(interpolation);
             if (!CanPlanStringPrefix(interpolation, checkedThrough) ||
                 !interpolation.Parts.Take(checkedThrough).OfType<IInterpolationOperation>().All(IsAppended))
             { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
+            checkedThrough += offset;
         }
         var operands = ImmutableArray.CreateBuilder<IrTerm>();
         var constant = ImmutableArray.CreateBuilder<string>();
@@ -1374,12 +1381,19 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             else
             {
                 FlushConstant();
-                operands.Add(value.Value);
+                operands.Add(deferred && handled ? Pin(leaf, value).Value : value.Value);
             }
         }
         FlushConstant();
-        if (operands.Count > MaximumConcatenationOperands || operands.Count == 0 || deferred && handled)
+        if (operands.Count > MaximumConcatenationOperands || operands.Count == 0)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+        if (deferred && handled)
+        {
+            if (operation.Parent is not IFlowCaptureOperation capture || _joinedHandlers?.TryGetValue(capture.Id, out var right) != true)
+            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+            var initial = right.Parts[0] is IInterpolatedStringTextOperation literal ? ((string)literal.Text.ConstantValue.Value!).Length : 0;
+            block = ExceedsMaximumStringLength(operation, operands.ToImmutable(), block, initial, "interpolation:prefix");
+        }
         var buffered = handled || operands.Count > 4;
         if (buffered && !deferred)
         { return BufferedConcatenation(operation, operands.ToImmutable(), block); }
@@ -1568,16 +1582,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         var dispatched = method.IsVirtual || method.IsAbstract || method.IsOverride || method.ContainingType.TypeKind == TypeKind.Interface;
         var recordClone = IsRecordClone(method);
-        var dynamicResult = method is
-        {
-            IsStatic: true, ReturnType.TypeKind: TypeKind.Dynamic,
-            OriginalDefinition.ReturnType: ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Method }
-        } && _context.UsesAsyncDynamicStorage;
         if (!AllowOpaqueCalls || !method.DeclaringSyntaxReferences.IsEmpty && !dispatched && !sourceAccessor && !recordClone ||
             IsSharpProofApi(method.ContainingNamespace) ||
             method.ReturnsByRef || method.ReturnsByRefReadonly || method.IsStatic != (instance == null) ||
             instance != null && !CSharpOperationSemantics.IsValueDomain(instance.Type) ||
-            !method.ReturnsVoid && !dynamicResult && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
+            !method.ReturnsVoid && method.ReturnType.TypeKind != TypeKind.Dynamic && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
                 !(operation is IInvocationOperation && _context.IsJaggedResult(method.ReturnType)) ||
             assigned != null && !CSharpOperationSemantics.IsValueDomain(assigned.Type))
         { return null; }
@@ -1617,7 +1626,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var outputs = validatedReferences.IsDefault ? ImmutableArray<(int Ordinal, IrVarId? Local)>.Empty : validatedReferences;
         if (validatedReferences.IsDefault && hasOutParameter)
         {
-            if (OutArgumentStorage?.Invoke(arguments) is not { } storage)
+            // The compiler owns a handler passed by reference. Only user-visible
+            // outputs require address validation and invalidation by this call.
+            var outputsToCheck = arguments.RemoveAll(static argument =>
+                argument.Parameter is { RefKind: RefKind.Ref } parameter &&
+                argument.Value is IFlowCaptureReferenceOperation { Syntax: Microsoft.CodeAnalysis.CSharp.Syntax.InterpolatedStringExpressionSyntax } &&
+                CSharpOperationSemantics.IsInterpolatedStringHandler(parameter.Type));
+            if (OutArgumentStorage?.Invoke(outputsToCheck) is not { } storage)
             { return null; }
             outputs = storage;
         }
@@ -2011,14 +2026,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (!exposedOutputs.IsDefault)
         { ForgetOutputs(operation, block, exposedOutputs); }
         ImmutableArray<TotalThrow> faults = [];
-        // A chained receiver's fresh result and throw flag are independent choices
-        // at one site. Share one havoc and pass the fresh variable to the next call.
-        var chaining = !method.ReturnsVoid && exposedOutputs.IsDefaultOrEmpty && IsChainReceiver(operation);
+        // The result and throw flag are independent choices at the same site.
+        // Chained receivers and discarded results need no separate result copy.
+        var freshResult = !method.ReturnsVoid && exposedOutputs.IsDefaultOrEmpty &&
+            (IsChainReceiver(operation) || operation is IInvocationOperation { Parent: IExpressionStatementOperation });
         IrVarId? throws = (effects & IrOpaqueCallEffects.Throws) != 0 ? _context.Temporary(_factory.BooleanType) : null;
         if (throws is { } flag)
         {
             faults = [new(IrExceptionKind.Unknown, _factory.Variable(flag))];
-            if (!chaining)
+            if (!freshResult)
             { _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, flag); }
         }
         IrTerm result = assigned ?? _factory.Boolean(false);
@@ -2026,12 +2042,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             var target = _context.Temporary(resultType);
             _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation,
-                chaining && throws is { } choice ? [choice, target] : [target]);
+                freshResult && throws is { } choice ? [choice, target] : [target]);
             result = _factory.Variable(target);
         }
         if (CSharpOperationSemantics.IsNonnegativeCollectionCount(method))
         { result = _factory.Binary(IrBinaryOperator.BitwiseAnd, result, _factory.Integer(int.MaxValue)); }
-        if (chaining)
+        if (freshResult)
         { return new(result, ApplyFaults(operation, faults, block), FrontendSubsetClassification.Exact); }
         return ApplyRule(operation, new TotalScalarRule(result, faults, FrontendSubsetClassification.Exact), block);
     }
@@ -2096,6 +2112,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return done;
     }
 
+    private Dictionary<CaptureId, IrVarId>? _handlerConditions;
+
     internal TotalBodyValue? LowerOpaqueConstruction(IObjectCreationOperation creation, IrBlockId block, int depth,
         bool allowSource = false, ImmutableArray<(int Ordinal, IrVarId? Local)> readOnly = default)
     {
@@ -2106,13 +2124,20 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             : CSharpOperationSemantics.IsOpaqueStructCreation(creation);
         var stringValue = !allowSource && CSharpOperationSemantics.IsOpaqueStringCreation(creation);
         var opaqueResult = structValue || stringValue;
+        // The last parameter of a conditional handler constructor receives a
+        // compiler-created out bool. Its typeless capture guards the append calls.
+        var condition = !allowSource && structValue && creation.IsImplicit &&
+            CSharpOperationSemantics.IsInterpolatedStringHandler(creation.Type) &&
+            !creation.Arguments.IsEmpty && creation.Arguments[creation.Arguments.Length - 1] is
+                { Parameter: { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Boolean },
+                  Value: IFlowCaptureReferenceOperation { Type: null } } output ? output : null;
         if (!AllowOpaqueCalls || creation.Constructor is not { } constructor ||
             !allowSource && !constructor.DeclaringSyntaxReferences.IsEmpty ||
             creation.Initializer is { Initializers.IsEmpty: false } || creation.Type is not { } type ||
             !opaqueResult && (!type.IsReferenceType || !CSharpOperationSemantics.IsValueDomain(type) ||
                 _factory.GetTypeInfo(_context.Type(type)).Kind != IrTypeKind.Reference) ||
             IsSharpProofApi(constructor.ContainingNamespace) ||
-            constructor.Parameters.Any(parameter => parameter.RefKind != RefKind.None &&
+            constructor.Parameters.Any(parameter => parameter.RefKind != RefKind.None && parameter.Ordinal != condition?.Parameter?.Ordinal &&
                 (readOnly.IsDefaultOrEmpty || parameter.RefKind is not (RefKind.In or RefKind.RefReadOnlyParameter))))
         { return null; }
         var hasExpandedArray = false;
@@ -2134,6 +2159,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             var index = ordered == null ? step : ordered[step];
             var argument = creation.Arguments[index];
+            if (argument == condition)
+            {
+                values[index] = _factory.Boolean(false);
+                continue;
+            }
             if (!readOnly.IsDefaultOrEmpty &&
                 argument.Parameter!.RefKind is RefKind.In or RefKind.RefReadOnlyParameter &&
                 FindOutputLocal(readOnly, argument.Parameter.Ordinal) is { } variable)
@@ -2188,6 +2218,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             result = _factory.Variable(target);
         }
         var completion = ApplyRule(creation, new TotalScalarRule(result, faults, FrontendSubsetClassification.Exact), created.Continuation);
+        if (condition?.Value is IFlowCaptureReferenceOperation success)
+        {
+            var gate = _context.Capture(success.Id, condition.Parameter!.Type);
+            (_handlerConditions ??= [])[success.Id] = gate;
+            _builder.Havoc(completion.Continuation, _context.Site(creation), IrHavocKind.Variables, IrHavocOrigin.Approximation, gate);
+        }
         if (!readOnly.IsDefaultOrEmpty)
         { ForgetOutputs(creation, completion.Continuation, readOnly); }
         if (!deferAllocation)
@@ -2402,6 +2438,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
             block = lowered.Continuation;
         }
+        return UnknownStructValue(operation, block);
+    }
+
+    private TotalBodyValue UnknownStructValue(IOperation operation, IrBlockId block)
+    {
         var value = _context.Temporary(_context.Type(operation.Type));
         _builder!.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
         return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
@@ -2551,10 +2592,17 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return created;
     }
 
+    private static bool IsDynamicInstanceField(IFieldSymbol field)
+    {
+        return field.Type.TypeKind == TypeKind.Dynamic && HasModeledFieldStorage(field);
+    }
+
     private IFieldSymbol? BodyGetterField(IPropertyReferenceOperation property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
-        var field = CSharpOperationSemantics.GetterField(property.Property, CSharpOperationSemantics.IsBaseAccess(property.Instance));
+        var field = CSharpOperationSemantics.GetterField(property.Property, CSharpOperationSemantics.IsBaseAccess(property.Instance),
+            AllowOpaqueCalls && !ShadowCallSkeleton && property.Instance != null && property.Type?.TypeKind == TypeKind.Dynamic
+                ? IsDynamicInstanceField : null);
         var owner = property.Property.ContainingType;
         return field == null || property.Property.IsStatic || !CSharpOperationSemantics.IsModeledStruct(owner) ||
             owner.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) ||
@@ -2627,6 +2675,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return !field.IsStatic && (field.ContainingType.IsReferenceType || CSharpOperationSemantics.IsModeledStruct(field.ContainingType)) &&
             CSharpOperationSemantics.HasIndependentFieldStorage(field) &&
             (CSharpOperationSemantics.IsScalar(field.Type) || CSharpOperationSemantics.IsReferenceDomain(field.Type) ||
+                field.Type.TypeKind == TypeKind.Dynamic && field.ContainingType.IsReferenceType && !field.IsVolatile ||
                 CSharpOperationSemantics.IsModeledStruct(field.Type));
     }
 
@@ -3193,7 +3242,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             operation.OutConversion is { Exists: true, IsIdentity: false } ||
             method.MethodKind != MethodKind.UserDefinedOperator || !method.IsStatic || method.IsAbstract || method.IsVirtual ||
             method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Length != 2 ||
-            method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
+            method.Parameters.Any(static parameter => parameter.RefKind is not (RefKind.None or RefKind.In)) ||
             !SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, operation.Target.Type) ||
             !SymbolEqualityComparer.Default.Equals(method.Parameters[1].Type, operation.Value.Type) ||
             !SymbolEqualityComparer.Default.Equals(method.ReturnType, operation.Target.Type))
@@ -3380,8 +3429,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             operation is IParameterReferenceOperation output && _context.IsDynamicOutput(output.Parameter) ||
             operation is ISimpleAssignmentOperation { IsRef: false, Target: IParameterReferenceOperation target } &&
                 _context.IsDynamicOutput(target.Parameter) ||
-            type?.TypeKind == TypeKind.Dynamic && AllowOpaqueCalls && _context.UsesAsyncDynamicStorage &&
+            type?.TypeKind == TypeKind.Dynamic && AllowOpaqueCalls &&
                 operation is ILocalReferenceOperation { Local.RefKind: RefKind.None } or
+                    ISimpleAssignmentOperation { IsRef: false, Target: IFieldReferenceOperation } or
                     ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } } ||
             operation is ILiteralOperation { ConstantValue.HasValue: true, ConstantValue.Value: null }
             ? FrontendAbstention.None : FrontendAbstention.UnsupportedType;

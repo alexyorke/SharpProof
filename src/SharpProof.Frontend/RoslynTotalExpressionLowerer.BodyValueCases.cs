@@ -287,17 +287,23 @@ internal sealed partial class RoslynTotalExpressionLowerer
         const string boundary = "expression-tree";
         var site = _context.OpaqueCallSite(tree, IrOpaqueCallEffects.All, boundary);
         var throws = _context.Temporary(_factory.BooleanType);
-        if (!ShadowCallSkeleton)
+        var type = _context.Type(tree.Type);
+        var value = _context.Temporary(type);
+        if (ShadowCallSkeleton)
+        {
+            // A skeleton has no call to identify a paired outcome.
+            _builder!.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, throws);
+            _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
+        }
+        else
         {
             var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
-                IrOpaqueCallSite.MemberName(boundary), _factory.BooleanType, true);
+                IrOpaqueCallSite.MemberName(boundary), type, true);
             _builder!.Call(block, site, null, member, null);
+            _builder.Havoc(block, _context.Site(tree), IrHavocKind.Variables, IrHavocOrigin.Approximation, throws, value);
         }
-        var value = _context.Temporary(_context.Type(tree.Type));
-        _builder!.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, throws);
-        _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
-        return ApplyRule(tree, new TotalScalarRule(_factory.Variable(value), [new(IrExceptionKind.Unknown, _factory.Variable(throws))],
-            FrontendSubsetClassification.Exact), block);
+        var normal = ApplyFaults(tree, [new(IrExceptionKind.Unknown, _factory.Variable(throws))], block);
+        return new(_factory.Variable(value), normal, FrontendSubsetClassification.Exact);
     }
 
     private bool IsOpaqueBoxing(IConversionOperation conversion)

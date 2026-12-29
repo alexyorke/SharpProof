@@ -3,6 +3,13 @@ namespace SharpProof.Frontend;
 internal sealed partial class TotalLoweringContext
 {
     private HashSet<ISymbol>? _forgottenReferences;
+    private bool _hasCapturedString;
+
+    private bool IsStringStorage(ISymbol symbol)
+    {
+        var type = symbol switch { ILocalSymbol local => local.Type, IParameterSymbol parameter => parameter.Type, _ => null };
+        return SpecializeSourceType(type)?.SpecialType == SpecialType.System_String;
+    }
 
     internal void PrepareCapturedReferences(ControlFlowGraph graph, TotalSourceCallSession? calls, CancellationToken cancellationToken)
     {
@@ -25,6 +32,10 @@ internal sealed partial class TotalLoweringContext
     internal bool HasForgottenCell(ISymbol symbol)
     {
         symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
-        return HasCapturedScalarStorage(symbol) || _forgottenReferences?.Contains(symbol) == true;
+        // A delegate target can expose both its string cell and the contents of
+        // the object referenced by older copies. Invalidate every current string
+        // in this frame, even when only its postcondition reads it again.
+        return HasCapturedScalarStorage(symbol) || _forgottenReferences?.Contains(symbol) == true ||
+            _hasCapturedString && IsStringStorage(symbol);
     }
 }
