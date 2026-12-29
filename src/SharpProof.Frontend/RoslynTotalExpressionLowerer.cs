@@ -1284,7 +1284,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             // With no handler, Roslyn splices even long string-only interpolations
             // into the surrounding concatenation and checks its length at the end.
-            var handled = interpolated.Parts.Length > 4 && !LacksInterpolationHandler(interpolated);
+            var handled = JoinedPrefix(interpolated) != null ||
+                interpolated.Parts.Length > 4 && !LacksInterpolationHandler(interpolated);
             foreach (var operand in operands)
             { handled |= CollectSplicedOperands(operand, nesting + 1, leaves); }
             return handled;
