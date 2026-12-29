@@ -27,14 +27,14 @@ internal sealed class UnmodeledStructAndConstructorBodyWorkerTests
         WorkerClaimOutcome.Proven
     )]
     [TestCase(
-        "public struct Positive { public double Value; "
-            + "[AllowedExceptions(typeof(System.ArgumentOutOfRangeException))] "
-            + "public Positive(double value) { if (value < 0) throw new System.ArgumentOutOfRangeException(); Value = value; } }",
+        "public struct Positive { public double Scale; public int Count; "
+            + "[AllowedExceptions(typeof(System.ArgumentException))] "
+            + "public Positive(int count, double scale) { if (count < 0) throw new System.ArgumentException(); Count = count; Scale = scale; } }",
         WorkerClaimOutcome.Proven
     )]
     [TestCase(
-        "public struct Positive { public double Value; "
-            + "[DoesNotThrow] public Positive(double value) { if (value < 0) throw new System.ArgumentOutOfRangeException(); Value = value; } }",
+        "public struct Positive { public double Scale; public int Count; "
+            + "[DoesNotThrow] public Positive(int count, double scale) { if (count < 0) throw new System.ArgumentException(); Count = count; Scale = scale; } }",
         WorkerClaimOutcome.Refuted
     )]
     [TestCase(
