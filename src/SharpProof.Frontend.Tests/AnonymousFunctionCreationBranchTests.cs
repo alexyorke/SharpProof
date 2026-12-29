@@ -407,6 +407,55 @@ public sealed class AnonymousFunctionCreationBranchTests
         Assert.That(lowered.IsExact, Is.False);
     }
 
+    [TestCase("ref", "(ref Cell value, Cell replacement, ref int field) => value = replacement")]
+    [TestCase("out", "(out Cell value, Cell replacement, ref int field) => value = replacement")]
+    [TestCase("ref", "delegate(ref Cell value, Cell replacement, ref int field) { value = replacement; }")]
+    public async Task AnonymousReferenceWriteInvalidatesAliasedInputs(string modifier, string body)
+    {
+        var (context, lowered) = await LowerAnonymousAsync($$"""
+            public struct Cell { public int Number; }
+            public delegate void Store({{modifier}} Cell value, Cell replacement, ref int field);
+            public static class C { public static Store Target() => {{body}}; }
+            """);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static b => b.Instructions).ToArray();
+        var field = context.Parameters.Single(static b => b.Parameter.Name == "field").Current;
+        var forgotten = instructions.OfType<IrHavocInstruction>()
+            .Where(static h => h.Origin == IrHavocOrigin.Approximation)
+            .SelectMany(static h => h.Variables)
+            .ToHashSet();
+
+        Assert.That(instructions.OfType<IrWriteInstruction>().Count(static w => w.Region == IrWriteRegion.Parameter), Is.EqualTo(1));
+        Assert.That(instructions.OfType<IrAssignInstruction>().Any(a =>
+            a.Target == field && a.Value is IrVariableTerm variable && forgotten.Contains(variable.Variable)), Is.True);
+    }
+
+    [Test]
+    public async Task AnonymousReferenceReadHasNoParameterWrite()
+    {
+        var (_, lowered) = await LowerAnonymousAsync("""
+            public struct Options<T> { public T Data; }
+            public delegate bool Sample(ref Options<int> options);
+            public static class C { public static Sample Target() => (ref Options<int> options) => true; }
+            """);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static b => b.Instructions).OfType<IrWriteInstruction>(), Is.Empty);
+    }
+
+    [Test]
+    public async Task AnonymousReferenceReturnStillRequiresAStorageModel()
+    {
+        var (context, lowered) = await LowerAnonymousAsync("""
+            public delegate ref int Alias(ref int p);
+            public static class C { public static Alias Target() => (ref int p) => ref p; }
+            """);
+
+        Assert.That(context.HasScalarSignature, Is.False);
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
     private static async Task<(TotalLoweringContext Context, FrontendProgramLoweringResult Lowered)> LowerEnumerableLambdaAsync(
         string lambda
     )
