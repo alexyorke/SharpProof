@@ -1314,6 +1314,14 @@ public sealed class BlockerCensusTests
         "(lowers exactly)"
     )]
     [TestCase(
+        "public struct S : System.IAsyncDisposable { int n; [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder))] async System.Threading.Tasks.ValueTask System.IAsyncDisposable.DisposeAsync() { n++; } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public struct S { [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncTaskMethodBuilder))] public async System.Threading.Tasks.Task Run() { } }",
+        "ContractBinding: UnsupportedTarget: async method builder"
+    )]
+    [TestCase(
         """
         using System;
         using System.Threading.Tasks;
@@ -1329,6 +1337,88 @@ public sealed class BlockerCensusTests
         "(lowers exactly)"
     )]
     public void AsyncStructMembersUseTheirStateMachineReceiver(string source, string label)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        var (compilation, declaration) = Compile(source);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
+    }
+
+    [TestCase(
+        "public struct S { public void Run() { async System.Threading.Tasks.Task Core() { await System.Threading.Tasks.Task.CompletedTask; } _ = Core(); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public struct S { public void Run() { async void Core() { await System.Threading.Tasks.Task.CompletedTask; } Core(); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public ref struct S { public void Run() { async System.Threading.Tasks.Task Core() { await System.Threading.Tasks.Task.CompletedTask; } _ = Core(); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public struct S { public void Run() { async System.Threading.Tasks.Task<int[][]> Core() { await System.Threading.Tasks.Task.CompletedTask; return null!; } _ = Core(); } }",
+        "(lowers exactly)"
+    )]
+    public void AsyncLocalFunctionsInsideStructsLowerExactly(string source, string label)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        var (compilation, _) = Compile(source);
+        var local = compilation
+            .SyntaxTrees.Single()
+            .GetRoot(TestContext.CurrentContext.CancellationToken)
+            .DescendantNodes()
+            .OfType<LocalFunctionStatementSyntax>()
+            .Single();
+        var labels = BlockerCensus.Blockers(compilation, local, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
+    }
+
+    [TestCase(
+        "public struct S { public System.Func<System.Threading.Tasks.Task> Make() => async () => { await System.Threading.Tasks.Task.CompletedTask; }; }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public struct S { public System.Action Make() => async () => { await System.Threading.Tasks.Task.CompletedTask; }; }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public struct S { public System.Func<System.Threading.Tasks.Task<int[][]>> Make() => async () => { await System.Threading.Tasks.Task.CompletedTask; return null!; }; }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public ref struct S { public System.Func<System.Threading.Tasks.Task> Make() => async () => { await System.Threading.Tasks.Task.CompletedTask; }; }",
+        "(lowers exactly)"
+    )]
+    public void AsyncAnonymousFunctionsInsideStructsLowerExactly(string source, string label)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        var (compilation, _) = Compile(source);
+        var lambda = compilation
+            .SyntaxTrees.Single()
+            .GetRoot(TestContext.CurrentContext.CancellationToken)
+            .DescendantNodes()
+            .OfType<AnonymousFunctionExpressionSyntax>()
+            .Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
+    }
+
+    [TestCase(
+        "public interface IReader { System.Threading.Tasks.Task<int[][]> ReadAsync(); } public sealed class Reader : IReader { async System.Threading.Tasks.Task<int[][]> IReader.ReadAsync() { await System.Threading.Tasks.Task.CompletedTask; return null!; } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public interface IReader { System.Threading.Tasks.Task<int[][][]> ReadAsync(); } public sealed class Reader : IReader { async System.Threading.Tasks.Task<int[][][]> IReader.ReadAsync() { await System.Threading.Tasks.Task.CompletedTask; return null!; } }",
+        "ContractBinding: UnsupportedTarget: async result of array"
+    )]
+    public void ExplicitInterfaceAsyncJaggedResultsMatchOrdinaryBoundary(string source, string label)
     {
         ArgumentNullException.ThrowIfNull(source);
 
