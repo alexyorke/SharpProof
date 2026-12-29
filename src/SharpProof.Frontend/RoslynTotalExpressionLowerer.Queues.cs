@@ -5,15 +5,21 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsQueueStateMember(IMethodSymbol method, ITypeSymbol? knownElement = null)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return IsFrameworkCollectionMember(method) && !method.IsStatic && !method.IsVirtual &&
-            method.ContainingType is { Name: "Queue", TypeArguments.Length: 1 } type &&
-            type.OriginalDefinition.GetDocumentationCommentId() == "T:System.Collections.Generic.Queue`1" &&
-            (method.AssociatedSymbol ?? (ISymbol)method).OriginalDefinition.GetDocumentationCommentId() is
-                "M:System.Collections.Generic.Queue`1.#ctor" or "M:System.Collections.Generic.Queue`1.#ctor(System.Int32)" or
-                "M:System.Collections.Generic.Queue`1.Enqueue(`0)" or "M:System.Collections.Generic.Queue`1.Dequeue" or
-                "P:System.Collections.Generic.Queue`1.Count" &&
+        if (!IsFrameworkCollectionMember(method) || method.IsStatic || method.IsVirtual ||
+            !IsFrameworkFifoQueueType(method.ContainingType))
+        { return false; }
+        var type = method.ContainingType;
+        var element = type.TypeArguments[0];
+        var declaration = method.AssociatedSymbol ?? (ISymbol)method;
+        var isMember = declaration is IPropertySymbol { Name: "Count", Parameters.IsEmpty: true, Type.SpecialType: SpecialType.System_Int32 } ||
+            method.MethodKind == MethodKind.Constructor && IsParameterlessOrIntCapacityConstructor(method) ||
+            method.Name == "Enqueue" && method.ReturnsVoid && method.Parameters.Length == 1 &&
+                method.Parameters[0].RefKind == RefKind.None && SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, element) ||
+            method.Name == "Dequeue" && method.Parameters.IsEmpty &&
+                SymbolEqualityComparer.Default.Equals(method.ReturnType, element);
+        return isMember &&
             (method.MethodKind == MethodKind.Constructor || method.AssociatedSymbol is IPropertySymbol { Name: "Count" } ||
-                IsValueDomain(knownElement ?? type.TypeArguments[0]));
+                IsValueDomain(knownElement ?? element));
     }
 }
 
@@ -21,8 +27,7 @@ internal sealed partial class TotalLoweringContext
 {
     internal static bool IsQueueReceiverType(ITypeSymbol? type)
     {
-        return type is INamedTypeSymbol { Name: "Queue", Arity: 1 } named &&
-            named.OriginalDefinition.GetDocumentationCommentId() == "T:System.Collections.Generic.Queue`1";
+        return CSharpOperationSemantics.IsFrameworkFifoQueueType(type);
     }
 }
 

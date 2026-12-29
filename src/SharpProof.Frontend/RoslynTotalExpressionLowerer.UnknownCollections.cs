@@ -123,10 +123,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             [new(IrExceptionKind.Unknown, _factory.Variable(throws))], FrontendSubsetClassification.Exact), block).Continuation;
     }
 
-    private static readonly ImmutableArray<string> s_addCollections = ["System.Collections.Generic.List`1",
-        "System.Collections.Generic.HashSet`1", "System.Collections.Generic.SortedSet`1", "System.Collections.ObjectModel.Collection`1",
-        "System.Collections.ObjectModel.ObservableCollection`1"];
-
     private enum UnknownCollectionShape
     {
         Compiler,
@@ -187,8 +183,26 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private bool IsFrameworkAddCollection(INamedTypeSymbol type)
     {
-        return s_addCollections.Any(name => SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, _context.Compilation!.GetTypeByMetadataName(name))) &&
-            type.GetMembers("Add").OfType<IMethodSymbol>().All(add => MetadataCallee?.Invoke(add) == null);
+        if (type.TypeKind != TypeKind.Class || type.IsAbstract || type.Arity != 1 ||
+            !type.DeclaringSyntaxReferences.IsEmpty ||
+            !CSharpOperationSemantics.IsFrameworkAssembly(type.ContainingAssembly) ||
+            !CSharpOperationSemantics.ImplementsFrameworkGenericInterface(type, "ICollection`1", 1))
+        { return false; }
+        var found = false;
+        for (var current = type; current != null; current = current.BaseType)
+        {
+            foreach (var add in current.GetMembers("Add").OfType<IMethodSymbol>())
+            {
+                if (!add.IsStatic && add.DeclaredAccessibility == Accessibility.Public &&
+                    add.Parameters.Length == 1 && add.Parameters[0].RefKind == RefKind.None)
+                {
+                    if (MetadataCallee?.Invoke(add) != null)
+                    { return false; }
+                    found = true;
+                }
+            }
+        }
+        return found;
     }
 
     private static bool ElementsKeepOrder(ICollectionExpressionOperation collection)
