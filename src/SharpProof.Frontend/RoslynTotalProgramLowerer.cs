@@ -471,10 +471,16 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     }
 
     private int _constructionInitializers;
+    private int _rootConstructionInitializers;
 
     private bool InConstructionInitializer()
     {
         return _constructionInitializers != 0;
+    }
+
+    private bool InRootConstructionInitializer()
+    {
+        return _rootConstructionInitializers != 0;
     }
 
     internal bool FirstAbstentionWithinBudget { get; private set; }
@@ -683,6 +689,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
             RootBody = IsRootBody,
             InConstructionInitializer = InConstructionInitializer,
+            InRootConstructionInitializer = InRootConstructionInitializer,
             SourceGetter = InlineSourceGetter,
             InitializedStatic = InitializedStaticValue,
             ImmutableStatic = HoldsImmutableStatic,
