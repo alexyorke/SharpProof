@@ -9,7 +9,24 @@ internal sealed partial class RoslynTotalProgramLowerer
     private const string AsyncResumeMember = "async-resume";
     private const string AsyncVoidStartMember = "async-void-start";
     private const string AsyncVoidCompleteMember = "async-void-complete";
+    private const string BaseFinalizerMember = "base-finalizer";
     private OperationId? _asyncVoidCompletion;
+    private OperationId? _baseFinalizerSite;
+    private IrMemberId? _baseFinalizerMember;
+    private IrBlockId _baseFinalizerNormalExit;
+
+    private void PrepareBaseFinalizer(IOperation body)
+    {
+        if (!IsRootBody() || _context.Target.MethodKind != MethodKind.Destructor ||
+            !CSharpOperationSemantics.HasBaseFinalizer(_context.Target, _cancellationToken))
+        { return; }
+        if (_preserveSourceCall != null || _calls?.OpaqueCalls != true)
+        { throw new RegionIncompleteException(FrontendAbstention.UnsupportedInvocationShape, detail: "base finalizer"); }
+        _baseFinalizerSite = _context.OpaqueCallSite(body, IrOpaqueCallEffects.All, BaseFinalizerMember);
+        _baseFinalizerMember = _context.Factory.GetOrCreateMember(_context.Factory.CreateIdentity(),
+            _context.Factory.ObjectType, IrOpaqueCallSite.MemberName(BaseFinalizerMember),
+            _context.Factory.BooleanType, true);
+    }
 
     private bool IsAsyncBody => _context.Target.IsAsync && _context.HasScalarSignature;
 
@@ -47,6 +64,12 @@ internal sealed partial class RoslynTotalProgramLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.ThrowIfInvalid(structural.IsDefault, nameof(structural));
         body = RepositoryParameterGuard.NotNull(body, nameof(body));
+        if (_baseFinalizerSite is { } finalizerSite && _baseFinalizerMember is { } finalizerMember)
+        {
+            _builder.Call(block, finalizerSite, null, finalizerMember, null);
+            _builder.ExceptionalExit(block, structural);
+            return;
+        }
         if (!IsAsyncRoot)
         {
             _builder.ExceptionalExit(block, structural);

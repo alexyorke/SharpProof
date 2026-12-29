@@ -589,10 +589,12 @@ public sealed class AnonymousFunctionCreationBranchTests
         Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, Token), Is.Null);
     }
 
-    [TestCase("public class C(int n) { public System.Func<int> F = () => n; }")]
-    [TestCase("public class C(int n) { public System.Func<int> F { get; } = () => n; }")]
-    [TestCase("public class C { public static System.Func<int> F = () => 1; }")]
-    public async Task InitializerDelegateAdmissionRequiresAnInstanceMemberAndNoCapturedStorage(string source)
+    [TestCase("public class C(int n) { public System.Func<int> F = () => n; }", null)]
+    [TestCase("public class C(int n) { public System.Func<int> F { get; } = () => n; }", null)]
+    [TestCase("public class C { public static System.Func<int> F = () => 1; }", false)]
+    [TestCase("public class C { public static System.Func<int> F { get; } = () => 1; }", false)]
+    [TestCase("public class C { public static event System.Action? E = delegate { }; }", false)]
+    public async Task InitializerDelegateAdmissionRequiresNoCapturedStorage(string source, bool? expected)
     {
         ArgumentNullException.ThrowIfNull(source);
         var (compilation, tree) = Compile(source);
@@ -600,7 +602,7 @@ public sealed class AnonymousFunctionCreationBranchTests
         var model = compilation.GetSemanticModel(tree);
         var function = (await tree.GetRootAsync(Token)).DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().Single();
         var creation = (IDelegateCreationOperation)model.GetOperation(function, Token)!.Parent!;
-        Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, Token), Is.Null);
+        Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, Token), Is.EqualTo(expected));
     }
 
     [Test]
