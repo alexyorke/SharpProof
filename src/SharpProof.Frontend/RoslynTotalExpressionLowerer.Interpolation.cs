@@ -237,6 +237,42 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private Dictionary<CaptureId, (IInterpolatedStringOperation Operation, ImmutableArray<InterpolationPart> Parts, int Index)>? _capturedHoles;
     private HashSet<CaptureId>? _appendedHoles;
+    private Dictionary<CaptureId, IInterpolatedStringOperation>? _joinedHandlers;
+
+    // Roslyn can emit one handler across two interpolations but leave a capture
+    // between them in the CFG. Require a unique definition and consumer so we can
+    // carry the first operand's frozen pieces across the second operand's branch.
+    private void PlanJoinedHandlers(IOperation[] operations, Dictionary<CaptureId, int> reads)
+    {
+        _joinedHandlers = null;
+        var definitions = operations.OfType<IFlowCaptureOperation>().ToLookup(static capture => capture.Id);
+        foreach (var join in operations.OfType<IBinaryOperation>())
+        {
+            if (join is not { LeftOperand: IFlowCaptureReferenceOperation first, RightOperand: IInterpolatedStringOperation second } ||
+                !CSharpOperationSemantics.IsEmittedConcatenation(join) || reads[first.Id] != 1 ||
+                definitions[first.Id].Count() != 1 || definitions[first.Id].Single().Value is not IInterpolatedStringOperation prefix ||
+                prefix.Syntax.Parent != join.Syntax || second.Syntax.Parent != join.Syntax ||
+                CSharpOperationSemantics.IsConcatenationOperand(join.Syntax) || IsSplicedHole(join) ||
+                !IsHandler(prefix) || !IsHandler(second) || HasHoistedValue(prefix) || LastHoistedPart(second) < 0)
+            { continue; }
+            (_joinedHandlers ??= [])[first.Id] = second;
+        }
+
+        bool IsHandler(IInterpolatedStringOperation value)
+        {
+            return value.Parts.Length > 4 && !value.ConstantValue.HasValue &&
+                CSharpOperationSemantics.StringOnlyInterpolationOperands(value) is { IsDefault: false } operands &&
+                !operands.Any(static item => CSharpOperationSemantics.IsSplicedConcatenation(item) ||
+                    CSharpOperationSemantics.IdentityCastConcatenation(item) != null) && !LacksInterpolationHandler(value) &&
+                !value.Syntax.DescendantNodes().Any(static node => node is Microsoft.CodeAnalysis.CSharp.Syntax.AwaitExpressionSyntax);
+        }
+    }
+
+    private IFlowCaptureReferenceOperation? JoinedPrefix(IInterpolatedStringOperation operation)
+    {
+        return operation.Parent is IBinaryOperation { LeftOperand: IFlowCaptureReferenceOperation first } &&
+            _joinedHandlers?.TryGetValue(first.Id, out var joined) == true && joined == operation ? first : null;
+    }
 
     private static int LastHoistedPart(IInterpolatedStringOperation operation)
     {
@@ -269,8 +305,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
     // boundaries, so leave its checks with the enclosing concatenation.
     private bool CanPlanStringPrefix(IInterpolatedStringOperation operation, int lastHoisted)
     {
-        return operation.Parts.Length > 4 && lastHoisted >= 2 &&
-            !CSharpOperationSemantics.IsConcatenationOperand(operation.Syntax) && !IsSplicedHole(operation) &&
+        return operation.Parts.Length > 4 &&
+            (JoinedPrefix(operation) != null || lastHoisted >= 2 &&
+                !CSharpOperationSemantics.IsConcatenationOperand(operation.Syntax) && !IsSplicedHole(operation)) &&
             operation.Parts.Take(lastHoisted).OfType<IInterpolationOperation>()
                 .All(static hole => hole.Expression is IFlowCaptureReferenceOperation);
     }
@@ -288,6 +325,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             ? block.Operations : block.Operations.Add(block.BranchValue)).SelectMany(static operation => operation.DescendantsAndSelf()).ToArray();
         var reads = operations.OfType<IFlowCaptureReferenceOperation>().GroupBy(static reference => reference.Id)
             .ToDictionary(static group => group.Key, static group => group.Count());
+        PlanJoinedHandlers(operations, reads);
         foreach (var operation in operations.OfType<IInterpolatedStringOperation>())
         {
             var parts = CSharpOperationSemantics.InterpolationParts(operation);
@@ -299,7 +337,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             // Even bool and char holes, which need no formatting call, are boxed
             // before the next operand on targets that use composite formatting.
             if (LacksInterpolationHandler(operation) ? strings :
-                !NeedsAppendAtCapture(operation, parts, lastHoisted) || strings && !CanPlanStringPrefix(operation, lastHoisted))
+                strings ? !CanPlanStringPrefix(operation, lastHoisted) : !NeedsAppendAtCapture(operation, parts, lastHoisted))
             { continue; }
             for (var index = 0; index < lastHoisted; index++)
             {
@@ -329,6 +367,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (!AllowOpaqueCalls && !ShadowCallSkeleton && CSharpOperationSemantics.StringOnlyInterpolationOperands(operation).IsDefault)
         { return block; }
         var text = new InterpolatedText();
+        if (JoinedPrefix(operation) is { } prefix)
+        {
+            var frozen = _context.ConcatenationOperands(prefix.Id);
+            if (frozen.IsDefault)
+            { return block; }
+            foreach (var part in frozen)
+            {
+                text.Remaining = _factory.Binary(IrBinaryOperator.Subtract,
+                    text.Remaining ?? _factory.Integer(MaximumStringLength), _factory.Length(part));
+            }
+        }
         for (var index = 0; index <= last; index++)
         {
             Spend?.Invoke();
