@@ -486,7 +486,8 @@ internal sealed class TypedProgramSubject : IDisposable
         bool admitsAsync = false,
         LanguageVersion languageVersion = LanguageVersion.CSharp12,
         bool admitsUnknownCalls = false,
-        OptimizationLevel optimization = OptimizationLevel.Release
+        OptimizationLevel optimization = OptimizationLevel.Release,
+        IEnumerable<MetadataReference>? references = null
     )
     {
         ArgumentNullException.ThrowIfNull(additionalSource);
@@ -500,7 +501,7 @@ internal sealed class TypedProgramSubject : IDisposable
         var compilation = CSharpCompilation.Create(
             "TypedSubject",
             [tree],
-            TestMetadataReferences.Platform,
+            references ?? TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: optimization)
         );
         CompilationAssert.NoErrors(compilation);
@@ -588,7 +589,7 @@ internal sealed class TypedProgramSubject : IDisposable
                 && method.Name == "Empty"
                 && method.Arity == 1
                 && method.Parameters.IsEmpty
-                && CSharpOperationSemantics.IsReferenceDomain(method.ReturnType)
+                && CSharpOperationSemantics.IsVectorValue(method.ReturnType)
                 ? new(0, _ => CSharpOperationSemantics.ArrayEmpty(Factory, new RoslynTypeMapper(Factory).GetTypeId(method.ReturnType)))
                 : null;
         }

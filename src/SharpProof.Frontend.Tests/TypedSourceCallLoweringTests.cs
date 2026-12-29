@@ -29,8 +29,6 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("object Target(dynamic x) => x.Member;")]
-    [TestCase("int Target(dynamic x) => (int)x;")]
-    [TestCase("bool Target(dynamic x) => x == null;")]
     [TestCase("object Target(ref dynamic x) => x;")]
     public void RuntimeBindingAndByReferenceDynamicParametersRemainUnsupported(string member)
     {
@@ -61,7 +59,50 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(writes, Has.Exactly(1).Items);
     }
 
+    [TestCase("public readonly record struct Box { public int Value { get; } public Box(int x) { Value=x; } }", "return new Box(6).Value;", 6)]
+    [TestCase(
+        "public readonly record struct Box { public int Value { get; } = 2; public Box(Box source) { Value = Value + source.Value; } }",
+        "return new Box(default(Box)).Value;",
+        2
+    )]
+    [TestCase("public record struct Box { public int Value; public Box(int x) { Value=x; } }", "var x=new Box(3); var y=x; y.Value++; return x.Value*10+y.Value;", 34)]
+    public void RecordStructConstructionPreservesFieldValuesAndCopySemantics(string declaration, string body, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(body);
+
+        using var subject = TypedProgramSubject.Create("int Target() { " + body + " }", declaration);
+        Assert.That(subject.Invoke([]), Is.EqualTo(expected));
+
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+
+        var execution = subject.Execute(lowered, []);
+        Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(execution.ConsumedApproximation, Is.False);
+        Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
+    }
+
     [TestCase("public sealed class Box { public int Value=5; }", "var box=new Box(); return box.Value;", 5)]
+    [TestCase("public sealed record Box { public int Value=5; }", "var box=new Box(); return box.Value;", 5)]
+    [TestCase("public sealed record Box { public int Value=7; public Box() { } }", "var box=new Box(); return box.Value;", 7)]
+    [TestCase(
+        "public sealed record Box { public int Value { get; set; } = 2; public Box() : this(3) { Value *= 4; } private Box(int x) { Value += x; } }",
+        "return new Box().Value;",
+        20
+    )]
+    [TestCase(
+        "public record Root { public int Value = 1; protected Root(int v) { Value += v; } } " +
+        "public sealed record Box : Root { public Box() : base(5) { Value *= 2; } }",
+        "return new Box().Value;",
+        12
+    )]
+    [TestCase(
+        "public sealed record Box { public int Value = 7; public Box(Box other) { Value += 1; } }",
+        "return new Box((Box)null!).Value;",
+        1
+    )]
     [TestCase("public sealed class Box { public int Value=5; public Box() { Value+=2; } }", "var box=new Box(); return box.Value;", 7)]
     [TestCase(
         "public sealed class Box { public int Value=5; public Box() { Value+=2; } }",
@@ -111,7 +152,7 @@ public sealed class TypedSourceCallLoweringTests
     )]
     [TestCase("public sealed class Box { public decimal? Value = 7m; }", "var box=new Box(); return box.Value.HasValue ? 7 : 0;", 7)]
     [TestCase("public sealed class Box<T> { public int Value=7; }", "var box=new Box<int>(); return box.Value;", 7)]
-    [TestCase("public sealed record Box { public int Value=7; public Box() { } }", "var box=new Box(); return box.Value;", 7)]
+    [TestCase("public sealed record Box { public int Value=7; public event System.Action Changed; public Box() { } }", "return new Box().Value;", 7)]
     [TestCase(
         "public sealed partial class Box { public int Value=7; } public sealed partial class Box { }",
         "var box=new Box(); return box.Value;",
@@ -1835,6 +1876,31 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
+    [TestCase("Box<int> Target(int value) => value;")]
+    [TestCase("Box<T> Target<T>(T value) => value;")]
+    [TestCase("Box<int> Target(Input<int> value) => value;")]
+    [TestCase("Box<T> Target<T>(Input<T> value) => value;")]
+    public void ConstructedValueConversionsUseTheCallSiteSignature(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(
+            member,
+            """
+            public readonly struct Input<T> { }
+            public readonly struct Box<T>
+            {
+                public static implicit operator Box<T>(T value) => default;
+                public static implicit operator Box<T>(Input<T> value) => default;
+            }
+            """
+        );
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+    }
+
     [TestCase("B<int> Target(A<int> x) => x;", "", true)]
     [TestCase("B<T> Target<T>(A<T> x) => x;", "", true)]
     [TestCase("B<int> Target(A<int> x) => x;", "static int n = System.Environment.TickCount;", false)]
@@ -1897,7 +1963,8 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("System.Guid Target(System.Guid? x) => x ?? Read(); static System.Guid Read() => default;", true)]
     [TestCase("System.Guid Target(B b) => b?.Read() ?? default; public class B { public System.Guid Read() => default; }", true)]
     [TestCase("System.Guid? Target(System.Guid x) => x;", true)]
-    [TestCase("System.Guid? Target(dynamic x) => x.Read();", false)]
+    [TestCase("System.Guid? Target(dynamic x) => x.Read();", true)]
+    [TestCase("System.Guid? Target(dynamic x) => x.Value;", false)]
     [TestCase("System.Guid? Target(int i) => Read(i++); static System.Guid Read(int i) => default;", true)]
     [TestCase("System.Guid? Target(int[] a) => Read(ref a[0]); static System.Guid Read(ref int n) => default;", false)]
     public void WrappingAnOpaqueStructStillEvaluatesTheOperand(string member, bool admitted)

@@ -128,7 +128,8 @@ internal sealed class NativeExceptionConstraintTests
 
     [TestCase("public static class C { [DoesNotThrow] public static object Target(dynamic node) => node; }")]
     [TestCase("public static class C { [DoesNotThrow] public static object Target(dynamic node) => (object)node; }")]
-    public async Task ReadingADynamicParameterAsObjectCannotThrow(string declaration)
+    [TestCase("public static class C { [DoesNotThrow] public static object Target(object value) { dynamic x = value; return x; } }")]
+    public async Task ReadingDynamicStorageAsObjectCannotThrow(string declaration)
     {
         ArgumentNullException.ThrowIfNull(declaration);
 
@@ -145,6 +146,8 @@ internal sealed class NativeExceptionConstraintTests
     [TestCase("public static class C { [DoesNotThrow] public static object Target(dynamic node) => node.Read(); }")]
     [TestCase("public static class C { [DoesNotThrow] public static dynamic Target(dynamic x) => x + 1; }")]
     [TestCase("public static class C { [DoesNotThrow] public static dynamic Target(dynamic x) => x == null; }")]
+    [TestCase("public static class C { [DoesNotThrow] public static object Target(object value) { dynamic x = value; return x.Member; } }")]
+    [TestCase("public static class C { [DoesNotThrow] public static bool Target(dynamic node) => (bool)node; }")]
     [TestCase("public static class C<T> { [DoesNotThrow] public static int Target(int x) => System.Environment.TickCount; }")]
     public async Task UnsupportedGenericDomainsAndOperationsRemainUnknown(string declaration)
     {

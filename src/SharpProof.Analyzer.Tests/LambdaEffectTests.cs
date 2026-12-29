@@ -37,6 +37,21 @@ public sealed class LambdaEffectTests
         new[] { "SP0002" }
     )]
     [TestCase(
+        "public struct Cell { public int Value; } public static class Subject { public static void Configure() { "
+            + "var f = [EnforcePure] static (ref Cell cell) => cell.Value; } }",
+        new string[0]
+    )]
+    [TestCase(
+        "public struct Cell { public int Value; } public static class Subject { public static void Configure() { "
+            + "var f = [EnforcePure] static (ref Cell cell, Cell replacement) => { cell = replacement; }; } }",
+        new[] { "SP0002" }
+    )]
+    [TestCase(
+        "public struct Cell { public int Value; } public static class Subject { public static void Configure() { "
+            + "var f = [EnforcePure] static (out Cell cell) => { cell = default; }; } }",
+        new[] { "SP0002" }
+    )]
+    [TestCase(
         "public static class Subject { public static void Configure() { var f = [ZeroAllocations] static () => new object(); } }",
         new[] { "SP0045" }
     )]
@@ -56,7 +71,14 @@ public sealed class LambdaEffectTests
         "public sealed class Subject { public int N; public void Configure() { var f = [EnforcePure] (int x) => { this.N = x; }; } }",
         new[] { "SP0002" }
     )]
-    public async Task ASelfContainedLambdaIsAnalyzed(string source, string[] expected)
+    [TestCase("public static class C { public static void M(int k) { var f = [EnforcePure] (int x) => x + k; } }", new string[0])]
+    [TestCase("public static class C { public static void M(int k) { var f = [EnforcePure] async (int x) => x + k; } }", new string[0])]
+    [TestCase("public sealed class C { private int n; public void M(int k) { var f = [EnforcePure] (int x) => x + n + k; } }", new string[0])]
+    [TestCase("public static class C { public static void M(int k) { int n = k; var f = [DoesNotThrow] () => 1 / n; } }", new[] { "SP0046" })]
+    [TestCase("public sealed class C { public int n; public static void M(C o) { var f = [EnforcePure] (int x) => { o.n = x; }; } }", new[] { "SP0002" })]
+    [TestCase("public static class C { public static int State; public static void M(int k) { var f = [EnforcePure] async () => { await System.Threading.Tasks.Task.Yield(); State = k; }; } }", new[] { "SP0002" })]
+    [TestCase("public static class C { public static void M(int[] a) { foreach (int n in a) { var f = [EnforcePure] () => n; } } }", new string[0])]
+    public async Task ALambdaWithBoundInputsIsAnalyzed(string source, string[] expected)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(expected);
@@ -208,13 +230,8 @@ public sealed class LambdaEffectTests
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Advisory:UnsupportedCallable");
     }
 
-    [TestCase("public static class Subject { public static void Configure(int k) { var f = [EnforcePure] (int x) => x + k; } }")]
-    [TestCase("public static class Subject { public static void Configure(int k) { var f = [EnforcePure] async (int x) => x + k; } }")]
     [TestCase(
         "public static class Subject { public static void Configure() { var f = [EnforcePure] async (int x) => { System.Func<int> g = () => x; return g; }; } }"
-    )]
-    [TestCase(
-        "public sealed class Subject { private int n; public void Configure(int k) { var f = [EnforcePure] (int x) => x + n + k; } }"
     )]
     [TestCase(
         "public sealed class Subject { private int n; public void Configure() { var f = [EnforcePure] () => { int Read() => n; return Read(); }; } }"
@@ -228,7 +245,13 @@ public sealed class LambdaEffectTests
     [TestCase(
         "public static class Subject { public static void Configure() { var f = [EnforcePure] (int x) => { System.Func<int> g = () => x; return g(); }; } }"
     )]
-    public async Task ACapturingLambdaStaysIncomplete(string source)
+    [TestCase("public static class C { public static void M(int k) { var f = [EnforcePure] () => k; k++; } }")]
+    [TestCase("public static class C { public static void M(int k) { var f = [EnforcePure] () => k; System.Action a = () => k++; } }")]
+    [TestCase("public static class C { public static void M(int k) { int n = k; var f = [EnforcePure] () => n; System.Action a = () => n++; } }")]
+    [TestCase("public static class C { public static void M(int k) { var f = [EnforcePure] () => k; System.Threading.Interlocked.Increment(ref k); } }")]
+    [TestCase("public static class C { public static void M(int k) { ref int z = ref k; var f = [EnforcePure] () => k; z++; } }")]
+    [TestCase("public static class C { public static void M(int k) { var f = [EnforcePure] () => k; void Edit() { k++; } Edit(); } }")]
+    public async Task ALambdaWithUnmodeledStorageStaysIncomplete(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
 

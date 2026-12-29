@@ -23,7 +23,7 @@ public sealed class UnknownInitializerCallTests
             public static void Fill(int[] values) { values[0] = 1; }
         }
         public class FieldsOnly {
-            private static readonly int s_start = Explicit.One();
+            public static readonly int s_start = Explicit.One();
             public static void Run() { }
             public static int Read() => s_start;
         }
@@ -32,6 +32,7 @@ public sealed class UnknownInitializerCallTests
 
     [TestCase("Explicit.Run(); return 1;")]
     [TestCase("FieldsOnly.Run(); return 1;")]
+    [TestCase("var value = FieldsOnly.s_start; return 1;")]
     [TestCase("var one = Explicit.One(); return 1;")]
     [TestCase("var v = Explicit.AutoValue; return 1;")]
     [TestCase("Explicit.AutoValue = 3; return 1;")]
@@ -49,6 +50,8 @@ public sealed class UnknownInitializerCallTests
     [TestCase("int before = b.Value; Explicit.Run(); return before == b.Value ? 1 : 0;")]
     [TestCase("int before = b.Value; var v = Explicit.AutoValue; return before == b.Value ? 1 : 0;")]
     [TestCase("return Explicit.One();")]
+    [TestCase("return FieldsOnly.s_start;")]
+    [TestCase("int before = b.Value; var value = FieldsOnly.s_start; return before == b.Value ? 1 : 0;")]
     [TestCase("var task = Explicit.RunAsync(); return task == null ? 0 : 1;")]
     [TestCase("int x = 0; Explicit.Invoke(() => x = 1); return x == 0 ? 1 : 0;")]
     [TestCase("var values = new int[1]; Explicit.Fill(values); return values[0] == 0 ? 1 : 0;")]

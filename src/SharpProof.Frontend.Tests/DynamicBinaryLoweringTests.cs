@@ -37,6 +37,24 @@ public sealed class DynamicBinaryLoweringTests
         Assert.That(instructions.OfType<IrThrowInstruction>().Select(static thrown => thrown.ExceptionKind), Does.Contain(IrExceptionKind.Unknown));
     }
 
+    [TestCase("object Target(object input) { dynamic x = input; return x + 1; }")]
+    [TestCase("bool Target(object input) { dynamic x = input; return x == null; }")]
+    [TestCase("bool Target(dynamic x) => x == null;")]
+    [TestCase("void Target(out dynamic result, dynamic value) { result = value + 1; }")]
+    public void BinaryDispatchPreservesEffectsAcrossStorageAndConversions(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        subject.Context.AdmitsReferenceParameters = true;
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single(item =>
+            subject.Factory.GetString(subject.Factory.GetMemberInfo(item.Member).Name) == "opaque-call:dynamic-binary"
+        );
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
     [Test]
     public void LeftOperandIsSavedBeforeTheRightOperandWritesIt()
     {

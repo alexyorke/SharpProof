@@ -480,7 +480,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                     parameter.RefKind is not (RefKind.None or RefKind.In or RefKind.RefReadOnlyParameter) ||
                     !CSharpOperationSemantics.IsValueDomain(parameter.Type)))
             { return null; }
-            return ReadOnlyArguments(creation.Arguments, null, [], allowRefReadOnly: true) is { } metadataReadOnly
+            return ReadOnlyArguments(creation.Arguments, null, []) is { } metadataReadOnly
                 ? _expressions.LowerOpaqueConstruction(creation, block, depth, allowSource: false, readOnly: metadataReadOnly)
                 : null;
         }
@@ -492,16 +492,20 @@ internal sealed partial class RoslynTotalProgramLowerer
             constructor.DeclaringSyntaxReferences.Length != 1 ||
             !HasAdmittedConstructionTypeInitialization(type))
         { return null; }
-        var hasIn = false;
+        var hasReadOnly = false;
         foreach (var parameter in constructor.Parameters)
         {
+            // A statically selected constructor receives dynamic by value as
+            // an object. Runtime overload resolution takes a different path.
+            if (parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic })
+            { continue; }
             if (!CSharpOperationSemantics.IsValueDomain(parameter.Type) ||
-                parameter.RefKind != RefKind.None && (parameter.RefKind != RefKind.In || type.IsRefLikeType))
+                parameter.RefKind != RefKind.None && (!parameter.RefKind.IsReadOnlyParameter() || type.IsRefLikeType))
             { return null; }
-            hasIn |= parameter.RefKind == RefKind.In;
+            hasReadOnly |= parameter.RefKind.IsReadOnlyParameter();
         }
         ImmutableArray<(int Ordinal, IrVarId? Local)> readOnly = default;
-        if (hasIn)
+        if (hasReadOnly)
         {
             if (!OutsideProtectedRegions() || ReadOnlyArguments(creation.Arguments, null, []) is not { } admitted)
             { return null; }
@@ -581,9 +585,10 @@ internal sealed partial class RoslynTotalProgramLowerer
                 ? InlineImplicitConstruction(invocation, constructor.ContainingType, () => receiver, block, depth, _expressions.FreshReceiver)
                 : null;
         }
-        if (receiver == null || !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken) ||
+        if (receiver == null || !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken,
+                allowMetadataBase: _expressions.AllowOpaqueCalls) ||
             baseChain && CSharpOperationSemantics.ConstructorDispatchesOnThis(constructor, _context.Compilation, _cancellationToken) ||
-            !TryConstructionInitializers(constructor, out var initializers))
+            !TryConstructionInitializers(constructor, out var initializers, allowMetadataBase: _expressions.AllowOpaqueCalls))
         { return null; }
         var fresh = _expressions.FreshReceiver;
         return InlineSourceMember(invocation, constructor, null, invocation.Arguments, block, depth,
@@ -737,7 +742,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         var target = _context.Target;
         if (target.MethodKind != MethodKind.Constructor || !IsRootBody())
         { return entry; }
-        if (!TryConstructionInitializers(target, out var initializers, allowSourceBase: true))
+        if (!TryConstructionInitializers(target, out var initializers, allowSourceBase: true, allowMetadataBase: true))
         { throw new RegionIncompleteException(detail: "field initializer inventory"); }
         if (initializers.IsEmpty)
         { return entry; }
@@ -791,12 +796,17 @@ internal sealed partial class RoslynTotalProgramLowerer
     }
 
     private bool TryConstructionInitializers(IMethodSymbol constructor, out ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers,
-        bool allowSourceBase = false)
+        bool allowSourceBase = false, bool allowMetadataBase = false)
     {
         initializers = [];
-        if (CSharpOperationSemantics.IsPlainConstructor(constructor, _cancellationToken, allowSourceBase) ||
+        // A user-defined record copy constructor runs its base call and body without member initializers.
+        if (constructor.OriginalDefinition is { ContainingType: { IsRecord: true, TypeKind: TypeKind.Class } recordType,
+                Parameters.Length: 1 } definition && definition.Parameters[0].RefKind == RefKind.None &&
+            SymbolEqualityComparer.Default.Equals(definition.Parameters[0].Type, recordType))
+        { return true; }
+        if (CSharpOperationSemantics.IsDirectObjectConstructor(constructor, false, _cancellationToken, allowSourceBase, allowMetadataBase) ||
             CSharpOperationSemantics.ChainsToThis(constructor, _cancellationToken) ||
-            !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken))
+            !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken, allowMetadataBase: allowMetadataBase))
         { return true; }
         var type = constructor.ContainingType;
         if (_calls is not { } calls || _context.Compilation is not { } compilation || type.IsGenericType ||
@@ -1041,7 +1051,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                     readOnlyArguments: opaqueConstructor ? unknownConstructorReads : readOnly != null,
                     copyResult: copyResult,
                     sharedReferences: opaqueConstructor && !unknownConstructorReads ? default : sharedArguments, awaited: awaited,
-                    detached: detached, opaqueTask: opaqueTask) &&
+                    detached: detached, opaqueTask: opaqueTask, chainedConstructor: constructedReceiver != null && invocation is IInvocationOperation) &&
                 !(_expressions.AllowOpaqueCalls && writeBack == null && (
                     !opaqueConstructor && !awaited && references == null &&
                     _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null, contractOnly: true,
@@ -1171,7 +1181,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             block = value.Continuation;
             if (!value.Classification.IsExact)
             { return new(marker, block, value.Classification); }
-            argumentBuffer[ordinal] = Bridge(value.Value, _context.Factory.GetVariableInfo(callee.Parameters[ordinal].Entry).Type);
+            argumentBuffer[ordinal] = callee.UsesCallSiteArguments
+                ? value.Value : Bridge(value.Value, _context.Factory.GetVariableInfo(callee.Parameters[ordinal].Entry).Type);
         }
         foreach (var argument in callArguments)
         {
@@ -1191,7 +1202,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 continue;
             }
             if (parameter.RefKind is RefKind.Ref or RefKind.Out && references != null ||
-                parameter.RefKind == RefKind.In && HasLocalReference(readOnly, parameter.Ordinal))
+                parameter.RefKind.IsReadOnlyParameter() && HasLocalReference(readOnly, parameter.Ordinal))
             { continue; }
             if (callee.UsesCallSiteArguments && (parameter.Type.TypeKind == TypeKind.Dynamic || TotalSourceCallSession.IsOmittedNullArray(parameter, argument)))
             {
@@ -1661,21 +1672,20 @@ internal sealed partial class RoslynTotalProgramLowerer
     }
 
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReadOnlyArguments(ImmutableArray<IArgumentOperation> arguments,
-        ImmutableArray<(int Ordinal, IrVarId? Local)>? references, HashSet<int> shared, bool allowRefReadOnly = false)
+        ImmutableArray<(int Ordinal, IrVarId? Local)>? references, HashSet<int> shared)
     {
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         ImmutableArray<(int Ordinal, IrVarId? Local)>.Builder? admitted = null;
         foreach (var argument in arguments)
         {
-            if (argument.Parameter is not { } parameter ||
-                parameter.RefKind != RefKind.In && !(allowRefReadOnly && parameter.RefKind == RefKind.RefReadOnlyParameter))
+            if (argument.Parameter is not { } parameter || !parameter.RefKind.IsReadOnlyParameter())
             { continue; }
             switch (argument.Value)
             {
                 case ILocalReferenceOperation or IParameterReferenceOperation:
                     var owned = (argument.Value as IParameterReferenceOperation)?.Parameter;
                     var sharing = owned is { RefKind: not RefKind.None };
-                    if (sharing && !(owned!.RefKind == RefKind.In && _context.OwnsParameter(owned) || _context.IsCallerStorageReference(owned)) ||
+                    if (sharing && !(owned!.RefKind.IsReadOnlyParameter() && _context.OwnsParameter(owned) || _context.IsCallerStorageReference(owned)) ||
                         !_expressions.TryReferenceArgumentStorage(argument.Value, out var storage) ||
                         references?.Any(reference => reference.Local == storage) == true ||
                         sharing && admitted?.Any(other => other.Local == storage) == true)
@@ -1803,7 +1813,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         };
         if (namedSymbol is IParameterSymbol caller && _context.IsCallerStorageReference(caller))
         { return false; }
-        if (namedSymbol is IParameterSymbol { RefKind: RefKind.In })
+        if (namedSymbol is IParameterSymbol readOnly && readOnly.RefKind.IsReadOnlyParameter())
         { return false; }
         var copied = _expressions.IsCopiedStructReceiver(instance);
         copies = copied && (mutating || !_expressions.IsImplicitThis(instance));
@@ -1854,7 +1864,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         return root is IFieldReferenceOperation { Field.RefKind: RefKind.None } or IArrayElementReferenceOperation ||
             _expressions.IsImplicitThis(root) ||
-            root is IParameterReferenceOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out or RefKind.In } ||
+            root is IParameterReferenceOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out or RefKind.In or RefKind.RefReadOnlyParameter } ||
             _expressions.IsCopiedStructReceiver(root);
     }
 

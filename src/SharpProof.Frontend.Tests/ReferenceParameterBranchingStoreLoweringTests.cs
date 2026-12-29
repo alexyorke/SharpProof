@@ -8,6 +8,35 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class ReferenceParameterBranchingStoreLoweringTests
 {
+    [TestCase("void Target(out dynamic result) { result = null; }")]
+    [TestCase("void Target(out dynamic result, object value) { result = value; }")]
+    [TestCase("void Target(out dynamic result, string value) { result = value; }")]
+    [TestCase("object Target(out dynamic result, object value) { result = value; return result; }")]
+    [TestCase("bool Target(out dynamic result, object value) { result = null; if (value == null) return false; result = value; return true; }")]
+    public void DynamicOutputStoresAnObjectInCallerStorage(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.Context.HasScalarSignature, Is.False);
+        subject.Context.AdmitsReferenceParameters = true;
+
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrWriteInstruction>().Any(write => write.Region == IrWriteRegion.Parameter), Is.True);
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+    }
+
+    [TestCase("void Target(ref dynamic result) { result = null; }")]
+    public void DynamicOutputDoesNotAdmitRefInputs(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        subject.Context.AdmitsReferenceParameters = true;
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     [TestCase("int Target(bool h, out int y) { y = h ? 1 : 2; return y; }", "true 0")]
     [TestCase("int Target(bool h, out int y) { y = h ? 1 : 2; return y; }", "false 0")]
     [TestCase("int Target(bool a, bool b, out bool r) { r = a && b; return r ? 1 : 0; }", "true true false")]
@@ -89,10 +118,12 @@ public sealed class ReferenceParameterBranchingStoreLoweringTests
         }
     }
 
-    [Test]
-    public void AStoreOfABranchingValueToAReferenceParameterIsAWriteTheCallerSees()
+    [TestCase("int Target(bool h, ref int a, ref int b) { a = h ? 1 : 2; return b; }")]
+    [TestCase("void Target(out dynamic a, ref object b) { a = null; }")]
+    public void AReferenceStoreIsVisibleToTheCallerAndInvalidatesPossibleAliases(string member)
     {
-        using var subject = TypedProgramSubject.Create("int Target(bool h, ref int a, ref int b) { a = h ? 1 : 2; return b; }");
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
         subject.Context.AdmitsReferenceParameters = true;
         var lowered = subject.Lower();
 

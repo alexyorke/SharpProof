@@ -167,7 +167,7 @@ internal static class TotalBodyLowering
         {
             "M:System.Math.Abs(System.Int32)" =>
                 new TotalScalarCallModel(1, arguments => arguments.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(arguments)) : (CSharpOperationSemantics.Int32MathAbs(factory, arguments[0])), exceptionResourceEffects: true),
-            "M:System.Array.Empty``1" when CSharpOperationSemantics.IsReferenceDomain(method.ReturnType) =>
+            "M:System.Array.Empty``1" when CSharpOperationSemantics.IsVectorValue(method.ReturnType) =>
                 new TotalScalarCallModel(0, _ => CSharpOperationSemantics.ArrayEmpty(factory,
                     new RoslynTypeMapper(factory).GetTypeId(method.ReturnType)), effects: IrOpaqueCallEffects.Allocates),
             "M:System.String.Concat(System.String,System.String)" =>

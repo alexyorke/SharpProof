@@ -17,6 +17,11 @@ public sealed class ValueChangingConversionTests
     [TestCase("[DoesNotThrow] public static int M(double x) { try { return checked((int)x); } catch (OverflowException) { return 0; } }")]
     [TestCase("public static bool M(double x) { Contract.Ensures(Contract.Result<bool>()); var y = (byte)x; return y <= 255; }")]
     [TestCase("[DoesNotThrow] public static bool M(nint x, nint y) => x < y;")]
+    [TestCase("[DoesNotThrow] public static long M(nint x) => checked((long)x);")]
+    [TestCase("[DoesNotThrow] public static ulong M(nuint x) => checked((ulong)x);")]
+    [TestCase("[DoesNotThrow] public static int M(nint x) { try { return checked((int)x); } catch (OverflowException) { return 0; } }")]
+    [TestCase("[DoesNotThrow] public static nuint M(uint x) => checked((nuint)x);")]
+    [TestCase("[EnforcePure] public static ulong M(nint x) => unchecked((ulong)x);")]
     [TestCase("[EnforcePure] public static bool M(nuint x, nuint y) => x >= y;")]
     [TestCase("[ZeroAllocations] public static bool M(nint x, nint y) => x <= y;")]
     [TestCase(
@@ -39,6 +44,10 @@ public sealed class ValueChangingConversionTests
         "public static int M(double x, bool c) { Contract.Ensures(Contract.Result<int>() == 1); return Get(x, c); } private static int Get(double x, bool c) { if (c) { return (int)x; } return 1; }"
     )]
     [TestCase("[DoesNotThrow] public static int M(double x) { return checked((int)x); }")]
+    [TestCase("[DoesNotThrow] public static int M(nint x) => checked((int)x);")]
+    [TestCase("[DoesNotThrow] public static nuint M(long x) => checked((nuint)x);")]
+    [TestCase("[DoesNotThrow] public static long M(nuint x) => checked((long)x);")]
+    [TestCase("public static long M(nint x) { Contract.Ensures(Contract.Result<long>() == 0); return (long)x; }")]
     [TestCase("[DoesNotThrow] public static int M(decimal x) { return unchecked((int)x); }")]
     [TestCase("[DoesNotThrow] public static decimal M(double x) { return (decimal)x; }")]
     public async Task ClaimsThatDependOnTheResultAreNotProven(string member)
