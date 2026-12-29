@@ -115,6 +115,20 @@ public sealed class ExtensionBlockRootTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), claim.Reason.ToString());
     }
 
+    [TestCase("Task")]
+    [TestCase("ValueTask")]
+    public async Task AwaitedExtensionCallsInvalidatePriorFieldFacts(string task)
+    {
+        var claim = await VerifyAsync(
+            "Box b",
+            "public async System.Threading.Tasks." + task + "<int> WriteAsync() { await System.Threading.Tasks.Task.Yield(); return ++b.N; } "
+                + "public async System.Threading.Tasks.Task<int> ReadAsync() { Contract.Requires(b != null && b.N == 0); "
+                + "Contract.Ensures(b.N == 0); return await b.WriteAsync().ConfigureAwait(false); }"
+        );
+
+        Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
+    }
+
     [Test]
     public async Task CounterexampleNamesIncludeTheReceiverAfterExplicitParameters()
     {
