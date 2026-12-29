@@ -6,7 +6,7 @@ internal static partial class CSharpOperationSemantics
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         return method is { IsStatic: true, Name: "ToInt64", Arity: 0, Parameters.Length: 1 } &&
-            method.ContainingType.GetDocumentationCommentId() == "T:System.Convert" &&
+            method.ContainingType is { MetadataName: "Convert", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } &&
             IsFrameworkCollectionMember(method) && method.ReturnType.SpecialType == SpecialType.System_Int64 &&
             method.Parameters[0].RefKind == RefKind.None &&
             (method.Parameters[0].Type.SpecialType == SpecialType.System_Boolean ||
