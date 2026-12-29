@@ -158,7 +158,7 @@ public sealed class OssAuditDumpReaderTests
             TestContext.CurrentContext.CancellationToken
         );
 
-        Assert.ThrowsAsync<InvalidDataException>(async () => await OssAudit.ReadDumpAsync(path, TestContext.CurrentContext.CancellationToken));
+        await Assert.ThrowsAsync<InvalidDataException>(async () => await OssAudit.ReadDumpAsync(path, TestContext.CurrentContext.CancellationToken));
     }
 
     [Test]
@@ -188,7 +188,7 @@ public sealed class OssAuditDumpReaderTests
         var path = Path.Combine(directory.FullName, "project.txt");
         await File.WriteAllTextAsync(path, text, TestContext.CurrentContext.CancellationToken);
 
-        Assert.ThrowsAsync<InvalidDataException>(async () => await OssAudit.ReadDumpAsync(path, TestContext.CurrentContext.CancellationToken));
+        await Assert.ThrowsAsync<InvalidDataException>(async () => await OssAudit.ReadDumpAsync(path, TestContext.CurrentContext.CancellationToken));
     }
 
     [Test]

@@ -61,7 +61,7 @@ public sealed class UnknownConstructorInStructLoweringTests
     }
 
     [Test]
-    public void ADirectConstructorFallsBackToAnUnknownCallForInStruct()
+    public void ADirectConstructorExpandsWithAnInStruct()
     {
         using var subject = TypedProgramSubject.Create(
             "object Target(S s) => new P(in s);",
@@ -79,7 +79,7 @@ public sealed class UnknownConstructorInStructLoweringTests
                     opaqueCalls: false
                 )
                 .IsExact,
-            Is.False
+            Is.True
         );
 
         var lowering = Lower(subject);
@@ -87,7 +87,7 @@ public sealed class UnknownConstructorInStructLoweringTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(
             lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(),
-            Has.Exactly(1).Items
+            Is.Empty
         );
     }
 
