@@ -128,6 +128,7 @@ internal static partial class CSharpOperationSemantics
             ILocalReferenceOperation local => IsJaggedPatternLocal(local.Local) || IsNestedVectorLocal(local.Local),
             IConversionOperation conversion => IsJaggedObjectCast(conversion),
             IInvocationOperation invocation => HasJaggedReturn(invocation.TargetMethod),
+            IPropertyReferenceOperation property => property.Property.GetMethod is { } getter && HasJaggedReturn(getter),
             _ => false
         };
     }

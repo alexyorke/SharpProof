@@ -1879,9 +1879,16 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (parameter.RefKind is RefKind.Ref or RefKind.Out && references != null ||
                 parameter.RefKind.IsReadOnlyParameter() && HasLocalReference(readOnly, parameter.Ordinal))
             { continue; }
-            if (callee.UsesCallSiteArguments && (parameter.Type.TypeKind == TypeKind.Dynamic || TotalSourceCallSession.IsOmittedNullArray(parameter, argument)))
+            if (TotalSourceCallSession.IsOmittedNullDynamic(parameter, argument))
             {
                 argumentBuffer[parameter.Ordinal] = _context.Factory.Null(_context.Factory.ObjectType);
+                continue;
+            }
+            if (TotalSourceCallSession.IsOmittedNullArray(parameter, argument))
+            {
+                argumentBuffer[parameter.Ordinal] = _context.Factory.Null(callee.UsesCallSiteArguments
+                    ? _context.Factory.ObjectType
+                    : _context.Factory.GetVariableInfo(callee.Parameters[parameter.Ordinal].Entry).Type);
                 continue;
             }
             if (TotalSourceCallSession.IsEmptyParamsArray(argument))
@@ -1909,9 +1916,11 @@ internal sealed partial class RoslynTotalProgramLowerer
             var explicitReferenceArray = method.MethodKind is MethodKind.Ordinary or MethodKind.Constructor &&
                 parameter.Type is IArrayTypeSymbol { IsSZArray: true } &&
                 argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation or ICollectionExpressionOperation };
+            var explicitNestedVectorArray = graph != null && CSharpOperationSemantics.IsJaggedArrayInput(parameter) &&
+                argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation };
             var value = (callee.SourceCallPreconditions.IsEmpty &&
-                (graph == null && (!parameter.IsParams || argument.ArgumentKind == ArgumentKind.Explicit) || explicitReferenceArray)
-                ? _expressions.TryLowerReferenceArrayArgument(argument, block, depth + 1)
+                (graph == null && (!parameter.IsParams || argument.ArgumentKind == ArgumentKind.Explicit) || explicitReferenceArray || explicitNestedVectorArray)
+                ? _expressions.TryLowerReferenceArrayArgument(argument, block, depth + 1, allowNestedVector: explicitNestedVectorArray)
                 : null) ?? _expressions.LowerReceiverValue(argument.Value, block, depth + 1);
             block = value.Continuation;
             if (!value.Classification.IsExact)

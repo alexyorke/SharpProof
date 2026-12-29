@@ -505,7 +505,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             IsTryCast: false, OperatorMethod: null,
             Conversion: { Exists: true, IsIdentity: false, IsImplicit: true, IsReference: false, IsUserDefined: false },
-            Type: { IsReferenceType: true, TypeKind: TypeKind.Class or TypeKind.Interface } target,
+            Type: { IsReferenceType: true, TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Dynamic } target,
             Operand.Type: { IsReferenceType: false, IsRefLikeType: false } source
         } && (source is not ITypeParameterSymbol || conversion.IsImplicit && conversion.Parent is IArgumentOperation) &&
             CSharpOperationSemantics.IsOpaqueDomain(source) &&
