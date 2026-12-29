@@ -24,25 +24,35 @@ work=$(mktemp -d /tmp/hm-inference.XXXXXX)
 tar --exclude=bin --exclude=obj -cf - .editorconfig Directory.Build.props Directory.Packages.props global.json \
   SharpProof.HmInference.slnx src/Shared src/SharpProof.HmInference* | tar -C "$work" -xf -
 cd "$work"
-say "restore and build"
-{ dotnet restore SharpProof.HmInference.slnx --locked-mode && dotnet build SharpProof.HmInference.slnx --no-restore -warnaserror; } > "$logs/build.log" 2>&1 || {
+say "restore, build and pack"
+{ dotnet restore SharpProof.HmInference.slnx --locked-mode \
+  && dotnet build SharpProof.HmInference.slnx --no-restore -warnaserror \
+  && dotnet pack src/SharpProof.HmInference.CodeFixes --no-build -c Debug -p:RepositoryCommit="$SHARPPROOF_HM_SOURCE_COMMIT" -o packages; } > "$logs/build.log" 2>&1 || {
   grep -E ' (error|warning) ' "$logs/build.log" | sort -u | head -45
   exit 1
 }
 here=src/SharpProof.HmInference
 output=$here/bin/Debug/net10.0/SharpProof.HmInference.dll
+packages=$PWD/packages
+version=$(basename "$packages"/SharpProof.HmInference.*.nupkg .nupkg)
+version=${version#SharpProof.HmInference.}
 
 checks=(package samples hm-samples)
-self_tests=12
+self_tests=42
 for (( i = 1; i <= self_tests; i++ )); do checks+=("self-test-$i"); done
 for script in "$here"/verify-*.sh; do
   name=$(basename "$script" .sh)
   name=${name#verify-}
-  [[ $name == package || $name == performance ]] || checks+=("$name")
+  [[ $name == package || $name == performance ]] && continue
+  checks+=("$name")
+  # Scripts that accept a package source also check the packed analyzer.
+  if grep -qF '"$#" -eq 3' "$script"; then checks+=("package-$name"); fi
 done
 run_check() {
   case $1 in
     samples | hm-samples) dotnet "$output" "--$1" ;;
+    package) bash "$here/verify-package.sh" "$output" "$packages" ;;
+    package-*) bash "$here/verify-${1#package-}.sh" "$output" "$packages" "$version" ;;
     self-test-*) dotnet "$output" --self-test "${1#self-test-}/$self_tests" ;;
     *) bash "$here/verify-$1.sh" "$output" ;;
   esac
