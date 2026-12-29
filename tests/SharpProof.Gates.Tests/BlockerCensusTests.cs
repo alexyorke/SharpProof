@@ -1060,7 +1060,7 @@ public sealed class BlockerCensusTests
         var compilation = CSharpCompilation.Create(
             "StableLambdaAudit",
             [tree],
-            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
+            TrustedPlatformAssemblyPaths.References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
         Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
@@ -1742,7 +1742,7 @@ public sealed class BlockerCensusTests
                     cancellationToken: TestContext.CurrentContext.CancellationToken
                 ),
             ],
-            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
+            TrustedPlatformAssemblyPaths.References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
         );
         var declaration = compilation
@@ -2030,10 +2030,9 @@ public sealed class BlockerCensusTests
         var compilation = CSharpCompilation.Create(
             "FinalizerCensus",
             [tree],
-            TrustedPlatformAssemblyPaths
-                .Get()
-                .Select(static path => MetadataReference.CreateFromFile(path))
-                .Append(MetadataReference.CreateFromFile(typeof(SharpProof.Attributes.Contract).Assembly.Location)),
+            TrustedPlatformAssemblyPaths.References.Append(
+                MetadataReference.CreateFromFile(typeof(SharpProof.Attributes.Contract).Assembly.Location)
+            ),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
         var finalizer = (await tree.GetRootAsync(token))
@@ -2145,7 +2144,7 @@ public sealed class BlockerCensusTests
         var compilation = CSharpCompilation.Create(
             "census",
             [tree],
-            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
+            TrustedPlatformAssemblyPaths.References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
         var declaration = (await tree.GetRootAsync(token)).DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single();
@@ -2195,7 +2194,7 @@ public sealed class BlockerCensusTests
         var compilation = CSharpCompilation.Create(
             "census",
             [tree],
-            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
+            TrustedPlatformAssemblyPaths.References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
@@ -2229,7 +2228,7 @@ public sealed class BlockerCensusTests
         var compilation = CSharpCompilation.Create(
             "derived",
             [CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.CurrentContext.CancellationToken)],
-            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
+            TrustedPlatformAssemblyPaths.References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
         var constructors = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken)
@@ -2291,7 +2290,7 @@ public sealed class BlockerCensusTests
         var compilation = CSharpCompilation.Create(
             "census",
             [CSharpSyntaxTree.ParseText(source, cancellationToken: cancellationToken)],
-            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
+            TrustedPlatformAssemblyPaths.References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
         );
 
@@ -2740,7 +2739,7 @@ public sealed class BlockerCensusTests
         var compilation = CSharpCompilation.Create(
             "census",
             [CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.CurrentContext.CancellationToken)],
-            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
+            TrustedPlatformAssemblyPaths.References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
         );
         var declaration = (await compilation.SyntaxTrees[0].GetRootAsync(TestContext.CurrentContext.CancellationToken))
@@ -3119,7 +3118,7 @@ public sealed class BlockerCensusTests
         var compilation = CSharpCompilation.Create(
             "primary",
             [CSharpSyntaxTree.ParseText(source, cancellationToken: token)],
-            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
+            TrustedPlatformAssemblyPaths.References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
         );
         var constructors = BlockerCensus.NonMethodEntries(compilation, token).Where(static entry => entry.Kind == "constructor").ToArray();
@@ -3279,7 +3278,7 @@ public sealed class BlockerCensusTests
         var compilation = CSharpCompilation.Create(
             "census",
             [CSharpSyntaxTree.ParseText(source, cancellationToken: cancellationToken)],
-            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
+            TrustedPlatformAssemblyPaths.References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
         );
 
@@ -3435,7 +3434,7 @@ public sealed class BlockerCensusTests
         var compilation = CSharpCompilation.Create(
             "ctor-this",
             [CSharpSyntaxTree.ParseText(source, cancellationToken: token)],
-            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
+            TrustedPlatformAssemblyPaths.References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
         );
         var constructors = BlockerCensus.NonMethodEntries(compilation, token).Where(static entry => entry.Kind == "constructor").ToArray();
