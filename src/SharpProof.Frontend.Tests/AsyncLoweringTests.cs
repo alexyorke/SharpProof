@@ -82,11 +82,14 @@ public sealed class AsyncLoweringTests
     }
 
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) => value;")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => value;")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) { await System.Threading.Tasks.Task.Yield(); return value; }")]
     [TestCase(
         "async System.Threading.Tasks.ValueTask<dynamic> Target(string text) { await System.Threading.Tasks.Task.Yield(); return text; }"
     )]
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target() => null;")]
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target() => 1;")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) { dynamic x = value; return (string)x; }")]
     [TestCase(
         "async System.Threading.Tasks.Task<dynamic> Target(string text) { var result = System.Text.Json.JsonSerializer.Deserialize<dynamic>(text, options: null); return result; }"
     )]
@@ -126,8 +129,8 @@ public sealed class AsyncLoweringTests
         "async System.Threading.Tasks.Task<dynamic> Target(object value) { dynamic command = value; await Commands.Execute(command); return null; } static class Commands { public static System.Threading.Tasks.Task Execute(object input) => System.Threading.Tasks.Task.CompletedTask; }"
     )]
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) { dynamic x = value; return x + 1; }")]
-    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) { dynamic x = value; return (string)x; }")]
-    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => value;")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => value.Read();")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => value + 1;")]
     [TestCase(
         "async System.Threading.Tasks.Task<dynamic> Target(object value) => await Read(value); static async System.Threading.Tasks.Task<dynamic> Read(object value) => value;"
     )]
@@ -507,8 +510,9 @@ public sealed class AsyncLoweringTests
     )]
     [TestCase("dynamic command = value; await Commands.Execute(command).ConfigureAwait(false);", true, false)]
     [TestCase("dynamic command = value; await command.Execute();", true, false)]
-    [TestCase("dynamic command = value; await Commands.Execute((string)command);", true, false)]
-    public void AnAwaitedStaticCommandUsesDynamicObjectStorage(string body, bool opaque, bool exact, string additionalMember = "")
+    [TestCase("dynamic command = value; await Commands.Execute((string)command);", true, true, "", true)]
+    public void AnAwaitedStaticCommandUsesDynamicObjectStorage(
+        string body, bool opaque, bool exact, string additionalMember = "", bool convertsArgument = false)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(additionalMember);
@@ -531,7 +535,11 @@ public sealed class AsyncLoweringTests
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: opaque);
 
         Assert.That(lowering.IsExact, Is.EqualTo(exact), string.Join(", ", lowering.Abstentions.Select(static item => item.Reason)));
-        if (lowering.IsExact)
+        if (convertsArgument)
+        {
+            Assert.That(OpaqueMembers(subject, lowering), Does.Contain("dynamic-conversion").And.Not.Contain("dynamic-dispatch"));
+        }
+        else if (lowering.IsExact)
         {
             Assert.That(OpaqueMembers(subject, lowering), Does.Contain("dynamic-dispatch").And.Contain("await"));
         }

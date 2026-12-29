@@ -143,6 +143,7 @@ internal sealed class NativeExceptionConstraintTests
     }
 
     [TestCase("public static class C { [DoesNotThrow] public static object Target(dynamic node) => node.Read(); }")]
+    [TestCase("public static class C { [DoesNotThrow] public static bool Target(dynamic node) => (bool)node; }")]
     [TestCase("public static class C<T> { [DoesNotThrow] public static int Target(int x) => System.Environment.TickCount; }")]
     public async Task UnsupportedGenericDomainsAndOperationsRemainUnknown(string declaration)
     {
