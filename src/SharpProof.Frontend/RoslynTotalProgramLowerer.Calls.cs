@@ -332,6 +332,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         var opaqueConstructor = false;
         if (!directConstructor && !canCallOpaque || opaqueStruct && !(creation.Initializer?.Initializers ?? []).IsEmpty)
         { return null; }
+        var hasGeneralInitializer = false;
         foreach (var initializer in creation.Initializer?.Initializers ?? [])
         {
             SpendRegion();
@@ -340,7 +341,13 @@ internal sealed partial class RoslynTotalProgramLowerer
                     IsRef: false, Target: IFieldReferenceOperation
                     { Field.IsStatic: false, Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver } }
                 })
-            { return null; }
+            {
+                if (!_expressions.AllowOpaqueCalls || !InRootConstructionInitializer() ||
+                    creation.Type?.IsReferenceType != true)
+                { return null; }
+                hasGeneralInitializer = true;
+                break;
+            }
         }
         ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers = [];
         if (opaqueStruct || unknownInitializerConstructor)
@@ -405,6 +412,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         TotalBodyValue Complete(IrBlockId current)
         {
             RepositoryParameterGuard.ThrowIfInvalid(current.IsDefault, nameof(current));
+            if (hasGeneralInitializer && creation.Initializer != null)
+            { return _expressions.LowerObjectInitializer(creation.Initializer, created!, current, depth); }
             foreach (var initializer in creation.Initializer?.Initializers ?? [])
             {
                 SpendRegion();
@@ -484,12 +493,14 @@ internal sealed partial class RoslynTotalProgramLowerer
     private TotalBodyValue? LowerOpaqueConstructionFallback(IObjectCreationOperation creation, IMethodSymbol constructor,
         IrBlockId block, int depth)
     {
-        if (!_expressions.AllowOpaqueCalls || creation.Initializer is { Initializers.IsEmpty: false } ||
+        var hasObjectInitializer = creation.Initializer is { Initializers.IsEmpty: false };
+        if (!_expressions.AllowOpaqueCalls ||
+            hasObjectInitializer && (!InRootConstructionInitializer() || creation.Type?.IsReferenceType != true) ||
             creation.Type is not INamedTypeSymbol type)
         { return null; }
         if (constructor.DeclaringSyntaxReferences.IsEmpty)
         {
-            if (!type.DeclaringSyntaxReferences.IsEmpty || type.IsRefLikeType ||
+            if (hasObjectInitializer || !type.DeclaringSyntaxReferences.IsEmpty || type.IsRefLikeType ||
                 type.TypeKind == TypeKind.Struct && !CSharpOperationSemantics.IsOpaqueStructCreation(creation) ||
                 !OutsideProtectedRegions() || _expressions.MetadataCallee?.Invoke(constructor) != null ||
                 !constructor.Parameters.Any(static parameter => parameter.RefKind is RefKind.In or RefKind.RefReadOnlyParameter) ||
@@ -530,7 +541,11 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         if (!_calls.HasNoPreconditions(_context, constructor))
         { return null; }
-        return _expressions.LowerOpaqueConstruction(creation, block, depth, allowSource: true, readOnly: readOnly);
+        var created = _expressions.LowerOpaqueConstruction(creation, block, depth, allowSource: true, readOnly: readOnly,
+            ignoreInitializer: hasObjectInitializer);
+        if (created is not { Classification.IsExact: true } constructed || !hasObjectInitializer)
+        { return created; }
+        return _expressions.LowerObjectInitializer(creation.Initializer!, constructed.Value, constructed.Continuation, depth);
     }
 
     private bool AdmitsSourceCollectionConstruction(IMethodSymbol constructor)
@@ -780,7 +795,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return LowerStaticInitializers(target.ContainingType, entry); }
         if (target.MethodKind != MethodKind.Constructor || !IsRootBody())
         { return entry; }
-        if (!TryConstructionInitializers(target, out var initializers, allowMetadataBase: true))
+        if (!TryConstructionInitializers(target, out var initializers, allowMetadataBase: true, allowRootInventory: true))
         { throw new RegionIncompleteException(detail: "field initializer inventory"); }
         if (initializers.IsEmpty)
         { return entry; }
@@ -792,7 +807,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         // Only the first initializer of a root class constructor can lead.
         else if (_calls?.UnknownInitializerCalls == true)
         { _expressions.LeadingInitialization = LeadingInitialization(initializers[0].Value); }
-        return StoreConstructionInitializers(initializers, receiver, entry, 0, _expressions.FreshReceiver);
+        return StoreConstructionInitializers(initializers, receiver, entry, 0, _expressions.FreshReceiver, isRootInitializer: true);
     }
 
     private IrBlockId LowerStaticInitializers(INamedTypeSymbol owner, IrBlockId block)
@@ -810,21 +825,29 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (!TryConstructionInitializerValue(owner, candidate, _cancellationToken, out var initializer) ||
                 !CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(initializer.Field))
             { throw new RegionIncompleteException(detail: "static initializer storage"); }
-            var value = LowerConstructionValue(initializer.Value, block, 0);
+            var value = LowerConstructionValue(initializer.Value, block, 0, isRootInitializer: true);
             block = value.Continuation;
             _builder.Write(block, _context.Site(initializer.Value), IrWriteRegion.Static);
         }
         return block;
     }
 
-    private TotalBodyValue LowerConstructionValue(IOperation initializer, IrBlockId current, int depth)
+    private TotalBodyValue LowerConstructionValue(IOperation initializer, IrBlockId current, int depth, bool isRootInitializer = false)
     {
-        _constructionInitializers++;
+        if (isRootInitializer)
+        { _rootConstructionInitializers++; }
+        else
+        { _constructionInitializers++; }
         TotalBodyValue lowered;
         try
         { lowered = _expressions.LowerBodyValue(initializer, current, depth + 1); }
         finally
-        { _constructionInitializers--; }
+        {
+            if (isRootInitializer)
+            { _rootConstructionInitializers--; }
+            else
+            { _constructionInitializers--; }
+        }
         if (!lowered.Classification.IsExact)
         { throw new RegionIncompleteException(detail: "field initializer " + lowered.Classification.Abstention); }
         return lowered;
@@ -848,14 +871,14 @@ internal sealed partial class RoslynTotalProgramLowerer
     }
 
     private IrBlockId StoreConstructionInitializers(ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers, IrTerm receiver,
-        IrBlockId current, int depth, bool fresh)
+        IrBlockId current, int depth, bool fresh, bool isRootInitializer = false)
     {
         RepositoryParameterGuard.ThrowIfInvalid(current.IsDefault, nameof(current));
         receiver = RepositoryParameterGuard.NotNull(receiver, nameof(receiver));
         foreach (var (field, initializer) in initializers)
         {
             SpendRegion();
-            var lowered = LowerConstructionValue(initializer, current, depth);
+            var lowered = LowerConstructionValue(initializer, current, depth, isRootInitializer);
             if (!_expressions.StoreInitializer(field, receiver, initializer, lowered.Value, lowered.Continuation, fresh: fresh))
             { throw new RegionIncompleteException(detail: "field initializer store"); }
             current = lowered.Continuation;
@@ -864,7 +887,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     }
 
     private bool TryConstructionInitializers(IMethodSymbol constructor, out ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers,
-        bool allowMetadataBase = false)
+        bool allowMetadataBase = false, bool allowRootInventory = false)
     {
         initializers = [];
         // A user-defined record copy constructor runs its base call and body without member initializers.
@@ -890,23 +913,82 @@ internal sealed partial class RoslynTotalProgramLowerer
         IEnumerable<(bool IsField, IOperation? Operation, IPropertySymbol? Property)> Harvest()
         {
             // C# defines initializer order within a part, but leaves the
-            // relative order of different parts unspecified.
-            var sawInitializers = false;
+            // relative order of different parts unspecified. Allow multiple
+            // parts when at most one part has non-constant/non-default initializers,
+            // since pure constant/default stores to distinct fields commute.
+            if (type.DeclaringSyntaxReferences.Length == 1)
+            {
+                if (type.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax single ||
+                    !compilation.ContainsSyntaxTree(single.SyntaxTree))
+                { throw new ConstructionInitializerHarvestRejectedException(); }
+                foreach (var candidate in HarvestPart(single))
+                { yield return candidate; }
+                yield break;
+            }
+            List<(bool IsField, IOperation? Operation, IPropertySymbol? Property)>? effectfulPart = null;
+            List<(bool IsField, IOperation? Operation, IPropertySymbol? Property)>? pureParts = null;
             foreach (var reference in type.DeclaringSyntaxReferences)
             {
-                if (type.DeclaringSyntaxReferences.Length > 1 && !calls.Spend() ||
+                if (!calls.Spend() ||
                     reference.GetSyntax(_cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration ||
                     !compilation.ContainsSyntaxTree(declaration.SyntaxTree))
                 { throw new ConstructionInitializerHarvestRejectedException(); }
-                var anotherPartHasInitializers = sawInitializers;
+                List<(bool IsField, IOperation? Operation, IPropertySymbol? Property)>? part = null;
+                var partEffectful = false;
                 foreach (var candidate in HarvestPart(declaration))
                 {
-                    if (anotherPartHasInitializers)
+                    part ??= [];
+                    part.Add(candidate);
+                    if (!IsOrderIndependentInitializer(candidate.Operation))
+                    { partEffectful = true; }
+                }
+                if (part == null)
+                { continue; }
+                if (!allowRootInventory)
+                {
+                    if (effectfulPart != null)
                     { throw new ConstructionInitializerHarvestRejectedException(); }
-                    sawInitializers = true;
-                    yield return candidate;
+                    effectfulPart = part;
+                }
+                else if (partEffectful)
+                {
+                    if (effectfulPart != null)
+                    { throw new ConstructionInitializerHarvestRejectedException(); }
+                    effectfulPart = part;
+                }
+                else
+                {
+                    pureParts ??= [];
+                    pureParts.AddRange(part);
                 }
             }
+            if (effectfulPart != null)
+            {
+                foreach (var candidate in effectfulPart)
+                { yield return candidate; }
+            }
+            if (pureParts != null)
+            {
+                foreach (var candidate in pureParts)
+                { yield return candidate; }
+            }
+        }
+
+        static bool IsOrderIndependentInitializer(IOperation? operation)
+        {
+            var value = operation switch
+            {
+                IFieldInitializerOperation { InitializedFields.Length: 1 } field => field.Value,
+                IPropertyInitializerOperation property => property.Value,
+                _ => null
+            };
+            while (value is IConversionOperation
+                {
+                    OperatorMethod: null, IsTryCast: false, IsChecked: false,
+                    Conversion: { Exists: true, IsImplicit: true, IsUserDefined: false }
+                } conversion && !Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(conversion).IsBoxing)
+            { value = conversion.Operand; }
+            return value is IDefaultValueOperation || value?.ConstantValue.HasValue == true;
         }
 
         IEnumerable<(bool IsField, IOperation? Operation, IPropertySymbol? Property)> HarvestPart(
@@ -942,8 +1024,13 @@ internal sealed partial class RoslynTotalProgramLowerer
                 {
                     foreach (var variable in eventField.Declaration.Variables)
                     {
-                        if (!calls.Spend() || variable.Initializer != null)
+                        if (!calls.Spend())
                         { throw new ConstructionInitializerHarvestRejectedException(); }
+                        if (variable.Initializer == null)
+                        { continue; }
+                        if (!allowRootInventory)
+                        { throw new ConstructionInitializerHarvestRejectedException(); }
+                        yield return (true, model.GetOperation(variable.Initializer, _cancellationToken), null);
                     }
                 }
             }
@@ -1079,7 +1166,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             else if (!TryStructReceiver(method, instance, references == null && readOnly == null ? null : [.. references ?? [], .. readOnly ?? []],
                 out liveReceiver, out writeBack, out copiesReceiver))
             {
-                return IsMutatingGetterOnHeapStruct(method, instance)
+                return _expressions.AllowOpaqueCalls && TryOpaqueStructReceiver(method, instance, out _)
                     ? BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
                         constructedReceiver, operatorOperands, exactTarget, opaqueConstructor, awaited, expansionFailed: true)
                     : null;
@@ -1145,7 +1232,17 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None, InConversion.IsIdentity: true
             }
-        };
+        } || assigned == null && invocation is IPropertyReferenceOperation &&
+            invocation.Parent switch
+            {
+                null => invocation.Syntax.Parent is not Microsoft.CodeAnalysis.CSharp.Syntax.RefExpressionSyntax &&
+                    !_context.Target.ReturnsByRef && !_context.Target.ReturnsByRefReadonly,
+                ISimpleAssignmentOperation { IsRef: false } assignment => ReferenceEquals(assignment.Value, invocation),
+                IArgumentOperation { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None, InConversion.IsIdentity: true } => true,
+                IReturnOperation { ReturnedValue: var returnedValue } => ReferenceEquals(returnedValue, invocation),
+                IBinaryOperation or IUnaryOperation or IConversionOperation { IsTryCast: false } => true,
+                _ => false
+            };
         var poolMark = _calls?.ExpansionMark() ?? 0;
         using (expansionFailed ? default : _calls?.ChargeCallee() ?? default)
         {
@@ -1182,7 +1279,15 @@ internal sealed partial class RoslynTotalProgramLowerer
                                     _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
                                         contractOnly: true, operands: operands, exactTarget: exactTarget, awaited: awaited,
                                         detached: detached, unknownInitializer: true)))))
-            { return null; }
+            {
+                if (!expansionFailed && writeBack != null && _expressions.AllowOpaqueCalls &&
+                    TryOpaqueStructReceiver(method, instance, out _))
+                {
+                    return BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
+                        constructedReceiver, operatorOperands, exactTarget, opaqueConstructor, awaited, expansionFailed: true);
+                }
+                return null;
+            }
         }
         var callee = frame!;
         if (referencesHeap && !callee.SourceCallPreconditions.IsEmpty)
@@ -1213,7 +1318,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                 CompilerIdentityBridge.CreateSymbolDisplay(callee.Target), callSpan));
         }
         (RoslynTotalProgramLowerer Lowerer, FrontendProgramLoweringResult Result, IrInstructionMap Copy)? trial = null;
-        if (!expansionFailed && graph != null && (writeBack == null || _calls.UnknownInitializerCalls) &&
+        if (!expansionFailed && graph != null &&
+            (writeBack == null || _calls.UnknownInitializerCalls || _calls.Root?.MethodKind == MethodKind.AnonymousFunction) &&
             _expressions.AllowOpaqueCalls && !(externalFilterSearch && awaited) && !detachedSuspends)
         {
             var canMemoizeUnlowerable = !callee.HasCallerSpecialization &&
@@ -1990,13 +2096,22 @@ internal sealed partial class RoslynTotalProgramLowerer
     private IrVarId? UnmodeledMutatedReceiverStorage(IMethodSymbol method, IOperation? instance)
     {
         // An async state machine mutates its own copy, never the caller's slot.
-        return instance != null && !method.IsStatic && !method.IsAsync && method.MethodKind != MethodKind.Constructor &&
-            method.ContainingType.TypeKind == TypeKind.Struct &&
-            !CSharpOperationSemantics.IsModeledStruct(method.ContainingType) &&
-            !method.ContainingType.IsReadOnly && !method.IsReadOnly &&
-            !_expressions.IsCopiedStructReceiver(instance) &&
-            _expressions.TryStructStorage(instance, out var storage)
-            ? storage : null;
+        if (instance == null || method.IsStatic || method.IsAsync || method.MethodKind == MethodKind.Constructor ||
+            method.ContainingType.TypeKind != TypeKind.Struct ||
+            CSharpOperationSemantics.IsModeledStruct(method.ContainingType) ||
+            method.ContainingType.IsReadOnly || method.IsReadOnly ||
+            _expressions.IsCopiedStructReceiver(instance))
+        { return null; }
+        var root = instance;
+        while (root is IFieldReferenceOperation { Field: { IsStatic: false, RefKind: RefKind.None }, Instance: { } owner } &&
+            owner.Type?.TypeKind == TypeKind.Struct)
+        { root = owner; }
+        if (_expressions.TryStructStorage(root, out var storage))
+        { return storage; }
+        if (root is IParameterReferenceOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } &&
+            _expressions.TryReferenceArgumentStorage(root, out var refStorage))
+        { return refStorage; }
+        return null;
     }
 
     private bool TryOpaqueStructReceiver(IMethodSymbol method, IOperation? instance, out IrVarId? mutatedReceiver)
@@ -2012,42 +2127,33 @@ internal sealed partial class RoslynTotalProgramLowerer
             mutatedReceiver = UnmodeledMutatedReceiverStorage(method, instance);
             return true;
         }
-        if (method.MethodKind == MethodKind.PropertyGet)
-        { return IsMutatingGetterOnHeapStruct(method, instance); }
-        if (method.MethodKind != MethodKind.Ordinary || _calls is not { UnknownInitializerCalls: true })
+        var lambdaAllowed = _calls?.Root?.MethodKind == MethodKind.AnonymousFunction && !method.ContainingType.IsRefLikeType;
+        if (method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet) ||
+            _calls is not { UnknownInitializerCalls: true } && !lambdaAllowed)
         { return false; }
         var mutating = CSharpOperationSemantics.IsMutableModeledStruct(method.ContainingType) && !method.IsReadOnly;
         if (!mutating || _expressions.IsCopiedStructReceiver(instance))
         { return true; }
         var root = instance;
         while (root is IFieldReferenceOperation { Field: { IsStatic: false, RefKind: RefKind.None }, Instance: { } owner } &&
-            CSharpOperationSemantics.IsModeledStruct(owner.Type))
+            owner.Type?.TypeKind == TypeKind.Struct)
         { root = owner; }
         if (_expressions.TryStructStorage(root, out var storage))
         {
             mutatedReceiver = storage;
             return true;
         }
-        return root is IFieldReferenceOperation { Field.RefKind: RefKind.None } or IArrayElementReferenceOperation ||
-            _expressions.IsImplicitThis(root) ||
-            root is IParameterReferenceOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out or RefKind.In or RefKind.RefReadOnlyParameter } ||
-            _expressions.IsCopiedStructReceiver(root);
-    }
-
-    private bool IsMutatingGetterOnHeapStruct(IMethodSymbol method, IOperation? instance)
-    {
-        method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        if (_calls is not { UnknownInitializerCalls: true } || instance == null ||
-            method.MethodKind != MethodKind.PropertyGet || method.IsReadOnly ||
-            !CSharpOperationSemantics.IsMutableModeledStruct(method.ContainingType) ||
-            !SymbolEqualityComparer.Default.Equals(instance.Type, method.ContainingType))
-        { return false; }
-        var root = instance;
-        while (root is IFieldReferenceOperation { Field: { IsStatic: false, RefKind: RefKind.None }, Instance: { } owner } &&
-            CSharpOperationSemantics.IsModeledStruct(owner.Type))
-        { root = owner; }
+        if (root is IParameterReferenceOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } &&
+            _expressions.TryReferenceArgumentStorage(root, out var refStorage))
+        {
+            mutatedReceiver = refStorage;
+            return true;
+        }
         return root is IFieldReferenceOperation { Field.RefKind: RefKind.None } or
-            IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol };
+            IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol } ||
+            _expressions.IsImplicitThis(root) ||
+            root is IParameterReferenceOperation { Parameter.RefKind: RefKind.In or RefKind.RefReadOnlyParameter } ||
+            _expressions.IsCopiedStructReceiver(root);
     }
 
     private static ImmutableArray<(int Ordinal, IrVarId? Local)> CombineExposedOutputs(

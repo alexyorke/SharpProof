@@ -48,6 +48,10 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
     [TestCase("System.TimeSpan Interval { get; } = System.TimeSpan.FromSeconds(30);")]
     [TestCase("System.DateTimeOffset expiry = System.DateTimeOffset.MinValue;")]
     [TestCase("Cell<int> cell = new Cell<int>(2);")]
+    [TestCase("Cell<string> cell = new Cell<string>(\"a\");")]
+    [TestCase("System.Threading.CancellationToken token = default;")]
+    [TestCase("(string Name, int Count) pair = (\"a\", 1);")]
+    [TestCase("System.Collections.Generic.KeyValuePair<string, int> entry = default;")]
     [TestCase("float rate = 1.5f;")]
     [TestCase("double Ratio { get; } = 0.5;")]
     [TestCase("decimal total = 2m;")]
@@ -69,13 +73,33 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
     }
 
     [TestCase("public class C { public volatile float rate = 1.5f; public C() { } }")]
-    [TestCase("public readonly record struct Cell<T>(T Value); public class C { Cell<string> cell = new Cell<string>(\"a\"); public C() { } }")]
     [TestCase("using System.Runtime.InteropServices; [StructLayout(LayoutKind.Explicit)] public class C { [FieldOffset(0)] float rate = 1.5f; [FieldOffset(0)] int bits; public C() { } }")]
-    public async Task EffectOnlyInitializerRequiresAnIndependentUnmanagedField(string source)
+    public async Task EffectOnlyInitializerRequiresAnIndependentField(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
         var (_, lowered) = await LowerConstructorAsync(source, modelReceiver: true);
         Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [TestCase("public class C<T> { private T _value = default!; public C() { } }")]
+    [TestCase("public class C<T> where T : class { private T? _value = null; public C() { } }")]
+    [TestCase("public class C<T> { public T Value { get; set; } = default!; public C() { } }")]
+    [TestCase("public class C { private dynamic _value = \"hello\"; private dynamic _empty = null; public C() { } }")]
+    [TestCase("public class C { private readonly System.Collections.Generic.List<int> _items = []; public C() { } }")]
+    [TestCase("public class C { private readonly System.Collections.Generic.HashSet<int> _items = []; public C() { } }")]
+    [TestCase("public class C { private readonly System.Collections.Generic.List<int> _items = new() { 1, 2, 3 }; public C() { } }")]
+    [TestCase("public class C { private readonly System.Collections.Generic.Dictionary<string, int> _map = new() { [\"a\"] = 1 }; public C() { } }")]
+    [TestCase("public class Opts { public int Timeout { get; set; } } public class C { private readonly Opts _opts = new Opts { Timeout = 5 }; public C() { } }")]
+    [TestCase("public class C { private readonly string[] _names = [\"a\", \"b\"]; public C() { } }")]
+    [TestCase("public class C { private static string? Fallback() => null; private readonly string _s = Fallback() ?? \"default\"; public C() { } }")]
+    [TestCase("public class C { int first = 1; public event System.Action Changed = () => { }; public C() { } }")]
+    [TestCase("public partial class C { int first = 1; } public partial class C { int Second { get; } = 2; public C() { } }")]
+    [TestCase("public class Parent { } public partial class C : Parent { int first = 1; } public partial class C { private readonly System.Collections.Generic.List<int> _items = new(); public C() { } }")]
+    public async Task DirectConstructorLowersExpandedInitializersAndInventory(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var (_, lowered) = await LowerConstructorAsync(source, modelReceiver: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
     [Test]
@@ -277,11 +301,10 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
     }
 
     [TestCase("public class Parent { } public class C : Parent { int first = 1; public C() { } }", false)]
-    [TestCase("public class Parent { } public partial class C : Parent { int first = 1; } public partial class C { int second = 2; public C() { } }", true)]
+    [TestCase("public class Parent { } public partial class C : Parent { static int Seed() => 1; int first = Seed(); } public partial class C { int second = Seed(); public C() { } }", true)]
     [TestCase("public class C { int first = 1; public C() { } }", false)]
     [TestCase("public readonly struct C { private readonly int first = 1; public C(int n) : this() { } }", false)]
-    [TestCase("public class C { int first = 1; public event System.Action E = () => { }; public C() { } }", true)]
-    [TestCase("public partial class C { int first = 1; } public partial class C { int Second { get; } = 2; public C() { } }", true)]
+    [TestCase("public partial class C { static int Seed() => 1; int first = Seed(); } public partial class C { int Second { get; } = Seed(); public C() { } }", true)]
     public async Task DirectConstructorRequiresItsReceiverAndCompleteMemberInventory(string source, bool modelReceiver)
     {
         ArgumentNullException.ThrowIfNull(source);

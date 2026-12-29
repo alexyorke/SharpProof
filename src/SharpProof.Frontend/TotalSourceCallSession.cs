@@ -99,18 +99,21 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     {
         return HasCallerLifetimeReceiver(instance, caller, callerStorageOnly: true) ||
             !method.ContainingType.IsRefLikeType &&
-            !method.GetAttributes().Any(static a => a.AttributeClass?.Name == "UnscopedRefAttribute");
+            !method.GetAttributes().Any(static a => a.AttributeClass?.Name == "UnscopedRefAttribute") &&
+            !(method.AssociatedSymbol is IPropertySymbol property &&
+                property.GetAttributes().Any(static a => a.AttributeClass?.Name == "UnscopedRefAttribute"));
     }
 
     private bool CanOmitStructReceiver(IMethodSymbol method, IOperation? instance, TotalLoweringContext caller)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
-        return UnknownInitializerCalls && method.ContainingType.TypeKind == TypeKind.Struct &&
+        var lambdaAllowed = Root?.MethodKind == MethodKind.AnonymousFunction && !method.ContainingType.IsRefLikeType;
+        return (UnknownInitializerCalls || lambdaAllowed) && method.ContainingType.TypeKind == TypeKind.Struct &&
             (method.MethodKind == MethodKind.Ordinary
                 ? !method.ContainingType.IsRefLikeType || HasCallerLifetimeReceiver(instance, caller)
-                : method.MethodKind == MethodKind.PropertyGet && method.IsReadOnly &&
-                    !method.ContainingType.IsRefLikeType &&
+                : method.MethodKind == MethodKind.PropertyGet &&
+                    (!method.ContainingType.IsRefLikeType || HasCallerLifetimeReceiver(instance, caller)) &&
                     !CSharpOperationSemantics.IsComputingFieldGetter(method) &&
                     method.Parameters.All(static p => p.RefKind == RefKind.None &&
                         p.Type is not ITypeParameterSymbol { AllowsRefLikeType: true }));
@@ -176,8 +179,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         if (!UnknownInitializerCalls && !(writesReferences && !readsReferences &&
             ForwardsLambdaParameters(method, caller, arguments, dispatchedReferences)) &&
-            (Root?.MethodKind != MethodKind.AnonymousFunction || method.MethodKind is not (MethodKind.Ordinary or MethodKind.Conversion) ||
-                method.ContainingType.TypeKind != TypeKind.Class || method.ReturnType.IsRefLikeType ||
+            (Root?.MethodKind != MethodKind.AnonymousFunction ||
+                method.MethodKind is not (MethodKind.Ordinary or MethodKind.Conversion or MethodKind.PropertyGet) ||
+                method.ContainingType.TypeKind is not (TypeKind.Class or TypeKind.Struct) ||
+                method.ContainingType.IsRefLikeType || method.ReturnType.IsRefLikeType ||
                 method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type.IsRefLikeType ||
                     p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })))
         { return false; }
@@ -198,12 +203,12 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var invokesDelegate = dispatchedReferences && writesReferences &&
             method is { MethodKind: MethodKind.DelegateInvoke, ContainingType.TypeKind: TypeKind.Delegate };
         var structInstance = instance != null && method.ContainingType.TypeKind == TypeKind.Struct &&
-            method.MethodKind == MethodKind.Ordinary;
+            method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet;
         if (!OpaqueCalls || method.IsAsync && !CanBindOpaqueAsync(method) && !(opaqueTask && CanBindOpaqueTask(method)) ||
             method.ContainingType.IsRefLikeType && !(structInstance && HasCallerLifetimeReceiver(instance, caller)) ||
             MayBeRefLike(method.ReturnType) && !ReturnsCallerSpan(method, instance) &&
-                (method.MethodKind != MethodKind.Ordinary ||
-                method.ContainingType.TypeKind != TypeKind.Class && !(structInstance && HasNonLocalReturnReceiver(method, instance, caller)) ||
+                ((method.MethodKind != MethodKind.Ordinary || method.ContainingType.TypeKind != TypeKind.Class) &&
+                !(structInstance && HasNonLocalReturnReceiver(method, instance, caller)) ||
                 method.Parameters.Any(static p => p.RefKind != RefKind.None || MayBeRefLike(p.Type))) ||
             !invokesDelegate && method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or
                 MethodKind.UserDefinedOperator or MethodKind.Conversion))
@@ -735,9 +740,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             !CSharpOperationSemantics.IsValueDomain(receiverType) || receiverType is ITypeParameterSymbol { AllowsRefLikeType: true } ||
             !HasNoTypeInitialization(extensionClass)))
         { return false; }
-        var referenceCopy = opaqueMethod && copyResult && (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
+        var referenceCopy = (opaqueMethod || contractOnly && unexpanded && method.MethodKind == MethodKind.PropertyGet) &&
+            copyResult && (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
             !method.IsExtern &&
-            (method.IsStatic && method.ContainingType.TypeKind == TypeKind.Class ||
+            (method.IsStatic && method.ContainingType.TypeKind == TypeKind.Class && method.MethodKind == MethodKind.Ordinary ||
                 !method.IsStatic && method.ContainingType.TypeKind == TypeKind.Struct) &&
             !method.ReturnType.IsRefLikeType;
         if (!contractOnly && IsActive(method))

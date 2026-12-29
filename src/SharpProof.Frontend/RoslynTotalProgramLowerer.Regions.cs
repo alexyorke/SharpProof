@@ -145,6 +145,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
             RootBody = IsRootBody,
             InConstructionInitializer = InConstructionInitializer,
+            InRootConstructionInitializer = InRootConstructionInitializer,
             SourceGetter = InlineSourceGetter,
             InitializedStatic = InitializedStaticValue,
             ImmutableStatic = HoldsImmutableStatic,

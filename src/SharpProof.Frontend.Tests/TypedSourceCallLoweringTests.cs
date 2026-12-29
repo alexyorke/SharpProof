@@ -1051,11 +1051,11 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("int Target(scoped S s) => s.Read();", "public readonly ref struct S { public int Read() => 1; }")]
     [TestCase("int Target() { S s = default; return s.Read(); }", "public readonly ref struct S { public int Read() => 1; }")]
+    [TestCase("int Target() { S s = default; return s.Value; }", "public readonly ref struct S { public int Value => 1; }")]
     [TestCase(
         "int Target(ref int x) { S s = default; return Helper(s, ref x); } static int Helper(S s, ref int x) => s.Read();",
         "public readonly ref struct S { public int Read() => 1; }"
     )]
-    [TestCase("int Target(S<int> s) => s.Computed;", "public struct S<T> { public int Computed => 1; }")]
     [TestCase(
         "int Target(S s) { var span = s.GetSpan(1); return span.Length; }",
         "public ref struct S { [System.Diagnostics.CodeAnalysis.UnscopedRef] public System.Span<byte> GetSpan(int n) => default; }"
@@ -1089,7 +1089,9 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(Holder h) { h.Field.Bump(); return h.Field.Count; }")]
     [TestCase("int Target(Counter[] a) { a[0].Bump(); return a[0].Count; }")]
     [TestCase("int Target(ref Counter c) { c.Bump(); return c.Count; }")]
+    [TestCase("int Target(ref Counter c) => c.Prop;")]
     [TestCase("int Target(in Counter c) => c.Peek();")]
+    [TestCase("int Target(in Counter c) => c.ReadOnlyProp;")]
     [TestCase("int Target() { new Counter().Reset(); return 0; }")]
     public void ModeledStructOpaqueFallbackLowersWithReceiverInvalidation(string member)
     {
@@ -1097,9 +1099,31 @@ public sealed class TypedSourceCallLoweringTests
 
         const string types =
             "public struct Counter { public int Count; public void Bump() { Count++; } "
-            + "public void Reset() { this = default; } public readonly int Peek() => Count; } "
+            + "public void Reset() { this = default; } public readonly int Peek() => Count; "
+            + "public int Prop { get { this = default; return Count; } } "
+            + "public readonly int ReadOnlyProp => Count + 1; } "
             + "public struct Pair { public Counter Left; } public sealed class Holder { public Counter Field; }";
         using var subject = TypedProgramSubject.Create(member, types);
+        subject.Context.AdmitsReferenceParameters = true;
+        var lowered = LowerClaim(subject);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Not.Empty);
+    }
+
+    [TestCase("int Target(S<int> s) => s.Computed;", "public struct S<T> { public int Computed => 1; }")]
+    [TestCase("double Target(Rect r) => r.Area;", "public struct Rect { public double W; public double H; public double Area => W * H; }")]
+    [TestCase("int Target(ref S<int> s) => s.Computed;", "public struct S<T> { public int Computed => 1; }")]
+    [TestCase("int Target(SpanReader r) => r.Remaining;", "public ref struct SpanReader { public int Remaining => 1; }")]
+    [TestCase("int Target(Holder h) => h.Current;", "public struct Holder { int[] _a; public ref readonly int Current => ref _a[0]; }")]
+    [TestCase("int Target(S<int> s) => s[0];", "public struct S<T> { public int this[int i] => i; }")]
+    [TestCase("int Target(ExplicitStatic s) => s.Value;", "public struct ExplicitStatic { static ExplicitStatic() { System.Console.WriteLine(); } public int Value { get; set; } }")]
+    public void SourceStructPropertyGettersLowerWithOpaqueReceiverFallback(string member, string type)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(type);
+
+        using var subject = TypedProgramSubject.Create(member, type, languageVersion: LanguageVersion.CSharp13);
         subject.Context.AdmitsReferenceParameters = true;
         var lowered = LowerClaim(subject);
 
@@ -1145,14 +1169,14 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    [TestCase("int Target(ref Counter c) => c.Prop;", true)]
+    [TestCase("void Target(ref Counter c) { c.Prop = 1; }", true)]
     [TestCase("int Target() { var c = new Counter(); c.Reset(); return c.Count; }", false)]
-    public void ModeledStructOpaqueFallbackRejectsAccessorsAndNonVerifierRetries(string member, bool verifierRetry)
+    public void ModeledStructOpaqueFallbackRejectsSettersAndNonVerifierRetries(string member, bool verifierRetry)
     {
         ArgumentNullException.ThrowIfNull(member);
 
         const string types =
-            "public struct Counter { public int Count; public int Prop { get { this = default; return Count; } } public void Reset() { this = default; } }";
+            "public struct Counter { public int Count; public int Prop { get { this = default; return Count; } set { Count = value; } } public void Reset() { this = default; } }";
         using var subject = TypedProgramSubject.Create(member, types);
         subject.Context.AdmitsReferenceParameters = true;
         var lowered = verifierRetry ? LowerClaim(subject) : subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
