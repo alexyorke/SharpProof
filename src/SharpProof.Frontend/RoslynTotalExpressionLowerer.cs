@@ -155,6 +155,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (_context.Target.ContainingType.IsReferenceType || CSharpOperationSemantics.IsModeledStruct(_context.Target.ContainingType));
     }
 
+    internal bool IsUnmodeledStructThis(IOperation? instance)
+    {
+        return (instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } ||
+                instance is IFlowCaptureReferenceOperation capture && _context.IsThisCapture(capture.Id)) &&
+            !_context.Target.IsStatic &&
+            _context.Target.ContainingType.TypeKind == TypeKind.Struct &&
+            !CSharpOperationSemantics.IsModeledStruct(_context.Target.ContainingType);
+    }
+
     private GuardedExpression? FieldClause(IOperation operation, IrMemberId member, IOperation owner, TotalParameterState state, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(member.IsDefault, nameof(member));
@@ -773,6 +782,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation &&
             StructMutation(operation, block, depth) is { } structMutated)
         { return structMutated; }
+        if (depth < 256 && UnmodeledStructConstructorStore(operation, block, depth) is { } unmodeledConstructed)
+        { return unmodeledConstructed; }
         if (depth < 256 && (UnmodeledStructFieldStore(operation, block, depth) ?? FixedBufferStore(operation, block, depth)) is { } unmodeledStored)
         { return unmodeledStored; }
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } setter && StoredProperty(setter) is { } setterProperty &&
@@ -806,7 +817,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IPropertyReferenceOperation { Instance: IUtf8StringOperation literal } literalRead &&
             Utf8LiteralRead(literalRead, literal, block, depth) is { } utf8)
         { return utf8; }
-        if (depth < 256 && AllowOpaqueCalls && CSharpOperationSemantics.UnmodeledStructReadReceiver(operation) is { } structValue)
+        if (depth < 256 && AllowOpaqueCalls && CSharpOperationSemantics.UnmodeledStructReadReceiver(operation,
+                !_context.UncheckedTypeInitialization ? _context.Target.ContainingType : null) is { } structValue)
         { return UnmodeledStructRead(operation, structValue, block, depth); }
         // Reading this by value copies the struct. When its layout is opaque,
         // keep the value unknown without inventing receiver storage or a call.
@@ -1574,6 +1586,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { hasOutParameter = true; }
             var admittedRef = parameter.RefKind == RefKind.Out ||
                 parameter.RefKind is RefKind.Ref or RefKind.In && !validatedReferences.IsDefault ||
+                parameter.RefKind.IsReadOnlyParameter() && arguments.Any(argument =>
+                    argument.Parameter?.Ordinal == parameter.Ordinal && argument.ArgumentKind == ArgumentKind.DefaultValue) ||
                 parameter.RefKind is RefKind.Ref or RefKind.In && CSharpOperationSemantics.IsInterpolatedStringHandler(parameter.Type) &&
                     parameter.Type.DeclaringSyntaxReferences.IsEmpty &&
                     arguments.Any(argument => argument.Parameter?.Ordinal == parameter.Ordinal &&
@@ -2538,7 +2552,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private TotalBodyValue UnmodeledStructRead(IOperation operation, IOperation receiver, IrBlockId block, int depth)
     {
-        if (receiver is not IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
+        if (receiver is not IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
+            !IsUnmodeledStructThis(receiver))
         {
             var lowered = LowerBodyValue(receiver, block, depth + 1);
             if (!lowered.Classification.IsExact)

@@ -1025,7 +1025,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 Abstain(new(_context.Site(merged.Value), FrontendAbstention.UnsupportedControlFlow));
                 return block;
             case IFlowCaptureOperation { Value: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } thisCapture
-                when _expressions.IsImplicitThis(thisCapture.Value) && _mergedCaptures?.Contains(thisCapture.Id) != true:
+                when (_expressions.IsImplicitThis(thisCapture.Value) || _expressions.IsUnmodeledStructThis(thisCapture.Value)) &&
+                    _mergedCaptures?.Contains(thisCapture.Id) != true:
                 _context.RecordThisCapture(thisCapture.Id);
                 return block;
             case IFlowCaptureOperation { Value: IArrayElementReferenceOperation element } arrayCapture
@@ -1056,7 +1057,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     return target.Continuation;
                 }
             case IFlowCaptureOperation { Value: IPropertyReferenceOperation { Arguments.Length: 0, Property.IsStatic: false } property } propertyCapture
-                when _context.IsStoreTargetCapture(propertyCapture.Id) && _expressions.IsImplicitThis(property.Instance):
+                when _context.IsStoreTargetCapture(propertyCapture.Id) &&
+                    (_expressions.IsImplicitThis(property.Instance) || _expressions.IsUnmodeledStructThis(property.Instance)):
                 _context.RecordPropertyCapture(propertyCapture.Id, property);
                 return block;
             case IFlowCaptureOperation
@@ -1106,6 +1108,10 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                             CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true) ||
                         _expressions.CanLowerVolatileFieldWrite(staticField.Field)):
                 _context.RecordFieldCapture(staticFieldCapture.Id, staticField);
+                return block;
+            case IFlowCaptureOperation { Value: IFieldReferenceOperation { Field.IsStatic: false } unmodeledField } unmodeledFieldCapture
+                when _context.IsStoreTargetCapture(unmodeledFieldCapture.Id) && _expressions.IsUnmodeledStructThis(unmodeledField.Instance):
+                _context.RecordFieldCapture(unmodeledFieldCapture.Id, unmodeledField);
                 return block;
             case IFlowCaptureOperation { Value: IFieldReferenceOperation field } fieldCapture
                 when ((CSharpOperationSemantics.IsSupportedFieldRead(field.Field) ||
