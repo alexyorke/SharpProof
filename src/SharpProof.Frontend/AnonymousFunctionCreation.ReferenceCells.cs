@@ -19,7 +19,12 @@ internal static partial class AnonymousFunctionCreation
             var type = symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type;
             if (CSharpOperationSemantics.IsScalar(type))
             { continue; }
-            if (specialize(type) is { } actual && IsForgettableCell(actual))
+            if (specialize(type) is { } actual && (IsForgettableCell(actual) ||
+                actual.SpecialType == SpecialType.System_String && !owner.IsAsync && owner.MethodKind == MethodKind.Ordinary &&
+                owner.Parameters.All(static parameter => parameter.RefKind == RefKind.None) &&
+                owner.DeclaringSyntaxReferences.Length == 1 && compilation.ContainsSyntaxTree(owner.DeclaringSyntaxReferences[0].SyntaxTree) &&
+                SourceBodyGraphs.StableCapture(symbol, owner,
+                    CompilationModelProvider.GetSemanticModel(compilation, owner.DeclaringSyntaxReferences[0].SyntaxTree), cancellationToken)))
             { references.Add(symbol); }
             else
             { unforgettables.Add(symbol); }

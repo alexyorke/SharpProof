@@ -10,6 +10,21 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class CapturedStorageLoweringTests
 {
+    [Test]
+    public async Task CallbacksSharingACompletionObjectAndStringKeysForgetTheWholeFrame()
+    {
+        var (lowered, forgotten) = await LowerAsync(
+            "var done = new System.Threading.Tasks.TaskCompletionSource<int>(); " +
+            "string key = n.ToString(); string copy = key; " +
+            "sink(() => { done.SetException(new System.Exception()); return 0; }); " +
+            "sink(() => { done.SetResult(key.Length + name.Length); return 0; }); " +
+            "System.GC.KeepAlive(name + key); return copy.Length;",
+            ", string name"
+        );
+        Assert.That(lowered, Is.True);
+        Assert.That(forgotten, Is.EquivalentTo(new[] { "done", "key", "name", "copy" }));
+    }
+
     [TestCase("int x = n; x = 1; System.Func<int> f = () => x; x = 2; return x;")]
     [TestCase("int x = n; System.Func<int> f = () => x; System.Func<int> g = () => x + 1; return x;")]
     [TestCase("int y = n; for (int i = 0; i < 2; i++) { int x = y; System.Func<int> f = () => x; y = x; } return y;")]

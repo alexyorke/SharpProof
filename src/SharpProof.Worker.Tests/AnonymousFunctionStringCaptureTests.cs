@@ -25,6 +25,17 @@ public sealed class AnonymousFunctionStringCaptureTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("() => n = null")]
+    [TestCase("() => System.GC.KeepAlive(n)")]
+    public async Task APostconditionReadsTheCurrentStringEvenWhenItPrecedesTheCallbackInSource(string callback)
+    {
+        var result = await ResultAsync(
+            "Contract.Requires(n != null); Contract.Ensures(n != null); hook(" + callback + "); return null;"
+        );
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     [Test]
     public async Task EntrySnapshotSurvivesWhileCurrentStringMayChange()
     {
