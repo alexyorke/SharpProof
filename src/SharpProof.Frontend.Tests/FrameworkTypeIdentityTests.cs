@@ -114,6 +114,126 @@ public sealed class FrameworkTypeIdentityTests
         Assert.That(TotalLoweringContext.IsTaskType(type), Is.EqualTo(admitted));
     }
 
+    [TestCase("System.Threading.Tasks", true, "struct AsyncVoidMethodBuilder", true)]
+    [TestCase("System.Threading.Tasks", false, "struct AsyncVoidMethodBuilder", false)]
+    [TestCase("Other", true, "struct AsyncVoidMethodBuilder", false)]
+    [TestCase("System.Threading.Tasks", true, "class AsyncVoidMethodBuilder", false)]
+    public void OnlyTheFrameworkTaskReferenceAssemblySuppliesAnEarlyAsyncVoidBuilder(
+        string name,
+        bool useFrameworkIdentity,
+        string declaration,
+        bool admitted
+    )
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(declaration);
+
+        var platform = Compile("Consumer", "public class C { }", new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var framework = platform.References.Single(static reference =>
+            reference.Display?.EndsWith("System.Threading.Tasks.dll", System.StringComparison.OrdinalIgnoreCase) == true
+        );
+        var identity = ((IAssemblySymbol)platform.GetAssemblyOrModuleSymbol(framework)!).Identity;
+        var token = TestContext.CurrentContext.CancellationToken;
+        var coreTree = CSharpSyntaxTree.ParseText(
+            """
+            namespace System
+            {
+                public class Object { }
+                public abstract class ValueType : Object { }
+                public abstract class Enum : ValueType { }
+                public struct Void { }
+                public struct Boolean { }
+                public struct Int32 { }
+                public struct IntPtr { }
+                public class String : Object { }
+                public class Exception : Object { }
+                public abstract class Attribute : Object { }
+                public enum AttributeTargets { All = 32767 }
+                public sealed class AttributeUsageAttribute : Attribute
+                {
+                    public AttributeUsageAttribute(AttributeTargets validOn) { }
+                    public bool AllowMultiple { get; set; }
+                    public bool Inherited { get; set; }
+                }
+                public sealed class Action : Object { }
+                public struct RuntimeTypeHandle { }
+            }
+            namespace System.Runtime.CompilerServices
+            {
+                public interface IAsyncStateMachine { void MoveNext(); void SetStateMachine(IAsyncStateMachine stateMachine); }
+                public interface INotifyCompletion { void OnCompleted(System.Action continuation); }
+                public interface ICriticalNotifyCompletion : INotifyCompletion { void UnsafeOnCompleted(System.Action continuation); }
+            }
+            """,
+            new CSharpParseOptions(LanguageVersion.Preview),
+            cancellationToken: token
+        );
+        var coreCompilation = CSharpCompilation.Create(
+            "System.Runtime",
+            [coreTree],
+            [],
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        using var coreImage = new System.IO.MemoryStream();
+
+        CompilationAssert.EmitSucceeded(coreCompilation.Emit(coreImage, cancellationToken: token));
+
+        var coreRef = MetadataReference.CreateFromImage(coreImage.ToArray());
+        var options = new CSharpCompilationOptions(
+            OutputKind.DynamicallyLinkedLibrary,
+            publicSign: useFrameworkIdentity,
+            cryptoPublicKey: useFrameworkIdentity ? identity.PublicKey : default
+        );
+        var builderSource =
+            "namespace System.Runtime.CompilerServices { public "
+            + declaration
+            + " { public static AsyncVoidMethodBuilder Create() => default; "
+            + "public void Start<TStateMachine>(ref TStateMachine s) where TStateMachine : IAsyncStateMachine { } "
+            + "public void SetStateMachine(IAsyncStateMachine s) { } public void SetResult() { } public void SetException(System.Exception e) { } "
+            + "public void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter a, ref TStateMachine s) where TAwaiter : INotifyCompletion where TStateMachine : IAsyncStateMachine { } "
+            + "public void AwaitUnsafeOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter a, ref TStateMachine s) where TAwaiter : ICriticalNotifyCompletion where TStateMachine : IAsyncStateMachine { } } }";
+        var library = CSharpCompilation.Create(
+            name,
+            [CSharpSyntaxTree.ParseText(builderSource, new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: token)],
+            [coreRef],
+            options
+        );
+        using var image = new System.IO.MemoryStream();
+
+        Assert.That(library.Emit(image, cancellationToken: token).Success, Is.True);
+
+        var builderRef = MetadataReference.CreateFromImage(image.ToArray());
+        var tree = CSharpSyntaxTree.ParseText(
+            "public static class Subject { public static async void Target() { } }",
+            new CSharpParseOptions(LanguageVersion.Preview),
+            cancellationToken: token
+        );
+        var consumer = CSharpCompilation.Create(
+            "EarlyConsumer",
+            [tree],
+            [coreRef, builderRef],
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        var method = consumer.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
+
+        Assert.That(TotalLoweringContext.IsAdmittedAsync(method, allowRootBuilders: true), Is.EqualTo(admitted));
+        Assert.That(TotalLoweringContext.IsAdmittedAsync(method, allowRootBuilders: false), Is.False);
+        if (admitted)
+        {
+            var duplicate = CSharpCompilation.Create(
+                "Shadow.Builder",
+                [CSharpSyntaxTree.ParseText(builderSource, new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: token)],
+                [coreRef],
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+            );
+            using var duplicateImage = new System.IO.MemoryStream();
+            Assert.That(duplicate.Emit(duplicateImage, cancellationToken: token).Success, Is.True);
+            var ambiguous = consumer.AddReferences(MetadataReference.CreateFromImage(duplicateImage.ToArray()));
+            var ambiguousMethod = ambiguous.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
+            Assert.That(TotalLoweringContext.IsAdmittedAsync(ambiguousMethod, allowRootBuilders: true), Is.False);
+        }
+    }
+
     [TestCase("return RuntimeHelpers.Box(ref MemoryMarshal.GetArrayDataReference(bytes), type.TypeHandle);", true)]
     [TestCase("return RuntimeHelpers.Box(ref MemoryMarshal.GetArrayDataReference((byte[])((dynamic)type).Value), type.TypeHandle);", false)]
     [TestCase("return RuntimeHelpers.Box(type: type.TypeHandle, target: ref MemoryMarshal.GetArrayDataReference(bytes));", false)]
