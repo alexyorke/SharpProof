@@ -110,8 +110,8 @@
       "sharpproof.compiler.semantics": {
         "type": "Project",
         "dependencies": {
-          "Microsoft.CodeAnalysis.CSharp": "[4.14.0, )",
-          "Microsoft.CodeAnalysis.Common": "[4.14.0, )",
+          "Microsoft.CodeAnalysis.CSharp": "[5.13.0, )",
+          "Microsoft.CodeAnalysis.Common": "[5.13.0, )",
           "SharpProof.Dataflow": "[1.0.0, )",
           "SharpProof.Frontend": "[1.0.0, )",
           "SharpProof.Specs": "[1.0.0, )"
@@ -127,8 +127,8 @@
       "sharpproof.compilercollector": {
         "type": "Project",
         "dependencies": {
-          "Microsoft.CodeAnalysis.CSharp": "[4.14.0, )",
-          "Microsoft.CodeAnalysis.Common": "[4.14.0, )",
+          "Microsoft.CodeAnalysis.CSharp": "[5.13.0, )",
+          "Microsoft.CodeAnalysis.Common": "[5.13.0, )",
           "SharpProof.Compiler.Semantics": "[1.0.0, )",
           "SharpProof.CompilerArtifact": "[1.0.0, )"
         }
@@ -139,14 +139,15 @@
       "sharpproof.frontend": {
         "type": "Project",
         "dependencies": {
-          "Microsoft.CodeAnalysis.CSharp": "[4.14.0, )",
-          "Microsoft.CodeAnalysis.Common": "[4.14.0, )",
+          "Microsoft.CodeAnalysis.CSharp": "[5.13.0, )",
+          "Microsoft.CodeAnalysis.Common": "[5.13.0, )",
           "SharpProof.Ir": "[1.0.0, )"
         }
       },
       "sharpproof.fuzz": {
         "type": "Project",
         "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "[5.13.0, )",
           "Microsoft.Z3": "[4.12.2, )",
           "SharpProof.Attributes": "[1.0.0, )",
           "SharpProof.CompilerCollector": "[1.0.0, )",
@@ -179,7 +180,7 @@
       "sharpproof.testing": {
         "type": "Project",
         "dependencies": {
-          "Microsoft.CodeAnalysis.CSharp": "[4.14.0, )",
+          "Microsoft.CodeAnalysis.CSharp": "[5.13.0, )",
           "SharpProof.Ir": "[1.0.0, )"
         }
       },
@@ -197,27 +198,27 @@
       },
       "Microsoft.CodeAnalysis.Analyzers": {
         "type": "CentralTransitive",
-        "requested": "[4.14.0, )",
-        "resolved": "3.11.0",
-        "contentHash": "v/EW3UE8/lbEYHoC2Qq7AR/DnmvpgdtAMndfQNmpuIMx/Mto8L5JnuCfdBYtgvalQOtfNCnxFejxuRrryvUTsg=="
+        "requested": "[5.13.0, )",
+        "resolved": "5.13.0",
+        "contentHash": "FlGLBJKKn0KkzWjlsN2hRYk5E3i5LLMCmsPetUNbjgK1oQrN/3V1qOjF+lIgvon6qRV23uYEyw3mKYX7D8aF8A=="
       },
       "Microsoft.CodeAnalysis.Common": {
         "type": "CentralTransitive",
-        "requested": "[4.14.0, )",
-        "resolved": "4.14.0",
-        "contentHash": "PC3tuwZYnC+idaPuoC/AZpEdwrtX7qFpmnrfQkgobGIWiYmGi5MCRtl5mx6QrfMGQpK78X2lfIEoZDLg/qnuHg==",
+        "requested": "[5.13.0, )",
+        "resolved": "5.13.0",
+        "contentHash": "3Yh1eSLhMvki0prAEsJPJpp4dl+k3XrGpWwF9mc5aZXJmoHgnM72WoW8rRr+GpYe+L7+tw6mnI36PCR8Q8Fj+w==",
         "dependencies": {
-          "Microsoft.CodeAnalysis.Analyzers": "3.11.0"
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0"
         }
       },
       "Microsoft.CodeAnalysis.CSharp": {
         "type": "CentralTransitive",
-        "requested": "[4.14.0, )",
-        "resolved": "4.14.0",
-        "contentHash": "568a6wcTivauIhbeWcCwfWwIn7UV7MeHEBvFB2uzGIpM2OhJ4eM/FZ8KS0yhPoNxnSpjGzz7x7CIjTxhslojQA==",
+        "requested": "[5.13.0, )",
+        "resolved": "5.13.0",
+        "contentHash": "vMvpCybWy/IpjAwV9ADLBalQ/QWxwNlqCodFgqAqChdIqj/J17Nfr4upaQgmWrKZf5MsBc+RwWw7WPG9/T3EyQ==",
         "dependencies": {
-          "Microsoft.CodeAnalysis.Analyzers": "3.11.0",
-          "Microsoft.CodeAnalysis.Common": "[4.14.0]"
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.Common": "[5.13.0]"
         }
       },
       "Microsoft.Z3": {
