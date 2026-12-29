@@ -631,7 +631,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         bool assigned = false, bool contractOnly = false, bool constructorInitializers = false, ImmutableArray<IOperation> operands = default,
         bool referenceArguments = false, bool exactTarget = false, bool readOnlyArguments = false,
         ImmutableArray<(int Ordinal, IrVarId Storage)> sharedReferences = default, bool awaited = false, bool detached = false,
-        bool unknownInitializer = false, bool unexpanded = false, bool copyResult = false, bool opaqueTask = false)
+        bool unknownInitializer = false, bool unexpanded = false, bool copyResult = false, bool opaqueTask = false,
+        bool chainedConstructor = false)
     {
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -701,7 +702,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 MethodKind.LocalFunction) && !(sourceOperator && !operands.IsDefault) ||
             assigned != (method.MethodKind == MethodKind.PropertySet) ||
             (method.MethodKind == MethodKind.Constructor
-                ? instance != null || !CSharpOperationSemantics.IsDirectObjectConstructor(method, constructorInitializers, cancellationToken) &&
+                ? instance != null || !CSharpOperationSemantics.IsDirectObjectConstructor(method, constructorInitializers,
+                    cancellationToken, allowMetadataBase: OpaqueCalls && chainedConstructor) &&
                     !(contractOnly && (method.ContainingType.TypeKind == TypeKind.Class ||
                         CSharpOperationSemantics.IsUnmodeledSourceStruct(method.ContainingType) ||
                         unknownInitializer && method.ContainingType.TypeKind == TypeKind.Struct))
