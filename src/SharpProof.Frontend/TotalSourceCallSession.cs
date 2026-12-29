@@ -732,6 +732,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             method.ContainingType.TypeKind == TypeKind.Class;
         var opaqueCallable = opaqueMethod || opaqueConstructor || conversion || contractOnly && (unexpanded || unknownInitializer) &&
             method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet;
+        var vectorCall = method.MethodKind is MethodKind.Ordinary or MethodKind.LocalFunction && !method.IsAsync && !method.IsExtern;
         var extension = opaqueMethod && instance != null && method.ContainingType.IsExtension;
         if (extension && (!UnknownInitializerCalls || method.IsAsync && !opaqueAwait || method.IsExtern ||
             method.ReturnType.IsRefLikeType || method.ReturnsByRef || method.ReturnsByRefReadonly ||
@@ -786,9 +787,11 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 parameter.IsParams && parameter.Type is not IArrayTypeSymbol { IsSZArray: true } &&
                     !(opaqueCallable && parameter.Type is INamedTypeSymbol { IsReferenceType: true }) ||
                 !CSharpOperationSemantics.IsValueDomain(parameter.Type) &&
+                    !(vectorCall && CSharpOperationSemantics.IsJaggedArrayInput(parameter)) &&
                     !(opaqueCallable && (parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } ||
                         IsOmittedNullArray(parameter, arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == parameter.Ordinal))))) ||
-            !method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
+            !method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
+                !(vectorCall && CSharpOperationSemantics.HasJaggedReturn(method)) ||
             !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _compilation.Assembly) ||
             method.DeclaringSyntaxReferences.Length != 1 || argumentCount + (assigned ? 1 : 0) != method.Parameters.Length)
         { return false; }
@@ -843,7 +846,13 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 useCallSiteArguments = true;
             }
             if (!CSharpOperationSemantics.IsValueDomain(parameter.Type) && parameter.Type is IArrayTypeSymbol)
-            { useCallSiteArguments = true; }
+            {
+                if (opaqueCallable && IsOmittedNullArray(parameter, argument))
+                { useCallSiteArguments = true; }
+                else if (argument.ArgumentKind != ArgumentKind.Explicit || !argument.InConversion.IsIdentity ||
+                    !SymbolEqualityComparer.Default.Equals(argument.Value.Type, parameter.Type))
+                { return false; }
+            }
             if (method.MethodKind == MethodKind.LocalFunction && parameter.RefKind == RefKind.None &&
                 parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } &&
                 SymbolEqualityComparer.Default.Equals(argument.Value.Type, parameter.Type) &&

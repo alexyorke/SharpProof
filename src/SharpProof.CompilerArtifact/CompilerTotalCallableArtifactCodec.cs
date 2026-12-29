@@ -299,12 +299,12 @@ internal static class CompilerTotalCallableArtifactCodec
                 "The Total graph contains unsupported term evidence.");
         }
         var identities = ImmutableHashSet.CreateBuilder<IrVarId>();
-        IrVarId Variable(int index, string name, int arrayDepth = 2)
+        IrVarId Variable(int index, string name)
         {
             Require(index >= 0 && index < decoded.Variables.Length, "A Total canonical role has an invalid index.");
             var variable = decoded.Variables[index];
             var info = factory.GetVariableInfo(variable);
-            Require(!identities.Contains(variable) && factory.GetString(info.Name) == name && Scalar(factory, info.Type, arrayDepth),
+            Require(!identities.Contains(variable) && factory.GetString(info.Name) == name && factory.IsTotalValueType(info.Type),
                 "Total canonical roles must be distinct, scalar, and in declaration order.");
             identities.Add(variable);
             return variable;
@@ -343,7 +343,7 @@ internal static class CompilerTotalCallableArtifactCodec
             previousPair = pair;
         }
         IrVarId? result = artifact.Result == -1 ? null : Variable(artifact.Result, "result");
-        if (result is { } returned && !Scalar(factory, factory.GetVariableInfo(returned).Type, arrayDepth: 1))
+        if (result is { } returned && factory.IsNestedSequence(factory.GetVariableInfo(returned).Type))
         { Require(decoded.Program?.HasAssignedArrayResult(returned) == true, "A jagged result must be assigned on each return path."); }
         var entryVariables = parameters.Select(parameter => parameter.Entry).ToImmutableHashSet();
         var currentVariables = parameters.Select(parameter => parameter.Current).ToImmutableHashSet();
@@ -658,21 +658,17 @@ internal static class CompilerTotalCallableArtifactCodec
         return constraints.ToImmutable();
     }
 
-    private static bool Scalar(IrFactory factory, IrTypeId type, int arrayDepth)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
-        var info = factory.GetTypeInfo(type);
-        return info.Kind == IrTypeKind.Boolean || info.Kind == IrTypeKind.Integer && info.Width is 8 or 16 or 32 or 64 ||
-            info.Kind == IrTypeKind.Reference || type == factory.StringType || info.Kind == IrTypeKind.Sequence &&
-                arrayDepth > 0 && info.ElementType is { } element && Scalar(factory, element, arrayDepth - 1);
-    }
-
-    private static bool SupportedType(PortableIrGraph graph, int index, int arrayDepth = 2)
+    private static bool SupportedType(PortableIrGraph graph, int index)
     {
         RepositoryParameterGuard.RequireInitialized(index < 0, nameof(index), "Value must be initialized.");
         var type = graph.Types[index];
+        for (var depth = 1; type.Kind == IrTypeKind.Sequence; depth++)
+        {
+            if (depth >= IrTypeInfo.MaximumDepth)
+            { return false; }
+            type = graph.Types[type.Element];
+        }
         return type.Kind == IrTypeKind.Reference || type.Kind == IrTypeKind.String && type.Name == "string" ||
-            type.Kind == IrTypeKind.Sequence && arrayDepth > 0 && SupportedType(graph, type.Element, arrayDepth - 1) ||
             type.Kind == IrTypeKind.Boolean ||
             type.Kind == IrTypeKind.Integer && type.Width is 8 or 16 or 32 or 64;
     }
