@@ -425,7 +425,7 @@ internal sealed partial class TotalLoweringContext
                 AdmitsOutParameters && binding.Parameter.RefKind == RefKind.Out && CSharpOperationSemantics.IsScalar(binding.Parameter.Type) &&
                     Parameters.Count(other => other.Parameter.RefKind != RefKind.None) == 1 ||
                 IsCallerStorageReference(binding.Parameter)) &&
-            (CSharpOperationSemantics.IsValueDomain(binding.Parameter.Type) ||
+            (CSharpOperationSemantics.IsValueDomain(binding.Parameter.Type) || IsDynamicOutput(binding.Parameter) ||
                 CSharpOperationSemantics.IsJaggedArrayInput(binding.Parameter) ||
                 binding.Parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } &&
                     (UsesCallSiteArguments || Target is { MethodKind: MethodKind.Ordinary, IsAsync: false }) ||
@@ -456,13 +456,25 @@ internal sealed partial class TotalLoweringContext
 
     internal bool AdmitsReferenceParameters { get; set; }
 
+    // A caller-owned out dynamic slot holds an object reference. Treating
+    // it as a writable root also makes stores invalidate possible aliases.
+    internal bool IsDynamicOutput(IParameterSymbol parameter)
+    {
+        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
+        return parameter is { RefKind: RefKind.Out, Type.TypeKind: TypeKind.Dynamic } && IsWritableRootReference(parameter);
+    }
+
+    internal bool AcceptsDynamicResult => ReturnsDynamicReference ||
+        AdmitsReferenceParameters && Parameters.Any(binding => IsDynamicOutput(binding.Parameter));
+
     internal bool IsWritableRootReference(IParameterSymbol parameter)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
         return AdmitsReferenceParameters && !WritesBackReferences && parameter.RefKind is RefKind.Ref or RefKind.Out &&
             SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, Target) &&
             (CSharpOperationSemantics.IsScalar(parameter.Type) || CSharpOperationSemantics.IsReferenceDomain(parameter.Type) ||
-                IsRootStructOrTypeParameter(parameter.Type));
+                IsRootStructOrTypeParameter(parameter.Type) ||
+                parameter is { RefKind: RefKind.Out, Type.TypeKind: TypeKind.Dynamic });
     }
 
     internal bool WritesBackReferences { get; set; }
