@@ -63,6 +63,15 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return type.StaticConstructors.First(static constructor => !constructor.IsImplicitlyDeclared);
     }
 
+    internal bool CanTakeLeadingInitializer(INamedTypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        return OpaqueCalls && UnknownInitializerCalls &&
+            type.TypeKind is TypeKind.Class or TypeKind.Struct &&
+            SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _compilation.Assembly) &&
+            type.StaticConstructors.Length == 1 && type.StaticConstructors[0].IsImplicitlyDeclared;
+    }
+
     internal bool MayRunLeadingCallInitializer(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
@@ -86,9 +95,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     internal IMethodSymbol? TryTakeLeadingInitializer(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        if (!OpaqueCalls || !UnknownInitializerCalls || type.TypeKind != TypeKind.Class ||
-            !SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _compilation.Assembly) ||
-            type.StaticConstructors.Length != 1 || !type.StaticConstructors[0].IsImplicitlyDeclared)
+        if (!CanTakeLeadingInitializer(type))
         { return null; }
         // A beforefieldinit initializer may already have run before entry.
         // Even a handler for the read would not cover every possible fault.
