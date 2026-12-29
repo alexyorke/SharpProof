@@ -292,6 +292,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         return overridden != null;
     }
 
+    private readonly record struct OperatorOperands(ImmutableArray<IOperation> Operations, ImmutableArray<IrTerm> Lifted = default);
+
     private TotalBodyValue? InlineSourceOperator(IOperation operation, IMethodSymbol method, ImmutableArray<IOperation> operands,
         IrBlockId block, int depth)
     {
@@ -300,7 +302,12 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (_preserveSourceCall != null ||
             operation is ICompoundAssignmentOperation && _calls?.HasNoPreconditions(_context, method) != true)
         { return null; }
-        return InlineSourceMember(operation, method, null, [], block, depth, operands: operands);
+        if (operation is IBinaryOperation { IsLifted: true } binary)
+        {
+            return _expressions.LiftedSourceComparison(binary, method, block, depth, (present, values) =>
+                InlineSourceMember(operation, method, null, [], present, depth, operands: new(operands, values)));
+        }
+        return InlineSourceMember(operation, method, null, [], block, depth, operands: new(operands));
     }
 
     private TotalBodyValue? InlineSourceConstruction(IObjectCreationOperation creation, IrBlockId block, int depth)
@@ -935,9 +942,10 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private TotalBodyValue? BindSourceMember(IOperation invocation, IMethodSymbol method, IOperation? instance,
         ImmutableArray<IArgumentOperation> callArguments, IrBlockId block, int depth, IOperation? assigned,
-        Func<IrBlockId, IrBlockId>? prelude, Func<IrTerm?>? constructedReceiver, ImmutableArray<IOperation> operands,
+        Func<IrBlockId, IrBlockId>? prelude, Func<IrTerm?>? constructedReceiver, OperatorOperands operatorOperands,
         bool exactTarget, bool opaqueConstructor, bool awaited, bool expansionFailed, bool opaqueTask = false)
     {
+        var operands = operatorOperands.Operations;
         awaited = awaited && method.IsAsync;
         var detached = !awaited && method.IsAsync;
         var shared = new HashSet<int>();
@@ -968,7 +976,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 return IsMutatingGetterOnHeapStruct(method, instance)
                     ? BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
-                        constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true)
+                        constructedReceiver, operatorOperands, exactTarget, opaqueConstructor, awaited, expansionFailed: true)
                     : null;
             }
             else
@@ -1113,7 +1121,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 _calls.DiscardExpansion(poolMark);
                 if (BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
-                    constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true) is { } knownUnknown)
+                    constructedReceiver, operatorOperands, exactTarget, opaqueConstructor, awaited, expansionFailed: true) is { } knownUnknown)
                 { return knownUnknown; }
             }
             var totalBefore = _calls.TotalSpent;
@@ -1135,7 +1143,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             { _calls.DiscardExpansion(poolMark); }
             if (discarded &&
                 BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
-                    constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true) is { } unknown)
+                    constructedReceiver, operatorOperands, exactTarget, opaqueConstructor, awaited, expansionFailed: true) is { } unknown)
             { return unknown; }
             if (discarded && callee.UncheckedTypeInitialization)
             { return null; }
@@ -1171,6 +1179,11 @@ internal sealed partial class RoslynTotalProgramLowerer
             SpendRegion();
             if (HasLocalReference(readOnly, ordinal))
             { continue; }
+            if (!operatorOperands.Lifted.IsDefault)
+            {
+                argumentBuffer[ordinal] = operatorOperands.Lifted[ordinal];
+                continue;
+            }
             var value = _expressions.LowerReceiverValue(operands[ordinal], block, depth + 1);
             block = value.Continuation;
             if (!value.Classification.IsExact)
@@ -1710,6 +1723,11 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (parameter.RefKind == RefKind.None)
             { continue; }
             var operand = operands[ordinal];
+            if (invocation is IBinaryOperation { IsLifted: true } && parameter.RefKind == RefKind.In)
+            {
+                (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((ordinal, null));
+                continue;
+            }
             if (parameter.RefKind != RefKind.In || parameter.Type.IsRefLikeType ||
                 !SymbolEqualityComparer.Default.Equals(parameter.Type, operand.Type))
             { return null; }

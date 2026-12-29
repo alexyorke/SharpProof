@@ -990,7 +990,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return userConversionCall; }
         if (depth < 256 && SourceOperator != null && operation is IBinaryOperation
             {
-                OperatorMethod: { DeclaringSyntaxReferences.IsEmpty: false } sourceBinary, IsLifted: false,
+                OperatorMethod: { DeclaringSyntaxReferences.IsEmpty: false } sourceBinary,
                 OperatorKind: not (BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr)
             } binaryOperator &&
             SourceOperator(operation, sourceBinary, [binaryOperator.LeftOperand, binaryOperator.RightOperand], block, depth) is { } sourceBinaryCall)

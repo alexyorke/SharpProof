@@ -1935,6 +1935,7 @@ public sealed class BlockerCensusTests
 
     [TestCase("public Span Plus(Span other) => this + other;")]
     [TestCase("public bool Same(Span other) => this == other;")]
+    [TestCase("public static bool Same(Span? first, Span? second) => first == second;")]
     [TestCase(
         "public static bool operator <(in Span a, in Span b) => a.ticks < b.ticks; " +
             "public static bool operator >(in Span a, in Span b) => a.ticks > b.ticks; public bool Before(Span other) => this < other;"

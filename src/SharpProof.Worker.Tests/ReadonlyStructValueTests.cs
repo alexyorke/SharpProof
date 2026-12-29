@@ -138,6 +138,15 @@ public sealed class ReadonlyStructValueTests
     )]
     [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); return new Token(x).Same(new Token(x)); }")]
     [TestCase(
+        "public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); " +
+            "Token? a = null; Token? b = new Token(x); return a != b; }"
+    )]
+    [TestCase(
+        "public static bool M(int x, int y) { Contract.Ensures(Contract.Result<bool>() == (x == y)); " +
+            "Token? a = new Token(x); Token? b = new Token(y); return a == b; }"
+    )]
+    [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); Token? a = null; Token? b = null; return a == b; }")]
+    [TestCase(
         "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 1); var t = new Token(x); t += 1; return t.Index; }"
     )]
     [TestCase(
