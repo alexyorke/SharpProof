@@ -218,7 +218,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue LowerExplicitDelegateCreation(IOperation operation, IDelegateCreationOperation delegateCreation, IrBlockId block, int depth)
     {
         var erased = CSharpOperationSemantics.DelegateValueIsErased(delegateCreation, _context.Compilation);
-        if (((IMethodReferenceOperation)delegateCreation.Target).Instance is { } instance)
+        // A delegate-valued input binds its Invoke method without executing it.
+        var target = delegateCreation.Target as IMethodReferenceOperation;
+        if ((target == null ? delegateCreation.Target : target.Instance) is { } instance)
         {
             // A constructor's receiver is non-null. Bind it directly only
             // when escape analysis already treats it as potentially shared.
@@ -242,16 +244,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 _builder!.Havoc(receiver.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, choice);
                 mayCheckNull = _factory.Variable(choice);
             }
-            var target = (IMethodReferenceOperation)delegateCreation.Target;
-            var exception = CSharpOperationSemantics.NullDelegateReceiverException(target.Method);
+            var exception = target == null ? IrExceptionKind.Argument : CSharpOperationSemantics.NullDelegateReceiverException(target.Method);
             block = ApplyRule(operation, CSharpOperationSemantics.DelegateReceiver(_factory, receiver.Value, exception, mayCheckNull), receiver.Continuation).Continuation;
-            if (CSharpOperationSemantics.DelegateTargetMayAskReceiver(target, _context.SpecializeSourceType(instance.Type!)!))
+            if (target != null && CSharpOperationSemantics.DelegateTargetMayAskReceiver(target, _context.SpecializeSourceType(instance.Type!)!))
             {
                 if (!AllowOpaqueCalls)
                 { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
                 block = AskObject(operation, receiver.Value, block);
             }
-            if (DelegateBinding?.Invoke(target.Method) == true)
+            if (target == null || DelegateBinding?.Invoke(target.Method) == true)
             { return AllocateCapturedDelegate(operation, receiver.Value, block); }
         }
         return erased
