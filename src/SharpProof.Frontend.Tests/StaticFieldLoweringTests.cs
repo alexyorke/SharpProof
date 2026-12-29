@@ -555,6 +555,7 @@ public sealed class StaticFieldLoweringTests
             .Single(static method => method.Identifier.ValueText == "Target");
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!) { AdmitsUnknownInitializerCalls = true };
+        context.ModelReceiver();
         var lowering = RoslynProgramLowering.LowerCandidate(
             ControlFlowGraph.Create(syntax, model, token)!, context, static _ => true, null, token, opaqueCalls: true
         );
