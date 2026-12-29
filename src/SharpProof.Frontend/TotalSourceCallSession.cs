@@ -387,6 +387,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
 
     private bool HasCallerLifetime(IOperation value, RefKind kind)
     {
+        if (kind == RefKind.None && value is ICollectionExpressionOperation { Type: INamedTypeSymbol { Arity: 1 } span } &&
+            (CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _compilation) ||
+                CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _compilation)))
+        { return true; }
         if (kind == RefKind.None && value is IPropertyReferenceOperation { Property.GetMethod: { } getter } read &&
             ReturnsCallerSpan(getter, read.Instance))
         { return true; }
@@ -851,7 +855,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     !(referenceArguments && parameter.RefKind is RefKind.Ref or RefKind.Out) &&
                     !(readOnlyArguments && parameter.RefKind.IsReadOnlyParameter()) ||
                 parameter.IsParams && parameter.Type is not IArrayTypeSymbol { IsSZArray: true } &&
-                    !(opaqueCallable && parameter.Type is INamedTypeSymbol { IsReferenceType: true }) ||
+                    !(opaqueCallable && parameter.Type is INamedTypeSymbol) ||
                 !CSharpOperationSemantics.IsValueDomain(parameter.Type) &&
                     !(vectorCall && CSharpOperationSemantics.IsJaggedArrayInput(parameter)) &&
                     !(opaqueCallable && (parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } ||
@@ -894,9 +898,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 !SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, method) &&
                     !SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, method.AssociatedSymbol) ||
                 !ordinals.Add(parameter.Ordinal) ||
-                argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue or ArgumentKind.ParamArray) ||
+                argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue or ArgumentKind.ParamArray or ArgumentKind.ParamCollection) ||
                 argument.ArgumentKind == ArgumentKind.ParamArray && !parameter.IsParams ||
-                parameter.IsParams && parameter.Type is not IArrayTypeSymbol &&
+                argument.ArgumentKind == ArgumentKind.ParamCollection && (!opaqueCallable || !parameter.IsParams || argument.Value is not ICollectionExpressionOperation) ||
+                parameter.IsParams && parameter.Type is not IArrayTypeSymbol && argument.ArgumentKind != ArgumentKind.ParamCollection &&
                     (argument.ArgumentKind != ArgumentKind.Explicit || argument.IsImplicit || !argument.InConversion.IsIdentity) ||
                 argument.ArgumentKind == ArgumentKind.DefaultValue &&
                     (!argument.Value.ConstantValue.HasValue && !CSharpOperationSemantics.IsOmittedOpaqueDefault(argument)))

@@ -35,19 +35,45 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var allocated = AllocateValue(creation, block);
         block = allocated.Continuation;
-        foreach (var row in creation.Initializer!.ElementValues)
+        var array = (IArrayTypeSymbol)creation.Type!;
+        var abstained = LowerDimension(creation.Initializer!, 0);
+        if (abstained != null)
+        { return abstained.Value; }
+        if (!CSharpOperationSemantics.IsScalar(array.ElementType) && !CSharpOperationSemantics.IsFloatingPoint(array.ElementType))
+        { ElementWrite(block, _context.FreshWriteSite(creation), allocated.Value); }
+        return new(allocated.Value, block, FrontendSubsetClassification.Exact);
+
+        TotalBodyValue? LowerDimension(IArrayInitializerOperation current, int dimension)
         {
-            foreach (var element in ((IArrayInitializerOperation)row).ElementValues)
+            if (dimension < array.Rank - 1)
+            {
+                foreach (var nested in current.ElementValues)
+                {
+                    if (LowerDimension((IArrayInitializerOperation)nested, dimension + 1) is { } failed)
+                    { return failed; }
+                }
+                return null;
+            }
+            foreach (var element in current.ElementValues)
             {
                 if (element.ConstantValue.HasValue)
                 { continue; }
-                var lowered = LowerBodyValue(element, block, depth + 1);
+                var lowered = (AllowOpaqueCalls || ShadowCallSkeleton) && element is IConversionOperation boxing &&
+                        CSharpOperationSemantics.IsImplicitOpaqueBoxing(boxing, _context.Compilation)
+                    ? LowerOpaqueBoxing(element, boxing, block, depth)
+                    : LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(element), block, depth + 1);
                 if (!lowered.Classification.IsExact)
                 { return Approximate(creation, lowered.Continuation, lowered.Classification.Abstention); }
                 block = lowered.Continuation;
+                if (StoreAsksObject(array.ElementType, element, exactArray: true))
+                {
+                    if (!AllowOpaqueCalls)
+                    { return Approximate(creation, block, FrontendAbstention.UnsupportedOperationKind); }
+                    block = AskObject(element, lowered.Value, block);
+                }
             }
+            return null;
         }
-        return new(allocated.Value, block, FrontendSubsetClassification.Exact);
     }
 
     private TotalBodyValue LowerRectangularArrayCreation(IArrayCreationOperation creation, IrBlockId block, int depth, int bytesPerElement)
@@ -56,6 +82,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var dimensions = new IrTerm[creation.DimensionSizes.Length];
         IrTerm negative = _factory.Boolean(false);
+        IrTerm? exceedsIntMax = null;
         IrTerm beyond = _factory.Boolean(false);
         for (var i = 0; i < dimensions.Length; i++)
         {
@@ -65,17 +92,36 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { return Approximate(creation, lowered.Continuation, lowered.Classification.Abstention); }
             block = lowered.Continuation;
             dimensions[i] = i == dimensions.Length - 1 ? lowered.Value : Pin(size, lowered.Value, block);
-            negative = Or(negative, _factory.Binary(IrBinaryOperator.LessThan, dimensions[i], _factory.Integer(0)));
-            beyond = Or(beyond, _factory.Binary(IrBinaryOperator.GreaterThan, dimensions[i], _factory.Integer(SmallestMaximumArrayLength)));
+            var info = _factory.GetTypeInfo(dimensions[i].Type);
+            if (info.Signed)
+            { negative = Or(negative, _factory.Binary(IrBinaryOperator.LessThan, dimensions[i], _factory.Integer(dimensions[i].Type, 0L))); }
+            if (info.Width == 64 || !info.Signed)
+            {
+                var maxInt = info.Signed
+                    ? _factory.Integer(dimensions[i].Type, (long)int.MaxValue)
+                    : _factory.Integer(dimensions[i].Type, (ulong)int.MaxValue);
+                var over = _factory.Binary(IrBinaryOperator.GreaterThan, dimensions[i], maxInt);
+                exceedsIntMax = exceedsIntMax == null ? over : Or(exceedsIntMax, over);
+            }
+            var maxArray = info.Signed
+                ? _factory.Integer(dimensions[i].Type, (long)SmallestMaximumArrayLength)
+                : _factory.Integer(dimensions[i].Type, (ulong)SmallestMaximumArrayLength);
+            beyond = Or(beyond, _factory.Binary(IrBinaryOperator.GreaterThan, dimensions[i], maxArray));
         }
         block = ApplyGuard(creation, new TotalScalarRule(dimensions[0], [new(IrExceptionKind.Overflow, negative)],
             FrontendSubsetClassification.Exact), block);
+        if (exceedsIntMax != null)
+        {
+            block = ApplyGuard(creation, new TotalScalarRule(dimensions[0], [new(IrExceptionKind.Unknown, exceedsIntMax)],
+                FrontendSubsetClassification.Exact), block);
+        }
         var wide = _factory.GetOrCreateIntegerType(64, true);
         var limit = _factory.Integer(wide, SmallestMaximumArrayLength / bytesPerElement);
-        var count = _factory.Cast(wide, dimensions[0]);
+        var count = dimensions[0].Type == wide ? dimensions[0] : _factory.Cast(wide, dimensions[0]);
         for (var i = 1; i < dimensions.Length; i++)
         {
-            count = _factory.Binary(IrBinaryOperator.Multiply, count, _factory.Cast(wide, dimensions[i]));
+            var next = dimensions[i].Type == wide ? dimensions[i] : _factory.Cast(wide, dimensions[i]);
+            count = _factory.Binary(IrBinaryOperator.Multiply, count, next);
             var oversized = _factory.Binary(IrBinaryOperator.GreaterThan, count, limit);
             beyond = Or(beyond, oversized);
             if (i < dimensions.Length - 1)
@@ -90,17 +136,33 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var dimension = LowerBodyValue(arrayCreation.DimensionSizes[0], block, depth + 1);
         if (!dimension.Classification.IsExact)
         { return Approximate(operation, dimension.Continuation, dimension.Classification.Abstention); }
-        var rule = new TotalScalarRule(dimension.Value,
-            [new(IrExceptionKind.Overflow, _factory.Binary(IrBinaryOperator.LessThan, dimension.Value, _factory.Integer(0)))],
-            FrontendSubsetClassification.Exact);
-        block = ApplyGuard(operation, rule, dimension.Continuation);
+        block = dimension.Continuation;
+        var info = _factory.GetTypeInfo(dimension.Value.Type);
+        if (info.Signed)
+        {
+            var rule = new TotalScalarRule(dimension.Value,
+                [new(IrExceptionKind.Overflow, _factory.Binary(IrBinaryOperator.LessThan, dimension.Value, _factory.Integer(dimension.Value.Type, 0L)))],
+                FrontendSubsetClassification.Exact);
+            block = ApplyGuard(operation, rule, block);
+        }
+        if (info.Width == 64 || !info.Signed)
+        {
+            var maxInt = info.Signed
+                ? _factory.Integer(dimension.Value.Type, (long)int.MaxValue)
+                : _factory.Integer(dimension.Value.Type, (ulong)int.MaxValue);
+            var overRule = new TotalScalarRule(dimension.Value,
+                [new(IrExceptionKind.Unknown, _factory.Binary(IrBinaryOperator.GreaterThan, dimension.Value, maxInt))],
+                FrontendSubsetClassification.Exact);
+            block = ApplyGuard(operation, overRule, block);
+        }
         block = ExceedsMaximumArrayLength(operation, arrayCreation.DimensionSizes[0], dimension.Value, block);
         var type = _context.Type(operation.Type);
         var target = _context.Temporary(type);
         var initialValues = arrayCreation.Initializer == null ? ImmutableArray<IrTerm>.Empty
             : arrayCreation.Initializer.ElementValues.Select(element =>
                 CSharpOperationSemantics.Literal(_factory, element.Type, element.ConstantValue.Value)).ToImmutableArray();
-        var length = arrayCreation.Initializer == null ? dimension.Value : _factory.Integer(initialValues.Length);
+        var narrowLength = dimension.Value.Type == _factory.IntegerType ? dimension.Value : _factory.Cast(_factory.IntegerType, dimension.Value);
+        var length = arrayCreation.Initializer == null ? narrowLength : _factory.Integer(initialValues.Length);
         var arraySite = _context.Site(operation);
         _builder!.Allocate(block, arraySite, type, target, length, initialValues);
         if (TryAllocationRuntimeType(arrayCreation, out var arrayRuntime) && _context.Type(arrayRuntime) == type)
@@ -123,10 +185,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
             IrTerm value;
             if (!CSharpOperationSemantics.IsScalar(element.Type))
             {
-                var lowered = (AllowOpaqueCalls || ShadowCallSkeleton) && element is IConversionOperation boxing &&
-                        CSharpOperationSemantics.IsImplicitOpaqueBoxing(boxing, _context.Compilation)
-                    ? LowerOpaqueBoxing(element, boxing, block, depth)
-                    : LowerBodyValue(element, block, depth + 1);
+                TotalBodyValue lowered;
+                if (element.Type == null && element.ConstantValue is { HasValue: true, Value: null } &&
+                    operation.Type is IArrayTypeSymbol nullTarget)
+                {
+                    lowered = new(_factory.Null(_context.Type(nullTarget.ElementType)), block, FrontendSubsetClassification.Exact);
+                }
+                else
+                {
+                    lowered = (AllowOpaqueCalls || ShadowCallSkeleton) && element is IConversionOperation boxing &&
+                            CSharpOperationSemantics.IsImplicitOpaqueBoxing(boxing, _context.Compilation)
+                        ? LowerOpaqueBoxing(element, boxing, block, depth)
+                        : LowerBodyValue(element, block, depth + 1);
+                }
                 if (!lowered.Classification.IsExact)
                 { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
                 block = lowered.Continuation;

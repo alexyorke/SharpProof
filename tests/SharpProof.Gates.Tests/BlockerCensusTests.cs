@@ -857,7 +857,7 @@ public sealed partial class BlockerCensusTests
     )]
     [TestCase(
         "public sealed class Bag : System.Collections.Generic.List<int> { } public static Bag M() => [];",
-        "UnsupportedOperationKind: CollectionExpression of class [empty]"
+        "(lowers exactly)"
     )]
     [TestCase("public static System.Collections.Generic.ICollection<int> M() => [];", "(lowers exactly)")]
     [TestCase("public static System.Collections.Generic.IEnumerable<int> M(int[] a) => [..a, 1];", "(lowers exactly)")]
