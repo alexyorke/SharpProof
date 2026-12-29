@@ -237,6 +237,23 @@ internal static partial class CSharpOperationSemantics
             parent?.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.AddAssignmentExpression) == true;
     }
 
+    internal static bool IsLeftmostConcatenationOperand(SyntaxNode syntax)
+    {
+        syntax = RepositoryParameterGuard.NotNull(syntax, nameof(syntax));
+        var current = syntax;
+        var parent = UnwrappedParent(current);
+        while (parent is Microsoft.CodeAnalysis.CSharp.Syntax.BinaryExpressionSyntax binary &&
+            binary.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.AddExpression))
+        {
+            if (!binary.Left.Span.Contains(current.Span))
+            { return false; }
+            current = binary;
+            parent = UnwrappedParent(current);
+        }
+        return parent?.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.AddAssignmentExpression) == true ||
+            parent is not Microsoft.CodeAnalysis.CSharp.Syntax.InterpolationSyntax;
+    }
+
     internal static bool IsSplicedHole(SyntaxNode syntax, Compilation? compilation)
     {
         syntax = RepositoryParameterGuard.NotNull(syntax, nameof(syntax));

@@ -12,9 +12,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         var oldSource = capturedTarget == null ? target : _context.Capture(capturedTarget.Id, capturedTarget.Type);
         var old = Capture(operation, new(_factory.Variable(oldSource), block, FrontendSubsetClassification.Exact));
-        var leaves = ImmutableArray.CreateBuilder<IOperation>();
-        var handled = CollectSplicedOperands(operation.Value, depth, leaves);
-        var result = ConcatenateLeaves(operation, leaves.ToImmutable(), old.Continuation, depth, false, handled, old.Value);
+        var result = AppendStringValue(operation, old.Value, old.Continuation, depth);
         if (!result.Classification.IsExact)
         { return result; }
         var mutation = _builder!.Assign(result.Continuation, _context.Site(operation), target, result.Value);

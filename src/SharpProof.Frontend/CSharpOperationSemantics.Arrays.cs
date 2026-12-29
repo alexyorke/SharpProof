@@ -27,6 +27,47 @@ internal static partial class CSharpOperationSemantics
             ? separators : null;
     }
 
+    internal static (IArgumentOperation Argument, ICollectionExpressionOperation Collection)? ExpandedStringStaticSpanArgument(
+        IInvocationOperation invocation, Compilation? compilation)
+    {
+        invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
+        if (invocation is not
+            {
+                Instance: null,
+                TargetMethod:
+                {
+                    IsStatic: true,
+                    Name: "Concat" or "Format" or "Join",
+                    ContainingType.SpecialType: SpecialType.System_String,
+                    ReturnType.SpecialType: SpecialType.System_String
+                } method
+            } || !IsFrameworkCollectionMember(method) ||
+            method.Parameters.IsEmpty || invocation.Arguments.Length != method.Parameters.Length ||
+            method.Parameters[method.Parameters.Length - 1] is not
+            {
+                RefKind: RefKind.None,
+                Type: INamedTypeSymbol { TypeArguments.Length: 1 } span
+            } ||
+            span.TypeArguments[0].SpecialType is not (SpecialType.System_String or SpecialType.System_Object) ||
+            !IsBoundFrameworkType(span, "System.ReadOnlySpan`1", compilation))
+        { return null; }
+
+        var spanOrdinal = method.Parameters.Length - 1;
+        return invocation.Arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == spanOrdinal) is
+        {
+            ArgumentKind: ArgumentKind.ParamCollection or ArgumentKind.Explicit
+        } spanArgument &&
+            (spanArgument.Value is IConversionOperation
+            {
+                OperatorMethod: null, IsTryCast: false, Operand: ICollectionExpressionOperation converted
+            } ? converted : spanArgument.Value) is ICollectionExpressionOperation elements &&
+            elements.Elements.All(static element => element is not ISpreadOperation) &&
+            invocation.Arguments.All(argument => argument == spanArgument ||
+                argument.Parameter is { RefKind: RefKind.None } &&
+                argument.ArgumentKind is ArgumentKind.Explicit or ArgumentKind.DefaultValue)
+            ? (spanArgument, elements) : null;
+    }
+
     internal static bool IsArrayResize(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
