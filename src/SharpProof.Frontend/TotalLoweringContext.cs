@@ -427,8 +427,9 @@ internal sealed partial class TotalLoweringContext
                 IsCallerStorageReference(binding.Parameter)) &&
             (CSharpOperationSemantics.IsValueDomain(binding.Parameter.Type) ||
                 CSharpOperationSemantics.IsJaggedArrayInput(binding.Parameter) ||
-                binding.Parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } &&
-                    (UsesCallSiteArguments || Target is { MethodKind: MethodKind.Ordinary, IsAsync: false }) ||
+                // A by-value dynamic slot stores an object in every callable. Operations
+                // that need the runtime binder still require their own lowering.
+                binding.Parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } ||
                 UsesCallSiteArguments && binding.Parameter is { RefKind: RefKind.None, Type: IArrayTypeSymbol, HasExplicitDefaultValue: true, ExplicitDefaultValue: null })) &&
         (ReturnsDynamicReference || ReturnedType() is not { } returned || CSharpOperationSemantics.IsValueDomain(returned) ||
             IsAsyncJaggedResult(returned) || CSharpOperationSemantics.HasFreshJaggedReturn(Target));
@@ -441,7 +442,6 @@ internal sealed partial class TotalLoweringContext
 
     internal bool ReturnsDynamicReference => Target is
     {
-        MethodKind: MethodKind.Ordinary or MethodKind.PropertyGet,
         ReturnsByRef: false, ReturnsByRefReadonly: false
     } && (!Target.IsAsync || AdmitsAsync) && ReturnedType()?.TypeKind == TypeKind.Dynamic;
 
