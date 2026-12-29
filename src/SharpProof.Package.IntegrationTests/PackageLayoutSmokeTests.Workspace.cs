@@ -409,7 +409,7 @@ public sealed partial class PackageLayoutSmokeTests
                 extern alias probealias;
                 public static class HandwrittenProbe {
                     public static string AliasAssemblyName() =>
-                        typeof(probealias::NUnit.Framework.Assert)
+                        typeof(probealias::SharpProof.CompilerProbe.TestAsset.CompilerProbeContract)
                             .Assembly.GetName().Name!;
 
                 #if SHARPPROOF_PROBE_GENERATED
@@ -422,7 +422,7 @@ public sealed partial class PackageLayoutSmokeTests
             await WriteProbeInputAsync("first-input");
             var escapedVersion = SecurityElement.Escape(version);
             var escapedProbe = SecurityElement.Escape(ProductBuildOutputs.CompilerProbeAssemblyPath());
-            var escapedAlias = SecurityElement.Escape(typeof(Assert).Assembly.Location);
+            var escapedAlias = SecurityElement.Escape(typeof(CompilerProbeContract).Assembly.Location);
             await WriteUtf8Async(
                 ConsumerProject,
                 $"""
@@ -453,7 +453,7 @@ public sealed partial class PackageLayoutSmokeTests
                     <CompilerVisibleProperty Include="{CompilerProbeContract.GlobalValuePropertyName}" />
                     <CompilerVisibleItemMetadata Include="AdditionalFiles"
                                                  MetadataName="{CompilerProbeContract.AdditionalFileMetadataName}" />
-                    <Reference Include="NUnit.Framework">
+                    <Reference Include="SharpProof.CompilerProbe.TestAsset">
                       <HintPath>{escapedAlias}</HintPath>
                       <Aliases>probealias</Aliases>
                       <Private>false</Private>

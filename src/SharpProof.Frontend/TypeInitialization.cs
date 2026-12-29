@@ -429,6 +429,9 @@ internal static class TypeInitialization
                     var converted = conversion.GetConversion();
                     if (converted.IsDefaultLiteral && conversion.Operand is IDefaultValueOperation)
                     { return InitializationEffect.None; }
+                    if (converted.IsEnumeration && conversion.Operand.Type is INamedTypeSymbol { EnumUnderlyingType: { } storage } &&
+                        SymbolEqualityComparer.Default.Equals(storage, conversion.Type))
+                    { return Value(conversion.Operand, owner, constructor, immutableValues); }
                     return !converted.IsImplicit || converted.IsUserDefined ? InitializationEffect.Effectful
                         : converted.IsIdentity || converted.IsReference || converted.IsNumeric ||
                             converted.IsCollectionExpression && conversion.Operand is ICollectionExpressionOperation ||
@@ -495,6 +498,9 @@ internal static class TypeInitialization
                     return InitializationEffect.None;
                 case IObjectCreationOperation creation when !immutableValues:
                     return Creation(creation, owner, constructor);
+                case IInvocationOperation invocation when !immutableValues && constructor == null &&
+                    DirectFactory(invocation) is { } created:
+                    return Creation(created, owner, invocation.TargetMethod);
                 case IInvocationOperation
                 {
                     Instance: null, Arguments.IsEmpty: true,
@@ -530,6 +536,39 @@ internal static class TypeInitialization
                 default:
                     return InitializationEffect.Effectful;
             }
+        }
+
+        // A source factory that only forwards constants and parameters to its
+        // own type's constructor has the same effects as direct construction.
+        // Check the constructor and its type initialization through Creation.
+        private IObjectCreationOperation? DirectFactory(IInvocationOperation invocation)
+        {
+            var method = invocation.TargetMethod;
+            if (invocation.Instance != null || !method.IsStatic || method.MethodKind != MethodKind.Ordinary ||
+                method.IsAsync || method.IsGenericMethod || method.IsAbstract || method.IsVirtual || method.IsExtern ||
+                method.RefKind != RefKind.None || method.ContainingType.IsGenericType || !IsSource(method.ContainingType) ||
+                !SymbolEqualityComparer.Default.Equals(method.ReturnType, method.ContainingType) ||
+                CSharpOperationSemantics.HasSynchronizedEntry(method) || method.DeclaringSyntaxReferences.Length != 1 ||
+                method.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not MethodDeclarationSyntax declaration)
+            { return null; }
+            foreach (var input in invocation.Arguments)
+            {
+                if (!Spend() || input.Parameter?.RefKind != RefKind.None ||
+                    input.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue) || !input.Value.ConstantValue.HasValue)
+                { return null; }
+            }
+            var expression = declaration.ExpressionBody?.Expression ??
+                (declaration.Body is { Statements.Count: 1 } body ? (body.Statements[0] as ReturnStatementSyntax)?.Expression : null);
+            if (expression == null || Host.CompilationModelProvider.GetSemanticModel(_compilation, declaration.SyntaxTree)
+                .GetOperation(expression, cancellationToken) is not IObjectCreationOperation { Initializer: null } creation ||
+                !SymbolEqualityComparer.Default.Equals(creation.Type, method.ReturnType))
+            { return null; }
+            foreach (var argument in creation.Arguments)
+            {
+                if (!Spend() || !argument.Value.ConstantValue.HasValue && argument.Value is not IParameterReferenceOperation)
+                { return null; }
+            }
+            return creation;
         }
 
         private IFieldSymbol? AutoPropertyBackingField(IPropertySymbol property)
