@@ -9,7 +9,7 @@ namespace SharpProof.Gates.Test;
 
 [TestFixture]
 [Parallelizable(ParallelScope.Children)]
-public sealed class BlockerCensusTests
+public sealed partial class BlockerCensusTests
 {
     private static readonly string[] ExactRow = ["(lowers exactly)"];
     private static readonly string[] UnsupportedTreeRow = ["UnsupportedCallable: expression tree"];
