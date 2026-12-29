@@ -11,27 +11,6 @@ internal static partial class CSharpOperationSemantics
         OrdinalIgnoreCase
     }
 
-    private static readonly ImmutableHashSet<string> InitializerCollectionConstructors = ImmutableHashSet.Create(StringComparer.Ordinal,
-        "M:System.Collections.Generic.List`1.#ctor", "M:System.Collections.Generic.List`1.#ctor(System.Int32)",
-        "M:System.Collections.Generic.Queue`1.#ctor", "M:System.Collections.Generic.Queue`1.#ctor(System.Int32)",
-        "M:System.Collections.Generic.Stack`1.#ctor", "M:System.Collections.Generic.Stack`1.#ctor(System.Int32)",
-        "M:System.Collections.Generic.Dictionary`2.#ctor", "M:System.Collections.Generic.Dictionary`2.#ctor(System.Int32)",
-        "M:System.Collections.Generic.Dictionary`2.#ctor(System.Collections.Generic.IEqualityComparer{`0})",
-        "M:System.Collections.Generic.Dictionary`2.#ctor(System.Int32,System.Collections.Generic.IEqualityComparer{`0})",
-        "M:System.Collections.Generic.HashSet`1.#ctor", "M:System.Collections.Generic.HashSet`1.#ctor(System.Int32)",
-        "M:System.Collections.Generic.HashSet`1.#ctor(System.Collections.Generic.IEqualityComparer{`0})",
-        "M:System.Collections.Generic.HashSet`1.#ctor(System.Int32,System.Collections.Generic.IEqualityComparer{`0})",
-        "M:System.Collections.Concurrent.ConcurrentQueue`1.#ctor",
-        "M:System.Collections.Concurrent.ConcurrentDictionary`2.#ctor",
-        "M:System.Collections.Concurrent.ConcurrentDictionary`2.#ctor(System.Collections.Generic.IEqualityComparer{`0})");
-
-    private const string ListAdd = "M:System.Collections.Generic.List`1.Add(`0)";
-    private const string HashSetAdd = "M:System.Collections.Generic.HashSet`1.Add(`0)";
-    private const string HashSetEnsureCapacity = "M:System.Collections.Generic.HashSet`1.EnsureCapacity(System.Int32)";
-    private const string DictionaryAdd = "M:System.Collections.Generic.Dictionary`2.Add(`0,`1)";
-    private const string DictionaryIndexer = "P:System.Collections.Generic.Dictionary`2.Item(`0)";
-    private const string ReadOnlyDictionaryCtor =
-        "M:System.Collections.ObjectModel.ReadOnlyDictionary`2.#ctor(System.Collections.Generic.IDictionary{`0,`1})";
     private const string ImmutableHashSetCreateSingle =
         "M:System.Collections.Immutable.ImmutableHashSet.Create``1(System.Collections.Generic.IEqualityComparer{``0},``0)";
     private const string ImmutableHashSetCreateArray =
@@ -40,6 +19,56 @@ internal static partial class CSharpOperationSemantics
         "M:System.Collections.Immutable.ImmutableHashSet.Create``1(System.Collections.Generic.IEqualityComparer{``0},System.ReadOnlySpan{``0})";
     private const string ImmutableHashSetCreateEmpty =
         "M:System.Collections.Immutable.ImmutableHashSet.Create``1(System.Collections.Generic.IEqualityComparer{``0})";
+
+    private static bool IsFrameworkInitializerCollectionType(INamedTypeSymbol type)
+    {
+        if (IsFrameworkSequenceType(type) || IsFrameworkSetType(type) || IsFrameworkKeyedMapType(type) ||
+            IsFrameworkLifoStackType(type) || IsFrameworkFifoQueueType(type))
+        { return true; }
+        if (type.TypeKind != TypeKind.Class || type.IsAbstract || !type.DeclaringSyntaxReferences.IsEmpty ||
+            !IsFrameworkAssembly(type.ContainingAssembly))
+        { return false; }
+        var isConcurrentNamespace = type.ContainingNamespace is
+        {
+            Name: "Concurrent",
+            ContainingNamespace: { Name: "Collections", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+        };
+        return isConcurrentNamespace &&
+            (type.Arity == 1 && type.AllInterfaces.Any(static iface => iface.MetadataName == "IProducerConsumerCollection`1") ||
+                type.Arity == 2 && ImplementsFrameworkGenericInterface(type, "IDictionary`2", 2));
+    }
+
+    private static bool IsEqualityComparerParameter(IParameterSymbol parameter, ITypeSymbol keyType)
+    {
+        return parameter.RefKind == RefKind.None &&
+            parameter.Type is INamedTypeSymbol { Arity: 1 } comparerType &&
+            IsFrameworkGenericInterface(comparerType, "IEqualityComparer`1", 1) &&
+            SymbolEqualityComparer.Default.Equals(comparerType.TypeArguments[0], keyType);
+    }
+
+    private static bool IsFrameworkInitializerCollectionConstructor(IMethodSymbol constructor)
+    {
+        if (constructor.MethodKind != MethodKind.Constructor || constructor.IsStatic ||
+            !IsInitializerCollectionMember(constructor) ||
+            !IsFrameworkInitializerCollectionType(constructor.ContainingType))
+        { return false; }
+        var type = constructor.ContainingType;
+        var keyType = type.TypeArguments[0];
+        var parameters = constructor.Parameters;
+        if (parameters.IsEmpty)
+        { return true; }
+        var isConcurrent = type.ContainingNamespace.Name == "Concurrent";
+        if (parameters.Length == 1)
+        {
+            return parameters[0] is { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Int32 } && !isConcurrent ||
+                (IsFrameworkKeyedMapType(type) || IsFrameworkSetType(type) || isConcurrent && type.Arity == 2) &&
+                IsEqualityComparerParameter(parameters[0], keyType);
+        }
+        return parameters.Length == 2 &&
+            (IsFrameworkKeyedMapType(type) || IsFrameworkSetType(type)) &&
+            parameters[0] is { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Int32 } &&
+            IsEqualityComparerParameter(parameters[1], keyType);
+    }
 
     private static readonly ImmutableHashSet<string> ImmutableEmptyCollectionTypes = ImmutableHashSet.Create(StringComparer.Ordinal,
         "System.Collections.Immutable.ImmutableArray`1",
@@ -58,8 +87,7 @@ internal static partial class CSharpOperationSemantics
             Type: INamedTypeSymbol { TypeArguments.IsEmpty: false } type,
             ConstructMethod: { MethodKind: MethodKind.Constructor, Parameters.IsEmpty: true } constructor
         } &&
-            IsInitializerCollectionMember(constructor) &&
-            InitializerCollectionConstructors.Contains(constructor.OriginalDefinition.GetDocumentationCommentId() ?? "") &&
+            IsFrameworkInitializerCollectionConstructor(constructor) &&
             IsBoundFrameworkType(type, MetadataFullName(type.OriginalDefinition), collection.SemanticModel?.Compilation);
     }
 
@@ -134,10 +162,10 @@ internal static partial class CSharpOperationSemantics
                 ConstructMethod: { MethodKind: MethodKind.Constructor, Parameters.IsEmpty: true } constructor,
                 Elements.Length: > 0 and <= MaximumInitializerCollectionSize
             } || type.TypeArguments[0].SpecialType != SpecialType.System_String ||
-            !IsBoundFrameworkType(type, "System.Collections.Generic.HashSet`1", collection.SemanticModel?.Compilation) ||
+            !IsFrameworkSetType(type) ||
+            !IsBoundFrameworkType(type, MetadataFullName(type.OriginalDefinition), collection.SemanticModel?.Compilation) ||
             !IsInitializerCollectionMember(constructor) ||
-            constructor.OriginalDefinition.GetDocumentationCommentId() != "M:System.Collections.Generic.HashSet`1.#ctor" ||
-            !type.GetMembers("Add").OfType<IMethodSymbol>().Any(static method => ReviewedSetMethod(method, HashSetAdd)) ||
+            !type.GetMembers("Add").OfType<IMethodSymbol>().Any(static method => ReviewedSetMethod(method) && IsHashSetStateDeclaration(method)) ||
             !HasSafeEnsureCapacity(type, collection))
         { return false; }
         return collection.Elements.All(static element => element is ILiteralOperation
@@ -148,16 +176,18 @@ internal static partial class CSharpOperationSemantics
 
         static bool HasSafeEnsureCapacity(INamedTypeSymbol setType, ICollectionExpressionOperation expression)
         {
-            if (setType.GetMembers("EnsureCapacity").OfType<IMethodSymbol>().Any(static method => ReviewedSetMethod(method, HashSetEnsureCapacity)))
+            if (setType.GetMembers("EnsureCapacity").OfType<IMethodSymbol>().Any(static method =>
+                ReviewedSetMethod(method) && method.Parameters.Length == 1 &&
+                method.Parameters[0] is { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Int32 }))
             { return true; }
             return expression.SemanticModel is { } model &&
                 model.LookupSymbols(expression.Syntax.SpanStart, container: setType, name: "EnsureCapacity", includeReducedExtensionMethods: true).IsEmpty;
         }
 
-        static bool ReviewedSetMethod(IMethodSymbol method, string id)
+        static bool ReviewedSetMethod(IMethodSymbol method)
         {
             return !method.IsStatic && !method.IsVirtual && method.DeclaredAccessibility == Accessibility.Public &&
-                IsInitializerCollectionMember(method) && method.OriginalDefinition.GetDocumentationCommentId() == id;
+                IsInitializerCollectionMember(method);
         }
     }
 
@@ -168,8 +198,9 @@ internal static partial class CSharpOperationSemantics
         values = ImmutableArray<IOperation>.Empty;
         if (creation.Constructor is not { } constructor || creation.Type is not INamedTypeSymbol { TypeArguments.IsEmpty: false } type)
         { return false; }
-        var id = constructor.OriginalDefinition.GetDocumentationCommentId() ?? "";
-        if (id == ReadOnlyDictionaryCtor && creation.Initializer == null && creation.Arguments.Length == 1 &&
+        if (creation.Initializer == null && creation.Arguments.Length == 1 &&
+            constructor.Parameters.Length == 1 && constructor.Parameters[0].RefKind == RefKind.None &&
+            IsFrameworkGenericInterface(constructor.Parameters[0].Type, "IDictionary`2", 2) &&
             IsBoundReadOnlyDictionary(type, creation.SemanticModel?.Compilation) &&
             creation.Arguments[0] is { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None } wrapped)
         {
@@ -180,8 +211,7 @@ internal static partial class CSharpOperationSemantics
             return inner is IObjectCreationOperation innerCreation &&
                 IsCallbackFreeCollectionCreation(innerCreation, out values, loadedType);
         }
-        if (!IsInitializerCollectionMember(constructor) ||
-            !InitializerCollectionConstructors.Contains(id) ||
+        if (!IsFrameworkInitializerCollectionConstructor(constructor) ||
             !IsBoundFrameworkType(type, MetadataFullName(type.OriginalDefinition), creation.SemanticModel?.Compilation) ||
             !creation.Arguments.All(static argument => argument is { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None }))
         { return false; }
@@ -247,17 +277,19 @@ internal static partial class CSharpOperationSemantics
                 case IInvocationOperation
                 {
                     Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver },
-                    TargetMethod: { IsStatic: false, IsVirtual: false } add
+                    TargetMethod: { IsStatic: false, IsVirtual: false, Name: "Add" } add
                 } invocation when IsFrameworkCollectionMember(add) && PositionalArguments(invocation.Arguments):
-                    var id = add.OriginalDefinition.GetDocumentationCommentId();
                     var arguments = invocation.Arguments;
-                    var admitted = id == ListAdd ? arguments.Length == 1
-                        : id == HashSetAdd ? arguments.Length == 1 && Key(arguments[0].Value, type.TypeArguments[0], comparison, loadedType) != null
-                        : id == DictionaryAdd && arguments.Length == 2 &&
+                    var isListAdd = IsListStateDeclaration(add) && IsFrameworkSequenceType(add.ContainingType);
+                    var isSetAdd = IsHashSetStateDeclaration(add);
+                    var isMapAdd = IsDictionaryStateDeclaration(add);
+                    var admitted = isListAdd ? arguments.Length == 1
+                        : isSetAdd ? arguments.Length == 1 && Key(arguments[0].Value, type.TypeArguments[0], comparison, loadedType) != null
+                        : isMapAdd && arguments.Length == 2 &&
                             Key(arguments[0].Value, type.TypeArguments[0], comparison, loadedType) is { } key && keys.Add(key);
                     if (!admitted)
                     { return false; }
-                    if (id != HashSetAdd)
+                    if (!isSetAdd)
                     { stored.Add(arguments[arguments.Length - 1].Value); }
                     break;
                 case ISimpleAssignmentOperation
@@ -270,7 +302,7 @@ internal static partial class CSharpOperationSemantics
                         Arguments.Length: 1
                     } target
                 } assignment when IsFrameworkCollectionMember(setter) && PositionalArguments(target.Arguments) &&
-                    indexer.OriginalDefinition.GetDocumentationCommentId() == DictionaryIndexer &&
+                    indexer.IsIndexer && IsDictionaryStateDeclaration(indexer) &&
                     Key(target.Arguments[0].Value, type.TypeArguments[0], comparison, loadedType) is { } replaced:
                     keys.Add(replaced);
                     stored.Add(assignment.Value);
