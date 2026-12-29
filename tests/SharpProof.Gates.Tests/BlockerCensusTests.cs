@@ -1498,14 +1498,21 @@ public sealed class BlockerCensusTests
             + "public static class Lookup { public static object Get(System.Type type) => null; }",
         "(lowers exactly)"
     )]
-    [TestCase("public class C { public static int Value = 1; static C() { } }", "UnsupportedCallable: static constructor")]
-    [TestCase("public class C { public static int Value { get; } = 1; static C() { } }", "UnsupportedCallable: static constructor")]
+    [TestCase("public class C { public static int Value = 1; static C() { } }", "(lowers exactly)")]
+    [TestCase("public class C { public static int Value { get; } = 1; static C() { } }", "(lowers exactly)")]
+    [TestCase("public class C<T> { static readonly object Lock = new(); static C() { } }", "(lowers exactly)")]
+    [TestCase("public class C { static readonly int X = 1, Y = X + 2; static C() { } }", "(lowers exactly)")]
     [TestCase(
         "public class C { public static event System.Action Handler = delegate { }; static C() { } }",
         "UnsupportedCallable: static constructor"
     )]
     [TestCase(
         "public partial class C { static C() { } } public partial class C { private static int x = 3; }",
+        "UnsupportedCallable: static constructor"
+    )]
+    [TestCase(
+        "public partial class C { static C() { } public static partial int X { get; } "
+            + "public static partial int X { get => field; } = 1; }",
         "UnsupportedCallable: static constructor"
     )]
     public async Task StaticConstructorsRequireTheEntireInitializerBody(string source, string expected)

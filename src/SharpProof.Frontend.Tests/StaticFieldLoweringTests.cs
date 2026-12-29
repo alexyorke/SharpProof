@@ -31,6 +31,9 @@ public sealed class StaticFieldLoweringTests
     [TestCase("public class Holder { public static readonly System.IDisposable Value; static Holder() { Value = null; } }")]
     [TestCase("public class Holder { internal static readonly int[] Value; static Holder() { Value = new int[2]; } }")]
     [TestCase(
+        "public class Holder { internal static readonly System.Func<int,int> Value; static Holder() { Value = number => number + 1; } }"
+    )]
+    [TestCase(
         "public class Holder { private static readonly string Value; private static bool Flag; static Holder() { Value = Flag ? \"yes\" : \"no\"; } }"
     )]
     [TestCase(
@@ -57,6 +60,16 @@ public sealed class StaticFieldLoweringTests
     }
 
     [Test]
+    public async Task StaticConstructorRejectsADelegateThatCapturesMutableStorage()
+    {
+        var lowering = await LowerStaticConstructorAsync(
+            "public class Holder { internal static readonly System.Func<int> Value; "
+                + "static Holder() { int count = 0; Value = () => ++count; } }"
+        );
+        Assert.That(lowering.IsExact, Is.False);
+    }
+
+    [Test]
     public async Task StaticConstructorEvaluatesCallsBeforePublishingTheReference()
     {
         var lowering = await LowerStaticConstructorAsync(
@@ -74,6 +87,40 @@ public sealed class StaticFieldLoweringTests
         Assert.That(effects, Has.Length.EqualTo(2));
         Assert.That(effects[0], Is.TypeOf<IrCallInstruction>());
         Assert.That(effects[1], Is.TypeOf<IrWriteInstruction>());
+    }
+
+    [Test]
+    public async Task StaticMemberInitializersRunInOrderBeforeTheConstructorBody()
+    {
+        var lowering = await LowerStaticConstructorAsync(
+            """
+            public class Holder
+            {
+                private static readonly int First = 1, Second = 2;
+                private static string Label { get; } = System.Environment.GetEnvironmentVariable("KEY");
+                private string Ignored = "instance";
+                private const int Skipped = 5;
+                private static int Result;
+                static Holder() { Result = Skipped; }
+            }
+            """
+        );
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var effects = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+            .Where(static instruction => instruction is IrCallInstruction or IrWriteInstruction)
+            .OrderBy(static instruction => instruction.Id.Value).ToArray();
+        Assert.That(effects, Has.Length.EqualTo(5));
+        Assert.That(effects[2], Is.TypeOf<IrCallInstruction>());
+        Assert.That(effects.OfType<IrWriteInstruction>().Select(static write => write.Region), Is.All.EqualTo(IrWriteRegion.Static));
+    }
+
+    [TestCase("private static volatile int Slot = 5;")]
+    [TestCase("[System.ThreadStatic] private static int Slot = 5;")]
+    [TestCase("public static event System.Action Tick = delegate { };")]
+    public async Task UnsupportedStaticStorageIsNeverSkipped(string member)
+    {
+        var lowering = await LowerStaticConstructorAsync("public class Holder { " + member + " static Holder() { } }");
+        Assert.That(lowering.IsExact, Is.False);
     }
 
     [Test]
