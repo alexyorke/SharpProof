@@ -6,7 +6,7 @@ namespace SharpProof.CompilerArtifact;
 
 internal static partial class PortableIrGraphCodec
 {
-    internal const int MaximumGraphDepth = 256;
+    internal const int MaximumGraphDepth = IrTypeInfo.MaximumDepth;
     private static readonly ImmutableArray<IrOpaquePurity> OpaquePurities =
         PortableIrWireCatalog.OpaquePurities;
     private static readonly ImmutableArray<IrUnaryOperator> UnaryOperators =
