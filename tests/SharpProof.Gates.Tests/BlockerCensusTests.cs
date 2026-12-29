@@ -1421,7 +1421,7 @@ public sealed class BlockerCensusTests
     )]
     [TestCase(
         "public static class C { static int G(System.Func<int,int> f) => f(1); public static int T(object o) { int Local(int y) => o == null ? y : 0; return G(Local); } }",
-        "UnsupportedOperationKind: MethodReference"
+        "(lowers exactly)"
     )]
     [TestCase(
         "public static class C { static int G(System.Func<int,int> f) => f(1); public static int T() { static int Local(int y) => y; return G(Local); } }",

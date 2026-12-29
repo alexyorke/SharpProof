@@ -51,13 +51,13 @@ public sealed class LocalFunctionDelegateTests
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var items = new int[1]; int Read() => items.Length; "
             + "System.Func<int> later = Read; return items.Length; }"
     )]
-    public async Task AConversionOfACapturingLocalFunctionIsNotLowered(string member)
+    public async Task AConversionAloneKeepsWhatIsKnownAboutACapturedArray(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
-        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [TestCase(
