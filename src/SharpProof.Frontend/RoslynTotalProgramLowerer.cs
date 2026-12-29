@@ -81,6 +81,59 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         return _calls?.IsRoot(_context.Target) != false;
     }
 
+    // A beforefieldinit initializer can run at any point up to the first
+    // access. Only move its unknown effects to a read that is itself the
+    // first observable evaluation. This runs only on the ordinary CFG path,
+    // outside protected regions and inlined callees.
+    private IFieldReferenceOperation? LeadingStaticRead(ControlFlowGraph graph)
+    {
+        if (_calls?.UnknownInitializerCalls != true || !IsRootBody() || _context.Target.IsAsync ||
+            _context.Target.MethodKind is MethodKind.Constructor or MethodKind.StaticConstructor ||
+            graph.Blocks[0].FallThroughSuccessor?.Destination is not { Predecessors.Length: 1 } first)
+        { return null; }
+        IOperation? current = first.BranchValue;
+        foreach (var operation in first.Operations)
+        {
+            var expression = operation is IExpressionStatementOperation statement ? statement.Operation : operation;
+            if (_context.IsSpecificationOperation(expression))
+            { continue; }
+            current = expression;
+            break;
+        }
+        while (current != null)
+        {
+            if (current is IFieldReferenceOperation { Field.IsStatic: true } field)
+            { return field; }
+            current = current switch
+            {
+                ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } } store => store.Value,
+                IFlowCaptureOperation capture => capture.Value,
+                IConversionOperation conversion => conversion.Operand,
+                IBinaryOperation or IInvocationOperation => FirstObservedInput(current),
+                IUnaryOperation unary => unary.Operand,
+                IIsNullOperation test => test.Operand,
+                IIsPatternOperation pattern => pattern.Value,
+                IArrayElementReferenceOperation element => element.ArrayReference,
+                IMemberReferenceOperation member => member.Instance,
+                _ => null
+            };
+        }
+        return null;
+
+        // A value argument already held by the caller needs no heap read.
+        // In particular, a cache may be the second argument of a call.
+        static IOperation? FirstObservedInput(IOperation operation)
+        {
+            foreach (var input in operation.ChildOperations)
+            {
+                var value = input is IArgumentOperation argument ? argument.Value : input;
+                if (!value.ConstantValue.HasValue && value is not IParameterReferenceOperation { Parameter.RefKind: RefKind.None })
+                { return value; }
+            }
+            return null;
+        }
+    }
+
     private int _constructionInitializers;
 
     private bool InConstructionInitializer()
@@ -282,6 +335,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             SourceOperator = InlineSourceOperator,
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
             UnknownStaticInitializer = type => _calls?.TryTakeUnknownInitializer(type),
+            LeadingStaticField = LeadingStaticRead(graph),
             AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
             RootBody = IsRootBody,
             InConstructionInitializer = InConstructionInitializer,

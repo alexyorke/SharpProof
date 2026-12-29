@@ -217,7 +217,7 @@ internal sealed class PassiveCallableVcBuilder
         var order = IrBlockOrder.TryCreateAcyclicOrder(program, amount => { Spend(amount); return true; }, out var failure);
         if (failure != IrAcyclicOrderFailure.None ||
             _candidate.Result is { } result && (!Scalar(_factory.GetVariableInfo(result).Type) ||
-                !Scalar(_factory.GetVariableInfo(result).Type, arrayDepth: 1) && !program.HasFreshArrayResult(result)) ||
+                !Scalar(_factory.GetVariableInfo(result).Type, arrayDepth: 1) && !program.HasAssignedArrayResult(result)) ||
             _candidate.Requires.Any(clause => !Term(clause.Value, entryFields: true) || !Term(clause.Safe, entryFields: true)) ||
             _candidate.Ensures.Any(clause => !Term(clause.Value) || !Term(clause.Safe)))
         { return null; }
