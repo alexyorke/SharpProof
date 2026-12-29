@@ -526,6 +526,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             if (operation is IDynamicInvocationOperation dynamicCall)
             { return LowerDynamicInvocation(dynamicCall, block, depth); }
+            if (operation is IDynamicObjectCreationOperation construction)
+            { return LowerDynamicConstruction(construction, block, depth); }
             if (operation is IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation or
                 ISimpleAssignmentOperation { Target: IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation })
             { return DynamicAccess(operation, block, depth); }

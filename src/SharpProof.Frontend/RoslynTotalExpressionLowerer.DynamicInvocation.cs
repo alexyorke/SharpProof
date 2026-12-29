@@ -29,6 +29,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return DynamicBinding(invocation, receiver, invocation.Arguments, null, block, depth, "dynamic-dispatch");
     }
 
+    private TotalBodyValue? LowerDynamicConstruction(IDynamicObjectCreationOperation creation, IrBlockId block, int depth)
+    {
+        if (creation is not { Initializer: null, Type: INamedTypeSymbol { TypeKind: TypeKind.Class, IsComImport: false, IsAbstract: false } owner } ||
+            creation.Syntax is not Microsoft.CodeAnalysis.CSharp.Syntax.BaseObjectCreationExpressionSyntax { ArgumentList: { } arguments, Initializer: null } ||
+            arguments.Arguments.Count != creation.Arguments.Length ||
+            arguments.Arguments.Any(static argument => argument.RefKindKeyword.RawKind != 0) ||
+            owner.InstanceConstructors.IsEmpty || owner.InstanceConstructors.Any(constructor => !CanBindDynamically(constructor)))
+        { return null; }
+        return DynamicBinding(creation, null, creation.Arguments, null, block, depth, "dynamic-construction");
+    }
+
     private TotalBodyValue? DynamicAccess(IOperation operation, IrBlockId block, int depth)
     {
         var store = operation as ISimpleAssignmentOperation;
@@ -68,8 +79,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
             block = value.Continuation;
             inputs.Add(Pin(argument, value.Value, block));
         }
-        return EmitUnknownRuntimeCall(operation, inputs.MoveToImmutable(), compilation.ObjectType, block, boundary);
+        var resultType = operation is IDynamicObjectCreationOperation ? operation.Type : compilation.ObjectType;
+        return EmitUnknownRuntimeCall(operation, inputs.MoveToImmutable(), resultType, block, boundary);
     }
+
+    private bool CanBindDynamically(IMethodSymbol method) =>
+        !IsSharpProofApi(method.ContainingNamespace) &&
+        (method.DeclaringSyntaxReferences.IsEmpty
+            ? MetadataCallee?.Invoke(method) == null
+            : HasNoPreconditions?.Invoke(method, _context) == true);
 
     private bool CanDispatchStaticallyNamedGroup(INamedTypeSymbol owner, string name, bool isStatic)
     {
@@ -81,10 +99,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 if (candidate.IsStatic != isStatic)
                 { continue; }
                 if (candidate is not IMethodSymbol { MethodKind: MethodKind.Ordinary } method ||
-                    method.ReturnsByRef || method.ReturnsByRefReadonly || IsSharpProofApi(method.ContainingNamespace) ||
-                    (method.DeclaringSyntaxReferences.IsEmpty
-                        ? MetadataCallee?.Invoke(method) != null
-                        : HasNoPreconditions?.Invoke(method, _context) != true))
+                    method.ReturnsByRef || method.ReturnsByRefReadonly || !CanBindDynamically(method))
                 { return false; }
                 found = true;
             }

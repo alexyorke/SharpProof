@@ -143,6 +143,7 @@ internal sealed class NativeExceptionConstraintTests
     }
 
     [TestCase("public static class C { [DoesNotThrow] public static object Target(dynamic node) => node.Read(); }")]
+    [TestCase("public static class C { [DoesNotThrow] public static System.Version Target(dynamic node) => new System.Version(1, node); }")]
     [TestCase("public static class C { [DoesNotThrow] public static object Target(dynamic node) => node.Value; }")]
     [TestCase("public static class C { [DoesNotThrow] public static void Target(dynamic node) { node[0] = 42; } }")]
     [TestCase("public static class C { [DoesNotThrow] public static bool Target(dynamic node) => (bool)node; }")]
