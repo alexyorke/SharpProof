@@ -33,13 +33,24 @@ internal static partial class CSharpOperationSemantics
             member.Expression.DescendantNodesAndSelf().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.RefExpressionSyntax>().Any();
     }
 
+    internal static bool IsFrameworkComparerType(ITypeSymbol? type)
+    {
+        return type is INamedTypeSymbol { TypeKind: TypeKind.Class, Arity: 1 } named &&
+            named.DeclaringSyntaxReferences.IsEmpty &&
+            IsFrameworkAssembly(named.ContainingAssembly) &&
+            ImplementsFrameworkGenericInterface(named, "IComparer`1", 1) &&
+            named.GetMembers("Default").OfType<IPropertySymbol>().Any(property =>
+                property.IsStatic && property.Parameters.IsEmpty && property.GetMethod != null &&
+                SymbolEqualityComparer.Default.Equals(property.Type, named));
+    }
+
     internal static bool IsGenericComparableDeclaration(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return !method.IsStatic && method.Parameters.Length == 1 && method.Parameters[0].RefKind == RefKind.None &&
+        return !method.IsStatic && method.Name == "CompareTo" && method.Parameters.Length == 1 &&
+            method.Parameters[0].RefKind == RefKind.None &&
             method.ReturnType.SpecialType == SpecialType.System_Int32 && IsFrameworkCollectionMember(method) &&
-            method.OriginalDefinition.GetDocumentationCommentId() == "M:System.IComparable`1.CompareTo(`0)" &&
-            method.ContainingType.TypeArguments.Length == 1 &&
+            method.ContainingType is { TypeKind: TypeKind.Interface, Arity: 1, MetadataName: "IComparable`1", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } &&
             SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, method.ContainingType.TypeArguments[0]);
     }
 
@@ -48,7 +59,7 @@ internal static partial class CSharpOperationSemantics
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         return !method.IsStatic && method.Name == "Compare" && method.Parameters.Length == 2 &&
             method.ReturnType.SpecialType == SpecialType.System_Int32 &&
-            method.ContainingType.OriginalDefinition.GetDocumentationCommentId() == "T:System.Collections.Generic.Comparer`1" &&
+            IsFrameworkComparerType(method.ContainingType) &&
             IsFrameworkCollectionMember(method) &&
             method.Parameters.All(parameter => parameter.RefKind == RefKind.None &&
                 SymbolEqualityComparer.Default.Equals(parameter.Type, method.ContainingType.TypeArguments[0]));
@@ -68,15 +79,16 @@ internal static partial class CSharpOperationSemantics
             Property: { IsStatic: true, Name: "Default", GetMethod: { } getter }
         } property && IsFrameworkCollectionMember(getter) &&
             property.Type is INamedTypeSymbol { TypeArguments.Length: 1 } type &&
-            type.OriginalDefinition.GetDocumentationCommentId() == "T:System.Collections.Generic.Comparer`1" &&
+            IsFrameworkComparerType(type) &&
             SymbolEqualityComparer.Default.Equals(property.Property.ContainingType, type) ? type.TypeArguments[0] : null;
     }
+
     internal static bool IsDefaultComparerValueDeclaration(ISymbol symbol)
     {
         symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
         var getter = symbol as IMethodSymbol ?? (symbol as IPropertySymbol)?.GetMethod;
-        return getter is { IsStatic: true, Parameters.Length: 0, AssociatedSymbol: IPropertySymbol property } &&
-            property.OriginalDefinition.GetDocumentationCommentId() == "P:System.Collections.Generic.Comparer`1.Default" &&
+        return getter is { IsStatic: true, Parameters.Length: 0, AssociatedSymbol: IPropertySymbol { Name: "Default" } } &&
+            IsFrameworkComparerType(getter.ContainingType) &&
             IsFrameworkCollectionMember(getter) && getter.ContainingAssembly.Identity.Version.Major == 10 &&
             getter.ContainingType.BaseType?.SpecialType == SpecialType.System_Object &&
             SymbolEqualityComparer.Default.Equals(getter.ReturnType, getter.ContainingType);
@@ -85,11 +97,13 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsNonnegativeCollectionCount(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return !method.IsStatic && !method.IsVirtual && method.Parameters.IsEmpty &&
-            method.ReturnType.SpecialType == SpecialType.System_Int32 && IsFrameworkCollectionMember(method) &&
-            method.OriginalDefinition.AssociatedSymbol?.GetDocumentationCommentId() is
-                "P:System.Collections.Generic.List`1.Count" or
-                "P:System.Collections.Generic.Queue`1.Count" or "P:System.Collections.Generic.Stack`1.Count";
+        if (method.IsStatic || method.IsVirtual || !method.Parameters.IsEmpty ||
+            method.ReturnType.SpecialType != SpecialType.System_Int32 ||
+            !IsFrameworkCollectionMember(method) ||
+            method.AssociatedSymbol is not IPropertySymbol { Name: "Count", Parameters.IsEmpty: true })
+        { return false; }
+        var containing = method.ContainingType;
+        return IsFrameworkSequenceType(containing) || IsFrameworkFifoQueueType(containing) || IsFrameworkLifoStackType(containing);
     }
 
     private static bool IsFrameworkCollectionMember(IMethodSymbol method)
