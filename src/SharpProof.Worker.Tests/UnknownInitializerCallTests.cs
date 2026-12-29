@@ -24,6 +24,7 @@ public sealed class UnknownInitializerCallTests
         }
         public class FieldsOnly {
             public static readonly int s_start = Explicit.One();
+            public FieldsOnly() { if (s_start > 0 && Box.Shared != null) Box.Shared.Value++; }
             public static void Run() { }
             public static int Read() => s_start;
         }
@@ -33,6 +34,7 @@ public sealed class UnknownInitializerCallTests
     [TestCase("Explicit.Run(); return 1;")]
     [TestCase("FieldsOnly.Run(); return 1;")]
     [TestCase("var value = FieldsOnly.s_start; return 1;")]
+    [TestCase("_ = new FieldsOnly(); return 1;")]
     [TestCase("var one = Explicit.One(); return 1;")]
     [TestCase("var v = Explicit.AutoValue; return 1;")]
     [TestCase("Explicit.AutoValue = 3; return 1;")]
@@ -48,6 +50,7 @@ public sealed class UnknownInitializerCallTests
     }
 
     [TestCase("int before = b.Value; Explicit.Run(); return before == b.Value ? 1 : 0;")]
+    [TestCase("int before = b.Value; _ = new FieldsOnly(); return before == b.Value ? 1 : 0;")]
     [TestCase("int before = b.Value; var v = Explicit.AutoValue; return before == b.Value ? 1 : 0;")]
     [TestCase("return Explicit.One();")]
     [TestCase("return FieldsOnly.s_start;")]
