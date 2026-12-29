@@ -212,6 +212,19 @@ public sealed class BlockerCensusTests
     [TestCase("public struct Cell { public int Number; } public static void M(ref Cell c, Cell v) { c = v; }", "(lowers exactly)")]
     [TestCase("public struct Cell { public int Number; } public static void M(out Cell c) { c = default; }", "(lowers exactly)")]
     [TestCase("public struct Cell { public int Number; } public static void M(in Cell c) { }", "(lowers exactly)")]
+    [TestCase("public struct Cell { public int Number; } public static int M(in Cell c) => c!.Number;", "(lowers exactly)")]
+    [TestCase("public struct Cell { public int Number; } public static int M(ref readonly Cell c) => c.Number;", "(lowers exactly)")]
+    [TestCase("public static System.DateTime M(ref readonly System.DateTime d) => d;", "(lowers exactly)")]
+    [TestCase(
+        "public readonly struct Stats { public double Load { get; } public double Pressure { get; } } " +
+            "public static bool M(ref readonly Stats s, double limit) => s.Load > limit || s.Pressure > limit;",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public struct Cell { public int N; } static int Read(ref readonly Cell cell) => cell.N; " +
+            "public static int M(in Cell cell) => Read(in cell);",
+        "(lowers exactly)"
+    )]
     [TestCase("public static int M(int x) { var text = $\"{x:X}\"; return text.Length; }", "(lowers exactly)")]
     [TestCase("public static int M(char c) { var text = $\"{c,3}\"; return text.Length; }", "(lowers exactly)")]
     [TestCase("public static int M(object o) { var text = $\"{(dynamic)o}\"; return text.Length; }", "(lowers exactly)")]
@@ -1637,6 +1650,28 @@ public sealed class BlockerCensusTests
             .ToArray();
 
         Assert.That(entries, Is.EqualTo(NonMethodRows), string.Join(Environment.NewLine, entries));
+    }
+
+    [TestCase("in")]
+    [TestCase("ref readonly")]
+    public void LambdaReadsStructByReadOnlyReference(string modifier)
+    {
+        var source = $$"""
+            public struct Cell { public int Value; }
+            public delegate int Reader({{modifier}} Cell cell);
+            public static class C
+            {
+                public static Reader M() => ({{modifier}} Cell cell) => cell.Value;
+            }
+            """;
+        var (compilation, declaration) = Compile(source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        var lambda = declaration.DescendantNodes().OfType<ParenthesizedLambdaExpressionSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, token);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
     [Test]

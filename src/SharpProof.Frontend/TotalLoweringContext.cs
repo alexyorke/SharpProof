@@ -418,7 +418,7 @@ internal sealed partial class TotalLoweringContext
         Target.PartialImplementationPart == null &&
         (ProjectsReadOnlyFieldAddress || CopiesReferenceResult || !Target.ReturnsByRef && !Target.ReturnsByRefReadonly) &&
         Parameters.All(binding => (binding.Parameter.RefKind == RefKind.None || IsReadOnlyReference(binding.Parameter) ||
-                ForgetsReferenceOutputs && binding.Parameter.RefKind == RefKind.In ||
+                ForgetsReferenceOutputs && binding.Parameter.RefKind.IsReadOnlyParameter() ||
                 WritesBackReferences && binding.Parameter.RefKind is RefKind.Ref or RefKind.Out &&
                     (ForgetsReferenceOutputs || CSharpOperationSemantics.IsScalar(binding.Parameter.Type) ||
                         CSharpOperationSemantics.IsReferenceDomain(binding.Parameter.Type)) ||
@@ -509,11 +509,12 @@ internal sealed partial class TotalLoweringContext
 
     private bool IsReadOnlyReference(IParameterSymbol parameter)
     {
-        var root = AdmitsReferenceParameters && !WritesBackReferences &&
-            SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, Target);
-        if (parameter.RefKind is not (RefKind.Ref or RefKind.In) || Target.DeclaringSyntaxReferences.Length != 1 ||
+        var readOnly = parameter.RefKind.IsReadOnlyParameter();
+        var root = (AdmitsReferenceParameters || readOnly && AdmitsAnonymousFunction && Target.MethodKind == MethodKind.AnonymousFunction) &&
+            !WritesBackReferences && SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, Target);
+        if (parameter.RefKind != RefKind.Ref && !readOnly || Target.DeclaringSyntaxReferences.Length != 1 ||
             !CSharpOperationSemantics.IsScalar(parameter.Type) && !CSharpOperationSemantics.IsReferenceDomain(parameter.Type) &&
-            !(root && parameter.RefKind == RefKind.In && IsRootStructOrTypeParameter(parameter.Type)))
+            !(root && readOnly && IsRootStructOrTypeParameter(parameter.Type)))
         { return false; }
         var name = parameter.Name;
         bool Names(Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax? expression)
@@ -525,8 +526,12 @@ internal sealed partial class TotalLoweringContext
         return !Target.DeclaringSyntaxReferences[0].GetSyntax().DescendantNodes().Any(node => node switch
         {
             Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax assignment => Names(assignment.Left),
-            Microsoft.CodeAnalysis.CSharp.Syntax.PrefixUnaryExpressionSyntax prefix => Names(prefix.Operand),
-            Microsoft.CodeAnalysis.CSharp.Syntax.PostfixUnaryExpressionSyntax postfix => Names(postfix.Operand),
+            Microsoft.CodeAnalysis.CSharp.Syntax.PrefixUnaryExpressionSyntax prefix => Names(prefix.Operand) &&
+                (!readOnly || prefix.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.AddressOfExpression) ||
+                    prefix.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.PreIncrementExpression) ||
+                    prefix.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.PreDecrementExpression)),
+            Microsoft.CodeAnalysis.CSharp.Syntax.PostfixUnaryExpressionSyntax postfix => Names(postfix.Operand) &&
+                !(readOnly && postfix.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.SuppressNullableWarningExpression)),
             Microsoft.CodeAnalysis.CSharp.Syntax.ArgumentSyntax argument => !argument.RefKindKeyword.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.None) &&
                 !(root && argument.RefKindKeyword.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.InKeyword)) &&
                 Names(argument.Expression),
