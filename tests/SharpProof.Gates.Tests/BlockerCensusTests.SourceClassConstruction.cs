@@ -66,7 +66,7 @@ public sealed partial class BlockerCensusTests
         var compilation = CSharpCompilation.Create(
             "chained",
             [CSharpSyntaxTree.ParseText(source, cancellationToken: token)],
-            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
+            TrustedPlatformAssemblyPaths.References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
         Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
