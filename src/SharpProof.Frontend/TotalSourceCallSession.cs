@@ -806,7 +806,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var referenceCopy = (opaqueMethod || contractOnly && unexpanded && method.MethodKind == MethodKind.PropertyGet) &&
             copyResult && (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
             !method.IsExtern &&
-            (method.IsStatic && method.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct && method.MethodKind == MethodKind.Ordinary ||
+            (method.ContainingType.TypeKind == TypeKind.Class || method.IsStatic && method.ContainingType.TypeKind == TypeKind.Struct && method.MethodKind == MethodKind.Ordinary ||
                 !method.IsStatic && method.ContainingType.TypeKind == TypeKind.Struct) &&
             !method.ReturnType.IsRefLikeType;
         var projectedReferenceReturn = projectReferenceReturn && (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
@@ -1017,9 +1017,18 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var coversInitializer = unexpanded && CSharpOperationSemantics.IsComputingFieldGetter(method);
         var beforeFieldInitInstance = mayInitialize && !unknownInitializer && !coversInitializer &&
             !method.IsStatic && !extension &&
-            method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet &&
-            method.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) &&
-            (!contractOnly || unexpanded && (iterator || HasNoBeforeFieldInitStaticAccess(method, declaration)));
+            (method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet &&
+                method.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) &&
+                (!contractOnly || unexpanded && (iterator || HasNoBeforeFieldInitStaticAccess(method, declaration))) ||
+             // A root body with opaque calls keeps the opaque boundary below,
+             // which reports the initializer's effects as incomplete.
+             !(UnknownInitializerCalls && IsRoot(caller.Target)) &&
+             chainedConstructor && method.MethodKind == MethodKind.Constructor &&
+                method.ContainingType.TypeKind == TypeKind.Class &&
+                HasNoExplicitStaticConstructor(method.ContainingType) &&
+                (!contractOnly || CSharpOperationSemantics.IsDirectObjectConstructor(method, false, cancellationToken, allowSourceBase: true) &&
+                    !CSharpOperationSemantics.ConstructorDispatchesOnThis(method, _compilation, cancellationToken) &&
+                    HasNoBeforeFieldInitStaticAccess(method, declaration)));
         var beforeFieldInitStatic = mayInitialize && !unknownInitializer && !coversInitializer && UnknownInitializerCalls &&
             method.IsStatic && method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet &&
             (!method.IsAsync || opaqueAwait || detached) && (!contractOnly || unexpanded) &&
@@ -1395,11 +1404,28 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     IsSafeSourceMethod(target);
         }
 
+        bool IsStaticFreeDeclaredOwnConstruction(IMethodSymbol constructor)
+        {
+            return constructor is
+            {
+                IsImplicitlyDeclared: false, MethodKind: MethodKind.Constructor, IsStatic: false,
+                ContainingType: { TypeKind: TypeKind.Class, BaseType.SpecialType: SpecialType.System_Object } owner
+            } &&
+                SymbolEqualityComparer.Default.Equals(owner, method.ContainingType) &&
+                SymbolEqualityComparer.Default.Equals(owner.ContainingAssembly, _compilation.Assembly) &&
+                HasNoExplicitStaticConstructor(owner) &&
+                CSharpOperationSemantics.IsDirectObjectConstructor(constructor, false, cancellationToken) &&
+                constructor.DeclaringSyntaxReferences.Length == 1 &&
+                _compilation.ContainsSyntaxTree(constructor.DeclaringSyntaxReferences[0].SyntaxTree) &&
+                HasNoBeforeFieldInitStaticAccess(constructor, constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken), depth + 1);
+        }
+
         bool IsSafeOperation(IOperation node, SemanticModel model)
         {
             if (node is IObjectCreationOperation { Constructor: { } constructor })
             {
                 return IsStaticFreeConstruction(method, constructor) ||
+                    IsStaticFreeDeclaredOwnConstruction(constructor) ||
                     IsSafeSourceConstructor(constructor, depth);
             }
             if (node is IPropertyReferenceOperation { Property: { IsStatic: true } staticProperty } staticPropRef)
