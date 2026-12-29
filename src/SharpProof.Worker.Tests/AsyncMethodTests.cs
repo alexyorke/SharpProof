@@ -379,6 +379,19 @@ public sealed class AsyncMethodTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
+    [TestCase("[DoesNotThrow]", "return new Box { F = input[position + offset] }.F;")]
+    [TestCase("[EnforcePure]", "input[position + offset]++; return new Box { F = 1 }.F;")]
+    public async Task CallerUpdatesBeforeAwaitDoNotHideCapturedEffects(string claim, string body)
+    {
+        var result = await ResultAsync(
+            claim + " public static async Task<int> M(int[] input, int position) { position++; int offset = 1; return await Read(); "
+                + "async Task<int> Read() { await Task.Yield(); " + body + " } }",
+            requireTotal: true
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
     [TestCase("Task")]
     [TestCase("ValueTask")]
     public async Task AwaitedMethodsWithAnUnrelatedInitializerStillHaveUnknownEffects(string task)

@@ -1617,6 +1617,36 @@ public sealed class BlockerCensusTests
     }
 
     [Test]
+    public void AwaitedLocalReadsValueBindingsUpdatedInItsCaller()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System.Threading.Tasks;
+            public sealed class Result
+            {
+                public int Value { get; set; }
+                private static void Advance(ref int position) => position++;
+                public static async ValueTask<Result[]> Get(int position)
+                {
+                    Advance(ref position);
+                    int offset = 1;
+                    return await Read().ConfigureAwait(false);
+                    async ValueTask<Result[]> Read()
+                    {
+                        await Task.Yield();
+                        return new[] { new Result { Value = position + offset } };
+                    }
+                }
+            }
+            """
+        );
+        CompilationAssert.NoErrors(compilation);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
     public void AwaitedFactoryCanHaveAnUnrelatedStaticInitializer()
     {
         var (compilation, declaration) = Compile(

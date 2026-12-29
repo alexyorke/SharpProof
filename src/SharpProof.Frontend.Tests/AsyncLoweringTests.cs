@@ -736,6 +736,31 @@ public sealed class AsyncLoweringTests
         Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
     }
 
+    [TestCase("offset++;", "", true)]
+    [TestCase("Advance(ref offset);", "", true)]
+    [TestCase("", "offset++;", false)]
+    [TestCase("", "index++;", false)]
+    [TestCase("", "Advance(ref index);", false)]
+    public void AwaitedLocalCallsDistinguishCallerUpdatesFromNestedWrites(string before, string inside, bool admitted)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<int> Target(int offset) { " + before
+                + " int index = 1; return await Read(); async System.Threading.Tasks.Task<int> Read() { "
+                + "await System.Threading.Tasks.Task.Yield(); " + inside
+                + " return new Reply { Data = offset + index }.Data; } } static void Advance(ref int x) => x++;",
+            "public sealed class Reply { public int Data { get; set; } }",
+            admitsAsync: true,
+            admitsUnknownCalls: true
+        );
+
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(OpaqueMembers(subject, lowering).Any(name => name.Contains("Read", StringComparison.Ordinal)), Is.True);
+        }
+    }
+
     [TestCase("items = null;")]
     [TestCase("Reset();")]
     public void AwaitedLocalCallsDeclineReassignedCaptures(string assignment)
