@@ -63,7 +63,7 @@ public sealed class TranslatedQueryLoweringTests
     }
 
     [Test]
-    public async Task QueryCapturingStringReadAfterExposureIsRefused()
+    public async Task QueryCapturingAStringForgetsItsCurrentValueAfterExposure()
     {
         const string source = """
             using System.Linq;
@@ -80,8 +80,17 @@ public sealed class TranslatedQueryLoweringTests
         var (compilation, method) = await CompileMethodAsync(source);
         var lowered = await LowerAsync(compilation, method, opaqueCalls: true);
 
-        Assert.That(lowered.IsExact, Is.False);
-        Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedOperationKind));
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var factory = lowered.Program.Factory;
+        var assignments = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrAssignInstruction>();
+        Assert.That(
+            assignments.Any(assign =>
+                assign.Value is IrVariableTerm { Variable: var source }
+                && factory.GetVariableInfo(assign.Target).Type == factory.StringType
+                && factory.GetString(factory.GetVariableInfo(source).Name).StartsWith("reference-alias:", StringComparison.Ordinal)
+            ),
+            Is.True
+        );
     }
 
     [Test]
