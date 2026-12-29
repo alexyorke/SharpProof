@@ -101,6 +101,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private IOperation? LeadingOperation(ControlFlowGraph graph)
     {
         if (_calls?.UnknownInitializerCalls != true || !IsRootBody() ||
+            CSharpOperationSemantics.HasSynchronizedEntry(_context.Target) ||
             _context.Target.MethodKind == MethodKind.StaticConstructor ||
             _context.Target.MethodKind == MethodKind.Constructor &&
                 !CSharpOperationSemantics.ChainsToThis(_context.Target, _cancellationToken) &&
@@ -163,6 +164,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private IInvocationOperation? LeadingBeforeFieldInitRefCall(ControlFlowGraph graph)
     {
         if (_calls?.UnknownInitializerCalls != true || !IsRootBody() || _context.Target.IsAsync ||
+            CSharpOperationSemantics.HasSynchronizedEntry(_context.Target) ||
             _context.Target.MethodKind is MethodKind.StaticConstructor or MethodKind.Constructor ||
             graph.Blocks[0].FallThroughSuccessor?.Destination is not { Predecessors.Length: 1 } first)
         { return null; }
@@ -378,6 +380,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private IrBlockId InitializeLeadingCall(IOperation operation, IrBlockId entry)
     {
         if (_calls?.UnknownInitializerCalls != true || !_expressions.AllowOpaqueCalls || !IsRootBody() ||
+            CSharpOperationSemantics.HasSynchronizedEntry(_context.Target) ||
             _context.Target.MethodKind != MethodKind.Ordinary || _context.Target.IsAsync ||
             _context.Compilation is not { } compilation || SingleExpression(operation) is not { } returned)
         { return entry; }
@@ -532,7 +535,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private void LowerCore(ControlFlowGraph graph, Func<IrBlockId, SourceCallFrame>? createFrame = null)
     {
         _cancellationToken.ThrowIfCancellationRequested();
-        if (CSharpOperationSemantics.HasSynchronizedEntry(_context.Target))
+        if (CSharpOperationSemantics.HasSynchronizedEntry(_context.Target) &&
+            !_context.Target.IsStatic && _context.Target.ContainingType.IsValueType)
         { throw new RegionIncompleteException(); }
         if (TotalLoweringContext.IsIteratorGraph(graph))
         { LowerIteratorCall(graph.OriginalOperation, createFrame); return; }
@@ -609,7 +613,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { PrepareBaseFinalizer(graph.OriginalOperation); }
         if (_context.HasScalarSignature && _context.OwnsBody(graph.OriginalOperation) &&
             (HasUnsupportedRegion(graph.Root) || graph.Blocks.Any(block =>
-                block.FallThroughSuccessor?.Semantics is ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow)))
+                block.FallThroughSuccessor?.Semantics is ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow ||
+                block.ConditionalSuccessor?.Semantics is ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow)))
         { _regionStructural = structural; LowerRegions(graph, entry, structural, freshReceiver); return; }
         if (!_context.HasScalarSignature || !_context.OwnsBody(graph.OriginalOperation) ||
             HasUnsupportedRegion(graph.Root) || !TrySelect(graph, out var selected))
@@ -624,6 +629,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             _builder.Assign(entry, structural, binding.PreState, _context.Factory.Variable(binding.Entry));
         }
         EmitEntrySpecificationAssumptions(entry);
+        EmitSynchronizedEntry(entry, graph.OriginalOperation);
         _builder.EnsureBlockCapacity(selected.Length + 2);
         _blocks = new Dictionary<BasicBlock, IrBlockId>(selected.Length);
         foreach (var block in selected)
@@ -866,9 +872,22 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             _builder.Assign(entry, structural, binding.Current, _context.Factory.Variable(binding.Entry));
             _builder.Assign(entry, structural, binding.PreState, _context.Factory.Variable(binding.Entry));
         }
+        EmitSynchronizedEntry(entry, root);
         var site = _context.Site(root);
         _builder.Allocate(entry, site, _context.Factory.GetVariableInfo(result).Type, result);
         Return(entry, site, _context.Factory.Variable(result));
+    }
+
+    private void EmitSynchronizedEntry(IrBlockId entry, IOperation body)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(entry.IsDefault, nameof(entry));
+        body = RepositoryParameterGuard.NotNull(body, nameof(body));
+        if (!CSharpOperationSemantics.HasSynchronizedEntry(_context.Target))
+        { return; }
+        IrTerm receiver = !_context.Target.IsStatic && _context.Receiver is { } instance
+            ? _context.Factory.Variable(instance.Current)
+            : _context.Factory.Null(_context.Factory.ObjectType);
+        _builder.Lock(entry, _context.Site(body), receiver);
     }
 
     private void Return(IrBlockId block, OperationId site, IrTerm? value = null, bool unreachable = false)
