@@ -1497,6 +1497,35 @@ public sealed class BlockerCensusTests
     }
 
     [Test]
+    public void AwaitedGenericTupleCanWidenAResponseToItsBaseType()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System;
+            using System.Threading.Tasks;
+            public class Model { }
+            public sealed class Response : Model { }
+            public class Wrapper
+            {
+                private async Task<(T Result, string Error)> Try<T>(Func<Task<T>> get, bool report = true)
+                {
+                    try { return (await get(), default); }
+                    catch (Exception error) { return (default, error.Message); }
+                }
+                public async Task<(Model Value, string Error)> Get(Task<Response> source)
+                {
+                    return await Try(async () => await source);
+                }
+            }
+            """
+        );
+        CompilationAssert.NoErrors(compilation);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
     public void ExplicitDelegateCopiesCanWrapAnAsyncCallback()
     {
         var (compilation, declaration) = Compile(

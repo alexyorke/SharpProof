@@ -701,6 +701,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return genericValue; }
         if (depth < 256 && operation is IConversionOperation opaqueIdentity && OpaqueIdentityConversion(opaqueIdentity, block, depth) is { } identityValue)
         { return identityValue; }
+        if (depth < 256 && operation is IConversionOperation tupleConversion && CanWidenTuple(tupleConversion))
+        {
+            var input = LowerBodyValue(tupleConversion.Operand, block, depth + 1);
+            return input.Classification.IsExact
+                ? UnknownStructValue(tupleConversion, input.Continuation)
+                : Approximate(operation, input.Continuation, input.Classification.Abstention);
+        }
         if (depth < 256 && operation is ITypeParameterObjectCreationOperation typeParamCreation &&
             TypeParameterCreation(typeParamCreation, block) is { } createdTypeParam)
         { return createdTypeParam; }

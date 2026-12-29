@@ -420,6 +420,18 @@ public sealed class AsyncMethodTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
+    [TestCase("[DoesNotThrow]")]
+    [TestCase("[EnforcePure]")]
+    public async Task TupleReferenceWideningDoesNotHideAwaitEffects(string claim)
+    {
+        var result = await ResultAsync(
+            claim + " public static async Task<(object Item, string Error)> M(Task<(Box Value, string Error)> source) => await source;",
+            requireTotal: true
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
     private static async Task<WorkerClaimResult> ResultAsync(string member, bool requireTotal = false, bool structReceiver = false)
     {
         ArgumentNullException.ThrowIfNull(member);

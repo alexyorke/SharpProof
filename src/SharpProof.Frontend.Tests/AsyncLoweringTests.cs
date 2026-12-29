@@ -882,6 +882,39 @@ public sealed class AsyncLoweringTests
         }
     }
 
+    [TestCase("Derived", "Base", true)]
+    [TestCase("Derived", "IValue", true)]
+    [TestCase("Derived", "object", true)]
+    [TestCase("(Derived Item, bool Enabled)", "(Base Data, bool Active)", true)]
+    [TestCase("(Derived Item, bool Enabled)", "(Derived Data, bool Active)", true)]
+    [TestCase("(Converted Item, bool Enabled)", "(Base Data, bool Active)", false)]
+    [TestCase("Converted", "Base", false)]
+    [TestCase("int", "object", false)]
+    public void TupleElementConversionsPreserveAwaitAndRequireBuiltInWidening(string input, string output, bool admitted)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<(" + output + " Item, string Error)> Target(System.Threading.Tasks.Task<("
+                + input + " Value, string Message)> source) => await source;",
+            """
+            public interface IValue { }
+            public class Base { }
+            public sealed class Derived : Base, IValue { }
+            public sealed class Converted
+            {
+                public static implicit operator Base(Converted item) => throw new System.Exception();
+            }
+            """,
+            admitsAsync: true,
+            admitsUnknownCalls: true
+        );
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(OpaqueMembers(subject, lowering).Count(static name => name == "await"), Is.EqualTo(1));
+        }
+    }
+
     [TestCase("Run")]
     [TestCase("Read")]
     public async Task APoolingBuilderIsAdmittedOnlyAtItsOwnRoot(string name)
