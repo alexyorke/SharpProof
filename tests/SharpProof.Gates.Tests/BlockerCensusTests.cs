@@ -2460,6 +2460,29 @@ public sealed class BlockerCensusTests
         );
     }
 
+    [TestCase("object", true)]
+    [TestCase("Parent", false)]
+    public void ConstructorCanReadStaticDefaultsBeforeItsFirstPropertyStore(string parent, bool admitted)
+    {
+        var (compilation, marker) = Compile(
+            $$"""
+            public static class Defaults { public static readonly string Value = System.Environment.MachineName; }
+            public class Parent { public Parent() { System.Console.WriteLine(); } }
+            public sealed class Item : {{parent}}
+            {
+                public string Value { get; set; }
+                public Item() { Value = Defaults.Value; }
+                public void Marker() { }
+            }
+            """
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var constructor = marker.Parent!.ChildNodes().OfType<ConstructorDeclarationSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, constructor, token);
+        Assert.That(labels, Is.EqualTo(admitted ? ExactRow : StaticFieldRow), string.Join(", ", labels));
+    }
+
     [TestCase("bool M(string key) => D.Names.TryGetValue(key, out var value);")]
     [TestCase("string M(string key) => Format(Format(key, D.Options), D.Options);")]
     public void LeadingCacheAccessMayBeAReceiverOrArgument(string member)
