@@ -28,6 +28,19 @@ public sealed class DynamicPatternInputTests
         }
     }
 
+    [TestCase("public dynamic Value;")]
+    [TestCase("public dynamic Value { get; set; }")]
+    public void DynamicPatternReadsTheStoredField(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create("bool Target(Box b) => b.Value is object;", "public sealed class Box { " + member + " }");
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        Assert.That(instructions.OfType<IrHavocInstruction>(), Is.Empty);
+    }
+
     [Test]
     public void InterfacePatternsKeepTheRuntimeCastHook()
     {
