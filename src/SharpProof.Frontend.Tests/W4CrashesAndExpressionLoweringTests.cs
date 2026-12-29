@@ -605,21 +605,21 @@ public sealed class W4CrashesAndExpressionLoweringTests
         Assert.That(lowered.IsExact, Is.False);
     }
 
-    [TestCase("bool Target(System.Guid? a, nint x) => a == ((int)x == 0 ? (System.Guid?)null : null);")]
+    [TestCase("bool Target(System.Guid? a, nint x) => a == ((int)(x + 1) == 0 ? (System.Guid?)null : null);")]
     [TestCase("bool Target(System.Guid? a, object o) => a == ((System.Guid?[][])o)[0][0];")]
     [TestCase(
         "SrcOp? Target(SrcOp? a, SrcOp? b) => a + b; public readonly struct SrcOp { public static SrcOp operator +(SrcOp x, SrcOp y) => x; }"
     )]
     [TestCase("nint? Target(int? x) => x;")]
-    [TestCase("double? Target(double? a, nint x) => a + (double)(int)x;")]
-    [TestCase("double? Target(double? a, nint x) => (double)(int)x + a;")]
-    [TestCase("int Target(nint x) => (int)(double?)(int)x;")]
+    [TestCase("double? Target(double? a, nint x) => a + (double)(int)(x + 1);")]
+    [TestCase("double? Target(double? a, nint x) => (double)(int)(x + 1) + a;")]
+    [TestCase("int Target(nint x) => (int)(double?)(int)(x + 1);")]
     [TestCase("int Target(object o) => ((int[])((object[][])o)[0][0]).Length;")]
-    [TestCase("System.Range Target(nint x) => ((int)x)..;")]
-    [TestCase("System.Range Target(nint x) => ..((int)x);")]
-    [TestCase("System.Index Target(nint x) => ^((int)x);")]
-    [TestCase("int Target(int[] a, nint x) => a[((int)x)..].Length;")]
-    [TestCase("int Target(int[] a, nint x) => a[..((int)x)].Length;")]
+    [TestCase("System.Range Target(nint x) => ((int)(x + 1))..;")]
+    [TestCase("System.Range Target(nint x) => ..((int)(x + 1));")]
+    [TestCase("System.Index Target(nint x) => ^((int)(x + 1));")]
+    [TestCase("int Target(int[] a, nint x) => a[((int)(x + 1))..].Length;")]
+    [TestCase("int Target(int[] a, nint x) => a[..((int)(x + 1))].Length;")]
     [TestCase("int Target(object o) => (((int[][])o)[0])[0..1].Length;")]
     [TestCase("int Target(int[] a, object o) => a[((System.Range[][])o)[0][0]].Length;")]
     [TestCase("int Target<T>(object o) => (((T[][])o)[0][0]) is string s ? s.Length : 0;")]
