@@ -37,7 +37,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             _factory.Binary(IrBinaryOperator.GreaterThanOrEqual, index.Value, _factory.Integer(length)));
         var guard = new TotalScalarRule(_factory.Boolean(true), [new(IrExceptionKind.IndexOutOfRange, outside)],
             FrontendSubsetClassification.Exact);
-        var normal = ApplyRule(access, guard, index.Continuation).Continuation;
+        var normal = ApplyGuard(access, guard, index.Continuation);
         return new(Unknown(access, normal, _context.Type(access.Type)), normal, FrontendSubsetClassification.Exact);
     }
 
