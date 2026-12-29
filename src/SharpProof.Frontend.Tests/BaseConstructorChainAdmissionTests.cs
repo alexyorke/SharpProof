@@ -129,14 +129,13 @@ public sealed class BaseConstructorChainAdmissionTests
     }
 
     [Test]
-    public void SynthesizedCopiesAndPositionalRecordConstructorsRemainOutsideTheDirectPath()
+    public void PositionalRecordsNeedTheInitializerPathAndSynthesizedCopiesRemainOutsideIt()
     {
         var token = TestContext.CurrentContext.CancellationToken;
-        var copy = Type("Rec").InstanceConstructors.Single(static method => !method.Parameters.IsEmpty);
-        foreach (var constructor in Type("PositionalRecord").InstanceConstructors.Append(copy))
+        foreach (var constructor in Type("PositionalRecord").InstanceConstructors)
         {
             Assert.That(CSharpOperationSemantics.IsPlainConstructor(constructor, token), Is.False);
-            Assert.That(CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, token), Is.False);
+            Assert.That(CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, token), Is.EqualTo(!constructor.IsImplicitlyDeclared));
         }
     }
 
@@ -498,6 +497,42 @@ public sealed class BaseConstructorChainAdmissionTests
         var outer = IrFieldSites.Prefix + CompilerIdentityBridge.CreateSymbolDisplay(type.GetMembers("outer").Single());
 
         Assert.That(fields[outer], Is.EqualTo(10));
+    }
+
+    [TestCase("public readonly struct S(int x) { public readonly int X = x; public S() : this(1) { } }", "S")]
+    [TestCase("public readonly struct S(int x, int y) { public readonly int X = x; public readonly int Y = y; public S() : this(1) { } public S(int x) : this(x, 2) { } }", "S")]
+    [TestCase("public record S(int X) { public S() : this(1) { } }", "S")]
+    [TestCase("public record S(int X) { protected S(S other) { X = other.X; } }", "S")]
+    [TestCase("public record Base(int X); public record S(int X, int Y) : Base(X) { public S(int x) : this(x, 0) { } }", "S")]
+    [TestCase("public record Base(int X); public record S : Base { public S(int x) : base(x) { } }", "S")]
+    [TestCase("public record Base(int X); public record S(int X, int Y) : Base(X) { protected S(S other) : base(other) { Y = other.Y; } }", "S")]
+    public async Task SecondaryAndDerivedConstructorsBesidePrimaryConstructorsLowerOpaquePrimaryCalls(string source, string typeName)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(typeName);
+
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", source, languageVersion: LanguageVersion.CSharp13);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var type = subject.Compilation.GetTypeByMetadataName(typeName)!;
+        var constructors = type.InstanceConstructors.Where(static candidate =>
+            !candidate.IsImplicitlyDeclared &&
+            candidate.DeclaringSyntaxReferences.Length == 1 &&
+            candidate.DeclaringSyntaxReferences[0].GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax).ToArray();
+        Assert.That(constructors, Is.Not.Empty);
+        foreach (var constructor in constructors)
+        {
+            var syntax = await constructor.DeclaringSyntaxReferences.Single().GetSyntaxAsync(token);
+            var model = subject.Compilation.GetSemanticModel(syntax.SyntaxTree);
+            var graph = SourceBodyGraphs.CreateGraph(syntax, constructor, model, token);
+
+            Assert.That(graph, Is.Not.Null);
+
+            var context = new TotalLoweringContext(subject.Factory, constructor) { AdmitsUnknownInitializerCalls = true };
+            context.ModelReceiver();
+            var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+
+            Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        }
     }
 
     [TestCase("class", "int _value = Source.Number; public Item() { }", true, true)]

@@ -716,9 +716,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         ITypeSymbol? KnownSourceValue(ITypeSymbol? type)
         {
             collectionElementSpecialization ??= method.OriginalDefinition.Parameters.Any(parameter =>
-                TotalLoweringContext.IsListReceiverType(parameter.Type) ||
-                    TotalLoweringContext.IsDictionaryReceiverType(parameter.Type) || TotalLoweringContext.IsStackReceiverType(parameter.Type) ||
-                    TotalLoweringContext.IsHashSetReceiverType(parameter.Type) || TotalLoweringContext.IsQueueReceiverType(parameter.Type));
+                TotalLoweringContext.IsCollectionReceiverType(parameter.Type));
             return collectionElementSpecialization.Value ? caller.KnownValueType(type) : caller.KnownSourceSpecialization(type);
         }
         var nativeImplementation = method.PartialImplementationPart is { IsExtern: true } nativePart && nativePart.GetDllImportData() != null;
@@ -729,7 +727,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             KnownSourceValue(method.ReturnType) != null;
         var opaqueMethod = contractOnly && unexpanded && method.MethodKind == MethodKind.Ordinary;
         var opaqueConstructor = contractOnly && method.MethodKind == MethodKind.Constructor &&
-            method.ContainingType.TypeKind == TypeKind.Class;
+            (method.ContainingType.TypeKind == TypeKind.Class ||
+             chainedConstructor && method.ContainingType.TypeKind == TypeKind.Struct &&
+                 CSharpOperationSemantics.IsPrimaryConstructor(method, cancellationToken));
         var opaqueCallable = opaqueMethod || opaqueConstructor || conversion || contractOnly && (unexpanded || unknownInitializer) &&
             method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet;
         var vectorCall = method.MethodKind is MethodKind.Ordinary or MethodKind.LocalFunction && !method.IsAsync && !method.IsExtern;
@@ -759,6 +759,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 ? instance != null || !CSharpOperationSemantics.IsDirectObjectConstructor(method, constructorInitializers,
                     cancellationToken, allowMetadataBase: OpaqueCalls && chainedConstructor) &&
                     !(contractOnly && (method.ContainingType.TypeKind == TypeKind.Class ||
+                        chainedConstructor && method.ContainingType.TypeKind == TypeKind.Struct &&
+                            CSharpOperationSemantics.IsPrimaryConstructor(method, cancellationToken) ||
                         CSharpOperationSemantics.IsUnmodeledSourceStruct(method.ContainingType) ||
                         unknownInitializer && method.ContainingType.TypeKind == TypeKind.Struct))
                 : method.MethodKind == MethodKind.LocalFunction ? instance != null : method.IsStatic != (instance == null)) ||
@@ -872,7 +874,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var reference = method.DeclaringSyntaxReferences[0];
         var declaration = reference.GetSyntax(cancellationToken);
         var primaryConstructor = contractOnly && method.MethodKind == MethodKind.Constructor &&
-            method.ContainingType.TypeKind == TypeKind.Class &&
+            (method.ContainingType.TypeKind == TypeKind.Class ||
+                method.ContainingType.IsRecord && CSharpOperationSemantics.IsModeledStruct(method.ContainingType) ||
+                chainedConstructor && method.ContainingType.TypeKind == TypeKind.Struct) &&
             declaration is TypeDeclarationSyntax { ParameterList: not null };
         var autoAccessor = contractOnly && unknownInitializer &&
             method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet &&
@@ -1024,11 +1028,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             caller.ConcreteArray(argument.Value) != null || caller.IsDefaultIntegerComparer(argument.Value) ||
             caller.IsIntegerComparerType(argument.Parameter.Type) && caller.IsNullableDefaultIntegerComparer(argument.Value) ||
             method.OriginalDefinition.Parameters[argument.Parameter.Ordinal].Type is ITypeParameterSymbol && KnownSourceValue(argument.Parameter.Type) != null ||
-            TotalLoweringContext.IsListReceiverType(method.OriginalDefinition.Parameters[argument.Parameter.Ordinal].Type) ||
-            TotalLoweringContext.IsDictionaryReceiverType(method.OriginalDefinition.Parameters[argument.Parameter.Ordinal].Type) ||
-            TotalLoweringContext.IsStackReceiverType(method.OriginalDefinition.Parameters[argument.Parameter.Ordinal].Type) ||
-            TotalLoweringContext.IsHashSetReceiverType(method.OriginalDefinition.Parameters[argument.Parameter.Ordinal].Type) ||
-            TotalLoweringContext.IsQueueReceiverType(method.OriginalDefinition.Parameters[argument.Parameter.Ordinal].Type)).ToImmutableArray();
+            TotalLoweringContext.IsCollectionReceiverType(method.OriginalDefinition.Parameters[argument.Parameter.Ordinal].Type)).ToImmutableArray();
         ImmutableArray<IOperation> declarationOperations = [];
         if (receiverArguments.Length != 0)
         {

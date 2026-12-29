@@ -467,6 +467,11 @@ public sealed class BlockerCensusTests
     )]
     [TestCase("public static void M(dynamic value) { }", "(lowers exactly)")]
     [TestCase(
+        "public class Handler { public class Command { } public sealed class Envelope { public Command Body { get; set; } } " +
+            "private void Run<T>(T item, Envelope e) where T : Command { } public void M(Envelope e) { Run((dynamic)e.Body, e); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
         "public sealed class Builder { public class Template { public Template(Builder owner, string sql, dynamic parameters) { } } " +
             "public Template M(string sql, dynamic parameters = null) => new Template(this, sql, (object)parameters); }",
         "(lowers exactly)"
@@ -1421,7 +1426,7 @@ public sealed class BlockerCensusTests
     )]
     [TestCase(
         "public static class C { static int G(System.Func<int,int> f) => f(1); public static int T(object o) { int Local(int y) => o == null ? y : 0; return G(Local); } }",
-        "UnsupportedOperationKind: MethodReference"
+        "(lowers exactly)"
     )]
     [TestCase(
         "public static class C { static int G(System.Func<int,int> f) => f(1); public static int T() { static int Local(int y) => y; return G(Local); } }",
@@ -1788,10 +1793,10 @@ public sealed class BlockerCensusTests
     [TestCase("class C { int value; ~C() { var saved = value; value = __refvalue(__makeref(saved), int); } }", "InvalidOperation")]
     [TestCase(
         "class B { static int value; ~B() { value = 1; } } class I : B { } class C : I { ~C() { } }",
-        "UnsupportedCallable: base finalizer"
+        "(lowers exactly)"
     )]
-    [TestCase("class C : System.IO.MemoryStream { ~C() { } }", "UnsupportedCallable: base finalizer")]
-    [TestCase("class B { protected new virtual void Finalize() { } } class C : B { ~C() { } }", "UnsupportedCallable: base finalizer")]
+    [TestCase("class C : System.IO.MemoryStream { ~C() { } }", "(lowers exactly)")]
+    [TestCase("class B { protected new virtual void Finalize() { } } class C : B { ~C() { } }", "(lowers exactly)")]
     public async Task DestructorCensusAccountsForImplicitBaseFinalization(string source, string label)
     {
         var token = TestContext.CurrentContext.CancellationToken;
@@ -1889,16 +1894,20 @@ public sealed class BlockerCensusTests
     [TestCase("public class C { static readonly int X = 1, Y = X + 2; static C() { } }", "(lowers exactly)")]
     [TestCase(
         "public class C { public static event System.Action Handler = delegate { }; static C() { } }",
-        "UnsupportedCallable: static constructor"
+        "(lowers exactly)"
     )]
     [TestCase(
         "public partial class C { static C() { } } public partial class C { private static int x = 3; }",
-        "UnsupportedCallable: static constructor"
+        "(lowers exactly)"
     )]
     [TestCase(
         "public partial class C { static C() { } public static partial int X { get; } "
             + "public static partial int X { get => field; } = 1; }",
-        "UnsupportedCallable: static constructor"
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public partial class C { private static int a = 1; static C() { } } public partial class C { private static int b = 2; }",
+        "(lowers exactly)"
     )]
     public async Task StaticConstructorsRequireTheEntireInitializerBody(string source, string expected)
     {
@@ -2358,10 +2367,7 @@ public sealed class BlockerCensusTests
         );
     }
 
-    [TestCase("public static void M(int* value) { }", "parameter of pointer")]
-    [TestCase("public static void M(delegate*<int> callback) { }", "parameter of function pointer")]
     [TestCase("public static void M(ref dynamic value) { }", "Ref parameter of dynamic")]
-    [TestCase("public static int* M(ref int x) => null;", "return of pointer")]
     [TestCase("public static int[][] M(ref int x) => new int[0][];", "return of array")]
     public void UnsupportedSignatureNamesTheTypeThatBlocksTheBody(string member, string expected)
     {
@@ -2373,6 +2379,46 @@ public sealed class BlockerCensusTests
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(labels, Is.EqualTo(new[] { "ContractBinding: UnsupportedTarget: " + expected }));
+    }
+
+    [TestCase("public static void M(int* value) { }")]
+    [TestCase("public static int* M(int* value) => value;")]
+    [TestCase("public static int* M(ref int x) => null;")]
+    [TestCase("public static int* M() => default;")]
+    [TestCase("public static void M(ref int* value, int* other) { value = other; }")]
+    [TestCase("public static void M(out int* value) { value = null; }")]
+    [TestCase("public static bool M(in int* value) => value != null;")]
+    [TestCase("public static void M(delegate*<int> callback) { }")]
+    [TestCase("public static delegate*<int> M(delegate*<int> callback) => callback;")]
+    [TestCase("public static delegate* unmanaged[Cdecl]<void*, int> M() => null;")]
+    [TestCase("public static void M(ref delegate*<int> callback, delegate*<int> other) { callback = other; }")]
+    [TestCase("public static void M(out delegate*<int> callback) { callback = null; }")]
+    [TestCase("public static void* M(int* value) => value;")]
+    [TestCase("public static bool M(int* a, byte* b) => a == b;")]
+    public void PointerAndFunctionPointerSignaturesLowerExactly(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var (compilation, declaration) = Compile("public static unsafe class C { " + member + " }");
+        compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true));
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [TestCase("public static int M(int* value) => *value;")]
+    [TestCase("public static int M(delegate*<int> callback) => callback();")]
+    [TestCase("public static int* M(int* value) => value + 1;")]
+    public void UnsafePointerBodyOperationsStillFailClosedWithoutSignatureBlocking(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var (compilation, declaration) = Compile("public static unsafe class C { " + member + " }");
+        compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true));
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.Not.EqualTo(ExactRow));
+        Assert.That(labels.All(static label => !label.StartsWith("ContractBinding:", StringComparison.Ordinal)), Is.True, string.Join(" ; ", labels));
     }
 
     [Test]
@@ -2687,6 +2733,25 @@ public sealed class BlockerCensusTests
         }
     }
 
+    [TestCase("sealed record")]
+    [TestCase("readonly record struct")]
+    public void ForwardingConstructorUsesThePositionalRecordProperties(string kind)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        var (compilation, _) = Compile(
+            $$"""
+            public {{kind}} Point(int X, int Y)
+            {
+                public Point(int n) : this(n, n + 1) { }
+                public int Difference() => Y - X;
+            }
+            """
+        );
+        var entries = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(entries.Single(static entry => entry.Kind == "constructor").Labels, Is.EqualTo(ExactRow));
+    }
+
     [TestCase("public Leaf() { }")]
     [TestCase("public Leaf(byte first, byte second) : base(first, second) { }")]
     public void AConstructedIntermediateBaseWithNoOwnInitializersKeepsItsBaseCall(string constructor)
@@ -2805,6 +2870,11 @@ public sealed class BlockerCensusTests
     [TestCase("public class C(int n) { int v = n; public C() : this(true) { v = 3; } public C(bool b) : this(b ? 1 : 2) { } }")]
     [TestCase("public abstract class Parent(string value) { protected string Value { get; } = value; } public class C : Parent { public C(string s) : base(s) { } }")]
     [TestCase("public class Parent<T>(T value) { public T Value = value; } public class C : Parent<string> { public C() : base(string.Empty) { } }")]
+    [TestCase("public readonly struct S(int n) { public readonly int Value = n; public S() : this(3) { } }")]
+    [TestCase("public record R(int Value) { public R() : this(3) { } }")]
+    [TestCase("public record R(int Value) { protected R(R other) { Value = other.Value; } }")]
+    [TestCase("public record Base(int X); public record Derived(int X, int Y) : Base(X) { public Derived(int x) : this(x, 0) { } }")]
+    [TestCase("public record Base(int X); public record Derived : Base { public Derived(int x) : base(x) { } }")]
     public void SecondaryClassConstructorsLowerWithThePrimaryCall(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -2817,6 +2887,89 @@ public sealed class BlockerCensusTests
         );
         var constructors = BlockerCensus.NonMethodEntries(compilation, token).Where(static entry => entry.Kind == "constructor").ToArray();
         Assert.That(constructors, Is.Not.Empty);
+        foreach (var constructor in constructors)
+        {
+            Assert.That(constructor.Labels, Is.EqualTo(ExactRow), string.Join(", ", constructor.Labels));
+        }
+    }
+
+    [TestCase("System.Threading.Tasks.Task.Run((System.Func<System.Threading.Tasks.Task>)RunAsync)")]
+    [TestCase("System.Threading.Tasks.Task.Run(RunAsync)")]
+    [TestCase("System.Threading.Tasks.Task.Run((System.Func<System.Threading.Tasks.Task>)this.RunAsync)")]
+    public void ConstructorCanPassAMethodGroupToAnExternalCall(string creation)
+    {
+        ArgumentNullException.ThrowIfNull(creation);
+        var (compilation, _) = Compile(
+            "using System; using System.Threading.Tasks; public sealed class C { readonly Task work; public C() { work = " +
+            creation + "; } Task RunAsync() => Task.CompletedTask; }"
+        );
+        var entries = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken);
+        var constructor = entries.Single(static entry => entry.Kind == "constructor");
+        Assert.That(constructor.Labels, Is.EqualTo(ExactRow), string.Join(", ", constructor.Labels));
+    }
+
+    [Test]
+    public void ConstructorCanPassALocalFactoryOrInvokeItDirectly()
+    {
+        var (compilation, _) = Compile(
+            """
+            public sealed class Item
+            {
+                public object Value { get; }
+                public Item(object options, bool cached)
+                {
+                    if (cached) Value = GetOrAdd(Create);
+                    else Value = Create();
+                    object Create() => options;
+                }
+                static object GetOrAdd(System.Func<object> factory) => factory();
+            }
+            """
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var constructor = BlockerCensus.NonMethodEntries(compilation, token).Single(static entry => entry.Kind == "constructor");
+        Assert.That(constructor.Labels, Is.EqualTo(ExactRow), string.Join(", ", constructor.Labels));
+    }
+
+    [Test]
+    public void DelegatingStructConstructorRetainsOpaqueValueArguments()
+    {
+        var (compilation, _) = Compile(
+            """
+            public record struct TimeSlot(System.DateTimeOffset Start, int Duration)
+            {
+                public TimeSlot(System.DateTime value) : this(new System.DateTimeOffset(value), 5) { }
+                public int Minutes() => Duration;
+            }
+            """
+        );
+        var entries = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(entries.Single(static entry => entry.Kind == "constructor").Labels, Is.EqualTo(ExactRow));
+    }
+
+    [Test]
+    public void GenericReadonlyStructConstructorsRetainConditionalStores()
+    {
+        var (compilation, _) = Compile(
+            """
+            using System.Collections.Generic;
+            public readonly partial record struct Option<T>
+            {
+                private readonly T _value = default;
+                private readonly List<string> _errors = null;
+                public Option(T value) => _value = value;
+                public Option(string issue) => _errors = [issue];
+                public Option(List<string> issues) => _errors = issues?.Count == 0 ? null : issues;
+            }
+            public readonly partial record struct Option<T> { public T Get() => _value; }
+            """
+        );
+        var constructors = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken)
+            .Where(static entry => entry.Kind == "constructor").ToArray();
+
+        Assert.That(constructors, Has.Length.EqualTo(3));
         foreach (var constructor in constructors)
         {
             Assert.That(constructor.Labels, Is.EqualTo(ExactRow), string.Join(", ", constructor.Labels));
@@ -3013,5 +3166,47 @@ public sealed class BlockerCensusTests
 
         Assert.That(BlockerCensus.Blockers(compilation, trees[0], token), Is.EqualTo(UnsupportedTreeRow));
         Assert.That(BlockerCensus.Blockers(compilation, trees[1], token), Is.EqualTo(ExactRow));
+    }
+
+    [TestCase("public struct S<T> { public T X; public string M() => ToString(); }")]
+    [TestCase("public struct S { public double X; public string M() => base.ToString(); }")]
+    [TestCase("public struct S { public double X; public int M() => base.GetHashCode(); }")]
+    [TestCase("public struct S { public double X; public bool M(object? o) => base.Equals(o); }")]
+    [TestCase("public struct S { public double X; public System.Type M() => GetType(); }")]
+    [TestCase("public ref struct S { public int X; public S M() => this; }")]
+    [TestCase("public static class C { public static (int, int)? M(int a, int b) => (a, b); }")]
+    [TestCase("public static class C { public static bool M((int, int, int, int, int, int, int, int) t) => t is (1, 2, 3, 4, 5, 6, 7, 8); }")]
+    public void StructInstanceReferencesAndExtendedTuplesLowerExactlyInCensus(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        var (compilation, declaration) = Compile(source);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [TestCase("public sealed class C { int x = 1; public C() { Keep(this); x = 2; } static void Keep(C c) { } }")]
+    [TestCase("public sealed class C { System.Action a; public C() { a = H; } void H() { } }")]
+    [TestCase("public sealed class C { public C? Parent; public C(C other) { other.Parent = this; } }")]
+    [TestCase("public sealed class C { public bool Same; public C(C? other) { Same = this == other; } }")]
+    public void ClassConstructorsUsingThisLowerExactlyInCensus(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        var compilation = CSharpCompilation.Create(
+            "ctor-this",
+            [CSharpSyntaxTree.ParseText(source, cancellationToken: token)],
+            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
+        );
+        var constructors = BlockerCensus.NonMethodEntries(compilation, token).Where(static entry => entry.Kind == "constructor").ToArray();
+
+        Assert.That(constructors, Is.Not.Empty);
+        foreach (var constructor in constructors)
+        {
+            Assert.That(constructor.Labels, Is.EqualTo(ExactRow), string.Join(", ", constructor.Labels));
+        }
     }
 }

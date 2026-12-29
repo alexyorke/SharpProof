@@ -33,6 +33,7 @@ internal sealed class ContractSelectionInventory
         InRange = _identity.ResolveAttribute(ContractApiMetadata.InRange);
         Suppress = _identity.ResolveAttribute(ContractApiMetadata.Suppress);
         Trusted = _identity.ResolveAttribute(ContractApiMetadata.Trusted);
+        EquivalentTo = _identity.ResolveAttribute(ContractApiMetadata.EquivalentTo);
     }
 
     internal static ContractSelectionInventory ForCompilation(
@@ -100,6 +101,16 @@ internal sealed class ContractSelectionInventory
     internal INamedTypeSymbol? Trusted
     {
         get;
+    }
+    internal INamedTypeSymbol? EquivalentTo
+    {
+        get;
+    }
+
+    internal bool IsEquivalentTo(AttributeData attribute)
+    {
+        attribute = RepositoryParameterGuard.NotNull(attribute, nameof(attribute));
+        return Is(attribute, EquivalentTo);
     }
 
     internal bool IsClosedContract(AttributeData attribute)
@@ -187,6 +198,11 @@ internal sealed class ContractSelectionInventory
         }
 
         var callableAttributes = GetCallableAttributeArray(method);
+        if (callableAttributes.Any(IsEquivalentTo))
+        {
+            selected |= ContractSelectionFeatures.Contracts;
+        }
+
         if (HasEffectContract(callableAttributes) || !GetCompanionEffectAttributes(companion).IsEmpty)
         {
             selected |= ContractSelectionFeatures.Effects;

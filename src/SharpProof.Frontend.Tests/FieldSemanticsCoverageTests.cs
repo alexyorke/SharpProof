@@ -96,7 +96,7 @@ internal sealed class FieldSemanticsCoverageTests
     [TestCase("ReadonlyPrimary", true, false)]
     [TestCase("Immutable", true, false)]
     [TestCase("Mutable", true, true)]
-    [TestCase("Positional", false, false)]
+    [TestCase("Positional", true, false)]
     [TestCase("MutablePositional", false, false)]
     public void StructStorageRequiresIndependentFieldsAndSupportedConstruction(string name, bool modeled, bool mutable)
     {
