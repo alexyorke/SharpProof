@@ -1,0 +1,239 @@
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.FlowAnalysis;
+using NUnit.Framework;
+using SharpProof.Ir;
+
+namespace SharpProof.Frontend.Test;
+
+[TestFixture]
+public sealed class InterlockedAndUnsafeLoweringTests
+{
+    [TestCase("int Target(int x) => System.Threading.Interlocked.Increment(ref x);", true)]
+    [TestCase("int Target(int x) => System.Threading.Interlocked.Decrement(ref x);", true)]
+    [TestCase("int Target(int x, int d) => System.Threading.Interlocked.Add(ref x, d);", true)]
+    [TestCase("long Target(long x) => System.Threading.Interlocked.Read(ref x);", true)]
+    [TestCase("int Target(int x, int v) => System.Threading.Interlocked.Exchange(ref x, v);", true)]
+    [TestCase("int Target(int x, int v, int c) => System.Threading.Interlocked.CompareExchange(ref x, v, c);", true)]
+    [TestCase("int Target(int[] a, int i) => System.Threading.Interlocked.Increment(ref a[i]);", true)]
+    [TestCase("long Target(long[] a, nint i) => System.Threading.Interlocked.Add(ref a[i], 1L);", true)]
+    [TestCase("int Target(int[,] m, int r, int c) => System.Threading.Interlocked.Increment(ref m[r, c]);", true)]
+    [TestCase("int Target(System.Span<int> s, int i) => System.Threading.Interlocked.Increment(ref s[i]);", true)]
+    [TestCase("int Target(Box b) => System.Threading.Interlocked.Increment(ref b.Count);", true)]
+    [TestCase("int Target(Box b) => System.Threading.Interlocked.Exchange(ref b.VolatileCount, 1);", true)]
+    [TestCase("int Target(Box b) => System.Threading.Interlocked.Increment(ref b.Nested.Count);", true)]
+    [TestCase("int Target(Entry[] entries, int i) => System.Threading.Interlocked.Increment(ref entries[i].Count);", true)]
+    [TestCase("int Target(Entry entry) => System.Threading.Interlocked.Increment(ref entry.Count);", true)]
+    [TestCase("System.Action Target(Box b, System.Action next) => System.Threading.Interlocked.Exchange(ref b.Handler, next);", true)]
+    [TestCase("T Target<T>(T[] a, int i, T v) where T : class => System.Threading.Interlocked.CompareExchange(ref a[i], v, null);", true)]
+    [TestCase("T Target<T>(GenericBox<T> b, T v) where T : class => System.Threading.Interlocked.Exchange(ref b.Value, v);", true)]
+    [TestCase("int Target(Derived d) => d.BumpBase();", true)]
+    [TestCase("int Target(Box b) => System.Threading.Interlocked.CompareExchange(ref System.Runtime.CompilerServices.Unsafe.As<Mode, int>(ref b.CurrentMode), 1, 0);", true)]
+    [TestCase("int Target() => System.Threading.Interlocked.Increment(ref PlainStatic.Count);", true)]
+    [TestCase("int Target() => System.Threading.Interlocked.Increment(ref VolatileStatic.Count);", true)]
+    [TestCase("int Target() => System.Threading.Interlocked.Increment(ref PerThreadStatic.Count);", false)]
+    [TestCase("int Target() => System.Threading.Interlocked.Increment(ref InitializedStatic.Count);", false)]
+    [TestCase("int Target() => System.Threading.Interlocked.Increment(ref FieldInitStatic.Count);", false)]
+    public void InterlockedRefLocationsValidateStorageAndEmitOpaqueAllEffects(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(
+            member,
+            """
+            public enum Mode { Off = 0, On = 1 }
+            public struct Entry { public int Count; }
+            public class Base { protected int BaseCount; }
+            public class Derived : Base { public int BumpBase() => System.Threading.Interlocked.Increment(ref BaseCount); }
+            public class Box { public int Count; public volatile int VolatileCount; public Box Nested; public System.Action Handler; public Mode CurrentMode; }
+            public class GenericBox<T> where T : class { public T Value; }
+            public static class PlainStatic { public static int Count; }
+            public static class VolatileStatic { public static volatile int Count; }
+            public static class PerThreadStatic { [System.ThreadStatic] public static int Count; }
+            public static class InitializedStatic { public static int Count; static InitializedStatic() { System.Console.WriteLine(); } }
+            public static class FieldInitStatic { public static int Count = System.Environment.TickCount; }
+            """
+        );
+        var lowered = LowerClaim(subject);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var calls = lowered
+                .Program.Blocks.SelectMany(static block => block.Instructions)
+                .OfType<IrCallInstruction>()
+                .Where(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All)
+                .ToArray();
+            Assert.That(calls, Is.Not.Empty);
+            Assert.That(calls.All(call => !IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation)), Is.True);
+        }
+    }
+
+    [TestCase("int Target(float f) => System.Runtime.CompilerServices.Unsafe.As<float, int>(ref f);")]
+    [TestCase("void Target(byte[] b, int v) { System.Runtime.CompilerServices.Unsafe.As<byte, int>(ref b[0]) = v; }")]
+    [TestCase("void Target(int[] a, int i) { System.Runtime.CompilerServices.Unsafe.Add(ref a[0], i)++; }")]
+    [TestCase("void Target(int[] a, int i, int d) { System.Runtime.CompilerServices.Unsafe.Add(ref a[0], i) += d; }")]
+    [TestCase("int Target(in int x) => System.Runtime.CompilerServices.Unsafe.AsRef(in x);")]
+    [TestCase("void Target(ReadOnlyBox b, int v) { System.Runtime.CompilerServices.Unsafe.AsRef(in b.Value) = v; }")]
+    [TestCase("int Target(int[] a, int i) => System.Runtime.CompilerServices.Unsafe.Add(ref a[0], i);")]
+    [TestCase("int Target(int[] a, nint offset) => System.Runtime.CompilerServices.Unsafe.AddByteOffset(ref a[0], offset);")]
+    [TestCase("int Target(int[] a, int i) => System.Runtime.CompilerServices.Unsafe.Subtract(ref a[i], 1);")]
+    [TestCase("int Target(int[] a, nint offset) => System.Runtime.CompilerServices.Unsafe.SubtractByteOffset(ref a[0], offset);")]
+    [TestCase("int Target<T>() => System.Runtime.CompilerServices.Unsafe.SizeOf<T>();")]
+    [TestCase("bool Target<T>(ref T x) => System.Runtime.CompilerServices.Unsafe.IsNullRef(ref x);")]
+    [TestCase("bool Target(ref int a, ref int b) => System.Runtime.CompilerServices.Unsafe.AreSame(ref a, ref b);")]
+    [TestCase("bool Target(int x) => System.Runtime.CompilerServices.Unsafe.AreSame(ref x, ref x);")]
+    [TestCase("bool Target(ref int a, ref int b) => System.Runtime.CompilerServices.Unsafe.IsAddressGreaterThan(ref a, ref b);")]
+    [TestCase("bool Target(ref int a, ref int b) => System.Runtime.CompilerServices.Unsafe.IsAddressLessThan(ref a, ref b);")]
+    [TestCase("nint Target(ref int a, ref int b) => System.Runtime.CompilerServices.Unsafe.ByteOffset(ref a, ref b);")]
+    [TestCase("int Target() { System.Runtime.CompilerServices.Unsafe.SkipInit(out int x); return x; }")]
+    [TestCase("void Target(int[] a) { System.Runtime.CompilerServices.Unsafe.SkipInit(out a[0]); }")]
+    [TestCase("void Target() { System.Runtime.CompilerServices.Unsafe.SkipInit(out int _); }")]
+    [TestCase("int Target(byte[] b) => System.Runtime.CompilerServices.Unsafe.ReadUnaligned<int>(ref b[0]);")]
+    [TestCase("void Target(byte[] b, int v) { System.Runtime.CompilerServices.Unsafe.WriteUnaligned(ref b[0], v); }")]
+    [TestCase("int Target(System.ReadOnlySpan<byte> s) => System.Runtime.CompilerServices.Unsafe.ReadUnaligned<int>(ref System.Runtime.InteropServices.MemoryMarshal.GetReference(s));")]
+    [TestCase("void Target(System.Span<byte> s, int offset, int v) { System.Runtime.CompilerServices.Unsafe.WriteUnaligned(ref System.Runtime.CompilerServices.Unsafe.Add(ref System.Runtime.InteropServices.MemoryMarshal.GetReference(s), offset), v); }")]
+    [TestCase("int Target(int[] a, int i) => System.Runtime.CompilerServices.Unsafe.Add(ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(a), i);")]
+    [TestCase("void Target(byte[] d, byte[] s, uint n) { System.Runtime.CompilerServices.Unsafe.CopyBlock(ref d[0], ref s[0], n); }")]
+    [TestCase("void Target(byte[] d, byte[] s, uint n) { System.Runtime.CompilerServices.Unsafe.CopyBlockUnaligned(ref d[0], ref s[0], n); }")]
+    [TestCase("void Target(byte[] d, byte v, uint n) { System.Runtime.CompilerServices.Unsafe.InitBlock(ref d[0], v, n); }")]
+    [TestCase("void Target(byte[] d, byte v, uint n) { System.Runtime.CompilerServices.Unsafe.InitBlockUnaligned(ref d[0], v, n); }")]
+    [TestCase("int Target(object o) => System.Runtime.CompilerServices.Unsafe.Unbox<int>(o);")]
+    [TestCase("void Target(object o, int v) { System.Runtime.CompilerServices.Unsafe.Unbox<int>(o) = v; }")]
+    [TestCase("bool Target(ref int x) => System.Runtime.CompilerServices.Unsafe.AreSame(ref x, ref System.Runtime.CompilerServices.Unsafe.NullRef<int>());")]
+    [TestCase("int Target(float f) => System.Runtime.CompilerServices.Unsafe.BitCast<float, int>(f);")]
+    [TestCase("string Target(object o) => System.Runtime.CompilerServices.Unsafe.As<string>(o);")]
+    [TestCase("bool Target(System.Collections.Generic.Dictionary<int, int> d, int k) => System.Runtime.CompilerServices.Unsafe.IsNullRef(ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrNullRef(d, k));")]
+    public void UnsafeStaticCallsLowerWithOpaqueAllEffects(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(
+            member,
+            "public sealed class ReadOnlyBox { public readonly int Value; public ReadOnlyBox(int value) { Value = value; } }"
+        );
+        var lowered = LowerClaim(subject);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        var calls = lowered
+            .Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrCallInstruction>()
+            .Where(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All)
+            .ToArray();
+
+        Assert.That(calls, Is.Not.Empty);
+    }
+
+    [TestCase("var data = new int[1]; System.Threading.Interlocked.Add(location1: ref data[2], value: 1 / x);")]
+    [TestCase("var data = new int[1]; System.Threading.Interlocked.Add(value: 1 / x, location1: ref data[2]);")]
+    [TestCase("Box box = null; System.Threading.Interlocked.Add(location1: ref box.Value, value: 1 / x);")]
+    [TestCase("Box box = null; System.Threading.Interlocked.Add(value: 1 / x, location1: ref box.Value);")]
+    [TestCase("var data = new byte[1]; System.Runtime.CompilerServices.Unsafe.WriteUnaligned(destination: ref data[2], value: 1 / x);")]
+    [TestCase("var data = new byte[1]; System.Runtime.CompilerServices.Unsafe.WriteUnaligned(value: 1 / x, destination: ref data[2]);")]
+    public void InterlockedAndUnsafeAddressFaultsPreserveSourceArgumentOrder(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int x) { try { "
+                + body
+                + " } catch (System.NullReferenceException) { return 1; } catch (System.IndexOutOfRangeException) { return 2; } "
+                + "catch (System.DivideByZeroException) { return 3; } return 0; } public class Box { public int Value; }"
+        );
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsUnknownInitializerCalls = true };
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var input = context.Parameters.Single().Entry;
+        var replay = new IrProgramInterpreter(subject.Factory).Execute(
+            lowering.Program,
+            System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.Add(input, subject.Value(input, 0))
+        );
+
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger((int)subject.Invoke([0])!)));
+    }
+
+    [Test]
+    public void ShadowCallSkeletonRefusesInterlockedAndUnsafeCalls()
+    {
+        using var interlocked = TypedProgramSubject.Create("int Target(int x) => System.Threading.Interlocked.Increment(ref x);");
+        using var unsafeCall = TypedProgramSubject.Create("int Target(float f) => System.Runtime.CompilerServices.Unsafe.As<float, int>(ref f);");
+
+        Assert.That(interlocked.LowerShadowSourceCalls().IsExact, Is.False);
+        Assert.That(unsafeCall.LowerShadowSourceCalls().IsExact, Is.False);
+    }
+
+    [Test]
+    public void SpoofedSourceUnsafeClassIsNotTreatedAsFrameworkUnsafe()
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        const string source = """
+            namespace System.Runtime.CompilerServices
+            {
+                public static class Unsafe
+                {
+                    public static ref TTo As<TFrom, TTo>(ref TFrom source) => throw new System.NotSupportedException();
+                }
+            }
+            public static class Subject
+            {
+                public static int Target(float f) => System.Runtime.CompilerServices.Unsafe.As<float, int>(ref f);
+            }
+            """;
+        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
+        var compilation = CSharpCompilation.Create(
+            "SpoofedUnsafe",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        var syntax = tree.GetRoot(token).DescendantNodes().OfType<MethodDeclarationSyntax>().Last();
+        var model = compilation.GetSemanticModel(tree);
+        var method = model.GetDeclaredSymbol(syntax, token)!;
+        var context = new TotalLoweringContext(new IrFactory(), method)
+        {
+            AdmitsReferenceParameters = true,
+            AdmitsUnknownInitializerCalls = true,
+        };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            ControlFlowGraph.Create(syntax, model, token)!,
+            context,
+            static _ => true,
+            null,
+            token,
+            opaqueCalls: true
+        );
+
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    private static FrontendProgramLoweringResult LowerClaim(TypedProgramSubject subject)
+    {
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        {
+            AdmitsReferenceParameters = true,
+            AdmitsOutParameters = true,
+            AdmitsUnknownInitializerCalls = true,
+        };
+        return RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+    }
+}

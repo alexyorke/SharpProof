@@ -732,7 +732,7 @@ internal sealed partial class TotalLoweringContext
 
     internal bool HasAnyForgottenCells =>
         !CaptureInputs.IsEmpty || _hasCapturedString || _capturedScalarStorage is { Count: > 0 } ||
-        _forgottenReferences is { Count: > 0 } ||
+        _forgottenReferences is { Count: > 0 } || HasEscapedAddresses ||
         CaptureOwner?.HasAnyForgottenCells == true;
 
     internal bool OwnsParameter(IParameterSymbol parameter)

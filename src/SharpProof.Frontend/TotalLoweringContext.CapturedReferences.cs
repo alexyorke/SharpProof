@@ -3,7 +3,16 @@ namespace SharpProof.Frontend;
 internal sealed partial class TotalLoweringContext
 {
     private HashSet<ISymbol>? _forgottenReferences;
+    private HashSet<ISymbol>? _escapedAddresses;
     private bool _hasCapturedString;
+
+    internal void MarkEscapedAddress(ISymbol symbol)
+    {
+        symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
+        (_escapedAddresses ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(symbol);
+    }
+
+    internal bool HasEscapedAddresses => _escapedAddresses is { Count: > 0 };
 
     private bool IsStringStorage(ISymbol symbol)
     {
@@ -36,6 +45,7 @@ internal sealed partial class TotalLoweringContext
         // the object referenced by older copies. Invalidate every current string
         // in this frame, even when only its postcondition reads it again.
         return HasCapturedScalarStorage(symbol) || _forgottenReferences?.Contains(symbol) == true ||
+            _escapedAddresses?.Contains(symbol) == true ||
             _hasCapturedString && IsStringStorage(symbol);
     }
 }

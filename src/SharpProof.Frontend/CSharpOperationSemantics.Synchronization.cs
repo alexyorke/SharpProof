@@ -40,4 +40,37 @@ internal static partial class CSharpOperationSemantics
             ("System.Threading", MicrosoftToken), ("netstandard", NetStandardToken)
         }.Any(known => identity.Name == known.Name && identity.PublicKeyToken.SequenceEqual(known.Token));
     }
+
+    internal static bool IsFrameworkInterlocked(ITypeSymbol? type, Compilation? compilation)
+    {
+        return IsBoundFrameworkType(type, "System.Threading.Interlocked", compilation);
+    }
+
+    internal static bool IsFrameworkUnsafe(ITypeSymbol? type, Compilation? compilation)
+    {
+        return IsBoundFrameworkType(type, "System.Runtime.CompilerServices.Unsafe", compilation);
+    }
+
+    internal static bool IsFrameworkRefProducer(IMethodSymbol method, Compilation? compilation)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        return method is
+        {
+            IsStatic: true, MethodKind: MethodKind.Ordinary, IsVararg: false,
+            DeclaringSyntaxReferences.IsEmpty: true
+        } && (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
+            (IsFrameworkUnsafe(method.ContainingType, compilation) ||
+                IsBoundFrameworkType(method.ContainingType, "System.Runtime.InteropServices.MemoryMarshal", compilation) ||
+                IsBoundFrameworkType(method.ContainingType, "System.Runtime.InteropServices.CollectionsMarshal", compilation));
+    }
+
+    internal static bool HasThreadStaticAttribute(IFieldSymbol field)
+    {
+        field = RepositoryParameterGuard.NotNull(field, nameof(field));
+        return field.GetAttributes().Any(static attribute => attribute.AttributeClass is
+        {
+            Name: "ThreadStaticAttribute",
+            ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
+        });
+    }
 }
