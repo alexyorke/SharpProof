@@ -58,24 +58,32 @@ internal static partial class CSharpOperationSemantics
         return false;
     }
 
+    // Sorted maps order keys with a comparer, and ordered maps are also lists.
+    // Neither has the hashing state that the map model describes.
     internal static bool IsFrameworkKeyedMapType(ITypeSymbol? type)
     {
         return type is INamedTypeSymbol { TypeKind: TypeKind.Class, IsAbstract: false, Arity: 2 } named &&
             named.DeclaringSyntaxReferences.IsEmpty &&
             IsFrameworkAssembly(named.ContainingAssembly) &&
             ImplementsFrameworkGenericInterface(named, "IDictionary`2", 2) &&
+            !ImplementsFrameworkGenericInterface(named, "IList`1", 1) &&
             HasDirectIntCapacityConstructor(named) &&
+            named.InstanceConstructors.Any(constructor => constructor.Parameters.Length == 1 &&
+                IsEqualityComparerParameter(constructor.Parameters[0], named.TypeArguments[0])) &&
             HasDirectVoidMember(named, "Add", 2) &&
             HasDirectBooleanMember(named, "ContainsKey", 1) &&
             HasDirectInt32CountProperty(named);
     }
 
+    // A capacity constructor means the type owns its storage. Collection<T>
+    // can wrap a caller's list, whose Count and Add run arbitrary code.
     internal static bool IsFrameworkSequenceType(ITypeSymbol? type)
     {
         return type is INamedTypeSymbol { TypeKind: TypeKind.Class, IsAbstract: false, Arity: 1 } named &&
             named.DeclaringSyntaxReferences.IsEmpty &&
             IsFrameworkAssembly(named.ContainingAssembly) &&
             ImplementsFrameworkGenericInterface(named, "IList`1", 1) &&
+            HasDirectIntCapacityConstructor(named) &&
             HasDirectVoidMember(named, "Add", 1) &&
             HasDirectInt32CountProperty(named);
     }
