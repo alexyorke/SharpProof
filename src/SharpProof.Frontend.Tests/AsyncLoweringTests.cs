@@ -97,6 +97,7 @@ public sealed class AsyncLoweringTests
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target() => 1;")]
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) { dynamic x = value; return (string)x; }")]
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => value.Read();")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) => ((dynamic)value).Read();")]
     [TestCase(
         "async System.Threading.Tasks.Task<dynamic> Target(string text) { var result = System.Text.Json.JsonSerializer.Deserialize<dynamic>(text, options: null); return result; }"
     )]
@@ -131,7 +132,6 @@ public sealed class AsyncLoweringTests
         }
     }
 
-    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) => ((dynamic)value).Read();")]
     [TestCase(
         "async System.Threading.Tasks.Task<dynamic> Target(object value) { dynamic command = value; await Commands.Execute(command); return null; } static class Commands { public static System.Threading.Tasks.Task Execute(object input) => System.Threading.Tasks.Task.CompletedTask; }"
     )]
