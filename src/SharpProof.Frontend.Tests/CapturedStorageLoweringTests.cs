@@ -10,6 +10,21 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class CapturedStorageLoweringTests
 {
+    [Test]
+    public async Task CallbacksSharingACompletionObjectAndStringKeysForgetTheWholeFrame()
+    {
+        var (lowered, forgotten) = await LowerAsync(
+            "var done = new System.Threading.Tasks.TaskCompletionSource<int>(); " +
+            "string key = n.ToString(); string copy = key; " +
+            "sink(() => { done.SetException(new System.Exception()); return 0; }); " +
+            "sink(() => { done.SetResult(key.Length + name.Length); return 0; }); " +
+            "System.GC.KeepAlive(name + key); return copy.Length;",
+            ", string name"
+        );
+        Assert.That(lowered, Is.True);
+        Assert.That(forgotten, Is.EquivalentTo(new[] { "done", "key", "name", "copy" }));
+    }
+
     [TestCase("int x = n; x = 1; System.Func<int> f = () => x; x = 2; return x;")]
     [TestCase("int x = n; System.Func<int> f = () => x; System.Func<int> g = () => x + 1; return x;")]
     [TestCase("int y = n; for (int i = 0; i < 2; i++) { int x = y; System.Func<int> f = () => x; y = x; } return y;")]
@@ -66,7 +81,6 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("int x = n; var f = ref int (ref int r) => { x++; return ref r; }; return x;")]
     [TestCase("int x = n; System.Func<int> f = () => { ref int r = ref x; return r; }; return x;")]
     [TestCase("int x = n; object d = 1; System.Action f = () => ((dynamic)d).Bump(ref x); return x;")]
-    [TestCase("int x = n; string s = n.ToString(); System.Func<int> f = () => x++ + s.Length; sink(f); return x + s.Length;")]
     [TestCase("var p = (n, n); System.Func<int> f = () => p.Item1++; return p.Item2;")]
     public async Task OtherWritesAreRefused(string body)
     {
@@ -91,8 +105,12 @@ public sealed class CapturedStorageLoweringTests
     )]
     [TestCase(
         "var o = new object(); var s = n.ToString(); System.Func<int> f = () => o.GetHashCode() + s.Length; sink(f); return o.GetHashCode();",
-        "o"
+        "o,s"
     )]
+    [TestCase("int x = n; string s = n.ToString(); System.Func<int> f = () => x++ + s.Length; sink(f); return x + s.Length;", "s,x")]
+    [TestCase("var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); return s.Length;", "s")]
+    [TestCase("var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); if (s.Length > 0) { return 1; } else { return 0; }", "s")]
+    [TestCase("var s = n.ToString(); for (var i = 0; i < 2; i++) { if (s.Length > 0) { sink(() => s.Length); } } return 0;", "s")]
     public async Task AnEscapedDelegateForgetsCapturedReferences(string body, string expected)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -104,12 +122,12 @@ public sealed class CapturedStorageLoweringTests
         Assert.That(forgotten, Is.EquivalentTo(expected.Split(',')));
     }
 
-    [TestCase("var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); return s.Length;")]
     [TestCase("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); System.Array.Resize(ref a, 2); return a.Length;")]
     [TestCase("var a = new int[1]; System.Func<int> f = () => { a = null; return 0; }; sink(f); return a.Length;")]
     [TestCase("object o = n; int One() => 1; System.Func<int> f = () => o.GetHashCode(); sink(f); return o.GetHashCode() + One();")]
     [TestCase("var p = (n, n); System.Func<int> f = () => p.Item1; sink(f); return p.Item2;")]
-    [TestCase("var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); if (s.Length > 0) { return 1; } else { return 0; }")]
+    [TestCase("string s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); s = \"changed\"; return s.Length;")]
+    [TestCase("string s = n.ToString(); System.Func<int> f = () => (s = \"changed\").Length; sink(f); return s.Length;")]
     public async Task OtherReferenceCapturesReadAfterExposureAreRefused(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -183,16 +201,13 @@ public sealed class CapturedStorageLoweringTests
     }
 
     [Test]
-    public async Task AnExpressionTreeOverAStringReadLaterIsRefused()
+    public async Task AnExpressionTreeOverAStringCanBeCreatedBeforeAnotherRead()
     {
-        Assert.That(
-            (
-                await LowerAsync(
-                    "var s = n.ToString(); System.Linq.Expressions.Expression<System.Func<int>> e = () => s.Length; return s.Length;"
-                )
-            ).Lowered,
-            Is.False
+        var (lowered, _) = await LowerAsync(
+            "var s = n.ToString(); System.Linq.Expressions.Expression<System.Func<int>> e = () => s.Length; return s.Length;"
         );
+
+        Assert.That(lowered, Is.True);
     }
 
     [TestCase(
@@ -224,7 +239,6 @@ public sealed class CapturedStorageLoweringTests
         Assert.That((await LowerAsync(body)).Lowered, Is.True);
     }
 
-    [TestCase("var s = n.ToString(); for (var i = 0; i < 2; i++) { if (s.Length > 0) { sink(() => s.Length); } } return 0;")]
     [TestCase(
         "int x = 0; for (var i = 0; i < 2; i++) { if (x > 0) { System.GC.KeepAlive((System.Func<System.Threading.Tasks.Task>)(async () => { await System.Threading.Tasks.Task.Yield(); x++; })); } } return 0;"
     )]
