@@ -52,8 +52,8 @@ public sealed class CoalescedStoreLoweringTests
         Assert.That(write.Target, Is.Not.Null);
     }
 
-    [TestCase("string Target(string[] a, int i, string x) => ((string[])((dynamic)a).GetArray())[i] ??= x;")]
-    [TestCase("string Target(string[] a, int i, string x) => a[(int)((dynamic)a).GetIndex()] ??= x;")]
+    [TestCase("string Target(string[] a, int i, string x) => ((string[])((dynamic)a).GetArray(ref a))[i] ??= x;")]
+    [TestCase("string Target(string[] a, int i, string x) => a[(int)((dynamic)a).GetIndex(ref a)] ??= x;")]
     [TestCase("string Target(string[,] a, int i, string x) => a[i, 0] ??= x;")]
     [TestCase("object Target(object[] a, int i, object x) => a[i] ??= x;")]
     [TestCase("K Target(K[,] a, int i, K x) => a[i, 0] ??= x;")]
