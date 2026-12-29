@@ -68,8 +68,7 @@ internal static partial class CSharpOperationSemantics
             ImplementsFrameworkGenericInterface(named, "IDictionary`2", 2) &&
             !ImplementsFrameworkGenericInterface(named, "IList`1", 1) &&
             HasDirectIntCapacityConstructor(named) &&
-            named.InstanceConstructors.Any(constructor => constructor.Parameters.Length == 1 &&
-                IsEqualityComparerParameter(constructor.Parameters[0], named.TypeArguments[0])) &&
+            HasDirectEqualityComparerConstructor(named) &&
             HasDirectVoidMember(named, "Add", 2) &&
             HasDirectBooleanMember(named, "ContainsKey", 1) &&
             HasDirectInt32CountProperty(named);
@@ -88,13 +87,14 @@ internal static partial class CSharpOperationSemantics
             HasDirectInt32CountProperty(named);
     }
 
+    // The .NET Standard 2.0 HashSet has no capacity constructor.
     internal static bool IsFrameworkSetType(ITypeSymbol? type)
     {
         return type is INamedTypeSymbol { TypeKind: TypeKind.Class, IsAbstract: false, Arity: 1 } named &&
             named.DeclaringSyntaxReferences.IsEmpty &&
             IsFrameworkAssembly(named.ContainingAssembly) &&
             ImplementsFrameworkGenericInterface(named, "ISet`1", 1) &&
-            HasDirectIntCapacityConstructor(named) &&
+            HasDirectEqualityComparerConstructor(named) &&
             HasDirectBooleanMember(named, "Add", 1) &&
             HasDirectInt32CountProperty(named);
     }
@@ -158,6 +158,13 @@ internal static partial class CSharpOperationSemantics
             { return true; }
         }
         return false;
+    }
+
+    private static bool HasDirectEqualityComparerConstructor(INamedTypeSymbol type)
+    {
+        return type.InstanceConstructors.Any(constructor =>
+            constructor.DeclaredAccessibility == Accessibility.Public && constructor.Parameters.Length == 1 &&
+            IsEqualityComparerParameter(constructor.Parameters[0], type.TypeArguments[0]));
     }
 
     private static bool HasDirectIntCapacityConstructor(INamedTypeSymbol type)
