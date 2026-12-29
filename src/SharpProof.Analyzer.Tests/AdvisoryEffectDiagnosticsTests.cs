@@ -149,7 +149,7 @@ public sealed class AdvisoryEffectDiagnosticsTests
     public async Task ABodyTheIrCannotLowerIsReportedIncomplete()
     {
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            Source("[ZeroAllocations]", "dynamic value = x; return (int)value;"),
+            Source("[ZeroAllocations]", "return __refvalue(__makeref(x), int);"),
             "effects",
             ["SP0047"]
         );
