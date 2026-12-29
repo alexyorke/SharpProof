@@ -631,7 +631,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 return implicitBase;
             }
-            if (receiver != null && baseChain && _expressions.AllowOpaqueCalls && invocation.Arguments.IsEmpty &&
+            if (receiver != null && baseChain && IsRootBody() && _expressions.AllowOpaqueCalls && invocation.Arguments.IsEmpty &&
                 constructor.ContainingType.TypeKind == TypeKind.Class && _calls != null &&
                 !_calls.HasNoTypeInitialization(constructor.ContainingType))
             {
@@ -645,7 +645,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         if (constructor.ContainingType.TypeKind == TypeKind.Struct && !CSharpOperationSemantics.IsModeledStruct(constructor.ContainingType))
         {
-            if (_preserveSourceCall != null || !_expressions.AllowOpaqueCalls || baseChain)
+            if (_preserveSourceCall != null || !IsRootBody() || !_expressions.AllowOpaqueCalls || baseChain)
             { return null; }
             return InlineSourceMember(invocation, constructor, null, invocation.Arguments, block, depth,
                 constructedReceiver: () => receiver, opaqueConstructor: true);
@@ -672,7 +672,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 constructedReceiver: () => receiver) is { } direct)
             { return direct; }
         }
-        if (receiver != null && _expressions.AllowOpaqueCalls && constructor.ContainingType.TypeKind == TypeKind.Class)
+        if (receiver != null && IsRootBody() && _expressions.AllowOpaqueCalls && constructor.ContainingType.TypeKind == TypeKind.Class)
         {
             return InlineSourceMember(invocation, constructor, null, invocation.Arguments, block, depth,
                 constructedReceiver: () => receiver, opaqueConstructor: true);

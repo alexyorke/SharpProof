@@ -971,7 +971,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             HasNoExplicitStaticConstructor(method.ContainingType) &&
             HasNoBeforeFieldInitStaticAccess(method, declaration);
         var beforeFieldInitChainedConstructor = mayInitialize && !unknownInitializer && !coversInitializer &&
-            UnknownInitializerCalls && contractOnly && chainedConstructor &&
+            UnknownInitializerCalls && contractOnly && chainedConstructor && IsRoot(caller.Target) &&
             method.MethodKind == MethodKind.Constructor && method.ContainingType.TypeKind == TypeKind.Class &&
             HasNoExplicitStaticConstructor(method.ContainingType);
         if (unknownInitializer ? !mayInitialize :
