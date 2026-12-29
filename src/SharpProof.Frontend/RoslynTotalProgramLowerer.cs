@@ -82,10 +82,10 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     }
 
     // A beforefieldinit initializer can run at any point up to the first
-    // access. Only move its unknown effects to a read that is itself the
-    // first observable evaluation. This runs only on the ordinary CFG path,
-    // outside protected regions and inlined callees.
-    private IMemberReferenceOperation? LeadingStaticRead(ControlFlowGraph graph)
+    // access. Only move its unknown effects to a read or construction that is
+    // itself the first observable evaluation. This runs only on the ordinary
+    // CFG path, outside protected regions and inlined callees.
+    private IOperation? LeadingInitialization(ControlFlowGraph graph)
     {
         if (_calls?.UnknownInitializerCalls != true || !IsRootBody() || _context.Target.IsAsync ||
             _context.Target.MethodKind == MethodKind.StaticConstructor ||
@@ -120,18 +120,25 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 }
             } assignment)
         { current = assignment.Value; }
-        return LeadingStaticRead(current);
+        return LeadingInitialization(current);
     }
 
-    private static IMemberReferenceOperation? LeadingStaticRead(IOperation? current)
+    private static IOperation? LeadingInitialization(IOperation? current)
     {
         while (current != null)
         {
-            if (current is IMemberReferenceOperation { Member.IsStatic: true } reference)
-            { return reference; }
+            if (current is IMemberReferenceOperation { Member.IsStatic: true })
+            { return current; }
+            // The arguments run before the constructor. Anything they read
+            // could already see the initializer's effects.
+            if (current is IObjectCreationOperation creation)
+            { return FirstObservedInput(creation) == null ? creation : null; }
             current = current switch
             {
-                ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } } store => store.Value,
+                ISimpleAssignmentOperation
+                {
+                    IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } or IDiscardOperation
+                } store => store.Value,
                 IFlowCaptureOperation capture => capture.Value,
                 IConversionOperation conversion => conversion.Operand,
                 IBinaryOperation or IInvocationOperation => FirstObservedInput(current),
@@ -469,7 +476,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             SourceOperator = InlineSourceOperator,
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
             UnknownStaticInitializer = type => _calls?.TryTakeUnknownInitializer(type),
-            LeadingStaticMember = LeadingStaticRead(graph),
+            LeadingInitialization = LeadingInitialization(graph),
             AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
             RootBody = IsRootBody,
             InConstructionInitializer = InConstructionInitializer,
