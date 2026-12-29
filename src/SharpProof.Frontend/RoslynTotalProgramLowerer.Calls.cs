@@ -602,6 +602,16 @@ internal sealed partial class RoslynTotalProgramLowerer
             baseChain && CSharpOperationSemantics.ConstructorDispatchesOnThis(constructor, _context.Compilation, _cancellationToken) ||
             !TryConstructionInitializers(constructor, out var initializers, allowMetadataBase: _expressions.AllowOpaqueCalls))
         { return null; }
+        // As for new, probe before emitting any stores. If the base initializer
+        // cannot expand, its effects and faults belong to the complete base call.
+        // Keep preconditions after the initializer when the call requires them.
+        if (baseChain && _expressions.AllowOpaqueCalls && !initializers.IsEmpty &&
+            _calls!.HasNoPreconditions(_context, constructor) &&
+            !CanLowerConstructionInitializers(initializers, _context.Target.ContainingType, depth))
+        {
+            return InlineSourceMember(invocation, constructor, null, invocation.Arguments, block, depth,
+                constructedReceiver: () => receiver, opaqueConstructor: true);
+        }
         var fresh = _expressions.FreshReceiver;
         return InlineSourceMember(invocation, constructor, null, invocation.Arguments, block, depth,
             prelude: current => StoreConstructionInitializers(initializers, receiver, current, depth, fresh),

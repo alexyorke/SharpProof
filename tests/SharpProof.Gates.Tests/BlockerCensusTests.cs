@@ -2323,6 +2323,32 @@ public sealed class BlockerCensusTests
     }
 
     [Test]
+    public void ARecordCanChainToABaseWithAnUnexpandableInitializer()
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var (compilation, marker) = Compile(
+            """
+            public static class Defaults { public static readonly string Value = System.Environment.MachineName; }
+            public abstract record Base
+            {
+                public string Value { get; set; } = Defaults.Value;
+                public string Name { get; }
+                protected Base(string name) { Name = name; }
+            }
+            public sealed record Derived : Base
+            {
+                public Derived(string name) : base(name ?? throw new System.ArgumentNullException()) { }
+                public void Marker() { }
+            }
+            """
+        );
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var constructor = marker.Parent!.ChildNodes().OfType<ConstructorDeclarationSyntax>().Single();
+        var blockers = BlockerCensus.Blockers(compilation, constructor, token);
+        Assert.That(blockers, Is.EqualTo(ExactRow), string.Join(", ", blockers));
+    }
+
+    [Test]
     public void RecordConstructorsLowerInstanceInitializersAndChainedCalls()
     {
         var (compilation, _) = Compile(
