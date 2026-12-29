@@ -164,7 +164,13 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
-        if (!UnknownInitializerCalls &&
+        var forwardsCallerStorage = dispatchedReferences && writesReferences && !readsReferences &&
+            Root?.MethodKind == MethodKind.AnonymousFunction && SymbolEqualityComparer.Default.Equals(caller.Target, Root) &&
+            method is { MethodKind: MethodKind.Ordinary, IsStatic: false, ContainingType.TypeKind: TypeKind.Interface } &&
+            !MayBeRefLike(method.ReturnType) && arguments.All(argument => argument.Parameter?.RefKind == RefKind.None ||
+                argument is { Parameter.RefKind: RefKind.Ref, Value: IParameterReferenceOperation { Parameter.RefKind: RefKind.Ref } input } &&
+                caller.IsWritableRootReference(input.Parameter));
+        if (!UnknownInitializerCalls && !forwardsCallerStorage &&
             (Root?.MethodKind != MethodKind.AnonymousFunction || method.MethodKind is not (MethodKind.Ordinary or MethodKind.Conversion) ||
                 method.ContainingType.TypeKind != TypeKind.Class || method.ReturnType.IsRefLikeType ||
                 method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type.IsRefLikeType ||

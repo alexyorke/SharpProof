@@ -1784,6 +1784,29 @@ public sealed class BlockerCensusTests
     }
 
     [Test]
+    public void LambdaForwardsCallerStateToAnInterface()
+    {
+        const string source = """
+            public ref struct State { public int Count; }
+            public delegate void Writer<T>(ref State state, T item);
+            public interface ISink { void Write(ref State state, object item); }
+            public static class C
+            {
+                public static Writer<T> Create<T>(ISink sink) =>
+                    (ref State state, T item) => sink.Write(ref state, item);
+            }
+            """;
+        var (compilation, declaration) = Compile(source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        var lambda = declaration.DescendantNodes().OfType<ParenthesizedLambdaExpressionSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, token);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
     public void SelectLambdaUsesSourceConversionToDouble()
     {
         const string source = """
