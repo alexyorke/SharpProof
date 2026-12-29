@@ -29,7 +29,6 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("object Target(dynamic x) => x.Member;")]
-    [TestCase("int Target(dynamic x) => (int)x;")]
     [TestCase("bool Target(dynamic x) => x == null;")]
     [TestCase("object Target(ref dynamic x) => x;")]
     public void RuntimeBindingAndByReferenceDynamicParametersRemainUnsupported(string member)
