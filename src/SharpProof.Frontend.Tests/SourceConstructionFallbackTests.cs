@@ -7,7 +7,8 @@ public sealed class SourceConstructionFallbackTests
 {
     private const string Types = """
         public sealed class Box<T> { public int N = 1; public Box(int n) { N = n; } }
-        public sealed class Notifier { public event System.Action Changed; public int N = 1; public Notifier(int n) { N = n; } }
+        public sealed class Notifier { public event System.Action Changed = () => { }; public int N = 1; public Notifier(int n) { N = n; } }
+        public sealed class Subscriber { public event System.Action Changed; public int N = 1; void Run() { } public Subscriber(int n) { N = n; Changed += Run; } }
         public sealed class Primary(int value) { public int Value => value; }
         public sealed record Positional(int Value);
         public record PositionalBase(int Value);
@@ -20,21 +21,21 @@ public sealed class SourceConstructionFallbackTests
         public sealed class GenericArrayArg<T> { public GenericArrayArg(T[] data) { } }
         public sealed class ParamsCollectionCtor { public ParamsCollectionCtor(params System.Collections.Generic.IEnumerable<int> values) { } }
         public sealed class OmittedDefaultsCtor { public OmittedDefaultsCtor(dynamic d = null, int[][] jagged = null) { } }
-        public sealed class FloatInitializerDeclared { public float Rate = 1.5f; public FloatInitializerDeclared(int n) { } }
-        public sealed class UnlowerableInitializerDeclared { public System.Func<int, int> Fn = x => x + 1; public UnlowerableInitializerDeclared(int n) { } }
-        public sealed class FloatInitializerImplicit { public float Rate = 1.5f; }
-        public sealed class UnlowerableInitializerImplicit { public System.Func<int, int> Fn = x => x + 1; }
-        public class BaseWithFloat { public float Rate = 1.5f; public BaseWithFloat() { } }
+        public sealed class FloatInitializerDeclared { public volatile float Rate = 1.5f; public FloatInitializerDeclared(int n) { } }
+        public sealed class UnlowerableInitializerDeclared { public System.Linq.Expressions.Expression<System.Func<int, int>> Fn = x => x + 1; public UnlowerableInitializerDeclared(int n) { } }
+        public sealed class FloatInitializerImplicit { public volatile float Rate = 1.5f; }
+        public sealed class UnlowerableInitializerImplicit { public System.Linq.Expressions.Expression<System.Func<int, int>> Fn = x => x + 1; }
+        public class BaseWithFloat { public volatile float Rate = 1.5f; public BaseWithFloat() { } }
         public sealed class DerivedImplicitOverDeclaredFloat : BaseWithFloat { public int N = 1; }
         public class BasePlainDeclared { public BasePlainDeclared() { } }
-        public sealed class DerivedImplicitFloatOverDeclared : BasePlainDeclared { public float Rate = 1.5f; }
-        public class BaseImplicitFloat { public float Rate = 1.5f; }
+        public sealed class DerivedImplicitFloatOverDeclared : BasePlainDeclared { public volatile float Rate = 1.5f; }
+        public class BaseImplicitFloat { public volatile float Rate = 1.5f; }
         public sealed class DerivedImplicitOverImplicitFloat : BaseImplicitFloat { public int N = 1; }
         public class BaseImplicitPlain { public int X = 1; }
-        public sealed class DerivedImplicitFloatOverImplicit : BaseImplicitPlain { public float Rate = 1.5f; }
+        public sealed class DerivedImplicitFloatOverImplicit : BaseImplicitPlain { public volatile float Rate = 1.5f; }
         public class MidImplicitOverDeclaredFloat : BaseWithFloat { public int M = 2; }
         public sealed class LeafImplicitOverMidOverDeclaredFloat : MidImplicitOverDeclaredFloat { public int N = 3; }
-        public sealed class FloatInitializerWithIn { public float Rate = 1.5f; public FloatInitializerWithIn(in int v) { } }
+        public sealed class FloatInitializerWithIn { public volatile float Rate = 1.5f; public FloatInitializerWithIn(in int v) { } }
         public class Event : System.EventArgs { public Event(in Mark start) { } }
         public class Loud { public static int Count; static Loud() { System.Console.WriteLine(); } public Loud(int v) { } }
         public sealed class LoudPrimary(int v) { public static int Count; static LoudPrimary() { System.Console.WriteLine(); } }
@@ -42,6 +43,11 @@ public sealed class SourceConstructionFallbackTests
 
     [TestCase("int Target(int x) { var b = new Box<int>(x); return x; }", true)]
     [TestCase("int Target(int x) { var n = new Notifier(x); return x; }", true)]
+    [TestCase("int Target(int x) { var n = new Subscriber(x); return x; }", true)]
+    [TestCase(
+        "int Target(int x) { try { var n = new Subscriber(x); return x; } catch (System.Exception) when (x > 0) { return 0; } }",
+        true
+    )]
     [TestCase("int Target(int x) { var p = new Primary(x); return x; }", true)]
     [TestCase("int Target(int x) { var p = new Positional(x); return x; }", true)]
     [TestCase("int Target(int x) { var p = new PositionalDerived(x); return x; }", true)]
