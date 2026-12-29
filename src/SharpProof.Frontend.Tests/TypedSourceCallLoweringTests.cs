@@ -159,6 +159,7 @@ public sealed class TypedSourceCallLoweringTests
         "var box=new Box<string>(); return box.Value;",
         7
     )]
+    [TestCase("public sealed record Box { public int Value=7; public event System.Action Changed; public Box() { } }", "return new Box().Value;", 7)]
     public void ConstructionInitializersAndBodyPreserveCompiledFieldValues(string declaration, string body, int expected)
     {
         ArgumentNullException.ThrowIfNull(declaration);
@@ -190,7 +191,7 @@ public sealed class TypedSourceCallLoweringTests
     )]
     [TestCase("public sealed class Box { public decimal? Value = 7m; }", "var box=new Box(); return box.Value.HasValue ? 7 : 0;", 7)]
     [TestCase("public sealed class Box<T> { public int Value=7; }", "var box=new Box<int>(); return box.Value;", 7)]
-    [TestCase("public sealed record Box { public int Value=7; public event System.Action Changed; public Box() { } }", "return new Box().Value;", 7)]
+    [TestCase("public sealed record Box { public int Value=7; public event System.Action Changed = () => { }; public Box() { } }", "return new Box().Value;", 7)]
     [TestCase(
         "public sealed partial class Box { public int Value=7; } public sealed partial class Box { public int Other=8; }",
         "var box=new Box(); return box.Value;",
