@@ -110,7 +110,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     block = store.Continuation;
                 }
                 else if (TupleTargetField(targets[i]) is { } field)
-                { Store(block, _context.Site(targets[i]), IrWriteRegion.Field, field, _context.ReceiverValue(), values[i]); }
+                { Store(block, ReceiverWriteSite(targets[i], TupleTargetInstance(targets[i])), IrWriteRegion.Field, field, _context.ReceiverValue(), values[i]); }
                 else if (TryStorage(targets[i], out var storage))
                 { StoreLocal(targets[i], targets[i], storage, new(values[i], block, FrontendSubsetClassification.Exact)); }
             }
@@ -132,13 +132,23 @@ internal sealed partial class RoslynTotalExpressionLowerer
         };
     }
 
+    private static IOperation? TupleTargetInstance(IOperation target)
+    {
+        return target switch
+        {
+            IFieldReferenceOperation field => field.Instance,
+            IPropertyReferenceOperation property => property.Instance,
+            _ => null
+        };
+    }
+
     private void StoreUnknownElements(ImmutableArray<IOperation> targets, IrBlockId block, bool byCall)
     {
         foreach (var target in targets)
         {
             if (TupleTargetField(target) is { } field)
             {
-                Store(block, _context.Site(target), IrWriteRegion.Field, field, _context.ReceiverValue(), UnknownTupleElement(target, block));
+                Store(block, ReceiverWriteSite(target, TupleTargetInstance(target)), IrWriteRegion.Field, field, _context.ReceiverValue(), UnknownTupleElement(target, block));
                 continue;
             }
             if (!TryStorage(target, out var storage))
