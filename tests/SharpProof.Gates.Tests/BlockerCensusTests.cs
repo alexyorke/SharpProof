@@ -2149,6 +2149,8 @@ public sealed class BlockerCensusTests
     [TestCase("public class Parent(string value) { } public class C(string text) : Parent(text) { public C() : this(string.Empty) { } }")]
     [TestCase("public class C<T>(string s, System.StringComparison kind, System.Func<T, int> f) { public C(string s, System.Func<T, int> f) : this(s, System.StringComparison.Ordinal, f) { } }")]
     [TestCase("public class C(int n) { int v = n; public C() : this(true) { v = 3; } public C(bool b) : this(b ? 1 : 2) { } }")]
+    [TestCase("public abstract class Parent(string value) { protected string Value { get; } = value; } public class C : Parent { public C(string s) : base(s) { } }")]
+    [TestCase("public class Parent<T>(T value) { public T Value = value; } public class C : Parent<string> { public C() : base(string.Empty) { } }")]
     public void SecondaryClassConstructorsLowerWithThePrimaryCall(string source)
     {
         ArgumentNullException.ThrowIfNull(source);

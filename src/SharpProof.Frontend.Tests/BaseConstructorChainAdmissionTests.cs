@@ -144,7 +144,7 @@ public sealed class BaseConstructorChainAdmissionTests
     [TestCase("OwnInitializer", true)]
     [TestCase("Delegating", true)]
     [TestCase("UnderFinalizer", false)]
-    [TestCase("OnPrimary", false)]
+    [TestCase("OnPrimary", true)]
     public async Task DirectGraphsRetainTheSourceConstructorCall(string name, bool expected)
     {
         var token = TestContext.CurrentContext.CancellationToken;
@@ -242,17 +242,21 @@ public sealed class BaseConstructorChainAdmissionTests
     [TestCase("2", false, true, 1)]
     [TestCase("2", true, false, 1)]
     [TestCase("Zero()", false, false, 0)]
-    public void PrimaryCallEvaluatesArgumentsBeforeTheCallAndRunsTheSecondaryBodyOnlyOnReturn(
-        string divisor, bool throws, bool returned, int calls)
+    [TestCase("2", false, true, 1, true)]
+    [TestCase("2", true, false, 1, true)]
+    [TestCase("Zero()", false, false, 0, true)]
+    public void PrimaryCallEvaluatesArgumentsBeforeTheCallAndRunsTheCallerBodyOnlyOnReturn(
+        string divisor, bool throws, bool returned, int calls, bool baseCall = false)
     {
         ArgumentNullException.ThrowIfNull(divisor);
         using var subject = TypedProgramSubject.Create(
             "int Target() => 0;",
             $$"""
-            public sealed class C(int seed)
+            public class Parent(int value) { protected int Value { get; } = value; }
+            public sealed class C{{(baseCall ? " : Parent" : "(int seed)")}}
             {
-                int stored = seed;
-                public C() : this(8 / {{divisor}}) { stored = 71; }
+                int stored{{(baseCall ? "" : " = seed")}};
+                public C() : {{(baseCall ? "base" : "this")}}(8 / {{divisor}}) { stored = 71; }
                 static int Zero() => 0;
             }
             """,

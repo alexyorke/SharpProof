@@ -575,7 +575,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         // Primary constructors have no ordinary constructor body graph.
         // Keep their field captures, initializers and base call together at
         // the same opaque boundary used for construction by new.
-        if (!baseChain && receiver != null && _expressions.AllowOpaqueCalls &&
+        if (receiver != null && _expressions.AllowOpaqueCalls &&
             CSharpOperationSemantics.IsPrimaryClassConstructor(constructor, _cancellationToken))
         {
             return InlineSourceMember(invocation, constructor, null, invocation.Arguments, block, depth,

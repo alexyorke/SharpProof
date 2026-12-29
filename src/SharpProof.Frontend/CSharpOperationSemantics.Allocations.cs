@@ -414,7 +414,10 @@ internal static partial class CSharpOperationSemantics
             { return false; }
             foreach (var reference in ancestor.DeclaringSyntaxReferences)
             {
-                if (reference.GetSyntax(cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax { ParameterList: null })
+                // A declared constructor retains the call to the primary
+                // base in its graph. Implicit chains still need plain bases.
+                if (reference.GetSyntax(cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration ||
+                    declaration.ParameterList != null && !(allowMetadataBase && depth == 1 && !ancestor.IsRecord))
                 { return false; }
             }
         }
