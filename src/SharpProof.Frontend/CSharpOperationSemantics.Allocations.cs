@@ -82,7 +82,7 @@ internal static partial class CSharpOperationSemantics
 
     private static bool IsReferenceElementArray(IArrayTypeSymbol array, ImmutableArray<IOperation> elements)
     {
-        return array.IsSZArray && IsReferenceDomain(array.ElementType) && IsReferenceDomain(array) &&
+        return IsVectorValue(array) && IsReferenceDomain(array.ElementType) &&
             elements.All(element => element is not ISpreadOperation &&
                 SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType));
     }
