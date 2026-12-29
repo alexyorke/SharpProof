@@ -56,7 +56,7 @@ public sealed class CorpusDeclarationWorkflowTests
         Directory.CreateDirectory(directory);
         await File.WriteAllTextAsync(Path.Combine(directory, "oss-methods.json"), "null", TestContext.CurrentContext.CancellationToken);
 
-        var error = Assert.ThrowsAsync<InvalidDataException>(
+        var error = await Assert.ThrowsAsync<InvalidDataException>(
             async () => await OpenSourceCorpusCatalog.LoadAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken)
         );
         Assert.That(error!.Message, Is.EqualTo("The OSS corpus manifest is empty."));
