@@ -70,10 +70,10 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         var vector = element.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true };
         if (element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression)
         { return vector && IsCoalescingArrayElement(element.Type); }
-        var underlying = CompilerIdentityBridge.GetNullableUnderlyingType(element.Type);
+        var valueType = CompilerIdentityBridge.GetNullableUnderlyingType(element.Type) ?? (vector ? element.Type : null);
         return element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression &&
-            (vector && element.Type?.SpecialType is SpecialType.System_String or SpecialType.System_Byte or SpecialType.System_Int32 ||
-                CSharpOperationSemantics.IsScalar(underlying) || CSharpOperationSemantics.IsFloatingPoint(underlying));
+            (valueType?.SpecialType == SpecialType.System_String || CSharpOperationSemantics.IsScalar(valueType) ||
+                CSharpOperationSemantics.IsFloatingPoint(valueType));
     }
 
     private bool IsRootBody()

@@ -443,10 +443,31 @@ internal sealed partial class TotalLoweringContext
         (ReturnsDynamicReference || ReturnedType() is not { } returned || CSharpOperationSemantics.IsValueDomain(returned) ||
             IsAsyncJaggedResult(returned) || CSharpOperationSemantics.HasJaggedReturn(Target));
 
-    internal bool IsJaggedResult(ITypeSymbol? type)
+    internal bool SupportsNestedVector(IOperation operation)
     {
-        return IsAsyncJaggedResult(type) || CSharpOperationSemantics.HasJaggedReturn(Target) &&
-            SymbolEqualityComparer.Default.Equals(type, Target.ReturnType);
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        var type = operation.Type;
+        if (Target.IsAsync && CSharpOperationSemantics.IsNestedVector(ReturnedType()))
+        { return IsAsyncJaggedResult(type); }
+        if (!CSharpOperationSemantics.IsNestedVector(type))
+        { return false; }
+        // Locals and branch temporaries copy a reference independently of the
+        // enclosing result type. A direct argument is checked by the callee.
+        var parent = operation.Parent;
+        while (parent is IConversionOperation { OperatorMethod: null, IsImplicit: true })
+        { parent = parent.Parent; }
+        if (operation is IFlowCaptureReferenceOperation || parent is IFlowCaptureOperation ||
+            parent is ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation target } &&
+                CSharpOperationSemantics.IsNestedVectorLocal(target.Local))
+        { return true; }
+        if (!CSharpOperationSemantics.HasJaggedReturn(Target))
+        { return false; }
+        for (var current = Target.ReturnType; current is IArrayTypeSymbol array; current = array.ElementType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(type, current))
+            { return true; }
+        }
+        return false;
     }
 
     internal bool IsAsyncJaggedResult(ITypeSymbol? type)
