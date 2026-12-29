@@ -253,14 +253,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 definitions[first.Id].Count() != 1 || definitions[first.Id].Single().Value is not IInterpolatedStringOperation prefix ||
                 prefix.Syntax.Parent != join.Syntax || second.Syntax.Parent != join.Syntax ||
                 CSharpOperationSemantics.IsConcatenationOperand(join.Syntax) || IsSplicedHole(join) ||
-                !IsHandler(prefix) || !IsHandler(second) || HasHoistedValue(prefix) || LastHoistedPart(second) < 0)
+                prefix.Parts.Length <= 4 || !IsHandler(prefix) || !IsHandler(second) || LastHoistedPart(second) < 0)
             { continue; }
             (_joinedHandlers ??= [])[first.Id] = second;
         }
 
         bool IsHandler(IInterpolatedStringOperation value)
         {
-            return value.Parts.Length > 4 && !value.ConstantValue.HasValue &&
+            return !value.ConstantValue.HasValue &&
                 CSharpOperationSemantics.StringOnlyInterpolationOperands(value) is { IsDefault: false } operands &&
                 !operands.Any(static item => CSharpOperationSemantics.IsSplicedConcatenation(item) ||
                     CSharpOperationSemantics.IdentityCastConcatenation(item) != null) && !LacksInterpolationHandler(value) &&
@@ -305,9 +305,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
     // boundaries, so leave its checks with the enclosing concatenation.
     private bool CanPlanStringPrefix(IInterpolatedStringOperation operation, int lastHoisted)
     {
-        return operation.Parts.Length > 4 &&
-            (JoinedPrefix(operation) != null || lastHoisted >= 2 &&
-                !CSharpOperationSemantics.IsConcatenationOperand(operation.Syntax) && !IsSplicedHole(operation)) &&
+        // The first interpolation can contain its own branches. It has no
+        // incoming prefix, while the right side inherits the handler even if
+        // its part count alone would normally select a short concatenation.
+        var first = operation.Parent is IFlowCaptureOperation capture && _joinedHandlers?.ContainsKey(capture.Id) == true;
+        return (JoinedPrefix(operation) != null || operation.Parts.Length > 4 && lastHoisted >= 2 &&
+                (first || !CSharpOperationSemantics.IsConcatenationOperand(operation.Syntax) && !IsSplicedHole(operation))) &&
             operation.Parts.Take(lastHoisted).OfType<IInterpolationOperation>()
                 .All(static hole => hole.Expression is IFlowCaptureReferenceOperation);
     }
