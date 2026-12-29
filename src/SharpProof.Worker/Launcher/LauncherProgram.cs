@@ -392,14 +392,17 @@ internal static class Program
     private static void ReportRefutedClaim(
         WorkerClaimManifestEntry claim, WorkerClaimResult result)
     {
-        var message = "Refuted " + LauncherPresentation.RefutedSubject(claim, result) + "." +
-            LauncherPresentation.CallPreconditionDetail(claim) +
-            (result.Model is { Length: > 0 }
+        var counterexampleDetail = result.EquivalenceWitness is { } equivalenceWitness
+            ? " " + equivalenceWitness.Counterexample + "."
+            : result.Model is { Length: > 0 }
                 ? " Counterexample: " + string.Join(
                     ", ", result.Model.Select(value =>
                         LauncherPresentation.VariableName(result, value.Variable) + " = " +
                         LauncherPresentation.FormatModelValue(value))) + "."
-                : string.Empty) +
+                : string.Empty;
+        var message = "Refuted " + LauncherPresentation.RefutedSubject(claim, result) + "." +
+            LauncherPresentation.CallPreconditionDetail(claim) +
+            counterexampleDetail +
             " Claim " + result.ClaimId + ".";
 
         Log.Error(

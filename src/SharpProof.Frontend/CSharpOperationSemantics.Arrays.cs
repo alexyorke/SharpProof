@@ -40,7 +40,7 @@ internal static partial class CSharpOperationSemantics
 
     // Admits managed array types outside IsReferenceDomain: multi-level jagged
     // arrays up to the portable type depth, mixed rectangular/jagged arrays, and
-    // arrays whose leaf element is dynamic. Pointer/function-pointer arrays stay closed.
+    // arrays whose leaf element is in the value domain or dynamic.
     internal static bool IsAdmittedArray(ITypeSymbol? type)
     {
         if (type is not IArrayTypeSymbol array || IsReferenceDomain(array))
@@ -253,7 +253,7 @@ internal static partial class CSharpOperationSemantics
         // view. The runtime may require a narrower element at the leaf.
         while (element is IArrayTypeSymbol array)
         { element = array.ElementType; }
-        if (element.IsValueType)
+        if (element.IsValueType || IsPointerType(element))
         { return false; }
         if (!element.IsSealed)
         { return true; }

@@ -433,7 +433,8 @@ internal sealed partial class TotalLoweringContext
                 ForgetsReferenceOutputs && binding.Parameter.RefKind.IsReadOnlyParameter() ||
                 WritesBackReferences && binding.Parameter.RefKind is RefKind.Ref or RefKind.Out &&
                     (ForgetsReferenceOutputs || CSharpOperationSemantics.IsScalar(binding.Parameter.Type) ||
-                        CSharpOperationSemantics.IsReferenceDomain(binding.Parameter.Type)) ||
+                        CSharpOperationSemantics.IsReferenceDomain(binding.Parameter.Type) ||
+                        CSharpOperationSemantics.IsPointerType(binding.Parameter.Type)) ||
                 AdmitsOutParameters && binding.Parameter.RefKind == RefKind.Out && CSharpOperationSemantics.IsScalar(binding.Parameter.Type) &&
                     Parameters.Count(other => other.Parameter.RefKind != RefKind.None) == 1 ||
                 IsCallerStorageReference(binding.Parameter)) &&
@@ -594,6 +595,7 @@ internal sealed partial class TotalLoweringContext
             !WritesBackReferences && SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, Target);
         if (parameter.RefKind != RefKind.Ref && !readOnly || Target.DeclaringSyntaxReferences.Length != 1 ||
             !CSharpOperationSemantics.IsScalar(parameter.Type) && !CSharpOperationSemantics.IsReferenceDomain(parameter.Type) &&
+            !CSharpOperationSemantics.IsPointerType(parameter.Type) &&
             !(root && (CSharpOperationSemantics.IsAdmittedArray(parameter.Type) || readOnly && IsRootStructOrTypeParameter(parameter.Type))))
         { return false; }
         var name = parameter.Name;
@@ -623,7 +625,8 @@ internal sealed partial class TotalLoweringContext
     private static bool IsRootStructOrTypeParameter(ITypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        return type is ITypeParameterSymbol || type.TypeKind == TypeKind.Struct && CSharpOperationSemantics.IsOpaqueDomain(type);
+        return type is ITypeParameterSymbol || CSharpOperationSemantics.IsPointerType(type) ||
+            type.TypeKind == TypeKind.Struct && CSharpOperationSemantics.IsOpaqueDomain(type);
     }
 
     private IOperation? _lastOwnedBody;

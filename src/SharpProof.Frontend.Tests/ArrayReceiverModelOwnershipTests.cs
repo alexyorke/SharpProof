@@ -162,7 +162,7 @@ public sealed class ArrayReceiverModelOwnershipTests
     }
 
     [Test]
-    public void PointerArraysRemainRefusedInSignatures()
+    public void PointerArraysAreAdmittedInSignatures()
     {
         var tree = CSharpSyntaxTree.ParseText(
             "public static unsafe class Subject { public static int*[] ReturnPtr() => null; public static void ParamPtr(int*[] values) { } public static void OutPtr(out int*[] values) { values = null; } public static void RefPtr(ref int*[] values) { } }"
@@ -185,7 +185,7 @@ public sealed class ArrayReceiverModelOwnershipTests
                 Compilation = compilation,
                 AdmitsReferenceParameters = true,
             };
-            Assert.That(context.HasScalarSignature, Is.False, symbol.Name);
+            Assert.That(context.HasScalarSignature, Is.True, symbol.Name);
         }
     }
 

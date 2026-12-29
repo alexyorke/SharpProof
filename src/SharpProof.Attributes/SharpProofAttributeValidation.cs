@@ -67,8 +67,16 @@ internal static class SharpProofAttributeValidation
         string reason,
         string message)
     {
-        return IsNullOrWhiteSpace(reason)
-            ? throw new ArgumentException(message, nameof(reason))
-            : reason;
+        return RequireNonWhiteSpace(reason, nameof(reason), message);
+    }
+
+    internal static string RequireNonWhiteSpace(
+        string value,
+        string parameterName,
+        string message)
+    {
+        return IsNullOrWhiteSpace(value)
+            ? throw new ArgumentException(message, parameterName)
+            : value;
     }
 }
