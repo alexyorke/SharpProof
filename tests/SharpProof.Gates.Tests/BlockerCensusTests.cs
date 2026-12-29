@@ -2381,6 +2381,21 @@ public sealed class BlockerCensusTests
         }
     }
 
+    [TestCase("System.Threading.Tasks.Task.Run((System.Func<System.Threading.Tasks.Task>)RunAsync)")]
+    [TestCase("System.Threading.Tasks.Task.Run(RunAsync)")]
+    [TestCase("System.Threading.Tasks.Task.Run((System.Func<System.Threading.Tasks.Task>)this.RunAsync)")]
+    public void ConstructorCanPassAMethodGroupToAnExternalCall(string creation)
+    {
+        ArgumentNullException.ThrowIfNull(creation);
+        var (compilation, _) = Compile(
+            "using System; using System.Threading.Tasks; public sealed class C { readonly Task work; public C() { work = " +
+            creation + "; } Task RunAsync() => Task.CompletedTask; }"
+        );
+        var entries = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken);
+        var constructor = entries.Single(static entry => entry.Kind == "constructor");
+        Assert.That(constructor.Labels, Is.EqualTo(ExactRow), string.Join(", ", constructor.Labels));
+    }
+
     [Test]
     public void ARecordConstructorWithOnlyItsOwnBodyLowersExactly()
     {

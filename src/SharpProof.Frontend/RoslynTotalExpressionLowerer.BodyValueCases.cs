@@ -220,6 +220,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var erased = CSharpOperationSemantics.DelegateValueIsErased(delegateCreation, _context.Compilation);
         if (((IMethodReferenceOperation)delegateCreation.Target).Instance is { } instance)
         {
+            // A constructor's receiver is non-null. Bind it directly only
+            // when escape analysis already treats it as potentially shared.
+            if (!FreshReceiver && _context.Target is { MethodKind: MethodKind.Constructor, ContainingType.IsReferenceType: true } &&
+                IsImplicitThis(instance) && delegateCreation.Target is IMethodReferenceOperation { IsVirtual: false } bound &&
+                DelegateBinding?.Invoke(bound.Method) == true && _context.ReceiverValue() is { } constructed)
+            {
+                return erased
+                    ? new(_factory.Null(_context.Type(operation.Type)), block, FrontendSubsetClassification.Exact)
+                    : AllocateCapturedDelegate(operation, constructed, block);
+            }
             var receiver = LowerBodyValue(instance, block, depth + 1);
             if (!receiver.Classification.IsExact)
             { return Approximate(operation, receiver.Continuation, receiver.Classification.Abstention); }
