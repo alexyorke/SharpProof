@@ -1573,6 +1573,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             OriginalDefinition.ReturnType: ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Method }
         } && _context.UsesAsyncDynamicStorage;
         if (!AllowOpaqueCalls || !method.DeclaringSyntaxReferences.IsEmpty && !dispatched && !sourceAccessor && !recordClone ||
+            method.MethodKind == MethodKind.Constructor &&
+                SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _context.Target.ContainingAssembly) ||
             IsSharpProofApi(method.ContainingNamespace) ||
             method.ReturnsByRef || method.ReturnsByRefReadonly || method.IsStatic != (instance == null) ||
             instance != null && !CSharpOperationSemantics.IsValueDomain(instance.Type) ||
@@ -2580,12 +2582,17 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var site = zeroInitialization || fresh ? _context.FreshWriteSite(initializer) : _context.Site(initializer);
-        if (!zeroInitialization && IsNullableInitializer(field) && value.Type == _context.Type(field.Type))
+        if (!zeroInitialization && IsEffectOnlyInitializer(field) && value.Type == _context.Type(field.Type))
         {
             WriteFieldEffect(block, site, receiver);
             return true;
         }
-        if (FieldMember(field) is not { } member || _factory.GetMemberInfo(member).ReturnType != value.Type)
+        if (FieldMember(field) is not { } member)
+        { return false; }
+        var storedType = _factory.GetMemberInfo(member).ReturnType;
+        if (storedType != value.Type && value is IrNullTerm && CSharpOperationSemantics.IsReferenceDomain(field.Type))
+        { value = _factory.Null(storedType); }
+        if (storedType != value.Type)
         { return false; }
         _builder!.FieldStore(block, site, IrWriteRegion.Field, AsObject(receiver), member, value);
         return true;
@@ -2603,17 +2610,18 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return field;
     }
 
-    private static bool IsNullableInitializer(IFieldSymbol field)
+    private static bool IsEffectOnlyInitializer(IFieldSymbol field)
     {
-        return !field.IsStatic && field.ContainingType.IsReferenceType &&
-            CSharpOperationSemantics.ModeledNullableUnderlying(field.Type) != null &&
-            CSharpOperationSemantics.HasIndependentFieldStorage(field);
+        return !field.IsStatic && !field.IsVolatile && field.ContainingType.IsReferenceType &&
+            CSharpOperationSemantics.HasIndependentFieldStorage(field) &&
+            !HasModeledFieldStorage(field) &&
+            CSharpOperationSemantics.IsValueDomain(field.Type);
     }
 
     internal bool CanStoreInitializer(IFieldSymbol field)
     {
         field = BoundField(RepositoryParameterGuard.NotNull(field, nameof(field)));
-        return IsNullableInitializer(field) || HasModeledFieldStorage(field);
+        return IsEffectOnlyInitializer(field) || HasModeledFieldStorage(field);
     }
 
     private static bool HasModeledFieldStorage(IFieldSymbol field)
