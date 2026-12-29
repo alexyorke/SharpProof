@@ -795,6 +795,11 @@ internal sealed partial class RoslynTotalProgramLowerer
         bool allowSourceBase = false, bool allowMetadataBase = false)
     {
         initializers = [];
+        // A user-defined record copy constructor runs its base call and body without member initializers.
+        if (constructor.OriginalDefinition is { ContainingType: { IsRecord: true, TypeKind: TypeKind.Class } recordType,
+                Parameters.Length: 1 } definition && definition.Parameters[0].RefKind == RefKind.None &&
+            SymbolEqualityComparer.Default.Equals(definition.Parameters[0].Type, recordType))
+        { return true; }
         if (CSharpOperationSemantics.IsDirectObjectConstructor(constructor, false, _cancellationToken, allowSourceBase, allowMetadataBase) ||
             CSharpOperationSemantics.ChainsToThis(constructor, _cancellationToken) ||
             !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken, allowMetadataBase: allowMetadataBase))

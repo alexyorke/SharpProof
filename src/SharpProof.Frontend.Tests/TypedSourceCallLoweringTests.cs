@@ -61,6 +61,24 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("public sealed class Box { public int Value=5; }", "var box=new Box(); return box.Value;", 5)]
+    [TestCase("public sealed record Box { public int Value=5; }", "var box=new Box(); return box.Value;", 5)]
+    [TestCase("public sealed record Box { public int Value=7; public Box() { } }", "var box=new Box(); return box.Value;", 7)]
+    [TestCase(
+        "public sealed record Box { public int Value { get; set; } = 2; public Box() : this(3) { Value *= 4; } private Box(int x) { Value += x; } }",
+        "return new Box().Value;",
+        20
+    )]
+    [TestCase(
+        "public record Root { public int Value = 1; protected Root(int v) { Value += v; } } " +
+        "public sealed record Box : Root { public Box() : base(5) { Value *= 2; } }",
+        "return new Box().Value;",
+        12
+    )]
+    [TestCase(
+        "public sealed record Box { public int Value = 7; public Box(Box other) { Value += 1; } }",
+        "return new Box((Box)null!).Value;",
+        1
+    )]
     [TestCase("public sealed class Box { public int Value=5; public Box() { Value+=2; } }", "var box=new Box(); return box.Value;", 7)]
     [TestCase(
         "public sealed class Box { public int Value=5; public Box() { Value+=2; } }",
@@ -110,7 +128,7 @@ public sealed class TypedSourceCallLoweringTests
     )]
     [TestCase("public sealed class Box { public decimal? Value = 7m; }", "var box=new Box(); return box.Value.HasValue ? 7 : 0;", 7)]
     [TestCase("public sealed class Box<T> { public int Value=7; }", "var box=new Box<int>(); return box.Value;", 7)]
-    [TestCase("public sealed record Box { public int Value=7; public Box() { } }", "var box=new Box(); return box.Value;", 7)]
+    [TestCase("public sealed record Box { public int Value=7; public event System.Action Changed; public Box() { } }", "return new Box().Value;", 7)]
     [TestCase(
         "public sealed partial class Box { public int Value=7; } public sealed partial class Box { }",
         "var box=new Box(); return box.Value;",
