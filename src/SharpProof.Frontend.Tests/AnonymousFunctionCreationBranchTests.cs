@@ -714,6 +714,27 @@ public sealed class AnonymousFunctionCreationBranchTests
         );
     }
 
+    [TestCase("Take(() => s = null, s);", true)]
+    [TestCase("Take(() => s = null, s); System.GC.KeepAlive(s);", false)]
+    [TestCase("System.GC.KeepAlive(s); Take(() => s = null, s);", false)]
+    [TestCase("for (int i = 0; i < 2; i++) Take(() => s = null, s);", false)]
+    [TestCase("Take(() => s = null, Read(s));", false)]
+    [TestCase("Edit(() => s = null, ref s);", false)]
+    [TestCase("Take(Wrap(() => s = null), s);", false)]
+    public async Task ADirectDelegateArgumentIsNotExposedToItsByValueSibling(string body, bool safe)
+    {
+        var (compilation, tree) = Compile(
+            "public static class C { static void Take(System.Action a, string b) { a(); } "
+                + "static void Edit(System.Action a, ref string b) { a(); } "
+                + "static string Read(string s) => s; static System.Action Wrap(System.Action a) { a(); return a; } "
+                + "public static void Target(string s) { " + body + " } }"
+        );
+        var owner = await MethodOfAsync(compilation, tree, "Target");
+        var storage = ImmutableArray.Create<ISymbol>(owner.Parameters[0]);
+
+        Assert.That(AnonymousFunctionCreation.StorageUnreadAfterExposure(owner, storage, storage, compilation, null, Token), Is.EqualTo(safe));
+    }
+
     [Test]
     public async Task ParenthesizedDelegateInitializerIsTrackedThroughItsLocal()
     {

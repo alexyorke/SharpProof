@@ -1522,6 +1522,29 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
+    [Test]
+    public void AValueCopyAfterAnAsyncDelegateArgumentPrecedesItsInvocation()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System;
+            using System.Threading.Tasks;
+            public struct Counter { public int Value; public void Bump() { Value++; } }
+            public static class C
+            {
+                static Task Run(Func<Task> action, Counter copy) => action();
+                public static async Task M(Counter counter)
+                {
+                    await Run(async () => { await Task.Yield(); counter.Bump(); }, counter);
+                }
+            }
+            """
+        );
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
     [TestCase("class C { ~C() { } }", "(lowers exactly)")]
     [TestCase("class B { } class C : B { int value; ~C() => value = 1; }", "(lowers exactly)")]
     [TestCase("class C { ~C() { throw new System.Exception(); } }", "(lowers exactly)")]
