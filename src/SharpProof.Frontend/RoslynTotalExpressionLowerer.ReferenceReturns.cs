@@ -62,6 +62,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 {
                     if (IsUnsafeNullRef(invocation.TargetMethod) && MetadataCallee?.Invoke(invocation.TargetMethod) == null)
                     { return new(_factory.Boolean(true), block, FrontendSubsetClassification.Exact); }
+                    if (InterlockedOrUnsafeRefReturn(invocation, block, depth) is { } frameworkRef)
+                    { return frameworkRef; }
                     if (SourceReferenceReturn?.Invoke(invocation, invocation.TargetMethod, invocation.Instance, invocation.Arguments, block, depth) is { } source)
                     { return source; }
                     if (OpaqueCall(invocation, invocation.TargetMethod, invocation.Instance, invocation.Arguments, block, depth, allowReferenceReturn: true) is { } opaque)
@@ -69,7 +71,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 }
                 return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
             case ILocalReferenceOperation local:
-                return local.Local.RefKind != RefKind.None && _elementAliases != null && _elementAliases.ContainsKey(local.Local)
+                return local.Local.RefKind != RefKind.None && _boundAliases != null && _boundAliases.ContainsKey(local.Local)
                     ? new(_factory.Boolean(true), block, FrontendSubsetClassification.Exact)
                     : Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
             default:

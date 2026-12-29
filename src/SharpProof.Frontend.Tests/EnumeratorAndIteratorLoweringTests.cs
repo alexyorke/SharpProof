@@ -131,6 +131,15 @@ public sealed class EnumeratorAndIteratorLoweringTests
     [TestCase("public static class C { public static void M(Span<int> s) { foreach (ref var x in s) x++; } }")]
     [TestCase("public static class C { public static int M(ReadOnlySpan<int> s) { int sum = 0; foreach (ref readonly var x in s) sum += x; return sum; } }")]
     [TestCase("public static class C { public static void M(Span<int> s) { var e = s.GetEnumerator(); if (e.MoveNext()) { ref var r = ref e.Current; r = 1; } } }")]
+    public void ByRefEnumeratorRefLocalsLowerExactly(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        var result = Lower(source);
+
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+    }
+
     [TestCase("public static class C { static void Touch(ref int x) { x = 1; } public static void M(Span<int> s) { var e = s.GetEnumerator(); if (e.MoveNext()) Touch(ref e.Current); } }")]
     [TestCase("public static class C { static void Read(in int x) { } public static void M(ReadOnlySpan<int> s) { var e = s.GetEnumerator(); if (e.MoveNext()) Read(in e.Current); } }")]
     [TestCase("public static class C { public static string M(Span<DateTime> s) { var e = s.GetEnumerator(); return e.MoveNext() ? e.Current.ToString() : \"\"; } }")]

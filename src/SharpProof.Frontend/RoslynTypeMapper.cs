@@ -50,6 +50,10 @@ internal sealed class RoslynTypeMapper(IrFactory factory, RoslynTypeMapper? call
 
     private IrTypeId Map(ITypeSymbol type)
     {
+        if (type.TypeKind == TypeKind.Dynamic)
+        {
+            return _factory.ObjectType;
+        }
         if (type.TypeKind == TypeKind.Error)
         {
             return _factory.GetOrCreateReferenceType(
