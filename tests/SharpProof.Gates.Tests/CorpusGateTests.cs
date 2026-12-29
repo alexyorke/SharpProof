@@ -520,9 +520,9 @@ public sealed class CorpusGateTests
         await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(document), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(
-            Assert.ThrowsAsync<InvalidDataException>(
+            (await Assert.ThrowsAsync<InvalidDataException>(
                 async () => await OpenSourceCorpusCatalog.LoadAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken)
-            )!.Message,
+            ))!.Message,
             Does.Contain(message)
         );
     }
@@ -808,11 +808,11 @@ public sealed class CorpusGateTests
         await File.WriteAllTextAsync(marker, json, TestContext.CurrentContext.CancellationToken);
         if (corruption == "missing-existed")
         {
-            Assert.ThrowsAsync<JsonException>(async () => await CorpusFileTransaction.RecoverAsync(root, TestContext.CurrentContext.CancellationToken));
+            await Assert.ThrowsAsync<JsonException>(async () => await CorpusFileTransaction.RecoverAsync(root, TestContext.CurrentContext.CancellationToken));
         }
         else
         {
-            Assert.ThrowsAsync<InvalidDataException>(async () => await CorpusFileTransaction.RecoverAsync(root, TestContext.CurrentContext.CancellationToken));
+            await Assert.ThrowsAsync<InvalidDataException>(async () => await CorpusFileTransaction.RecoverAsync(root, TestContext.CurrentContext.CancellationToken));
         }
 
         using (Assert.EnterMultipleScope())
