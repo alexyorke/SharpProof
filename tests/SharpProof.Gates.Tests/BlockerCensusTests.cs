@@ -2521,6 +2521,63 @@ public sealed class BlockerCensusTests
         }
     }
 
+    [TestCase("public Leaf() { }")]
+    [TestCase("public Leaf(byte first, byte second) : base(first, second) { }")]
+    public void AConstructedIntermediateBaseWithNoOwnInitializersKeepsItsBaseCall(string constructor)
+    {
+        ArgumentNullException.ThrowIfNull(constructor);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var (compilation, _) = Compile(
+            """
+            public abstract class Root
+            {
+                public int Input;
+                public int GetInput() => Input;
+                internal Root() { Input = 1; }
+                internal Root(byte first, byte second) { Input = first + second; }
+            }
+            public abstract class Middle<T> : Root
+            {
+                internal Middle() { }
+                internal Middle(byte first, byte second) : base(first, second) { }
+            }
+            public sealed class Leaf : Middle<string> {
+            """ + constructor + " }"
+        );
+        var constructors = BlockerCensus.NonMethodEntries(compilation, token).Where(static entry => entry.Kind == "constructor").ToArray();
+        Assert.That(constructors, Has.Length.EqualTo(5));
+        foreach (var entry in constructors)
+        {
+            Assert.That(entry.Labels, Is.EqualTo(ExactRow), string.Join(", ", entry.Labels));
+        }
+    }
+
+    [Test]
+    public void ARecordCanChainToABaseWithAnUnexpandableInitializer()
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var (compilation, marker) = Compile(
+            """
+            public static class Defaults { public static readonly string Value = System.Environment.MachineName; }
+            public abstract record Base
+            {
+                public string Value { get; set; } = Defaults.Value;
+                public string Name { get; }
+                protected Base(string name) { Name = name; }
+            }
+            public sealed record Derived : Base
+            {
+                public Derived(string name) : base(name ?? throw new System.ArgumentNullException()) { }
+                public void Marker() { }
+            }
+            """
+        );
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var constructor = marker.Parent!.ChildNodes().OfType<ConstructorDeclarationSyntax>().Single();
+        var blockers = BlockerCensus.Blockers(compilation, constructor, token);
+        Assert.That(blockers, Is.EqualTo(ExactRow), string.Join(", ", blockers));
+    }
+
     [Test]
     public void RecordConstructorsLowerInstanceInitializersAndChainedCalls()
     {
