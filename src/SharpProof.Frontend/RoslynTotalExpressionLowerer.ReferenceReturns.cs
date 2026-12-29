@@ -106,7 +106,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 SymbolEqualityComparer.Default.Equals(owner, _initializedAtEntry))
             { return new(_factory.Boolean(true), block, FrontendSubsetClassification.Exact); }
             var initializer = UnknownStaticInitializer?.Invoke(owner);
-            if (initializer == null && field == LeadingStaticMember)
+            if (initializer == null && field == LeadingInitialization)
             {
                 initializer = Calls?.TryTakeLeadingInitializer(owner);
                 if (initializer != null)

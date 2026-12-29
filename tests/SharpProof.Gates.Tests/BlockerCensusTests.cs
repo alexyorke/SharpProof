@@ -2345,7 +2345,6 @@ public sealed class BlockerCensusTests
     [TestCase("public readonly struct C<T> { static readonly T F; public static ref readonly T M() => ref F; }", true)]
     [TestCase("public sealed class C<T> { static int F; public static ref readonly int M() => ref C<int>.F; }", true)]
     [TestCase("public static class C { public static ref int M(bool c, ref int a, ref int b) => ref (c ? ref a : ref b); }", true)]
-    [TestCase("public sealed class C { int[] _items = new int[1]; public ref int this[int i] => ref _items[i]; }", true)]
     [TestCase("public static class C { public static ref dynamic M(ref dynamic x) => ref x; }", false)]
     [TestCase("public static class C { public static ref int[][] M(ref int[][] x) => ref x; }", false)]
     public void ReferenceReturnsProjectAddressWhenReturnTypeIsValueDomain(string source, bool admitted)
@@ -2360,6 +2359,28 @@ public sealed class BlockerCensusTests
             Is.EqualTo(admitted ? ExactRow : ["ContractBinding: UnsupportedTarget: ref return"]),
             string.Join(" ; ", labels)
         );
+    }
+
+    [TestCase("public sealed class C { int[] _items = new int[1]; public ref int this[int i] => ref _items[i]; }")]
+    [TestCase("public sealed class C { int[] _items = new int[1]; public ref readonly int this[int i] => ref _items[i]; }")]
+    [TestCase("public sealed class C { int _value; public ref int Value => ref _value; }")]
+    [TestCase("public sealed class C { int _value; public ref readonly int Value => ref _value; }")]
+    public void ReferenceReturningPropertiesAndIndexersLowerExactly(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
+        var compilation = CSharpCompilation.Create(
+            "census",
+            [tree],
+            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
+        );
+        var declaration = tree.GetRoot(token).DescendantNodes().OfType<ArrowExpressionClauseSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, declaration, token);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
     [TestCase("public struct S { public int N; } public static int M(in S value) => Other(in value); static int Other(ref readonly S s) => s.N;")]
