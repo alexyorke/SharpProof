@@ -25,7 +25,22 @@ public sealed class InitializedStaticPropertyReadTests
         {
             public static int Count { get; set; } = Touch();
             public static int Constant => 3;
+            public static int Computed { get { System.Console.WriteLine(); return Count; } }
+            private static int _custom;
+            public static int Custom { get => _custom + Count; set => _custom = value + Count; }
             private static int Touch() { System.Console.WriteLine(); return 1; }
+        }
+        public struct EagerStruct
+        {
+            public static int Count = Touch();
+            public static int Auto { get; set; } = Touch();
+            public static int Computed { get { System.Console.WriteLine(); return Count; } }
+            private static int Touch() { System.Console.WriteLine(); return 1; }
+        }
+        public sealed class OptionBox { public int Count; public string Label { get; set; } }
+        public static class OptionsCache
+        {
+            public static readonly OptionBox Default = new OptionBox { Count = 5, Label = "ok" };
         }
         public sealed class Box { public int Value; }
         public static class H
@@ -51,6 +66,10 @@ public sealed class InitializedStaticPropertyReadTests
     )]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var ignored = Eager.Count; return 3; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); return Eager.Constant; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var ignored = Eager.Computed; return 3; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var ignored = EagerStruct.Count; return 3; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var ignored = EagerStruct.Computed; return 3; }")]
+    [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return H.Tag(OptionsCache.Default, x); }")]
     public async Task AdmittedInitializerStaticPropertiesAreRead(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -83,6 +102,25 @@ public sealed class InitializedStaticPropertyReadTests
     [TestCase("[EnforcePure] public static int M() => Eager.Count;")]
     [TestCase("[ZeroAllocations] public static int M() => Eager.Count;")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); return Eager.Count; }")]
+    [TestCase("[DoesNotThrow] public static int M() => Eager.Computed;")]
+    [TestCase("[EnforcePure] public static int M() => Eager.Computed;")]
+    [TestCase("[ZeroAllocations] public static int M() => Eager.Computed;")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); return Eager.Computed; }")]
+    [TestCase(
+        "public static int M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); int before = b.Value; var _ = Eager.Computed; return before == b.Value ? 1 : 0; }"
+    )]
+    [TestCase("[DoesNotThrow] public static void M(int x) { Eager.Custom = x; }")]
+    [TestCase("[EnforcePure] public static void M(int x) { Eager.Custom = x; }")]
+    [TestCase("[ZeroAllocations] public static void M(int x) { Eager.Custom = x; }")]
+    [TestCase("[DoesNotThrow] public static int M() => EagerStruct.Count;")]
+    [TestCase("[EnforcePure] public static int M() => EagerStruct.Count;")]
+    [TestCase("[ZeroAllocations] public static int M() => EagerStruct.Count;")]
+    [TestCase("[DoesNotThrow] public static int M() => EagerStruct.Computed;")]
+    [TestCase("[EnforcePure] public static int M() => EagerStruct.Computed;")]
+    [TestCase("[ZeroAllocations] public static int M() => EagerStruct.Computed;")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); return EagerStruct.Count; }")]
+    [TestCase("[EnforcePure] public static object M() => OptionsCache.Default;")]
+    [TestCase("[ZeroAllocations] public static object M() => OptionsCache.Default;")]
     public async Task TheReadStaysConservative(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

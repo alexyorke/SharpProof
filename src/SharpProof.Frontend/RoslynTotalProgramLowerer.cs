@@ -82,20 +82,23 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     }
 
     // A beforefieldinit initializer can run at any point up to the first
-    // access. Only move its unknown effects to a read that is itself the
-    // first observable evaluation. This runs only on the ordinary CFG path,
-    // outside protected regions and inlined callees.
+    // access. Only move its unknown effects to a static access that is itself
+    // the first observable evaluation, outside any protected region and inlined
+    // callees.
     private IMemberReferenceOperation? LeadingStaticRead(ControlFlowGraph graph)
     {
         if (_calls?.UnknownInitializerCalls != true || !IsRootBody() || _context.Target.IsAsync ||
             _context.Target.MethodKind is MethodKind.Constructor or MethodKind.StaticConstructor ||
-            graph.Blocks[0].FallThroughSuccessor?.Destination is not { Predecessors.Length: 1 } first)
+            graph.Blocks[0].FallThroughSuccessor?.Destination is not { Predecessors.Length: 1 } first ||
+            !IsOutsideProtectedRegions(first.EnclosingRegion))
         { return null; }
         IOperation? current = first.BranchValue;
         foreach (var operation in first.Operations)
         {
             var expression = operation is IExpressionStatementOperation statement ? statement.Operation : operation;
-            if (_context.IsSpecificationOperation(expression))
+            if (_context.IsSpecificationOperation(expression) ||
+                expression is ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } } localInit &&
+                    IsTrivialEntryValue(localInit.Value))
             { continue; }
             current = expression;
             break;
@@ -107,18 +110,60 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             current = current switch
             {
                 ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } } store => store.Value,
+                ISimpleAssignmentOperation { IsRef: false, Target: IMemberReferenceOperation { Member.IsStatic: true } staticTarget } store =>
+                    IsTrivialEntryValue(store.Value) ? staticTarget : store.Value,
+                IIncrementOrDecrementOperation { Target: IMemberReferenceOperation { Member.IsStatic: true } staticTarget } => staticTarget,
+                ICompoundAssignmentOperation { Target: IMemberReferenceOperation { Member.IsStatic: true } staticTarget } => staticTarget,
                 IFlowCaptureOperation capture => capture.Value,
+                IParenthesizedOperation parenthesized => parenthesized.Operand,
                 IConversionOperation conversion => conversion.Operand,
-                IBinaryOperation or IInvocationOperation => FirstObservedInput(current),
+                IBinaryOperation { OperatorKind: not (BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr) } binary =>
+                    FirstObservedInput(binary),
+                IInvocationOperation invocation => FirstObservedInvocationInput(invocation),
+                IObjectCreationOperation creation => FirstObservedArgumentsInput(creation.Arguments),
                 IUnaryOperation unary => unary.Operand,
                 IIsNullOperation test => test.Operand,
                 IIsPatternOperation pattern => pattern.Value,
-                IArrayElementReferenceOperation element => element.ArrayReference,
+                IConditionalOperation conditional => conditional.Condition,
+                ICoalesceOperation coalesce => coalesce.Value,
+                ITupleOperation tuple => FirstObservedInput(tuple),
+                IArrayElementReferenceOperation element => IsTrivialEntryValue(element.ArrayReference)
+                    ? FirstObservedInput(element) : element.ArrayReference,
                 IMemberReferenceOperation member => member.Instance,
                 _ => null
             };
         }
         return null;
+
+        static bool IsOutsideProtectedRegions(ControlFlowRegion? region)
+        {
+            for (var current = region; current != null; current = current.EnclosingRegion)
+            {
+                if (current.Kind is not (ControlFlowRegionKind.Root or ControlFlowRegionKind.LocalLifetime))
+                { return false; }
+            }
+            return true;
+        }
+
+        static bool IsTrivialEntryValue(IOperation value)
+        {
+            if (value.ConstantValue.HasValue)
+            { return true; }
+            return value switch
+            {
+                IDefaultValueOperation => true,
+                IParameterReferenceOperation { Parameter.RefKind: RefKind.None } => true,
+                ILocalReferenceOperation { Local.RefKind: RefKind.None } => true,
+                IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } => true,
+                IParenthesizedOperation parenthesized => IsTrivialEntryValue(parenthesized.Operand),
+                IConversionOperation { OperatorMethod: null, IsTryCast: false, IsChecked: false } conversion
+                    when conversion.Conversion.IsImplicit &&
+                        (conversion.Conversion.IsIdentity || conversion.Conversion.IsReference ||
+                            conversion.Conversion.IsNumeric || conversion.Conversion.IsNullable) =>
+                    IsTrivialEntryValue(conversion.Operand),
+                _ => false
+            };
+        }
 
         // A value argument already held by the caller needs no heap read.
         // In particular, a cache may be the second argument of a call.
@@ -127,8 +172,35 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             foreach (var input in operation.ChildOperations)
             {
                 var value = input is IArgumentOperation argument ? argument.Value : input;
-                if (!value.ConstantValue.HasValue && value is not IParameterReferenceOperation { Parameter.RefKind: RefKind.None })
+                if (!IsTrivialEntryValue(value))
                 { return value; }
+            }
+            return null;
+        }
+
+        static IOperation? FirstObservedInvocationInput(IInvocationOperation invocation)
+        {
+            if (invocation.Instance is { } receiver && !IsTrivialEntryValue(receiver))
+            { return receiver; }
+            return FirstObservedArgumentsInput(invocation.Arguments);
+        }
+
+        static IOperation? FirstObservedArgumentsInput(ImmutableArray<IArgumentOperation> arguments)
+        {
+            var previousStart = -1;
+            foreach (var argument in arguments)
+            {
+                if (argument.ArgumentKind == ArgumentKind.Explicit)
+                {
+                    var start = argument.Syntax.SpanStart;
+                    if (start < previousStart)
+                    { return null; }
+                    previousStart = start;
+                }
+                if (argument.Parameter?.RefKind != RefKind.None)
+                { return null; }
+                if (!IsTrivialEntryValue(argument.Value))
+                { return argument.Value; }
             }
             return null;
         }
@@ -718,11 +790,17 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     _context.RecordFieldCapture(otherFieldCapture.Id, otherField);
                     return pinned.Continuation;
                 }
+            case IFlowCaptureOperation { Value: IPropertyReferenceOperation { Arguments.Length: 0, Property.IsStatic: true, Instance: null } staticProperty } staticPropertyCapture
+                when _context.IsStoreTargetCapture(staticPropertyCapture.Id) &&
+                    _expressions.IsCapturableStaticPropertyStore(staticProperty):
+                _context.RecordPropertyCapture(staticPropertyCapture.Id, staticProperty);
+                return block;
             case IFlowCaptureOperation { Value: IFieldReferenceOperation { Field.IsStatic: true, Instance: null } staticField } staticFieldCapture
                 when _context.IsStoreTargetCapture(staticFieldCapture.Id) &&
                     (CSharpOperationSemantics.IsSupportedFieldWrite(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true) ||
                         _expressions.IsInitializedStaticWrite(staticField.Field, simpleAssignment: true) ||
-                        _calls?.MayRunUnknownInitializer(staticField.Field.ContainingType) == true &&
+                        (_calls?.MayRunUnknownInitializer(staticField.Field.ContainingType) == true ||
+                            staticField == _expressions.LeadingStaticMember && _calls?.CanTakeLeadingInitializer(staticField.Field.ContainingType) == true) &&
                             CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true)):
                 _context.RecordFieldCapture(staticFieldCapture.Id, staticField);
                 return block;

@@ -442,7 +442,8 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target() => StaticHelpers.Auto;", true)]
     [TestCase("int Target() => StaticHelpers.ReadsProperty;", true)]
     [TestCase("int Target() => StaticHelpers.FreeGetter;", true)]
-    [TestCase("int Target() => StaticHelpers.ReadsStorage;", false)]
+    [TestCase("int Target() => StaticHelpers.ReadsStorage;", true)]
+    [TestCase("int Target() { System.Console.WriteLine(); return StaticHelpers.ReadsStorage; }", false)]
     [TestCase("int Target(int x) => StaticHelpers.CallsSameType(x);", true)]
     [TestCase("int Target(int x) => StaticHelpers.CallsAcrossTypes(x);", true)]
     [TestCase("int Target() => StaticHelpers.CallsViaFieldReader();", false)]
@@ -871,6 +872,26 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase(
         "private static readonly DerivedClosed D = new(); private class BaseClosed { public int X; public BaseClosed(int x) { X = x; } } private sealed class DerivedClosed : BaseClosed { public int Y; public DerivedClosed() : base(1) { Y = X + 1; } }",
         "FreshValues"
+    )]
+    [TestCase(
+        "private static readonly Options Default = new Options { Count = 3, Label = \"ok\" }; private sealed class Options { public int Count; public string Label { get; set; } }",
+        "FreshValues"
+    )]
+    [TestCase(
+        "private static readonly Options Default = new Options { Count = System.Environment.ProcessorCount }; private sealed class Options { public int Count; }",
+        "Effectful"
+    )]
+    [TestCase(
+        "private static readonly Options Default = new Options { Count = 3 }; private class Options { public virtual int Count { get; set; } }",
+        "Effectful"
+    )]
+    [TestCase(
+        "private static readonly Options Default = new Options { Count = 3 }; private sealed class Options { private int _c; public int Count { get => _c; set { System.Console.WriteLine(); _c = value; } } }",
+        "Effectful"
+    )]
+    [TestCase(
+        "private static readonly int Seed = 5; private static int Alias => Seed; private static readonly int Copy = Alias;",
+        "None"
     )]
     public void NewInitializerRulesAndClosedEvaluatorEdgeCases(string members, string expectedName)
     {

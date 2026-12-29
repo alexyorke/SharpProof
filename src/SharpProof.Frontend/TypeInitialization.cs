@@ -529,7 +529,7 @@ internal static class TypeInitialization
                         : SymbolEqualityComparer.Default.Equals(field.Field.ContainingType, owner)
                         ? InitializationEffect.None : Classify(field.Field.ContainingType);
                 case IPropertyReferenceOperation { Instance: null, Arguments.IsEmpty: true, Property: { IsStatic: true, SetMethod: null } property }
-                    when !immutableValues && AutoPropertyBackingField(property) is { } backing:
+                    when !immutableValues && (AutoPropertyBackingField(property) ?? StaticFieldReturningProperty(property)) is { } backing:
                     return !IsInitializedOnly(backing) ? InitializationEffect.Effectful
                         : SymbolEqualityComparer.Default.Equals(property.ContainingType, owner)
                         ? InitializationEffect.None : Classify(property.ContainingType);
@@ -569,6 +569,15 @@ internal static class TypeInitialization
                 { return null; }
             }
             return creation;
+        }
+
+        private IFieldSymbol? StaticFieldReturningProperty(IPropertySymbol property)
+        {
+            var definition = property.OriginalDefinition;
+            if (definition.ContainingType is not { TypeKind: TypeKind.Class or TypeKind.Struct } type || !IsSource(type) ||
+                definition.IsVirtual || definition.IsOverride || definition.IsAbstract || definition.IsExtern)
+            { return null; }
+            return CSharpOperationSemantics.GetterField(definition, admits: IsInitializedOnly);
         }
 
         private IFieldSymbol? AutoPropertyBackingField(IPropertySymbol property)
@@ -878,7 +887,7 @@ internal static class TypeInitialization
                 return framework!.TypeArguments.All(argument => IsLoadedType(argument)) ? Stored(delegates, owner, constructor)
                     : InitializationEffect.Effectful;
             }
-            if (creation.Initializer != null || creation.Constructor is not { } created)
+            if (creation.Constructor is not { } created)
             { return InitializationEffect.Effectful; }
             var type = created.ContainingType;
             var effect = SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, owner) && constructor == null
@@ -889,7 +898,56 @@ internal static class TypeInitialization
                 { return effect; }
                 effect = Max(effect, Argument(argument, owner, constructor));
             }
-            return effect == InitializationEffect.Effectful ? effect : Max(effect, Constructor(created.OriginalDefinition, owner));
+            if (effect == InitializationEffect.Effectful)
+            { return effect; }
+            effect = Max(effect, Constructor(created.OriginalDefinition, owner));
+            if (effect == InitializationEffect.Effectful || creation.Initializer == null)
+            { return effect; }
+            return ObjectInitializer(creation.Initializer, type, owner, constructor, effect);
+        }
+
+        private InitializationEffect ObjectInitializer(IObjectOrCollectionInitializerOperation initializer, INamedTypeSymbol createdType,
+            INamedTypeSymbol owner, IMethodSymbol? constructor, InitializationEffect effect)
+        {
+            foreach (var entry in initializer.Initializers)
+            {
+                if (!Spend() || entry is not ISimpleAssignmentOperation { IsRef: false } assignment ||
+                    !IsCreatedObjectStore(assignment.Target, createdType))
+                { return InitializationEffect.Effectful; }
+                effect = Max(effect, Value(assignment.Value, owner, constructor));
+                if (effect == InitializationEffect.Effectful)
+                { return effect; }
+            }
+            return effect;
+        }
+
+        private bool IsCreatedObjectStore(IOperation target, INamedTypeSymbol createdType)
+        {
+            return target switch
+            {
+                IFieldReferenceOperation
+                {
+                    Field.IsStatic: false, Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver }
+                } field => IsOwnerOrSourceBase(createdType, field.Field.ContainingType),
+                IPropertyReferenceOperation
+                {
+                    Property: { IsStatic: false, IsVirtual: false, IsAbstract: false, IsOverride: false } property,
+                    Arguments.IsEmpty: true,
+                    Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver }
+                } => IsOwnerOrSourceBase(createdType, property.ContainingType) && IsAutoProperty(property),
+                _ => false
+            };
+        }
+
+        private bool IsOwnerOrSourceBase(INamedTypeSymbol derived, INamedTypeSymbol target)
+        {
+            var expected = target.OriginalDefinition;
+            for (INamedTypeSymbol? current = derived; current != null; current = current.BaseType)
+            {
+                if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, expected))
+                { return IsSource(current.OriginalDefinition); }
+            }
+            return false;
         }
 
         private InitializationEffect Stored(ImmutableArray<IOperation> values, INamedTypeSymbol owner, IMethodSymbol? constructor)
