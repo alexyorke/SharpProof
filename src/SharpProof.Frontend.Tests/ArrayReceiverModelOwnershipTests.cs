@@ -114,6 +114,49 @@ public sealed class ArrayReceiverModelOwnershipTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
+    [TestCase("int[][] Target(int[][] rows) => Forward(rows); static int[][] Forward(int[][] value) => value;")]
+    [TestCase("int Target(int[][] rows) => Size(rows); static int Size(int[][] value) => value.Length;")]
+    [TestCase("int[][] Target(int n) => Allocate(n); static int[][] Allocate(int n) => new int[n][];")]
+    [TestCase("int[][] Target(int[][] rows) { static int[][] Keep(int[][] value) => value; return Keep(rows); }")]
+    public void SourceCallsCanPassAndReturnNestedVectors(string method)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+
+        using var subject = TypedProgramSubject.Create(method);
+        var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: false);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+    }
+
+    [TestCase("int Target(int[][] rows) => Size(ref rows); static int Size(ref int[][] value) => value.Length;")]
+    [TestCase("int Target() => Size(); static int Size(int[][] value = null) => value.Length;")]
+    [TestCase("int Target(int[] row) => Size(row); static int Size(params int[][] value) => value.Length;")]
+    public void SourceFramesRequireAnExplicitByValueNestedArray(string method)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+
+        using var subject = TypedProgramSubject.Create(method);
+        var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: false);
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [Test]
+    public void SourceFramesPreserveNestedArrayIdentity()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int[][] Target(int[][] rows) => Forward(rows); static int[][] Forward(int[][] input) => input;"
+        );
+        var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var entry = subject.Context.Parameters.Single().Entry;
+        var type = subject.Factory.GetVariableInfo(entry).Type;
+        var rows = subject.Factory.CreateSequenceValue(type, []);
+        var replay = new IrProgramInterpreter(subject.Factory).Execute(lowered.Program, ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, rows));
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue, Is.SameAs(rows));
+    }
+
     [TestCase("new int[][] { first, second, first }")]
     [TestCase("[first, second, first]")]
     public void JaggedInitializersStoreEachRowReferenceInOrder(string initializer)

@@ -462,7 +462,20 @@ public sealed class WorkerVcReferenceTests
         return CheckJaggedResultAsync("int[][]", "int[][] rows, int[] row, bool flag", body, predicate);
     }
 
-    private static async Task CheckJaggedResultAsync(string type, string parameters, string body, string predicate)
+    [TestCase("return rows;", "result == rows")]
+    [TestCase("return new int[2][];", "result != null && result != rows && result.Length == 2")]
+    public Task JaggedArraySourceCallsPreserveAliasesAndFreshness(string helperBody, string predicate)
+    {
+        return CheckJaggedResultAsync(
+            "int[][]",
+            "int[][] rows",
+            "return Forward(rows);",
+            predicate,
+            "private static int[][] Forward(int[][] rows) { " + helperBody + " }"
+        );
+    }
+
+    private static async Task CheckJaggedResultAsync(string type, string parameters, string body, string predicate, string helper = "")
     {
         var claim = predicate.Replace("result", "Contract.Result<" + type + ">()", StringComparison.Ordinal);
         using var project = await ShadowTestProject.CreateAsync(
@@ -474,10 +487,14 @@ public sealed class WorkerVcReferenceTests
                     Contract.Ensures(!({{claim}}));
                     {{body}}
                 }
+                {{helper}}
             }
             """
         );
-        var candidate = PassiveCallableArtifactAdapter.Enroll(project.Snapshot.Callables.Single());
+        var target = project.Snapshot.Callables.Single(callable =>
+            callable.Entry.CallableId.Contains("Subject.Target", StringComparison.Ordinal)
+        );
+        var candidate = PassiveCallableArtifactAdapter.Enroll(target);
         Assert.That(candidate, Is.Not.Null);
         var token = TestContext.CurrentContext.CancellationToken;
         Assert.That(PassiveCallableVcBuilder.TryBuild(candidate!, out var plan, out var reason, token), Is.True, reason.ToString());
