@@ -498,7 +498,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                     !CSharpOperationSemantics.IsValueDomain(parameter.Type)))
             { return null; }
             return ReadOnlyArguments(creation.Arguments, null, []) is { } metadataReadOnly
-                ? _expressions.LowerOpaqueConstruction(creation, block, depth, allowSource: false, readOnly: metadataReadOnly)
+                ? _expressions.LowerOpaqueConstruction(creation, block, depth, allowSource: false, references: metadataReadOnly)
                 : null;
         }
         if (_calls == null || constructor.IsImplicitlyDeclared || type.DeclaringSyntaxReferences.IsEmpty ||
@@ -510,6 +510,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             !HasAdmittedConstructionTypeInitialization(type))
         { return null; }
         var hasReadOnly = false;
+        var hasOutputs = false;
         foreach (var parameter in constructor.Parameters)
         {
             // A statically selected constructor receives dynamic by value as
@@ -517,20 +518,31 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic })
             { continue; }
             if (!CSharpOperationSemantics.IsValueDomain(parameter.Type) ||
-                parameter.RefKind != RefKind.None && (!parameter.RefKind.IsReadOnlyParameter() || type.IsRefLikeType))
+                parameter.RefKind != RefKind.None && type.IsRefLikeType)
             { return null; }
             hasReadOnly |= parameter.RefKind.IsReadOnlyParameter();
+            hasOutputs |= parameter.RefKind is RefKind.Ref or RefKind.Out;
         }
-        ImmutableArray<(int Ordinal, IrVarId? Local)> readOnly = default;
+        ImmutableArray<(int Ordinal, IrVarId? Local)> references = default;
+        if (hasOutputs)
+        {
+            // Constructor arguments must denote storage we can invalidate on both exits.
+            if (type.TypeKind != TypeKind.Class || !constructor.Parameters.All(IsOrdinaryOutputOrInput) ||
+                HasHeapReferenceArgument(creation.Arguments) || HasCapturedReferenceArgument(creation.Arguments, creation) ||
+                ReferenceArguments(creation.Arguments, [], allowOpaqueStorage: true) is not { } storage)
+            { return null; }
+            references = storage;
+        }
         if (hasReadOnly)
         {
-            if (!OutsideProtectedRegions() || ReadOnlyArguments(creation.Arguments, null, []) is not { } admitted)
+            if (!OutsideProtectedRegions() ||
+                ReadOnlyArguments(creation.Arguments, hasOutputs ? references : null, []) is not { } admitted)
             { return null; }
-            readOnly = admitted;
+            references = hasOutputs ? CombineExposedOutputs(references, admitted, null) : admitted;
         }
         if (!_calls.HasNoPreconditions(_context, constructor))
         { return null; }
-        return _expressions.LowerOpaqueConstruction(creation, block, depth, allowSource: true, readOnly: readOnly);
+        return _expressions.LowerOpaqueConstruction(creation, block, depth, allowSource: true, references: references);
     }
 
     private bool AdmitsSourceCollectionConstruction(IMethodSymbol constructor)
