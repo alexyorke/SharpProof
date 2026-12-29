@@ -522,6 +522,19 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private TotalBodyValue? TryLowerConversionAndCall(IOperation operation, IrBlockId block, int depth)
     {
+        if (depth < 256 && AllowOpaqueCalls && operation is IConversionOperation
+            {
+                IsTryCast: false, OperatorMethod: null, Operand.Type.TypeKind: TypeKind.Dynamic,
+                Type: { IsRefLikeType: false } target
+            } conversion && CSharpOperationSemantics.IsValueDomain(target) &&
+            Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(conversion).IsDynamic)
+        {
+            // The runtime binder may invoke user code, even for a cast to a primitive.
+            var input = LowerBodyValue(conversion.Operand, block, depth + 1);
+            return input.Classification.IsExact
+                ? EmitUnknownRuntimeCall(conversion, input.Value, target, input.Continuation, "dynamic-conversion")
+                : Approximate(conversion, input.Continuation, input.Classification.Abstention);
+        }
         if (depth < 256 && operation is IConversionOperation
             {
                 IsImplicit: true, IsTryCast: false, OperatorMethod: null,
