@@ -173,13 +173,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
-        var forwardsCallerStorage = dispatchedReferences && writesReferences && !readsReferences &&
-            Root?.MethodKind == MethodKind.AnonymousFunction && SymbolEqualityComparer.Default.Equals(caller.Target, Root) &&
-            method is { MethodKind: MethodKind.Ordinary, IsStatic: false, ContainingType.TypeKind: TypeKind.Interface } &&
-            !MayBeRefLike(method.ReturnType) && arguments.All(argument => argument.Parameter?.RefKind == RefKind.None ||
-                argument is { Parameter.RefKind: RefKind.Ref, Value: IParameterReferenceOperation { Parameter.RefKind: RefKind.Ref } input } &&
-                caller.IsWritableRootReference(input.Parameter));
-        if (!UnknownInitializerCalls && !forwardsCallerStorage &&
+        if (!UnknownInitializerCalls && !(writesReferences && !readsReferences &&
+            ForwardsLambdaParameters(method, caller, arguments, dispatchedReferences)) &&
             (Root?.MethodKind != MethodKind.AnonymousFunction || method.MethodKind is not (MethodKind.Ordinary or MethodKind.Conversion) ||
                 method.ContainingType.TypeKind != TypeKind.Class || method.ReturnType.IsRefLikeType ||
                 method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type.IsRefLikeType ||
@@ -241,6 +236,24 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         { return true; }
         BoundExpansion = true;
         return false;
+    }
+
+    private bool ForwardsLambdaParameters(IMethodSymbol method, TotalLoweringContext caller,
+        ImmutableArray<IArgumentOperation> arguments, bool dispatched)
+    {
+        if (Root?.MethodKind != MethodKind.AnonymousFunction || !SymbolEqualityComparer.Default.Equals(caller.Target, Root) ||
+            method.MethodKind != MethodKind.Ordinary || MayBeRefLike(method.ReturnType))
+        { return false; }
+        // An interface can mutate caller-owned ref inputs. A direct source call can
+        // also overwrite the lambda's own value parameters, which are local slots.
+        var callerStorage = dispatched && !method.IsStatic && method.ContainingType.TypeKind == TypeKind.Interface;
+        if (!callerStorage && (dispatched || method.ContainingType.TypeKind != TypeKind.Class ||
+            method.Parameters.Any(static p => MayBeRefLike(p.Type))))
+        { return false; }
+        return arguments.All(argument => argument.Parameter?.RefKind == RefKind.None ||
+            argument is { Parameter.RefKind: RefKind.Ref, Value: IParameterReferenceOperation input } &&
+            (callerStorage ? input.Parameter.RefKind == RefKind.Ref && caller.IsWritableRootReference(input.Parameter) :
+                input.Parameter.RefKind == RefKind.None && SymbolEqualityComparer.Default.Equals(input.Parameter.ContainingSymbol, Root)));
     }
 
     private bool ImmediatelyReturnsTask(IMethodSymbol method, IOperation operation, TotalLoweringContext caller)
