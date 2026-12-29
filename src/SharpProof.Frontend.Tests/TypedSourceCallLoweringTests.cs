@@ -60,6 +60,31 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(writes, Has.Exactly(1).Items);
     }
 
+    [TestCase("public readonly record struct Box { public int Value { get; } public Box(int x) { Value=x; } }", "return new Box(6).Value;", 6)]
+    [TestCase(
+        "public readonly record struct Box { public int Value { get; } = 2; public Box(Box source) { Value = Value + source.Value; } }",
+        "return new Box(default(Box)).Value;",
+        2
+    )]
+    [TestCase("public record struct Box { public int Value; public Box(int x) { Value=x; } }", "var x=new Box(3); var y=x; y.Value++; return x.Value*10+y.Value;", 34)]
+    public void RecordStructConstructionPreservesFieldValuesAndCopySemantics(string declaration, string body, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(body);
+
+        using var subject = TypedProgramSubject.Create("int Target() { " + body + " }", declaration);
+        Assert.That(subject.Invoke([]), Is.EqualTo(expected));
+
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+
+        var execution = subject.Execute(lowered, []);
+        Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(execution.ConsumedApproximation, Is.False);
+        Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
+    }
+
     [TestCase("public sealed class Box { public int Value=5; }", "var box=new Box(); return box.Value;", 5)]
     [TestCase("public sealed record Box { public int Value=5; }", "var box=new Box(); return box.Value;", 5)]
     [TestCase("public sealed record Box { public int Value=7; public Box() { } }", "var box=new Box(); return box.Value;", 7)]
@@ -97,6 +122,54 @@ public sealed class TypedSourceCallLoweringTests
     )]
     [TestCase("public sealed class Box { public int Value; }", "var box=new Box(); return box.Value;", 0)]
     [TestCase("public sealed class Box { public int Value { get; set; } }", "var box=new Box { Value=7 }; return box.Value;", 7)]
+    [TestCase(
+        "public sealed class Box { public int Value=7; public event System.Action Changed; }",
+        "var box=new Box(); return box.Value;",
+        7
+    )]
+    [TestCase(
+        "public sealed partial class Box { public int Value=7; } public sealed partial class Box { }",
+        "var box=new Box(); return box.Value;",
+        7
+    )]
+    [TestCase(
+        "public class Root { public int Value = 6; public Root() { Value++; } } " +
+        "public class Middle<T> : Root { public Middle() { } } public sealed class Box : Middle<string> { public Box() { } }",
+        "var box=new Box(); return box.Value;",
+        7
+    )]
+    [TestCase(
+        "public class Root { public int Value; public Root(int n) { Value = n; } } " +
+        "public class Middle<T> : Root { public Middle(int n) : base(n + 1) { } } public sealed class Box : Middle<string> { public Box() : base(6) { } }",
+        "var box=new Box(); return box.Value;",
+        7
+    )]
+    [TestCase(
+        "public class Root { public int Value = 7; } public class Middle<T> : Root { } public sealed class Box : Middle<string> { }",
+        "var box=new Box(); return box.Value;",
+        7
+    )]
+    [TestCase(
+        "public class Root { public int Value = 7; } public class Middle<T> : Root { public Middle() { } } public sealed class Box : Middle<string> { }",
+        "var box=new Box(); return box.Value;",
+        7
+    )]
+    [TestCase(
+        "public class Root { public int Value = 7; } public sealed class Box<T> : Root { public Box() { } }",
+        "var box=new Box<string>(); return box.Value;",
+        7
+    )]
+    [TestCase("public sealed record Box { public int Value=7; public event System.Action Changed; public Box() { } }", "return new Box().Value;", 7)]
+    [TestCase(
+        "public sealed class Box { public int Value { get; } public Box(bool first) { Value = first ? 7 : 9; } }",
+        "return new Box(true).Value;",
+        7
+    )]
+    [TestCase(
+        "public sealed class Box { public int Value { get; } public Box(bool first) { this.Value = first ? 7 : 9; } }",
+        "return new Box(false).Value;",
+        9
+    )]
     public void ConstructionInitializersAndBodyPreserveCompiledFieldValues(string declaration, string body, int expected)
     {
         ArgumentNullException.ThrowIfNull(declaration);
@@ -122,15 +195,20 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase(
-        "public sealed class Box { public int Value=7; public event System.Action Changed; }",
+        "public sealed class Box { public int Value=7; public event System.Action Changed = () => { }; }",
         "var box=new Box(); return box.Value;",
         7
     )]
     [TestCase("public sealed class Box { public decimal? Value = 7m; }", "var box=new Box(); return box.Value.HasValue ? 7 : 0;", 7)]
     [TestCase("public sealed class Box<T> { public int Value=7; }", "var box=new Box<int>(); return box.Value;", 7)]
-    [TestCase("public sealed record Box { public int Value=7; public event System.Action Changed; public Box() { } }", "return new Box().Value;", 7)]
+    [TestCase("public sealed record Box { public int Value=7; public event System.Action Changed = () => { }; public Box() { } }", "return new Box().Value;", 7)]
     [TestCase(
-        "public sealed partial class Box { public int Value=7; } public sealed partial class Box { }",
+        "public sealed partial class Box { public int Value=7; } public sealed partial class Box { public int Other=8; }",
+        "var box=new Box(); return box.Value;",
+        7
+    )]
+    [TestCase(
+        "public class Root { } public class Middle<T> : Root { public int Value = 7; public Middle() { } } public sealed class Box : Middle<string> { public Box() { } }",
         "var box=new Box(); return box.Value;",
         7
     )]
@@ -1939,7 +2017,8 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("System.Guid Target(System.Guid? x) => x ?? Read(); static System.Guid Read() => default;", true)]
     [TestCase("System.Guid Target(B b) => b?.Read() ?? default; public class B { public System.Guid Read() => default; }", true)]
     [TestCase("System.Guid? Target(System.Guid x) => x;", true)]
-    [TestCase("System.Guid? Target(dynamic x) => x.Read();", false)]
+    [TestCase("System.Guid? Target(dynamic x) => x.Read();", true)]
+    [TestCase("System.Guid? Target(dynamic x) => x.Value;", false)]
     [TestCase("System.Guid? Target(int i) => Read(i++); static System.Guid Read(int i) => default;", true)]
     [TestCase("System.Guid? Target(int[] a) => Read(ref a[0]); static System.Guid Read(ref int n) => default;", false)]
     public void WrappingAnOpaqueStructStillEvaluatesTheOperand(string member, bool admitted)
@@ -3242,13 +3321,23 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    [TestCase("int Target(S s) => Read(in s); static int Read(in S s) => s.N;")]
+    [TestCase("int Target(S s) => Read(s); static int Read<T>(in T s) => 0;")]
+    public void AReadOnlySourceMethodExpandsWithoutRetry(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, "public struct S { public int N; }");
+        var lowered = subject.LowerSourceCalls();
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+    }
+
     [TestCase("int Target(I s, int n) { try { return s.Read(in n); } catch { return n; } }")]
     [TestCase("int Target(I s, int n) => s.Read(in n);")]
     [TestCase("int Target(I s, int n) => s.Read(n + 1);")]
     [TestCase("int Target(I s, in int n) => s.Read(in n);")]
     [TestCase("int Target(B s, int n) => s.Read(in n);")]
-    [TestCase("int Target(S s) => Read(in s); static int Read(in S s) => s.N;")]
-    [TestCase("int Target(S s) => Read(s); static int Read<T>(in T s) => 0;")]
     public void ReadOnlySourceRetryKeepsAllEffects(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

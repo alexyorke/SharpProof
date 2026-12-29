@@ -388,6 +388,7 @@ internal sealed partial class TotalLoweringContext
         }
         CaptureOwner = frame;
         CaptureInputs = inputs.MoveToImmutable();
+        _hasCapturedString = captures.Any(IsStringStorage);
     }
 
     internal ImmutableArray<TotalInputBinding> Inputs
@@ -434,7 +435,7 @@ internal sealed partial class TotalLoweringContext
                 AdmitsOutParameters && binding.Parameter.RefKind == RefKind.Out && CSharpOperationSemantics.IsScalar(binding.Parameter.Type) &&
                     Parameters.Count(other => other.Parameter.RefKind != RefKind.None) == 1 ||
                 IsCallerStorageReference(binding.Parameter)) &&
-            (CSharpOperationSemantics.IsValueDomain(binding.Parameter.Type) ||
+            (CSharpOperationSemantics.IsValueDomain(binding.Parameter.Type) || IsDynamicOutput(binding.Parameter) ||
                 CSharpOperationSemantics.IsJaggedArrayInput(binding.Parameter) ||
                 // A by-value dynamic slot stores an object in every callable. Operations
                 // that need the runtime binder still require their own lowering.
@@ -486,19 +487,27 @@ internal sealed partial class TotalLoweringContext
         IsAsync: true, MethodKind: MethodKind.Ordinary, ReturnType: INamedTypeSymbol { Name: "Task", Arity: 0 } task
     } && IsTaskType(task);
 
-    internal bool UsesAsyncDynamicStorage => Target.IsAsync && ReturnsDynamicReference || AdmitsDynamicCommand;
-
     internal bool AdmitsOutParameters { get; set; }
 
     internal bool AdmitsReferenceParameters { get; set; }
 
+    // A caller-owned out dynamic slot holds an object reference. Treating
+    // it as a writable root also makes stores invalidate possible aliases.
+    internal bool IsDynamicOutput(IParameterSymbol parameter)
+    {
+        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
+        return parameter is { RefKind: RefKind.Out, Type.TypeKind: TypeKind.Dynamic } && IsWritableRootReference(parameter);
+    }
+
     internal bool IsWritableRootReference(IParameterSymbol parameter)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        return AdmitsReferenceParameters && !WritesBackReferences && parameter.RefKind is RefKind.Ref or RefKind.Out &&
+        return (AdmitsReferenceParameters || AdmitsAnonymousFunction && Target.MethodKind == MethodKind.AnonymousFunction) &&
+            !WritesBackReferences && parameter.RefKind is RefKind.Ref or RefKind.Out &&
             SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, Target) &&
             (CSharpOperationSemantics.IsScalar(parameter.Type) || CSharpOperationSemantics.IsReferenceDomain(parameter.Type) ||
-                IsRootStructOrTypeParameter(parameter.Type));
+                IsRootStructOrTypeParameter(parameter.Type) ||
+                parameter is { RefKind: RefKind.Out, Type.TypeKind: TypeKind.Dynamic });
     }
 
     internal bool WritesBackReferences { get; set; }
@@ -579,10 +588,7 @@ internal sealed partial class TotalLoweringContext
     private static bool IsRootStructOrTypeParameter(ITypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        return type is ITypeParameterSymbol ||
-            type.TypeKind == TypeKind.Struct && CSharpOperationSemantics.IsOpaqueDomain(type) &&
-            (CSharpOperationSemantics.ModeledNullableUnderlying(type) is not { } underlying ||
-                CSharpOperationSemantics.IsScalar(underlying));
+        return type is ITypeParameterSymbol || type.TypeKind == TypeKind.Struct && CSharpOperationSemantics.IsOpaqueDomain(type);
     }
 
     private IOperation? _lastOwnedBody;
@@ -610,7 +616,9 @@ internal sealed partial class TotalLoweringContext
 
     internal IrTypeId Type(ITypeSymbol? type)
     {
-        if (type?.TypeKind == TypeKind.Dynamic && UsesAsyncDynamicStorage)
+        // Dynamic is an annotation on object storage. Dynamic operations
+        // still have to pass the expression lowerer's own admission checks.
+        if (type?.TypeKind == TypeKind.Dynamic)
         { return Factory.ObjectType; }
         return _types.GetTypeId(type is IArrayTypeSymbol && _runtimeTypeArguments != null ? RuntimeType(type) : type);
     }
@@ -630,6 +638,7 @@ internal sealed partial class TotalLoweringContext
                 : calls.CapturedStorage(Target, charge);
             if (!_ownerCapturedStorage.IsDefault)
             {
+                _hasCapturedString |= _ownerCapturedStorage.Any(IsStringStorage);
                 _capturedScalarStorage = new HashSet<ISymbol>(_ownerCapturedStorage.Where(static symbol => CSharpOperationSemantics.IsScalar(
                     symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type)), SymbolEqualityComparer.Default);
             }
@@ -662,7 +671,7 @@ internal sealed partial class TotalLoweringContext
     }
 
     internal bool HasAnyForgottenCells =>
-        !CaptureInputs.IsEmpty || _capturedScalarStorage is { Count: > 0 } ||
+        !CaptureInputs.IsEmpty || _hasCapturedString || _capturedScalarStorage is { Count: > 0 } ||
         _forgottenReferences is { Count: > 0 } ||
         CaptureOwner?.HasAnyForgottenCells == true;
 

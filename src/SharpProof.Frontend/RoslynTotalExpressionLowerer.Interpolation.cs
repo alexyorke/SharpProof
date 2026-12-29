@@ -34,6 +34,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
             is { DeclaringSyntaxReferences.IsEmpty: false };
     }
 
+    private bool LacksInterpolationHandler(IInterpolatedStringOperation operation)
+    {
+        return (_context.Compilation ?? operation.SemanticModel?.Compilation) is Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation &&
+            compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.DefaultInterpolatedStringHandler") == null &&
+            !operation.Syntax.DescendantNodes().Any(static node => node is Microsoft.CodeAnalysis.CSharp.Syntax.AwaitExpressionSyntax);
+    }
+
     private static bool HasHoistedValue(IOperation operation)
     {
         return operation.DescendantsAndSelf().Any(static part => part is IFlowCaptureReferenceOperation);
@@ -54,6 +61,27 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
         var lastHoisted = LastHoistedPart(operation);
         var appended = NeedsAppendAtCapture(operation, parts, lastHoisted);
+        IrTerm?[]? arguments = null;
+        if (LacksInterpolationHandler(operation))
+        {
+            // Composite formatting evaluates arguments (including boxing) before
+            // formatting any of them. Freeze each value before evaluating the next.
+            arguments = new IrTerm?[parts.Length];
+            for (var index = 0; index < parts.Length; index++)
+            {
+                if (operation.Parts[index] is not IInterpolationOperation hole)
+                { continue; }
+                var expression = CSharpOperationSemantics.InterpolationValue(hole);
+                var value = LowerBodyValue(expression, block, depth + 1);
+                if (!value.Classification.IsExact)
+                { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
+                arguments[index] = Pin(expression, value).Value;
+                block = value.Continuation;
+                if (!IsAppended(hole))
+                { BoxCompositeArgument(expression, block); }
+            }
+            appended = false;
+        }
         if (appended && !operation.Parts.Take(lastHoisted).OfType<IInterpolationOperation>().All(IsAppended))
         { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
         var text = new InterpolatedText();
@@ -68,7 +96,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             var hole = (IInterpolationOperation)operation.Parts[index];
             if (!appended || index > lastHoisted)
             { block = CheckPrefix(hole, text, block); }
-            var value = AppendHole(text, hole, parts[index], block, depth, !appended || index >= lastHoisted);
+            var value = AppendHole(text, hole, parts[index], block, depth, !appended || index >= lastHoisted, arguments?[index]);
             if (!value.Classification.IsExact)
             { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
             block = value.Continuation;
@@ -89,6 +117,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return Capture(operation, new(_factory.Conditional(
             _factory.Binary(IrBinaryOperator.Equal, result, _factory.Null(_factory.StringType)), _factory.String(""), result),
             block, FrontendSubsetClassification.Exact));
+    }
+
+    private void BoxCompositeArgument(IOperation expression, IrBlockId block)
+    {
+        if (expression.Type is not { IsReferenceType: false } type)
+        { return; }
+        if (type.IsValueType && CompilerIdentityBridge.GetNullableUnderlyingType(type) == null)
+        { _builder!.Allocate(block, _context.Site(expression), _factory.ObjectType); }
+        else
+        { _ = MayAllocate(expression, type, block, "boxing"); }
     }
 
     private sealed class InterpolatedText
@@ -117,7 +155,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     }
 
     private TotalBodyValue AppendHole(InterpolatedText text, IInterpolationOperation hole, InterpolationPart kind,
-        IrBlockId block, int depth, bool format)
+        IrBlockId block, int depth, bool format, IrTerm? argument = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var compilation = _context.Compilation ?? hole.SemanticModel?.Compilation;
@@ -130,7 +168,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { method = FormattedToString(hole.Expression.Type!, compilation); }
         else if (kind is InterpolationPart.Reference or InterpolationPart.Value || shaped && kind == InterpolationPart.String)
         { method = compilation == null ? null : ParameterlessToString(compilation.GetSpecialType(SpecialType.System_Object)); }
-        var value = LowerBodyValue(CSharpOperationSemantics.InterpolationValue(hole), block, depth + 1);
+        var value = argument == null ? LowerBodyValue(CSharpOperationSemantics.InterpolationValue(hole), block, depth + 1)
+            : new TotalBodyValue(argument, block, FrontendSubsetClassification.Exact);
         var missing = method == null && (IsFormatting(kind) || shaped);
         if (missing || !value.Classification.IsExact)
         {
@@ -198,6 +237,42 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private Dictionary<CaptureId, (IInterpolatedStringOperation Operation, ImmutableArray<InterpolationPart> Parts, int Index)>? _capturedHoles;
     private HashSet<CaptureId>? _appendedHoles;
+    private Dictionary<CaptureId, IInterpolatedStringOperation>? _joinedHandlers;
+
+    // Roslyn can emit one handler across two interpolations but leave a capture
+    // between them in the CFG. Require a unique definition and consumer so we can
+    // carry the first operand's frozen pieces across the second operand's branch.
+    private void PlanJoinedHandlers(IOperation[] operations, Dictionary<CaptureId, int> reads)
+    {
+        _joinedHandlers = null;
+        var definitions = operations.OfType<IFlowCaptureOperation>().ToLookup(static capture => capture.Id);
+        foreach (var join in operations.OfType<IBinaryOperation>())
+        {
+            if (join is not { LeftOperand: IFlowCaptureReferenceOperation first, RightOperand: IInterpolatedStringOperation second } ||
+                !CSharpOperationSemantics.IsEmittedConcatenation(join) || reads[first.Id] != 1 ||
+                definitions[first.Id].Count() != 1 || definitions[first.Id].Single().Value is not IInterpolatedStringOperation prefix ||
+                prefix.Syntax.Parent != join.Syntax || second.Syntax.Parent != join.Syntax ||
+                CSharpOperationSemantics.IsConcatenationOperand(join.Syntax) || IsSplicedHole(join) ||
+                prefix.Parts.Length <= 4 || !IsHandler(prefix) || !IsHandler(second) || LastHoistedPart(second) < 0)
+            { continue; }
+            (_joinedHandlers ??= [])[first.Id] = second;
+        }
+
+        bool IsHandler(IInterpolatedStringOperation value)
+        {
+            return !value.ConstantValue.HasValue &&
+                CSharpOperationSemantics.StringOnlyInterpolationOperands(value) is { IsDefault: false } operands &&
+                !operands.Any(static item => CSharpOperationSemantics.IsSplicedConcatenation(item) ||
+                    CSharpOperationSemantics.IdentityCastConcatenation(item) != null) && !LacksInterpolationHandler(value) &&
+                !value.Syntax.DescendantNodes().Any(static node => node is Microsoft.CodeAnalysis.CSharp.Syntax.AwaitExpressionSyntax);
+        }
+    }
+
+    private IFlowCaptureReferenceOperation? JoinedPrefix(IInterpolatedStringOperation operation)
+    {
+        return operation.Parent is IBinaryOperation { LeftOperand: IFlowCaptureReferenceOperation first } &&
+            _joinedHandlers?.TryGetValue(first.Id, out var joined) == true && joined == operation ? first : null;
+    }
 
     private static int LastHoistedPart(IInterpolatedStringOperation operation)
     {
@@ -225,14 +300,27 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return hole.Expression is IFlowCaptureReferenceOperation reference && _appendedHoles?.Contains(reference.Id) == true;
     }
 
+    // Handler-backed string holes can cross a branch when the CFG captures the
+    // preceding holes individually. A spliced operand may have different prefix
+    // boundaries, so leave its checks with the enclosing concatenation.
+    private bool CanPlanStringPrefix(IInterpolatedStringOperation operation, int lastHoisted)
+    {
+        // The first interpolation can contain its own branches. It has no
+        // incoming prefix, while the right side inherits the handler even if
+        // its part count alone would normally select a short concatenation.
+        var first = operation.Parent is IFlowCaptureOperation capture && _joinedHandlers?.ContainsKey(capture.Id) == true;
+        return (JoinedPrefix(operation) != null || operation.Parts.Length > 4 && lastHoisted >= 2 &&
+                (first || !CSharpOperationSemantics.IsConcatenationOperand(operation.Syntax) && !IsSplicedHole(operation))) &&
+            operation.Parts.Take(lastHoisted).OfType<IInterpolationOperation>()
+                .All(static hole => hole.Expression is IFlowCaptureReferenceOperation);
+    }
+
     internal void PlanCapturedHoles(ControlFlowGraph graph)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
         _capturedHoles = null;
         _appendedHoles = null;
-        if (_context.Compilation is not Microsoft.CodeAnalysis.CSharp.CSharpCompilation
-            { LanguageVersion: >= Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp10 } compilation ||
-            compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.DefaultInterpolatedStringHandler") == null ||
+        if (_context.Compilation is not Microsoft.CodeAnalysis.CSharp.CSharpCompilation ||
             !graph.OriginalOperation.Syntax.DescendantNodesAndSelf().Any(static node =>
                 node is Microsoft.CodeAnalysis.CSharp.Syntax.InterpolatedStringExpressionSyntax))
         { return; }
@@ -240,13 +328,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
             ? block.Operations : block.Operations.Add(block.BranchValue)).SelectMany(static operation => operation.DescendantsAndSelf()).ToArray();
         var reads = operations.OfType<IFlowCaptureReferenceOperation>().GroupBy(static reference => reference.Id)
             .ToDictionary(static group => group.Key, static group => group.Count());
+        PlanJoinedHandlers(operations, reads);
         foreach (var operation in operations.OfType<IInterpolatedStringOperation>())
         {
             var parts = CSharpOperationSemantics.InterpolationParts(operation);
             var lastHoisted = LastHoistedPart(operation);
-            if (parts.IsDefault || CSharpOperationSemantics.StringOnlyInterpolationOperands(operation) is { IsDefault: false } ||
-                !NeedsAppendAtCapture(operation, parts, lastHoisted) ||
+            if (parts.IsDefault || lastHoisted < 1 ||
                 operation.Syntax.DescendantNodes().Any(static node => node is Microsoft.CodeAnalysis.CSharp.Syntax.AwaitExpressionSyntax))
+            { continue; }
+            var strings = !CSharpOperationSemantics.StringOnlyInterpolationOperands(operation).IsDefault;
+            // Even bool and char holes, which need no formatting call, are boxed
+            // before the next operand on targets that use composite formatting.
+            if (LacksInterpolationHandler(operation) ? strings :
+                strings ? !CanPlanStringPrefix(operation, lastHoisted) : !NeedsAppendAtCapture(operation, parts, lastHoisted))
             { continue; }
             for (var index = 0; index < lastHoisted; index++)
             {
@@ -262,10 +356,31 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (_capturedHoles == null || !_capturedHoles.TryGetValue(capture, out var planned) ||
-            !AllowOpaqueCalls && !ShadowCallSkeleton || HasSourceHandler(_context.Compilation))
+            HasSourceHandler(_context.Compilation))
         { return block; }
         var (operation, parts, last) = planned;
+        if (LacksInterpolationHandler(operation))
+        {
+            // Roslyn has already evaluated this argument before the later branch.
+            // Its boxing belongs at the capture, while formatting belongs at the join.
+            BoxCompositeArgument(((IInterpolationOperation)operation.Parts[last]).Expression, block);
+            (_appendedHoles ??= []).Add(capture);
+            return block;
+        }
+        if (!AllowOpaqueCalls && !ShadowCallSkeleton && CSharpOperationSemantics.StringOnlyInterpolationOperands(operation).IsDefault)
+        { return block; }
         var text = new InterpolatedText();
+        if (JoinedPrefix(operation) is { } prefix)
+        {
+            var frozen = _context.ConcatenationOperands(prefix.Id);
+            if (frozen.IsDefault)
+            { return block; }
+            foreach (var part in frozen)
+            {
+                text.Remaining = _factory.Binary(IrBinaryOperator.Subtract,
+                    text.Remaining ?? _factory.Integer(MaximumStringLength), _factory.Length(part));
+            }
+        }
         for (var index = 0; index <= last; index++)
         {
             Spend?.Invoke();

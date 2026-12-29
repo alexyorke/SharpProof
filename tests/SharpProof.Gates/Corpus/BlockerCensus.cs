@@ -226,56 +226,6 @@ internal static class BlockerCensus
         return row;
     }
 
-    private static bool CanLowerQuotedBody(CSharpCompilation compilation, SemanticModel model,
-        AnonymousFunctionExpressionSyntax lambda, CancellationToken cancellationToken)
-    {
-        if (lambda.Parent == null || SourceBodyGraphs.IsInExpressionTree(lambda.Parent, model, cancellationToken) ||
-            model.GetOperation(lambda, cancellationToken) is not IAnonymousFunctionOperation
-            {
-                Parent: IConversionOperation { Type: INamedTypeSymbol expression, OperatorMethod: null } conversion,
-                Body.Operations: [IReturnOperation { ReturnedValue: { } value }]
-            } function ||
-            expression.Locations.Any(static location => location.IsInSource) ||
-            !SymbolEqualityComparer.Default.Equals(expression.OriginalDefinition, compilation.GetTypeByMetadataName("System.Linq.Expressions.Expression`1")) ||
-            expression.TypeArguments is not [INamedTypeSymbol { DelegateInvokeMethod: { } invoke }] ||
-            invoke.RefKind != RefKind.None || !QuoteScalar(invoke.ReturnType) ||
-            !SymbolEqualityComparer.Default.Equals(invoke.ReturnType, function.Symbol.ReturnType) ||
-            invoke.Parameters.Length != function.Symbol.Parameters.Length)
-        { return false; }
-        for (var i = 0; i < invoke.Parameters.Length; i++)
-        {
-            var parameter = invoke.Parameters[i];
-            var input = function.Symbol.Parameters[i];
-            if (parameter.RefKind != RefKind.None || input.RefKind != RefKind.None || !QuoteScalar(parameter.Type) ||
-                !SymbolEqualityComparer.Default.Equals(parameter.Type, input.Type))
-            { return false; }
-        }
-        foreach (var operation in value.DescendantsAndSelf())
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!QuoteScalar(operation.Type) || !IsQuotedOperation(operation, function.Symbol))
-            { return false; }
-        }
-        return HasTreeConstruction(compilation, lambda, conversion.Syntax.Span, cancellationToken);
-    }
-
-    private static bool QuoteScalar(ITypeSymbol? type)
-    {
-        return type?.SpecialType is SpecialType.System_Boolean or SpecialType.System_Int32 or SpecialType.System_Int64;
-    }
-
-    private static bool IsQuotedOperation(IOperation operation, IMethodSymbol function)
-    {
-        return operation switch
-        {
-            ILiteralOperation { ConstantValue.HasValue: true } => true,
-            IParameterReferenceOperation reference => SymbolEqualityComparer.Default.Equals(reference.Parameter.ContainingSymbol, function),
-            IBinaryOperation { OperatorMethod: null, IsLifted: false } binary => CSharpOperationSemantics.TryGetBinary(binary.OperatorKind, out _),
-            IUnaryOperation { OperatorMethod: null, IsLifted: false } unary => CSharpOperationSemantics.TryGetUnary(unary.OperatorKind, out _),
-            _ => false
-        };
-    }
-
     private static bool HasTreeConstruction(CSharpCompilation compilation, AnonymousFunctionExpressionSyntax lambda,
         TextSpan conversion, CancellationToken cancellationToken)
     {
@@ -326,7 +276,8 @@ internal static class BlockerCensus
         }
         var model = CompilationModelProvider.GetSemanticModel(compilation, declaration.SyntaxTree);
         if (declaration is AnonymousFunctionExpressionSyntax lambda && SourceBodyGraphs.IsInExpressionTree(lambda, model, cancellationToken) &&
-            !CanLowerQuotedBody(compilation, model, lambda, cancellationToken))
+            (QuotedLambdaBody.Conversion(model, lambda, cancellationToken) is not { } conversion ||
+                !HasTreeConstruction(compilation, lambda, conversion.Syntax.Span, cancellationToken)))
         {
             return (["UnsupportedCallable: expression tree"], []);
         }
@@ -350,6 +301,7 @@ internal static class BlockerCensus
             AdmitsUnknownInitializerCalls = !anonymous,
             AdmitsAnonymousFunction = anonymous,
             AdmitsDestructor = destructor,
+            BindsEventAccessorContract = SourceBodyGraphs.HasEventAccessorBody(declaration),
             ApproximationObserver = approximated.Add,
             FirstAbstentionObserver = abstention => beforeLimit ??= abstention
         };
@@ -390,7 +342,7 @@ internal static class BlockerCensus
             var graph = method.MethodKind == MethodKind.StaticConstructor
                 ? StaticConstructorGraph(declaration, method, model, cancellationToken)
                 : SourceBodyGraphs.CreateGraph(declaration, method, model, cancellationToken, checkExpressionTree: !anonymous,
-                    anonymousContext: context);
+                    standaloneContext: context);
             if (graph == null && declaration is LocalFunctionStatementSyntax local)
             {
                 graph = CapturedLocalGraph(local, method, model, context, cancellationToken);
@@ -437,7 +389,7 @@ internal static class BlockerCensus
     {
         if (declaration is not ConstructorDeclarationSyntax { Initializer: null } constructor ||
             method.IsExtern || method.IsImplicitlyDeclared ||
-            HasStaticMemberInitializer(method.ContainingType, cancellationToken))
+            SourceBodyGraphs.StaticInitializerClauses(method.ContainingType, cancellationToken).IsDefault)
         { return null; }
         try
         {
