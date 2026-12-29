@@ -303,13 +303,14 @@ internal static partial class AnonymousFunctionCreation
         ExpressionSyntax? expression = syntax is AnonymousFunctionExpressionSyntax anonymousSyntax
             ? anonymousSyntax
             : syntax == null ? null : OutermostQuery(syntax);
-        if (symbol == null || expression == null ||
-            compilation == null || !compilation.ContainsSyntaxTree(expression.SyntaxTree) ||
-            symbol.ContainingSymbol is not IMethodSymbol owner || owner.DeclaringSyntaxReferences.Length != 1)
+        if (symbol == null || expression == null || compilation == null || !compilation.ContainsSyntaxTree(expression.SyntaxTree))
         { return null; }
+        var owner = symbol.ContainingSymbol as IMethodSymbol;
+        var initializer = original != null && delegateType != null && expression is AnonymousFunctionExpressionSyntax &&
+            symbol.ContainingSymbol is IFieldSymbol { IsStatic: false } or IPropertySymbol { IsStatic: false };
         var nestedDelegate = delegateType != null && expression is AnonymousFunctionExpressionSyntax &&
             owner is { MethodKind: MethodKind.AnonymousFunction, ContainingSymbol: IMethodSymbol };
-        if (!nestedDelegate && !IsAdmittedOwner(owner))
+        if (!initializer && (owner == null || owner.DeclaringSyntaxReferences.Length != 1 || !nestedDelegate && !IsAdmittedOwner(owner)))
         { return null; }
         var model = CompilationModelProvider.GetSemanticModel(compilation, expression.SyntaxTree);
         var remaining = MaximumWork;
@@ -361,6 +362,10 @@ internal static partial class AnonymousFunctionCreation
             }
         }
         var flow = RegionDataFlow.Analyze(model, expression)!;
+        // Field and property initializers have no enclosing method frame.
+        // Without captures there is no storage to bind to that frame.
+        if (owner == null)
+        { return !usesThis && flow is { Succeeded: true, CapturedInside.IsEmpty: true } ? false : null; }
         var captured = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         bool? primaryDelegateSafe = null;
         foreach (var capture in flow.CapturedInside)

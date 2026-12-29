@@ -122,6 +122,43 @@ public sealed class TypedSourceCallLoweringTests
     )]
     [TestCase("public sealed class Box { public int Value; }", "var box=new Box(); return box.Value;", 0)]
     [TestCase("public sealed class Box { public int Value { get; set; } }", "var box=new Box { Value=7 }; return box.Value;", 7)]
+    [TestCase(
+        "public sealed class Box { public int Value=7; public event System.Action Changed; }",
+        "var box=new Box(); return box.Value;",
+        7
+    )]
+    [TestCase(
+        "public sealed partial class Box { public int Value=7; } public sealed partial class Box { }",
+        "var box=new Box(); return box.Value;",
+        7
+    )]
+    [TestCase(
+        "public class Root { public int Value = 6; public Root() { Value++; } } " +
+        "public class Middle<T> : Root { public Middle() { } } public sealed class Box : Middle<string> { public Box() { } }",
+        "var box=new Box(); return box.Value;",
+        7
+    )]
+    [TestCase(
+        "public class Root { public int Value; public Root(int n) { Value = n; } } " +
+        "public class Middle<T> : Root { public Middle(int n) : base(n + 1) { } } public sealed class Box : Middle<string> { public Box() : base(6) { } }",
+        "var box=new Box(); return box.Value;",
+        7
+    )]
+    [TestCase(
+        "public class Root { public int Value = 7; } public class Middle<T> : Root { } public sealed class Box : Middle<string> { }",
+        "var box=new Box(); return box.Value;",
+        7
+    )]
+    [TestCase(
+        "public class Root { public int Value = 7; } public class Middle<T> : Root { public Middle() { } } public sealed class Box : Middle<string> { }",
+        "var box=new Box(); return box.Value;",
+        7
+    )]
+    [TestCase(
+        "public class Root { public int Value = 7; } public sealed class Box<T> : Root { public Box() { } }",
+        "var box=new Box<string>(); return box.Value;",
+        7
+    )]
     public void ConstructionInitializersAndBodyPreserveCompiledFieldValues(string declaration, string body, int expected)
     {
         ArgumentNullException.ThrowIfNull(declaration);
@@ -147,7 +184,7 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase(
-        "public sealed class Box { public int Value=7; public event System.Action Changed; }",
+        "public sealed class Box { public int Value=7; public event System.Action Changed = () => { }; }",
         "var box=new Box(); return box.Value;",
         7
     )]
@@ -155,7 +192,12 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("public sealed class Box<T> { public int Value=7; }", "var box=new Box<int>(); return box.Value;", 7)]
     [TestCase("public sealed record Box { public int Value=7; public event System.Action Changed; public Box() { } }", "return new Box().Value;", 7)]
     [TestCase(
-        "public sealed partial class Box { public int Value=7; } public sealed partial class Box { }",
+        "public sealed partial class Box { public int Value=7; } public sealed partial class Box { public int Other=8; }",
+        "var box=new Box(); return box.Value;",
+        7
+    )]
+    [TestCase(
+        "public class Root { } public class Middle<T> : Root { public int Value = 7; public Middle() { } } public sealed class Box : Middle<string> { public Box() { } }",
         "var box=new Box(); return box.Value;",
         7
     )]

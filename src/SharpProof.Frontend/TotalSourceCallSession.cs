@@ -43,11 +43,14 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return SymbolEqualityComparer.Default.Equals(method, Root);
     }
 
-    internal bool MayRunUnknownInitializer(INamedTypeSymbol type)
+    internal bool MayRunUnknownInitializer(INamedTypeSymbol type, bool construction = false)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        // A beforefieldinit type has no precise initializer call site. A
+        // construction may cover it together with the constructor's effects.
         return OpaqueCalls && UnknownInitializerCalls &&
-            type.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared);
+            (type.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared) ||
+             construction && type.TypeKind == TypeKind.Class && !type.StaticConstructors.IsEmpty && HasNoExplicitStaticConstructor(type));
     }
 
     internal IMethodSymbol? TryTakeUnknownInitializer(INamedTypeSymbol type)
@@ -906,7 +909,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             mayInitialize && !coversInitializer && !beforeFieldInitInstance && !beforeFieldInitStatic)
         { return false; }
         var initializes = unknownInitializer || coversInitializer && mayInitialize;
-        HasUncheckedStaticInitializer |= beforeFieldInitStatic;
+        HasUncheckedStaticInitializer |= beforeFieldInitStatic ||
+            unknownInitializer && method.MethodKind == MethodKind.Constructor &&
+            method.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared);
         if (initializes || beforeFieldInitStatic)
         { SourceInitializationEffectsComplete = false; }
         if (!Spend(method.Parameters.Length * 3 + 1))

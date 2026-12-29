@@ -2522,7 +2522,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var site = zeroInitialization || fresh ? _context.FreshWriteSite(initializer) : _context.Site(initializer);
-        if (!zeroInitialization && IsNullableInitializer(field) && value.Type == _context.Type(field.Type))
+        if (!zeroInitialization && IsEffectOnlyInitializer(field) && value.Type == _context.Type(field.Type))
         {
             WriteFieldEffect(block, site, receiver);
             return true;
@@ -2545,17 +2545,22 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return field;
     }
 
-    private static bool IsNullableInitializer(IFieldSymbol field)
+    private static bool IsEffectOnlyInitializer(IFieldSymbol field)
     {
+        // The initializer still evaluates normally, including calls and
+        // faults. These values have no field slot, so record the receiver
+        // write without inventing a value for later reads.
         return !field.IsStatic && field.ContainingType.IsReferenceType &&
-            CSharpOperationSemantics.ModeledNullableUnderlying(field.Type) != null &&
+            (CSharpOperationSemantics.ModeledNullableUnderlying(field.Type) != null ||
+                field is { IsVolatile: false, Type: { TypeKind: TypeKind.Struct, IsRefLikeType: false, IsUnmanagedType: true } } &&
+                CSharpOperationSemantics.IsOpaqueDomain(field.Type) && !CSharpOperationSemantics.IsModeledStruct(field.Type)) &&
             CSharpOperationSemantics.HasIndependentFieldStorage(field);
     }
 
     internal bool CanStoreInitializer(IFieldSymbol field)
     {
         field = BoundField(RepositoryParameterGuard.NotNull(field, nameof(field)));
-        return IsNullableInitializer(field) || HasModeledFieldStorage(field);
+        return IsEffectOnlyInitializer(field) || HasModeledFieldStorage(field);
     }
 
     private static bool HasModeledFieldStorage(IFieldSymbol field)

@@ -462,6 +462,20 @@ public sealed class AnonymousFunctionCreationBranchTests
         Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, Token), Is.Null);
     }
 
+    [TestCase("public class C(int n) { public System.Func<int> F = () => n; }")]
+    [TestCase("public class C(int n) { public System.Func<int> F { get; } = () => n; }")]
+    [TestCase("public class C { public static System.Func<int> F = () => 1; }")]
+    public async Task InitializerDelegateAdmissionRequiresAnInstanceMemberAndNoCapturedStorage(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var (compilation, tree) = Compile(source);
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var function = (await tree.GetRootAsync(Token)).DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().Single();
+        var creation = (IDelegateCreationOperation)model.GetOperation(function, Token)!.Parent!;
+        Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, Token), Is.Null);
+    }
+
     [Test]
     public async Task FieldInitializerHasNoMethodOwnerForNestedDelegateAdmission()
     {

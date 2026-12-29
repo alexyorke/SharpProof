@@ -452,6 +452,69 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         }
     }
 
+    [TestCase("new Item()", true)]
+    [TestCase("new Item(5)", true)]
+    [TestCase("new Item(true)", false)]
+    [TestCase("new Child()", false)]
+    [TestCase("new Item { Value = 2 }", true, 1)]
+    public void ConstructionWithAnImplicitTypeInitializerKeepsItsEffects(string expression, bool admitted, int expectedStores = 0)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        const string declarations = """
+            public class Item
+            {
+                static readonly int Start = System.Console.Read();
+                public int Value;
+                public Item() { Value = Start; }
+                public Item(int value) { Value = value; }
+                public Item(bool requiresTag) { }
+            }
+            public sealed class Child : Item
+            {
+                static readonly int Other = System.Console.Read();
+                public Child() { }
+            }
+            """;
+        foreach (var permit in new[] { false, true })
+        {
+            using var subject = TypedProgramSubject.Create($"object Target() => {expression};", declarations);
+            var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsUnknownInitializerCalls = permit };
+            var lowered = RoslynProgramLowering.LowerCandidate(
+                subject.Graph,
+                context,
+                static callee =>
+                {
+                    if (callee.Target.Parameters.Any(static parameter => parameter.Name == "requiresTag"))
+                    {
+                        callee.SourceCallPreconditions =
+                        [
+                            new(callee.Factory.Boolean(true), callee.Factory.Boolean(true), callee.Factory.CreateOperation("requires")),
+                        ];
+                    }
+                    return true;
+                },
+                null,
+                TestContext.CurrentContext.CancellationToken,
+                opaqueCalls: true
+            );
+            Assert.That(lowered.IsExact, Is.EqualTo(permit && admitted), lowered.Classification.Abstention.ToString());
+            if (lowered.IsExact)
+            {
+                Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+                Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+                var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+                Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+                var stores = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>().ToArray();
+                Assert.That(stores, Has.Length.EqualTo(expectedStores));
+                foreach (var write in stores)
+                {
+                    Assert.That(write.IsFieldStore, Is.True);
+                    Assert.That(write.Id.Value, Is.GreaterThan(call.Id.Value));
+                }
+            }
+        }
+    }
+
     [Test]
     public void RuntimeControlBeforeFieldInitStaticMethodsDoNotRunStaticConstructor()
     {

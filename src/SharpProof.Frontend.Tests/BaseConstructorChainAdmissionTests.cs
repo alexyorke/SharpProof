@@ -332,9 +332,10 @@ public sealed class BaseConstructorChainAdmissionTests
         Assert.That(CSharpOperationSemantics.IsSourceBaseConstructorCall(exception, Type("OverException")), Is.False);
     }
 
-    [TestCase("", true)]
-    [TestCase("static Split() { System.Console.WriteLine(1); }", false)]
-    public void PartialDerivedConstructionKeepsItsOpaqueCallBoundary(string typeInitializer, bool hasOpaqueCall)
+    [TestCase("", true, 0)]
+    [TestCase("int first = 2;", true, 1)]
+    [TestCase("static Split() { System.Console.WriteLine(1); }", false, 0)]
+    public void PartialDerivedConstructionRequiresOneInitializerPart(string typeInitializer, bool admitted, int opaqueCalls)
     {
         ArgumentNullException.ThrowIfNull(typeInitializer);
 
@@ -347,12 +348,12 @@ public sealed class BaseConstructorChainAdmissionTests
         );
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
 
-        Assert.That(lowering.IsExact, Is.EqualTo(hasOpaqueCall));
-        if (hasOpaqueCall)
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted));
+        if (admitted)
         {
             Assert.That(
                 lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(),
-                Has.Exactly(1).Items
+                Has.Exactly(opaqueCalls).Items
             );
         }
     }
