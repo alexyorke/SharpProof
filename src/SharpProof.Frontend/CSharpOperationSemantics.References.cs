@@ -27,7 +27,8 @@ internal static partial class CSharpOperationSemantics
     {
         return type?.SpecialType is SpecialType.System_Object or SpecialType.System_String ||
             type?.TypeKind is TypeKind.Class or TypeKind.Interface or TypeKind.Delegate ||
-            type is IArrayTypeSymbol array && array.ElementType is not IArrayTypeSymbol && IsValueDomain(array.ElementType);
+            type is IArrayTypeSymbol array && array.ElementType is not IArrayTypeSymbol &&
+                (IsValueDomain(array.ElementType) || array.IsSZArray && array.ElementType.TypeKind == TypeKind.Dynamic);
     }
 
     internal static IConversionOperation? ReferenceUpcast(IOperation operation)

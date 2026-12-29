@@ -76,8 +76,12 @@ internal static partial class CSharpOperationSemantics
     private static bool IsVectorChain(ITypeSymbol type)
     {
         while (type is IArrayTypeSymbol { IsSZArray: true } array)
-        { type = array.ElementType; }
-        return type is not IArrayTypeSymbol && IsValueDomain(type);
+        {
+            if (array.ElementType is not IArrayTypeSymbol)
+            { return IsReferenceDomain(array); }
+            type = array.ElementType;
+        }
+        return false;
     }
 
     internal static bool IsJaggedVector(ITypeSymbol? type)
