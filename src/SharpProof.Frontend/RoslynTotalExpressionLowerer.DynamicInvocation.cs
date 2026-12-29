@@ -4,7 +4,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
 {
     private TotalBodyValue? LowerDynamicInvocation(IDynamicInvocationOperation invocation, IrBlockId block, int depth)
     {
-        if (_context.Compilation is not { } compilation || invocation.Type?.TypeKind != TypeKind.Dynamic ||
+        if (invocation.Type?.TypeKind != TypeKind.Dynamic ||
             invocation.Syntax is not Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax syntax ||
             syntax.ArgumentList.Arguments.Count != invocation.Arguments.Length ||
             syntax.ArgumentList.Arguments.Any(static argument => argument.RefKindKeyword.RawKind != 0))
@@ -26,26 +26,68 @@ internal sealed partial class RoslynTotalExpressionLowerer
         else
         { return null; }
 
-        // An argument may overwrite an earlier operand before the binder runs.
-        var inputs = ImmutableArray.CreateBuilder<IrTerm>(invocation.Arguments.Length + (receiver == null ? 0 : 1));
+        return DynamicBinding(invocation, receiver, invocation.Arguments, null, block, depth, "dynamic-dispatch");
+    }
+
+    private TotalBodyValue? LowerDynamicConstruction(IDynamicObjectCreationOperation creation, IrBlockId block, int depth)
+    {
+        if (creation is not { Initializer: null, Type: INamedTypeSymbol { TypeKind: TypeKind.Class, IsComImport: false, IsAbstract: false } owner } ||
+            creation.Syntax is not Microsoft.CodeAnalysis.CSharp.Syntax.BaseObjectCreationExpressionSyntax { ArgumentList: { } arguments, Initializer: null } ||
+            arguments.Arguments.Count != creation.Arguments.Length ||
+            arguments.Arguments.Any(static argument => argument.RefKindKeyword.RawKind != 0) ||
+            owner.InstanceConstructors.IsEmpty || owner.InstanceConstructors.Any(constructor => !CanBindDynamically(constructor)))
+        { return null; }
+        return DynamicBinding(creation, null, creation.Arguments, null, block, depth, "dynamic-construction");
+    }
+
+    private TotalBodyValue? DynamicAccess(IOperation operation, IrBlockId block, int depth)
+    {
+        var store = operation as ISimpleAssignmentOperation;
+        if (store?.IsRef == true)
+        { return null; }
+        return (store?.Target ?? operation) switch
+        {
+            IDynamicMemberReferenceOperation { Instance: { Type.TypeKind: TypeKind.Dynamic } receiver, TypeArguments.IsEmpty: true } =>
+                DynamicBinding(operation, receiver, [], store?.Value, block, depth, store == null ? "dynamic-get" : "dynamic-set"),
+            IDynamicIndexerAccessOperation { Operation: { Type.TypeKind: TypeKind.Dynamic } receiver } indexer =>
+                DynamicBinding(operation, receiver, indexer.Arguments, store?.Value, block, depth, store == null ? "dynamic-index-get" : "dynamic-index-set"),
+            _ => null
+        };
+    }
+
+    private TotalBodyValue? DynamicBinding(IOperation operation, IOperation? receiver, ImmutableArray<IOperation> arguments,
+        IOperation? assigned, IrBlockId block, int depth, string boundary)
+    {
+        if (_context.Compilation is not { } compilation)
+        { return null; }
+        // Each subsequent argument and the right hand side can overwrite earlier inputs.
+        var inputs = ImmutableArray.CreateBuilder<IrTerm>(arguments.Length + (receiver == null ? 0 : 1) + (assigned == null ? 0 : 1));
         if (receiver != null)
         {
             var instance = LowerBodyValue(receiver, block, depth + 1);
             if (!instance.Classification.IsExact)
-            { return Approximate(invocation, instance.Continuation, instance.Classification.Abstention); }
+            { return Approximate(operation, instance.Continuation, instance.Classification.Abstention); }
             block = instance.Continuation;
             inputs.Add(Pin(receiver, instance.Value, block));
         }
-        foreach (var argument in invocation.Arguments)
+        for (var index = 0; index < arguments.Length + (assigned == null ? 0 : 1); index++)
         {
+            var argument = index < arguments.Length ? arguments[index] : assigned!;
             var value = LowerBodyValue(argument, block, depth + 1);
             if (!value.Classification.IsExact)
-            { return Approximate(invocation, value.Continuation, value.Classification.Abstention); }
+            { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
             block = value.Continuation;
             inputs.Add(Pin(argument, value.Value, block));
         }
-        return EmitUnknownRuntimeCall(invocation, inputs.MoveToImmutable(), compilation.ObjectType, block, "dynamic-dispatch");
+        var resultType = operation is IDynamicObjectCreationOperation ? operation.Type : compilation.ObjectType;
+        return EmitUnknownRuntimeCall(operation, inputs.MoveToImmutable(), resultType, block, boundary);
     }
+
+    private bool CanBindDynamically(IMethodSymbol method) =>
+        !IsSharpProofApi(method.ContainingNamespace) &&
+        (method.DeclaringSyntaxReferences.IsEmpty
+            ? MetadataCallee?.Invoke(method) == null
+            : HasNoPreconditions?.Invoke(method, _context) == true);
 
     private bool CanDispatchStaticallyNamedGroup(INamedTypeSymbol owner, string name, bool isStatic)
     {
@@ -57,10 +99,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 if (candidate.IsStatic != isStatic)
                 { continue; }
                 if (candidate is not IMethodSymbol { MethodKind: MethodKind.Ordinary } method ||
-                    method.ReturnsByRef || method.ReturnsByRefReadonly || IsSharpProofApi(method.ContainingNamespace) ||
-                    (method.DeclaringSyntaxReferences.IsEmpty
-                        ? MetadataCallee?.Invoke(method) != null
-                        : HasNoPreconditions?.Invoke(method, _context) != true))
+                    method.ReturnsByRef || method.ReturnsByRefReadonly || !CanBindDynamically(method))
                 { return false; }
                 found = true;
             }

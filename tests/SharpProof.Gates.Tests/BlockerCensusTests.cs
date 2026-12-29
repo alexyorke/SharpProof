@@ -466,7 +466,11 @@ public sealed partial class BlockerCensusTests
         "public struct Buffer { public System.DateTime Created; public int[] Data; public readonly System.ReadOnlySpan<int> View => Data; } static void Read(System.ReadOnlySpan<int> data, ref int n) { n = data[0]; } public static void M(Buffer b, ref int n) => Read(b.View, ref n);",
         "(lowers exactly)"
     )]
+    [TestCase("public static dynamic M(dynamic value) => !value;", "(lowers exactly)")]
+    [TestCase("public static dynamic M(dynamic value) => checked(-value);", "(lowers exactly)")]
     [TestCase("public static void M(dynamic value) { }", "(lowers exactly)")]
+    [TestCase("public static dynamic M(dynamic value) => value + 1;", "(lowers exactly)")]
+    [TestCase("public static dynamic M(dynamic value) => value != null;", "(lowers exactly)")]
     [TestCase(
         "public class Handler { public class Command { } public sealed class Envelope { public Command Body { get; set; } } " +
             "private void Run<T>(T item, Envelope e) where T : Command { } public void M(Envelope e) { Run((dynamic)e.Body, e); } }",
