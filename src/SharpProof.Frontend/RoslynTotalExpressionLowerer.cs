@@ -1159,8 +1159,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     CSharpOperationSemantics.IsConstructorReadOnlyStore(BoundField(field.Field), field.Instance, _context.Target,
                         _context.Target.ContainingAssembly):
                 return FieldWrite(assignment, field, block, depth);
-            case ISimpleAssignmentOperation { IsRef: false, Target: IPropertyReferenceOperation { Arguments.Length: 0 } property } assignment
-                when (CSharpOperationSemantics.GetOnlyAutoPropertyField(property.Property) ??
+            case ISimpleAssignmentOperation { IsRef: false } assignment
+                when StoredProperty(assignment) is { Arguments.Length: 0 } property &&
+                    (CSharpOperationSemantics.GetOnlyAutoPropertyField(property.Property) ??
                         CSharpOperationSemantics.StructAutoPropertyField(property.Property)) is { } backing &&
                     CSharpOperationSemantics.IsConstructorReadOnlyStore(BoundField(backing), property.Instance, _context.Target,
                         _context.Target.ContainingAssembly):
@@ -1307,7 +1308,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             // With no handler, Roslyn splices even long string-only interpolations
             // into the surrounding concatenation and checks its length at the end.
-            var handled = interpolated.Parts.Length > 4 && !LacksInterpolationHandler(interpolated);
+            var handled = JoinedPrefix(interpolated) != null ||
+                interpolated.Parts.Length > 4 && !LacksInterpolationHandler(interpolated);
             foreach (var operand in operands)
             { handled |= CollectSplicedOperands(operand, nesting + 1, leaves); }
             return handled;
@@ -2627,7 +2629,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var site = zeroInitialization || fresh ? _context.FreshWriteSite(initializer) : _context.Site(initializer);
-        if (!zeroInitialization && IsNullableInitializer(field) && value.Type == _context.Type(field.Type))
+        if (!zeroInitialization && IsEffectOnlyInitializer(field) && value.Type == _context.Type(field.Type))
         {
             WriteFieldEffect(block, site, receiver);
             return true;
@@ -2650,17 +2652,22 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return field;
     }
 
-    private static bool IsNullableInitializer(IFieldSymbol field)
+    private static bool IsEffectOnlyInitializer(IFieldSymbol field)
     {
+        // The initializer still evaluates normally, including calls and
+        // faults. These values have no field slot, so record the receiver
+        // write without inventing a value for later reads.
         return !field.IsStatic && field.ContainingType.IsReferenceType &&
-            CSharpOperationSemantics.ModeledNullableUnderlying(field.Type) != null &&
+            (CSharpOperationSemantics.ModeledNullableUnderlying(field.Type) != null ||
+                field is { IsVolatile: false, Type: { TypeKind: TypeKind.Struct, IsRefLikeType: false, IsUnmanagedType: true } } &&
+                CSharpOperationSemantics.IsOpaqueDomain(field.Type) && !CSharpOperationSemantics.IsModeledStruct(field.Type)) &&
             CSharpOperationSemantics.HasIndependentFieldStorage(field);
     }
 
     internal bool CanStoreInitializer(IFieldSymbol field)
     {
         field = BoundField(RepositoryParameterGuard.NotNull(field, nameof(field)));
-        return IsNullableInitializer(field) || HasModeledFieldStorage(field);
+        return IsEffectOnlyInitializer(field) || HasModeledFieldStorage(field);
     }
 
     private static bool HasModeledFieldStorage(IFieldSymbol field)
