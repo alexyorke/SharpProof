@@ -16,6 +16,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         var symbol = instance switch
         {
+            ILocalReferenceOperation { Local.RefKind: RefKind.Ref } refLocal => AliasedLocalStorage(refLocal.Local),
             ILocalReferenceOperation local => local.Local,
             IParameterReferenceOperation parameter => parameter.Parameter,
             IFlowCaptureReferenceOperation capture => _context.StorageCaptureSymbol(capture.Id),

@@ -5,6 +5,7 @@ internal sealed partial class TotalLoweringContext
     private HashSet<CaptureId>? _storeTargetCaptures;
     private Dictionary<CaptureId, IPropertyReferenceOperation>? _propertyCaptures;
     private Dictionary<CaptureId, IArrayElementReferenceOperation>? _arrayElementCaptures;
+    private Dictionary<CaptureId, ILocalSymbol>? _refLocalCaptures;
 
     internal void TrackStoreTargetCaptures(ControlFlowGraph graph)
     {
@@ -104,5 +105,17 @@ internal sealed partial class TotalLoweringContext
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         return operation is IFlowCaptureReferenceOperation reference && _propertyCaptures != null && _propertyCaptures.TryGetValue(reference.Id, out var property) ? property : null;
+    }
+
+    internal void RecordRefLocalCapture(CaptureId capture, ILocalSymbol local)
+    {
+        local = RepositoryParameterGuard.NotNull(local, nameof(local));
+        (_refLocalCaptures ??= [])[capture] = local;
+    }
+
+    internal ILocalSymbol? CapturedRefLocal(IOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        return operation is IFlowCaptureReferenceOperation reference && _refLocalCaptures != null && _refLocalCaptures.TryGetValue(reference.Id, out var local) ? local : null;
     }
 }

@@ -111,7 +111,7 @@ internal static partial class CSharpOperationSemantics
         element = RepositoryParameterGuard.NotNull(element, nameof(element));
         var underlying = GetNullableUnderlyingType(element);
         var value = underlying ?? element;
-        if (!value.IsReferenceType && !IsScalar(value) && !IsFloatingPoint(value))
+        if (!value.IsReferenceType && !IsScalar(value) && !IsFloatingPoint(value) && !IsPointerType(value))
         {
             bytes = 0;
             return false;

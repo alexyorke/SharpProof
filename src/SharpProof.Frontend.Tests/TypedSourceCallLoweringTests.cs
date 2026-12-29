@@ -2086,7 +2086,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(System.DateTime? x) => x is { Year: 2020 } ? 1 : 0;", true)]
     [TestCase("int Target(System.DateTime? x) => x is { } v and { Year: 2020 } ? 1 : 0;", false)]
     [TestCase("int Target(System.DateTime? x) => x is System.ValueType { } ? 1 : 0;", false)]
-    [TestCase("int Target(dynamic x) => x is null ? 1 : 0;", false)]
+    [TestCase("int Target(dynamic x) => x is null ? 1 : 0;", true)]
     public void APatternOverAnOpaqueStructNullableRunsItsOperandOnce(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);

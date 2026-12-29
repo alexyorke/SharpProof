@@ -451,9 +451,7 @@ internal sealed partial class TotalLoweringContext
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         var type = operation.Type;
-        if (Target.IsAsync && CSharpOperationSemantics.IsNestedVector(ReturnedType()))
-        { return IsAsyncJaggedResult(type); }
-        if (!CSharpOperationSemantics.IsNestedVector(type))
+        if (!CSharpOperationSemantics.IsNestedVector(type) && !CSharpOperationSemantics.IsMixedArrayType(type))
         { return false; }
         // Locals and branch temporaries copy a reference independently of the
         // enclosing result type. A direct argument is checked by the callee.
@@ -462,8 +460,10 @@ internal sealed partial class TotalLoweringContext
         { parent = parent.Parent; }
         if (operation is IFlowCaptureReferenceOperation || parent is IFlowCaptureOperation ||
             parent is ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation target } &&
-                CSharpOperationSemantics.IsNestedVectorLocal(target.Local))
+                (CSharpOperationSemantics.IsNestedVectorLocal(target.Local) || CSharpOperationSemantics.IsMixedArrayLocal(target.Local)))
         { return true; }
+        if (Target.IsAsync && CSharpOperationSemantics.IsNestedVector(ReturnedType()))
+        { return IsAsyncJaggedResult(type); }
         if (!CSharpOperationSemantics.HasJaggedReturn(Target))
         { return false; }
         for (var current = Target.ReturnType; current is IArrayTypeSymbol array; current = array.ElementType)
@@ -584,7 +584,7 @@ internal sealed partial class TotalLoweringContext
             Microsoft.CodeAnalysis.CSharp.Syntax.ArgumentSyntax argument => !argument.RefKindKeyword.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.None) &&
                 !(root && argument.RefKindKeyword.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.InKeyword)) &&
                 Names(argument.Expression),
-            Microsoft.CodeAnalysis.CSharp.Syntax.RefExpressionSyntax reference => Names(reference.Expression),
+            Microsoft.CodeAnalysis.CSharp.Syntax.RefExpressionSyntax reference => !readOnly && Names(reference.Expression),
             _ => false
         });
     }

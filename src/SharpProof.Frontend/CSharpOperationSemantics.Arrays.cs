@@ -85,10 +85,29 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsNestedVectorLocal(ILocalSymbol local)
     {
         local = RepositoryParameterGuard.NotNull(local, nameof(local));
-        // Async jagged results still use opaque object storage at the await boundary.
-        return local.RefKind == RefKind.None && IsNestedVector(local.Type) &&
-            local.ContainingSymbol is IMethodSymbol owner &&
-            (!owner.IsAsync || !IsNestedVector(TotalLoweringContext.ReturnedType(owner)));
+        return local.RefKind == RefKind.None && IsNestedVector(local.Type);
+    }
+
+    internal static bool IsMixedArrayType(ITypeSymbol? type)
+    {
+        if (type is not IArrayTypeSymbol { ElementType: IArrayTypeSymbol })
+        { return false; }
+        var depth = 1;
+        while (type is IArrayTypeSymbol array)
+        {
+            if (++depth > IrTypeInfo.MaximumDepth)
+            { return false; }
+            if (array.ElementType is not IArrayTypeSymbol)
+            { return IsValueDomain(array.ElementType) || array.ElementType.TypeKind == TypeKind.Dynamic; }
+            type = array.ElementType;
+        }
+        return false;
+    }
+
+    internal static bool IsMixedArrayLocal(ILocalSymbol local)
+    {
+        local = RepositoryParameterGuard.NotNull(local, nameof(local));
+        return local.RefKind == RefKind.None && IsMixedArrayType(local.Type);
     }
 
     internal static bool IsJaggedResultExpression(IOperation? operation)
@@ -124,8 +143,9 @@ internal static partial class CSharpOperationSemantics
             IParameterReferenceOperation parameter => IsJaggedArrayInput(parameter.Parameter),
             IArrayElementReferenceOperation element => IsNestedVector(element.Type) && IsModeledElementAccess(element),
             IFieldReferenceOperation field => IsNestedVectorField(field.Field),
-            IFlowCaptureReferenceOperation capture => IsNestedVector(capture.Type),
-            ILocalReferenceOperation local => IsJaggedPatternLocal(local.Local) || IsNestedVectorLocal(local.Local),
+            IFlowCaptureReferenceOperation capture => IsNestedVector(capture.Type) || IsMixedArrayType(capture.Type),
+            ILocalReferenceOperation local => IsJaggedPatternLocal(local.Local) || IsNestedVectorLocal(local.Local) || IsMixedArrayLocal(local.Local) ||
+                local.Local.RefKind != RefKind.None && (IsNestedVector(local.Local.Type) || IsMixedArrayType(local.Local.Type)),
             IConversionOperation conversion => IsJaggedObjectCast(conversion),
             IInvocationOperation invocation => HasJaggedReturn(invocation.TargetMethod),
             _ => false
@@ -218,7 +238,8 @@ internal static partial class CSharpOperationSemantics
     {
         access = RepositoryParameterGuard.NotNull(access, nameof(access));
         return access.ArrayReference.Type is IArrayTypeSymbol array && array.Rank == access.Indices.Length &&
-            (IsValueDomain(array.ElementType) || IsNestedVector(array)) && access.Indices.All(index =>
+            (IsValueDomain(array.ElementType) || array.ElementType.TypeKind == TypeKind.Dynamic ||
+                IsNestedVector(array) || IsMixedArrayType(array)) && access.Indices.All(index =>
                 index.Type?.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int16 or SpecialType.System_SByte or
                     SpecialType.System_Byte or SpecialType.System_UInt16 or SpecialType.System_Char or SpecialType.System_UInt32);
     }
