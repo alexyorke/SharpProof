@@ -181,7 +181,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             _regionSource = source;
             var block = _blocks[source];
             if (!source.IsReachable && !_compilerElision.IsRestored(source))
-            { Return(block, structural, ImpossibleResult(source)); continue; }
+            { Return(block, structural, ImpossibleResult(source), unreachable: true); continue; }
             for (var ordinal = 0; ordinal < source.Operations.Length; ordinal++)
             {
                 SpendRegion();

@@ -915,6 +915,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             !operation.ConstantValue.HasValue && IsDefaultLiteral(operation);
         if (depth < 256 && (operation.ConstantValue.HasValue || AllowOpaqueCalls && isDefault) &&
             CSharpOperationSemantics.IsOpaqueDomain(operation.Type) &&
+            !CSharpOperationSemantics.IsPointerType(operation.Type) &&
             !(isDefault && _context.KnownScalarType(operation.Type) != null) &&
             !(isDefault && _context.SpecializesToNullDefault(operation.Type)) &&
             !(isDefault && CSharpOperationSemantics.IsModeledStruct(operation.Type)))
@@ -3490,18 +3491,25 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             value = CSharpOperationSemantics.Literal(_factory, operation.Type, operation.ConstantValue.Value);
             return true;
         }
-        value = operation.ConstantValue.HasValue && CSharpOperationSemantics.IsOpaqueDomain(operation.Type) ? null : operation switch
+        value = operation.ConstantValue.HasValue && CSharpOperationSemantics.IsOpaqueDomain(operation.Type) &&
+            !CSharpOperationSemantics.IsPointerType(operation.Type) ? null : operation switch
         {
-            ILiteralOperation literal => CSharpOperationSemantics.Literal(_factory, literal.Type!, literal.ConstantValue.Value),
+            ILiteralOperation literal => CSharpOperationSemantics.Literal(_factory, literal.Type, literal.ConstantValue.Value),
             IDefaultValueOperation when _context.KnownScalarType(operation.Type) is { } scalar =>
                 CSharpOperationSemantics.Literal(_factory, scalar, null),
             IDefaultValueOperation when _context.SpecializesToNullDefault(operation.Type) =>
                 _factory.Null(_context.Type(operation.Type)),
             IDefaultValueOperation when !CSharpOperationSemantics.IsOpaqueDomain(operation.Type) =>
                 CSharpOperationSemantics.Literal(_factory, operation.Type!, null),
-            IDefaultValueOperation when CSharpOperationSemantics.IsModeledStruct(operation.Type) =>
+            IDefaultValueOperation when CSharpOperationSemantics.IsModeledStruct(operation.Type) ||
+                CSharpOperationSemantics.IsPointerType(operation.Type) =>
                 _factory.Null(_context.Type(operation.Type)),
             IConversionOperation when CSharpOperationSemantics.IsModeledStruct(operation.Type) && IsDefaultLiteral(operation) =>
+                _factory.Null(_context.Type(operation.Type)),
+            IConversionOperation conversion when CSharpOperationSemantics.IsPointerType(operation.Type) &&
+                conversion is { OperatorMethod: null, IsTryCast: false, Conversion.IsUserDefined: false } &&
+                (IsDefaultLiteral(conversion) ||
+                    conversion.Operand is ILiteralOperation { ConstantValue: { HasValue: true, Value: null } }) =>
                 _factory.Null(_context.Type(operation.Type)),
             IParameterReferenceOperation parameter => _factory.Variable(_context.Variable(parameter.Parameter, state)),
             ILocalReferenceOperation local when local.Local.HasConstantValue => CSharpOperationSemantics.Literal(_factory, local.Type!, local.Local.ConstantValue),

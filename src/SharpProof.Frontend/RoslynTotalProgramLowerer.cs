@@ -422,6 +422,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { _builder.SetEntry(entry); }
         else
         { _frame = createFrame(entry); }
+        if (_context.HasScalarSignature && _context.OwnsBody(graph.OriginalOperation))
+        { PrepareBaseFinalizer(graph.OriginalOperation); }
         if (_context.HasScalarSignature && _context.OwnsBody(graph.OriginalOperation) &&
             (HasUnsupportedRegion(graph.Root) || graph.Blocks.Any(block =>
                 block.FallThroughSuccessor?.Semantics is ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow)))
@@ -541,7 +543,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             var block = _blocks[source];
             if (!source.IsReachable && !_captureShadowCallAncestry && _preserveSourceCall == null)
             {
-                Return(block, structural, ImpossibleResult(source));
+                Return(block, structural, ImpossibleResult(source), unreachable: true);
                 continue;
             }
             foreach (var operation in source.Operations)
@@ -677,13 +679,34 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         Return(entry, site, _context.Factory.Variable(result));
     }
 
-    private void Return(IrBlockId block, OperationId site, IrTerm? value = null)
+    private void Return(IrBlockId block, OperationId site, IrTerm? value = null, bool unreachable = false)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
         if (_frame == null)
         {
-            if (_asyncVoidCompletion is { } completion)
+            if (!unreachable && _baseFinalizerSite is { } finalizerSite && _baseFinalizerMember is { } finalizerMember)
+            {
+                if (_baseFinalizerNormalExit.IsDefault)
+                {
+                    SpendRegion();
+                    var callBlock = _builder.CreateBlock("base-finalizer:return");
+                    var thrown = _builder.CreateBlock("base-finalizer:throw");
+                    var returned = _builder.CreateBlock("base-finalizer:done");
+                    var rawExit = _builder.CreateBlock("base-finalizer:exceptional-exit");
+                    _builder.ExceptionalExit(rawExit, _regionStructural ?? site);
+                    _builder.Call(callBlock, finalizerSite, null, finalizerMember, null);
+                    var flag = _context.Temporary(_context.Factory.BooleanType);
+                    _builder.Havoc(callBlock, finalizerSite, IrHavocKind.Variables, IrHavocOrigin.Approximation, flag);
+                    _builder.Branch(callBlock, finalizerSite, _context.Factory.Variable(flag), thrown, returned);
+                    _builder.Throw(thrown, finalizerSite, IrExceptionKind.Unknown, rawExit);
+                    _builder.Return(returned, site, value);
+                    _baseFinalizerNormalExit = callBlock;
+                }
+                _builder.Goto(block, site, _baseFinalizerNormalExit);
+                return;
+            }
+            if (!unreachable && _asyncVoidCompletion is { } completion)
             { EmitAsyncCall(block, completion, AsyncVoidCompleteMember); }
             _builder.Return(block, site, value);
         }
