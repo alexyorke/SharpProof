@@ -200,6 +200,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         _context.TrackFreshLists(graph);
         _context.TrackManagedValueReceivers(graph);
         _context.TrackStoreTargetCaptures(graph);
+        _context.TrackReferenceReturnCaptures(graph);
         if (_preserveSourceCall == null && _calls?.OpaqueCalls == true && IsRootBody())
         { _context.TrackStringSliceCaptures(graph); }
         _context.PrepareCapturedReferences(graph, _calls, _cancellationToken);
@@ -331,6 +332,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             Calls = _calls,
             PrepareEmptyArray = _calls == null ? null : _calls.PrepareEmptyArray,
             SourceCall = InlineSourceCall,
+            SourceReferenceReturn = InlineReferenceReturnMember,
             AwaitedSourceCall = InlineAwaitedSourceCall,
             SourceOperator = InlineSourceOperator,
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
@@ -405,6 +407,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     var value = Value(returnOperation, block);
                     _builder.Assign(value.Continuation, site, result, Bridge(value.Value, _context.Factory.GetVariableInfo(result).Type));
                     Return(value.Continuation, site, _context.Factory.Variable(result));
+                }
+                else if (source.BranchValue is { } referenceReturn && _context.ProjectsReferenceAddress)
+                {
+                    block = LowerReferenceReturn(referenceReturn, block);
+                    Return(block, site);
                 }
                 else
                 {
@@ -645,6 +652,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 return Value(implicitDeconstruction, block).Continuation;
             case ISimpleAssignmentOperation or IIncrementOrDecrementOperation or ICompoundAssignmentOperation:
                 return Value(operation, block).Continuation;
+            case IFlowCaptureOperation referenceCapture when _context.IsReferenceReturnCapture(referenceCapture.Id):
+                return LowerReferenceReturn(referenceCapture.Value, block);
             case IFlowCaptureOperation merged when _mergedCaptures?.Contains(merged.Id) == true &&
                 _context.IsStoreTargetCapture(merged.Id) && (merged.Value is IFieldReferenceOperation or IPropertyReferenceOperation ||
                     merged.Value is IArrayElementReferenceOperation arrayElement && IsCoalescingArrayElement(arrayElement.Type)):
@@ -771,6 +780,17 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             Abstain(new(_context.Site(operation), value.Classification.Abstention));
         }
         return value;
+    }
+
+    private IrBlockId LowerReferenceReturn(IOperation operation, IrBlockId block)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var value = _expressions.LowerReferenceAddress(operation, block, _context.Target.ReturnsByRefReadonly);
+        if (!value.Classification.IsExact)
+        {
+            Abstain(new(_context.Site(operation), value.Classification.Abstention));
+        }
+        return value.Continuation;
     }
 
     private FrontendProgramLoweringResult Result(IrProgram? program = null)

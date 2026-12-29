@@ -87,6 +87,15 @@ internal static class SourceBodyGraphs
         }
     }
 
+    internal static bool IsAdmittedReferenceReturn(IMethodSymbol method)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        return (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
+            !method.IsAbstract && !method.IsExtern && !method.IsAsync &&
+            CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
+            !CSharpOperationSemantics.HasSynchronizedEntry(method);
+    }
+
     internal static IMethodSymbol? BodySymbol(SyntaxNode declaration, SemanticModel model, CancellationToken cancellationToken)
     {
         declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));

@@ -111,9 +111,11 @@ public sealed class AdvisoryEffectDiagnosticsTests
     }
 
     [TestCase("public static ref readonly int Target() => ref F;", true)]
-    [TestCase("public static ref readonly int Target() { F++; return ref F; }", false)]
-    [TestCase("public static ref int Target() => ref F;", false)]
-    public async Task OnlyADirectReadOnlyFieldAddressHasAnEffectSummary(string method, bool admitted)
+    [TestCase("public static ref readonly int Target() { F++; return ref F; }", true)]
+    [TestCase("public static ref int Target() => ref F;", true)]
+    [TestCase("public static ref readonly int Target(in int x) => ref x;", true)]
+    [TestCase("public static ref int Target(int[] a, int i) => ref a[i];", false)]
+    public async Task ReferenceReturnZeroAllocationsSummaryReflectsAddressEffects(string method, bool clean)
     {
         ArgumentNullException.ThrowIfNull(method);
 
@@ -123,7 +125,24 @@ public sealed class AdvisoryEffectDiagnosticsTests
             ["SP0045", "SP0047"]
         );
 
-        AnalyzerTestHost.AssertIds(diagnostics, admitted ? [] : ["SP0047"]);
+        AnalyzerTestHost.AssertIds(diagnostics, clean ? [] : ["SP0045"]);
+    }
+
+    [TestCase("public static ref readonly int Target() => ref F;", true)]
+    [TestCase("public static ref int Target() => ref F;", true)]
+    [TestCase("public static ref readonly int Target(in int x) => ref x;", true)]
+    [TestCase("public static ref readonly int Target() { F++; return ref F; }", false)]
+    public async Task ReferenceReturnPuritySummaryDetectsWritesBeforeReturn(string method, bool clean)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            "using SharpProof.Attributes; public static class C { static int F; [EnforcePure] " + method + " }",
+            "effects",
+            ["SP0002", "SP0047"]
+        );
+
+        AnalyzerTestHost.AssertIds(diagnostics, clean ? [] : ["SP0002"]);
     }
 
     [TestCase("public struct C { static int F; [ZeroAllocations] public static ref readonly int Target() => ref F; }", true)]

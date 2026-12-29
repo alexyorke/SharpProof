@@ -1983,17 +1983,21 @@ public sealed class BlockerCensusTests
         "public sealed class C { public readonly struct Area { public readonly long Size; } readonly Area F; public ref readonly Area M() => ref F; }",
         true
     )]
-    [TestCase("public static class C { static int F; public static ref int M() => ref F; }", false)]
-    [TestCase("public static class C { static int F; public static ref readonly int M() { F++; return ref F; } }", false)]
-    [TestCase("public static class C { public static ref readonly int M(in int n) => ref n; }", false)]
-    [TestCase("public static class C { static int[] F = new int[1]; public static ref readonly int M() => ref F[0]; }", false)]
-    [TestCase("public sealed class C { int F; public ref readonly int M(C other) => ref other.F; }", false)]
+    [TestCase("public static class C { static int F; public static ref int M() => ref F; }", true)]
+    [TestCase("public static class C { static int F; public static ref readonly int M() { F++; return ref F; } }", true)]
+    [TestCase("public static class C { public static ref readonly int M(in int n) => ref n; }", true)]
+    [TestCase("public static class C { static int[] F = new int[1]; public static ref readonly int M() => ref F[0]; }", true)]
+    [TestCase("public sealed class C { int F; public ref readonly int M(C other) => ref other.F; }", true)]
     [TestCase("public struct C { static int F; public static ref readonly int M() => ref F; }", true)]
     [TestCase("public sealed class C<T> { static T F; public static ref readonly T M() => ref F; }", true)]
     [TestCase("public sealed class C<T> { readonly T F; public ref readonly T M() => ref F; }", true)]
     [TestCase("public readonly struct C<T> { static readonly T F; public static ref readonly T M() => ref F; }", true)]
-    [TestCase("public sealed class C<T> { static int F; public static ref readonly int M() => ref C<int>.F; }", false)]
-    public void OnlyDirectReadOnlyFieldAddressesAreProjected(string source, bool admitted)
+    [TestCase("public sealed class C<T> { static int F; public static ref readonly int M() => ref C<int>.F; }", true)]
+    [TestCase("public static class C { public static ref int M(bool c, ref int a, ref int b) => ref (c ? ref a : ref b); }", true)]
+    [TestCase("public sealed class C { int[] _items = new int[1]; public ref int this[int i] => ref _items[i]; }", true)]
+    [TestCase("public static class C { public static ref dynamic M(ref dynamic x) => ref x; }", false)]
+    [TestCase("public static class C { public static ref int[][] M(ref int[][] x) => ref x; }", false)]
+    public void ReferenceReturnsProjectAddressWhenReturnTypeIsValueDomain(string source, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(source);
 
@@ -2005,6 +2009,23 @@ public sealed class BlockerCensusTests
             Is.EqualTo(admitted ? ExactRow : ["ContractBinding: UnsupportedTarget: ref return"]),
             string.Join(" ; ", labels)
         );
+    }
+
+    [TestCase("public struct S { public int N; } public static int M(in S value) => Other(in value); static int Other(ref readonly S s) => s.N;")]
+    [TestCase("public struct S { public int N; } public static int M(ref readonly S value) => Other(in value); static int Other(ref readonly S s) => s.N;")]
+    [TestCase("public static int M(in int? value) => Other(in value); static int Other(ref readonly int? s) => s ?? 0;")]
+    [TestCase("public struct S { public int N; } public static int M(ref S value) => Other(ref value); static int Other(ref readonly S s) => s.N;")]
+    [TestCase("public class Box { public int value; } public static Box M(in int? value) => new Box { value = value ?? 0 };")]
+    [TestCase("public struct S { public int N; } public class Box { public int value; } public static Box M(in S value) => new Box { value = value.N };")]
+    [TestCase("public struct S { public int N; } public static void M(out S? a, in S? b, ref readonly S c) { a = b; }")]
+    public void ReadOnlyAndNullableByRefParameterCombinationsLowerExactly(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var (compilation, declaration) = Compile("public static class C { " + member + " }");
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
     [TestCase("public static void M(int* value) { }", "parameter of pointer")]

@@ -20,25 +20,28 @@ internal sealed partial class RoslynTotalProgramLowerer
     private TotalBodyValue? InlineSourceMember(IOperation invocation, IMethodSymbol method, IOperation? instance,
         ImmutableArray<IArgumentOperation> callArguments, IrBlockId block, int depth, IOperation? assigned = null,
         Func<IrBlockId, IrBlockId>? prelude = null, Func<IrTerm?>? constructedReceiver = null, ImmutableArray<IOperation> operands = default,
-        bool exactTarget = false, bool opaqueConstructor = false, bool awaited = false)
+        bool exactTarget = false, bool opaqueConstructor = false, bool awaited = false, bool projectReferenceReturn = false)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var poolMark = _calls?.ExpansionMark() ?? 0;
         if (_calls != null)
         { _calls.CalleeRanOut = false; }
         var bound = BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
-            constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: false);
+            constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: false,
+            projectReferenceReturn: projectReferenceReturn);
         if (bound != null || _calls == null)
         { return bound; }
         var ranOut = _calls.CalleeRanOut;
         _calls.DiscardExpansion(poolMark);
         bound = BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
-            constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true);
+            constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true,
+            projectReferenceReturn: projectReferenceReturn);
         if (bound == null && awaited && !ranOut)
         {
             _calls.DiscardExpansion(poolMark);
             bound = BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
-                constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true, opaqueTask: true);
+                constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true, opaqueTask: true,
+                projectReferenceReturn: projectReferenceReturn);
         }
         if (bound != null || !ranOut)
         { return bound; }

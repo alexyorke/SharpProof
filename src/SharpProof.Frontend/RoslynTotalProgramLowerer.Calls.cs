@@ -102,15 +102,16 @@ internal sealed partial class RoslynTotalProgramLowerer
         return InlineSourceMember(invocation, invocation.TargetMethod, invocation.Instance, invocation.Arguments, block, depth);
     }
 
-    private TotalBodyValue? InlineMetadataReferenceCall(IInvocationOperation invocation, IrBlockId block, int depth)
+    private TotalBodyValue? InlineMetadataReferenceCall(IInvocationOperation invocation, IrBlockId block, int depth,
+        bool allowReferenceReturn = false)
     {
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var method = invocation.TargetMethod;
-        if (!_expressions.AllowOpaqueCalls || _calls == null || !method.DeclaringSyntaxReferences.IsEmpty || method is not
-            {
-                MethodKind: MethodKind.Ordinary, ReturnsByRef: false, ReturnsByRefReadonly: false
-            } || method.IsVararg || IsPotentiallyRefLike(method.ReturnType) ||
+        if (!_expressions.AllowOpaqueCalls || _calls == null || !method.DeclaringSyntaxReferences.IsEmpty ||
+            method.MethodKind != MethodKind.Ordinary ||
+            !allowReferenceReturn && (method.ReturnsByRef || method.ReturnsByRefReadonly) ||
+            method.IsVararg || IsPotentiallyRefLike(method.ReturnType) ||
             !method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
             (invocation.Instance == null) != method.IsStatic)
         { return null; }
@@ -133,7 +134,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (IsReadOnlySequenceCall(method))
         {
             return _expressions.MetadataCallee?.Invoke(method) == null
-                ? _expressions.LowerDispatchedReferenceCall(invocation, [], block, depth) : null;
+                ? _expressions.LowerDispatchedReferenceCall(invocation, [], block, depth, allowReferenceReturn) : null;
         }
 
         var outOnly = method.Parameters.All(static parameter => parameter.RefKind is RefKind.None or RefKind.Out);
@@ -153,7 +154,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             ReferenceArguments(invocation.Arguments, new HashSet<int>(), allowOpaqueStorage: true, includeReadOnly: true,
                 allowStaticStorage: !outOnly, allowImmutableArrayStorage: immutable, allowHeapOutputs: outOnly) is { } references
             ? _expressions.LowerDispatchedReferenceCall(invocation,
-                mutatedReceiver == null ? references : CombineExposedOutputs(references, null, mutatedReceiver), block, depth) : null;
+                mutatedReceiver == null ? references : CombineExposedOutputs(references, null, mutatedReceiver), block, depth, allowReferenceReturn) : null;
     }
 
     private static bool IsPotentiallyRefLike(ITypeSymbol type)
@@ -978,10 +979,27 @@ internal sealed partial class RoslynTotalProgramLowerer
             : InlineSourceMember(store, setter, property.Instance, property.Arguments, block, depth, assigned);
     }
 
+    private TotalBodyValue? InlineReferenceReturnMember(IOperation operation, IMethodSymbol method, IOperation? instance,
+        ImmutableArray<IArgumentOperation> arguments, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (_preserveSourceCall != null)
+        { return null; }
+        if (operation is IInvocationOperation invocation && InlineMetadataReferenceCall(invocation, block, depth, allowReferenceReturn: true) is { } metadata)
+        { return metadata; }
+        var baseCall = operation is IInvocationOperation call
+            ? !call.IsVirtual
+            : instance?.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.BaseExpressionSyntax;
+        return ExactVirtualTarget(method, instance, baseCall) is { } exact
+            ? InlineSourceMember(operation, exact, instance, arguments, block, depth, exactTarget: true, projectReferenceReturn: true)
+            : InlineSourceMember(operation, method, instance, arguments, block, depth, projectReferenceReturn: true);
+    }
+
     private TotalBodyValue? BindSourceMember(IOperation invocation, IMethodSymbol method, IOperation? instance,
         ImmutableArray<IArgumentOperation> callArguments, IrBlockId block, int depth, IOperation? assigned,
         Func<IrBlockId, IrBlockId>? prelude, Func<IrTerm?>? constructedReceiver, ImmutableArray<IOperation> operands,
-        bool exactTarget, bool opaqueConstructor, bool awaited, bool expansionFailed, bool opaqueTask = false)
+        bool exactTarget, bool opaqueConstructor, bool awaited, bool expansionFailed, bool opaqueTask = false,
+        bool projectReferenceReturn = false)
     {
         awaited = awaited && method.IsAsync;
         var detached = !awaited && method.IsAsync;
@@ -1011,7 +1029,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 return IsMutatingGetterOnHeapStruct(method, instance)
                     ? BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
-                        constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true)
+                        constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true,
+                        projectReferenceReturn: projectReferenceReturn)
                     : null;
             }
             else
@@ -1057,7 +1076,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                 { return null; }
                 _calls.TryTakeUnknownInitializer(method.ContainingType);
             }
-            return _expressions.LowerDispatchedReferenceCall((IInvocationOperation)invocation, references ?? readOnly!.Value, block, depth);
+            return _expressions.LowerDispatchedReferenceCall((IInvocationOperation)invocation, references ?? readOnly!.Value, block, depth,
+                allowReferenceReturn: projectReferenceReturn);
         }
         ImmutableArray<(int Ordinal, IrVarId Storage)> sharedArguments =
             references == null && readOnly == null || shared.Count == 0
@@ -1066,7 +1086,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         var unknownConstructorReads = constructedReceiver != null && readOnly != null && !protectedInputs;
         TotalLoweringContext? frame;
         ControlFlowGraph? graph;
-        var copyResult = invocation is IInvocationOperation
+        var copyResult = !projectReferenceReturn && invocation is IInvocationOperation
         {
             Parent: ISimpleAssignmentOperation
             {
@@ -1084,14 +1104,15 @@ internal sealed partial class RoslynTotalProgramLowerer
                     constructorInitializers: constructedReceiver != null, operands: operands, referenceArguments: references != null,
                     exactTarget: exactTarget, contractOnly: opaqueConstructor || unexpanded, unexpanded: unexpanded,
                     readOnlyArguments: opaqueConstructor ? unknownConstructorReads : readOnly != null,
-                    copyResult: copyResult,
+                    copyResult: copyResult, projectReferenceReturn: projectReferenceReturn,
                     sharedReferences: opaqueConstructor && !unknownConstructorReads ? default : sharedArguments, awaited: awaited,
                     detached: detached, opaqueTask: opaqueTask, chainedConstructor: constructedReceiver != null && invocation is IInvocationOperation) &&
                 !(_expressions.AllowOpaqueCalls && writeBack == null && (
                     !opaqueConstructor && !awaited && references == null &&
                     _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null, contractOnly: true,
                         constructorInitializers: constructedReceiver != null, operands: operands, exactTarget: exactTarget,
-                        readOnlyArguments: unknownConstructorReads, sharedReferences: unknownConstructorReads ? sharedArguments : default) ||
+                        readOnlyArguments: unknownConstructorReads, projectReferenceReturn: projectReferenceReturn,
+                        sharedReferences: unknownConstructorReads ? sharedArguments : default) ||
                     _calls.MayRunUnknownInitializer(method.ContainingType) && (
                         constructedReceiver != null
                             ? opaqueConstructor && references == null && !awaited &&
@@ -1103,11 +1124,12 @@ internal sealed partial class RoslynTotalProgramLowerer
                                 ? _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
                                     contractOnly: true, unexpanded: true, operands: operands, referenceArguments: references != null,
                                     exactTarget: exactTarget, readOnlyArguments: readOnly != null, copyResult: copyResult,
+                                    projectReferenceReturn: projectReferenceReturn,
                                     sharedReferences: sharedArguments, awaited: awaited, detached: detached, unknownInitializer: true)
                                 : references == null && readOnly == null && (!awaited || TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition)) &&
                                     _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
                                         contractOnly: true, operands: operands, exactTarget: exactTarget, awaited: awaited,
-                                        detached: detached, unknownInitializer: true)))))
+                                        detached: detached, unknownInitializer: true, projectReferenceReturn: projectReferenceReturn)))))
             { return null; }
         }
         var callee = frame!;
@@ -1148,7 +1170,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 !callee.Target.ContainingType.IsExtension &&
                 !callee.CopiesReceiver && !callee.WritesBackReferences && !callee.ForgetsReferenceOutputs &&
                 !callee.UsesCallSiteArguments && !callee.AwaitsAsync && !callee.DetachesAsync &&
-                !callee.BindsOpaqueAsyncCall && !callee.CopiesReferenceResult &&
+                !callee.BindsOpaqueAsyncCall && !callee.CopiesReferenceResult && !callee.ProjectsReferenceAddress &&
                 !callee.UncheckedTypeInitialization &&
                 !externalFilterSearch && !detached && !awaited &&
                 references == null && readOnly == null && writeBack == null;
@@ -1156,7 +1178,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 _calls.DiscardExpansion(poolMark);
                 if (BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
-                    constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true) is { } knownUnknown)
+                    constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true,
+                    projectReferenceReturn: projectReferenceReturn) is { } knownUnknown)
                 { return knownUnknown; }
             }
             var totalBefore = _calls.TotalSpent;
@@ -1178,7 +1201,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             { _calls.DiscardExpansion(poolMark); }
             if (discarded &&
                 BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
-                    constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true) is { } unknown)
+                    constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true,
+                    projectReferenceReturn: projectReferenceReturn) is { } unknown)
             { return unknown; }
             if (discarded && callee.UncheckedTypeInitialization)
             { return null; }

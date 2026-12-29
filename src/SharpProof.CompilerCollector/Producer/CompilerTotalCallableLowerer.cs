@@ -97,17 +97,20 @@ internal static class CompilerTotalCallableLowerer
         };
         context.ModelReceiver();
         context.ModelExtensionReceiver();
-        if (target.Method.ReturnsByRefReadonly && target.Claims.IsEmpty && !target.EffectClaims.IsEmpty &&
+        if ((target.Method.ReturnsByRef || target.Method.ReturnsByRefReadonly) && target.Claims.IsEmpty && !target.EffectClaims.IsEmpty &&
             target.EffectClaims.All(static claim => claim.Entry.EffectContractKind != WorkerEffectContractKind.ResourceUpperBound))
         {
-            context.ProjectReadOnlyFieldAddress(declaration, target.SemanticModel, cancellationToken);
+            if (target.Method.ReturnsByRefReadonly)
+            { context.ProjectReadOnlyFieldAddress(declaration, target.SemanticModel, cancellationToken); }
+            if (!context.ProjectsReadOnlyFieldAddress)
+            { context.ProjectReferenceReturn(); }
         }
         var binding = autoAccessor != null ? new TotalContractBindingResult([], ContractBindingFailure.None, context.Origin)
             : new TotalContractBinder(compilation, context.Factory).BindTotal(context,
                 cancellationToken: cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if (!binding.IsSuccess || binding.Clauses.Length > CompilerArtifactLimits.MaximumInstructions ||
-            context.ProjectsReadOnlyFieldAddress && !binding.Clauses.IsEmpty)
+            context.ProjectsReferenceAddress && binding.Clauses.Any(static clause => clause.Kind == BoundContractKind.Ensures))
         { return null; }
         var ensures = binding.Clauses.Where(clause => clause.Kind == BoundContractKind.Ensures).ToImmutableArray();
         if (ensures.Length != 0 && (target.Method.IsVirtual || target.Method.IsOverride) &&
@@ -167,7 +170,7 @@ internal static class CompilerTotalCallableLowerer
         var isBodyAbstraction = false;
         if (overfull || !lowering.IsExact || lowering.Program.Blocks.Length > CompilerArtifactLimits.MaximumInstructions)
         {
-            if (context.ProjectsReadOnlyFieldAddress || overfull || lowering.ConstructionLimitExceeded || graph == null ||
+            if (context.ProjectsReferenceAddress || overfull || lowering.ConstructionLimitExceeded || graph == null ||
                 graph.Blocks.Length > CompilerArtifactLimits.MaximumInstructions ||
                 graph.Blocks.Sum(block => block.Operations.Length) > CompilerArtifactLimits.MaximumInstructions ||
                 binding.Clauses.Any(clause => clause.Kind == BoundContractKind.Assume) ||

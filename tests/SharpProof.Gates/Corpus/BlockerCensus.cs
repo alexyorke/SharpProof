@@ -311,6 +311,8 @@ internal static class BlockerCensus
             if (method.ReturnsByRefReadonly)
             { context.ProjectReadOnlyFieldAddress(declaration, model, cancellationToken); }
         }
+        if ((method.ReturnsByRef || method.ReturnsByRefReadonly) && !context.ProjectsReadOnlyFieldAddress)
+        { context.ProjectReferenceReturn(); }
         var autoAccessor = TotalBodyLowering.AutoAccessor(declaration);
         if (autoAccessor == null)
         {
@@ -322,7 +324,8 @@ internal static class BlockerCensus
                         : !context.HasScalarSignature ? ": " + SignatureBlocker(method, context)
                         : HasOnlyBodylessDeclarations(method) ? ": declaration has no body" : "")], []);
             }
-            if (context.ProjectsReadOnlyFieldAddress && !binding.Clauses.IsEmpty)
+            if (context.ProjectsReferenceAddress &&
+                binding.Clauses.Any(static clause => clause.Kind == BoundContractKind.Ensures))
             {
                 return (["ContractBinding: UnsupportedTarget: ref return"], []);
             }
