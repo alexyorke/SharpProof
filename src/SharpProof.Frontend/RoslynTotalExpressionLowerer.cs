@@ -970,7 +970,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             BodyGetterField(propertyRead) is { } getterField)
         { return FieldRead(operation, getterField, propertyRead.Instance, block, depth); }
         if (depth < 256 && operation is IIsNullOperation { Operand: var nullable } &&
-            (CSharpOperationSemantics.IsReferenceDomain(nullable.Type) || CSharpOperationSemantics.IsJaggedReference(nullable)))
+            (CSharpOperationSemantics.IsReferenceDomain(nullable.Type) || CSharpOperationSemantics.IsJaggedReference(nullable) ||
+                AllowOpaqueCalls && nullable.Type?.TypeKind == TypeKind.Dynamic))
         {
             var value = LowerBodyValue(nullable, block, depth + 1);
             return value.Classification.IsExact
@@ -3254,6 +3255,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 CSharpOperationSemantics.IsFreshJaggedResultLocal(declaration.Local) ||
             CSharpOperationSemantics.IsJaggedResultExpression(operation) && CSharpOperationSemantics.HasFreshJaggedReturn(_context.Target) ||
             operation is IParameterReferenceOperation { Parameter: { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } } ||
+            AllowOpaqueCalls && operation is IFlowCaptureReferenceOperation { Type.TypeKind: TypeKind.Dynamic } capture &&
+                !_context.IsStoreTargetCapture(capture.Id) ||
             type?.TypeKind == TypeKind.Dynamic && AllowOpaqueCalls && _context.UsesAsyncDynamicStorage &&
                 operation is ILocalReferenceOperation { Local.RefKind: RefKind.None } or
                     ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } } ||

@@ -128,6 +128,7 @@ internal sealed class NativeExceptionConstraintTests
 
     [TestCase("public static class C { [DoesNotThrow] public static object Target(dynamic node) => node; }")]
     [TestCase("public static class C { [DoesNotThrow] public static object Target(dynamic node) => (object)node; }")]
+    [TestCase("public static class C { [DoesNotThrow] public static dynamic Target(dynamic node, dynamic fallback) => node ?? fallback; }")]
     public async Task ReadingADynamicParameterAsObjectCannotThrow(string declaration)
     {
         ArgumentNullException.ThrowIfNull(declaration);
@@ -143,6 +144,7 @@ internal sealed class NativeExceptionConstraintTests
     }
 
     [TestCase("public static class C { [DoesNotThrow] public static object Target(dynamic node) => node.Read(); }")]
+    [TestCase("public static class C { [DoesNotThrow] public static int Target(dynamic node) => (int)(node.id ?? node.Id); }")]
     [TestCase("public static class C { [DoesNotThrow] public static object Target(dynamic node) => node.Value; }")]
     [TestCase("public static class C { [DoesNotThrow] public static void Target(dynamic node) { node[0] = 42; } }")]
     [TestCase("public static class C { [DoesNotThrow] public static bool Target(dynamic node) => (bool)node; }")]
