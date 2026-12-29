@@ -1497,6 +1497,18 @@ public sealed class BlockerCensusTests
     }
 
     [Test]
+    public void ExplicitDelegateCopiesCanWrapAnAsyncCallback()
+    {
+        var (compilation, declaration) = Compile(
+            "public static class C { public static void Pass(System.AsyncCallback input) { "
+                + "System.GC.KeepAlive(new System.AsyncCallback(input)); } }"
+        );
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
     public void AwaitedLocalResponseCanFollowAMissingValue()
     {
         var (compilation, declaration) = Compile(
