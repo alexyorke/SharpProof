@@ -393,10 +393,27 @@ internal sealed partial class TotalLoweringContext
     {
         owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
         RepositoryParameterGuard.ThrowIfInvalid(captures.IsDefaultOrEmpty, nameof(captures));
-        var frame = new TotalLoweringContext(Factory, owner, _document);
+        var frames = new Dictionary<IMethodSymbol, TotalLoweringContext>(SymbolEqualityComparer.Default);
+        var owners = new List<IMethodSymbol>();
+        for (var current = owner; current != null; current = current.ContainingSymbol as IMethodSymbol)
+        {
+            if (SymbolEqualityComparer.Default.Equals(current, owner) ||
+                captures.Any(capture => SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, current)))
+            { owners.Add(current); }
+        }
+        TotalLoweringContext? chain = null;
+        for (var index = owners.Count - 1; index >= 0; index--)
+        {
+            var enclosing = owners[index];
+            var next = new TotalLoweringContext(Factory, enclosing, _document) { CaptureOwner = chain };
+            frames[enclosing] = next;
+            chain = next;
+        }
         var inputs = ImmutableArray.CreateBuilder<TotalInputBinding>(captures.Length);
         foreach (var capture in captures)
         {
+            var frame = capture.ContainingSymbol is IMethodSymbol containing && frames.TryGetValue(containing, out var found)
+                ? found : frames[owner];
             if (capture is IParameterSymbol parameter)
             {
                 inputs.Add(frame.Parameters[parameter.Ordinal].Input);
@@ -407,7 +424,7 @@ internal sealed partial class TotalLoweringContext
             inputs.Add(new TotalInputBinding(Factory.CreateVariable(EntryName(inputs.Count), type), current,
                 Factory.CreateVariable(OldName(inputs.Count), type)));
         }
-        CaptureOwner = frame;
+        CaptureOwner = chain;
         CaptureInputs = inputs.MoveToImmutable();
         _hasCapturedString = captures.Any(IsStringStorage);
     }
@@ -712,7 +729,7 @@ internal sealed partial class TotalLoweringContext
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
         return OwnsParameter(parameter) || parameter.RefKind == RefKind.None &&
-            CSharpOperationSemantics.IsScalar(parameter.Type) && CaptureOwner?.OwnsParameter(parameter) == true;
+            CSharpOperationSemantics.IsScalar(parameter.Type) && CaptureOwner?.HasParameterStorage(parameter) == true;
     }
 
     internal IrVarId Variable(ISymbol symbol, TotalParameterState state = TotalParameterState.Current)
