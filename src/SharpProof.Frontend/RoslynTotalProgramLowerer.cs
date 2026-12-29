@@ -82,6 +82,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     }
 
     private IInvocationOperation? _leadingAwaitedCall;
+    private IInvocationOperation? _leadingRefCall;
 
     // A beforefieldinit initializer can run at any point up to the first
     // access. Only move its unknown effects to the first observable evaluation.
@@ -138,6 +139,88 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 CSharpOperationSemantics.IsScalar(argument.Value.Type) &&
                 (argument.Value.ConstantValue.HasValue || argument.Value is IParameterReferenceOperation { Parameter.RefKind: RefKind.None }))
             ? call : null;
+    }
+
+    // A leading static ref/out/in call can include a beforefieldinit type's
+    // initializer when nothing observable precedes it and it is outside try/catch.
+    private IInvocationOperation? LeadingBeforeFieldInitRefCall(ControlFlowGraph graph)
+    {
+        if (_calls?.UnknownInitializerCalls != true || !IsRootBody() || _context.Target.IsAsync ||
+            _context.Target.MethodKind is MethodKind.StaticConstructor or MethodKind.Constructor ||
+            graph.Blocks[0].FallThroughSuccessor?.Destination is not { Predecessors.Length: 1 } first)
+        { return null; }
+        for (var region = first.EnclosingRegion; region != null; region = region.EnclosingRegion)
+        {
+            if (region.Kind is not (ControlFlowRegionKind.Root or ControlFlowRegionKind.LocalLifetime))
+            { return null; }
+        }
+        var current = first.BranchValue;
+        foreach (var operation in first.Operations)
+        {
+            var expression = operation is IExpressionStatementOperation statement ? statement.Operation : operation;
+            if (_context.IsSpecificationOperation(expression))
+            { continue; }
+            if (expression is ISimpleAssignmentOperation
+                {
+                    IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None }, Value: var initial
+                } && IsObservationFreeInput(initial))
+            { continue; }
+            current = expression;
+            break;
+        }
+        while (current != null)
+        {
+            if (current is IInvocationOperation invocation)
+            { return IsLeadingBeforeFieldInitRefCall(invocation) ? invocation : null; }
+            current = current switch
+            {
+                ISimpleAssignmentOperation
+                {
+                    IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } or IDiscardOperation
+                } store => store.Value,
+                IFlowCaptureOperation capture => capture.Value,
+                IUnaryOperation { OperatorKind: UnaryOperatorKind.Not, OperatorMethod: null } negate => negate.Operand,
+                IConversionOperation { OperatorMethod: null, IsImplicit: true, Conversion.IsIdentity: true } identity => identity.Operand,
+                _ => null
+            };
+        }
+        return null;
+    }
+
+    private static bool IsLeadingBeforeFieldInitRefCall(IInvocationOperation invocation)
+    {
+        var method = invocation.TargetMethod;
+        if (invocation.Instance != null || !method.IsStatic || method.MethodKind != MethodKind.Ordinary ||
+            method.IsAsync || method.ContainingType.TypeKind is not (TypeKind.Class or TypeKind.Struct) ||
+            !method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None))
+        { return false; }
+        foreach (var argument in invocation.Arguments)
+        {
+            if (argument.Parameter is not { } parameter)
+            { return false; }
+            var value = argument.Value is IDeclarationExpressionOperation { Expression: var declared } ? declared : argument.Value;
+            if (parameter.RefKind == RefKind.Out)
+            {
+                if (value is not (IDiscardOperation or ILocalReferenceOperation { Local.RefKind: RefKind.None } or IParameterReferenceOperation))
+                { return false; }
+                continue;
+            }
+            if (!IsObservationFreeInput(value))
+            { return false; }
+        }
+        return true;
+    }
+
+    private static bool IsObservationFreeInput(IOperation value)
+    {
+        while (value is IConversionOperation { OperatorMethod: null, IsTryCast: false } conversion &&
+            (conversion.Conversion.IsIdentity || conversion.Conversion.IsImplicit &&
+                (conversion.Conversion.IsReference || conversion.Operand is IDefaultValueOperation)))
+        { value = conversion.Operand; }
+        return value.ConstantValue.HasValue ||
+            value is IDefaultValueOperation or IParameterReferenceOperation or
+                ILocalReferenceOperation { Local.RefKind: RefKind.None } or
+                IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance };
     }
 
     private static IOperation? LeadingInitialization(IOperation? current)
@@ -483,6 +566,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         }
         var leading = LeadingOperation(graph);
         _leadingAwaitedCall = _context.Target.IsAsync ? LeadingAwaitedCall(leading) : null;
+        _leadingRefCall = LeadingBeforeFieldInitRefCall(graph);
         _expressions = new(_context, _builder, exceptionalExit)
         {
             RootClosure = closure,

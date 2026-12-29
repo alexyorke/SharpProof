@@ -132,6 +132,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         _compilerElision.RestoreCompilerElidedReachability(filterRegions.ToImmutable());
         _regionExceptionalExit = RegionBlock("exceptional:exit");
         EmitRootExceptionalExit(_regionExceptionalExit, structural, graph.OriginalOperation);
+        _leadingRefCall = LeadingBeforeFieldInitRefCall(graph);
         _expressions = new(_context, _builder, _regionExceptionalExit)
         {
             ElementAliasLocals = aliases,

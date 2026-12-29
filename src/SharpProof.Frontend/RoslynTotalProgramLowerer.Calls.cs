@@ -1111,12 +1111,22 @@ internal sealed partial class RoslynTotalProgramLowerer
         awaited = awaited && method.IsAsync;
         var detached = !awaited && method.IsAsync;
         var shared = new HashSet<int>();
+        List<IrVarId>? mutatedStorage = null;
+        var allowSourceOpaqueRefs = _expressions.AllowOpaqueCalls &&
+            method.MethodKind is MethodKind.Ordinary or MethodKind.LocalFunction &&
+            !method.DeclaringSyntaxReferences.IsEmpty;
         var references = ReferenceArguments(callArguments, shared, allowOpaqueStorage: _expressions.AllowOpaqueCalls,
-            allowHeapOutputs: _expressions.AllowOpaqueCalls && method.MethodKind == MethodKind.Ordinary && !method.DeclaringSyntaxReferences.IsEmpty);
+            includeReadOnly: false, allowStaticStorage: false, allowImmutableArrayStorage: false,
+            allowHeapOutputs: allowSourceOpaqueRefs,
+            allowSourceExtendedOutputs: allowSourceOpaqueRefs,
+            mutatedStorage: ref mutatedStorage,
+            requiresUnexpanded: out var opaqueReferences);
         var protectedOutputs = references != null && !OutsideProtectedRegions();
+        var opaqueReadOnly = false;
         var readOnly = method.MethodKind == MethodKind.UserDefinedOperator && !operands.IsDefault
             ? ReadOnlyOperatorOperands(invocation, method, operands)
-            : ReadOnlyArguments(callArguments, references, shared);
+            : ReadOnlyArguments(callArguments, references, shared, allowOpaqueStorage: allowSourceOpaqueRefs,
+                mutatedStorage: ref mutatedStorage, requiresUnexpanded: out opaqueReadOnly);
         var protectedInputs = readOnly != null && !OutsideProtectedRegions();
         IrVarId? liveReceiver = null;
         IrVarId? writeBack = null;
@@ -1168,7 +1178,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (protectedOutputs && (!unexpanded || method.IsExtern && HasRefParameter(method.Parameters)))
         { return null; }
         var referencesHeap = references != null && HasHeapReferenceArgument(callArguments);
-        if (referencesHeap && (!unexpanded || dispatchedReferences || method.IsExtern))
+        if ((referencesHeap || opaqueReferences || opaqueReadOnly) && (!unexpanded || dispatchedReferences || method.IsExtern))
         { return null; }
         if (!unexpanded && (references != null && HasCapturedReferenceArgument(callArguments, invocation) ||
             liveReceiver != null && IsCapturedVariable(instance, invocation)))
@@ -1233,8 +1243,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                         readOnlyArguments: unknownConstructorReads, sharedReferences: unknownConstructorReads ? sharedArguments : default) ||
                     (_calls.MayRunUnknownInitializer(method.ContainingType) ||
                         opaqueConstructor && invocation is IObjectCreationOperation creation && MayConstructWithUnknownInitializer(creation, method) ||
-                        awaited && unexpanded && ReferenceEquals(invocation, _leadingAwaitedCall) &&
-                            _calls.TryTakeLeadingInitializer(method.ContainingType) != null) && (
+                        (awaited && unexpanded && ReferenceEquals(invocation, _leadingAwaitedCall) ||
+                            !awaited && unexpanded && OutsideProtectedRegions() && ReferenceEquals(invocation, _leadingRefCall)) &&
+                            _calls.TryTakeLeadingInitializer(method.ContainingType, allowStruct: !awaited) != null) && (
                         constructedReceiver != null
                             ? opaqueConstructor && references == null && !awaited &&
                                 _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
@@ -1253,7 +1264,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             { return null; }
         }
         var callee = frame!;
-        if (referencesHeap && !callee.SourceCallPreconditions.IsEmpty)
+        if ((referencesHeap || opaqueReferences || opaqueReadOnly) && !callee.SourceCallPreconditions.IsEmpty)
         { return null; }
         callee.CopiesReceiver = copiesReceiver;
         var site = _context.Site(invocation);
@@ -1521,8 +1532,10 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         if (graph == null)
         {
-            var exposed = CombineExposedOutputs(references, readOnly, mutatedReceiver);
-            if (!exposed.IsEmpty && (protectedOutputs || unexpanded && (protectedInputs || mutatedReceiver != null && !OutsideProtectedRegions())))
+            var localCaptures = unexpanded && method.MethodKind == MethodKind.LocalFunction && !method.IsStatic
+                ? CapturedCells() : default;
+            var exposed = CombineExposedOutputs(references, readOnly, mutatedReceiver, mutatedStorage, localCaptures);
+            if (!exposed.IsEmpty && (protectedOutputs || unexpanded && !OutsideProtectedRegions()))
             {
                 return _expressions.EmitOpaqueCall(invocation, method, arguments, block, null, IrOpaqueCallEffects.All,
                     exposedOutputs: exposed);
@@ -1773,7 +1786,17 @@ internal sealed partial class RoslynTotalProgramLowerer
         bool allowOpaqueStorage = false, bool includeReadOnly = false, bool allowStaticStorage = false, bool allowImmutableArrayStorage = false,
         bool allowHeapOutputs = false)
     {
+        List<IrVarId>? mutatedStorage = null;
+        return ReferenceArguments(arguments, shared, allowOpaqueStorage, includeReadOnly, allowStaticStorage,
+            allowImmutableArrayStorage, allowHeapOutputs, allowSourceExtendedOutputs: false, ref mutatedStorage, out _);
+    }
+
+    private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReferenceArguments(ImmutableArray<IArgumentOperation> arguments, HashSet<int>? shared,
+        bool allowOpaqueStorage, bool includeReadOnly, bool allowStaticStorage, bool allowImmutableArrayStorage,
+        bool allowHeapOutputs, bool allowSourceExtendedOutputs, ref List<IrVarId>? mutatedStorage, out bool requiresUnexpanded)
+    {
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
+        requiresUnexpanded = false;
         ImmutableArray<(int Ordinal, IrVarId? Local)>.Builder? references = null;
         ImmutableHashSet<ISymbol>.Builder? variables = null;
         foreach (var argument in arguments)
@@ -1788,6 +1811,50 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                 continue;
+            }
+            if (allowSourceExtendedOutputs && SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
+                CSharpOperationSemantics.IsValueDomain(parameter.Type))
+            {
+                if (value is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } selfInstance &&
+                    !_context.Target.IsStatic && _context.Target.ContainingType.TypeKind == TypeKind.Struct &&
+                    SymbolEqualityComparer.Default.Equals(selfInstance.Type, _context.Target.ContainingType) &&
+                    (_context.Target.MethodKind == MethodKind.Constructor || !_context.Target.IsReadOnly && !_context.Target.ContainingType.IsReadOnly) &&
+                    (variables ??= EmptySymbolSet.Default.ToBuilder()).Add(_context.Target.ContainingType))
+                {
+                    requiresUnexpanded = true;
+                    if (_context.Receiver is { } selfReceiver)
+                    { (mutatedStorage ??= []).Add(selfReceiver.Current); }
+                    (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
+                    continue;
+                }
+                if (parameter.RefKind == RefKind.Out &&
+                    (value is IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true } } outElement &&
+                        CSharpOperationSemantics.IsModeledElementAccess(outElement) ||
+                     value is IFieldReferenceOperation
+                     {
+                         Instance: ILocalReferenceOperation or IParameterReferenceOperation,
+                         Field: { IsStatic: false, IsReadOnly: false, IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None } outField
+                     } && outField.ContainingType.IsReferenceType && CSharpOperationSemantics.HasIndependentFieldStorage(outField) &&
+                        (variables ??= EmptySymbolSet.Default.ToBuilder()).Add(outField)))
+                {
+                    requiresUnexpanded = true;
+                    (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
+                    continue;
+                }
+                if (value is IFieldReferenceOperation
+                    {
+                        Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance },
+                        Field: { IsStatic: false, IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None } ctorField
+                    } && _context.Target.MethodKind == MethodKind.Constructor && !_context.Target.IsStatic &&
+                    SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, ctorField.ContainingType) &&
+                    ctorField.ContainingType.TypeKind == TypeKind.Class &&
+                    CSharpOperationSemantics.HasIndependentFieldStorage(ctorField) &&
+                    (variables ??= EmptySymbolSet.Default.ToBuilder()).Add(ctorField))
+                {
+                    requiresUnexpanded = true;
+                    (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
+                    continue;
+                }
             }
             if (allowHeapOutputs && parameter.RefKind == RefKind.Out && CSharpOperationSemantics.IsScalar(parameter.Type) &&
                 SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
@@ -1876,7 +1943,16 @@ internal sealed partial class RoslynTotalProgramLowerer
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReadOnlyArguments(ImmutableArray<IArgumentOperation> arguments,
         ImmutableArray<(int Ordinal, IrVarId? Local)>? references, HashSet<int> shared)
     {
+        List<IrVarId>? mutatedStorage = null;
+        return ReadOnlyArguments(arguments, references, shared, allowOpaqueStorage: false, ref mutatedStorage, out _);
+    }
+
+    private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReadOnlyArguments(ImmutableArray<IArgumentOperation> arguments,
+        ImmutableArray<(int Ordinal, IrVarId? Local)>? references, HashSet<int> shared, bool allowOpaqueStorage,
+        ref List<IrVarId>? mutatedStorage, out bool requiresUnexpanded)
+    {
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
+        requiresUnexpanded = false;
         ImmutableArray<(int Ordinal, IrVarId? Local)>.Builder? admitted = null;
         foreach (var argument in arguments)
         {
@@ -1889,20 +1965,58 @@ internal sealed partial class RoslynTotalProgramLowerer
                     var sharing = owned is { RefKind: not RefKind.None };
                     if (sharing && !(owned!.RefKind.IsReadOnlyParameter() && _context.OwnsParameter(owned) || _context.IsCallerStorageReference(owned)) ||
                         !_expressions.TryReferenceArgumentStorage(argument.Value, out var storage) ||
-                        references?.Any(reference => reference.Local == storage) == true ||
-                        sharing && admitted?.Any(other => other.Local == storage) == true)
+                        references?.Any(reference => reference.Local == storage) == true)
                     { return null; }
-                    if (sharing)
+                    if (sharing && admitted?.Any(other => other.Local == storage) == true)
+                    {
+                        if (!allowOpaqueStorage)
+                        { return null; }
+                        requiresUnexpanded = true;
+                    }
+                    else if (sharing)
                     { _ = shared.Add(parameter.Ordinal); }
                     (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, storage));
                     break;
-                case IInstanceReferenceOperation instance when references == null && _expressions.IsImplicitThis(instance) &&
+                case IInstanceReferenceOperation instance when _expressions.IsImplicitThis(instance) &&
                     _context.Receiver is { } receiver && _context.Target.ContainingType.IsReadOnly &&
                     CSharpOperationSemantics.IsModeledStruct(_context.Target.ContainingType) &&
-                    SymbolEqualityComparer.Default.Equals(parameter.Type, instance.Type):
+                    SymbolEqualityComparer.Default.Equals(parameter.Type, instance.Type) &&
+                    references?.Any(reference => reference.Local == receiver.Current) != true:
                     (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, receiver.Current));
                     break;
+                case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } selfInstance
+                    when allowOpaqueStorage && !_context.Target.IsStatic &&
+                    _context.Target.ContainingType.TypeKind == TypeKind.Struct &&
+                    SymbolEqualityComparer.Default.Equals(parameter.Type, selfInstance.Type) &&
+                    (_context.Receiver != null || _context.Target.MethodKind != MethodKind.Constructor):
+                    if (_context.Receiver is { } selfReceiver)
+                    {
+                        if (references?.Any(reference => reference.Local == selfReceiver.Current) == true)
+                        { return null; }
+                        requiresUnexpanded = true;
+                        (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, selfReceiver.Current));
+                    }
+                    else
+                    {
+                        requiresUnexpanded = true;
+                        (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
+                    }
+                    break;
                 case var value when IsUnchangingPlace(value):
+                    (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
+                    break;
+                case IFieldReferenceOperation or IArrayElementReferenceOperation when allowOpaqueStorage &&
+                    CSharpOperationSemantics.IsValueDomain(parameter.Type):
+                    requiresUnexpanded = true;
+                    if (argument.Value is IFieldReferenceOperation { Field.IsStatic: false } fieldInput)
+                    {
+                        var root = (IOperation)fieldInput;
+                        while (root is IFieldReferenceOperation { Field.IsStatic: false, Instance: { } owner } &&
+                            owner.Type?.TypeKind == TypeKind.Struct)
+                        { root = owner; }
+                        if (_expressions.TryStructStorage(root, out var structStorage))
+                        { (mutatedStorage ??= []).Add(structStorage); }
+                    }
                     (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                     break;
                 default:
@@ -2107,8 +2221,13 @@ internal sealed partial class RoslynTotalProgramLowerer
             mutatedReceiver = storage;
             return true;
         }
+        if (_expressions.IsImplicitThis(root))
+        {
+            if (_context.Receiver is { } self)
+            { mutatedReceiver = self.Current; }
+            return true;
+        }
         return root is IFieldReferenceOperation { Field.RefKind: RefKind.None } or IArrayElementReferenceOperation ||
-            _expressions.IsImplicitThis(root) ||
             root is IParameterReferenceOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out or RefKind.In or RefKind.RefReadOnlyParameter } ||
             _expressions.IsCopiedStructReceiver(root);
     }
@@ -2132,18 +2251,29 @@ internal sealed partial class RoslynTotalProgramLowerer
     private static ImmutableArray<(int Ordinal, IrVarId? Local)> CombineExposedOutputs(
         ImmutableArray<(int Ordinal, IrVarId? Local)>? references,
         ImmutableArray<(int Ordinal, IrVarId? Local)>? readOnly,
-        IrVarId? mutatedReceiver)
+        IrVarId? mutatedReceiver,
+        List<IrVarId>? mutatedStorage = null,
+        ImmutableArray<(int Ordinal, IrVarId? Local)> extra = default)
     {
-        if (references == null && readOnly == null && mutatedReceiver == null)
+        var extraCount = extra.IsDefault ? 0 : extra.Length;
+        var storageCount = mutatedStorage?.Count ?? 0;
+        if (references == null && readOnly == null && mutatedReceiver == null && storageCount == 0 && extraCount == 0)
         { return []; }
         var builder = ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>(
-            (references?.Length ?? 0) + (readOnly?.Length ?? 0) + (mutatedReceiver == null ? 0 : 1));
+            (references?.Length ?? 0) + (readOnly?.Length ?? 0) + (mutatedReceiver == null ? 0 : 1) + storageCount + extraCount);
         if (references is { } refs)
         { builder.AddRange(refs); }
         if (readOnly is { } ins)
         { builder.AddRange(ins); }
         if (mutatedReceiver is { } receiverStorage)
         { builder.Add((-1, receiverStorage)); }
+        if (mutatedStorage != null)
+        {
+            for (var index = 0; index < mutatedStorage.Count; index++)
+            { builder.Add((-1, mutatedStorage[index])); }
+        }
+        if (extraCount > 0)
+        { builder.AddRange(extra); }
         return builder.MoveToImmutable();
     }
 
