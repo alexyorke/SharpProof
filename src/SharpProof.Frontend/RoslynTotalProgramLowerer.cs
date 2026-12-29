@@ -82,10 +82,10 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     }
 
     // A beforefieldinit initializer can run at any point up to the first
-    // access. Only move its unknown effects to a static access that is itself
-    // the first observable evaluation, outside any protected region and inlined
-    // callees.
-    private IMemberReferenceOperation? LeadingStaticRead(ControlFlowGraph graph)
+    // access. Only move its unknown effects to a static access or construction
+    // that is itself the first observable evaluation, outside any protected
+    // region and inlined callees.
+    private IOperation? LeadingInitialization(ControlFlowGraph graph)
     {
         if (_calls?.UnknownInitializerCalls != true || !IsRootBody() || _context.Target.IsAsync ||
             _context.Target.MethodKind == MethodKind.StaticConstructor ||
@@ -123,7 +123,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 }
             } assignment)
         { current = assignment.Value; }
-        return LeadingStaticRead(current);
+        return LeadingInitialization(current);
 
         static bool IsOutsideProtectedRegions(ControlFlowRegion? region)
         {
@@ -156,15 +156,22 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         };
     }
 
-    private static IMemberReferenceOperation? LeadingStaticRead(IOperation? current)
+    private static IOperation? LeadingInitialization(IOperation? current)
     {
         while (current != null)
         {
-            if (current is IMemberReferenceOperation { Member.IsStatic: true } reference)
-            { return reference; }
+            if (current is IMemberReferenceOperation { Member.IsStatic: true })
+            { return current; }
+            // The arguments run before the constructor. Anything they read
+            // could already see the initializer's effects.
+            if (current is IObjectCreationOperation construction && FirstObservedInput(construction) == null)
+            { return construction; }
             current = current switch
             {
-                ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } } store => store.Value,
+                ISimpleAssignmentOperation
+                {
+                    IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } or IDiscardOperation
+                } store => store.Value,
                 ISimpleAssignmentOperation { IsRef: false, Target: IMemberReferenceOperation { Member.IsStatic: true } staticTarget } store =>
                     IsTrivialEntryValue(store.Value) ? staticTarget : store.Value,
                 IIncrementOrDecrementOperation { Target: IMemberReferenceOperation { Member.IsStatic: true } staticTarget } => staticTarget,
@@ -503,7 +510,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             SourceOperator = InlineSourceOperator,
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
             UnknownStaticInitializer = type => _calls?.TryTakeUnknownInitializer(type),
-            LeadingStaticMember = LeadingStaticRead(graph),
+            LeadingInitialization = LeadingInitialization(graph),
             AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
             RootBody = IsRootBody,
             InConstructionInitializer = InConstructionInitializer,
@@ -897,7 +904,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     (CSharpOperationSemantics.IsSupportedFieldWrite(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true) ||
                         _expressions.IsInitializedStaticWrite(staticField.Field, simpleAssignment: true) ||
                         (_calls?.MayRunUnknownInitializer(staticField.Field.ContainingType) == true ||
-                            staticField == _expressions.LeadingStaticMember && _calls?.CanTakeLeadingInitializer(staticField.Field.ContainingType) == true) &&
+                            staticField == _expressions.LeadingInitialization && _calls?.CanTakeLeadingInitializer(staticField.Field.ContainingType) == true) &&
                             CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true)):
                 _context.RecordFieldCapture(staticFieldCapture.Id, staticField);
                 return block;

@@ -257,6 +257,7 @@ internal sealed partial class NativeResourceContractTests
     [TestCase("public class Cell { public int[] data; }", "var item=new Cell { data=new int[3] };", 64)]
     [TestCase("public class Cell { public int[] data=new int[3]; }", "var item=new Cell { data=new int[4] };", 104)]
     [TestCase("public class Cell { public int[] data; public Cell() { data=new int[3]; } }", "var item=new Cell { data=new int[4] };", 104)]
+    [TestCase("public partial class Cell { public int[] data=new int[3]; } public partial class Cell {}", "var item=new Cell();", 64)]
     public async Task ObjectFieldInitializersFollowConstructorExecution(string declaration, string body, int bytes)
     {
         ArgumentNullException.ThrowIfNull(declaration);
@@ -285,7 +286,10 @@ internal sealed partial class NativeResourceContractTests
         );
     }
 
-    [TestCase("public partial class Cell { public int[] data=new int[3]; } public partial class Cell {}", "var item=new Cell();")]
+    [TestCase(
+        "public partial class Cell { public int[] data=new int[3]; } public partial class Cell { public int[] more=new int[3]; }",
+        "var item=new Cell();"
+    )]
     [TestCase("public class Cell { public int[] Data { get; set; } }", "var item=new Cell { Data=new int[3] };")]
     public async Task UnsupportedInitializerReplayHasNoPartialNumericalVerdict(string declaration, string body)
     {

@@ -510,6 +510,8 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("new Item(true)", false)]
     [TestCase("new Child()", false)]
     [TestCase("new Item { Value = 2 }", true, 1)]
+    [TestCase("new Item(System.Environment.TickCount)", false)]
+    [TestCase("System.Environment.TickCount == 0 ? null : new Item()", false)]
     public void ConstructionWithAnImplicitTypeInitializerKeepsItsEffects(string expression, bool admitted, int expectedStores = 0)
     {
         ArgumentNullException.ThrowIfNull(expression);

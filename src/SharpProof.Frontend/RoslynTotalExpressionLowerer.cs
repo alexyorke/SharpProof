@@ -27,7 +27,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     internal Func<IInvocationOperation, IrBlockId, int, TotalBodyValue?>? SourceCall { get; init; }
     internal Func<INamedTypeSymbol, bool>? TypeInitializationFree { get; init; }
     internal Func<INamedTypeSymbol, IMethodSymbol?>? UnknownStaticInitializer { get; init; }
-    internal IMemberReferenceOperation? LeadingStaticMember { get; set; }
+    internal IOperation? LeadingInitialization { get; set; }
     private INamedTypeSymbol? _initializedAtEntry;
     internal bool AdmitsArrayWidening { get; init; } = true;
 
@@ -966,7 +966,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 IsInitializedAtEntry(owner))
             { return FieldRead(operation, capturedRead.Field, capturedRead.Instance, block, depth, captured: true); }
             var initializer = UnknownStaticInitializer?.Invoke(owner);
-            if (initializer == null && capturedRead == LeadingStaticMember)
+            if (initializer == null && capturedRead == LeadingInitialization)
             {
                 initializer = Calls?.TryTakeLeadingInitializer(owner);
                 if (initializer != null)
@@ -2533,7 +2533,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (SymbolEqualityComparer.Default.Equals(owner, _initializedAtEntry))
         { return FieldRead(operation, field, null, block, depth); }
         var initializer = operation is IFieldReferenceOperation ? UnknownStaticInitializer?.Invoke(owner) : null;
-        if (initializer == null && operation == LeadingStaticMember)
+        if (initializer == null && operation == LeadingInitialization)
         {
             initializer = Calls?.TryTakeLeadingInitializer(owner);
             if (initializer != null)
@@ -2744,7 +2744,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return !ShadowCallSkeleton && field.IsStatic &&
             CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, _context.Target.ContainingAssembly, simpleAssignment) &&
             (IsInitializedAtEntry(field.ContainingType) ||
-                access == LeadingStaticMember && Calls?.CanTakeLeadingInitializer(field.ContainingType) == true);
+                access == LeadingInitialization && Calls?.CanTakeLeadingInitializer(field.ContainingType) == true);
     }
 
     private bool IsStaticConstructorAutoPropertyStore(IPropertyReferenceOperation property, out IFieldSymbol? backing)
@@ -2779,7 +2779,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (IsInitializedOwnType(property.Property.ContainingType) ||
                 TypeInitializationFree?.Invoke(property.Property.ContainingType) == true ||
                 Calls?.MayRunUnknownInitializer(property.Property.ContainingType) == true ||
-                property == LeadingStaticMember && Calls?.CanTakeLeadingInitializer(property.Property.ContainingType) == true);
+                property == LeadingInitialization && Calls?.CanTakeLeadingInitializer(property.Property.ContainingType) == true);
     }
 
     internal bool IsInitializedStaticWrite(IFieldSymbol field, bool simpleAssignment = false)
@@ -2819,7 +2819,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             !IsInitializedAtEntry(field.ContainingType))
         {
             var initializer = UnknownStaticInitializer?.Invoke(field.ContainingType);
-            if (initializer == null && access == LeadingStaticMember)
+            if (initializer == null && access == LeadingInitialization)
             {
                 initializer = Calls?.TryTakeLeadingInitializer(field.ContainingType);
                 if (initializer != null)
@@ -2911,7 +2911,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             !IsInitializedStaticWrite(field, simpleAssignment: true))
         {
             var initializer = UnknownStaticInitializer?.Invoke(field.ContainingType);
-            if (initializer == null && (targetAccess ?? assignment.Target) == LeadingStaticMember)
+            if (initializer == null && (targetAccess ?? assignment.Target) == LeadingInitialization)
             {
                 initializer = Calls?.TryTakeLeadingInitializer(field.ContainingType);
                 if (initializer != null)
