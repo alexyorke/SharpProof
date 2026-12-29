@@ -388,6 +388,7 @@ internal sealed partial class TotalLoweringContext
         }
         CaptureOwner = frame;
         CaptureInputs = inputs.MoveToImmutable();
+        _hasCapturedString = captures.Any(IsStringStorage);
     }
 
     internal ImmutableArray<TotalInputBinding> Inputs
@@ -637,6 +638,7 @@ internal sealed partial class TotalLoweringContext
                 : calls.CapturedStorage(Target, charge);
             if (!_ownerCapturedStorage.IsDefault)
             {
+                _hasCapturedString |= _ownerCapturedStorage.Any(IsStringStorage);
                 _capturedScalarStorage = new HashSet<ISymbol>(_ownerCapturedStorage.Where(static symbol => CSharpOperationSemantics.IsScalar(
                     symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type)), SymbolEqualityComparer.Default);
             }
@@ -669,7 +671,7 @@ internal sealed partial class TotalLoweringContext
     }
 
     internal bool HasAnyForgottenCells =>
-        !CaptureInputs.IsEmpty || _capturedScalarStorage is { Count: > 0 } ||
+        !CaptureInputs.IsEmpty || _hasCapturedString || _capturedScalarStorage is { Count: > 0 } ||
         _forgottenReferences is { Count: > 0 } ||
         CaptureOwner?.HasAnyForgottenCells == true;
 
