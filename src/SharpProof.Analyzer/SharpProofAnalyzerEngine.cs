@@ -180,6 +180,10 @@ internal sealed partial class SharpProofAnalyzerEngine
                         AnalyzerFeaturePipeline.ReconcileSelectedSemicolonAccessors(
                                                compilationContext,
                                                session);
+                        if (configuration.ContractsEnabled)
+                        {
+                            EquivalenceDiagnostics.ValidateCompilation(compilationContext, session);
+                        }
                     });
         }
         if (activation.RequiresOperationAnalysis)

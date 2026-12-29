@@ -629,6 +629,10 @@ internal static partial class WorkerProtocolJson
             allClaimsPostconditions &=
                 claim.Kind == WorkerClaimKind.Postcondition;
             errors.Check(callableIds.Contains(claim.CallableId), prefix + ".claim_callable")
+                .Check(claim.Kind != WorkerClaimKind.Equivalence ||
+                    claim.Equivalence is { PeerCallableId: { } peerId } &&
+                    !s_ordinal.Equals(peerId, claim.CallableId) &&
+                    callableIds.Contains(peerId), prefix + ".claim_equivalence_peer")
                 .Rules(claim, WorkerProtocolMetadata.ManifestClaimRules, prefix + ".")
                 .Check(HasValidLocation(claim.Location), prefix + ".claim_location");
         }
@@ -658,6 +662,7 @@ internal static partial class WorkerProtocolJson
             callable.ClaimIds.Length == expected.Length;
         var claimOrder = true;
         var effectSeen = false;
+        var equivalenceSeen = false;
         var callSeen = false;
         for (var index = 0; index < expected.Length; index++)
         {
@@ -671,8 +676,16 @@ internal static partial class WorkerProtocolJson
             if (claim.Kind == WorkerClaimKind.Effect)
             {
                 effectSeen = true;
+                if (equivalenceSeen)
+                {
+                    claimOrder = false;
+                }
             }
-            else if (effectSeen && claim.Kind == WorkerClaimKind.Postcondition)
+            else if (claim.Kind == WorkerClaimKind.Equivalence)
+            {
+                equivalenceSeen = true;
+            }
+            else if ((effectSeen || equivalenceSeen) && claim.Kind == WorkerClaimKind.Postcondition)
             {
                 claimOrder = false;
             }
@@ -784,7 +797,10 @@ internal static partial class WorkerProtocolJson
                 "response.effect_evidence")
             .Check(effectClaim && value.Outcome == WorkerClaimOutcome.Refuted
                 ? HasValidEffectWitness(claim!.EffectContractKind, value.EffectWitness)
-                : value.EffectWitness == null, "response.effect_witness");
+                : value.EffectWitness == null, "response.effect_witness")
+            .Check(claim?.Kind == WorkerClaimKind.Equivalence && value.Outcome == WorkerClaimOutcome.Refuted
+                ? WorkerProtocolMetadata.IsEquivalenceWitnessValid(value.EquivalenceWitness)
+                : value.EquivalenceWitness == null, "response.equivalence_witness");
         errors.Check(HasValidResourceEvidence(claim, value), "response.resource_evidence");
         if (value.EffectWitness != null)
         {
