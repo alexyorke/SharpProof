@@ -1196,7 +1196,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     var right = LowerBodyValue(operands.Right, left.Continuation, depth + 1);
                     return ApplyBody(operation, [left, right]);
                 }
-            case ICaughtExceptionOperation { Type.TypeKind: TypeKind.Class } caught:
+            case ICaughtExceptionOperation { Type.TypeKind: TypeKind.Class or TypeKind.TypeParameter } caught:
                 return CaughtException(caught, block);
             default:
                 return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
