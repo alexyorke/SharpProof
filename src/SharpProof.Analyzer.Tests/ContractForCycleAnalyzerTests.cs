@@ -12,8 +12,7 @@ public sealed class ContractForCycleAnalyzerTests
     private const string UnsupportedMapBody = """
             Contract.Ensures(true);
             int local = value;
-            ref int unsupported = ref local;
-            return unsupported;
+            return __refvalue(__makeref(local), int);
         """;
 
     [Test]
