@@ -9,6 +9,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed class CallPreconditionLimitTests
 {
     private static string Groups(int groups)

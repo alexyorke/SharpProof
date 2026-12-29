@@ -56,8 +56,14 @@ internal sealed class WorkerCacheIdentity(
 
     internal static async Task<WorkerCacheIdentity> GetCurrentAsync(CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        return s_current ??= await CreateCurrentAsync(cancellationToken).ConfigureAwait(false);
+        if (s_current != null)
+        {
+            return s_current;
+        }
+        using var identityTimeout = cancellationToken.IsCancellationRequested
+            ? new CancellationTokenSource(TimeSpan.FromSeconds(10))
+            : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        return s_current ??= await CreateCurrentAsync(identityTimeout.Token).ConfigureAwait(false);
     }
 
     private static async Task<WorkerCacheIdentity> CreateCurrentAsync(CancellationToken cancellationToken)

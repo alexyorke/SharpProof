@@ -18,6 +18,7 @@ using SharpProof.Worker;
 namespace SharpProof.Package.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed partial class PackageLayoutSmokeTests
 {
     private static readonly string[] s_nativeResourceMetricNames = ["LoopBodyEntries", "ArrayAllocations", "AllocatedElements"];

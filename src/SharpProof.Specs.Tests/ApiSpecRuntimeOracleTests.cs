@@ -11,6 +11,7 @@ using SharpProof.Specs;
 namespace SharpProof.Specs.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed partial class ApiSpecRuntimeOracleTests
 {
     private static readonly Action<Exception> CallExceptionConstructor = CreateParameterlessConstructorInvoker<Exception>();

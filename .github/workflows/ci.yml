@@ -10,72 +10,117 @@ permissions:
   contents: read
 
 jobs:
-  build-and-test:
+  test:
+    name: ${{ matrix.lane }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        lane:
+          - core-tests
+          - worker-tests
+          - gates-tests
+          - fuzz-tests
+          - package-tests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Build test container image
         run: docker build -t sharpproof-ci .
-      - id: build
-        name: Build solution, pack local feed, and run all tests in container
+      - name: Run ${{ matrix.lane }} in container
         run: |
           mkdir -p "${{ runner.temp }}/nuget-cache"
           docker run --rm \
             -v "${{ github.workspace }}:/workspace" \
-            -v "${{ runner.temp }}/nuget-cache:/root/.nuget/packages" \
+            -v "${{ runner.temp }}/nuget-cache:/home/sharpproof/.nuget/packages" \
             -e GITHUB_ACTIONS=true \
             -e GITHUB_SHA="${{ github.sha }}" \
+            -e LANE="${{ matrix.lane }}" \
             sharpproof-ci bash -euo pipefail -c '
               dotnet build SharpProof.slnx -c Release
-              native_root=/opt/sharpproof/native
-              managed_z3="$HOME/.nuget/packages/microsoft.z3/4.12.2/lib/netstandard2.0/Microsoft.Z3.dll"
-              install -Dm644 "$managed_z3" "$native_root/z3/4.12.2/linux-x64/Microsoft.Z3.dll"
-              br_root="/tmp/native-br"
-              pkg_dir="/tmp/packages"
-              mkdir -p "$br_root/linux-x64" "$pkg_dir"
-              brotli -4 -c "$native_root/z3/4.12.2/linux-x64/libz3.so" > "$br_root/linux-x64/libz3.so.br"
-              for entry in \
-                linux-arm64/libz3.so.br \
-                linux-musl-x64/libz3.so.br \
-                linux-musl-arm64/libz3.so.br \
-                freebsd-x64/libz3.so.br \
-                freebsd-arm64/libz3.so.br \
-                win-x64/libz3.dll.br \
-                win-arm64/libz3.dll.br \
-                win-x86/libz3.dll.br \
-                osx-arm64/libz3.dylib.br \
-                osx-x64/libz3.dylib.br; do
-                mkdir -p "$br_root/$(dirname "$entry")"
-                printf "placeholder" > "$br_root/$entry"
-              done
-              commit="$(git rev-parse HEAD)"
-              version="0.0.0-ci"
-              dotnet pack src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release --no-build \
-                -p:Version="$version" \
-                -p:RepositoryCommit="$commit" \
-                -o "$pkg_dir"
-              dotnet pack src/SharpProof.Verifier/SharpProof.Verifier.csproj -c Release --no-build \
-                -p:SharpProofPackageVersion="$version" \
-                -p:RepositoryCommit="$commit" \
-                -p:SharpProofNativeRoot="$native_root" \
-                -p:SharpProofNativeBrRoot="$br_root" \
-                -o "$pkg_dir"
-              dotnet pack src/SharpProof.Package/SharpProof.Package.csproj -c Release --no-build \
-                -p:SharpProofPackageVersion="$version" \
-                -p:RepositoryCommit="$commit" \
-                -o "$pkg_dir"
-              SHARPPROOF_PACKAGE_SOURCE="$pkg_dir" \
-              SHARPPROOF_CI_LINUX_ONLY_FEED=1 \
-                dotnet test SharpProof.slnx -c Release --no-build --filter "FullyQualifiedName!~FuzzConsoleCancellationTests"
+              case "$LANE" in
+                core-tests)
+                  for proj in \
+                    src/SharpProof.Attributes.Tests \
+                    src/SharpProof.Dataflow.Tests \
+                    src/SharpProof.CodeFixes.Tests \
+                    src/SharpProof.Compiler.Semantics.Tests \
+                    src/SharpProof.Ir.Tests \
+                    src/SharpProof.Specs.Tests \
+                    src/SharpProof.Analyzer.Tests \
+                    src/SharpProof.Frontend.Tests \
+                    src/SharpProof.Smt.Tests \
+                    src/SharpProof.DeveloperExperience.Tests \
+                    src/SharpProof.Tool.Tests \
+                    tests/SharpProof.Testing.Tests; do
+                    dotnet test "$proj" -c Release --no-build
+                  done
+                  ;;
+                worker-tests)
+                  dotnet test src/SharpProof.Worker.Tests -c Release --no-build
+                  ;;
+                gates-tests)
+                  dotnet test tests/SharpProof.Gates.Tests -c Release --no-build
+                  ;;
+                fuzz-tests)
+                  dotnet test tests/SharpProof.Fuzz.Tests -c Release --no-build --filter "FullyQualifiedName!~FuzzConsoleCancellationTests"
+                  ;;
+                package-tests)
+                  native_root=/opt/sharpproof/native
+                  br_root="/tmp/native-br"
+                  pkg_dir="/tmp/packages"
+                  mkdir -p "$br_root/linux-x64" "$pkg_dir"
+                  brotli -4 -c "$native_root/z3/4.12.2/linux-x64/libz3.so" > "$br_root/linux-x64/libz3.so.br"
+                  for entry in \
+                    linux-arm64/libz3.so.br \
+                    linux-musl-x64/libz3.so.br \
+                    linux-musl-arm64/libz3.so.br \
+                    freebsd-x64/libz3.so.br \
+                    freebsd-arm64/libz3.so.br \
+                    win-x64/libz3.dll.br \
+                    win-arm64/libz3.dll.br \
+                    win-x86/libz3.dll.br \
+                    osx-arm64/libz3.dylib.br \
+                    osx-x64/libz3.dylib.br; do
+                    mkdir -p "$br_root/$(dirname "$entry")"
+                    printf "placeholder" > "$br_root/$entry"
+                  done
+                  commit="$(git rev-parse HEAD)"
+                  version="0.0.0-ci"
+                  dotnet pack src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release --no-build \
+                    -p:Version="$version" \
+                    -p:RepositoryCommit="$commit" \
+                    -o "$pkg_dir"
+                  dotnet pack src/SharpProof.Verifier/SharpProof.Verifier.csproj -c Release --no-build \
+                    -p:SharpProofPackageVersion="$version" \
+                    -p:RepositoryCommit="$commit" \
+                    -p:SharpProofNativeRoot="$native_root" \
+                    -p:SharpProofNativeBrRoot="$br_root" \
+                    -o "$pkg_dir"
+                  dotnet pack src/SharpProof.Package/SharpProof.Package.csproj -c Release --no-build \
+                    -p:SharpProofPackageVersion="$version" \
+                    -p:RepositoryCommit="$commit" \
+                    -o "$pkg_dir"
+                  SHARPPROOF_PACKAGE_SOURCE="$pkg_dir" \
+                  SHARPPROOF_CI_LINUX_ONLY_FEED=1 \
+                    dotnet test src/SharpProof.Package.IntegrationTests -c Release --no-build
+                  ;;
+              esac
             '
       - name: Run the process interrupt test in its own container
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ matrix.lane == 'fuzz-tests' && !cancelled() }}
         run: |
           docker run --rm \
             -v "${{ github.workspace }}:/workspace" \
-            -v "${{ runner.temp }}/nuget-cache:/root/.nuget/packages" \
+            -v "${{ runner.temp }}/nuget-cache:/home/sharpproof/.nuget/packages" \
             -e SHARPPROOF_FUZZ_CONSOLE_ISOLATED=1 \
             sharpproof-ci \
             dotnet test tests/SharpProof.Fuzz.Tests -c Release --no-build --filter "FullyQualifiedName~FuzzConsoleCancellationTests"
+
+  build-and-test:
+    needs: [test]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "All containerized test lanes passed."

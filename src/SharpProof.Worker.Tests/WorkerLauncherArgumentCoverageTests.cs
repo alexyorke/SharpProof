@@ -6,6 +6,7 @@ using SharpProof.Ir;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed class WorkerLauncherArgumentCoverageTests
 {
     [TestCase(false)]

@@ -8,6 +8,7 @@ using NUnit.Framework;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed class ExceptionResourceLockOracleTests
 {
     [Test]

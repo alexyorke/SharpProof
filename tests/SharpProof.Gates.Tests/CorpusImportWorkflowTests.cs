@@ -9,6 +9,7 @@ using SharpProof.Gates.Corpus;
 namespace SharpProof.Gates.Test;
 
 [TestFixture]
+[NonParallelizable]
 [Platform("Linux")]
 public sealed class CorpusImportWorkflowTests
 {

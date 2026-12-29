@@ -17,6 +17,7 @@ using Program = SharpProof.Worker.Launcher.Program;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed class GoldenWorkerTests
 {
     public static IEnumerable<string> Cases()
@@ -1863,6 +1864,7 @@ public sealed class GoldenWorkerTests
                 "allow",
                 "--cache-enabled",
                 "false",
+                ..(scenario == "empty-timeout" ? (ImmutableArray<string>)["--project-wall-ms", "1000"] : []),
             ];
             exit = await Program.RunMain(
                 arguments,

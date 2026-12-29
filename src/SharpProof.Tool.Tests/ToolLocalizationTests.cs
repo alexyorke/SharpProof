@@ -5,6 +5,7 @@ using SharpProof.TestSupport;
 namespace SharpProof.Tool.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed class ToolLocalizationTests
 {
     [Test]

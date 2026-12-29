@@ -6,6 +6,7 @@ using SharpProof.Host;
 namespace SharpProof.Package.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed class PublicationRuntimeProtectionTests
 {
     [TestCase("managed")]

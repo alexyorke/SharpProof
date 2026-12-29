@@ -10,6 +10,7 @@ using SharpProof.Ir;
 namespace SharpProof.Gates.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed class CorpusGateTests
 {
     [Test]
@@ -1286,6 +1287,7 @@ public sealed class CorpusGateTests
 }
 
 [TestFixture]
+[NonParallelizable]
 public sealed class IndependentPinnedRequiresCensusTests
 {
     private sealed record Row(

@@ -14,6 +14,7 @@ using SharpProof.Worker;
 namespace SharpProof.Gates.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed class OssAuditSchedulingTests
 {
     private const string InputRootVariable = "SHARPPROOF_OSS_AUDIT_INPUT_ROOT";

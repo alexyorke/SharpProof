@@ -8,6 +8,7 @@ using SharpProof.Tool;
 namespace SharpProof.DeveloperExperience.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed class ExporterRegressionTests
 {
     [TestCase("value = 5;")]

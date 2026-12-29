@@ -6,6 +6,7 @@ using SharpProof.Specs;
 namespace SharpProof.Specs.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed class ExceptionalFrameworkCultureTests
 {
     [TestCase("bcl.math.abs.int32")]

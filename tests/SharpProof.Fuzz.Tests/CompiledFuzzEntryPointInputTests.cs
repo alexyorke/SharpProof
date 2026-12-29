@@ -6,6 +6,7 @@ using SharpProof.Fuzz;
 namespace SharpProof.Fuzz.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed class CompiledFuzzEntryPointInputTests
 {
     [TestCase("--help")]

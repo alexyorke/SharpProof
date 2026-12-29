@@ -5,6 +5,7 @@ using NUnit.Framework;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed class ExceptionConstructorCultureOracleTests
 {
     [TestCase("argument-null-default")]

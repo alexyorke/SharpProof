@@ -8,6 +8,7 @@ using SharpProof.TestSupport;
 namespace SharpProof.Analyzer.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed class LocalizationTests
 {
     [Test]

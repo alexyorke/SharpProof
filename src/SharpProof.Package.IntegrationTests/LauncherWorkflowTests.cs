@@ -11,6 +11,7 @@ using Program = SharpProof.Worker.Launcher.Program;
 namespace SharpProof.Package.Test;
 
 [TestFixture]
+[NonParallelizable]
 internal sealed class LauncherWorkflowTests
 {
     [TestCase(WorkerRunStatus.TimedOut, 124)]

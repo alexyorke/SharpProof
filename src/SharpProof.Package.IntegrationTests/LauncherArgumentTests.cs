@@ -13,6 +13,7 @@ using Program = SharpProof.Worker.Launcher.Program;
 namespace SharpProof.Package.Test;
 
 [TestFixture]
+[NonParallelizable]
 internal sealed class LauncherArgumentTests
 {
     private const string SarifProjectDirectory = "/source";

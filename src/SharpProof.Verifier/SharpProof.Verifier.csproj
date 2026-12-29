@@ -82,15 +82,12 @@
   </Target>
 
   <Target Name="_SharpProofOptimizeVerifierPackageArchive"
-          AfterTargets="GenerateNuspec"
-          Condition="'$(ContinuePackingAfterGeneratingNuspec)' == 'true'">
-    <ItemGroup>
-      <_SharpProofPackedNupkg Remove="@(_SharpProofPackedNupkg)" />
-      <_SharpProofPackedNupkg Include="@(NuGetPackOutput)"
-                              Condition="'%(Extension)' == '.nupkg' AND Exists('%(Identity)')" />
-    </ItemGroup>
-    <Exec Command="pwsh -NoLogo -NoProfile -File &quot;$(MSBuildThisFileDirectory)..\..\eng\scripts\Optimize-SharpProofPackageArchive.ps1&quot; -PackagePath &quot;%(_SharpProofPackedNupkg.Identity)&quot;"
-          Condition="'@(_SharpProofPackedNupkg)' != ''" />
+          AfterTargets="Pack">
+    <PropertyGroup>
+      <_SharpProofVerifierNupkgPath>$([System.IO.Path]::Combine('$(PackageOutputAbsolutePath)', 'SharpProof.Verifier.$(SharpProofPackageVersion).nupkg'))</_SharpProofVerifierNupkgPath>
+    </PropertyGroup>
+    <Exec Command="pwsh -NoLogo -NoProfile -File &quot;$(MSBuildThisFileDirectory)..\..\eng\scripts\Optimize-SharpProofPackageArchive.ps1&quot; -PackagePath &quot;$(_SharpProofVerifierNupkgPath)&quot;"
+          Condition="Exists('$(_SharpProofVerifierNupkgPath)')" />
   </Target>
 
 </Project>

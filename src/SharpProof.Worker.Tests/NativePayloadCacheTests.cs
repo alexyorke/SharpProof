@@ -13,6 +13,7 @@ using SharpProof.Host;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[NonParallelizable]
 [Platform("Linux")]
 [SupportedOSPlatform("linux")]
 public sealed class NativePayloadCacheTests

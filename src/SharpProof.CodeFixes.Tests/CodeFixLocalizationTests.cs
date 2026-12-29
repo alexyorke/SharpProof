@@ -12,6 +12,7 @@ using SharpProof.TestSupport;
 namespace SharpProof.CodeFixes.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed class CodeFixLocalizationTests
 {
     [Test]

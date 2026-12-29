@@ -9,6 +9,7 @@ using SharpProof.Frontend;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed class ExceptionConstructorProfileOracleTests
 {
     [Test]

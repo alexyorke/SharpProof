@@ -39,11 +39,26 @@ RUN pwsh_url="$(jq -r .powershell.archiveUrl /tmp/toolchain.json)" \
     && unzip -p /tmp/z3.whl z3/lib/libz3.so > /tmp/libz3.so \
     && echo "${z3_lib_sha}  /tmp/libz3.so" | sha256sum -c - \
     && install -Dm644 /tmp/libz3.so /opt/sharpproof/native/z3/4.12.2/linux-x64/libz3.so \
+    && z3_zip_url="$(jq -r .z3.archiveUrl /tmp/toolchain.json)" \
+    && z3_zip_sha="$(jq -r .z3.archiveSha256 /tmp/toolchain.json)" \
+    && z3_managed_path="$(jq -r .z3.archiveManagedAssemblyPath /tmp/toolchain.json)" \
+    && z3_managed_sha="$(jq -r .z3.managedAssemblySha256 /tmp/toolchain.json)" \
+    && curl -fsSL --retry 3 "$z3_zip_url" -o /tmp/z3.zip \
+    && echo "${z3_zip_sha}  /tmp/z3.zip" | sha256sum -c - \
+    && unzip -p /tmp/z3.zip "$z3_managed_path" > /tmp/Microsoft.Z3.dll \
+    && echo "${z3_managed_sha}  /tmp/Microsoft.Z3.dll" | sha256sum -c - \
+    && install -Dm644 /tmp/Microsoft.Z3.dll /opt/sharpproof/native/z3/4.12.2/linux-x64/Microsoft.Z3.dll \
     && chmod 644 /etc/sharpproof/container-contract.json \
-    && rm -f /tmp/pwsh.tar.gz /tmp/z3.whl /tmp/libz3.so /tmp/toolchain.json \
-    && git config --global --add safe.directory '*'
+    && rm -f /tmp/pwsh.tar.gz /tmp/z3.whl /tmp/libz3.so /tmp/z3.zip /tmp/Microsoft.Z3.dll /tmp/toolchain.json \
+    && useradd -m -u 1001 -s /bin/bash sharpproof \
+    && mkdir -p /workspace /home/sharpproof/.nuget/packages \
+    && chown -R sharpproof:sharpproof /workspace /home/sharpproof \
+    && git config --system --add safe.directory '*'
 
-ENV SHARPPROOF_CONTAINER=1 \
+USER sharpproof
+
+ENV HOME=/home/sharpproof \
+    SHARPPROOF_CONTAINER=1 \
     SHARPPROOF_REPO_ROOT=/workspace \
     SHARPPROOF_NATIVE_ROOT=/opt/sharpproof/native \
     DOTNET_ROOT=/usr/share/dotnet \

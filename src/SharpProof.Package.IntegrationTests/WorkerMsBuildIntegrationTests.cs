@@ -15,6 +15,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Package.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed partial class WorkerMsBuildIntegrationTests
 {
     [OneTimeTearDown]

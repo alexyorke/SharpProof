@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 namespace SharpProof.Compiler.Semantics.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed partial class DotnetApiInventoryTests
 {
     [Test]

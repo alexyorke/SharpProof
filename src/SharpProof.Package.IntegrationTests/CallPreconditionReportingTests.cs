@@ -8,6 +8,7 @@ using Program = SharpProof.Worker.Launcher.Program;
 namespace SharpProof.Package.Test;
 
 [TestFixture]
+[NonParallelizable]
 internal sealed class CallPreconditionReportingTests
 {
     private static readonly WorkerSourceLocation CallSite = new()

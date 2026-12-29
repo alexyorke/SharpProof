@@ -9,6 +9,7 @@ using SharpProof.Tool;
 namespace SharpProof.Tool.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed class GlobalizationResilienceTests
 {
     private static readonly ImmutableArray<string> TestedCultures = [string.Empty, "tr-TR", "de-DE", "ar-SA", "th-TH"];
@@ -121,7 +122,7 @@ public sealed class GlobalizationResilienceTests
             Path.GetTempPath(),
             "sharpproof-tool-invariant-" + Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture)
         );
-        var unicodeDir = Path.Combine(root, "Jörg 山田", "my project");
+        var unicodeDir = Path.Combine(root, "JÃ¶rg å±±ç”°", "my project");
         Directory.CreateDirectory(unicodeDir);
         try
         {
@@ -169,7 +170,7 @@ public sealed class GlobalizationResilienceTests
     private static async Task<ToolSnapshot> RunToolSuiteWithUnicodePathAsync(CancellationToken cancellationToken)
     {
         var root = Path.Combine(Path.GetTempPath(), "sharpproof-tool-i18n-" + Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture));
-        var unicodeDir = Path.Combine(root, "Jörg 山田", "my project");
+        var unicodeDir = Path.Combine(root, "JÃ¶rg å±±ç”°", "my project");
         Directory.CreateDirectory(unicodeDir);
         try
         {

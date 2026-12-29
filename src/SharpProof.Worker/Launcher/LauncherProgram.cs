@@ -161,7 +161,7 @@ internal static class Program
                 promotionPublication.Token)
             .ConfigureAwait(false);
         var (resultExitCode, validResponse, validatedResponse) = await ValidateAndReportAsync(
-            arguments.ResultPath, request, expectedInputHash, artifact.Manifest, expectedVersions, cancellation.Token).ConfigureAwait(false);
+            arguments.ResultPath, request, expectedInputHash, artifact.Manifest, expectedVersions, cancellationToken).ConfigureAwait(false);
         if (!validResponse)
         {
             using var malformedPublication = new CancellationTokenSource(TimeSpan.FromMilliseconds(WorkerLauncherDefaults.ResultPublicationTimeoutMilliseconds));
@@ -170,7 +170,7 @@ internal static class Program
                 WorkerRunFailureReason.MalformedResult, "worker.malformed_result",
                 "The worker result was unavailable or malformed.", malformedPublication.Token).ConfigureAwait(false);
             (resultExitCode, validResponse, validatedResponse) = await ValidateAndReportAsync(
-                arguments.ResultPath, request, expectedInputHash, artifact.Manifest, expectedVersions, cancellation.Token).ConfigureAwait(false);
+                arguments.ResultPath, request, expectedInputHash, artifact.Manifest, expectedVersions, cancellationToken).ConfigureAwait(false);
         }
         if (validResponse)
         {

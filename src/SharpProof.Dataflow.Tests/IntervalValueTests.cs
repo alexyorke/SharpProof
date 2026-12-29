@@ -3,6 +3,7 @@ using System.Globalization;
 namespace SharpProof.Dataflow.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed class IntervalValueTests
 {
     [Test]

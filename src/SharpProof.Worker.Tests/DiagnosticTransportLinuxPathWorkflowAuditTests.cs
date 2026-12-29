@@ -14,6 +14,7 @@ using Program = SharpProof.Worker.Launcher.Program;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[NonParallelizable]
 [Platform("Linux")]
 public sealed class DiagnosticTransportLinuxPathWorkflowAuditTests
 {

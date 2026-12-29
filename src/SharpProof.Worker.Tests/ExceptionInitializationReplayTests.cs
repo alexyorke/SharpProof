@@ -5,6 +5,7 @@ using SharpProof.Ir;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[NonParallelizable]
 internal sealed class ExceptionInitializationReplayTests
 {
     [TestCase("Argument")]

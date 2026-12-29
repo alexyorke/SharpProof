@@ -23,4 +23,7 @@
     <SharpProofPackageVersion Condition="'$(SharpProofPackageVersion)' == '' and '$(Version)' != ''">$(Version)</SharpProofPackageVersion>
     <SharpProofPackageVersion Condition="'$(SharpProofPackageVersion)' == ''">1.0.0-preview.2</SharpProofPackageVersion>
   </PropertyGroup>
+  <ItemGroup Condition="$(MSBuildProjectName.EndsWith('.Tests')) or $(MSBuildProjectName.EndsWith('.IntegrationTests'))">
+    <Compile Include="$(MSBuildThisFileDirectory)tests\Shared\ParallelFixturesAssemblyInfo.cs" Link="ParallelFixturesAssemblyInfo.cs" />
+  </ItemGroup>
 </Project>

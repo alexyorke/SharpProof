@@ -7,6 +7,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[NonParallelizable]
 internal sealed partial class NativeSpecifiedCallTests
 {
     [Test]

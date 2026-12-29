@@ -10,6 +10,7 @@ using SharpProof.Host;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
+[NonParallelizable]
 [Platform("Linux")]
 public sealed class ContainerContractTests
 {

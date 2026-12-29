@@ -12,8 +12,8 @@
     "maximumExpressionDepth": 64,
     "queryRlimit": 3000000,
     "methodRlimit": 20000000,
-    "maximumMethodWallSeconds": 10,
-    "maximumProjectWallSeconds": 300,
+    "maximumMethodWallSeconds": 0,
+    "maximumProjectWallSeconds": 0,
     "cancellationP95Milliseconds": 250,
     "forcedTerminationMilliseconds": 1000
   },

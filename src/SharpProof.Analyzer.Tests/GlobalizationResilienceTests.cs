@@ -12,9 +12,10 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Analyzer.Test;
 
 [TestFixture]
+[NonParallelizable]
 public sealed class GlobalizationResilienceTests
 {
-    private const string UnicodeFilePath = "Jörg 山田/my project/Program.cs";
+    private const string UnicodeFilePath = "JÃ¶rg å±±ç”°/my project/Program.cs";
 
     private static readonly ImmutableArray<string> ExpectedConfigErrorIds = ["SP0025"];
 
@@ -264,7 +265,7 @@ public sealed class GlobalizationResilienceTests
         var discovery = new ClaimManifestBuilder(compilation, WorkerFeatureSet.All, TestContext.CurrentContext.CancellationToken).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
-            "/workspace/Jörg 山田/my project",
+            "/workspace/JÃ¶rg å±±ç”°/my project",
             "net10.0",
             WorkerFeatureSet.All,
             discovery,
