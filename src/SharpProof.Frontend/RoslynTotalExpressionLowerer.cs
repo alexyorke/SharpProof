@@ -28,6 +28,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     internal Func<INamedTypeSymbol, bool>? TypeInitializationFree { get; init; }
     internal Func<INamedTypeSymbol, IMethodSymbol?>? UnknownStaticInitializer { get; init; }
     internal IMemberReferenceOperation? LeadingStaticMember { get; init; }
+    internal IFieldSymbol? UnorderedInitializerReceiver { get; set; }
     private INamedTypeSymbol? _initializedAtEntry;
     internal bool AdmitsArrayWidening { get; init; } = true;
 
@@ -2401,6 +2402,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (CSharpOperationSemantics.IsModeledStruct(field.ContainingType))
         { receiver = null; }
         if ((receiver ?? (implicitThis && !captured ? _context.ReceiverValue() : null)) is { } owner && !ApproximateElementReads &&
+            !SymbolEqualityComparer.Default.Equals(UnorderedInitializerReceiver, field.OriginalDefinition) &&
             FieldMember(field) is { } member)
         {
             var read = ApplyRule(operation, CSharpOperationSemantics.FieldRead(_factory, _factory.PureOpaque(member, AsObject(owner)), receiver), block);

@@ -26,6 +26,11 @@ public sealed class StaticFieldLoweringTests
               public static int Sometimes(bool flag) => flag ? First : 0;
               public static int AfterWrite() { System.Console.WriteLine(); return First; }
           }
+          public static class Consume
+          {
+              public static int Id(int x) => x;
+              public static void Ignore(int x) { }
+          }
           public static class Cache<T>
           {
               public static int Direct = System.Environment.TickCount;
@@ -429,6 +434,8 @@ public sealed class StaticFieldLoweringTests
 
     [TestCase("int Target() => BeforeFieldInit.Value;", 1)]
     [TestCase("int Target() => Selector.Get();", 1)]
+    [TestCase("int Target() => Consume.Id(Selector.Get());", 1)]
+    [TestCase("void Target() { Consume.Ignore(Selector.Get()); }", 1)]
     [TestCase("int Target(bool flag) => Selector.Choose(flag);", 2)]
     [TestCase("int Target(bool flag) => flag ? Selector.Get() : Selector.Choose(flag);", 3)]
     [TestCase("int Target() => BeforeFieldInit.Value + BeforeFieldInit.Value;", 2)]
@@ -486,6 +493,8 @@ public sealed class StaticFieldLoweringTests
     }
 
     [TestCase("int Target() { return BeforeFieldInit.Value; }", false)]
+    [TestCase("int Target() => System.Math.Max(System.Environment.TickCount, Selector.Get());", true)]
+    [TestCase("void Target() { System.Console.WriteLine(); System.Console.WriteLine(Selector.Get()); }", true)]
     [TestCase("int Target(bool flag) => Selector.Choose(flag);", false)]
     [TestCase("int Target(bool flag) => Selector.Sometimes(flag);", true)]
     [TestCase("int Target() => Selector.AfterWrite();", true)]
@@ -524,5 +533,41 @@ public sealed class StaticFieldLoweringTests
 
         Assert.That(lowering.IsExact, Is.False);
         Assert.That(lowering.SourceInitializationEffectsComplete, Is.EqualTo(effectsComplete));
+    }
+
+    [TestCase("Sink sink;", true, true)]
+    [TestCase("readonly Sink sink;", true, false)]
+    [TestCase("volatile Sink sink;", false, false)]
+    [TestCase("Sink sink => new Sink();", false, false)]
+    [TestCase("static Sink sink;", false, false)]
+    public async Task ASelectorArgumentCannotAssumeAReceiverReadAfterInitialization(string receiver, bool admitted, bool approximate)
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var source = ExtraTypes + "public sealed class Sink { public int Accept(int value) => value; } "
+            + "public class Holder { " + receiver + " public int Target() => sink.Accept(Selector.Get()); }";
+        var tree = CSharpSyntaxTree.ParseText(source, path: "Holder.cs", cancellationToken: token);
+        var compilation = CSharpCompilation.Create(
+            "Receiver", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = (await tree.GetRootAsync(token)).DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(static method => method.Identifier.ValueText == "Target");
+        var factory = new IrFactory();
+        var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!) { AdmitsUnknownInitializerCalls = true };
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            ControlFlowGraph.Create(syntax, model, token)!, context, static _ => true, null, token, opaqueCalls: true
+        );
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
+        if (!admitted)
+        { return; }
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        var start = source.IndexOf("sink.Accept", StringComparison.Ordinal);
+        Assert.That(instructions.OfType<IrHavocInstruction>().Any(read =>
+            factory.GetOperationInfo(read.Operation).SourceSpan is { Length: 4 } span && span.Start == start), Is.EqualTo(approximate));
+        Assert.That(lowering.SourceInitializationEffectsComplete, Is.False);
+        Assert.That(lowering.HasUncheckedStaticInitializer, Is.True);
     }
 }

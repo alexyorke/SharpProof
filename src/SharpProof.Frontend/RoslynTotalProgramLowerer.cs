@@ -136,17 +136,26 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
     private INamedTypeSymbol? _initializedCallOwner;
 
-    // A return that always selects storage on the same type has a single
-    // initialization boundary. Only cross inputs already available at entry.
+    // An expression that always selects storage on the same type has a single
+    // initialization boundary. Never move it across an observable effect.
     // Keep the call itself in the ordinary source lowering path.
     private IrBlockId InitializeLeadingCall(IOperation operation, IrBlockId entry)
     {
         if (_calls?.UnknownInitializerCalls != true || !_expressions.AllowOpaqueCalls || !IsRootBody() ||
             _context.Target.MethodKind != MethodKind.Ordinary || _context.Target.IsAsync ||
-            _context.Compilation is not { } compilation || SingleReturn(operation) is not { } returned)
+            _context.Compilation is not { } compilation || SingleExpression(operation) is not { } returned)
         { return entry; }
         IInvocationOperation? leading = returned as IInvocationOperation;
         IInvocationOperation? alternate = null;
+        IFieldSymbol? unorderedReceiver = null;
+        if (leading is { Arguments.IsEmpty: false } outer &&
+            outer.Arguments[0] is { ArgumentKind: ArgumentKind.Explicit, Value: IInvocationOperation argument })
+        {
+            if (outer.TargetMethod.MethodKind != MethodKind.Ordinary || _emission?.IsInvocationElided(outer) != false ||
+                !AdmitReceiver(outer.Instance, out unorderedReceiver))
+            { return entry; }
+            leading = argument;
+        }
         if (returned is IConditionalOperation { WhenTrue: IInvocationOperation left, WhenFalse: IInvocationOperation right } choice &&
             EntryInput(choice.Condition) && SymbolEqualityComparer.Default.Equals(left.TargetMethod.ContainingType, right.TargetMethod.ContainingType))
         { leading = left; alternate = right; }
@@ -157,7 +166,27 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             _calls.HasNoTypeInitialization(owner) || _calls.TryTakeLeadingInitializer(owner) is not { } initializer)
         { return entry; }
         _initializedCallOwner = owner;
+        _expressions.UnorderedInitializerReceiver = unorderedReceiver;
         return _expressions.EmitOpaqueCall(returned, initializer, [], entry, null, IrOpaqueCallEffects.All).Continuation;
+
+        static bool AdmitReceiver(IOperation? receiver, out IFieldSymbol? unordered)
+        {
+            unordered = null;
+            if (receiver == null || receiver is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true } ||
+                receiver is IParameterReferenceOperation { Parameter.RefKind: RefKind.None, Type.IsReferenceType: true })
+            { return true; }
+            if (receiver is not IFieldReferenceOperation
+                {
+                    Field: { IsStatic: false, IsVolatile: false, RefKind: RefKind.None, Type.IsReferenceType: true } field,
+                    Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true }
+                })
+            { return false; }
+            // Reading this field has no effects, but a mutable receiver may
+            // have been read on either side of the implicit initializer.
+            if (!field.IsReadOnly)
+            { unordered = field.OriginalDefinition; }
+            return true;
+        }
 
         bool SelectsStorage(IInvocationOperation call)
         {
@@ -172,7 +201,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             if (!compilation.ContainsSyntaxTree(syntax.SyntaxTree))
             { return false; }
             var model = Host.CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree);
-            var value = SingleReturn(model.GetOperation(syntax, _cancellationToken));
+            var value = SingleExpression(model.GetOperation(syntax, _cancellationToken));
             return ReadsOwnStorage(value) ||
                 value is IConditionalOperation conditional && EntryInput(conditional.Condition) &&
                     ReadsOwnStorage(conditional.WhenTrue) && ReadsOwnStorage(conditional.WhenFalse);
@@ -183,9 +212,18 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(storage);
         }
 
-        static IOperation? SingleReturn(IOperation? body) =>
-            body is IMethodBodyOperation method && (method.BlockBody ?? method.ExpressionBody) is
-                { Operations.Length: 1 } block && block.Operations[0] is IReturnOperation result ? result.ReturnedValue : null;
+        static IOperation? SingleExpression(IOperation? body)
+        {
+            if (body is not IMethodBodyOperation method || (method.BlockBody ?? method.ExpressionBody) is not
+                { Operations.Length: 1 } block)
+            { return null; }
+            return block.Operations[0] switch
+            {
+                IReturnOperation result => result.ReturnedValue,
+                IExpressionStatementOperation statement => statement.Operation,
+                _ => null
+            };
+        }
 
         static bool EntryInput(IOperation value)
         {
