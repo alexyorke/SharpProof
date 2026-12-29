@@ -140,6 +140,12 @@ internal sealed class CalleeInitializationControlTests
     [TestCase("public static int State = 1;", "", "new Other(); return x", true)]
     [TestCase("[System.ThreadStatic] public static int State = 1;", "", "new Other(); return x", false)]
     [TestCase("public static readonly int State = 1;", "", "new Other(); return x", true)]
+    [TestCase(
+        "private static int State = Start(); private static int Start() { System.Console.WriteLine(); return 1; }",
+        "public int Value; public static Other Create(int x) => new Other { Value = x };",
+        "Other.Create(x).Value",
+        false
+    )]
     public async Task MemberAndImplicitConstructorInitializationIsPreserved(string field, string helper, string body, bool pure)
     {
         ArgumentNullException.ThrowIfNull(body);

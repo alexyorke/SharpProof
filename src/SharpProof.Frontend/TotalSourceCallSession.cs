@@ -654,7 +654,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         bool referenceArguments = false, bool exactTarget = false, bool readOnlyArguments = false,
         ImmutableArray<(int Ordinal, IrVarId Storage)> sharedReferences = default, bool awaited = false, bool detached = false,
         bool unknownInitializer = false, bool unexpanded = false, bool copyResult = false, bool opaqueTask = false,
-        bool chainedConstructor = false)
+        bool chainedConstructor = false, INamedTypeSymbol? initializedOwner = null)
     {
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -916,7 +916,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 method.MethodKind != MethodKind.Constructor)
         { return false; }
         var sameType = !caller.UncheckedTypeInitialization &&
-            SymbolEqualityComparer.Default.Equals(caller.Target.ContainingType, method.ContainingType);
+            (SymbolEqualityComparer.Default.Equals(caller.Target.ContainingType, method.ContainingType) ||
+                method.IsStatic && SymbolEqualityComparer.Default.Equals(initializedOwner, method.ContainingType));
         var mayInitialize = !sameType && !HasNoTypeInitialization(method.ContainingType);
         var coversInitializer = unexpanded && CSharpOperationSemantics.IsComputingFieldGetter(method);
         var beforeFieldInitInstance = mayInitialize && !unknownInitializer && !coversInitializer &&
@@ -1112,6 +1113,22 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return true;
     }
 
+    // Allocating the factory's own type need not touch static state. Require
+    // the compiler-generated constructor to do nothing beyond object..ctor.
+    // The caller still scans every expression in the object initializer.
+    internal bool IsStaticFreeConstruction(IMethodSymbol factory, IMethodSymbol constructor)
+    {
+        return UnknownInitializerCalls && OpaqueCalls &&
+            factory is { IsStatic: true, MethodKind: MethodKind.Ordinary } &&
+            constructor is { IsImplicitlyDeclared: true, Parameters.IsEmpty: true,
+                ContainingType: { TypeKind: TypeKind.Class, IsRecord: false, IsGenericType: false,
+                    BaseType.SpecialType: SpecialType.System_Object } type } &&
+            SymbolEqualityComparer.Default.Equals(factory.ContainingType, type) &&
+            SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _compilation.Assembly) &&
+            HasNoExplicitStaticConstructor(type) &&
+            CSharpOperationSemantics.IsDirectObjectConstructor(constructor, false, cancellationToken);
+    }
+
     internal bool HasNoBeforeFieldInitStaticAccess(IMethodSymbol method, SyntaxNode declaration, int depth = 0)
     {
         var definition = method.OriginalDefinition;
@@ -1171,6 +1188,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
 
         bool IsSafeOperation(IOperation node, SemanticModel model)
         {
+            if (node is IObjectCreationOperation { Constructor: { } constructor } &&
+                IsStaticFreeConstruction(method, constructor))
+            { return true; }
             var initializedType = node switch
             {
                 IFieldReferenceOperation { Field: { IsStatic: true, HasConstantValue: false } field } => field.ContainingType,
