@@ -17,16 +17,39 @@ using Program = SharpProof.Worker.Launcher.Program;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-[NonParallelizable]
+[Parallelizable(ParallelScope.Children)]
 public sealed class GoldenWorkerTests
 {
+    private static readonly ImmutableHashSet<string> s_consoleCapturingCases = ImmutableHashSet.Create(
+        StringComparer.Ordinal,
+        "publication-failure-phases",
+        "publication-runtime-protection"
+    );
+
     public static IEnumerable<string> Cases()
     {
-        return GoldenTest.Cases("worker");
+        return GoldenTest.Cases("worker").Where(static name => !s_consoleCapturingCases.Contains(name));
+    }
+
+    public static IEnumerable<string> ConsoleCapturingCases()
+    {
+        return GoldenTest.Cases("worker").Where(static name => s_consoleCapturingCases.Contains(name));
     }
 
     [TestCaseSource(nameof(Cases))]
-    public async Task WorkerOutcomesMatchGolden(string caseName)
+    public Task WorkerOutcomesMatchGolden(string caseName)
+    {
+        return RunGoldenCaseAsync(caseName);
+    }
+
+    [TestCaseSource(nameof(ConsoleCapturingCases))]
+    [NonParallelizable]
+    public Task ConsoleCapturingWorkerOutcomesMatchGolden(string caseName)
+    {
+        return RunGoldenCaseAsync(caseName);
+    }
+
+    private static async Task RunGoldenCaseAsync(string caseName)
     {
         ArgumentNullException.ThrowIfNull(caseName);
 
