@@ -676,7 +676,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var opaqueMethod = contractOnly && unexpanded && method.MethodKind == MethodKind.Ordinary;
         var opaqueConstructor = contractOnly && method.MethodKind == MethodKind.Constructor &&
             method.ContainingType.TypeKind == TypeKind.Class;
-        var opaqueCallable = opaqueMethod || opaqueConstructor || contractOnly && (unexpanded || unknownInitializer) &&
+        var opaqueCallable = opaqueMethod || opaqueConstructor || conversion || contractOnly && (unexpanded || unknownInitializer) &&
             method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet;
         var extension = opaqueMethod && instance != null && method.ContainingType.IsExtension;
         if (extension && (!UnknownInitializerCalls || method.IsAsync || method.IsExtern ||

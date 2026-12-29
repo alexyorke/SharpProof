@@ -966,6 +966,21 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("", "int i = 0; Box<int> b = i++; return i == 1;", "Proven")]
+    [TestCase("", "Box<int>.Count = 0; Box<int> b = 1; return Box<int>.Count == 0;", "Unknown")]
+    [TestCase("", "try { Box<int> b = 1; } catch { return false; } return true;", "Unknown")]
+    [TestCase("Contract.Requires(false);", "Box<int> b = 1; return true;", "Unknown")]
+    public async Task ConstructedConversionPreservesOperandEffectsAndCallerObligations(string requires, string body, string outcome)
+    {
+        var claim = await VerifyAsync(
+            "public readonly struct Box<T> { public static int Count; public static implicit operator Box<T>(T value) { "
+                + requires
+                + " Count++; return default; } } "
+                + Subject("", "", body)
+        );
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("", "int i = 0; B b = a[i++]; return i == 1;", "Proven")]
     [TestCase("", "B b = x; return b != null;", "Unknown")]
     [TestCase("", "x.N = 0; B b = x; return x.N == 0;", "Unknown")]

@@ -537,6 +537,23 @@ public sealed class BlockerCensusTests
         "(lowers exactly)"
     )]
     [TestCase(
+        """
+        public readonly record struct Failure(string Message);
+        public readonly struct Result<T>
+        {
+            public static implicit operator Result<T>(Failure error) => default;
+            public static implicit operator Result<T>(T value) => default;
+        }
+        public static async System.Threading.Tasks.Task<Result<T>> M<T>(Failure? error, System.Threading.Tasks.Task<T> task)
+        {
+            if (error.HasValue)
+                return error.Value;
+            return await task.ConfigureAwait(false);
+        }
+        """,
+        "(lowers exactly)"
+    )]
+    [TestCase(
         "public ref struct State { } public interface I<T> { T Read(ref State s, T x); } public static System.Guid? M(I<System.Guid> i, ref State s, System.Guid? x) => i.Read(ref s, x.GetValueOrDefault());",
         "(lowers exactly)"
     )]
