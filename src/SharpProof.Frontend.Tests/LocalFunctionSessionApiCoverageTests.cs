@@ -78,7 +78,7 @@ public sealed class LocalFunctionSessionApiCoverageTests
         var lambda = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
         var method = SourceBodyGraphs.BodySymbol(lambda, model, token)!;
         var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAnonymousFunction = true, Compilation = subject.Compilation };
-        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, anonymousContext: context);
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, standaloneContext: context);
         Assert.That(graph, Is.Not.Null);
 
         var lowering = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
