@@ -60,6 +60,7 @@ public sealed class CollectionInitializerTests
         "private static readonly " + Generic + "Dictionary<string, System.Func<int, int>> Steps = new() { { \"twice\", x => x * 2 } };"
     )]
     [TestCase("private static readonly " + Generic + "List<object> Gates = new() { new object(), \"name\", 3, null };")]
+    [TestCase("private static readonly " + Generic + "Dictionary<int, Key> Map = new() { { 1, new Key { Id = 2 } } };")]
     public async Task FreshCollectionsProvePurityButNotAllocation(string members)
     {
         ArgumentNullException.ThrowIfNull(members);
@@ -126,7 +127,12 @@ public sealed class CollectionInitializerTests
             + Generic
             + "Dictionary<string, int> Map = new() { [Name()] = 1 }; private static string Name() => \"a\";"
     )]
-    [TestCase("private static readonly " + Generic + "Dictionary<int, Key> Map = new() { { 1, new Key { Id = 2 } } };")]
+    [TestCase(
+        "private static readonly "
+            + Generic
+            + "Dictionary<int, Noisy> Map = new() { { 1, new Noisy { Id = 2 } } }; "
+            + "private sealed class Noisy { public int Id { get => 0; set { System.Console.WriteLine(); } } }"
+    )]
     [TestCase("private static readonly " + Generic + "List<int> Items = new(-1);")]
     [TestCase("private static readonly " + Generic + "List<int> Items = new(1 << 20);")]
     [TestCase("private static readonly " + Generic + "List<int> Items = new() { Capacity = 4 };")]
