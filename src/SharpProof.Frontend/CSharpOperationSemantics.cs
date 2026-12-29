@@ -69,7 +69,7 @@ internal static partial class CSharpOperationSemantics
 
     internal static IrTerm Literal(IrFactory factory, ITypeSymbol? type, object? value)
     {
-        if (value == null && (type == null || IsReferenceDomain(type)))
+        if (value == null && (type == null || IsReferenceDomain(type) || IsPointerType(type)))
         { return factory.Null(new RoslynTypeMapper(factory).GetTypeId(type)); }
         if (type?.SpecialType == SpecialType.System_String && value is string text)
         { return factory.String(text); }
