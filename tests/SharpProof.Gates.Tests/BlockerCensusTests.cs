@@ -1647,6 +1647,39 @@ public sealed class BlockerCensusTests
     }
 
     [Test]
+    public void FirstAwaitCanCallAFactoryReadingAnImplicitlyInitializedField()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System;
+            using System.Threading.Tasks;
+            public enum Mode { Normal, Special }
+            public static class Factory
+            {
+                private static readonly Guid Id = new Guid("b7729a58-aa8c-436e-81b2-d481950c71ff");
+                public static async Task<object> Create(uint key, Mode mode)
+                {
+                    await Task.Yield();
+                    return new { Id, key, mode };
+                }
+            }
+            public sealed class Wrapper
+            {
+                public static async Task<object> Get(uint key, Mode mode)
+                {
+                    var value = await Factory.Create(key, mode).ConfigureAwait(false);
+                    return value;
+                }
+            }
+            """
+        );
+        CompilationAssert.NoErrors(compilation);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
     public void AwaitedFactoryCanHaveAnUnrelatedStaticInitializer()
     {
         var (compilation, declaration) = Compile(

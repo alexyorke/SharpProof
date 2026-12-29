@@ -392,6 +392,20 @@ public sealed class AsyncMethodTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
+    [TestCase("[DoesNotThrow]")]
+    [TestCase("[EnforcePure]")]
+    public async Task FirstAwaitCannotHideImplicitInitializationFaultsOrEffects(string claim)
+    {
+        var result = await ResultAsync(
+            claim + " public static async Task<int> M(int key) => await Helper.Read(key); "
+                + "private static class Helper { private static readonly int N = int.Parse(System.Environment.MachineName); "
+                + "public static async Task<int> Read(int value) { await Task.Yield(); return N + value; } }",
+            requireTotal: true
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
     [TestCase("Task")]
     [TestCase("ValueTask")]
     public async Task AwaitedMethodsWithAnUnrelatedInitializerStillHaveUnknownEffects(string task)

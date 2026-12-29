@@ -1081,7 +1081,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                     _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null, contractOnly: true,
                         constructorInitializers: constructedReceiver != null, operands: operands, exactTarget: exactTarget,
                         readOnlyArguments: unknownConstructorReads, sharedReferences: unknownConstructorReads ? sharedArguments : default) ||
-                    _calls.MayRunUnknownInitializer(method.ContainingType) && (
+                    (_calls.MayRunUnknownInitializer(method.ContainingType) ||
+                        awaited && unexpanded && ReferenceEquals(invocation, _leadingAwaitedCall) &&
+                            _calls.TryTakeLeadingInitializer(method.ContainingType) != null) && (
                         constructedReceiver != null
                             ? opaqueConstructor && references == null && !awaited &&
                                 _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,

@@ -846,6 +846,42 @@ public sealed class AsyncLoweringTests
         }
     }
 
+    [TestCase("return await Helper.Read(key);", true)]
+    [TestCase("var item = await Helper.Read(key).ConfigureAwait(false); return item;", true)]
+    [TestCase("return await Helper.Read(1);", true)]
+    [TestCase("return await Helper.Read(values[0]);", false)]
+    [TestCase("values[0]++; return await Helper.Read(key);", false)]
+    [TestCase("try { return await Helper.Read(key); } catch { return 0; }", false)]
+    public void ALeadingAwaitCanIncludeImplicitInitialization(string body, bool admitted)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<int> Target(int key, int[] values) { " + body + " }",
+            """
+            public static class Helper
+            {
+                private static readonly int State = System.Environment.TickCount;
+                public static async System.Threading.Tasks.Task<int> Read(int key)
+                {
+                    await System.Threading.Tasks.Task.Yield();
+                    return State + key;
+                }
+            }
+            """,
+            admitsAsync: true,
+            admitsUnknownCalls: true
+        );
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var calls = OpaqueMembers(subject, lowering);
+            Assert.That(calls.Any(name => name.Contains("Read", StringComparison.Ordinal)), Is.True);
+            Assert.That(calls, Does.Contain("await"));
+            Assert.That(lowering.HasUncheckedStaticInitializer, Is.True);
+            Assert.That(lowering.SourceInitializationEffectsComplete, Is.False);
+        }
+    }
+
     [TestCase("Run")]
     [TestCase("Read")]
     public async Task APoolingBuilderIsAdmittedOnlyAtItsOwnRoot(string name)
