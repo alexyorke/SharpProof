@@ -84,7 +84,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     private TotalBodyValue? InlineSourceCall(IInvocationOperation invocation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (CSharpOperationSemantics.IsChainedConstructorCall(invocation, _context.Target))
+        if (CSharpOperationSemantics.IsChainedConstructorCall(invocation, _context.Target, _context))
         { return InlineChainedConstruction(invocation, block, depth); }
         if (InlineBclGuardCall(invocation, block, depth) is { } guard)
         { return guard; }
@@ -248,6 +248,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         bool Chained(IMethodSymbol target, int level)
         {
             if (target.MethodKind != MethodKind.Constructor || level >= 16)
+            { return false; }
+            if (CSharpOperationSemantics.IsPrimaryClassConstructor(target, cancellationToken))
             { return false; }
             if (target.IsImplicitlyDeclared && target.ContainingType.TypeKind == TypeKind.Class)
             {
@@ -570,6 +572,15 @@ internal sealed partial class RoslynTotalProgramLowerer
         var constructor = invocation.TargetMethod;
         var receiver = _preserveSourceCall == null ? _context.ReceiverValue() : null;
         var baseChain = !SymbolEqualityComparer.Default.Equals(constructor.ContainingType, _context.Target.ContainingType);
+        // Primary constructors have no ordinary constructor body graph.
+        // Keep their field captures, initializers and base call together at
+        // the same opaque boundary used for construction by new.
+        if (receiver != null && _expressions.AllowOpaqueCalls &&
+            CSharpOperationSemantics.IsPrimaryClassConstructor(constructor, _cancellationToken))
+        {
+            return InlineSourceMember(invocation, constructor, null, invocation.Arguments, block, depth,
+                constructedReceiver: () => receiver, opaqueConstructor: true);
+        }
         if (constructor.IsImplicitlyDeclared)
         {
             if (CSharpOperationSemantics.IsModeledStruct(constructor.ContainingType))
