@@ -683,7 +683,8 @@ public sealed class UnexpandedSourceCalleeTests
         "Unknown"
     )]
     [TestCase("S s", "int i = 0; try { Read(in s, i++); } catch { return i == 1; } return i == 1;", "Proven")]
-    [TestCase("S s", "int old = N; try { Read(in s); } catch { return N == old; } return true;", "Unknown")]
+    [TestCase("I s, int n", "int old = N; try { s.Read(in n); } catch { return N == old; } return true;", "Unknown")]
+    [TestCase("S s", "int old = N; try { Read(in s); } catch { return N == old; } return true;", "Proven")]
     [TestCase("S s", "int old = N; Read(in s); return N == old;", "Unknown")]
     [TestCase("S s", "int i = 0; Read(in s, i++); return i == 1;", "Proven")]
     public async Task UnknownReadOnlyCallsForgetExposedStorageAndEvaluateArgumentsOnce(string parameters, string body, string outcome)
