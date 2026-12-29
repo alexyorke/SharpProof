@@ -79,6 +79,10 @@ public sealed class StaticStateAndTypeInitializerSoundnessTests
     [TestCase(
         "public static int M(System.Action h) { Contract.Ensures(Contract.Result<int>() == 1); ExplicitInit.OnTick += h; return 1; }"
     )]
+    [TestCase(
+        "public static int M(BeforeInit c) { Contract.Requires(c != null); Contract.Ensures(Contract.Result<int>() == 1); _ = c.ReadsStatic(); return 1; }"
+    )]
+    [TestCase("public static int M(BeforeStruct s) { Contract.Ensures(Contract.Result<int>() == 1); _ = s.ReadsStatic(); return 1; }")]
     [TestCase("[EnforcePure] public static int M(int x) => NewStructuralAdmitted.Identity(x);")]
     [TestCase("[EnforcePure] public static int M(int x) => NewClosedAdmitted.Identity(x);")]
     public async Task SoundLoweringProvesIndependentClaims(string member)
@@ -91,9 +95,21 @@ public sealed class StaticStateAndTypeInitializerSoundnessTests
     }
 
     [TestCase(
-        "public static int M(BeforeInit c) { Contract.Requires(c != null); Contract.Ensures(Contract.Result<int>() == 1); _ = c.ReadsStatic(); return 1; }"
+        "public static int M(BeforeInit c, Box b) { Contract.Requires(c != null && b != null && b.Value == 1); Contract.Ensures(Contract.Result<int>() == 1); int before = b.Value; _ = c.ReadsStatic(); return before; }"
     )]
-    [TestCase("public static int M(BeforeStruct s) { Contract.Ensures(Contract.Result<int>() == 1); _ = s.ReadsStatic(); return 1; }")]
+    [TestCase(
+        "public static int M(BeforeStruct s, Box b) { Contract.Requires(b != null && b.Value == 1); Contract.Ensures(Contract.Result<int>() == 1); int before = b.Value; _ = s.ReadsStatic(); return before; }"
+    )]
+    [TestCase(
+        "public static int M(BeforeInit c, Box b) { Contract.Requires(c != null && b != null && b.Value == 1); Contract.Ensures(Contract.Result<int>() == 1); _ = c.ReadsStatic(); return b.Value; }"
+    )]
+    [TestCase(
+        "public static int M(BeforeStruct s, Box b) { Contract.Requires(b != null && b.Value == 1); Contract.Ensures(Contract.Result<int>() == 1); _ = s.ReadsStatic(); return b.Value; }"
+    )]
+    [TestCase("[EnforcePure] public static int M(BeforeInit c) => c == null ? 0 : c.ReadsStatic();")]
+    [TestCase("[DoesNotThrow] public static int M(BeforeInit c) => c == null ? 0 : c.ReadsStatic();")]
+    [TestCase("[EnforcePure] public static int M(BeforeStruct s) => s.ReadsStatic();")]
+    [TestCase("[DoesNotThrow] public static int M(BeforeStruct s) => s.ReadsStatic();")]
     [TestCase("[EnforcePure] public static int M(BeforeInit c) => c == null ? 0 : c.OpaqueBody();")]
     [TestCase("[DoesNotThrow] public static int M(BeforeInit c) => c == null ? 0 : c.OpaqueBody();")]
     [TestCase("[ZeroAllocations] public static int M(BeforeInit c) => c == null ? 0 : c.OpaqueBody();")]

@@ -501,6 +501,9 @@ internal static class TypeInitialization
                 case IInvocationOperation invocation when !immutableValues && constructor == null &&
                     DirectFactory(invocation) is { } created:
                     return Creation(created, owner, invocation.TargetMethod);
+                case IInvocationOperation invocation when !immutableValues && constructor == null &&
+                    DirectDelegateFactory(invocation, owner):
+                    return InitializationEffect.FreshValues;
                 case IInvocationOperation
                 {
                     Instance: null, Arguments.IsEmpty: true,
@@ -569,6 +572,33 @@ internal static class TypeInitialization
                 { return null; }
             }
             return creation;
+        }
+
+        // A source helper that only returns a closure delegate over its arguments
+        // allocates the closure and delegate without executing the lambda body.
+        private bool DirectDelegateFactory(IInvocationOperation invocation, INamedTypeSymbol owner)
+        {
+            var method = invocation.TargetMethod;
+            if (invocation.Instance != null || !method.IsStatic || method.MethodKind != MethodKind.Ordinary ||
+                method.IsAsync || method.IsAbstract || method.IsVirtual || method.IsExtern ||
+                method.RefKind != RefKind.None || !IsSource(method.ContainingType) ||
+                CSharpOperationSemantics.HasSynchronizedEntry(method) || method.DeclaringSyntaxReferences.Length != 1 ||
+                method.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not MethodDeclarationSyntax declaration)
+            { return false; }
+            if (!SymbolEqualityComparer.Default.Equals(method.ContainingType.OriginalDefinition, owner) &&
+                Classify(method.ContainingType) == InitializationEffect.Effectful)
+            { return false; }
+            foreach (var input in invocation.Arguments)
+            {
+                if (!Spend() || Argument(input, owner, constructor: null) == InitializationEffect.Effectful)
+                { return false; }
+            }
+            var expression = declaration.ExpressionBody?.Expression ??
+                (declaration.Body is { Statements.Count: 1 } body ? (body.Statements[0] as ReturnStatementSyntax)?.Expression : null);
+            var returned = expression == null ? null
+                : Host.CompilationModelProvider.GetSemanticModel(_compilation, declaration.SyntaxTree)
+                    .GetOperation(expression, cancellationToken);
+            return returned is IAnonymousFunctionOperation or IDelegateCreationOperation { Target: IAnonymousFunctionOperation };
         }
 
         private IFieldSymbol? AutoPropertyBackingField(IPropertySymbol property)
