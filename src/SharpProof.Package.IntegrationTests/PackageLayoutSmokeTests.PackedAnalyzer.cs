@@ -415,7 +415,7 @@ public sealed partial class PackageLayoutSmokeTests
         var aliasReference = root.GetProperty("portableReferences")
             .EnumerateArray()
             .Single(reference => reference.GetProperty("aliases").EnumerateArray().Any(alias => alias.GetString() == "probealias"));
-        Assert.That(aliasReference.GetProperty("assemblyOrModuleIdentity").GetString(), Does.Contain("NUnit.Framework").IgnoreCase);
+        Assert.That(aliasReference.GetProperty("assemblyOrModuleIdentity").GetString(), Does.Contain("SharpProof.CompilerProbe.TestAsset").IgnoreCase);
     }
 
     private static string TextChecksum(string value)
