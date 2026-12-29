@@ -108,14 +108,24 @@ public sealed class SourceConstructionCoverageTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("m.Line")]
+    [TestCase("p.Value")]
+    public async Task DirectConstructionPreservesTheReadonlyArgumentAndInitializesItsField(string read)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        var result = await ResultAsync(
+            "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); " +
+                "var m = new Mark(x); var p = new PlainInStruct(in m); return " + read + "; }"
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return new Box<int>(x).N; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return new Primary(x).Value; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 7); return new FloatInitializerImplicit().Value; }")]
     [TestCase(
         "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return new FloatInitializerDeclared(x).Value; }"
-    )]
-    [TestCase(
-        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); var m = new Mark(x); var p = new PlainInStruct(in m); return m.Line; }"
     )]
     [TestCase("[EnforcePure] public static object M(int x) { return new Box<int>(x); }")]
     [TestCase("[EnforcePure] public static object M(int x) { return new Primary(x); }")]
