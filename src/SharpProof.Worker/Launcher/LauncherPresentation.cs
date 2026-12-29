@@ -29,6 +29,8 @@ internal static partial class LauncherPresentation
             SharpProof.Worker.Protocol.WorkerClaimKind.Postcondition => "Postcondition",
             SharpProof.Worker.Protocol.WorkerClaimKind.Effect => "effect:" + EffectKind(claim.EffectContractKind),
             SharpProof.Worker.Protocol.WorkerClaimKind.CallPrecondition => "CallPrecondition",
+            SharpProof.Worker.Protocol.WorkerClaimKind.Equivalence =>
+                claim.Equivalence is { } equivalence ? "Equivalence:" + equivalence.EquivalenceId : "Equivalence",
             _ => throw new ArgumentOutOfRangeException(nameof(claim))
         };
     }
@@ -45,6 +47,10 @@ internal static partial class LauncherPresentation
         {
             SharpProof.Worker.Protocol.WorkerClaimKind.Postcondition => "postcondition of " + callable,
             SharpProof.Worker.Protocol.WorkerClaimKind.CallPrecondition => "call precondition in " + callable,
+            SharpProof.Worker.Protocol.WorkerClaimKind.Equivalence =>
+                claim.Equivalence is { } equivalence
+                    ? "equivalence '" + equivalence.EquivalenceId + "' between " + equivalence.PeerName + " and " + callable
+                    : "equivalence for " + callable,
             _ => ClaimKind(claim) + " claim for " + callable
         };
     }
