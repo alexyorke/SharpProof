@@ -50,10 +50,6 @@ public sealed class UnknownConstructorInStructLoweringTests
     [TestCase(Modeled + " public sealed class Box { public S F; }", "object Target(Box b) => new P(in b.F);")]
     [TestCase(Modeled, "object Target(S[] a) => new P(in a[0]);")]
     [TestCase(Modeled, "object Target(S s) { try { return new P(in s); } catch (System.Exception) { return null!; } }")]
-    [TestCase(
-        "public struct S { public int A; } public sealed class P : System.Exception { public P(ref S s) : base(\"m\") { s.A = 1; } }",
-        "object Target(S s) => new P(ref s);"
-    )]
     public void APlaceThatMayChangeKeepsTheRefusal(string declaration, string member)
     {
         ArgumentNullException.ThrowIfNull(declaration);

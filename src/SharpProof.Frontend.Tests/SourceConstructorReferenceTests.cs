@@ -23,6 +23,28 @@ public sealed class SourceConstructorReferenceTests
         }
         """;
 
+    [TestCase(
+        "public sealed class P : System.Exception { public P(ref int v) : base(\"m\") { v = 1; } }",
+        "object Target(int x) => new P(ref x);"
+    )]
+    [TestCase(
+        "public struct S { public int A; } public sealed class P : System.Exception { public P(ref S s) : base(\"m\") { s.A = 1; } }",
+        "object Target(S s) => new P(ref s);"
+    )]
+    public void AWritableParameterIsInvalidatedAfterTheCall(string declaration, string member)
+    {
+        using var subject = TypedProgramSubject.Create(member, declaration);
+        var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+
+        var parameter = subject.Context.Parameters.Single();
+        var block = result.Program.Blocks.Single(block => block.Instructions.OfType<IrCallInstruction>().Any());
+        var after = block.Instructions.SkipWhile(instruction => instruction is not IrCallInstruction).Skip(1).ToArray();
+        var unknowns = after.OfType<IrHavocInstruction>().SelectMany(havoc => havoc.Variables).ToHashSet();
+        Assert.That(after.OfType<IrAssignInstruction>().Any(assign => assign.Target == parameter.Current &&
+            assign.Value is IrVariableTerm value && unknowns.Contains(value.Variable)), Is.True);
+    }
+
     [TestCase("object Target(ref State<int> state) => new Failure(\"message\", ref state, false);")]
     [TestCase("void Target(ref State<int> state) => throw new Failure(fail: false, state: ref state, message: \"bad\");")]
     [TestCase("object Target(ref int state) => new Failure(ref state);")]
