@@ -106,7 +106,7 @@ public sealed class BranchingCompoundLoweringTests
     [TestCase("void Target(System.Action h) { handler += h; } static System.Action handler;")]
     [TestCase("void Target(Box b, System.Action h) { b.Handler += h; }")]
     [TestCase("void Target(Box b, System.Action h) { b.Property -= h; }")]
-    [TestCase("void Target(Box b, System.Action h) { b.Other += (System.Action)((dynamic)h).GetHandler(); }")]
+    [TestCase("void Target(Box b, System.Action h) { b.Other += (System.Action)((dynamic)h).GetHandler(ref h); }")]
     public void DelegateUpdatesRequireOrdinaryInstanceFields(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -226,8 +226,8 @@ public sealed class BranchingCompoundLoweringTests
         Assert.That(subject.Execute(lowering, [1, 0]).Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
     }
 
-    [TestCase("void Target(object x, bool h) { ((byte[])((dynamic)x).Read())[0] |= h ? (byte)4 : (byte)8; }")]
-    [TestCase("void Target(byte[] a, bool h) { a[(int)((dynamic)a).Read()] |= h ? (byte)4 : (byte)8; }")]
+    [TestCase("void Target(object x, bool h) { ((byte[])((dynamic)x).Read(ref x))[0] |= h ? (byte)4 : (byte)8; }")]
+    [TestCase("void Target(byte[] a, bool h) { a[(int)((dynamic)a).Read(ref a)] |= h ? (byte)4 : (byte)8; }")]
     public void BranchingByteArrayUpdateRejectsUnsupportedLocation(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
