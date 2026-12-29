@@ -14,14 +14,17 @@ internal sealed partial class TotalLoweringContext
     internal void PrepareCapturedReferences(ControlFlowGraph graph, TotalSourceCallSession? calls, CancellationToken cancellationToken)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
-        if (_forgottenReferences != null || CaptureOwner != null || Compilation == null ||
-            !FactsOf(graph).Original.Any(static operation => operation is IAnonymousFunctionOperation))
+        if (_forgottenReferences != null || CaptureOwner != null || Compilation == null)
+        { return; }
+        var original = FactsOf(graph).Original;
+        if (!original.Any(static operation => operation is IAnonymousFunctionOperation or
+                IMethodReferenceOperation { Method: { MethodKind: MethodKind.LocalFunction, IsStatic: false } }))
         { return; }
         var storage = OwnerCapturedStorage(null, calls);
         if (storage.IsDefault || ReferenceStorageUnreadAfterExposure(storage, null))
         { return; }
         _forgottenReferences = AnonymousFunctionCreation.ForgettableCapturedReferences(
-            Target, storage, Compilation, SpecializeSourceType, cancellationToken);
+            Target, storage, Compilation, SpecializeSourceType, original, cancellationToken);
     }
 
     internal bool ForgetsCapturedReferences => _forgottenReferences != null;
