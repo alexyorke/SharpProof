@@ -728,6 +728,18 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return rangeValue; }
         if (depth < 256 && operation is IUnaryOperation fromEndIndex && LowerFromEndIndex(fromEndIndex, block, depth) is { } indexValue)
         { return indexValue; }
+        if (depth < 256 && AllowOpaqueCalls && operation is IUnaryOperation
+            {
+                OperatorKind: UnaryOperatorKind.Plus or UnaryOperatorKind.Minus or UnaryOperatorKind.Not or UnaryOperatorKind.BitwiseNegation,
+                OperatorMethod: null, IsLifted: false, Type.TypeKind: TypeKind.Dynamic, Operand.Type.TypeKind: TypeKind.Dynamic
+            } dynamicUnary && _context.Compilation is { } runtime)
+        {
+            // Even unary plus can dispatch to user code when the operand is dynamic.
+            var value = LowerBodyValue(dynamicUnary.Operand, block, depth + 1);
+            return value.Classification.IsExact
+                ? EmitUnknownRuntimeCall(operation, value.Value, runtime.ObjectType, value.Continuation, "dynamic-unary")
+                : Approximate(operation, value.Continuation, value.Classification.Abstention);
+        }
         if (operation is ITypeOfOperation { Type: { } typeType } && CSharpOperationSemantics.IsReferenceDomain(typeType))
         {
             var loaded = _context.Temporary(_context.Type(typeType));
