@@ -305,6 +305,15 @@ internal static partial class CSharpOperationSemantics
         return allocates;
     }
 
+    internal static bool IsPrimaryClassConstructor(IMethodSymbol constructor, CancellationToken cancellationToken)
+    {
+        constructor = RepositoryParameterGuard.NotNull(constructor, nameof(constructor));
+        return constructor is { MethodKind: MethodKind.Constructor, ContainingType: { TypeKind: TypeKind.Class, IsRecord: false },
+            DeclaringSyntaxReferences.Length: 1 } &&
+            constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax
+                { ParameterList: not null };
+    }
+
     internal static bool IsPlainConstructor(IMethodSymbol constructor, CancellationToken cancellationToken, bool allowSourceBase = false)
     {
         constructor = RepositoryParameterGuard.NotNull(constructor, nameof(constructor));
@@ -319,6 +328,13 @@ internal static partial class CSharpOperationSemantics
             constructor.ContainingType is { TypeKind: TypeKind.Struct } && !IsModeledStruct(constructor.ContainingType))
         { return false; }
         var type = constructor.ContainingType;
+        // A secondary constructor delegates all initializers and base
+        // construction to the primary constructor on the same receiver.
+        if (includeInitializers && type is { TypeKind: TypeKind.Class, IsRecord: false } &&
+            ChainsToThis(constructor, cancellationToken) &&
+            type.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax(cancellationToken) is
+                Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax { ParameterList: not null }))
+        { return true; }
         if (type.IsRecord &&
             (constructor.IsImplicitlyDeclared || type.BaseType?.SpecialType != SpecialType.System_Object ||
              !HasSourceBaseChain(type, cancellationToken) || ChainsToThis(constructor, cancellationToken) ||
@@ -477,15 +493,14 @@ internal static partial class CSharpOperationSemantics
                 constructor.ContainingType.InstanceConstructors.All(static other => !other.Parameters.IsEmpty || other.IsImplicitlyDeclared)));
     }
 
-    internal static bool IsChainedConstructorCall(IInvocationOperation invocation, IMethodSymbol owner)
+    internal static bool IsChainedConstructorCall(IInvocationOperation invocation, IMethodSymbol owner, TotalLoweringContext? context = null)
     {
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
         owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
-        return invocation is
-        {
-            TargetMethod.MethodKind: MethodKind.Constructor,
-            Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
-        } && owner.MethodKind == MethodKind.Constructor &&
+        // Roslyn saves this before evaluating a branching initializer argument.
+        return invocation.TargetMethod.MethodKind == MethodKind.Constructor && owner.MethodKind == MethodKind.Constructor &&
+            (invocation.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } ||
+                invocation.Instance is IFlowCaptureReferenceOperation capture && context?.IsThisCapture(capture.Id) == true) &&
             (SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType, owner.ContainingType) ||
                 IsSourceBaseConstructorCall(invocation.TargetMethod, owner.ContainingType));
     }

@@ -2111,6 +2111,29 @@ public sealed class BlockerCensusTests
         Assert.That(CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(symbol), Is.EqualTo(admitted));
     }
 
+    [TestCase("public class C(int n) { public C() : this(3) { } public int Value = n; }")]
+    [TestCase("public class C(string msg, System.Exception? inner) : System.Exception(msg, inner) { public C(string msg) : this(msg, null) { } }")]
+    [TestCase("public class Parent(string value) { } public class C(string text) : Parent(text) { public C() : this(string.Empty) { } }")]
+    [TestCase("public class C<T>(string s, System.StringComparison kind, System.Func<T, int> f) { public C(string s, System.Func<T, int> f) : this(s, System.StringComparison.Ordinal, f) { } }")]
+    [TestCase("public class C(int n) { int v = n; public C() : this(true) { v = 3; } public C(bool b) : this(b ? 1 : 2) { } }")]
+    public void SecondaryClassConstructorsLowerWithThePrimaryCall(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var compilation = CSharpCompilation.Create(
+            "primary",
+            [CSharpSyntaxTree.ParseText(source, cancellationToken: token)],
+            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
+        );
+        var constructors = BlockerCensus.NonMethodEntries(compilation, token).Where(static entry => entry.Kind == "constructor").ToArray();
+        Assert.That(constructors, Is.Not.Empty);
+        foreach (var constructor in constructors)
+        {
+            Assert.That(constructor.Labels, Is.EqualTo(ExactRow), string.Join(", ", constructor.Labels));
+        }
+    }
+
     [Test]
     public void ARecordConstructorWithOnlyItsOwnBodyLowersExactly()
     {
