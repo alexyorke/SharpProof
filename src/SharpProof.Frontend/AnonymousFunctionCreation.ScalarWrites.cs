@@ -6,8 +6,20 @@ internal static partial class AnonymousFunctionCreation
 {
     private static bool IsScalarLambdaWrite(IOperation use, ISymbol variable, IOperation body)
     {
-        if (!CSharpOperationSemantics.IsScalar(variable is ILocalSymbol local ? local.Type : ((IParameterSymbol)variable).Type) ||
-            use.Syntax.Parent is RefExpressionSyntax || !IsDirectWrite(use))
+        return CSharpOperationSemantics.IsScalar(variable is ILocalSymbol local ? local.Type : ((IParameterSymbol)variable).Type) &&
+            IsDirectLambdaWrite(use, body);
+    }
+
+    private static bool IsForgettableReferenceLambdaWrite(IOperation use, ISymbol variable, IOperation body)
+    {
+        var type = variable is ILocalSymbol local ? local.Type : ((IParameterSymbol)variable).Type;
+        return !CSharpOperationSemantics.IsScalar(type) && type.SpecialType != SpecialType.System_String &&
+            IsDirectLambdaWrite(use, body);
+    }
+
+    private static bool IsDirectLambdaWrite(IOperation use, IOperation body)
+    {
+        if (use.Syntax.Parent is RefExpressionSyntax || !IsDirectWrite(use))
         { return false; }
         for (var parent = use.Parent; parent != null && !ReferenceEquals(parent, body); parent = parent.Parent)
         {
