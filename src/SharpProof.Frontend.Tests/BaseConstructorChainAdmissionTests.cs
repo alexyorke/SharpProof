@@ -385,6 +385,51 @@ public sealed class BaseConstructorChainAdmissionTests
         Assert.That(fields[outer], Is.EqualTo(10));
     }
 
+    [TestCase("class", true, true, true)]
+    [TestCase("record", true, true, true)]
+    [TestCase("record", false, true, false)]
+    [TestCase("class", true, false, false)]
+    public async Task OnlyALeadingFieldInitializerCanRetainAnUnknownStaticInitialization(
+        string kind, bool first, bool allowUnknown, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            $$"""
+            public static class Source { public static readonly int Number = System.Console.Read(); }
+            public sealed {{kind}} Item {
+                {{(first ? "" : "private int _earlier = System.Console.Read();")}}
+                private int _value = Source.Number;
+                public Item() { }
+            }
+            """
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        var type = subject.Compilation.GetTypeByMetadataName("Item")!;
+        var constructor = type.InstanceConstructors.Single(static member => member.Parameters.IsEmpty);
+        var syntax = await constructor.DeclaringSyntaxReferences.Single().GetSyntaxAsync(token);
+        var model = subject.Compilation.GetSemanticModel(syntax.SyntaxTree);
+        var graph = SourceBodyGraphs.CreateGraph(syntax, constructor, model, token)!;
+        var context = new TotalLoweringContext(subject.Factory, constructor) { AdmitsUnknownInitializerCalls = allowUnknown };
+        context.ModelReceiver();
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (!admitted)
+        { return; }
+
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        var read = instructions.OfType<IrHavocInstruction>().Single(havoc => IrOperationSites.ReadsStaticField(subject.Factory, havoc.Operation));
+        var store = instructions.OfType<IrWriteInstruction>().Single(static write => write.IsFieldStore);
+        Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+        Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(instructions.OfType<IrThrowInstruction>().Single().ExceptionKind, Is.EqualTo(IrExceptionKind.Unknown));
+        Assert.That(read.Id.Value, Is.GreaterThan(call.Id.Value));
+        Assert.That(store.Id.Value, Is.GreaterThan(read.Id.Value));
+    }
+
     private static readonly CSharpCompilation Compilation = CSharpCompilation.Create(
         "Chains",
         [CSharpSyntaxTree.ParseText(Source, new CSharpParseOptions(LanguageVersion.CSharp12))],

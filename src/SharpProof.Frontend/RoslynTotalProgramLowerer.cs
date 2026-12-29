@@ -100,6 +100,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             current = expression;
             break;
         }
+        return LeadingStaticRead(current);
+    }
+
+    private static IFieldReferenceOperation? LeadingStaticRead(IOperation? current)
+    {
         while (current != null)
         {
             if (current is IFieldReferenceOperation { Field.IsStatic: true } field)

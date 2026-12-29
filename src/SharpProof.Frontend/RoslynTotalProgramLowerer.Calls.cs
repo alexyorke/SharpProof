@@ -746,6 +746,10 @@ internal sealed partial class RoslynTotalProgramLowerer
         { throw new RegionIncompleteException(detail: "field initializer receiver"); }
         if (target.ContainingType.TypeKind == TypeKind.Struct)
         { StoreConstructionDefaults(target.ContainingType, receiver, body, entry); }
+        // Instance initializers run before the base call and constructor body.
+        // Only the first initializer of a root class constructor can lead.
+        else if (_calls?.UnknownInitializerCalls == true)
+        { _expressions.LeadingStaticField = LeadingStaticRead(initializers[0].Value); }
         return StoreConstructionInitializers(initializers, receiver, entry, 0, _expressions.FreshReceiver);
     }
 
