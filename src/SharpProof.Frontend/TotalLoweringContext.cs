@@ -357,7 +357,7 @@ internal sealed partial class TotalLoweringContext
     internal bool MutatesOwnReceiver => CopiesReceiver && Receiver != null && !Target.IsStatic && !Target.IsReadOnly &&
         Target.MethodKind != MethodKind.Constructor && CSharpOperationSemantics.IsMutableModeledStruct(Target.ContainingType);
 
-    private ImmutableArray<TotalInputBinding> _captureInputs = [];
+    internal ImmutableArray<TotalInputBinding> CaptureInputs { get; private set; } = [];
 
     internal void ModelCaptureInputs(IMethodSymbol owner, ImmutableArray<ISymbol> captures)
     {
@@ -378,14 +378,14 @@ internal sealed partial class TotalLoweringContext
                 Factory.CreateVariable(OldName(inputs.Count), type)));
         }
         CaptureOwner = frame;
-        _captureInputs = inputs.MoveToImmutable();
+        CaptureInputs = inputs.MoveToImmutable();
     }
 
     internal ImmutableArray<TotalInputBinding> Inputs
     {
         get
         {
-            var count = Parameters.Length + (Receiver == null ? 0 : 1) + _captureInputs.Length;
+            var count = Parameters.Length + (Receiver == null ? 0 : 1) + CaptureInputs.Length;
             if (count == 0)
             { return []; }
             var inputs = ImmutableArray.CreateBuilder<TotalInputBinding>(count);
@@ -393,7 +393,7 @@ internal sealed partial class TotalLoweringContext
             { inputs.Add(Parameters[index].Input); }
             if (Receiver != null)
             { inputs.Add(Receiver); }
-            inputs.AddRange(_captureInputs);
+            inputs.AddRange(CaptureInputs);
             return inputs.MoveToImmutable();
         }
     }
@@ -621,7 +621,7 @@ internal sealed partial class TotalLoweringContext
     }
 
     internal bool HasAnyForgottenCells =>
-        _capturedScalarStorage is { Count: > 0 } ||
+        !CaptureInputs.IsEmpty || _capturedScalarStorage is { Count: > 0 } ||
         _forgottenReferences is { Count: > 0 } ||
         CaptureOwner?.HasAnyForgottenCells == true;
 
