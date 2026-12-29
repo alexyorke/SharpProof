@@ -143,7 +143,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             SourceOperator = InlineSourceOperator,
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
             UnknownStaticInitializer = type => _calls?.TryTakeUnknownInitializer(type),
-            LeadingInitialization = _context.Target.IsAsync ? null : LeadingInitialization(LeadingOperation(graph)),
+            // Constructions keep the ordinary-path rule; only a static access leads here.
+            LeadingInitialization = _context.Target.IsAsync ? null : LeadingInitialization(LeadingOperation(graph)) as IMemberReferenceOperation,
             AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
             RootBody = IsRootBody,
             InConstructionInitializer = InConstructionInitializer,

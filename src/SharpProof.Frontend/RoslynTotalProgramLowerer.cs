@@ -84,8 +84,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private IInvocationOperation? _leadingAwaitedCall;
 
     // A beforefieldinit initializer can run at any point up to the first
-    // access. Only move its unknown effects to the first observable evaluation.
-    // This runs outside protected regions and inlined callees.
+    // access. Only move its unknown effects to the first observable evaluation,
+    // outside any protected region and inlined callees.
     private IOperation? LeadingOperation(ControlFlowGraph graph)
     {
         if (_calls?.UnknownInitializerCalls != true || !IsRootBody() ||
