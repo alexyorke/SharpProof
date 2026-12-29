@@ -1555,6 +1555,35 @@ public sealed class BlockerCensusTests
     }
 
     [Test]
+    public void AwaitedGenericTupleCanWidenAResponseToItsBaseType()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System;
+            using System.Threading.Tasks;
+            public class Model { }
+            public sealed class Response : Model { }
+            public class Wrapper
+            {
+                private async Task<(T Result, string Error)> Try<T>(Func<Task<T>> get, bool report = true)
+                {
+                    try { return (await get(), default); }
+                    catch (Exception error) { return (default, error.Message); }
+                }
+                public async Task<(Model Value, string Error)> Get(Task<Response> source)
+                {
+                    return await Try(async () => await source);
+                }
+            }
+            """
+        );
+        CompilationAssert.NoErrors(compilation);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
     public void ExplicitDelegateCopiesCanWrapAnAsyncCallback()
     {
         var (compilation, declaration) = Compile(
@@ -1664,6 +1693,69 @@ public sealed class BlockerCensusTests
                         await Task.Yield();
                         return new[] { new Response { Value = items[0] } };
                     }
+                }
+            }
+            """
+        );
+        CompilationAssert.NoErrors(compilation);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
+    public void AwaitedLocalReadsValueBindingsUpdatedInItsCaller()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System.Threading.Tasks;
+            public sealed class Result
+            {
+                public int Value { get; set; }
+                private static void Advance(ref int position) => position++;
+                public static async ValueTask<Result[]> Get(int position)
+                {
+                    Advance(ref position);
+                    int offset = 1;
+                    return await Read().ConfigureAwait(false);
+                    async ValueTask<Result[]> Read()
+                    {
+                        await Task.Yield();
+                        return new[] { new Result { Value = position + offset } };
+                    }
+                }
+            }
+            """
+        );
+        CompilationAssert.NoErrors(compilation);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
+    public void FirstAwaitCanCallAFactoryReadingAnImplicitlyInitializedField()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System;
+            using System.Threading.Tasks;
+            public enum Mode { Normal, Special }
+            public static class Factory
+            {
+                private static readonly Guid Id = new Guid("b7729a58-aa8c-436e-81b2-d481950c71ff");
+                public static async Task<object> Create(uint key, Mode mode)
+                {
+                    await Task.Yield();
+                    return new { Id, key, mode };
+                }
+            }
+            public sealed class Wrapper
+            {
+                public static async Task<object> Get(uint key, Mode mode)
+                {
+                    var value = await Factory.Create(key, mode).ConfigureAwait(false);
+                    return value;
                 }
             }
             """
