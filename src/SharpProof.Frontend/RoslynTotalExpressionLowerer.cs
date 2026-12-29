@@ -530,33 +530,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IObjectCreationOperation exceptionCreation &&
             CSharpOperationSemantics.IsCoreExceptionCreation(exceptionCreation))
         { return LowerExceptionCreation(operation, exceptionCreation, block, depth); }
-        if (depth < 256 && operation is IDelegateCreationOperation capturedDelegate && RootClosure?.Matches(capturedDelegate) == true)
-        {
-            if (_context.OwnerCapturedStorage(Spend, Calls).IsDefault)
-            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
-            return RootClosureFrame is { } frame ? AllocateCapturedDelegate(operation, frame, block) : AllocateValue(operation, block);
-        }
-        if (depth < 256 && operation is IDelegateCreationOperation lambdaCreation &&
-            AnonymousFunctionCreation.Captures(lambdaCreation, _context.Compilation, default, out var newShape, out var writesCaptures, out var unreadWrites) is { } captures)
-        {
-            var storage = _context.OwnerCapturedStorage(Spend, Calls);
-            if (storage.IsDefault ||
-                !unreadWrites.IsEmpty && !_context.StorageUnreadAfterExposure(unreadWrites, storage, Spend) ||
-                captures && !AdmitsCapturedStorage(storage) && !_context.ForgetsCapturedReferences &&
-                !_context.ReferenceStorageUnreadAfterExposure(storage, Spend) &&
-                (writesCaptures || newShape || !AnonymousFunctionCreation.IsUnexposedImmediateReturn(lambdaCreation, _context.Target, Spend, default)))
-            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
-            return LowerAnonymousFunctionCreation(operation, lambdaCreation, captures, block);
-        }
-        if (depth < 256 && operation is IDelegateCreationOperation localGroup && _context.CaptureOwner == null &&
-            AnonymousFunctionCreation.LocalFunctionGroupCaptures(localGroup, _context.Target, _context.Compilation,
-                () => Spend?.Invoke(), default) is { } localCaptures)
-        {
-            var storage = _context.OwnerCapturedStorage(Spend, Calls);
-            return storage.IsDefault || localCaptures && !AdmitsCapturedStorage(storage) && !_context.ForgetsCapturedReferences
-                ? Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind)
-                : LowerAnonymousFunctionCreation(operation, localGroup, localCaptures, block, "method-group");
-        }
+        if (depth < 256 && operation is IDelegateCreationOperation delegateOperation &&
+            TryLowerDelegateCreation(operation, delegateOperation, block, depth) is { } loweredDelegate)
+        { return loweredDelegate; }
         if (depth < 256 && (AllowOpaqueCalls || ShadowCallSkeleton) && operation is IConversionOperation tree &&
             AnonymousFunctionCreation.Captures(tree, _context.Compilation, default) is { } treeCaptures)
         {
@@ -570,35 +546,6 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
             }
             return LowerExpressionTree(tree, block);
-        }
-        if (depth < 256 && operation is IDelegateCreationOperation extensionGroup &&
-            CSharpOperationSemantics.ClosedExtensionReceiver(extensionGroup, _context.Compilation) is { } extensionReceiver &&
-            DelegateBinding?.Invoke(((IMethodReferenceOperation)extensionGroup.Target).Method) == true)
-        {
-            var receiver = LowerBodyValue(extensionReceiver, block, depth + 1);
-            if (!receiver.Classification.IsExact)
-            { return Approximate(operation, receiver.Continuation, receiver.Classification.Abstention); }
-            return CSharpOperationSemantics.DelegateValueIsErased(extensionGroup, _context.Compilation)
-                ? new(_factory.Null(_context.Type(operation.Type)), receiver.Continuation, receiver.Classification)
-                : AllocateCapturedDelegate(operation, receiver.Value, receiver.Continuation);
-        }
-        if (depth < 256 && operation is IDelegateCreationOperation delegateCreation &&
-            (CSharpOperationSemantics.IsExplicitDelegateCreation(delegateCreation) ||
-                CSharpOperationSemantics.IsInstanceMethodGroupConversion(delegateCreation) ||
-                CSharpOperationSemantics.IsDispatchedMethodGroupConversion(delegateCreation) ||
-                delegateCreation is { Type.TypeKind: TypeKind.Delegate, Syntax: Microsoft.CodeAnalysis.CSharp.Syntax.BaseObjectCreationExpressionSyntax } &&
-                    SymbolEqualityComparer.Default.Equals(delegateCreation.Type, delegateCreation.Target.Type)))
-        { return LowerExplicitDelegateCreation(operation, delegateCreation, block, depth); }
-        if (depth < 256 && operation is IDelegateCreationOperation methodGroup &&
-            CSharpOperationSemantics.IsStaticMethodGroupConversion(methodGroup) &&
-            ((IMethodReferenceOperation)methodGroup.Target).Method is var groupMethod &&
-            groupMethod.ContainingType is var groupOwner)
-        {
-            if (!groupMethod.IsAbstract && !groupMethod.IsVirtual &&
-                (groupOwner.StaticConstructors.Length == 0 || !ShadowCallSkeleton && TypeInitializationFree?.Invoke(groupOwner) == true))
-            { return LowerAnonymousFunctionCreation(operation, methodGroup, captures: false, block, "method-group"); }
-            if (AllowOpaqueCalls && !ShadowCallSkeleton)
-            { return LowerInitializingMethodGroup(operation, methodGroup, block); }
         }
         return null;
     }

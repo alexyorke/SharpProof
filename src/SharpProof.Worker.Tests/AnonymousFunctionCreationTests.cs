@@ -205,11 +205,22 @@ public sealed class AnonymousFunctionCreationTests
     }
 
     [Test]
-    public async Task CapturingLambdaStillRefusesOwnerReferenceStorage()
+    public async Task CapturingLambdaWithReadOnlyLocalFunctionProvesPure()
     {
         var result = await ResultAsync(
             "public static class C { [EnforcePure] public static int M(int[] a) { "
                 + "int Local() => a.Length; System.Func<int> f = () => a.Length; return Local() + a.Length; } }"
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task CapturingLambdaStillRefusesWritingLocalOverOwnerReferenceStorage()
+    {
+        var result = await ResultAsync(
+            "public static class C { [EnforcePure] public static int M(int[] a) { "
+                + "int Local() { a = null; return 0; } System.Func<int> f = () => a.Length; return Local() + a.Length; } }"
         );
 
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());

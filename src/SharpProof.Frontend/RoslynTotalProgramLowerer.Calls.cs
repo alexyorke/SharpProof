@@ -1311,6 +1311,12 @@ internal sealed partial class RoslynTotalProgramLowerer
                 IBinaryOperation or IUnaryOperation or IConversionOperation { IsTryCast: false } => true,
                 _ => false
             };
+        var leadingBeforeFieldInitCall = constructedReceiver == null &&
+            method.MethodKind == MethodKind.Ordinary &&
+            (awaited ? ReferenceEquals(invocation, _leadingAwaitedCall) : ReferenceEquals(invocation, _expressions.LeadingInitialization)) &&
+            !IsWithinCallerTypeInitialization(method.ContainingType) &&
+            _calls?.MayRunLeadingCallInitializer(method.ContainingType) == true;
+        var usedUnknownInitializer = false;
         var poolMark = _calls?.ExpansionMark() ?? 0;
         using (expansionFailed ? default : _calls?.ChargeCallee() ?? default)
         {
@@ -1328,10 +1334,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                     _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null, contractOnly: true,
                         constructorInitializers: constructedReceiver != null, operands: operands, exactTarget: exactTarget,
                         readOnlyArguments: unknownConstructorReads, sharedReferences: unknownConstructorReads ? sharedArguments : default) ||
-                    (_calls.MayRunUnknownInitializer(method.ContainingType) ||
+                    (usedUnknownInitializer = _calls.MayRunUnknownInitializer(method.ContainingType) ||
                         opaqueConstructor && invocation is IObjectCreationOperation creation && MayConstructWithUnknownInitializer(creation, method) ||
-                        awaited && unexpanded && ReferenceEquals(invocation, _leadingAwaitedCall) &&
-                            _calls.TryTakeLeadingInitializer(method.ContainingType) != null) && (
+                        leadingBeforeFieldInitCall) && (
                         constructedReceiver != null
                             ? opaqueConstructor && references == null && !awaited &&
                                 _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
@@ -1628,12 +1633,12 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (graph == null)
         {
             var exposed = CombineExposedOutputs(references, readOnly, mutatedReceiver);
-            if (!exposed.IsEmpty && (protectedOutputs || unexpanded && (protectedInputs || mutatedReceiver != null && !OutsideProtectedRegions())))
+            if (!exposed.IsEmpty && (protectedOutputs || (unexpanded || usedUnknownInitializer) && (protectedInputs || mutatedReceiver != null && !OutsideProtectedRegions())))
             {
                 return _expressions.EmitOpaqueCall(invocation, method, arguments, block, null, IrOpaqueCallEffects.All,
                     exposedOutputs: exposed);
             }
-            if ((unexpanded || unknownConstructorReads) && !exposed.IsEmpty)
+            if ((unexpanded || unknownConstructorReads || usedUnknownInitializer) && !exposed.IsEmpty)
             {
                 var called = Opaque();
                 _expressions.ForgetOutputs(invocation, called.Continuation, exposed);

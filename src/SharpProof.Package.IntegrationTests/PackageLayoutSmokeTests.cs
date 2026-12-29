@@ -18,9 +18,26 @@ using SharpProof.Worker;
 namespace SharpProof.Package.Test;
 
 [TestFixture]
-[NonParallelizable]
+[Parallelizable(ParallelScope.Children)]
 public sealed partial class PackageLayoutSmokeTests
 {
+    [OneTimeSetUp]
+    public async Task PreWarmSharedPackageCacheAsync()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(PackagedProductFeed.PackageSourceEnvironmentVariable)))
+        {
+            return;
+        }
+
+        var feed = await PackagedProductFeed.GetAsync();
+        using var workspace = PackageWorkspace.Create();
+        await workspace.WriteFrameworkConsumerAsync(feed.Version, "net8.0");
+        await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
+        await workspace.WriteFrameworkConsumerAsync(feed.Version, "netstandard2.0");
+        await BuildOkAsync(RestoreConsumerAsync(workspace, feed, includeNetStandardFrameworkPackages: true));
+        await workspace.WriteFrameworkConsumerAsync(feed.Version, "net472");
+        await BuildOkAsync(RestoreConsumerAsync(workspace, feed, includeNet472ReferenceAssemblies: true));
+    }
     private static readonly string[] s_nativeResourceMetricNames = ["LoopBodyEntries", "ArrayAllocations", "AllocatedElements"];
 
     internal static void DisposeSharedPackageCache()
