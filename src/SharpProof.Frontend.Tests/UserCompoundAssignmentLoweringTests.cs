@@ -16,6 +16,8 @@ public sealed class UserCompoundAssignmentLoweringTests
         + "public readonly struct In { public readonly int V; public In(int v) { V = v; } "
         + "public static In operator +(in In a, int b) => new In(a.V + b); "
         + "public static int operator -(in In a) => -a.V; "
+        + "public static bool operator <(In a, In b) => a.V < 3 / b.V; "
+        + "public static bool operator >(In a, In b) => a.V > b.V; "
         + "public static bool operator ==(in In a, in In b) => a.V == b.V; "
         + "public static bool operator !=(in In a, in In b) => a.V != b.V; } "
         + "public readonly struct Widened { public readonly int V; public Widened(int v) { V = v; } "
@@ -41,6 +43,12 @@ public sealed class UserCompoundAssignmentLoweringTests
     [TestCase("int Target(int x) { return new In(x) != new In(3) ? 1 : 0; }")]
     [TestCase("int Target(int x) { var i = new In(x); return i == (i = new In(7)) ? 1 : 0; }")]
     [TestCase("int Target(int x) { var i = new In(x); return (i + (i = new In(7)).V).V; }")]
+    [TestCase("int Target(int x) { In? a = x > 0 ? new In(x) : null; In? b = x < 0 ? null : new In(3); return a == b ? 1 : 0; }")]
+    [TestCase("int Target(int x) { In? a = x > 0 ? new In(x) : null; In? b = x < 0 ? null : new In(3); return a != b ? 1 : 0; }")]
+    [TestCase("int Target(int x) { In? a = x > 0 ? new In(x) : null; return a == (a = new In(3)) ? 1 : 0; }")]
+    [TestCase("int Target(int x) { In? a = null; In? b = new In(0); return a < b ? 1 : 0; }")]
+    [TestCase("int Target(int x) { In? a = null; In? b = null; if (a > (b = new In(x))) return -1; return b.Value.V; }")]
+    [TestCase("int Target(int x) { In? a = new In(x); In? b = new In(2); return a > b ? 1 : 0; }")]
     public void ASourceOperatorReplaysAsCompiled(string members)
     {
         ArgumentNullException.ThrowIfNull(members);
@@ -55,6 +63,19 @@ public sealed class UserCompoundAssignmentLoweringTests
             Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger((int)subject.Invoke([argument])!)));
         }
+    }
+
+    [Test]
+    public void ALiftedComparisonCanThrowWhenBothOperandsArePresent()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "bool Target(int x) { In? a = new In(1); In? b = new In(x); return a < b; }",
+            Types
+        );
+        var lowering = subject.LowerSourceCalls();
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(subject.Execute(lowering, [0]).Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
     }
 
     [Test]
