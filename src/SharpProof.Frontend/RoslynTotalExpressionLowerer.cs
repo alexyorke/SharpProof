@@ -630,12 +630,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 Operand: ILiteralOperation { ConstantValue: { HasValue: true, Value: null } }
             } && _context.IsJaggedResult(operation.Type))
         { return new(_factory.Null(_context.Type(operation.Type)), block, FrontendSubsetClassification.Exact); }
-        if (depth < 256 && _context.ReturnsDynamicReference && operation is IConversionOperation
+        if (depth < 256 && operation is IConversionOperation
             {
                 IsImplicit: true, IsTryCast: false, OperatorMethod: null,
                 Conversion: { Exists: true, IsUserDefined: false }, Type.TypeKind: TypeKind.Dynamic,
                 Operand: ILiteralOperation { ConstantValue: { HasValue: true, Value: null } }
-            })
+            } && _context.AcceptsDynamicResult)
         { return new(_factory.Null(_factory.ObjectType), block, FrontendSubsetClassification.Exact); }
         if (depth < 256 && (AllowObjectWidening || AllowOpaqueCalls) && operation is IConversionOperation
             {
@@ -643,8 +643,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 Operand.Type.TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Delegate or TypeKind.Array
             } widening &&
             (widening.Type?.SpecialType == SpecialType.System_Object && widening.Conversion.IsReference ||
-                (_context.ReturnsDynamicReference || _context.AdmitsDynamicCommand && widening.Operand.Type?.SpecialType == SpecialType.System_Object) &&
                 widening is { IsImplicit: true, Type.TypeKind: TypeKind.Dynamic } &&
+                (_context.AcceptsDynamicResult || _context.AdmitsDynamicCommand && widening.Operand.Type?.SpecialType == SpecialType.System_Object) &&
                 (widening.Conversion.IsReference || widening.Conversion.IsIdentity)))
         {
             var operand = LowerBodyValue(widening.Operand, block, depth + 1);
@@ -657,8 +657,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IConversionOperation
             {
                 IsTryCast: false, OperatorMethod: null, Conversion.IsIdentity: true, Type.SpecialType: SpecialType.System_Object,
-                Operand: IParameterReferenceOperation { Parameter: { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } } dynamicArgument
-            } && _context.OwnsParameter(dynamicArgument.Parameter))
+                Operand: IParameterReferenceOperation { Parameter.Type.TypeKind: TypeKind.Dynamic } dynamicArgument
+            } && (dynamicArgument.Parameter.RefKind == RefKind.None && _context.OwnsParameter(dynamicArgument.Parameter) ||
+                _context.IsDynamicOutput(dynamicArgument.Parameter)))
         { return LowerBodyValue(dynamicArgument, block, depth + 1); }
         if (depth < 256 && (AllowObjectWidening || AllowOpaqueCalls) && operation is IConversionOperation upcast &&
             (IsDirectJaggedReturn(upcast) || CSharpOperationSemantics.ReferenceUpcast(upcast) != null &&
@@ -3385,6 +3386,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             operation is IFlowCaptureReferenceOperation && _context.IsJaggedResult(type) ||
             CSharpOperationSemantics.IsJaggedResultExpression(operation) && CSharpOperationSemantics.HasJaggedReturn(_context.Target) ||
             operation is IParameterReferenceOperation { Parameter: { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } } ||
+            operation is IParameterReferenceOperation output && _context.IsDynamicOutput(output.Parameter) ||
+            operation is ISimpleAssignmentOperation { IsRef: false, Target: IParameterReferenceOperation target } &&
+                _context.IsDynamicOutput(target.Parameter) ||
             type?.TypeKind == TypeKind.Dynamic && AllowOpaqueCalls && _context.UsesAsyncDynamicStorage &&
                 operation is ILocalReferenceOperation { Local.RefKind: RefKind.None } or
                     ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } } ||

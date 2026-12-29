@@ -9,6 +9,8 @@ public sealed class RootReferenceParameterTests
     private const string Types = """
         using SharpProof.Attributes;
         public struct Opaque<T> { public int Field; }
+        public sealed class Box { public int Number; }
+        public readonly struct Link { public readonly Box Target; public Link(Box target) { Target = target; } }
         public struct Cell { public int Number; public Cell(int number) { Number = number; } public readonly int Peek(System.Action a) { a(); return Number; } }
         public static class S
         {
@@ -61,6 +63,8 @@ public sealed class RootReferenceParameterTests
     [TestCase("[DoesNotThrow] public static int M(ref Cell x, Cell y) { x = y; return x.Number; }")]
     [TestCase("[DoesNotThrow] public static int M(ref Cell x) { x = default; return 1 / (x.Number + 1); }")]
     [TestCase("[DoesNotThrow] public static void M(out Cell x) { x = default; }")]
+    [TestCase("[DoesNotThrow] public static void M(out dynamic x) { x = null; }")]
+    [TestCase("[DoesNotThrow] public static object M(out dynamic x, object value) { x = value; return x; }")]
     [TestCase("[DoesNotThrow] public static void M(out Cell x, Cell y) { x = y; }")]
     [TestCase("[DoesNotThrow] public static int M(out Cell x) { x = default; return 1 / (x.Number + 1); }")]
     [TestCase("[DoesNotThrow] public static int M(int v, out Cell x) { x = new Cell(v); return v; }")]
@@ -69,6 +73,12 @@ public sealed class RootReferenceParameterTests
     [TestCase("[DoesNotThrow] public static void M(out int? x) { x = null; }")]
     [TestCase("[DoesNotThrow] public static int M(ref int? x) { x = 1; return 1 / (x.HasValue ? 1 : 0); }")]
     [TestCase("[DoesNotThrow] public static int M(in int? x) { return x.GetValueOrDefault(); }")]
+    [TestCase("[DoesNotThrow] public static void M(out Cell? x) { x = null; }")]
+    [TestCase("[DoesNotThrow] public static int M(in Cell? x) => x.HasValue ? x.Value.Number : 0;")]
+    [TestCase("[DoesNotThrow] public static int M(ref Cell? x) { x = new Cell(1); return x.Value.Number; }")]
+    [TestCase(
+        "[DoesNotThrow] public static int M(ref Cell? x, ref Cell? y) { x = new Cell(1); var copy = x; y = null; return copy.Value.Number; }"
+    )]
     [TestCase("[DoesNotThrow] public static int M(ref int? x) { x = 1; return x.GetValueOrDefault((x = null) ?? 2); }")]
     public async Task ReferenceParametersAreModeled(string member)
     {
@@ -100,6 +110,19 @@ public sealed class RootReferenceParameterTests
     [TestCase("[DoesNotThrow] public static int M(ref int? x, System.Action f) { x = 1; f(); return 1 / x.GetValueOrDefault(); }")]
     [TestCase("[DoesNotThrow] public static int M(ref int? x, ref int? y) { x = 1; return 1 / x.GetValueOrDefault((y = null) ?? 0); }")]
     [TestCase("[EnforcePure] public static void M(out int? x) { x = null; }")]
+    [TestCase("[EnforcePure] public static void M(out Cell? x) { x = null; }")]
+    [TestCase("[EnforcePure] public static void M(ref Cell? x) { x = new Cell(1); }")]
+    [TestCase("[DoesNotThrow] public static int M(ref Cell? x, ref Cell? y) { x = new Cell(1); y = null; return x.Value.Number; }")]
+    [TestCase("[DoesNotThrow] public static int M(in Cell? x, ref Cell? y) { if (!x.HasValue) return 0; y = null; return x.Value.Number; }")]
+    [TestCase("[DoesNotThrow] public static int M(ref Cell? x, ref int n) { n = 1; x = null; return 1 / n; }")]
+    [TestCase(
+        "[DoesNotThrow] public static int M(in Link? link, Box alias) { if (!link.HasValue || link.Value.Target == null || "
+            + "alias == null || link.Value.Target.Number != 1) return 0; alias.Number = 0; return 1 / link.Value.Target.Number; }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static int M(ref Cell? x, Cell?[] cells) { x = new Cell(1); "
+            + "if (cells != null && cells.Length > 0) cells[0] = null; return x.Value.Number; }"
+    )]
     [TestCase("[EnforcePure] public static void M(ref int? x) { x++; }")]
     public async Task ModeledReferenceStoresAreNotProven(string member)
     {
@@ -118,6 +141,8 @@ public sealed class RootReferenceParameterTests
     )]
     [TestCase("[DoesNotThrow] public static int M(out Cell x, System.Action a) { x = new Cell(1); a(); return 1 / x.Number; }")]
     [TestCase("[EnforcePure] public static void M(out Cell x) { x = default; }")]
+    [TestCase("[EnforcePure] public static void M(out dynamic x, object value) { x = value; }")]
+    [TestCase("[DoesNotThrow] public static int M(ref object other, out dynamic x) { other = new object(); x = null; return other.GetHashCode(); }")]
     [TestCase("[EnforcePure] public static void M(int v, out Cell x) { S.TryCell(v, out x); }")]
     public async Task ModeledOutStoresAreNotProven(string member)
     {
@@ -219,6 +244,7 @@ public sealed class RootReferenceParameterTests
     }
 
     [TestCase("[DoesNotThrow] public static int M(int a, out int q) { q = 10 / a; return q; }")]
+    [TestCase("[DoesNotThrow] public static int M(out Cell? x) { x = null; return 1 / (x.HasValue ? 1 : 0); }")]
     [TestCase("[DoesNotThrow] public static void M(ref int[] a) { a = new int[1]; a[1] = 0; }")]
     [TestCase("[DoesNotThrow] public static int M(int v, out Cell x) { S.TryCell(v, out x); return 10 / x.Number; }")]
     public async Task FaultsAfterReferenceStoresAreRefuted(string member)
@@ -228,6 +254,15 @@ public sealed class RootReferenceParameterTests
         var result = await ResultAsync(member);
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task ReadingAnAbsentOutStructFindsTheUnreplayableGetterFault()
+    {
+        var result = await ResultAsync("[DoesNotThrow] public static int M(out Cell? x) { x = null; return x.Value.Number; }");
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
     }
 
     [TestCase("public static int M(out int x) { Contract.Ensures(Contract.Result<int>() == 0); x = 0; return S.F * 0; }")]
