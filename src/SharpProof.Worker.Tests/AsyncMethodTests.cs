@@ -335,6 +335,14 @@ public sealed class AsyncMethodTests
     [TestCase("public Box Item; [EnforcePure] public async Task M() { Item.F++; }", "Unknown")]
     [TestCase("public int N; [EnforcePure] public async void M() { N++; }", "Unknown")]
     [TestCase("public int N; [DoesNotThrow] public async void M() { await Task.CompletedTask; N++; }", "Unknown")]
+    [TestCase(
+        "public int N; [EnforcePure] public async Task<int> M(int x) { return await Core(x); async Task<int> Core(int y) => y + 1; }",
+        "Proven"
+    )]
+    [TestCase(
+        "public int N; [EnforcePure] public async Task<int> M(int x) { return await Core(x); async Task<int> Core(int y) { Inner.S = y; return y; } }",
+        "Refuted"
+    )]
     public async Task AStructRootOwnsItsReceiverButSharesTheObjectsItHolds(string member, string outcome)
     {
         ArgumentNullException.ThrowIfNull(member);

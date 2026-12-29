@@ -396,6 +396,24 @@ internal static partial class CSharpOperationSemantics
             IsFrameworkSymbol(type);
     }
 
+    internal static bool IsFrameworkAsyncVoidBuilder(INamedTypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        return type is
+        {
+            Name: "AsyncVoidMethodBuilder",
+            Arity: 0,
+            TypeKind: TypeKind.Struct,
+            ContainingType: null,
+            ContainingAssembly.Name: "System.Threading.Tasks",
+            ContainingNamespace:
+            {
+                Name: "CompilerServices",
+                ContainingNamespace: { Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+            }
+        } && IsFrameworkSymbol(type);
+    }
+
     private static bool IsFrameworkSymbol(ISymbol symbol)
     {
         if (!symbol.DeclaringSyntaxReferences.IsEmpty)

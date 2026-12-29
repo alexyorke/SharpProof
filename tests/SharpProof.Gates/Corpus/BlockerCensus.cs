@@ -497,6 +497,8 @@ internal static class BlockerCensus
         {
             return method.ReturnsVoid ? "async void"
                 : !TotalLoweringContext.IsTaskType(method.ReturnType) ? "async return of " + Kind(method.ReturnType)
+                : TotalLoweringContext.HasMethodBuilder(method) && !(context.AdmitsAsync && TotalLoweringContext.HasPoolingValueTaskBuilder(method))
+                    ? "async method builder"
                 : !method.IsStatic && method.ContainingType.IsValueType ? "async struct member" : "async method builder";
         }
         if (method.ReturnsByRef || method.ReturnsByRefReadonly)
