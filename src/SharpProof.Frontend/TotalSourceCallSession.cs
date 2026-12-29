@@ -721,7 +721,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             KnownSourceValue(method.ReturnType) != null;
         var opaqueMethod = contractOnly && unexpanded && method.MethodKind == MethodKind.Ordinary;
         var opaqueConstructor = contractOnly && method.MethodKind == MethodKind.Constructor &&
-            method.ContainingType.TypeKind == TypeKind.Class;
+            (method.ContainingType.TypeKind == TypeKind.Class ||
+             chainedConstructor && method.ContainingType.TypeKind == TypeKind.Struct &&
+                 CSharpOperationSemantics.IsPrimaryConstructor(method, cancellationToken));
         var opaqueCallable = opaqueMethod || opaqueConstructor || conversion || contractOnly && (unexpanded || unknownInitializer) &&
             method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet;
         var vectorCall = method.MethodKind is MethodKind.Ordinary or MethodKind.LocalFunction && !method.IsAsync && !method.IsExtern;
@@ -752,6 +754,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 ? instance != null || !CSharpOperationSemantics.IsDirectObjectConstructor(method, constructorInitializers,
                     cancellationToken, allowMetadataBase: OpaqueCalls && chainedConstructor) &&
                     !(contractOnly && (method.ContainingType.TypeKind == TypeKind.Class ||
+                        chainedConstructor && method.ContainingType.TypeKind == TypeKind.Struct &&
+                            CSharpOperationSemantics.IsPrimaryConstructor(method, cancellationToken) ||
                         CSharpOperationSemantics.IsUnmodeledSourceStruct(method.ContainingType) ||
                         unknownInitializer && method.ContainingType.TypeKind == TypeKind.Struct))
                 : method.MethodKind == MethodKind.LocalFunction ? instance != null : method.IsStatic != (instance == null)) ||
@@ -867,7 +871,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var primaryConstructor = contractOnly && method.MethodKind == MethodKind.Constructor &&
             (method.ContainingType.TypeKind == TypeKind.Class ||
                 method.ContainingType.IsRecord && CSharpOperationSemantics.IsModeledStruct(method.ContainingType) ||
-                chainedConstructor && CSharpOperationSemantics.IsUnmodeledSourceStruct(method.ContainingType)) &&
+                chainedConstructor && method.ContainingType.TypeKind == TypeKind.Struct) &&
             declaration is TypeDeclarationSyntax { ParameterList: not null };
         var autoAccessor = contractOnly && unknownInitializer &&
             method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet &&

@@ -111,6 +111,8 @@ internal static class CompilerIdentityBridge
                 { return true; }
                 if (a is IArrayTypeSymbol firstArray && b is IArrayTypeSymbol secondArray)
                 { return firstArray.Rank == secondArray.Rank && firstArray.IsSZArray == secondArray.IsSZArray && Equal(firstArray.ElementType, secondArray.ElementType, depth + 1); }
+                if (a is IPointerTypeSymbol firstPointer && b is IPointerTypeSymbol secondPointer)
+                { return Equal(firstPointer.PointedAtType, secondPointer.PointedAtType, depth + 1); }
                 if (a is not INamedTypeSymbol first || b is not INamedTypeSymbol second ||
                     !SymbolEqualityComparer.Default.Equals(first.OriginalDefinition, second.OriginalDefinition) ||
                     first.TypeArguments.Length != second.TypeArguments.Length || !Equal(first.ContainingType, second.ContainingType, depth + 1))
@@ -135,7 +137,9 @@ internal static class CompilerIdentityBridge
             if (type.TypeKind == TypeKind.Dynamic || type.SpecialType == SpecialType.System_Object)
             { return (int)SpecialType.System_Object; }
             return type is INamedTypeSymbol named ? SymbolEqualityComparer.Default.GetHashCode(named.OriginalDefinition) :
-                type is IArrayTypeSymbol ? (int)TypeKind.Array : SymbolEqualityComparer.Default.GetHashCode(type);
+                type is IArrayTypeSymbol ? (int)TypeKind.Array :
+                type is IPointerTypeSymbol ? (int)TypeKind.Pointer :
+                SymbolEqualityComparer.Default.GetHashCode(type);
         }
     }
 
@@ -332,9 +336,45 @@ internal static class CompilerIdentityBridge
 
     private static string TypeReference(ITypeSymbol type)
     {
+        if (type is IPointerTypeSymbol pointer)
+        {
+            return CreateTypeDisplay(pointer.PointedAtType) + "*";
+        }
+        if (type is IFunctionPointerTypeSymbol functionPointer)
+        {
+            var signature = functionPointer.Signature;
+            var conventions = signature.UnmanagedCallingConventionTypes.IsEmpty
+                ? string.Empty
+                : "[" + string.Join(",", signature.UnmanagedCallingConventionTypes
+                    .Select(CreateTypeDisplay).OrderBy(static name => name, StringComparer.Ordinal)) + "]";
+            var parameters = string.Join(",", signature.Parameters.Select(static parameter =>
+                (parameter.RefKind == RefKind.None ? string.Empty : parameter.RefKind + " ") +
+                CreateTypeDisplay(parameter.Type)));
+            var returnPrefix = signature.RefKind == RefKind.None ? string.Empty : signature.RefKind + " ";
+            return "delegate*:" + signature.CallingConvention + conventions + "<" + parameters +
+                (parameters.Length == 0 ? string.Empty : ",") + returnPrefix + CreateTypeDisplay(signature.ReturnType) + ">";
+        }
+        if (type is IArrayTypeSymbol array &&
+            (ContainsPointerOrFunctionPointer(array.ElementType) ||
+                DocumentationCommentId.CreateReferenceId(array) is not { Length: > 0 }))
+        {
+            return CreateTypeDisplay(array.ElementType) + "[" + new string(',', array.Rank - 1) + "]";
+        }
         return CreateReference(
             type,
             DocumentationCommentId.CreateReferenceId);
+    }
+
+    private static bool ContainsPointerOrFunctionPointer(ITypeSymbol type)
+    {
+        return type switch
+        {
+            IPointerTypeSymbol or IFunctionPointerTypeSymbol => true,
+            IArrayTypeSymbol array => ContainsPointerOrFunctionPointer(array.ElementType),
+            INamedTypeSymbol named => named.TypeArguments.Any(ContainsPointerOrFunctionPointer) ||
+                named.ContainingType != null && ContainsPointerOrFunctionPointer(named.ContainingType),
+            _ => false
+        };
     }
 
     private static string CreateReference<T>(

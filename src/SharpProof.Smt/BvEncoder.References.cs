@@ -141,6 +141,7 @@ internal sealed partial class BvEncoder
         RepositoryParameterGuard.ThrowIfInvalid(first.IsDefault, nameof(first));
         RepositoryParameterGuard.ThrowIfInvalid(second.IsDefault, nameof(second));
         return first == second || IsBase(first, second) || IsBase(second, first) ||
+            IsPointerReference(first) && IsPointerReference(second) ||
             factory.IsInterfaceReferenceType(first) && factory.IsInterfaceReferenceType(second) ||
             factory.GetImplementedReferenceInterfaces(first).Contains(second) || factory.GetImplementedReferenceInterfaces(second).Contains(first);
 
@@ -263,6 +264,17 @@ internal sealed partial class BvEncoder
     private static bool IsReference(IrTypeInfo type)
     {
         return type.Kind is IrTypeKind.Reference or IrTypeKind.Sequence or IrTypeKind.String;
+    }
+
+    private bool IsPointerReference(IrTypeId type)
+    {
+        var info = factory.GetTypeInfo(type);
+        if (info.Kind != IrTypeKind.Reference)
+        { return false; }
+        var name = factory.GetString(info.Name);
+        return name.StartsWith("<no-assembly>::", StringComparison.Ordinal) &&
+            (name.EndsWith("*", StringComparison.Ordinal) ||
+             name.StartsWith("<no-assembly>::delegate*:", StringComparison.Ordinal));
     }
 
     private FuncDecl RuntimeTypeFunction
@@ -490,6 +502,7 @@ internal sealed partial class BvEncoder
                 {
                     meter.Consume();
                     if (type != previous && !IsClassBase(type, previous) && !IsClassBase(previous, type) &&
+                        !(IsPointerReference(type) && IsPointerReference(previous)) &&
                         !(factory.IsInterfaceReferenceType(type) && factory.IsInterfaceReferenceType(previous)) &&
                         !factory.GetImplementedReferenceInterfaces(type).Contains(previous) && !factory.GetImplementedReferenceInterfaces(previous).Contains(type))
                     { throw new UnsupportedIrEncodingException(); }
