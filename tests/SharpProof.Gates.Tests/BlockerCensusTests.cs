@@ -466,9 +466,35 @@ public sealed class BlockerCensusTests
         "(lowers exactly)"
     )]
     [TestCase("public static void M(dynamic value) { }", "(lowers exactly)")]
+    [TestCase(
+        "public sealed class Builder { public class Template { public Template(Builder owner, string sql, dynamic parameters) { } } " +
+            "public Template M(string sql, dynamic parameters = null) => new Template(this, sql, (object)parameters); }",
+        "(lowers exactly)"
+    )]
+    [TestCase("public class Box { public dynamic Value; public void M(object input) { Value = input; } }", "(lowers exactly)")]
+    [TestCase("public sealed class Box { public dynamic Value { get; set; } } public static Box M(string[] input) => new Box { Value = input };", "(lowers exactly)")]
+    [TestCase("public sealed class Box { public dynamic Value { get; init; } } public static Box M(object input) => new Box { Value = input };", "(lowers exactly)")]
     [TestCase("public static bool M(out dynamic value) { value = null; return false; }", "(lowers exactly)")]
     [TestCase("public static void M(out dynamic value, object input) { value = input; }", "(lowers exactly)")]
     [TestCase("public static object M(dynamic value) => value;", "(lowers exactly)")]
+    [TestCase("public static object M(string text) { dynamic x = text; return x; }", "(lowers exactly)")]
+    [TestCase("public static object M(object item) { dynamic x = null; x = item; return (object)x; }", "(lowers exactly)")]
+    [TestCase("public static bool M(dynamic value) => value is string;", "(lowers exactly)")]
+    [TestCase("public static int M(dynamic value) => value is string text ? text.Length : 0;", "(lowers exactly)")]
+    [TestCase("public static int M(dynamic value) => value is not int n ? 0 : n;", "(lowers exactly)")]
+    [TestCase(
+        "public sealed class Wrapper { private readonly dynamic wrapped; public void M(bool disposing) { if (disposing && wrapped is System.IDisposable d) { try { d.Dispose(); } catch { } } } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static bool M(dynamic value) => value is System.Text.Json.JsonElement { ValueKind: System.Text.Json.JsonValueKind.Number } number;",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public sealed class Resource { public dynamic Flags { get; set; } } " +
+            "public static int M(Resource item) => item.Flags is System.Text.Json.JsonElement { ValueKind: System.Text.Json.JsonValueKind.Number } flags ? flags.GetInt32() : 0;",
+        "(lowers exactly)"
+    )]
     [TestCase("static int Read(int n, dynamic state = null) => n; public static int M() => Read(1);", "(lowers exactly)")]
     [TestCase(
         "static ref T Read<T>(ref System.ArraySegment<T> s) => ref s.Array[0]; public static int M(System.ArraySegment<int> s) { var x = Read(ref s); return x; }",
@@ -1208,6 +1234,31 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
     }
 
+    [Test]
+    public void AwaitedStructCallsKeepTheResultOfAGenericTask()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System;
+            using System.Threading.Tasks;
+            public readonly record struct Item<T>(T Value)
+            {
+                public async Task<U> Transform<U>(Func<T, Task<U>> callback) => await callback(Value);
+            }
+            public static class Pipeline
+            {
+                public static async Task<U> Run<T,U>(Task<Item<T>> input, Func<T,Task<U>> callback)
+                {
+                    var item = await input.ConfigureAwait(false);
+                    return await item.Transform(callback).ConfigureAwait(false);
+                }
+            }
+            """
+        );
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
     [TestCase("public struct S { public int N; public async System.Threading.Tasks.Task<int> T() { N++; return N; } }", "(lowers exactly)")]
     [TestCase(
         "public struct S { public int N; public async System.Threading.Tasks.ValueTask<int> T() { await System.Threading.Tasks.ValueTask.CompletedTask; return ++N; } }",
@@ -1248,6 +1299,21 @@ public sealed class BlockerCensusTests
     )]
     [TestCase(
         "public struct S { public int N; public async void Fire() { await System.Threading.Tasks.Task.CompletedTask; ++N; } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        """
+        using System;
+        using System.Threading.Tasks;
+        public readonly record struct Result<T>(T Value)
+        {
+            public async Task<Result<T>> Inspect(Func<T, Task> inspect)
+            {
+                await inspect(Value).ConfigureAwait(false);
+                return this;
+            }
+        }
+        """,
         "(lowers exactly)"
     )]
     public void AsyncStructMembersUseTheirStateMachineReceiver(string source, string label)
@@ -1470,6 +1536,148 @@ public sealed class BlockerCensusTests
             "public static class C { public static void Pass(System.AsyncCallback input) { "
                 + "System.GC.KeepAlive(new System.AsyncCallback(input)); } }"
         );
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
+    public void AwaitedLocalResponseCanFollowAMissingValue()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System.Threading.Tasks;
+            public sealed class Response
+            {
+                public string Content { get; set; }
+                public static async Task<Response> Get(Response existing, string[] parts)
+                {
+                    return existing ?? await Read().ConfigureAwait(false);
+                    async Task<Response> Read()
+                    {
+                        await Task.Yield();
+                        return new Response { Content = parts[0] };
+                    }
+                }
+            }
+            """
+        );
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
+    public void AValueCopyAfterAnAsyncDelegateArgumentPrecedesItsInvocation()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System;
+            using System.Threading.Tasks;
+            public struct Counter { public int Value; public void Bump() { Value++; } }
+            public static class C
+            {
+                static Task Run(Func<Task> action, Counter copy) => action();
+                public static async Task M(Counter counter)
+                {
+                    await Run(async () => { await Task.Yield(); counter.Bump(); }, counter);
+                }
+            }
+            """
+        );
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
+    public void AsyncExtensionBlocksCanAwaitAGenericOverload()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            public static class Extensions
+            {
+                extension<T>(IAsyncEnumerable<T> source)
+                {
+                    public async ValueTask<U> ReadAsync<U>(Func<T, int, ValueTask<U>> read)
+                    {
+                        await Task.Yield();
+                        return default(U);
+                    }
+                    public async ValueTask<U> ReadAsync<U>(Func<T, U> read) =>
+                        await source.ReadAsync((item, _) => new ValueTask<U>(read(item))).ConfigureAwait(false);
+                }
+            }
+            """,
+            LanguageVersion.Preview
+        );
+        CompilationAssert.NoErrors(compilation);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
+    public void AwaitedLocalReadsAnInitializedReferenceLocal()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            public sealed class Response
+            {
+                public string Value { get; set; }
+                public static async Task<IReadOnlyList<Response>> Get(string[] input)
+                {
+                    var items = input;
+                    return await Read().ConfigureAwait(false);
+                    async Task<IReadOnlyList<Response>> Read()
+                    {
+                        await Task.Yield();
+                        return new[] { new Response { Value = items[0] } };
+                    }
+                }
+            }
+            """
+        );
+        CompilationAssert.NoErrors(compilation);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
+    public void AwaitedFactoryCanHaveAnUnrelatedStaticInitializer()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System;
+            using System.Threading.Tasks;
+            public static class Helpers
+            {
+                private static readonly int Delay = Environment.TickCount;
+                public static async ValueTask<T> Create<T>(Func<T> factory) where T : class
+                {
+                    await Task.Yield();
+                    T result = null;
+                    Refresh();
+                    return result;
+
+                    void Refresh() { result = factory(); }
+                }
+            }
+            public interface IFactory { ValueTask<object> Create(); }
+            public sealed class Factory : IFactory
+            {
+                private object Build() => new object();
+                async ValueTask<object> IFactory.Create() => await Helpers.Create(Build).ConfigureAwait(false);
+            }
+            """
+        );
+        CompilationAssert.NoErrors(compilation);
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
@@ -2078,7 +2286,16 @@ public sealed class BlockerCensusTests
     }
 
     [TestCase("public Span Plus(Span other) => this + other;")]
+    [TestCase(
+        "private static Span Max(in Span a, in Span b) => a.ticks < b.ticks ? b : a; " +
+            "public static Span High(in Span a, in Span b, in Span c) => Max(a, Max(b, c));"
+    )]
     [TestCase("public bool Same(Span other) => this == other;")]
+    [TestCase("public static bool Same(Span? first, Span? second) => first == second;")]
+    [TestCase(
+        "public static bool operator <(in Span a, in Span b) => a.ticks < b.ticks; " +
+            "public static bool operator >(in Span a, in Span b) => a.ticks > b.ticks; public bool Before(Span other) => this < other;"
+    )]
     [TestCase("public static Span FromTicks(long ticks) => new(ticks * 100);")]
     [TestCase("public static Span Sum(long a, long b) { return new(a, b); }")]
     [TestCase("public static Span Narrow(int ticks) => new Span(ticks, true);")]
@@ -2282,6 +2499,8 @@ public sealed class BlockerCensusTests
     }
 
     [TestCase("public Box(dynamic value) { object stored = value; }")]
+    [TestCase("private readonly dynamic _value; public Box(object value) => _value = value;")]
+    [TestCase("public dynamic Value { get; } public Box(object value) => Value = value;")]
     [TestCase("public dynamic Value { get; set; }")]
     [TestCase("public dynamic this[dynamic value] => value;")]
     [TestCase("public System.Func<dynamic, object> Identity() => value => value;")]

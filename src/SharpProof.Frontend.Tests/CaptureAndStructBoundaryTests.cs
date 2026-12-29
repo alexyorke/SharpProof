@@ -94,6 +94,29 @@ public sealed class CaptureAndStructBoundaryTests
         Assert.That(new RoslynTotalExpressionLowerer(subject.Context).TryStructStorage(null, out _), Is.False);
     }
 
+    [TestCase("public struct S<T> { public T Item; public S<T> Copy() => this; }", "S`1", true)]
+    [TestCase("public readonly record struct S(int N) { public S Copy() { var value = this; return value; } }", "S", true)]
+    [TestCase("public struct S { public int N; public S Copy() => this; }", "S", false)]
+    public async Task StructSelfReadsOnlyForgetUnmodeledValues(string source, string type, bool opaque)
+    {
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", source);
+        var method = subject.Compilation.GetTypeByMetadataName(type)!.GetMembers("Copy").OfType<IMethodSymbol>().Single();
+        var context = new TotalLoweringContext(subject.Factory, method);
+        context.ModelReceiver();
+        var token = TestContext.CurrentContext.CancellationToken;
+        var syntax = await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(token);
+        var model = subject.Compilation.GetSemanticModel(syntax.SyntaxTree);
+        var graph = SourceBodyGraphs.CreateGraph(syntax, method, model, token)!;
+
+        Assert.That(RoslynProgramLowering.LowerCandidate(graph, context).IsExact, Is.EqualTo(!opaque));
+        var lowering = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var unknown = instructions.OfType<IrHavocInstruction>().Where(static instruction => instruction.Origin == IrHavocOrigin.Approximation);
+        Assert.That(unknown.Count(), Is.EqualTo(opaque ? 1 : 0));
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+    }
+
     [Test]
     public void ARefReturningArrowBodyHasNoCaptureInventory()
     {
