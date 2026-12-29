@@ -53,6 +53,24 @@ internal static partial class CSharpOperationSemantics
         return kind is BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift or BinaryOperatorKind.UnsignedRightShift;
     }
 
+    internal static bool IsNativeBitwiseOperation(IOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        if (operation.Type is not { IsNativeIntegerType: true, SpecialType: SpecialType.System_IntPtr or SpecialType.System_UIntPtr } result)
+        { return false; }
+        return operation switch
+        {
+            IUnaryOperation { OperatorKind: UnaryOperatorKind.BitwiseNegation, IsLifted: false, OperatorMethod: null } unary =>
+                unary.Operand.Type?.SpecialType == result.SpecialType,
+            IBinaryOperation { IsLifted: false, OperatorMethod: null } binary when binary.LeftOperand.Type?.SpecialType == result.SpecialType =>
+                IsShift(binary.OperatorKind)
+                    ? binary.RightOperand.Type?.SpecialType == SpecialType.System_Int32
+                    : binary.OperatorKind is BinaryOperatorKind.And or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr &&
+                        binary.RightOperand.Type?.SpecialType == result.SpecialType,
+            _ => false
+        };
+    }
+
     internal static TotalScalarRule Shift(IrFactory factory, BinaryOperatorKind kind, IrTerm value, IrTerm count)
     {
         count = RepositoryParameterGuard.NotNull(count, nameof(count));

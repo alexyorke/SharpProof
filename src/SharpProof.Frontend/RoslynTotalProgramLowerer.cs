@@ -88,18 +88,43 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private IMemberReferenceOperation? LeadingStaticRead(ControlFlowGraph graph)
     {
         if (_calls?.UnknownInitializerCalls != true || !IsRootBody() || _context.Target.IsAsync ||
-            _context.Target.MethodKind is MethodKind.Constructor or MethodKind.StaticConstructor ||
+            _context.Target.MethodKind == MethodKind.StaticConstructor ||
+            _context.Target.MethodKind == MethodKind.Constructor &&
+                !CSharpOperationSemantics.ChainsToThis(_context.Target, _cancellationToken) &&
+                (_context.Target.ContainingType.TypeKind != TypeKind.Class ||
+                    !CSharpOperationSemantics.IsPlainConstructor(_context.Target, _cancellationToken)) ||
             graph.Blocks[0].FallThroughSuccessor?.Destination is not { Predecessors.Length: 1 } first)
         { return null; }
         IOperation? current = first.BranchValue;
         foreach (var operation in first.Operations)
         {
             var expression = operation is IExpressionStatementOperation statement ? statement.Operation : operation;
-            if (_context.IsSpecificationOperation(expression))
+            // A plain class constructor has no earlier instance initializer or
+            // user base call. The parameterless object constructor is inert.
+            if (_context.IsSpecificationOperation(expression) ||
+                _context.Target.MethodKind == MethodKind.Constructor && CSharpOperationSemantics.IsObjectConstructorCall(expression))
             { continue; }
             current = expression;
             break;
         }
+        // Evaluating this as a simple store target cannot observe state. A
+        // setter runs after the RHS. Ref getters and index arguments do not.
+        if (_context.Target.MethodKind == MethodKind.Constructor && current is ISimpleAssignmentOperation
+            {
+                IsRef: false,
+                Target: IMemberReferenceOperation
+                {
+                    Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance },
+                    Member: IFieldSymbol { RefKind: RefKind.None } or
+                        IPropertySymbol { IsIndexer: false, ReturnsByRef: false, ReturnsByRefReadonly: false }
+                }
+            } assignment)
+        { current = assignment.Value; }
+        return LeadingStaticRead(current);
+    }
+
+    private static IMemberReferenceOperation? LeadingStaticRead(IOperation? current)
+    {
         while (current != null)
         {
             if (current is IMemberReferenceOperation { Member.IsStatic: true } reference)
@@ -126,6 +151,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         {
             foreach (var input in operation.ChildOperations)
             {
+                // A delegating constructor evaluates its arguments before any
+                // member initializer. Capturing this does not read a field.
+                if (operation is IInvocationOperation { TargetMethod.MethodKind: MethodKind.Constructor } &&
+                    input is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
+                { continue; }
                 var value = input is IArgumentOperation argument ? argument.Value : input;
                 if (!value.ConstantValue.HasValue && value is not IParameterReferenceOperation { Parameter.RefKind: RefKind.None })
                 { return value; }

@@ -76,6 +76,7 @@ internal static partial class CSharpOperationSemantics
         return HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
             field.ContainingType.IsReferenceType && !field.IsVolatile && (!field.IsReadOnly || initializing) && !field.IsConst &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsFloatingPoint(field.Type) ||
+                simpleAssignment && !field.IsStatic && field.Type.TypeKind == TypeKind.Dynamic ||
                 simpleAssignment && IsStructFieldType(field.Type) && !IsModeledStruct(field.Type)) &&
             (!field.IsStatic || field.ContainingType.StaticConstructors.Length == 0);
     }
@@ -85,7 +86,7 @@ internal static partial class CSharpOperationSemantics
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
         sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
         return field is { IsStatic: false, IsVolatile: false, IsConst: false, ContainingType.IsReferenceType: true } &&
-            (!field.IsReadOnly || readOnlyStore) && (field.Type is ITypeParameterSymbol || IsModeledStruct(field.Type)) &&
+            (!field.IsReadOnly || readOnlyStore) && (field.Type is ITypeParameterSymbol or IDynamicTypeSymbol || IsModeledStruct(field.Type)) &&
             HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly);
     }
 
@@ -110,7 +111,7 @@ internal static partial class CSharpOperationSemantics
     {
         if (depth > 8 || type is not INamedTypeSymbol
             {
-                TypeKind: TypeKind.Struct, IsRefLikeType: false, IsRecord: false, IsGenericType: false,
+                TypeKind: TypeKind.Struct, IsRefLikeType: false, IsGenericType: false,
                 SpecialType: SpecialType.None, IsUnmanagedType: var _
             } named ||
             named.DeclaringSyntaxReferences.IsEmpty || named.ContainingType is { IsGenericType: true } ||
@@ -119,8 +120,8 @@ internal static partial class CSharpOperationSemantics
                 Name: "StructLayoutAttribute", ContainingNamespace: { Name: "InteropServices" }
             }))
         { return false; }
-        if (!named.IsReadOnly && named.DeclaringSyntaxReferences.Any(static reference =>
-            reference.GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.StructDeclarationSyntax { ParameterList: null }))
+        if ((!named.IsReadOnly || named.IsRecord) && named.DeclaringSyntaxReferences.Any(static reference =>
+            reference.GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax { ParameterList: null }))
         { return false; }
         foreach (var member in named.GetMembers())
         {
@@ -144,6 +145,7 @@ internal static partial class CSharpOperationSemantics
             instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
             HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsModeledStruct(field.Type) ||
+                field.Type.TypeKind == TypeKind.Dynamic && field.ContainingType.IsReferenceType ||
                 IsStructFieldType(field.Type) && field.ContainingType.IsReferenceType) &&
             (field.ContainingType.IsReferenceType || IsModeledStruct(field.ContainingType));
     }
