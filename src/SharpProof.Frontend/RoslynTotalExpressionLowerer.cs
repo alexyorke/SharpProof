@@ -1551,8 +1551,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             method.ReturnsByRef || method.ReturnsByRefReadonly || method.IsStatic != (instance == null) ||
             instance != null && !CSharpOperationSemantics.IsValueDomain(instance.Type) ||
             !method.ReturnsVoid && method.ReturnType.TypeKind != TypeKind.Dynamic && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
-                !(operation is IInvocationOperation && _context.SupportsNestedVector(operation)) ||
-            assigned != null && !CSharpOperationSemantics.IsValueDomain(assigned.Type))
+                !(operation is IInvocationOperation or IPropertyReferenceOperation && _context.SupportsNestedVector(operation)) ||
+            assigned != null && !CSharpOperationSemantics.IsValueDomain(assigned.Type) &&
+                assigned.Type?.TypeKind != TypeKind.Dynamic && !CSharpOperationSemantics.IsNestedVector(assigned.Type))
         { return null; }
         var hasOutParameter = false;
         foreach (var parameter in method.Parameters)
@@ -1791,7 +1792,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             ResourceForkJoinPlan.TryCreate(_context.Target, _context.Compilation, default) != null;
     }
 
-    internal TotalBodyValue? TryLowerReferenceArrayArgument(IArgumentOperation argument, IrBlockId block, int depth)
+    internal TotalBodyValue? TryLowerReferenceArrayArgument(IArgumentOperation argument, IrBlockId block, int depth,
+        bool allowNestedVector = false)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         argument = RepositoryParameterGuard.NotNull(argument, nameof(argument));
@@ -1800,7 +1802,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return null; }
         var value = CSharpOperationSemantics.OpaqueArgument(argument.Value);
         // Passing a nested sequence to an unknown callee can expose its rows.
-        if (CSharpOperationSemantics.IsNestedVector(value.Type))
+        if (!allowNestedVector && CSharpOperationSemantics.IsNestedVector(value.Type))
         { return null; }
         if (value is IConversionOperation { OperatorMethod: null, IsTryCast: false, Operand: ICollectionExpressionOperation converted } conversion &&
             !conversion.Conversion.IsUserDefined && SymbolEqualityComparer.Default.Equals(conversion.Type, converted.Type))
@@ -3431,6 +3433,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 (CSharpOperationSemantics.IsJaggedPatternLocal(local.Local) || CSharpOperationSemantics.IsNestedVectorLocal(local.Local)) ||
             operation is ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation declaration } &&
                 CSharpOperationSemantics.IsNestedVectorLocal(declaration.Local) ||
+            operation is ISimpleAssignmentOperation { IsRef: false, Target: IFieldReferenceOperation fieldAssignment } &&
+                CSharpOperationSemantics.IsNestedVectorField(fieldAssignment.Field) ||
             operation is IFlowCaptureReferenceOperation && _context.SupportsNestedVector(operation) ||
             CSharpOperationSemantics.IsJaggedResultExpression(operation) && CSharpOperationSemantics.HasJaggedReturn(_context.Target) ||
             operation is IParameterReferenceOperation { Parameter: { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } } ||

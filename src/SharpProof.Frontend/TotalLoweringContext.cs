@@ -188,7 +188,8 @@ internal sealed partial class TotalLoweringContext
             method.MethodKind is MethodKind.LocalFunction or MethodKind.AnonymousFunction &&
                 method.ContainingType.TypeKind == TypeKind.Struct ||
             (allowRootBuilders
-                ? method.MethodKind is MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation &&
+                ? method.MethodKind is MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation or
+                    MethodKind.AnonymousFunction or MethodKind.LocalFunction &&
                     method.ContainingType is { TypeKind: TypeKind.Struct, IsRefLikeType: false }
                 : method.MethodKind == MethodKind.Ordinary && CSharpOperationSemantics.IsModeledStruct(method.ContainingType));
         if (!supportedReceiver)
@@ -348,7 +349,7 @@ internal sealed partial class TotalLoweringContext
     internal static IParameterSymbol? ExtensionReceiver(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return method is { IsStatic: false, MethodKind: MethodKind.Ordinary, ContainingType: { } owner } &&
+        return method is { IsStatic: false, MethodKind: MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet, ContainingType: { } owner } &&
             owner.IsExtension &&
             owner.ExtensionParameter is { RefKind: RefKind.None, Type.IsRefLikeType: false } receiver
             ? receiver : null;
@@ -498,7 +499,16 @@ internal sealed partial class TotalLoweringContext
         { parent = parent.Parent; }
         if (operation is IFlowCaptureReferenceOperation || parent is IFlowCaptureOperation ||
             parent is ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation target } &&
-                CSharpOperationSemantics.IsNestedVectorLocal(target.Local))
+                CSharpOperationSemantics.IsNestedVectorLocal(target.Local) ||
+            parent is ISimpleAssignmentOperation { IsRef: false, Target: IFieldReferenceOperation fieldTarget } &&
+                CSharpOperationSemantics.IsNestedVectorField(fieldTarget.Field) ||
+            parent is IArgumentOperation { Parameter.RefKind: RefKind.None } ||
+            parent is IPropertyReferenceOperation { Property.MetadataName: "Length" } ||
+            parent is IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } ||
+            parent is IIsNullOperation ||
+            parent is IConditionalOperation { IsRef: false } ||
+            parent is ICoalesceOperation { ValueConversion.MethodSymbol: null } ||
+            parent is IExpressionStatementOperation)
         { return true; }
         if (!CSharpOperationSemantics.HasJaggedReturn(Target))
         { return false; }

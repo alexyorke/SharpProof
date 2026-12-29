@@ -3272,6 +3272,26 @@ public sealed class BlockerCensusTests
     [TestCase("public static Expression<Func<int, long>> M() => x => x;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<decimal, bool>> M() => x => x > 0;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<int?, bool>> M() => x => x > 0;", "UnsupportedCallable: expression tree")]
+    [TestCase("public static Expression<Func<Row, bool>> M() => row => row.NullableCount == null;", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, bool>> M(int? n) => row => row.NullableCount == n;", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, bool>> M() => row => row.Kind == Kind.Active;", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, bool>> M() => row => row.Name == string.Empty;", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, bool>> M() => row => row.Tag == Guid.Empty;", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, bool>> M() => row => row.Created < DateTime.UtcNow;", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, string>> M() => row => row.Name ?? \"\";", "(lowers exactly)")]
+    [TestCase(
+        "public static Expression<Func<Row, System.Collections.Generic.KeyValuePair<string, int>>> M() => row => new System.Collections.Generic.KeyValuePair<string, int>(row.Name, row.Count);",
+        "(lowers exactly)"
+    )]
+    [TestCase("public static Expression<Func<Row, int>> M() => row => row.Items[0];", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, int>> M() => row => row.Scores[0];", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, int[]>> M() => row => new[] { row.Count, 1 };", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, bool>> M() => row => row.Tag == default;", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, Type>> M() => row => typeof(Row);", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<object, bool>> M() => item => item is Row;", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, bool>> M() => row => row.Name == nameof(Row);", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, decimal>> M() => row => -(decimal)row.Count;", "(lowers exactly)")]
+    [TestCase("public static Expression<Action<System.Collections.Generic.List<int>>> M() => list => list.Clear();", "(lowers exactly)")]
     [TestCase(
         "public static int M(string s) { Expression<Func<int, bool>> e = x => x > s.Length; return s.Length; }",
         "(lowers exactly)"
@@ -3284,8 +3304,8 @@ public sealed class BlockerCensusTests
     public void ExpressionTreeEntryRequiresItsOwnConversionInTheOwner(string member, string expected)
     {
         var (compilation, declaration) = Compile(
-            "using System; using System.Linq.Expressions; public static class C { "
-                + "public sealed class Row { public string Name { get; set; } public int Count; public Guid Tag; public Row Parent { get; set; } public int Mutating => Count++; } "
+            "using System; using System.Linq.Expressions; public enum Kind { None, Active } public static class C { "
+                + "public sealed class Row { public string Name { get; set; } public int Count; public int? NullableCount; public Guid Tag; public DateTime Created; public Kind Kind; public System.Collections.Generic.List<int> Items; public int[] Scores; public Row Parent { get; set; } public int Mutating => Count++; } "
                 + "static bool Probe(int x) { throw new Exception(); } "
                 + member
                 + " }"
@@ -3298,6 +3318,71 @@ public sealed class BlockerCensusTests
 
         var labels = BlockerCensus.Blockers(compilation, tree, token);
         Assert.That(labels, Is.EqualTo(new[] { expected }), string.Join(", ", labels));
+    }
+
+    [TestCase("static int Read(dynamic value) => value is string s ? s.Length : -1; public static int M(object x) => Read(x);")]
+    [TestCase("static int Read(dynamic value) => value is int n ? n : 0; public static int M(int x) => Read(x);")]
+    [TestCase("static int Read(dynamic value) => value is System.Guid ? 1 : 0; public static int M(System.Guid g) => Read(g);")]
+    [TestCase("static dynamic Wrap(object x) => x; public static object M(object x) => Wrap(x);")]
+    [TestCase("static int Count(int[][] rows) => rows == null ? 0 : rows.Length; public static int M() => Count(null);")]
+    [TestCase("static int Count(int[][] rows = null) => rows == null ? 0 : rows.Length; public static int M() => Count();")]
+    [TestCase("static int Count(int[][] rows) => rows.Length; public static int M() => Count(new int[3][]);")]
+    [TestCase("static int Count(params int[][] rows) => rows.Length; public static int M(int[] a, int[] b) => Count(a, b);")]
+    [TestCase("static int[][] Rows => new int[2][]; public static int M() => Rows.Length;")]
+    public void NonValueDomainSourceCallsLowerExactlyInCensus(string members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        var (compilation, declaration) = Compile("public static class C { " + members + " }");
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var labels = BlockerCensus.Blockers(compilation, declaration, token);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
+    public void PartialPropertyDefiningAccessorsAreNamedAsBodylessAndStructAsyncLambdasLower()
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        const string source = """
+            using System;
+            using System.Threading.Tasks;
+            public partial class Holder
+            {
+                public partial int Value { get; set; }
+            }
+            public partial class Holder
+            {
+                private int _value;
+                public partial int Value { get => _value; set => _value = value; }
+            }
+            public struct Host
+            {
+                public void M()
+                {
+                    Func<Task<int>> f = async () => { await Task.Yield(); return 1; };
+                    async Task<int> Local() { await Task.Yield(); return 2; }
+                    _ = f;
+                    _ = Local();
+                }
+            }
+            """;
+        var compilation = CSharpCompilation.Create(
+            "callable-shape",
+            [CSharpSyntaxTree.ParseText(source, cancellationToken: token)],
+            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var entries = BlockerCensus.NonMethodEntries(compilation, token);
+        var accessors = entries.Where(static entry => entry.Kind == "accessor").ToArray();
+        Assert.That(accessors, Has.Length.EqualTo(4));
+        Assert.That(
+            accessors.Count(static entry => entry.Labels.SequenceEqual(["ContractBinding: UnsupportedTarget: declaration has no body"])),
+            Is.EqualTo(2)
+        );
+        Assert.That(accessors.Count(static entry => entry.Labels.SequenceEqual(ExactRow)), Is.EqualTo(2));
+        Assert.That(entries.Single(static entry => entry.Kind == "lambda").Labels, Is.EqualTo(ExactRow));
+        Assert.That(entries.Single(static entry => entry.Kind == "local function").Labels, Is.EqualTo(ExactRow));
     }
 
     [Test]
