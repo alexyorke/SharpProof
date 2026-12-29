@@ -55,7 +55,14 @@ internal static class QuotedLambdaBody
             IParameterReferenceOperation reference => SymbolEqualityComparer.Default.Equals(reference.Parameter.ContainingSymbol, function),
             IFieldReferenceOperation { Instance: not null, Field.IsStatic: false } field => CSharpOperationSemantics.IsSupportedFieldRead(field.Field),
             IPropertyReferenceOperation { Instance: not null, Property.IsStatic: false, Arguments.IsEmpty: true } property =>
-                CSharpOperationSemantics.GetterField(property.Property) != null || CSharpOperationSemantics.IsLength(property),
+                CSharpOperationSemantics.GetterField(property.Property) != null || CSharpOperationSemantics.IsLength(property) ||
+                property.Property.ContainingType.IsAnonymousType ||
+                property.Property.GetMethod is { RefKind: RefKind.None } getter && getter.Locations.Any(static location => location.IsInMetadata),
+            IAnonymousObjectCreationOperation => true,
+            IObjectCreationOperation { Constructor.IsImplicitlyDeclared: true, Arguments.IsEmpty: true } => true,
+            IObjectOrCollectionInitializerOperation { Parent: IObjectCreationOperation } => true,
+            ISimpleAssignmentOperation { IsRef: false, Parent: IAnonymousObjectCreationOperation or IObjectOrCollectionInitializerOperation } => true,
+            IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver } => true,
             IConditionalOperation { IsRef: false, WhenFalse: not null } => true,
             IConversionOperation { OperatorMethod: null, Conversion: { Exists: true, IsUserDefined: false } } => true,
             IBinaryOperation { OperatorMethod: null, IsLifted: false } binary => CSharpOperationSemantics.TryGetBinary(binary.OperatorKind, out _),

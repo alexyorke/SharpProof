@@ -69,6 +69,30 @@ public sealed class QuotedLambdaBodyTests
         Assert.That(sites.Count(), Is.EqualTo(100));
     }
 
+    [Test]
+    public async Task AProjectedExternalGetterRetainsItsUnknownEffectsOnlyInTheBody()
+    {
+        using var subject = TypedProgramSubject.Create("System.Linq.Expressions.Expression<System.Func<System.Uri, string>> Target() => uri => uri.Host;");
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var lambda = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var method = SourceBodyGraphs.BodySymbol(lambda, model, token)!;
+        var owner = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(owner.IsExact, Is.True);
+        var construction = owner.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOperationSites.Describe(subject.Factory, construction.Operation),
+            Is.EqualTo(IrOpaqueCallSite.Describe(IrOpaqueCallEffects.All, "expression-tree")));
+
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, checkExpressionTree: false);
+        Assert.That(graph, Is.Not.Null);
+        var context = new TotalLoweringContext(subject.Factory, method) { Compilation = subject.Compilation, AdmitsAnonymousFunction = true };
+        var projection = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(projection.IsExact, Is.True);
+        var getter = projection.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, getter.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
     [TestCase("row => row.Change")]
     [TestCase("row => row.Number + captured")]
     [TestCase("row => row.Refresh()")]
