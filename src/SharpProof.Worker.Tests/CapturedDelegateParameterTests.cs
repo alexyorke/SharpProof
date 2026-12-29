@@ -17,6 +17,7 @@ public sealed class CapturedDelegateParameterTests
     [TestCase("public int Run() { Count = 1; action(); return Count; }", "int", "Contract.Result<int>() == 1", "NotProven")]
     [TestCase("public int Run() { Count = 1; action?.Invoke(); return Count; }", "int", "Contract.Result<int>() == 1", "NotProven")]
     [TestCase("public int Run() { return limit > 0 ? 1 : 1; }", "int", "Contract.Result<int>() == 1", "Proven")]
+    [TestCase("public int Run() { return ((System.Func<int>)limit.GetHashCode)(); }", "int", "Contract.Result<int>() == 5", "NotProven")]
     public async Task AMemberReadsACapturedDelegateParameterAsAnUnknownReference(
         string member,
         string returns,
@@ -41,7 +42,6 @@ public sealed class CapturedDelegateParameterTests
         }
     }
 
-    [TestCase("public int Run() { return ((System.Func<int>)limit.GetHashCode)(); }", "int")]
     [TestCase("public bool Run() { return source == source; }", "bool")]
     public async Task AMemberThatDoesNotLowerFailsItsControl(string member, string returns)
     {

@@ -39,8 +39,14 @@ public sealed class VirtualMethodGroupRuntimeTests
         public class GenericMethodHost { public T Plain<T>(T x) => x; public virtual T Virtual<T>(T x) => x; }
         public interface IStaticOp<T> { static abstract int Apply(int x); static virtual int Default(int x) => x; }
         public sealed class StaticOpImpl : IStaticOp<StaticOpImpl> { public static int Apply(int x) { Log.Ran = true; return x; } }
+        public struct ValueHost { public int N; public int Plain(int x) => N + x; public override string ToString() => ""; }
+        public struct LazyValueHost { static LazyValueHost() { Log.Ran = true; } public void Plain() { } }
+        public static class ExtHost { public static int Ext(this string s) => 1; }
+        public static class LazyExtHost { static LazyExtHost() { Log.Ran = true; } public static int LazyExt(this string s) => 1; }
         public static class Driver
         {
+            [DllImport("nonexistent_sharpproof_method_group_test.dll")]
+            private static extern int MissingNative(int x);
             static string Run(Func<Delegate> create)
             {
                 try { create(); return "none"; }
@@ -111,6 +117,27 @@ public sealed class VirtualMethodGroupRuntimeTests
         "Log.Ran = false; var thrown = RunStaticVirtual<StaticOpImpl>(); return thrown + (Log.Ran ? \" ran\" : \" not-run\");",
         "none not-run"
     )]
+    [TestCase("Action d = null; return Run(() => { Action a = d.Invoke; return a; });", "ArgumentException")]
+    [TestCase("Action d = null; return Run(() => new Action(d.Invoke));", "ArgumentException")]
+    [TestCase("Action d = () => { }; return Run(() => { Action a = d.Invoke; return a; });", "none")]
+    [TestCase("Action d = null; return Run(() => { Func<Delegate[]> a = d.GetInvocationList; return a; });", "NullReferenceException")]
+    [TestCase("Action d = null; return Run(() => { Func<object[], object> a = d.DynamicInvoke; return a; });", "ArgumentException")]
+    [TestCase("ValueHost s = default; return Run(() => { Func<int, int> a = s.Plain; return a; });", "none")]
+    [TestCase("ValueHost s = default; return Run(() => { Func<string> a = s.ToString; return a; });", "none")]
+    [TestCase("int x = 0; return Run(() => { Func<string> a = x.ToString; return a; });", "none")]
+    [TestCase("int? x = null; return Run(() => { Func<string> a = x.ToString; return a; });", "NullReferenceException")]
+    [TestCase(
+        "LazyValueHost s = default; Log.Ran = false; var thrown = Run(() => { Action a = s.Plain; return a; }); return thrown + (Log.Ran ? \" ran\" : \" not-run\");",
+        "none not-run"
+    )]
+    [TestCase("string s = null; return Run(() => { Func<int> a = s.Ext; return a; });", "none")]
+    [TestCase(
+        "string s = \"\"; Log.Ran = false; var thrown = Run(() => { Func<int> a = s.LazyExt; return a; }); return thrown + (Log.Ran ? \" ran\" : \" not-run\");",
+        "none not-run"
+    )]
+    [TestCase("return Run(() => { Func<double, double> a = Math.Sin; return a; });", "none")]
+    [TestCase("object o = null; return Run(() => { Func<Type> a = o.GetType; return a; });", "ArgumentException")]
+    [TestCase("return Run(() => { Func<int, int> a = MissingNative; return a; });", "none")]
     public void DelegateCreationMatchesRuntime(string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(outcome);
