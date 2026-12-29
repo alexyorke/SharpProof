@@ -581,9 +581,10 @@ internal sealed partial class RoslynTotalProgramLowerer
                 ? InlineImplicitConstruction(invocation, constructor.ContainingType, () => receiver, block, depth, _expressions.FreshReceiver)
                 : null;
         }
-        if (receiver == null || !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken) ||
+        if (receiver == null || !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken,
+                allowMetadataBase: _expressions.AllowOpaqueCalls) ||
             baseChain && CSharpOperationSemantics.ConstructorDispatchesOnThis(constructor, _context.Compilation, _cancellationToken) ||
-            !TryConstructionInitializers(constructor, out var initializers))
+            !TryConstructionInitializers(constructor, out var initializers, allowMetadataBase: _expressions.AllowOpaqueCalls))
         { return null; }
         var fresh = _expressions.FreshReceiver;
         return InlineSourceMember(invocation, constructor, null, invocation.Arguments, block, depth,
@@ -737,7 +738,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         var target = _context.Target;
         if (target.MethodKind != MethodKind.Constructor || !IsRootBody())
         { return entry; }
-        if (!TryConstructionInitializers(target, out var initializers, allowSourceBase: true))
+        if (!TryConstructionInitializers(target, out var initializers, allowSourceBase: true, allowMetadataBase: true))
         { throw new RegionIncompleteException(detail: "field initializer inventory"); }
         if (initializers.IsEmpty)
         { return entry; }
@@ -791,12 +792,17 @@ internal sealed partial class RoslynTotalProgramLowerer
     }
 
     private bool TryConstructionInitializers(IMethodSymbol constructor, out ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers,
-        bool allowSourceBase = false)
+        bool allowSourceBase = false, bool allowMetadataBase = false)
     {
         initializers = [];
-        if (CSharpOperationSemantics.IsPlainConstructor(constructor, _cancellationToken, allowSourceBase) ||
+        // A user-defined record copy constructor runs its base call and body without member initializers.
+        if (constructor.OriginalDefinition is { ContainingType: { IsRecord: true, TypeKind: TypeKind.Class } recordType,
+                Parameters.Length: 1 } definition && definition.Parameters[0].RefKind == RefKind.None &&
+            SymbolEqualityComparer.Default.Equals(definition.Parameters[0].Type, recordType))
+        { return true; }
+        if (CSharpOperationSemantics.IsDirectObjectConstructor(constructor, false, _cancellationToken, allowSourceBase, allowMetadataBase) ||
             CSharpOperationSemantics.ChainsToThis(constructor, _cancellationToken) ||
-            !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken))
+            !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken, allowMetadataBase: allowMetadataBase))
         { return true; }
         var type = constructor.ContainingType;
         if (_calls is not { } calls || _context.Compilation is not { } compilation || type.IsGenericType ||
@@ -1041,7 +1047,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                     readOnlyArguments: opaqueConstructor ? unknownConstructorReads : readOnly != null,
                     copyResult: copyResult,
                     sharedReferences: opaqueConstructor && !unknownConstructorReads ? default : sharedArguments, awaited: awaited,
-                    detached: detached, opaqueTask: opaqueTask) &&
+                    detached: detached, opaqueTask: opaqueTask, chainedConstructor: constructedReceiver != null && invocation is IInvocationOperation) &&
                 !(_expressions.AllowOpaqueCalls && writeBack == null && (
                     !opaqueConstructor && !awaited && references == null &&
                     _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null, contractOnly: true,
