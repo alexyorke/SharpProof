@@ -5,6 +5,53 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class MethodGroupRefusalRegressionTests
 {
+    [TestCase("new System.Action(input)")]
+    [TestCase("new(input)")]
+    public void ExplicitDelegateCopiesWrapTheInputWithoutInvokingIt(string expression)
+    {
+        using var subject = TypedProgramSubject.Create("System.Action Target(System.Action input) => " + expression + ";");
+        var calls = 0;
+        System.Action input = () => calls++;
+        var wrapped = (System.Action)subject.Invoke([input])!;
+        Assert.That(calls, Is.Zero);
+        Assert.That(wrapped, Is.Not.SameAs(input));
+        Assert.That(wrapped.Target, Is.SameAs(input));
+        wrapped();
+        Assert.That(calls, Is.EqualTo(1));
+        Assert.That(subject.Invoke([null!]), Is.TypeOf<ArgumentException>());
+
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions);
+        Assert.That(instructions.OfType<SharpProof.Ir.IrAllocationInstruction>().Count(), Is.EqualTo(1));
+        var captures = instructions
+            .OfType<SharpProof.Ir.IrWriteInstruction>()
+            .Where(store => store.Field is { } field && SharpProof.Ir.IrDelegateCaptureSite.IsTargetField(subject.Factory, field));
+        Assert.That(captures.Count(), Is.EqualTo(1));
+    }
+
+    [TestCase("System.AsyncCallback")]
+    [TestCase("System.Func<int>")]
+    public void ExplicitDelegateCopiesCanBeArguments(string type)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "void Target(" + type + " input) { System.GC.KeepAlive(new " + type + "(input)); }"
+        );
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("System.Action unused = new System.Action(input);")]
+    [TestCase("_ = new System.Action(input);")]
+    public void ExplicitDelegateCopiesCanBeErasedWhenUnused(string statement)
+    {
+        using var subject = TypedProgramSubject.Create("int Target(System.Action input) { " + statement + " return 42; }");
+        Assert.That(subject.Invoke([null!]), Is.EqualTo(42));
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<SharpProof.Ir.IrAllocationInstruction>(), Is.Empty);
+    }
+
     [TestCase("System.Action Target(string s) { return s.Bump; }")]
     [TestCase("System.Action Target(string s) { return new System.Action(s.Bump); }")]
     [TestCase("System.Action Target(string s) { return Next(s).Bump; } static string Next(string s) => s;")]
