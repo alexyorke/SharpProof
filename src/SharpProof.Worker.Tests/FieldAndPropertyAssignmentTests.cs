@@ -43,6 +43,7 @@ public sealed class FieldAndPropertyAssignmentTests
             public int Plain;
             public volatile bool Disposed;
             public static volatile bool GlobalDisposed;
+            public static volatile object Shared;
 
             public void MarkDisposed()
             {
@@ -102,6 +103,15 @@ public sealed class FieldAndPropertyAssignmentTests
     )]
     [TestCase("[DoesNotThrow] public static void M(VolatileFlag f) { f.MarkDisposed(); }", "Refuted")]
     [TestCase("[DoesNotThrow] public static void M(bool v) { VolatileFlag.GlobalDisposed = v; }", "Proven")]
+    [TestCase("[DoesNotThrow] public static void M(object v) { VolatileFlag.Shared ??= v; }", "Proven")]
+    [TestCase(
+        "public static bool M(object v) { Contract.Requires(v != null); Contract.Ensures(Contract.Result<bool>()); VolatileFlag.Shared ??= v; return VolatileFlag.Shared != null; }",
+        "Unknown"
+    )]
+    [TestCase(
+        "public static int M(VolatileFlag f, object v) { Contract.Requires(f != null); Contract.Ensures(Contract.Result<int>() == 1); f.Plain = 1; VolatileFlag.Shared ??= v; return f.Plain; }",
+        "Unknown"
+    )]
     [TestCase(
         "[ZeroAllocations] public static void M(VolatileFlag f, bool v) { Contract.Requires(f != null); f.Disposed = v; VolatileFlag.GlobalDisposed = v; }",
         "Proven"
@@ -143,6 +153,7 @@ public sealed class FieldAndPropertyAssignmentTests
     [TestCase("[EnforcePure] public static void M(VolatileFlag f) { Contract.Requires(f != null); f.Disposed = true; }")]
     [TestCase("[EnforcePure] public static void M() { var f = new VolatileFlag(); f.Disposed = true; }")]
     [TestCase("[EnforcePure] public static void M(bool v) { VolatileFlag.GlobalDisposed = v; }")]
+    [TestCase("[EnforcePure] public static void M(object v) { VolatileFlag.Shared ??= v; }")]
     [TestCase("[AllowedCapabilities(SharpProofCapability.None)] public static void M(VolatileFlag f) { Contract.Requires(f != null); f.Disposed = true; }")]
     public async Task ObservableWriteAndSynchronizationEffectsAreNotProvenPure(string member)
     {
