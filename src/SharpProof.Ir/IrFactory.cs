@@ -470,6 +470,26 @@ internal sealed class IrFactory
         return GetTypeInfoCore(id, nameof(id));
     }
 
+    internal bool IsNestedSequence(IrTypeId type)
+    {
+        return GetTypeInfo(type).ElementType is { } element && GetTypeInfo(element).Kind == IrTypeKind.Sequence;
+    }
+
+    internal bool IsTotalValueType(IrTypeId type)
+    {
+        for (var depth = 0; depth < IrTypeInfo.MaximumDepth; depth++)
+        {
+            var info = GetTypeInfo(type);
+            if (info.Kind != IrTypeKind.Sequence || info.ElementType is not { } element)
+            {
+                return type == BooleanType || info is { Kind: IrTypeKind.Integer, Width: 8 or 16 or 32 or 64 } ||
+                    info.Kind == IrTypeKind.Reference || type == StringType;
+            }
+            type = element;
+        }
+        return false;
+    }
+
     internal IrFactoryMark Mark()
     {
         return new(_variables.Count, _operations.Count, _terms.Count, _stringEvaluations, _unshared);

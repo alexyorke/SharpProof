@@ -162,13 +162,15 @@ public sealed class ResourceFrontendAdmissionGapTests
     }
 
     [TestCase("int[]", true)]
-    [TestCase("int[][]", false)]
+    [TestCase("int[][]", true)]
+    [TestCase("int[][][]", true)]
+    [TestCase("int[,][]", false)]
     public void CompleteReferenceStorageDoesNotAdmitAnUnmodeledZeroInitializedField(string fieldType, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(fieldType);
 
         using var subject = TypedProgramSubject.Create(
-            "int Target() { var item = new Payload(); return 17; }",
+            "int Target() { var item = new Payload(); return item.Values is null ? 17 : -1; }",
             "public sealed class Payload { public " + fieldType + " Values; }"
         );
 
@@ -178,7 +180,7 @@ public sealed class ResourceFrontendAdmissionGapTests
         var field = type.GetMembers("Values").OfType<IFieldSymbol>().Single();
 
         Assert.That(field.Type.IsReferenceType, Is.True);
-        Assert.That(CSharpOperationSemantics.IsReferenceDomain(field.Type), Is.EqualTo(admitted));
+        Assert.That(CSharpOperationSemantics.IsVectorValue(field.Type), Is.EqualTo(admitted));
         Assert.That(
             CSharpOperationSemantics.CompleteObjectStorage(type, TestContext.CurrentContext.CancellationToken)!.Value,
             Is.EqualTo(new[] { ResourceStorageKind.Reference })
