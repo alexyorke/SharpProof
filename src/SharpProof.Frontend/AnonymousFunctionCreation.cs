@@ -345,7 +345,10 @@ internal static partial class AnonymousFunctionCreation
         { return null; }
         var nestedDelegate = delegateType != null && expression is AnonymousFunctionExpressionSyntax &&
             owner is { MethodKind: MethodKind.AnonymousFunction, ContainingSymbol: IMethodSymbol };
-        if (!nestedDelegate && !IsAdmittedOwner(owner))
+        // Static constructors have no receiver or parameters. Only reuse the
+        // delegate creation path when their lambdas need no closure storage.
+        var requireNoClosure = nestedDelegate || owner.MethodKind == MethodKind.StaticConstructor;
+        if (!requireNoClosure && !IsAdmittedOwner(owner))
         { return null; }
         var model = CompilationModelProvider.GetSemanticModel(compilation, expression.SyntaxTree);
         var remaining = MaximumWork;
@@ -423,7 +426,7 @@ internal static partial class AnonymousFunctionCreation
             captured.Add(capture);
         }
         if (!flow.Succeeded || usesThis && owner.MethodKind == MethodKind.Constructor ||
-            nestedDelegate && (usesThis || captured.Count != 0))
+            requireNoClosure && (usesThis || captured.Count != 0))
         { return null; }
         if (captured.Count != 0)
         {
