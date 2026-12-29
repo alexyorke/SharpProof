@@ -7,7 +7,7 @@ namespace SharpProof.Frontend;
 internal static partial class AnonymousFunctionCreation
 {
     internal static HashSet<ISymbol>? ForgettableCapturedReferences(IMethodSymbol owner, ImmutableArray<ISymbol> storage, Compilation compilation,
-        Func<ITypeSymbol, ITypeSymbol?> specialize, CancellationToken cancellationToken)
+        Func<ITypeSymbol, ITypeSymbol?> specialize, ImmutableArray<IOperation> original, CancellationToken cancellationToken)
     {
         owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
@@ -35,11 +35,24 @@ internal static partial class AnonymousFunctionCreation
             _ => (declaration as ArrowExpressionClauseSyntax)?.Expression
         };
         var remaining = MaximumWork;
+        // Local method groups have the same callback exposure as lambdas.
+        // Only their own declarations can share the tracked closure cells.
+        HashSet<int>? groups = null;
+        foreach (var operation in original)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (operation is IMethodReferenceOperation { Parent: IDelegateCreationOperation,
+                    Method: { MethodKind: MethodKind.LocalFunction, IsStatic: false } method } &&
+                SymbolEqualityComparer.Default.Equals(method.ContainingSymbol, owner) &&
+                method.DeclaringSyntaxReferences.Length == 1)
+            { (groups ??= []).Add(method.DeclaringSyntaxReferences[0].Span.Start); }
+        }
         if (!IsAdmittedOwner(owner) || body == null || !compilation.ContainsSyntaxTree(body.SyntaxTree) ||
             declaration is ConstructorDeclarationSyntax { Initializer: not null } ||
             declaration is BaseMethodDeclarationSyntax { Modifiers: var modifiers } && modifiers.Any(SyntaxKind.UnsafeKeyword) ||
             body.DescendantNodesAndSelf(node => node == body || node is not AnonymousFunctionExpressionSyntax).Any(node => --remaining < 0 ||
-                node is LocalFunctionStatementSyntax function && !function.Modifiers.Any(SyntaxKind.StaticKeyword) ||
+                node is LocalFunctionStatementSyntax function && !function.Modifiers.Any(SyntaxKind.StaticKeyword) &&
+                    groups?.Contains(function.SpanStart) != true ||
                 node is FixedStatementSyntax or UnsafeStatementSyntax or RefExpressionSyntax or RefTypeSyntax or MakeRefExpressionSyntax or
                     RefValueExpressionSyntax or PointerTypeSyntax or FunctionPointerTypeSyntax ||
                 node.IsKind(SyntaxKind.AddressOfExpression)) ||

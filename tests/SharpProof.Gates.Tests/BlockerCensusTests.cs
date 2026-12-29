@@ -2428,6 +2428,30 @@ public sealed class BlockerCensusTests
     }
 
     [Test]
+    public void ConstructorCanPassALocalFactoryOrInvokeItDirectly()
+    {
+        var (compilation, _) = Compile(
+            """
+            public sealed class Item
+            {
+                public object Value { get; }
+                public Item(object options, bool cached)
+                {
+                    if (cached) Value = GetOrAdd(Create);
+                    else Value = Create();
+                    object Create() => options;
+                }
+                static object GetOrAdd(System.Func<object> factory) => factory();
+            }
+            """
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var constructor = BlockerCensus.NonMethodEntries(compilation, token).Single(static entry => entry.Kind == "constructor");
+        Assert.That(constructor.Labels, Is.EqualTo(ExactRow), string.Join(", ", constructor.Labels));
+    }
+
+    [Test]
     public void ARecordConstructorWithOnlyItsOwnBodyLowersExactly()
     {
         var (compilation, _) = Compile(
