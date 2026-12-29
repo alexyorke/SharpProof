@@ -93,8 +93,18 @@ public sealed class CapturedStoreReceiverLoweringTests
     [TestCase("void Target(int?[,,] a, bool x) { a[0, 0, 0] = x ? null : 1; }", true)]
     [TestCase("void Target(int?[,] a, bool x) { a[0, (int)((dynamic)a).GetIndex()] = x ? 1 : null; }", false)]
     [TestCase("void Target(System.Guid?[,] a, bool x, System.Guid value) { a[0, 0] = x ? value : null; }", false)]
-    [TestCase("void Target(object[] a, bool x) { a[0] = x ? \"a\" : \"b\"; }", false)]
-    [TestCase("void Target(K[] a, bool x, K k) { a[0] = x ? k : null; }", false)]
+    [TestCase("void Target(object[] a, bool x) { a[0] = x ? \"a\" : \"b\"; }", true)]
+    [TestCase("void Target(K[] a, bool x, K k) { a[0] = x ? k : null; }", true)]
+    [TestCase("void Target(K[] a, K x, K y) { a[0] = x ?? y; }", true)]
+    [TestCase("void Target(System.IDisposable[] a, System.IDisposable x, System.IDisposable y) { a[0] = x ?? y; }", true)]
+    [TestCase("void Target(System.Action[] a, System.Action x, System.Action y) { a[0] = x ?? y; }", true)]
+    [TestCase("void Target(object[][] a, object[] x, object[] y) { a[0] = x ?? y; }", true)]
+    [TestCase("void Target(K[] a, K[] b, bool x, K k) { (x ? ref a[0] : ref b[0]) = k ?? new K(); }", false)]
+    [TestCase(
+        "void Target(System.Linq.Expressions.ParameterExpression[] a, System.Linq.Expressions.ParameterExpression x, "
+        + "System.Linq.Expressions.ParameterExpression y) { a[0] = x ?? y; a[1] = y ?? x; }",
+        true
+    )]
     [TestCase("void Target(K k, K c, bool x) { var p = k; p.Q = ((p = c) != null && x) ? 1 : 2; }", true)]
     [TestCase("void Target(bool x) { Held.I.Q = x ? 1 : 2; }", true)]
     [TestCase("void Target(bool x) { Held.I.Z = x ? 1 : 2; }", true)]
