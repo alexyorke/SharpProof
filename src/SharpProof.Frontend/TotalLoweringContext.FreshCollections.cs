@@ -172,8 +172,9 @@ internal sealed partial class TotalLoweringContext
             }
             if (type is INamedTypeSymbol named)
             {
-                hasHashSetType |= named is { Name: "HashSet" or "ICollection", Arity: 1 };
-                hasComparerType |= named is { Name: "Comparer", Arity: 1 };
+                hasHashSetType |= CSharpOperationSemantics.IsFrameworkSetType(named) ||
+                    CSharpOperationSemantics.IsFrameworkGenericInterface(named, "ICollection`1", 1);
+                hasComparerType |= CSharpOperationSemantics.IsFrameworkComparerType(named);
             }
         }
         hashSets |= hasRefNull && hasHashSetType;
@@ -181,22 +182,95 @@ internal sealed partial class TotalLoweringContext
         return (arrays, dictionaries, hashSets, lists, comparers, capturedReceiver);
     }
 
-    private void TrackFreshCollections(ControlFlowGraph graph, bool lists, bool dictionaryOrigins = false, bool hashSetOrigins = false)
+    private sealed class CollectionOriginState
     {
-        var identityOnly = lists || dictionaryOrigins || hashSetOrigins;
-        var existingTracked = hashSetOrigins ? _defaultHashSetOrigins : lists ? _exactLists : dictionaryOrigins ? _defaultDictionaryOrigins : _defaultDictionaries;
+        internal HashSet<ISymbol> Symbols { get; } = new(SymbolEqualityComparer.Default);
+        internal HashSet<CaptureId> Captures { get; } = [];
+    }
+
+    private Dictionary<CollectionOriginKind, CollectionOriginState>? _collectionOrigins;
+
+    private CollectionOriginState GetOrCreateCollectionOriginState(CollectionOriginKind kind)
+    {
+        _collectionOrigins ??= [];
+        if (!_collectionOrigins.TryGetValue(kind, out var state))
+        {
+            state = new CollectionOriginState();
+            _collectionOrigins[kind] = state;
+        }
+        return state;
+    }
+
+    private bool IsTrackedCollection(IOperation operation, CollectionOriginKind kind)
+    {
+        if (_collectionOrigins == null || !_collectionOrigins.TryGetValue(kind, out var state))
+        { return false; }
+        return Symbol(operation) is { } symbol && state.Symbols.Contains(symbol) ||
+            operation is IFlowCaptureReferenceOperation capture && state.Captures.Contains(capture.Id);
+    }
+
+    private bool IsTrackedCollectionOrigin(IOperation operation, CollectionOriginKind kind, Func<IOperation, bool> isDirectCreation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        while (true)
+        {
+            if (operation is IConversionOperation { OperatorMethod: null } conversion &&
+                (conversion.Conversion.IsIdentity || conversion.Conversion.IsReference && conversion.Conversion.IsImplicit))
+            { operation = conversion.Operand; }
+            else if (operation is ISimpleAssignmentOperation { IsRef: false } assignment)
+            { operation = assignment.Value; }
+            else
+            { break; }
+        }
+        return isDirectCreation(operation) || IsTrackedCollection(operation, kind);
+    }
+
+    private void SpecializeCollectionOriginParameter(CollectionOriginKind kind, IParameterSymbol parameter)
+    {
+        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
+        HasCallerSpecialization = true;
+        GetOrCreateCollectionOriginState(kind).Symbols.Add(parameter);
+    }
+
+    private bool HasCollectionOriginSpecialization()
+    {
+        if (_collectionOrigins == null)
+        { return false; }
+        foreach (var pair in _collectionOrigins)
+        {
+            if (pair.Key != CollectionOriginKind.DefaultMap && pair.Value.Symbols.Count > 0)
+            { return true; }
+        }
+        return false;
+    }
+
+    internal static bool IsCollectionReceiverType(ITypeSymbol? type)
+    {
+        return IsListReceiverType(type) || IsDictionaryReceiverType(type) ||
+            IsStackReceiverType(type) || IsHashSetReceiverType(type) || IsQueueReceiverType(type);
+    }
+
+    private void TrackFreshCollections(ControlFlowGraph graph, CollectionOriginKind kind)
+    {
+        var identityOnly = kind != CollectionOriginKind.DefaultMap;
+        var lists = kind == CollectionOriginKind.ExactSequence;
+        var hashSetOrigins = kind == CollectionOriginKind.DefaultSetOrigin;
+        var existingTracked = _collectionOrigins != null && _collectionOrigins.TryGetValue(kind, out var existing)
+            ? existing.Symbols
+            : null;
         var bases = TrackingBases(graph);
-        if (!(hashSetOrigins ? bases.HashSets : lists ? bases.Lists : bases.Dictionaries) &&
+        var hasBase = kind switch
+        {
+            CollectionOriginKind.DefaultSetOrigin => bases.HashSets,
+            CollectionOriginKind.ExactSequence => bases.Lists,
+            _ => bases.Dictionaries
+        };
+        if (!hasBase &&
             !(identityOnly && existingTracked != null && existingTracked.Count != 0 && existingTracked.Any(static symbol => symbol is IParameterSymbol)))
         { return; }
-        var tracked = hashSetOrigins ? (_defaultHashSetOrigins ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default))
-            : lists ? (_exactLists ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default))
-            : dictionaryOrigins ? (_defaultDictionaryOrigins ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default))
-            : (_defaultDictionaries ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default));
-        var trackedCaptures = hashSetOrigins ? (_defaultHashSetOriginCaptures ??= [])
-            : lists ? (_exactListCaptures ??= [])
-            : dictionaryOrigins ? (_defaultDictionaryOriginCaptures ??= [])
-            : (_defaultDictionaryCaptures ??= []);
+        var state = GetOrCreateCollectionOriginState(kind);
+        var tracked = state.Symbols;
+        var trackedCaptures = state.Captures;
         var definitions = ImmutableDictionary.CreateBuilder<ISymbol, ImmutableArray<IOperation>.Builder>(SymbolEqualityComparer.Default);
         var captures = ImmutableDictionary.CreateBuilder<CaptureId, ImmutableArray<IOperation>.Builder>();
         var definitionOrder = ImmutableArray.CreateBuilder<ISymbol>();

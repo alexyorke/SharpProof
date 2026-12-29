@@ -356,7 +356,7 @@ internal sealed partial class TotalLoweringContext
     }
 
     internal IrTerm? ThisValue(TotalParameterState state = TotalParameterState.Current)
-    { return Target.MethodKind == MethodKind.Constructor ? null : ReceiverValue(state); }
+    { return Target.MethodKind == MethodKind.Constructor && !Target.ContainingType.IsReferenceType ? null : ReceiverValue(state); }
 
     private bool _copiesReceiver;
     internal bool CopiesReceiver
@@ -878,6 +878,12 @@ internal sealed partial class TotalLoweringContext
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         return Factory.CreateOperation(IrWriteSites.Fresh(operation.Syntax.SpanStart), Span(operation.Syntax));
+    }
+
+    internal OperationId ConstructorWriteSite(IOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        return Factory.CreateOperation(IrWriteSites.ConstructorReceiver(operation.Syntax.SpanStart), Span(operation.Syntax));
     }
 
     internal OperationId StructUpdateSite(IOperation operation)

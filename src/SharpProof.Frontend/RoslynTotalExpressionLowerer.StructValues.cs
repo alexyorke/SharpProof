@@ -254,4 +254,27 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var assigned = _builder.Assign(block, _context.Site(operation), storage, _context.BridgeValue(created, _factory.GetVariableInfo(storage).Type));
         _builder.Write(block, assigned.Operation, IrWriteRegion.Local);
     }
+
+    private TotalBodyValue? SnapshotStructReceiver(IOperation operation, INamedTypeSymbol type, IrBlockId block)
+    {
+        if (_context.ReceiverValue() is not { } self || !CanReplaceStructField(type))
+        { return null; }
+        var allocated = _context.Type(type);
+        _factory.RegisterValueStructType(allocated);
+        var current = _context.BridgeValue(self, allocated);
+        var target = _context.Temporary(allocated);
+        _builder!.Allocate(block, _context.StructUpdateSite(operation), allocated, target);
+        var created = _factory.Variable(target);
+        foreach (var member in type.GetMembers())
+        {
+            if (member is not IFieldSymbol { IsStatic: false, IsConst: false } field)
+            { continue; }
+            Spend?.Invoke();
+            var slot = FieldMember(field) ?? throw new InvalidOperationException("A modeled struct field has no slot.");
+            var copied = _context.Temporary(_factory.GetMemberInfo(slot).ReturnType);
+            _builder.Assign(block, _context.Site(operation), copied, StructField(operation, type, field, current, block));
+            RepositoryParameterGuard.ThrowIfInvalid(!StoreInitializer(field, created, operation, _factory.Variable(copied), block, fresh: true), nameof(type));
+        }
+        return new(created, block, FrontendSubsetClassification.Exact);
+    }
 }
