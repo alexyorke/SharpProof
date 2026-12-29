@@ -13,9 +13,9 @@
       },
       "System.Collections.Immutable": {
         "type": "Direct",
-        "requested": "[9.0.18, )",
-        "resolved": "9.0.18",
-        "contentHash": "5V1SJde+JzfcFzU5YCB2aDrua2tPuVv1pt75FtS00j68HUmQEJaxDm54DE9ZXlSgNPcEY+QFlRQ3xFwDg/gHew==",
+        "requested": "[9.0.23, )",
+        "resolved": "9.0.23",
+        "contentHash": "9U+wDqXSr6XvZdrIZ4bKPEkJnL4FDS2RxwbxyjmGsWPIQMpJ3FWOYAKuw1DbXRvMeCpvauJXH7SV6E+d3mCFzQ==",
         "dependencies": {
           "System.Memory": "4.5.5",
           "System.Runtime.CompilerServices.Unsafe": "6.0.0"
@@ -90,13 +90,13 @@
       "sharpproof.ir": {
         "type": "Project",
         "dependencies": {
-          "System.Collections.Immutable": "[9.0.18, )"
+          "System.Collections.Immutable": "[9.0.23, )"
         }
       },
       "sharpproof.worker.protocol": {
         "type": "Project",
         "dependencies": {
-          "System.Collections.Immutable": "[9.0.18, )",
+          "System.Collections.Immutable": "[9.0.23, )",
           "System.Text.Json": "[10.0.16, )"
         }
       },
