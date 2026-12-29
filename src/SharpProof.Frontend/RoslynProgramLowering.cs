@@ -103,18 +103,18 @@ internal static class RoslynProgramLowering
         { context.FirstAbstentionObserver?.Invoke(result.Abstentions[0]); }
         if (result.IsExact || lowerer.AbstainedBeforeExpansion || !result.ConstructionLimitExceeded && !calls.BoundExpansion)
         { return result; }
-        var unexpanded = LowerUnexpanded(onlyPlainCalls: false, RoslynTotalProgramLowerer.SecondPassCopyRoom);
+        var unexpanded = LowerUnexpanded(onlyPlainCalls: false, RoslynTotalProgramLowerer.SecondPassCopyRoom, compactIr: result.ConstructionLimitExceeded);
         if (unexpanded.IsExact)
         { return unexpanded; }
         if (!result.ConstructionLimitExceeded)
         { return result; }
-        var plain = LowerUnexpanded(onlyPlainCalls: true, copyRoom: 0);
+        var plain = LowerUnexpanded(onlyPlainCalls: true, copyRoom: 0, compactIr: true);
         return plain.IsExact ? plain : result;
 
-        FrontendProgramLoweringResult LowerUnexpanded(bool onlyPlainCalls, int copyRoom)
+        FrontendProgramLoweringResult LowerUnexpanded(bool onlyPlainCalls, int copyRoom, bool compactIr)
         {
             return new RoslynTotalProgramLowerer(context, cancellationToken, CreateCalls(refusesExpansion: true, onlyPlainCalls))
-            { StopAtFirstAbstention = true, CopyRoom = copyRoom }.Lower(graph);
+            { StopAtFirstAbstention = true, CopyRoom = copyRoom, CompactIr = compactIr }.Lower(graph);
         }
 
         TotalSourceCallSession CreateCalls(bool refusesExpansion, bool onlyPlainCalls)

@@ -125,6 +125,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     internal bool AllowObjectWidening { get; init; }
     internal bool AllowOpaqueCalls { get; init; }
+    internal bool CompactIr { get; init; }
     internal bool ShadowCallSkeleton { get; init; }
     internal RootParameterClosurePlan? RootClosure { get; init; }
     internal IrTerm? RootClosureFrame { get; init; }
@@ -182,7 +183,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         receiver = RepositoryParameterGuard.NotNull(receiver, nameof(receiver));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var rule = CSharpOperationSemantics.FieldRead(_factory, _factory.Boolean(true), receiver);
-        return IsChainReceiver(operation) ? ApplyFaults(operation, rule.Throws, block) : ApplyRule(operation, rule, block).Continuation;
+        return CompactIr || IsChainReceiver(operation) ? ApplyFaults(operation, rule.Throws, block) : ApplyRule(operation, rule, block).Continuation;
     }
 
     internal GuardedExpression LowerClause(IOperation operation,
@@ -712,7 +713,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return span; }
         if (depth < 256 && operation is IConversionOperation arraySpanned && ArrayOrSpanConversion(arraySpanned, block, depth) is { } arraySpan)
         { return arraySpan; }
-        if (depth < 256 && operation.Kind == OperationKind.None && StackAllocation(operation, block, depth) is { } stackSpan)
+        if (depth < 256 && operation.Kind == OperationKind.None &&
+            (StackAllocation(operation, block, depth) ?? PointerRead(operation, block, depth)) is { } stackSpan)
         { return stackSpan; }
         if (depth < 256 && operation is IConversionOperation opaqueUnboxed && OpaqueUnboxing(opaqueUnboxed, block, depth) is { } unboxedStruct)
         { return unboxedStruct; }
@@ -823,7 +825,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation &&
             StructMutation(operation, block, depth) is { } structMutated)
         { return structMutated; }
-        if (depth < 256 && UnmodeledStructFieldStore(operation, block, depth) is { } unmodeledStored)
+        if (depth < 256 && (UnmodeledStructFieldStore(operation, block, depth) ?? FixedBufferStore(operation, block, depth)) is { } unmodeledStored)
         { return unmodeledStored; }
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } setter && StoredProperty(setter) is { } setterProperty &&
             SourceSetter?.Invoke(setter, setterProperty, setter.Value, block, depth) is { } set)
@@ -1146,8 +1148,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         if (TryLeaf(operation, TotalParameterState.Current, out var leaf))
         {
-            // A literal argument cannot change while later arguments are evaluated.
-            if (operation is ILiteralOperation { Parent: IArgumentOperation { Parent: IInvocationOperation call } } && IsChainReceiver(call))
+            // A literal value is immutable and cannot change while later subexpressions are evaluated.
+            if (CompactIr
+                ? IsImmutableLiteralUse(operation)
+                : operation is ILiteralOperation { Parent: IArgumentOperation { Parent: IInvocationOperation call } } && IsChainReceiver(call))
             { return new(leaf!, block, FrontendSubsetClassification.Exact); }
             var parts = operation is IFlowCaptureReferenceOperation capture
                 ? _context.ConcatenationOperands(capture.Id) : default;
@@ -1221,6 +1225,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
     }
 
+    private static bool IsImmutableLiteralUse(IOperation operation)
+    {
+        return operation is ILiteralOperation
+        {
+            Parent: IArgumentOperation or IReturnOperation or IArrayInitializerOperation or ICollectionExpressionOperation
+        } || operation is ILiteralOperation { Parent: ISimpleAssignmentOperation assignment } && assignment.Value == operation;
+    }
+
     private static bool AdmitsCapturedStorage(ImmutableArray<ISymbol> storage)
     {
         return !storage.IsDefault && storage.All(static symbol => CSharpOperationSemantics.IsScalar(
@@ -1279,6 +1291,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             IrOpaqueCallSite.MemberName(boundary), _factory.BooleanType, true);
         _builder!.Call(block, site, null, member, null);
         var value = _context.Temporary(_context.Type(creation.Type));
+        if (CompactIr)
+        {
+            _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, [throws, value]);
+            var normal = ApplyFaults(operation, [new(IrExceptionKind.Unknown, _factory.Variable(throws))], block);
+            return new(_factory.Variable(value), normal, FrontendSubsetClassification.Exact);
+        }
         _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, throws);
         _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
         return ApplyRule(operation, new TotalScalarRule(_factory.Variable(value), [new(IrExceptionKind.Unknown, _factory.Variable(throws))],
@@ -2048,14 +2066,19 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { ForgetOutputs(operation, block, exposedOutputs); }
         ImmutableArray<TotalThrow> faults = [];
         // The result and throw flag are independent choices at the same site.
-        // Chained receivers and discarded results need no separate result copy.
-        var freshResult = !method.ReturnsVoid && exposedOutputs.IsDefaultOrEmpty &&
-            (IsChainReceiver(operation) || operation is IInvocationOperation { Parent: IExpressionStatementOperation });
+        // Share one havoc and avoid redundant copies of fresh variables or discarded outcomes.
+        var nonNegativeCount = !method.ReturnsVoid && CSharpOperationSemantics.IsNonnegativeCollectionCount(method);
+        var freshResult = CompactIr
+            ? !method.ReturnsVoid && !nonNegativeCount ||
+                method.ReturnsVoid && (assigned == null || operation.Parent is IExpressionStatementOperation)
+            : !method.ReturnsVoid && exposedOutputs.IsDefaultOrEmpty &&
+                (IsChainReceiver(operation) || operation is IInvocationOperation { Parent: IExpressionStatementOperation });
+        var combinedHavoc = !method.ReturnsVoid && (CompactIr || freshResult);
         IrVarId? throws = (effects & IrOpaqueCallEffects.Throws) != 0 ? _context.Temporary(_factory.BooleanType) : null;
         if (throws is { } flag)
         {
             faults = [new(IrExceptionKind.Unknown, _factory.Variable(flag))];
-            if (!freshResult)
+            if (!combinedHavoc)
             { _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, flag); }
         }
         IrTerm result = assigned ?? _factory.Boolean(false);
@@ -2063,10 +2086,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             var target = _context.Temporary(resultType);
             _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation,
-                freshResult && throws is { } choice ? [choice, target] : [target]);
+                combinedHavoc && throws is { } choice ? [choice, target] : [target]);
             result = _factory.Variable(target);
         }
-        if (CSharpOperationSemantics.IsNonnegativeCollectionCount(method))
+        if (nonNegativeCount)
         { result = _factory.Binary(IrBinaryOperator.BitwiseAnd, result, _factory.Integer(int.MaxValue)); }
         if (freshResult)
         { return new(result, ApplyFaults(operation, faults, block), FrontendSubsetClassification.Exact); }
@@ -2272,7 +2295,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (!index.Classification.IsExact)
         { return Approximate(access, index.Continuation, index.Classification.Abstention); }
         var guard = CSharpOperationSemantics.ElementGuard(_factory, receiver.Value, index.Value, null);
-        var continuation = ApplyRule(access, guard, index.Continuation).Continuation;
+        var continuation = ApplyGuard(access, guard, index.Continuation);
         var value = _context.Temporary(_context.Type(access.Type));
         _builder!.Havoc(continuation, _context.Site(access), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
         return new(_factory.Variable(value), continuation, FrontendSubsetClassification.Exact);
@@ -2286,7 +2309,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return Approximate(access, receiver.Continuation, receiver.Classification.Abstention); }
         var last = _factory.Binary(IrBinaryOperator.Subtract, _factory.Length(receiver.Value), _factory.Integer(1));
         var guard = CSharpOperationSemantics.ElementGuard(_factory, receiver.Value, last, null);
-        var continuation = ApplyRule(access, guard, receiver.Continuation).Continuation;
+        var continuation = ApplyGuard(access, guard, receiver.Continuation);
         var value = _context.Temporary(_context.Type(access.Type));
         _builder!.Havoc(continuation, _context.Site(access), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
         return new(_factory.Variable(value), continuation, FrontendSubsetClassification.Exact);
@@ -2374,8 +2397,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             {
                 var mismatch = _context.Temporary(_factory.BooleanType);
                 _builder!.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, mismatch);
-                block = ApplyRule(access, new TotalScalarRule(_factory.Boolean(true),
-                    [new(IrExceptionKind.Unknown, _factory.Variable(mismatch))], FrontendSubsetClassification.Exact), block).Continuation;
+                block = ApplyGuard(access, new TotalScalarRule(_factory.Boolean(true),
+                    [new(IrExceptionKind.Unknown, _factory.Variable(mismatch))], FrontendSubsetClassification.Exact), block);
             }
             if (addressOnly)
             { return new(guarded.Value, block, guarded.Classification); }
@@ -3104,8 +3127,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         _builder!.Havoc(block, _context.OpaqueCallSite(operation, IrOpaqueCallEffects.All,
             CompilerIdentityBridge.CreateSymbolDisplay(operation.TargetMethod)),
             IrHavocKind.Variables, IrHavocOrigin.Approximation, throws);
-        return ApplyRule(operation, new TotalScalarRule(_factory.Boolean(false),
-            [new(IrExceptionKind.Unknown, _factory.Variable(throws))], FrontendSubsetClassification.Exact), block).Continuation;
+        return ApplyGuard(operation, new TotalScalarRule(_factory.Boolean(false),
+            [new(IrExceptionKind.Unknown, _factory.Variable(throws))], FrontendSubsetClassification.Exact), block);
     }
 
     internal void RecordScalarEffects(IOperation operation, IMethodSymbol method, TotalScalarCallModel model,
@@ -3164,6 +3187,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         return rule.Classification.IsExact ? ApplyRule(operation, rule, block, beforeThrow)
             : Approximate(abstentionOperation ?? operation, block, rule.Classification.Abstention);
+    }
+
+    private IrBlockId ApplyGuard(IOperation operation, TotalScalarRule rule, IrBlockId block)
+    {
+        return CompactIr ? ApplyFaults(operation, rule.Throws, block) : ApplyRule(operation, rule, block).Continuation;
     }
 
     private TotalBodyValue ApplyRule(IOperation operation, TotalScalarRule rule, IrBlockId block,

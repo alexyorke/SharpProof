@@ -55,6 +55,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private readonly TotalRegionWork _regionWork = new(cancellationToken, calls);
 
     internal bool StopAtFirstAbstention { get; init; }
+    internal bool CompactIr { get; init; }
 
     private static bool IsCoalescingArrayElement(ITypeSymbol? type)
     {
@@ -510,6 +511,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             FreshReceiver = freshReceiver,
             AllowObjectWidening = _calls?.MetadataRequiresEnabled == true,
             AllowOpaqueCalls = _preserveSourceCall == null && _calls?.OpaqueCalls == true,
+            CompactIr = CompactIr,
             ShadowCallSkeleton = _preserveSourceCall != null,
             OpaqueEffects = _calls?.OpaqueEffects,
             MetadataCallee = _preserveSourceCall == null ? PrepareMetadataCallee : null,

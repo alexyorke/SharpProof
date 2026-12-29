@@ -128,7 +128,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
 
         var guard = CSharpOperationSemantics.ElementGuard(_factory, receiver.Value, index, outside);
-        block = ApplyRule(access, guard, block).Continuation;
+        block = ApplyGuard(access, guard, block);
         return new(Unknown(access, block, _context.Type(access.Type)), block, FrontendSubsetClassification.Exact);
     }
 
