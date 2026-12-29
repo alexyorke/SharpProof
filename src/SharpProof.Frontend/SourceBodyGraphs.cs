@@ -80,6 +80,12 @@ internal static class SourceBodyGraphs
             ConstructorDeclarationSyntax or LocalFunctionStatementSyntax;
     }
 
+    internal static bool HasEventAccessorBody(SyntaxNode? declaration)
+    {
+        return declaration is AccessorDeclarationSyntax { Parent.Parent: EventDeclarationSyntax } accessor &&
+            (accessor.Body != null || accessor.ExpressionBody != null);
+    }
+
     internal static bool IsReadOnlyFieldAddress(IMethodSymbol method, SyntaxNode declaration, SemanticModel model,
         CancellationToken cancellationToken)
     {

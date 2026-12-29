@@ -297,6 +297,7 @@ internal static class BlockerCensus
             AdmitsUnknownInitializerCalls = !anonymous,
             AdmitsAnonymousFunction = anonymous,
             AdmitsDestructor = destructor,
+            BindsEventAccessorContract = SourceBodyGraphs.HasEventAccessorBody(declaration),
             ApproximationObserver = approximated.Add,
             FirstAbstentionObserver = abstention => beforeLimit ??= abstention
         };
