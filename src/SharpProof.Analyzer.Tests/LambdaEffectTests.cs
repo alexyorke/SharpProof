@@ -37,6 +37,21 @@ public sealed class LambdaEffectTests
         new[] { "SP0002" }
     )]
     [TestCase(
+        "public struct Cell { public int Value; } public static class Subject { public static void Configure() { "
+            + "var f = [EnforcePure] static (ref Cell cell) => cell.Value; } }",
+        new string[0]
+    )]
+    [TestCase(
+        "public struct Cell { public int Value; } public static class Subject { public static void Configure() { "
+            + "var f = [EnforcePure] static (ref Cell cell, Cell replacement) => { cell = replacement; }; } }",
+        new[] { "SP0002" }
+    )]
+    [TestCase(
+        "public struct Cell { public int Value; } public static class Subject { public static void Configure() { "
+            + "var f = [EnforcePure] static (out Cell cell) => { cell = default; }; } }",
+        new[] { "SP0002" }
+    )]
+    [TestCase(
         "public static class Subject { public static void Configure() { var f = [ZeroAllocations] static () => new object(); } }",
         new[] { "SP0045" }
     )]

@@ -474,7 +474,8 @@ internal sealed partial class TotalLoweringContext
     internal bool IsWritableRootReference(IParameterSymbol parameter)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        return AdmitsReferenceParameters && !WritesBackReferences && parameter.RefKind is RefKind.Ref or RefKind.Out &&
+        return (AdmitsReferenceParameters || AdmitsAnonymousFunction && Target.MethodKind == MethodKind.AnonymousFunction) &&
+            !WritesBackReferences && parameter.RefKind is RefKind.Ref or RefKind.Out &&
             SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, Target) &&
             (CSharpOperationSemantics.IsScalar(parameter.Type) || CSharpOperationSemantics.IsReferenceDomain(parameter.Type) ||
                 IsRootStructOrTypeParameter(parameter.Type));
