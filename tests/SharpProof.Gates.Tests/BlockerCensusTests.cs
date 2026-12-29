@@ -8,6 +8,7 @@ using SharpProof.Gates.Corpus;
 namespace SharpProof.Gates.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class BlockerCensusTests
 {
     private static readonly string[] ExactRow = ["(lowers exactly)"];
@@ -949,6 +950,8 @@ public sealed class BlockerCensusTests
     [TestCase("int F() => n; System.Action mutate = () => n++; return F();", "UnsupportedCallable: captures state or nests a function")]
     [TestCase("int[] data = new int[2]; int F() => data[n]; return F();", "(lowers exactly)")]
     [TestCase("int F() => n; System.Func<int> f = F; return f();", "(lowers exactly)")]
+    [TestCase("int F() { static int Helper(int x) => x + 1; return Helper(n); } return F();", "(lowers exactly)")]
+    [TestCase("int F() { System.Func<int, int> g = y => y + 1; return g(n); } return F();", "(lowers exactly)")]
     [TestCase(
         "var values = new System.Collections.Generic.List<byte>(); void F(int v) { values.AddRange(System.BitConverter.GetBytes((ushort)System.Net.IPAddress.HostToNetworkOrder((short)v))); } F(n); return values.Count;",
         "(lowers exactly)"
@@ -960,6 +963,67 @@ public sealed class BlockerCensusTests
         var (compilation, declaration) = Compile("public static class C { public static int M(int n) { " + body + " } }");
         var local = declaration.DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single(node => node.Identifier.ValueText == "F");
         var labels = BlockerCensus.Blockers(compilation, local, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(new[] { expected }), string.Join(", ", labels));
+    }
+
+    [TestCase(
+        "public static class C { public static System.Func<int, int> M(System.Threading.CancellationToken ct) => x => ct.IsCancellationRequested ? 0 : x; }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class C { public static System.Func<int, int> M(int a) => x => ((System.Func<int, int>)(y => a + x + y))(1); }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class C { public static System.Func<int, int> M(object o) { if (o is string s) { return x => s.Length + x; } return x => x; } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class C { public static System.Func<int, int> M(string text) { if (int.TryParse(text, out var parsed)) { return x => parsed + x; } return x => x; } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class C { public static System.Func<int, int> M() { try { return x => x; } catch (System.Exception ex) { return x => ex.HResult + x; } } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class C { public static System.Func<int, int> M<T>(T item) => x => item == null ? 0 : x; }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public class B { public B(int x) { } } public class C : B { public System.Func<int> F; public C(int k) : base(k) { F = () => k; } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public class C(string prefix) { public System.Func<string, bool> M() => s => s.StartsWith(prefix); }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class C { public static System.Func<int> M(int[] items) => () => System.Linq.Enumerable.Count(items, y => y > 0); }",
+        "(lowers exactly)",
+        true
+    )]
+    [TestCase(
+        "public static class C { public static void M(string text) { while (int.TryParse(text, out var parsed)) { System.Func<int> f = () => parsed; System.GC.KeepAlive(f); break; } } }",
+        "UnsupportedCallable: captures state or nests a function"
+    )]
+    public void AuditBindsExpandedStableLambdaCaptures(string source, string expected, bool first = false)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: token);
+        var compilation = CSharpCompilation.Create(
+            "StableLambdaAudit",
+            [tree],
+            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var lambdas = tree.GetRoot(token).DescendantNodes().OfType<LambdaExpressionSyntax>();
+        var lambda = first ? lambdas.First() : lambdas.Last();
+        var labels = BlockerCensus.Blockers(compilation, lambda, token);
 
         Assert.That(labels, Is.EqualTo(new[] { expected }), string.Join(", ", labels));
     }
@@ -1067,7 +1131,7 @@ public sealed class BlockerCensusTests
             private static readonly int Seed = System.Environment.ProcessorCount;
             public static int Leaf(int x) { return x + Seed; }
         }
-        public static class C { public static int M(int x) { return D.Leaf(x); } }
+        public static class C { public static int M(int[] a, int x) { int n = a[0]; return n + D.Leaf(x); } }
         """,
         "(callee type initializer)"
     )]
@@ -1314,6 +1378,14 @@ public sealed class BlockerCensusTests
         "(lowers exactly)"
     )]
     [TestCase(
+        "public struct S : System.IAsyncDisposable { int n; [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder))] async System.Threading.Tasks.ValueTask System.IAsyncDisposable.DisposeAsync() { n++; } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public struct S { [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncTaskMethodBuilder))] public async System.Threading.Tasks.Task Run() { } }",
+        "ContractBinding: UnsupportedTarget: async method builder"
+    )]
+    [TestCase(
         """
         using System;
         using System.Threading.Tasks;
@@ -1329,6 +1401,88 @@ public sealed class BlockerCensusTests
         "(lowers exactly)"
     )]
     public void AsyncStructMembersUseTheirStateMachineReceiver(string source, string label)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        var (compilation, declaration) = Compile(source);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
+    }
+
+    [TestCase(
+        "public struct S { public void Run() { async System.Threading.Tasks.Task Core() { await System.Threading.Tasks.Task.CompletedTask; } _ = Core(); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public struct S { public void Run() { async void Core() { await System.Threading.Tasks.Task.CompletedTask; } Core(); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public ref struct S { public void Run() { async System.Threading.Tasks.Task Core() { await System.Threading.Tasks.Task.CompletedTask; } _ = Core(); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public struct S { public void Run() { async System.Threading.Tasks.Task<int[][]> Core() { await System.Threading.Tasks.Task.CompletedTask; return null!; } _ = Core(); } }",
+        "(lowers exactly)"
+    )]
+    public void AsyncLocalFunctionsInsideStructsLowerExactly(string source, string label)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        var (compilation, _) = Compile(source);
+        var local = compilation
+            .SyntaxTrees.Single()
+            .GetRoot(TestContext.CurrentContext.CancellationToken)
+            .DescendantNodes()
+            .OfType<LocalFunctionStatementSyntax>()
+            .Single();
+        var labels = BlockerCensus.Blockers(compilation, local, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
+    }
+
+    [TestCase(
+        "public struct S { public System.Func<System.Threading.Tasks.Task> Make() => async () => { await System.Threading.Tasks.Task.CompletedTask; }; }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public struct S { public System.Action Make() => async () => { await System.Threading.Tasks.Task.CompletedTask; }; }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public struct S { public System.Func<System.Threading.Tasks.Task<int[][]>> Make() => async () => { await System.Threading.Tasks.Task.CompletedTask; return null!; }; }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public ref struct S { public System.Func<System.Threading.Tasks.Task> Make() => async () => { await System.Threading.Tasks.Task.CompletedTask; }; }",
+        "(lowers exactly)"
+    )]
+    public void AsyncAnonymousFunctionsInsideStructsLowerExactly(string source, string label)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        var (compilation, _) = Compile(source);
+        var lambda = compilation
+            .SyntaxTrees.Single()
+            .GetRoot(TestContext.CurrentContext.CancellationToken)
+            .DescendantNodes()
+            .OfType<AnonymousFunctionExpressionSyntax>()
+            .Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
+    }
+
+    [TestCase(
+        "public interface IReader { System.Threading.Tasks.Task<int[][]> ReadAsync(); } public sealed class Reader : IReader { async System.Threading.Tasks.Task<int[][]> IReader.ReadAsync() { await System.Threading.Tasks.Task.CompletedTask; return null!; } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public interface IReader { System.Threading.Tasks.Task<int[][][]> ReadAsync(); } public sealed class Reader : IReader { async System.Threading.Tasks.Task<int[][][]> IReader.ReadAsync() { await System.Threading.Tasks.Task.CompletedTask; return null!; } }",
+        "ContractBinding: UnsupportedTarget: async result of array"
+    )]
+    public void ExplicitInterfaceAsyncJaggedResultsMatchOrdinaryBoundary(string source, string label)
     {
         ArgumentNullException.ThrowIfNull(source);
 
@@ -1402,7 +1556,7 @@ public sealed class BlockerCensusTests
     )]
     [TestCase(
         "public struct C { int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public int T() => G(F); }",
-        "UnsupportedOperationKind: MethodReference"
+        "(lowers exactly)"
     )]
     [TestCase(
         "public sealed class C { public int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public static int T(C c) => G(c.F); }",
@@ -1454,7 +1608,31 @@ public sealed class BlockerCensusTests
     )]
     [TestCase(
         "public static class C { public static int Ext(this string s) => 1; static int G(System.Func<int> f) => f(); public static int T(string s) => G((s ?? string.Empty).Ext); }",
-        "UnsupportedOperationKind: MethodReference"
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class C { static void G(System.Action f) => f(); public static void T(System.Action d) => G(d.Invoke); }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class C { static double G(System.Func<double, double> f) => f(1.0); public static double T() => G(System.Math.Sin); }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "using System.Linq; public static class C { static int G(System.Func<int> f) => f(); public static int T(int[] items) => G(items.Count); }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class C { static void G(System.Action f) => f(); public static async System.Threading.Tasks.Task<int> T(string s) { G(() => System.GC.KeepAlive(s)); await System.Threading.Tasks.Task.Yield(); return s.Length; } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class C { static int G(System.Func<int, int> f) => f(1); public static int T() { int Helper(int x) => x + 1; return G(y => Helper(y)); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class C { static void G(System.Action f) => f(); public static object T(object item) { object found = null; G(() => { found = item; }); return found; } }",
+        "(lowers exactly)"
     )]
     [TestCase(
         "public static class C { public static int Ext(this string s) => 1; static int G(System.Func<string,int> f) => f(null); public static int T() => G(Ext); }",
@@ -3253,6 +3431,63 @@ public sealed class BlockerCensusTests
 
         var (compilation, declaration) = Compile(source);
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(new[] { expected }), string.Join(" ; ", labels));
+    }
+
+    [TestCase(
+        "public static class D { static readonly int Seed = System.Environment.ProcessorCount; public static int Compute(int x) => x + Seed; } public static class C { public static int M(int x) => D.Compute(x + 1); }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class D { static readonly int Seed = System.Environment.ProcessorCount; public static T Echo<T>(T x) { _ = Seed; return x; } } public static class C { public static int M(int x) => D.Echo(x); }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class D { static D() { System.Console.WriteLine(); } public static T Echo<T>(T x) => x; } public static class C { public static int M(int[] a, int x) { int n = a[0]; return n + D.Echo(x); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class D { static readonly int Seed = System.Environment.ProcessorCount; public static int Checked(int x) { if (x < Seed) throw new System.InvalidOperationException(); return x; } } public static class C { public static int M(int x) { int y = D.Checked(x); if (y == 0) throw new System.ArgumentException(); return y; } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public sealed class Opt { static readonly int Seed = System.Environment.ProcessorCount; public int Value { get; } public Opt(int v) { Value = v; } public Opt With(int v) => v == Value ? this : new Opt(v); } public static class C { public static Opt M(int[] a, Opt o, int v) { int n = a[0]; return o.With(v + n); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public readonly struct Token { static readonly int Seed = System.Environment.ProcessorCount; public int Value { get; } public Token(int v) { Value = v; } public int Read() => Value + Seed; } public static class C { public static int M(Token t) => t.Read(); }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public readonly struct UnmodeledToken { static UnmodeledToken() { System.Console.WriteLine(); } public System.Guid Id { get; } public int Read() => Id.GetHashCode(); } public static class C { public static int M(int[] a, UnmodeledToken t) { int n = a[0]; return n + t.Read(); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class D { static readonly int Len = \"hello\".Length; static readonly System.DateTime MaxDate = System.DateTime.MaxValue.Date; static readonly System.Threading.Tasks.TaskScheduler Sched = System.Threading.Tasks.TaskScheduler.Default; public static int Read(int x) => x + Len; } public static class C { public static int M(int[] a, int x) { int n = a[0]; return n + D.Read(x); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class D { static readonly System.Collections.Generic.Dictionary<char, System.Func<int, int>> Map = new() { { 'a', Make(n => n + 1) } }; static System.Func<int, int> Make(System.Func<int, int> f) { return x => f(x); } public static int Read(int x) => Map['a'](x); } public static class C { public static int M(int[] a, int x) { int n = a[0]; return n + D.Read(x); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class D { static readonly int Seed = System.Environment.ProcessorCount; public static int Compute(int x) => x + Seed; } public static class C { public static int M(int[] a, int x) { int n = a[0]; return n + D.Compute(x); } }",
+        "UnsupportedOperationKind: call source class static [type-initializer]"
+    )]
+    [TestCase(
+        "public readonly struct Token { static readonly int Seed = System.Environment.ProcessorCount; public int Value { get; } public Token(int v) { Value = v; } public int Read() => Value + Seed; } public static class C { public static int M(int[] a, Token t) { int n = a[0]; return n + t.Read(); } }",
+        "UnsupportedOperationKind: call source struct instance [type-initializer]"
+    )]
+    public void TypeInitializerCallsFollowLeadingConstructorAndAdmissionRules(string source, string expected)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(expected);
+
+        var (compilation, declaration) = Compile(source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        CompilationAssert.NoErrors(compilation);
+        var labels = BlockerCensus.Blockers(compilation, declaration, token);
 
         Assert.That(labels, Is.EqualTo(new[] { expected }), string.Join(" ; ", labels));
     }

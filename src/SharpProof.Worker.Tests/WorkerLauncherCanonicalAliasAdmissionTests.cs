@@ -7,6 +7,7 @@ namespace SharpProof.Worker.Test;
 internal sealed partial class WorkerTests
 {
     [Test]
+    [NonParallelizable]
     public async Task CanonicalDirectoryAliasCannotPublishOverActualPrivateRequest()
     {
         using var project = await TestProject.CreateAsync(TautologySource);

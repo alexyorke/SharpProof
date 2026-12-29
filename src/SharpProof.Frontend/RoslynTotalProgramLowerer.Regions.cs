@@ -132,17 +132,21 @@ internal sealed partial class RoslynTotalProgramLowerer
         _compilerElision.RestoreCompilerElidedReachability(filterRegions.ToImmutable());
         _regionExceptionalExit = RegionBlock("exceptional:exit");
         EmitRootExceptionalExit(_regionExceptionalExit, structural, graph.OriginalOperation);
+        var leading = LeadingOperation(graph);
+        _leadingAwaitedCall = _context.Target.IsAsync ? LeadingAwaitedCall(leading) : null;
         _leadingRefCall = LeadingBeforeFieldInitRefCall(graph);
         _expressions = new(_context, _builder, _regionExceptionalExit)
         {
             ElementAliasLocals = aliases,
             Spend = SpendRegion,
+            Calls = _calls,
             PrepareEmptyArray = _calls == null ? null : _calls.PrepareEmptyArray,
             SourceCall = InlineSourceCall,
             AwaitedSourceCall = InlineAwaitedSourceCall,
             SourceOperator = InlineSourceOperator,
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
             UnknownStaticInitializer = type => _calls?.TryTakeUnknownInitializer(type),
+            LeadingInitialization = _context.Target.IsAsync ? null : LeadingInitialization(leading),
             AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
             RootBody = IsRootBody,
             InConstructionInitializer = InConstructionInitializer,
