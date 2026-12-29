@@ -82,7 +82,7 @@ internal static partial class CSharpOperationSemantics
 
     private static bool IsReferenceElementArray(IArrayTypeSymbol array, ImmutableArray<IOperation> elements)
     {
-        return array.IsSZArray && IsReferenceDomain(array.ElementType) && IsReferenceDomain(array) &&
+        return IsVectorValue(array) && IsReferenceDomain(array.ElementType) &&
             elements.All(element => element is not ISpreadOperation &&
                 SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType));
     }
@@ -312,20 +312,17 @@ internal static partial class CSharpOperationSemantics
     }
 
     internal static bool IsDirectObjectConstructor(IMethodSymbol constructor, bool includeInitializers, CancellationToken cancellationToken,
-        bool allowSourceBase = false)
+        bool allowSourceBase = false, bool allowMetadataBase = false)
     {
         if (constructor is not { MethodKind: MethodKind.Constructor, IsStatic: false } ||
             constructor.ContainingType is not { TypeKind: TypeKind.Class } and not { TypeKind: TypeKind.Struct } ||
             constructor.ContainingType is { TypeKind: TypeKind.Struct } && !IsModeledStruct(constructor.ContainingType))
         { return false; }
         var type = constructor.ContainingType;
-        if (type.IsRecord &&
-            (constructor.IsImplicitlyDeclared || type.BaseType?.SpecialType != SpecialType.System_Object ||
-             !HasSourceBaseChain(type, cancellationToken) || ChainsToThis(constructor, cancellationToken) ||
-             constructor.Parameters.Length == 1 && SymbolEqualityComparer.Default.Equals(constructor.Parameters[0].Type, type)))
-        { return false; }
         var sourceBase = type.TypeKind == TypeKind.Class && type.BaseType?.SpecialType != SpecialType.System_Object;
-        if (sourceBase && (!includeInitializers && !allowSourceBase || !HasSourceBaseChain(type, cancellationToken)))
+        if (sourceBase && !includeInitializers && !allowSourceBase ||
+            (sourceBase || type.IsRecord) && !HasBaseChain(type, cancellationToken, allowMetadataBase) ||
+            type.IsRecord && constructor.IsImplicitlyDeclared && !constructor.Parameters.IsEmpty)
         { return false; }
         foreach (var reference in constructor.DeclaringSyntaxReferences)
         {
@@ -338,7 +335,7 @@ internal static partial class CSharpOperationSemantics
         foreach (var reference in type.DeclaringSyntaxReferences)
         {
             if (reference.GetSyntax(cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration ||
-                declaration.ParameterList != null || (!includeInitializers || type.IsRecord) && HasInstanceMemberInitializer(declaration.Members))
+                declaration.ParameterList != null || !includeInitializers && HasInstanceMemberInitializer(declaration.Members))
             { return false; }
         }
         return true;
@@ -375,6 +372,12 @@ internal static partial class CSharpOperationSemantics
     }
 
     internal static bool HasSourceBaseChain(INamedTypeSymbol type, CancellationToken cancellationToken)
+    { return HasBaseChain(type, cancellationToken, allowMetadataBase: false); }
+
+    // A declared constructor's graph retains the call to its metadata base.
+    // Implicit construction and initializer evaluation still require source
+    // because they walk the chain without that call in the graph.
+    private static bool HasBaseChain(INamedTypeSymbol type, CancellationToken cancellationToken, bool allowMetadataBase)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
         if (HasFinalizer(type))
@@ -383,10 +386,12 @@ internal static partial class CSharpOperationSemantics
         for (var ancestor = type.BaseType; ancestor is not { SpecialType: SpecialType.System_Object }; ancestor = ancestor.BaseType)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (ancestor is not { TypeKind: TypeKind.Class, IsRecord: false } || ++depth > 16 ||
-                ancestor.DeclaringSyntaxReferences.IsEmpty ||
-                !SymbolEqualityComparer.Default.Equals(ancestor.ContainingAssembly, type.ContainingAssembly) ||
-                HasFinalizer(ancestor))
+            if (ancestor is not { TypeKind: TypeKind.Class } || ++depth > 16 || HasFinalizer(ancestor))
+            { return false; }
+            var sameAssembly = SymbolEqualityComparer.Default.Equals(ancestor.ContainingAssembly, type.ContainingAssembly);
+            if (allowMetadataBase && !ancestor.IsRecord && !sameAssembly && ancestor.DeclaringSyntaxReferences.IsEmpty)
+            { continue; }
+            if (!sameAssembly || ancestor.DeclaringSyntaxReferences.IsEmpty)
             { return false; }
             foreach (var reference in ancestor.DeclaringSyntaxReferences)
             {

@@ -6,12 +6,12 @@ namespace SharpProof.Ir.Test;
 [TestFixture]
 public sealed class AllocationStorageBoundaryTests
 {
-    [TestCase(0, false, true)]
-    [TestCase(1, false, true)]
-    [TestCase(1, true, false)]
-    [TestCase(2, false, true)]
-    [TestCase(3, false, false)]
-    public void FreshArrayResultAllowsOnlyTheAllocationAndItsLocalCopies(int copies, bool initialize, bool expected)
+    [TestCase(0, false)]
+    [TestCase(1, false)]
+    [TestCase(1, true)]
+    [TestCase(2, false)]
+    [TestCase(3, false)]
+    public void ArrayResultAllowsAllocationsAndLocalCopies(int copies, bool initialize)
     {
         var factory = new IrFactory();
         var type = factory.GetOrCreateSequenceType(factory.GetOrCreateSequenceType(factory.IntegerType));
@@ -34,13 +34,13 @@ public sealed class AllocationStorageBoundaryTests
         builder.Assign(block, site, result, factory.Variable(source));
         builder.Return(block, site, factory.Variable(result));
 
-        Assert.That(builder.Build().HasFreshArrayResult(result), Is.EqualTo(expected));
+        Assert.That(builder.Build().HasAssignedArrayResult(result), Is.True);
     }
 
     [TestCase(false, false)]
     [TestCase(true, false)]
     [TestCase(false, true)]
-    public void FreshArrayResultRejectsInputsAndReassignments(bool reassign, bool nullValue)
+    public void ArrayResultCanCopyAnInputOrNull(bool reassign, bool nullValue)
     {
         var factory = new IrFactory();
         var type = factory.GetOrCreateSequenceType(factory.GetOrCreateSequenceType(factory.IntegerType));
@@ -58,7 +58,32 @@ public sealed class AllocationStorageBoundaryTests
         builder.Assign(block, site, result, factory.Variable(source));
         builder.Return(block, site, factory.Variable(result));
 
-        Assert.That(builder.Build().HasFreshArrayResult(result), Is.False);
+        Assert.That(builder.Build().HasAssignedArrayResult(result), Is.True);
+    }
+
+    [TestCase("missing")]
+    [TestCase("different")]
+    [TestCase("self")]
+    public void EveryArrayReturnMustPublishItsOwnAssignedResult(string malformed)
+    {
+        var factory = new IrFactory();
+        var type = factory.GetOrCreateSequenceType(factory.GetOrCreateSequenceType(factory.IntegerType));
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        var left = builder.CreateBlock();
+        var right = builder.CreateBlock();
+        var site = factory.CreateOperation();
+        var result = factory.CreateVariable("result", type);
+        builder.Branch(entry, site, factory.Boolean(true), left, right);
+        builder.Assign(left, site, result, factory.Null(type));
+        builder.Return(left, site, factory.Variable(result));
+        if (malformed != "missing")
+        {
+            builder.Assign(right, site, result, malformed == "self" ? factory.Variable(result) : factory.Null(type));
+        }
+        builder.Return(right, site, malformed == "different" ? factory.Null(type) : factory.Variable(result));
+
+        Assert.That(builder.Build().HasAssignedArrayResult(result), Is.False);
     }
 
     [Test]
