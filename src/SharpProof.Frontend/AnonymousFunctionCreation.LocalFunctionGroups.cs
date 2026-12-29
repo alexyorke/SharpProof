@@ -15,12 +15,14 @@ internal static partial class AnonymousFunctionCreation
             creation.Target is not IMethodReferenceOperation { Method: { MethodKind: MethodKind.LocalFunction, IsStatic: false } referenced } ||
             referenced.OriginalDefinition is not { ContainingSymbol: IMethodSymbol declaring } function ||
             !SymbolEqualityComparer.Default.Equals(declaring.OriginalDefinition, owner.OriginalDefinition) ||
-            !IsAdmittedOwner(declaring) || function.DeclaringSyntaxReferences.Length != 1 ||
+            !(IsAdmittedOwner(declaring) || declaring.MethodKind is MethodKind.AnonymousFunction or MethodKind.LocalFunction) ||
+            function.DeclaringSyntaxReferences.Length != 1 ||
             function.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not LocalFunctionStatementSyntax syntax ||
             !compilation.ContainsSyntaxTree(syntax.SyntaxTree) ||
             CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree) is not { } model ||
             model.GetOperation(syntax, cancellationToken) is not { } body)
         { return null; }
+        var requireNoClosure = !IsAdmittedOwner(declaring);
         var remaining = MaximumWork;
         var usesThis = false;
         foreach (var operation in body.Descendants())
@@ -36,16 +38,18 @@ internal static partial class AnonymousFunctionCreation
             if (--remaining < 0 ||
                 local is { MethodKind: MethodKind.LocalFunction, IsStatic: false } &&
                     !SymbolEqualityComparer.Default.Equals(local.OriginalDefinition, function) &&
-                    !DeclaredWithin(local.OriginalDefinition, function))
+                    !DeclaredWithin(local.OriginalDefinition, function) &&
+                    !LocalFunctionHasNoCaptures(local.OriginalDefinition, compilation, ref remaining, cancellationToken))
             { return null; }
             usesThis |= operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance };
         }
         var flow = RegionDataFlow.Analyze(model, syntax)!;
         var outer = flow.CapturedInside.Where(capture => !DeclaredWithin(capture, function) &&
             capture is not IParameterSymbol { IsThis: true }).ToImmutableArray();
-        var refused = !flow.Succeeded || outer.Any(capture => capture is not (ILocalSymbol or IParameterSymbol) ||
-            !SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, declaring) ||
-            flow.WrittenInside.Contains(capture, SymbolEqualityComparer.Default));
+        var refused = !flow.Succeeded || requireNoClosure && (usesThis || !outer.IsEmpty) ||
+            outer.Any(capture => capture is not (ILocalSymbol or IParameterSymbol) ||
+                !SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, declaring) ||
+                flow.WrittenInside.Contains(capture, SymbolEqualityComparer.Default));
         return refused || usesThis && declaring.MethodKind == MethodKind.Constructor ? null : usesThis || !outer.IsEmpty;
     }
 }

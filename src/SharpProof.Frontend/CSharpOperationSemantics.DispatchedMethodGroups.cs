@@ -12,8 +12,8 @@ internal static partial class CSharpOperationSemantics
         return creation.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } &&
             creation.Target is IMethodReferenceOperation
             {
-                Instance.Type: { IsReferenceType: true, TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Array or TypeKind.TypeParameter },
-                Method: { MethodKind: MethodKind.Ordinary, IsStatic: false, IsExtern: false } method
+                Instance.Type: { IsReferenceType: true, TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Array or TypeKind.TypeParameter or TypeKind.Delegate },
+                Method: { MethodKind: MethodKind.Ordinary, IsStatic: false } method
             } &&
             IsDispatched(method);
     }
@@ -34,6 +34,6 @@ internal static partial class CSharpOperationSemantics
 
     private static bool IsDispatched(IMethodSymbol method)
     {
-        return method.IsVirtual || method.IsAbstract || method.IsOverride;
+        return method.MethodKind != MethodKind.DelegateInvoke && (method.IsVirtual || method.IsAbstract || method.IsOverride);
     }
 }
