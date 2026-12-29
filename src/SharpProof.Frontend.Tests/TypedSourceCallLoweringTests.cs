@@ -1107,7 +1107,7 @@ public sealed class TypedSourceCallLoweringTests
         "public struct S<T> { [System.Diagnostics.CodeAnalysis.UnscopedRef] public System.Span<byte> GetSpan() => default; }"
     )]
     [TestCase(
-        "int Target(S<int> s) => s.Read();",
+        "int Target(int[] a, S<int> s) { int n = a[0]; return n + s.Read(); }",
         "public readonly struct S<T> { static int n = System.Environment.TickCount; public int Read() => n; }"
     )]
     public void OmittedStructReceiversStillRequireSafeCalls(string member, string type)
@@ -1240,7 +1240,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(int x) { Write(ref x, out x); return x; }")]
     [TestCase("int Target(int x) { Write(ref x, out f); return x; } static int f;")]
     [TestCase("int Target(int x) { try { Write(ref x, out _); } catch { return x; } return 1; }")]
-    [TestCase("int Target(int x) => Native.Read(x);")]
+    [TestCase("int Target(int[] a, int x) { int n = a[0]; return n + Native.Read(x); }")]
     public void NativeImportRetryKeepsDeclarationStorageAndInitializerChecks(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -1290,7 +1290,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(int x) { Native.Write(ref x, out f); return x; } static int f;", "")]
     [TestCase("int Target(int x) { try { Native.Write(ref x, out _); } catch { return x; } return 1; }", "")]
     [TestCase(
-        "int Target(int x) => Native.Read(x);",
+        "int Target(int[] a, int x) { int n = a[0]; return n + Native.Read(x); }",
         " public static partial class Native { static int n = System.Environment.TickCount; }"
     )]
     public void GeneratedNativeImportRetryKeepsStorageAndInitializerChecks(string member, string initializer)
@@ -1392,8 +1392,8 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
     }
 
-    [TestCase("void Target() { B.Fire(); }")]
-    [TestCase("object Target() => B.Values();")]
+    [TestCase("void Target(int[] a) { _ = a[0]; B.Fire(); }")]
+    [TestCase("object Target(int[] a) { _ = a[0]; return B.Values(); }")]
     public void OpaqueAsyncCallsKeepInitializationRestrictions(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -1831,7 +1831,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("box[0]", true)]
     [TestCase("box.Alias", false)]
     [TestCase("box.ReadOnlyAlias", false)]
-    [TestCase("address", false)]
+    [TestCase("address", true)]
     [TestCase("Alias(ref address)", false)]
     public void AConversionTakingAReadonlyArgumentNeedsATemporary(string operand, bool admitted)
     {
