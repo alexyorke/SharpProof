@@ -6,11 +6,20 @@ internal static partial class CSharpOperationSemantics
     {
         symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
         var method = symbol as IMethodSymbol ?? (symbol as IPropertySymbol)?.GetMethod;
-        return method is { ContainingType.Name: "Stack" } && IsFrameworkCollectionMember(method) && !method.IsVirtual &&
-            symbol.OriginalDefinition.GetDocumentationCommentId() is
-                "M:System.Collections.Generic.Stack`1.#ctor" or "M:System.Collections.Generic.Stack`1.#ctor(System.Int32)" or
-                "M:System.Collections.Generic.Stack`1.Push(`0)" or "M:System.Collections.Generic.Stack`1.Pop" or
-                "P:System.Collections.Generic.Stack`1.Count";
+        if (method == null || method.IsStatic || method.IsVirtual || !IsFrameworkCollectionMember(method) ||
+            !IsFrameworkLifoStackType(method.ContainingType))
+        { return false; }
+        var element = method.ContainingType.TypeArguments[0];
+        if (symbol is IPropertySymbol property)
+        { return property.Name == "Count" && property.Parameters.IsEmpty && property.Type.SpecialType == SpecialType.System_Int32; }
+        if (method.MethodKind == MethodKind.Constructor)
+        { return IsParameterlessOrIntCapacityConstructor(method); }
+        if (method.AssociatedSymbol is IPropertySymbol associated)
+        { return IsStackStateDeclaration(associated); }
+        return method.Name == "Push" && method.ReturnsVoid && method.Parameters.Length == 1 &&
+                method.Parameters[0].RefKind == RefKind.None && SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, element) ||
+            method.Name == "Pop" && method.Parameters.IsEmpty &&
+                SymbolEqualityComparer.Default.Equals(method.ReturnType, element);
     }
 
     internal static bool IsStackStateMember(IMethodSymbol method, ITypeSymbol? knownElement = null)
@@ -27,8 +36,6 @@ internal sealed partial class TotalLoweringContext
 {
     internal static bool IsStackReceiverType(ITypeSymbol? type)
     {
-        return type is INamedTypeSymbol { Name: "Stack", Arity: 1 } named &&
-            named.OriginalDefinition.GetDocumentationCommentId() == "T:System.Collections.Generic.Stack`1" &&
-            named.GetMembers().Any(CSharpOperationSemantics.IsStackStateDeclaration);
+        return CSharpOperationSemantics.IsFrameworkLifoStackType(type);
     }
 }
