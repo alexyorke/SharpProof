@@ -1907,6 +1907,10 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("dynamic Target(object value) => value;", true)]
+    [TestCase("dynamic Target(string value) => (dynamic)value;", true)]
+    [TestCase("dynamic Target(int[] values) => (dynamic)values;", true)]
+    [TestCase("dynamic Target(System.IDisposable item) => (dynamic)item;", true)]
+    [TestCase("dynamic Target() => (dynamic)null;", true)]
     [TestCase("dynamic Target(string value) => value;", true)]
     [TestCase("dynamic Target(int[] values) => values;", true)]
     [TestCase("dynamic Target() => null;", true)]
