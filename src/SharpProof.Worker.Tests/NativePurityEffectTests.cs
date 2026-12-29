@@ -1043,7 +1043,7 @@ internal sealed class NativePurityEffectTests
     }
 
     [TestCase("public static volatile int State;", "State++; return x;")]
-    [TestCase("public static int State;", "_ = (System.Index?)(int?)State++; return x;")]
+    [TestCase("public static int State;", "_ = ((nint)State++) + 1; return x;")]
     public async Task UnsupportedStaticFieldMutationSlicesRemainUnknown(string members, string body)
     {
         ArgumentNullException.ThrowIfNull(body);
