@@ -6,10 +6,30 @@ internal static partial class CSharpOperationSemantics
     {
         symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
         var method = symbol as IMethodSymbol ?? (symbol as IPropertySymbol)?.GetMethod;
-        return method is { ContainingType.Name: "Dictionary" } && IsFrameworkCollectionMember(method) && symbol.OriginalDefinition.GetDocumentationCommentId() is
-            "M:System.Collections.Generic.Dictionary`2.#ctor" or "M:System.Collections.Generic.Dictionary`2.#ctor(System.Int32)" or "M:System.Collections.Generic.Dictionary`2.Add(`0,`1)" or
-            "M:System.Collections.Generic.Dictionary`2.ContainsKey(`0)" or "P:System.Collections.Generic.Dictionary`2.Count" or
-            "P:System.Collections.Generic.Dictionary`2.Item(`0)";
+        if (method == null || method.IsStatic || !IsFrameworkCollectionMember(method) ||
+            !IsFrameworkKeyedMapType(method.ContainingType))
+        { return false; }
+        var type = method.ContainingType;
+        var key = type.TypeArguments[0];
+        var value = type.TypeArguments[1];
+        if (symbol is IPropertySymbol property)
+        {
+            return property.Name == "Count" && property.Parameters.IsEmpty && property.Type.SpecialType == SpecialType.System_Int32 ||
+                property.IsIndexer && property.Parameters.Length == 1 && property.Parameters[0].RefKind == RefKind.None &&
+                SymbolEqualityComparer.Default.Equals(property.Parameters[0].Type, key) &&
+                SymbolEqualityComparer.Default.Equals(property.Type, value);
+        }
+        if (method.MethodKind == MethodKind.Constructor)
+        { return IsParameterlessOrIntCapacityConstructor(method); }
+        if (method.AssociatedSymbol is IPropertySymbol associated)
+        { return IsDictionaryStateDeclaration(associated); }
+        return method.Name == "Add" && method.ReturnsVoid && method.Parameters.Length == 2 &&
+                method.Parameters[0].RefKind == RefKind.None && method.Parameters[1].RefKind == RefKind.None &&
+                SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, key) &&
+                SymbolEqualityComparer.Default.Equals(method.Parameters[1].Type, value) ||
+            method.Name == "ContainsKey" && method.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                method.Parameters.Length == 1 && method.Parameters[0].RefKind == RefKind.None &&
+                SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, key);
     }
 
     internal static bool IsDefaultDictionaryStateMember(IMethodSymbol method, ITypeSymbol? knownKey = null, ITypeSymbol? knownValue = null)
@@ -17,7 +37,6 @@ internal static partial class CSharpOperationSemantics
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         return IsDictionaryStateDeclaration(method.AssociatedSymbol ?? method) && !method.IsStatic &&
             method.ContainingType is { TypeArguments.Length: 2 } type &&
-            type.OriginalDefinition.GetDocumentationCommentId() == "T:System.Collections.Generic.Dictionary`2" &&
             (IsComparisonIntegerType(knownKey ?? type.TypeArguments[0]) || method.MethodKind == MethodKind.Constructor ||
                 method.AssociatedSymbol is IPropertySymbol { Name: "Count" }) &&
             (method.MethodKind == MethodKind.Constructor || method.Name == "ContainsKey" ||
@@ -34,55 +53,32 @@ internal static partial class CSharpOperationSemantics
 
 internal sealed partial class TotalLoweringContext
 {
-    private HashSet<ISymbol>? _defaultDictionaries;
-    private HashSet<CaptureId>? _defaultDictionaryCaptures;
-    private HashSet<ISymbol>? _defaultDictionaryOrigins;
-    private HashSet<CaptureId>? _defaultDictionaryOriginCaptures;
-
     internal void TrackDefaultDictionaries(ControlFlowGraph graph)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
-        TrackFreshCollections(graph, false);
-        TrackFreshCollections(graph, false, dictionaryOrigins: true);
+        TrackFreshCollections(graph, CollectionOriginKind.DefaultMap);
+        TrackFreshCollections(graph, CollectionOriginKind.DefaultMapOrigin);
     }
 
     internal bool IsDefaultDictionary(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         return CSharpOperationSemantics.IsEmptyDefaultDictionaryCreation(operation) ||
-            _defaultDictionaries != null && Symbol(operation) is { } symbol && _defaultDictionaries.Contains(symbol) ||
-            _defaultDictionaryCaptures != null && operation is IFlowCaptureReferenceOperation capture && _defaultDictionaryCaptures.Contains(capture.Id);
+            IsTrackedCollection(operation, CollectionOriginKind.DefaultMap);
     }
 
     internal static bool IsDictionaryReceiverType(ITypeSymbol? type)
     {
-        return type is INamedTypeSymbol { Name: "Dictionary", Arity: 2 } named &&
-            named.OriginalDefinition.GetDocumentationCommentId() == "T:System.Collections.Generic.Dictionary`2" &&
-            named.GetMembers("Count").Any(CSharpOperationSemantics.IsDictionaryStateDeclaration);
+        return CSharpOperationSemantics.IsFrameworkKeyedMapType(type);
     }
 
     internal void SpecializeDictionaryOriginParameter(IParameterSymbol parameter)
     {
-        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        HasCallerSpecialization = true;
-        (_defaultDictionaryOrigins ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(parameter);
+        SpecializeCollectionOriginParameter(CollectionOriginKind.DefaultMapOrigin, parameter);
     }
 
     internal bool IsDefaultDictionaryOrigin(IOperation operation)
     {
-        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        while (true)
-        {
-            if (operation is IConversionOperation { OperatorMethod: null } conversion &&
-                (conversion.Conversion.IsIdentity || conversion.Conversion.IsReference && conversion.Conversion.IsImplicit))
-            { operation = conversion.Operand; }
-            else if (operation is ISimpleAssignmentOperation { IsRef: false } assignment)
-            { operation = assignment.Value; }
-            else
-            { break; }
-        }
-        return CSharpOperationSemantics.IsEmptyDefaultDictionaryCreation(operation) ||
-            _defaultDictionaryOrigins != null && Symbol(operation) is { } symbol && _defaultDictionaryOrigins.Contains(symbol) ||
-            _defaultDictionaryOriginCaptures != null && operation is IFlowCaptureReferenceOperation capture && _defaultDictionaryOriginCaptures.Contains(capture.Id);
+        return IsTrackedCollectionOrigin(operation, CollectionOriginKind.DefaultMapOrigin, CSharpOperationSemantics.IsEmptyDefaultDictionaryCreation);
     }
 }

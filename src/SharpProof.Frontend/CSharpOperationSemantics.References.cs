@@ -19,8 +19,8 @@ internal static partial class CSharpOperationSemantics
 
     internal static bool IsFrameworkTupleType(ITypeSymbol? type)
     {
-        return type is INamedTypeSymbol { IsTupleType: true, TupleElements.Length: >= 2 and <= 7 } tuple &&
-            IsFrameworkSymbol(tuple.OriginalDefinition);
+        return type is INamedTypeSymbol { IsTupleType: true, TupleElements.Length: >= 2 } tuple &&
+            IsFrameworkTupleConstruction(tuple);
     }
 
     internal static bool IsReferenceDomain(ITypeSymbol? type)
