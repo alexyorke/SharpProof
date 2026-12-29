@@ -29,7 +29,6 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("object Target(dynamic x) => x.Member;")]
-    [TestCase("int Target(dynamic x) => (int)x;")]
     [TestCase("bool Target(dynamic x) => x == null;")]
     [TestCase("object Target(ref dynamic x) => x;")]
     public void RuntimeBindingAndByReferenceDynamicParametersRemainUnsupported(string member)
@@ -1851,6 +1850,31 @@ public sealed class TypedSourceCallLoweringTests
         var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
 
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
+    [TestCase("Box<int> Target(int value) => value;")]
+    [TestCase("Box<T> Target<T>(T value) => value;")]
+    [TestCase("Box<int> Target(Input<int> value) => value;")]
+    [TestCase("Box<T> Target<T>(Input<T> value) => value;")]
+    public void ConstructedValueConversionsUseTheCallSiteSignature(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(
+            member,
+            """
+            public readonly struct Input<T> { }
+            public readonly struct Box<T>
+            {
+                public static implicit operator Box<T>(T value) => default;
+                public static implicit operator Box<T>(Input<T> value) => default;
+            }
+            """
+        );
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
     }
 
     [TestCase("B<int> Target(A<int> x) => x;", "", true)]
