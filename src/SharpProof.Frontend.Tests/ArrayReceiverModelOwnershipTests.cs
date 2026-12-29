@@ -17,8 +17,8 @@ public sealed class ArrayReceiverModelOwnershipTests
     [TestCase("int Target(ref int[][] rows) => rows.Length;", false)]
     [TestCase("int Target(int[][][] rows) => rows.Length;", false)]
     [TestCase("int Target(int[,][] rows) => rows.Length;", false)]
-    [TestCase("int[][] Target(int[][] rows) => rows;", false)]
-    public void JaggedArrayAdmissionIsLimitedToByValueVectorInputs(string members, bool expected)
+    [TestCase("int[][] Target(int[][] rows) => rows;", true)]
+    public void JaggedArrayAdmissionIsLimitedToByValueVectors(string members, bool expected)
     {
         ArgumentNullException.ThrowIfNull(members);
 
@@ -74,19 +74,65 @@ public sealed class ArrayReceiverModelOwnershipTests
     [TestCase("object[][] Target(int n) { return new object[n][]; }", true)]
     [TestCase("byte[][] Target(ushort[] input) { var rows = new byte[input.Length][]; return rows; }", true)]
     [TestCase("byte[][] Target(int n, byte[] row) { byte[][] rows = new byte[n][]; if (n > 0) rows[0] = row; return rows; }", true)]
-    [TestCase("int[][] Target(int[][] rows) { var local = rows; return local; }", false)]
-    [TestCase("int[][] Target(int[][] rows) => rows;", false)]
-    [TestCase("int[][] Target(int[] row) => new int[][] { row };", false)]
+    [TestCase("int[][] Target(int[][] rows) { var local = rows; return local; }", true)]
+    [TestCase("int[][] Target(int[][] rows) { var local = new int[1][]; local = rows; return local; }", true)]
+    [TestCase("int[][] Target(int[] row) => new int[][] { row };", true)]
+    [TestCase("int[][] Target(int[] row) => [row, row];", true)]
+    [TestCase("byte[][] Target(System.Collections.Generic.List<byte[]> rows) => rows.ToArray();", true)]
+    [TestCase("int[][] Target() => null;", true)]
+    [TestCase("int[][] Target() => [];", true)]
+    [TestCase("int[][] Target(bool use, int[][] rows) => use ? rows : new int[1][];", true)]
     [TestCase("int[][][] Target() => new int[1][][];", false)]
-    [TestCase("int[][] Target(bool use, int[][] rows) { if (use) return rows; return new int[1][]; }", false)]
-    public void JaggedArrayResultsRequireDirectFreshAllocation(string members, bool expected)
+    [TestCase("int[][] Target(bool use, int[][] rows) { if (use) return rows; return new int[1][]; }", true)]
+    public void JaggedArrayResultsPreserveByValueReferencesAndAllocations(string members, bool expected)
     {
         ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 
         Assert.That(subject.Context.HasScalarSignature, Is.EqualTo(expected));
-        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.EqualTo(expected));
+        var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.EqualTo(expected), lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("new int[][] { first, second, first }")]
+    [TestCase("[first, second, first]")]
+    public void JaggedInitializersStoreEachRowReferenceInOrder(string initializer)
+    {
+        using var subject = TypedProgramSubject.Create("int[][] Target(int[] first, int[] second) => " + initializer + ";");
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        var factory = subject.Factory;
+        var first = subject.Context.Parameters[0].Entry;
+        var second = subject.Context.Parameters[1].Entry;
+        var type = factory.GetVariableInfo(first).Type;
+        var a = factory.CreateSequenceValue(type, [factory.CreateIntegerValue(1)]);
+        var b = factory.CreateSequenceValue(type, [factory.CreateIntegerValue(1)]);
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty.Add(first, a).Add(second, b);
+        var replay = new IrProgramInterpreter(factory).Execute(lowered.Program, inputs);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.Elements, Has.Length.EqualTo(3));
+        for (var index = 0; index < 3; index++)
+        {
+            Assert.That(replay.Heap!.TryReadElement(replay.ReturnValue, index, out var stored), Is.True);
+            Assert.That(stored, Is.SameAs(index == 1 ? b : a));
+        }
+    }
+
+    [Test]
+    public void RowFactoryCallsKeepTheirEffectsAndResultStores()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "byte[][] Target(IEmitter emitter) => new byte[][] { emitter.Emit(), emitter.Emit() };",
+            "public interface IEmitter { byte[] Emit(); }"
+        );
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>().Count(), Is.EqualTo(2));
+        Assert.That(instructions.OfType<IrWriteInstruction>().Count(static write => write.IsStore), Is.EqualTo(2));
     }
 
     [TestCase("++((System.Collections.Generic.IList<int>)values)[0]", 6)]

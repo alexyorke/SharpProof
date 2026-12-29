@@ -31,7 +31,13 @@ public sealed class AsyncLoweringTests
                 return ++N;
             }
         }
-        public struct GenericCounter<T> { public T N; public async System.Threading.Tasks.Task Bump() { } }
+        public struct GenericCounter<T>
+        {
+            public T Item;
+            public int N;
+            public async System.Threading.Tasks.Task<int> Read() => N;
+            public async System.Threading.Tasks.Task Bump() { N++; }
+        }
         public static class Pooled
         {
             [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder))]
@@ -82,11 +88,14 @@ public sealed class AsyncLoweringTests
     }
 
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) => value;")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => value;")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) { await System.Threading.Tasks.Task.Yield(); return value; }")]
     [TestCase(
         "async System.Threading.Tasks.ValueTask<dynamic> Target(string text) { await System.Threading.Tasks.Task.Yield(); return text; }"
     )]
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target() => null;")]
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target() => 1;")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) { dynamic x = value; return (string)x; }")]
     [TestCase(
         "async System.Threading.Tasks.Task<dynamic> Target(string text) { var result = System.Text.Json.JsonSerializer.Deserialize<dynamic>(text, options: null); return result; }"
     )]
@@ -126,8 +135,8 @@ public sealed class AsyncLoweringTests
         "async System.Threading.Tasks.Task<dynamic> Target(object value) { dynamic command = value; await Commands.Execute(command); return null; } static class Commands { public static System.Threading.Tasks.Task Execute(object input) => System.Threading.Tasks.Task.CompletedTask; }"
     )]
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) { dynamic x = value; return x + 1; }")]
-    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) { dynamic x = value; return (string)x; }")]
-    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => value;")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => value.Read();")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => value + 1;")]
     [TestCase(
         "async System.Threading.Tasks.Task<dynamic> Target(object value) => await Read(value); static async System.Threading.Tasks.Task<dynamic> Read(object value) => value;"
     )]
@@ -418,6 +427,7 @@ public sealed class AsyncLoweringTests
     [TestCase("Step")]
     [TestCase("Read")]
     [TestCase("StepAfterAwait")]
+    [TestCase("Fire")]
     public async Task AsyncStructRootsOwnTheirReceiverCopy(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -435,7 +445,16 @@ public sealed class AsyncLoweringTests
         var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);
         var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, default)!;
 
-        Assert.That(RoslynProgramLowering.LowerCandidate(graph, context).IsExact, Is.True);
+        var lowering = RoslynProgramLowering.LowerCandidate(graph, context);
+        Assert.That(lowering.IsExact, Is.True);
+        if (method.ReturnsVoid)
+        {
+            Assert.That(TotalLoweringContext.IsAdmittedAsync(method), Is.False);
+            Assert.That(
+                OpaqueMembers(subject, lowering),
+                Does.Contain("async-void-start").And.Contain("async-void-complete").And.Not.Contain("async-task")
+            );
+        }
     }
 
     [TestCase("await When((dynamic)input);", true, true)]
@@ -507,8 +526,9 @@ public sealed class AsyncLoweringTests
     )]
     [TestCase("dynamic command = value; await Commands.Execute(command).ConfigureAwait(false);", true, false)]
     [TestCase("dynamic command = value; await command.Execute();", true, false)]
-    [TestCase("dynamic command = value; await Commands.Execute((string)command);", true, false)]
-    public void AnAwaitedStaticCommandUsesDynamicObjectStorage(string body, bool opaque, bool exact, string additionalMember = "")
+    [TestCase("dynamic command = value; await Commands.Execute((string)command);", true, true, "", true)]
+    public void AnAwaitedStaticCommandUsesDynamicObjectStorage(
+        string body, bool opaque, bool exact, string additionalMember = "", bool convertsArgument = false)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(additionalMember);
@@ -531,7 +551,11 @@ public sealed class AsyncLoweringTests
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: opaque);
 
         Assert.That(lowering.IsExact, Is.EqualTo(exact), string.Join(", ", lowering.Abstentions.Select(static item => item.Reason)));
-        if (lowering.IsExact)
+        if (convertsArgument)
+        {
+            Assert.That(OpaqueMembers(subject, lowering), Does.Contain("dynamic-conversion").And.Not.Contain("dynamic-dispatch"));
+        }
+        else if (lowering.IsExact)
         {
             Assert.That(OpaqueMembers(subject, lowering), Does.Contain("dynamic-dispatch").And.Contain("await"));
         }
@@ -583,11 +607,35 @@ public sealed class AsyncLoweringTests
         Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
     }
 
-    [TestCase("Counter", "Fire")]
-    [TestCase("GenericCounter`1", "Bump")]
+    [TestCase("Read", true)]
+    [TestCase("Bump", false)]
+    public async Task UnmodeledAsyncStructRootsKeepReadsUnknownAndRefuseMutations(string name, bool exact)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", Helpers);
+        var method = subject.Compilation.GetTypeByMetadataName("GenericCounter`1")!.GetMembers(name).OfType<IMethodSymbol>().Single();
+        var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAsync = true };
+        context.ModelReceiver();
+        Assert.That(context.HasScalarSignature, Is.True);
+        Assert.That(context.Receiver, Is.Null);
+        Assert.That(TotalLoweringContext.IsAdmittedAsync(method), Is.False);
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        var declaration = await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(token);
+        var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);
+        var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, token)!;
+        var lowering = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.EqualTo(exact), lowering.Classification.Abstention.ToString());
+        if (exact)
+        {
+            var havocs = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrHavocInstruction>();
+            Assert.That(havocs.Any(static instruction => instruction.Origin == IrHavocOrigin.Approximation), Is.True);
+        }
+    }
+
     [TestCase("Pooled", "Override")]
     [TestCase("Pooled", "OverrideTask")]
-    public void AsyncMembersWithAnotherReceiverOrBuilderAreNotAdmitted(string type, string name)
+    public void AsyncMembersWithAnotherBuilderAreNotAdmitted(string type, string name)
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(name);

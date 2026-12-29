@@ -588,7 +588,7 @@ internal sealed class TypedProgramSubject : IDisposable
                 && method.Name == "Empty"
                 && method.Arity == 1
                 && method.Parameters.IsEmpty
-                && CSharpOperationSemantics.IsReferenceDomain(method.ReturnType)
+                && CSharpOperationSemantics.IsVectorValue(method.ReturnType)
                 ? new(0, _ => CSharpOperationSemantics.ArrayEmpty(Factory, new RoslynTypeMapper(Factory).GetTypeId(method.ReturnType)))
                 : null;
         }
