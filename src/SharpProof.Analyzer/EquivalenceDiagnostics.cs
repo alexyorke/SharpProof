@@ -54,39 +54,63 @@ internal static class EquivalenceDiagnostics
 
         var groups = new Dictionary<string, List<(IMethodSymbol Method, string CallableId, Location Location)>>(StringComparer.Ordinal);
         var seenMethods = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+        var pending = new Stack<INamespaceOrTypeSymbol>();
+        pending.Push(context.Compilation.Assembly.GlobalNamespace);
 
-        foreach (var tree in context.Compilation.SyntaxTrees)
+        while (pending.Count != 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (AnalyzerGeneratedCodePolicy.IsGenerated(tree, context.Compilation, cancellationToken))
+            var current = pending.Pop();
+            if (current is INamespaceSymbol namespaceSymbol)
+            {
+                foreach (var childNamespace in namespaceSymbol.GetNamespaceMembers())
+                {
+                    pending.Push(childNamespace);
+                }
+            }
+
+            foreach (var childType in current.GetTypeMembers())
+            {
+                pending.Push(childType);
+            }
+
+            if (current is not INamedTypeSymbol typeSymbol)
             {
                 continue;
             }
 
-            var root = tree.GetRoot(cancellationToken);
-            if (!root.DescendantNodes().Any(static node => node is AttributeSyntax))
-            {
-                continue;
-            }
-
-            var model = SharpProof.Frontend.Host.CompilationModelProvider.GetSemanticModel(context.Compilation, tree);
-            foreach (var declaration in root.DescendantNodes().OfType<MethodDeclarationSyntax>())
+            foreach (var member in typeSymbol.GetMembers())
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (model.GetDeclaredSymbol(declaration, cancellationToken) is not IMethodSymbol symbol)
+                if (member is not IMethodSymbol rawMethod ||
+                    rawMethod.MethodKind != MethodKind.Ordinary ||
+                    rawMethod.PartialImplementationPart is not null ||
+                    rawMethod.DeclaringSyntaxReferences.IsDefaultOrEmpty)
                 {
                     continue;
                 }
 
-                var method = AnalyzerSession.NormalizeMethod(symbol);
+                var method = AnalyzerSession.NormalizeMethod(rawMethod);
                 if (!seenMethods.Add(method))
                 {
                     continue;
                 }
 
+                var attributes = method.GetAttributes();
+                if (attributes.IsDefaultOrEmpty)
+                {
+                    continue;
+                }
+
+                var firstTree = method.DeclaringSyntaxReferences[0].SyntaxTree;
+                if (AnalyzerGeneratedCodePolicy.IsGenerated(method, firstTree, context.Compilation, cancellationToken))
+                {
+                    continue;
+                }
+
                 var seenIdsOnMethod = new HashSet<string>(StringComparer.Ordinal);
-                var fallbackLocation = AnalyzerSyntaxHelpers.GetCallableDeclarationLocation(method, cancellationToken);
-                foreach (var attribute in method.GetAttributes())
+                Location? fallbackLocation = null;
+                foreach (var attribute in attributes)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (!session.Attributes.IsEquivalentTo(attribute) ||
@@ -102,6 +126,7 @@ internal static class EquivalenceDiagnostics
                         groups.Add(id, members);
                     }
 
+                    fallbackLocation ??= AnalyzerSyntaxHelpers.GetCallableDeclarationLocation(method, cancellationToken);
                     var callableId = DocumentationCommentId.CreateDeclarationId(method) ?? method.ToDisplayString();
                     members.Add((method, callableId, GetAttributeLocation(attribute, fallbackLocation, cancellationToken)));
                 }
