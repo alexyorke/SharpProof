@@ -873,10 +873,17 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         // Reading this by value copies the struct. When its layout is opaque,
         // keep the value unknown without inventing receiver storage or a call.
         if (depth < 256 && AllowOpaqueCalls &&
-            operation is IInstanceReferenceOperation { IsImplicit: false, ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type: { } selfType } &&
+            operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type: { } selfType } &&
             !_context.Target.IsStatic && _context.Target.MethodKind != MethodKind.Constructor &&
-            SymbolEqualityComparer.Default.Equals(selfType, _context.Target.ContainingType) && CSharpOperationSemantics.IsUnmodeledStruct(selfType))
+            SymbolEqualityComparer.Default.Equals(selfType, _context.Target.ContainingType) && CSharpOperationSemantics.HasUnmodeledContents(selfType))
         { return UnknownStructValue(operation, block); }
+        if (depth < 256 &&
+            operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type: INamedTypeSymbol structSelf } &&
+            !_context.Target.IsStatic && _context.Target.MethodKind == MethodKind.Constructor &&
+            CSharpOperationSemantics.IsModeledStruct(_context.Target.ContainingType) &&
+            SymbolEqualityComparer.Default.Equals(structSelf, _context.Target.ContainingType) &&
+            SnapshotStructReceiver(operation, structSelf, block) is { } structSnapshot)
+        { return structSnapshot; }
         if (depth < 256 && operation is IPropertyReferenceOperation sourceProperty &&
             BodyGetterField(sourceProperty) == null &&
             SourceGetter?.Invoke(sourceProperty, block, depth) is { } gotten)
@@ -1666,7 +1673,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             outputs = storage;
         }
         IrTerm? receiver = null;
-        if (instance != null && !IsImplicitThis(instance))
+        var structSelfCall = instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
+            !_context.Target.IsStatic && _context.Target.ContainingType.TypeKind == TypeKind.Struct;
+        if (instance != null && !IsImplicitThis(instance) && !structSelfCall)
         {
             var lowered = LowerBodyValue(instance, block, depth + 1);
             if (!lowered.Classification.IsExact)
@@ -1730,8 +1739,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             return EmitOpaqueCall(operation, method, loweredValues, block, null, IrOpaqueCallEffects.All,
                 exposedOutputs: validatedReferences);
         }
+        var boxesObjectReceiver = instance != null && method.ContainingType.SpecialType == SpecialType.System_Object &&
+            (structSelfCall || instance.Type?.IsValueType == true);
         var call = EmitOpaqueCall(operation, method, loweredValues, block, assigned != null ? loweredValues[loweredValues.Length - 1] : null,
-            (dispatched || sourceAccessor || recordClone ? null : OpaqueEffects?.Invoke(method)) ?? IrOpaqueCallEffects.All);
+            (dispatched || sourceAccessor || recordClone || boxesObjectReceiver ? null : OpaqueEffects?.Invoke(method)) ?? IrOpaqueCallEffects.All);
         ForgetOutputs(operation, call.Continuation, outputs);
         return call;
     }
@@ -2732,7 +2743,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         initializer = RepositoryParameterGuard.NotNull(initializer, nameof(initializer));
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var site = zeroInitialization || fresh ? _context.FreshWriteSite(initializer) : _context.Site(initializer);
+        var site = zeroInitialization || fresh ? _context.FreshWriteSite(initializer)
+            : _context.Target.MethodKind == MethodKind.Constructor &&
+                receiver is IrVariableTerm targetVariable && _context.Receiver is { } self && targetVariable.Variable == self.Current
+                ? _context.ConstructorWriteSite(initializer) : _context.Site(initializer);
         if (CSharpOperationSemantics.IsOpenStructConstructor(_context.Target) &&
             SymbolEqualityComparer.Default.Equals(field.ContainingType, _context.Target.ContainingType))
         {
@@ -3030,8 +3044,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private OperationId ReceiverWriteSite(IOperation operation, IOperation? instance)
     {
-        return FreshReceiver && IsImplicitThis(instance) ||
-            instance != null && !IsImplicitThis(instance) && CSharpOperationSemantics.IsFreshReceiver(instance.Syntax, _context.Compilation)
+        if (IsImplicitThis(instance))
+        {
+            return FreshReceiver ? _context.FreshWriteSite(operation)
+                : _context.Target.MethodKind == MethodKind.Constructor ? _context.ConstructorWriteSite(operation)
+                : _context.Site(operation);
+        }
+        return instance != null && CSharpOperationSemantics.IsFreshReceiver(instance.Syntax, _context.Compilation)
             ? _context.FreshWriteSite(operation) : _context.Site(operation);
     }
 

@@ -384,7 +384,15 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
         var body = context.Compilation!.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax, token)!;
 
         Assert.That(RoslynTotalProgramLowerer.KeepsConstructedReceiver(body, context.Compilation, 0, token), Is.False);
-        Assert.That(lowered.IsExact, Is.False);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var writes = lowered
+            .Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrWriteInstruction>()
+            .Where(static write => write.IsFieldStore)
+            .ToArray();
+        Assert.That(writes, Has.Length.EqualTo(2));
+        Assert.That(writes.All(write => IrWriteSites.IsObservable(context.Factory, write)), Is.True);
+        Assert.That(writes.All(write => IrWriteSites.IsMayBeFresh(context.Factory, write)), Is.True);
     }
 
     private static async Task<(TotalLoweringContext Context, FrontendProgramLoweringResult Lowered)> LowerConstructorAsync(
