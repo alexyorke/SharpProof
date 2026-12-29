@@ -114,6 +114,9 @@ public sealed class RefOutSourceCalleeTests
     }
 
     [TestCase("private static int F; [EnforcePure] public static ref readonly int M() { F++; return ref F; }")]
+    [TestCase(
+        "private static int F; [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] [EnforcePure] public static ref readonly int M() => ref F;"
+    )]
     [TestCase("[DoesNotThrow] public static ref int M(int[] a, int i) => ref a[i];")]
     [TestCase("public sealed class Box { public int F; } [DoesNotThrow] public static ref int M(Box b) => ref b.F;")]
     [TestCase("public sealed class Box { public int F; } [DoesNotThrow] public static ref int M(bool c, Box x, Box y) => ref (c ? x : y).F;")]
@@ -137,9 +140,6 @@ public sealed class RefOutSourceCalleeTests
     }
 
     [TestCase("private static int F; public static ref readonly int M() { Contract.Ensures(Contract.Result<int>() == 0); return ref F; }")]
-    [TestCase(
-        "private static int F; [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] [EnforcePure] public static ref readonly int M() => ref F;"
-    )]
     [TestCase("private static int F; static C() { F++; } [EnforcePure] public static ref readonly int M() => ref F;")]
     [TestCase(
         "private static int F; static C() { throw new System.InvalidOperationException(); } [DoesNotThrow] public static ref readonly int M() => ref F;"
