@@ -21,8 +21,11 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return program; }
         var writable = _context.Parameters.Where(binding => _context.IsWritableRootReference(binding.Parameter)).ToImmutableArray();
         ImmutableArray<IrVarId> receiver = hasModeledStructReceiver ? [_context.Receiver!.Current] : [];
+        // A callback can replace fields on a delegate target even when the
+        // source never assigns them. Keep the original entry snapshots intact.
         var captured = _context.Variables.Where(binding => _context.HasForgottenCell(binding.Symbol))
-            .Select(binding => binding.Variable).Concat(_sharedCapturedCells ?? Enumerable.Empty<IrVarId>()).ToImmutableArray();
+            .Select(binding => binding.Variable).Concat(_sharedCapturedCells ?? Enumerable.Empty<IrVarId>())
+            .Concat(_context.CaptureInputs.Select(static binding => binding.Current)).ToImmutableArray();
         var references = _context.Parameters.Where(binding => binding.Parameter.RefKind.IsReadOnlyParameter() ||
                 binding.Parameter.RefKind == RefKind.Ref && !_context.WritesBackReferences ||
                 _context.IsWritableRootReference(binding.Parameter))
