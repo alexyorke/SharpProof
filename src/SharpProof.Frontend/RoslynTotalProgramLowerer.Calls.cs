@@ -944,7 +944,9 @@ internal sealed partial class RoslynTotalProgramLowerer
         var references = ReferenceArguments(callArguments, shared, allowOpaqueStorage: _expressions.AllowOpaqueCalls,
             allowHeapOutputs: _expressions.AllowOpaqueCalls && method.MethodKind == MethodKind.Ordinary && !method.DeclaringSyntaxReferences.IsEmpty);
         var protectedOutputs = references != null && !OutsideProtectedRegions();
-        var readOnly = ReadOnlyArguments(callArguments, references, shared);
+        var readOnly = method.MethodKind == MethodKind.UserDefinedOperator && !operands.IsDefault
+            ? ReadOnlyOperatorOperands(invocation, method, operands)
+            : ReadOnlyArguments(callArguments, references, shared);
         var protectedInputs = readOnly != null && !OutsideProtectedRegions();
         IrVarId? liveReceiver = null;
         IrVarId? writeBack = null;
@@ -1167,6 +1169,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         for (var ordinal = 0; !operands.IsDefault && ordinal < operands.Length; ordinal++)
         {
             SpendRegion();
+            if (HasLocalReference(readOnly, ordinal))
+            { continue; }
             var value = _expressions.LowerReceiverValue(operands[ordinal], block, depth + 1);
             block = value.Continuation;
             if (!value.Classification.IsExact)
@@ -1690,6 +1694,37 @@ internal sealed partial class RoslynTotalProgramLowerer
                 default:
                     return null;
             }
+        }
+        return admitted?.ToImmutable();
+    }
+
+    private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReadOnlyOperatorOperands(IOperation invocation,
+        IMethodSymbol method, ImmutableArray<IOperation> operands)
+    {
+        if (method.Parameters.Length != operands.Length)
+        { return null; }
+        ImmutableArray<(int Ordinal, IrVarId? Local)>.Builder? admitted = null;
+        for (var ordinal = 0; ordinal < operands.Length; ordinal++)
+        {
+            var parameter = method.Parameters[ordinal];
+            if (parameter.RefKind == RefKind.None)
+            { continue; }
+            var operand = operands[ordinal];
+            if (parameter.RefKind != RefKind.In || parameter.Type.IsRefLikeType ||
+                !SymbolEqualityComparer.Default.Equals(parameter.Type, operand.Type))
+            { return null; }
+            IrVarId? local = null;
+            if (operand is ILocalReferenceOperation or IParameterReferenceOperation)
+            {
+                if (!_expressions.TryReferenceArgumentStorage(operand, out var storage) || IsCapturedVariable(operand, invocation))
+                { return null; }
+                local = storage;
+            }
+            else if (operand is IInstanceReferenceOperation && _expressions.IsImplicitThis(operand) && _context.Receiver is { } receiver)
+            { local = receiver.Current; }
+            else if (!IsUnchangingPlace(operand))
+            { return null; }
+            (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((ordinal, local));
         }
         return admitted?.ToImmutable();
     }

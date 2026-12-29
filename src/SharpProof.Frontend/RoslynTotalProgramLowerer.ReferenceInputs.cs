@@ -49,7 +49,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                     next = Forget(program, instructions, instruction.Operation, references.Where(reference => reference != stored.Current), next);
                     continue;
                 }
-                var mayWrite = instruction is IrWriteInstruction { Region: not IrWriteRegion.Local } ||
+                var mayWrite = instruction is IrWriteInstruction write && IrWriteSites.IsObservable(_context.Factory, write) ||
                     instruction is IrHavocInstruction { HavocKind: IrHavocKind.Memory or IrHavocKind.VariablesAndMemory } ||
                     instruction is IrHavocInstruction effect &&
                     IrOpaqueCallSite.IsOpaqueCall(_context.Factory, effect.Operation) &&
@@ -58,9 +58,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                     (IrOpaqueCallSite.Effects(_context.Factory, call.Operation) & IrOpaqueCallEffects.Writes) != 0;
                 if (!mayWrite)
                 { continue; }
-                next = Forget(program, instructions, instruction.Operation,
-                    instruction is IrWriteInstruction write && !IrWriteSites.IsObservable(_context.Factory, write)
-                        ? references.Except(receiver).Except(captured) : references, next);
+                next = Forget(program, instructions, instruction.Operation, references, next);
             }
             blocks.Add(new(block.Id, block.Name, instructions.ToImmutable()));
         }

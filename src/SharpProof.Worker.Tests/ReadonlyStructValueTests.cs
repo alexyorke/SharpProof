@@ -22,6 +22,15 @@ public sealed class ReadonlyStructValueTests
             public override bool Equals(object? other) => false;
             public override int GetHashCode() => 0;
         }
+        public readonly struct Token
+        {
+            public readonly int Index;
+            public Token(int index) { Index = index; }
+            public static bool operator ==(in Token a, in Token b) => a.Index == b.Index;
+            public static bool operator !=(in Token a, in Token b) => a.Index != b.Index;
+            public static Token operator +(in Token a, int offset) => new Token(a.Index + offset);
+            public bool Same(Token other) => this == other;
+        }
         public readonly struct Pair
         {
             public Pair(Span first, int second) { First = first; Second = second; }
@@ -124,6 +133,13 @@ public sealed class ReadonlyStructValueTests
 
     [TestCase("[EnforcePure] public static long M(long x) { return new Span(x).Ticks; }")]
     [TestCase("[EnforcePure] public static long M(Span s) { return s.Ticks; }")]
+    [TestCase(
+        "public static bool M(int x, int y) { Contract.Ensures(Contract.Result<bool>() == (x != y)); return new Token(x) != new Token(y); }"
+    )]
+    [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); return new Token(x).Same(new Token(x)); }")]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 1); var t = new Token(x); t += 1; return t.Index; }"
+    )]
     [TestCase(
         "[AllowedCapabilities(SharpProofCapability.None)] public static long M(long x) { return (new Span(x) + new Span(1)).Ticks; }"
     )]
