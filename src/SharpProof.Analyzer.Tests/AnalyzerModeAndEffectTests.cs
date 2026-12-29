@@ -809,14 +809,12 @@ public sealed class AnalyzerModeAndEffectTests
                 [ZeroAllocations]
                 public static int Selected() {
                     int one = 1;
-                    ref int value = ref one;
-                    return value;
+                    return __refvalue(__makeref(one), int);
                 }
 
                 public static int Unannotated() {
                     int one = 1;
-                    ref int value = ref one;
-                    return value;
+                    return __refvalue(__makeref(one), int);
                 }
             }
             """,
@@ -841,8 +839,7 @@ public sealed class AnalyzerModeAndEffectTests
                 public static int SelectedByClause() {
                     Contract.Ensures(true);
                     int one = 1;
-                    ref int value = ref one;
-                    return value;
+                    return __refvalue(__makeref(one), int);
                 }
 
                 [return: Positive]
@@ -857,8 +854,7 @@ public sealed class AnalyzerModeAndEffectTests
 
                 public static int Unannotated() {
                     int one = 1;
-                    ref int value = ref one;
-                    return value;
+                    return __refvalue(__makeref(one), int);
                 }
             }
             """,
@@ -1211,8 +1207,7 @@ public sealed class AnalyzerModeAndEffectTests
                 [EffectContract(SharpProofEffect.None)]
                 public static int Selected() {
                     int one = 1;
-                    ref int value = ref one;
-                    return value;
+                    return __refvalue(__makeref(one), int);
                 }
             }
             """,

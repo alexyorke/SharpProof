@@ -82,12 +82,14 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 if ((local.IsImplicitlyDeclared || string.IsNullOrEmpty(local.Name)) && !IsSynchronizationLocal(graph, local))
                 { throw new RegionIncompleteException(detail: "compiler local"); }
-                if (local.RefKind != RefKind.None && !aliases.Contains(local))
+                if (local.RefKind != RefKind.None && !aliases.ContainsKey(local))
                 { throw new RegionIncompleteException(detail: "ref local"); }
                 if (!CSharpOperationSemantics.IsValueDomain(local.Type) &&
                     !CSharpOperationSemantics.IsJaggedPatternLocal(local) &&
                     !CSharpOperationSemantics.IsNestedVectorLocal(local) &&
-                    !(local.Type.TypeKind == TypeKind.Dynamic && local.RefKind == RefKind.None))
+                    !CSharpOperationSemantics.IsMixedArrayLocal(local) &&
+                    !(local.Type.TypeKind == TypeKind.Dynamic && (local.RefKind == RefKind.None || aliases.ContainsKey(local))) &&
+                    !(aliases.ContainsKey(local) && (CSharpOperationSemantics.IsNestedVector(local.Type) || CSharpOperationSemantics.IsMixedArrayType(local.Type))))
                 { throw new RegionIncompleteException(detail: "local of " + CompilerIdentityBridge.CreateSymbolDisplay(local.Type.OriginalDefinition)); }
             }
             if (region.Kind == ControlFlowRegionKind.Catch)
