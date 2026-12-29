@@ -114,7 +114,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
 
     private static bool CanBindOpaqueAsync(IMethodSymbol method)
     {
-        return method.MethodKind == MethodKind.Ordinary && method.ContainingType.TypeKind == TypeKind.Class &&
+        return method.MethodKind == MethodKind.Ordinary &&
+            (method.ContainingType.TypeKind == TypeKind.Class || !method.IsStatic && method.ContainingType.IsExtension) &&
             (method.ReturnsVoid && !TotalLoweringContext.HasMethodBuilder(method) ||
                 method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Interface, Arity: 1, Name: "IAsyncEnumerable" or "IAsyncEnumerator" } ||
                 method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Struct, Name: "ValueTask", Arity: 0 or 1, ContainingType: null } type &&
@@ -134,7 +135,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         if (method.MethodKind != MethodKind.Ordinary || method.Parameters.Any(static p => p.RefKind != RefKind.None ||
             p.Type.IsRefLikeType || p.Type is ITypeParameterSymbol { AllowsRefLikeType: true }))
         { return false; }
-        if (method.ContainingType.TypeKind == TypeKind.Class)
+        if (method.ContainingType.TypeKind == TypeKind.Class || !method.IsStatic && method.ContainingType.IsExtension)
         { return method.ReturnType.IsReferenceType && TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition); }
         // An unmodeled receiver prevents inlining, but a default Task or ValueTask
         // builder still lets us represent the call and the await separately.
@@ -661,6 +662,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             (CanBindOpaqueAsync(method) || opaqueTask && awaited && CanBindOpaqueTask(method) ||
                 (!awaited || opaqueTask) && method.MethodKind == MethodKind.LocalFunction && IsAdmittedLocalAsync(method) ||
                 unknownInitializer && TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition));
+        var opaqueAwait = opaqueAsync && awaited;
         var asynchronous = (awaited || detached) && method.IsAsync && !contractOnly && TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition);
         detached = asynchronous && !awaited;
         awaited = asynchronous && awaited;
@@ -701,7 +703,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var opaqueCallable = opaqueMethod || opaqueConstructor || conversion || contractOnly && (unexpanded || unknownInitializer) &&
             method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet;
         var extension = opaqueMethod && instance != null && method.ContainingType.IsExtension;
-        if (extension && (!UnknownInitializerCalls || method.IsAsync || method.IsExtern ||
+        if (extension && (!UnknownInitializerCalls || method.IsAsync && !opaqueAwait || method.IsExtern ||
             method.ReturnType.IsRefLikeType || method.ReturnsByRef || method.ReturnsByRefReadonly ||
             method.ContainingType.ContainingType is not { TypeKind: TypeKind.Class, IsStatic: true } extensionClass ||
             method.ContainingType.ExtensionParameter is not { RefKind: RefKind.None, Type.IsRefLikeType: false } ||

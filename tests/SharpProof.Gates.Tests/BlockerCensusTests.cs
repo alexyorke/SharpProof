@@ -1545,6 +1545,36 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
+    [Test]
+    public void AsyncExtensionBlocksCanAwaitAGenericOverload()
+    {
+        var (compilation, declaration) = Compile(
+            """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            public static class Extensions
+            {
+                extension<T>(IAsyncEnumerable<T> source)
+                {
+                    public async ValueTask<U> ReadAsync<U>(Func<T, int, ValueTask<U>> read)
+                    {
+                        await Task.Yield();
+                        return default(U);
+                    }
+                    public async ValueTask<U> ReadAsync<U>(Func<T, U> read) =>
+                        await source.ReadAsync((item, _) => new ValueTask<U>(read(item))).ConfigureAwait(false);
+                }
+            }
+            """,
+            LanguageVersion.Preview
+        );
+        CompilationAssert.NoErrors(compilation);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
     [TestCase("class C { ~C() { } }", "(lowers exactly)")]
     [TestCase("class B { } class C : B { int value; ~C() => value = 1; }", "(lowers exactly)")]
     [TestCase("class C { ~C() { throw new System.Exception(); } }", "(lowers exactly)")]

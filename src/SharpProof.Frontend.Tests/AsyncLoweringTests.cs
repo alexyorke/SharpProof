@@ -733,6 +733,49 @@ public sealed class AsyncLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
+    [TestCase("ValueTask", "", true)]
+    [TestCase("Task", "", true)]
+    [TestCase("ValueTask", "static int N = System.Environment.TickCount;", false)]
+    public void AsyncExtensionBlocksKeepAnOpaqueCallAndAwait(string task, string initializer, bool admitted)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<string> Target(ISource<int> input) { return await input.ReadAsync(\"data\").ConfigureAwait(false); }",
+            "public interface ISource<T> { } public static class Extensions { " + initializer
+                + " extension<T>(ISource<T> input) { public async System.Threading.Tasks." + task
+                + "<U> ReadAsync<U>(U value) { await System.Threading.Tasks.Task.Yield(); return new U[,] { { value } }[0, 0]; } } }",
+            admitsAsync: true,
+            admitsUnknownCalls: true,
+            languageVersion: Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview
+        );
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var calls = OpaqueMembers(subject, lowering);
+            Assert.That(calls.Count(name => name.Contains("ReadAsync", StringComparison.Ordinal)), Is.EqualTo(1), string.Join(", ", calls));
+            Assert.That(calls.Count(static name => name == "await"), Is.EqualTo(1));
+        }
+    }
+
+    [TestCase("Task")]
+    [TestCase("ValueTask")]
+    public void AsyncExtensionBlocksDoNotIntroduceAnAwaitForTaskForwarding(string task)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "System.Threading.Tasks." + task + "<int> Target(Node n) => n.ReadAsync();",
+            "public class Node { } public static class Extensions { extension(Node n) { public async System.Threading.Tasks."
+                + task + "<int> ReadAsync() { await System.Threading.Tasks.Task.Yield(); return new int[,] { { 1 } }[0, 0]; } } }",
+            admitsAsync: true,
+            admitsUnknownCalls: true,
+            languageVersion: Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview
+        );
+
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(OpaqueMembers(subject, lowering), Has.None.EqualTo("await"));
+    }
+
     [TestCase("Run")]
     [TestCase("Read")]
     public async Task APoolingBuilderIsAdmittedOnlyAtItsOwnRoot(string name)
