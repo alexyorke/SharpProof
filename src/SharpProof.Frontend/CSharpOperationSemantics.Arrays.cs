@@ -229,7 +229,7 @@ internal static partial class CSharpOperationSemantics
         // view. The runtime may require a narrower element at the leaf.
         while (element is IArrayTypeSymbol array)
         { element = array.ElementType; }
-        if (element.IsValueType)
+        if (element.IsValueType || IsPointerType(element))
         { return false; }
         if (!element.IsSealed)
         { return true; }
