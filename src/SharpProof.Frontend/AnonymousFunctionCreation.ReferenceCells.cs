@@ -12,6 +12,10 @@ internal static partial class AnonymousFunctionCreation
         owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         specialize = RepositoryParameterGuard.NotNull(specialize, nameof(specialize));
+        if (owner.DeclaringSyntaxReferences.Length != 1 || !compilation.ContainsSyntaxTree(owner.DeclaringSyntaxReferences[0].SyntaxTree))
+        { return null; }
+        var declaration = owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
+        var model = CompilationModelProvider.GetSemanticModel(compilation, declaration.SyntaxTree);
         var references = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         var unforgettables = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         foreach (var symbol in storage.IsDefault ? [] : storage)
@@ -19,12 +23,7 @@ internal static partial class AnonymousFunctionCreation
             var type = symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type;
             if (CSharpOperationSemantics.IsScalar(type))
             { continue; }
-            if (specialize(type) is { } actual && (IsForgettableCell(actual) ||
-                actual.SpecialType == SpecialType.System_String && !owner.IsAsync && owner.MethodKind == MethodKind.Ordinary &&
-                owner.Parameters.All(static parameter => parameter.RefKind == RefKind.None) &&
-                owner.DeclaringSyntaxReferences.Length == 1 && compilation.ContainsSyntaxTree(owner.DeclaringSyntaxReferences[0].SyntaxTree) &&
-                SourceBodyGraphs.StableCapture(symbol, owner,
-                    CompilationModelProvider.GetSemanticModel(compilation, owner.DeclaringSyntaxReferences[0].SyntaxTree), cancellationToken)))
+            if (specialize(type) is { } actual && IsForgettableCell(actual, symbol, owner, model, cancellationToken))
             { references.Add(symbol); }
             else
             { unforgettables.Add(symbol); }
@@ -32,7 +31,6 @@ internal static partial class AnonymousFunctionCreation
         if (unforgettables.Count != 0 &&
             !StorageUnreadAfterExposure(owner, unforgettables, storage, compilation, null, cancellationToken, allowDelegateLocal: true))
         { return null; }
-        var declaration = owner.DeclaringSyntaxReferences.Length == 1 ? owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) : null;
         var body = declaration switch
         {
             BaseMethodDeclarationSyntax method => (SyntaxNode?)method.Body ?? method.ExpressionBody?.Expression,
@@ -40,7 +38,7 @@ internal static partial class AnonymousFunctionCreation
             _ => (declaration as ArrowExpressionClauseSyntax)?.Expression
         };
         var remaining = MaximumWork;
-        if (!IsAdmittedOwner(owner) || body == null || !compilation.ContainsSyntaxTree(body.SyntaxTree) ||
+        if (!IsAdmittedOwner(owner) || body == null ||
             declaration is ConstructorDeclarationSyntax { Initializer: not null } ||
             declaration is BaseMethodDeclarationSyntax { Modifiers: var modifiers } && modifiers.Any(SyntaxKind.UnsafeKeyword) ||
             body.DescendantNodesAndSelf(node => node == body || node is not AnonymousFunctionExpressionSyntax).Any(node => --remaining < 0 ||
@@ -48,7 +46,7 @@ internal static partial class AnonymousFunctionCreation
                 node is FixedStatementSyntax or UnsafeStatementSyntax or RefExpressionSyntax or RefTypeSyntax or MakeRefExpressionSyntax or
                     RefValueExpressionSyntax or PointerTypeSyntax or FunctionPointerTypeSyntax ||
                 node.IsKind(SyntaxKind.AddressOfExpression)) ||
-            CompilationModelProvider.GetSemanticModel(compilation, body.SyntaxTree).GetOperation(body, cancellationToken) is not { } root)
+            model.GetOperation(body, cancellationToken) is not { } root)
         { return null; }
         foreach (var operation in root.DescendantsAndSelf())
         {
@@ -67,11 +65,18 @@ internal static partial class AnonymousFunctionCreation
         return references;
     }
 
-    private static bool IsForgettableCell(ITypeSymbol type)
+    private static bool IsForgettableCell(ITypeSymbol type, ISymbol symbol, IMethodSymbol owner, SemanticModel model,
+        CancellationToken cancellationToken)
     {
-        return type.SpecialType != SpecialType.System_String &&
-            (type.IsReferenceType || type.TypeKind == TypeKind.TypeParameter ||
-                type is INamedTypeSymbol { IsValueType: true, IsRefLikeType: false, DeclaringSyntaxReferences.IsEmpty: true } named &&
-                    (named.IsReadOnly || named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T));
+        if (type.SpecialType == SpecialType.System_String)
+        {
+            // Restoring a string cell after a callback need not restore its contents.
+            return owner.MethodKind == MethodKind.Ordinary && !owner.IsAsync &&
+                owner.Parameters.All(static parameter => parameter.RefKind == RefKind.None) &&
+                SourceBodyGraphs.StableCapture(symbol, owner, model, cancellationToken);
+        }
+        return type.IsReferenceType || type.TypeKind == TypeKind.TypeParameter ||
+            type is INamedTypeSymbol { IsValueType: true, IsRefLikeType: false, DeclaringSyntaxReferences.IsEmpty: true } named &&
+                (named.IsReadOnly || named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T);
     }
 }
