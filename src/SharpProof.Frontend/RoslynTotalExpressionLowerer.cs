@@ -526,12 +526,16 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             if (operation is IDynamicInvocationOperation dynamicCall)
             { return LowerDynamicInvocation(dynamicCall, block, depth); }
+            if (operation is IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation or
+                ISimpleAssignmentOperation { Target: IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation })
+            { return DynamicAccess(operation, block, depth); }
             if (operation is IConversionOperation
                 {
                     Conversion.IsIdentity: true, OperatorMethod: null, Type.SpecialType: SpecialType.System_Object,
-                    Operand: IDynamicInvocationOperation dynamicResult
-                })
-            { return LowerBodyValue(dynamicResult, block, depth + 1); }
+                    Operand: IDynamicInvocationOperation or IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation or
+                        ISimpleAssignmentOperation { Target: IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation }
+                } dynamicIdentity)
+            { return LowerBodyValue(dynamicIdentity.Operand, block, depth + 1); }
             if (operation is IUnaryOperation
                 {
                     OperatorKind: UnaryOperatorKind.True or UnaryOperatorKind.False, OperatorMethod: null,
@@ -1493,7 +1497,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         var dispatched = method.IsVirtual || method.IsAbstract || method.IsOverride || method.ContainingType.TypeKind == TypeKind.Interface;
         var recordClone = IsRecordClone(method);
-        var dynamicResult = method is
+        var dynamicResult = method is { MethodKind: MethodKind.PropertyGet, ReturnType.TypeKind: TypeKind.Dynamic } || method is
         {
             IsStatic: true, ReturnType.TypeKind: TypeKind.Dynamic,
             OriginalDefinition.ReturnType: ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Method }
@@ -1924,7 +1928,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         var site = _context.Site(operation);
-        var resultType = method.ReturnsVoid ? _factory.BooleanType : _context.Type(method.ReturnType);
+        var resultType = method.ReturnsVoid ? _factory.BooleanType :
+            method.ReturnType.TypeKind == TypeKind.Dynamic ? _factory.ObjectType : _context.Type(method.ReturnType);
         var primitive = CSharpOperationSemantics.DefaultComparerElement(operation) is { } element ? _context.RuntimeType(element) : null;
         if (CSharpOperationSemantics.IsComparisonIntegerType(primitive))
         { site = _factory.CreateOperation(IrOpaqueCallSite.DefaultComparerReplay(primitive!.SpecialType.ToString()), _factory.GetOperationInfo(site).SourceSpan); }
