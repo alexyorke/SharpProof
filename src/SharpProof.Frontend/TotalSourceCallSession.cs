@@ -897,7 +897,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             method.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) &&
             (!contractOnly || unexpanded && HasNoBeforeFieldInitStaticAccess(method, declaration));
         var beforeFieldInitStatic = mayInitialize && !unknownInitializer && !coversInitializer && UnknownInitializerCalls &&
-            method.IsStatic && method.MethodKind == MethodKind.Ordinary && !method.IsAsync && (!contractOnly || unexpanded) &&
+            method.IsStatic && method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet &&
+            !method.IsAsync && (!contractOnly || unexpanded) &&
             HasNoExplicitStaticConstructor(method.ContainingType) &&
             HasNoBeforeFieldInitStaticAccess(method, declaration);
         if (unknownInitializer ? !mayInitialize :

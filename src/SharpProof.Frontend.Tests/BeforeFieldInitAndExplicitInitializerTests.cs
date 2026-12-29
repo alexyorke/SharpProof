@@ -400,6 +400,8 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             public static int ReadsAuto() => Auto;
             public static int CallsSameType(int x) => Plain(x);
             public static int ReadsProperty => 1;
+            public static int ReadsStorage => s_token + 1;
+            public static int FreeGetter { get { return 42; } }
         }
 
         public class Enclosing
@@ -423,7 +425,9 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target() => StaticHelpers.ReadsAuto();", false)]
     [TestCase("int Target(int x) => StaticHelpers.CallsSameType(x);", false)]
     [TestCase("int Target() => StaticHelpers.Auto;", true)]
-    [TestCase("int Target() => StaticHelpers.ReadsProperty;", false)]
+    [TestCase("int Target() => StaticHelpers.ReadsProperty;", true)]
+    [TestCase("int Target() => StaticHelpers.FreeGetter;", true)]
+    [TestCase("int Target() => StaticHelpers.ReadsStorage;", false)]
     [TestCase("int Target(int x) => Enclosing.Nested.Plain(x);", false)]
     public void BeforeFieldInitStaticMethodsLowerWhenTheyReachNoStaticState(string member, bool admitted)
     {
