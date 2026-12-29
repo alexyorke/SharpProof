@@ -385,23 +385,22 @@ public sealed class BaseConstructorChainAdmissionTests
         Assert.That(fields[outer], Is.EqualTo(10));
     }
 
-    [TestCase("class", true, true, true)]
-    [TestCase("record", true, true, true)]
-    [TestCase("record", false, true, false)]
-    [TestCase("class", true, false, false)]
-    public async Task OnlyALeadingFieldInitializerCanRetainAnUnknownStaticInitialization(
-        string kind, bool first, bool allowUnknown, bool admitted)
+    [TestCase("class", "int _value = Source.Number; public Item() { }", true, true)]
+    [TestCase("record", "int _value = Source.Number; public Item() { }", true, true)]
+    [TestCase("record", "int _prior = System.Console.Read(); int _value = Source.Number; public Item() { }", true, false)]
+    [TestCase("class", "int _value = Source.Number; public Item() { }", false, false)]
+    [TestCase("record", "int _value; public Item() : this(Source.Number) { } Item(int n) => _value = n;", true, true)]
+    [TestCase("class", "int _value; public Item() : this(System.Console.Read(), Source.Number) { } Item(int n, int x) => _value = x;", true, false)]
+    public async Task OnlyALeadingConstructorReadCanRetainAnUnknownStaticInitialization(
+        string kind, string members, bool allowUnknown, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(members);
         using var subject = TypedProgramSubject.Create(
             "int Target() => 0;",
             $$"""
             public static class Source { public static readonly int Number = System.Console.Read(); }
-            public sealed {{kind}} Item {
-                {{(first ? "" : "private int _earlier = System.Console.Read();")}}
-                private int _value = Source.Number;
-                public Item() { }
-            }
+            public sealed {{kind}} Item { {{members}} }
             """
         );
         var token = TestContext.CurrentContext.CancellationToken;
