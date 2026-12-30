@@ -189,9 +189,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return null; }
 
         var argument = access.Indices[0];
-        var wideStringIndex = arrayType.ElementType.SpecialType == SpecialType.System_String &&
-            argument.Type?.SpecialType == SpecialType.System_Int64;
-        if (!wideStringIndex && !CSharpOperationSemantics.IsBoundFrameworkType(argument.Type, "System.Index", compilation))
+        var longIndex = arrayType.ElementType.SpecialType == SpecialType.System_String &&
+            argument.Type?.SpecialType == SpecialType.System_Int64 ||
+            access.Parent is IArrayElementReferenceOperation outer && outer.ArrayReference == access &&
+            IsLongStructVectorAccess(access);
+        if (!longIndex && !CSharpOperationSemantics.IsBoundFrameworkType(argument.Type, "System.Index", compilation))
         { return null; }
 
         var receiver = LowerBodyValue(access.ArrayReference, block, depth + 1);
@@ -202,22 +204,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
         IrTerm? index = null;
         IrTerm? outside = null;
-        if (wideStringIndex)
+        if (longIndex)
         {
             var lowered = LowerBodyValue(argument, block, depth + 1);
             if (!lowered.Classification.IsExact)
             { return Approximate(access, lowered.Continuation, lowered.Classification.Abstention); }
             block = lowered.Continuation;
 
-            // The CLR converts a long index to a native integer before checking the array.
-            // Only a 32-bit execution can overflow this conversion.
-            var position = lowered.Value;
-            var tooWide = Outside(position, _factory.Integer(position.Type, int.MinValue), _factory.Integer(position.Type, int.MaxValue));
-            block = ApplyFaults(access, [new(IrExceptionKind.Overflow, And(tooWide, Unknown(access, block)))], block);
-
-            var length = _factory.Cast(position.Type, _factory.Length(receiver.Value));
-            outside = Outside(position, _factory.Integer(position.Type, 0),
-                _factory.Binary(IrBinaryOperator.Subtract, length, _factory.Integer(position.Type, 1)));
+            outside = LongIndexOutside(access, receiver.Value, lowered.Value, ref block);
         }
         else if (SliceBound(argument) is { } bound)
         {
@@ -242,6 +236,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var guard = CSharpOperationSemantics.ElementGuard(_factory, receiver.Value, index, outside);
         block = ApplyGuard(access, guard, block);
         return new(Unknown(access, block, _context.Type(access.Type)), block, FrontendSubsetClassification.Exact);
+    }
+
+    private IrTerm LongIndexOutside(IArrayElementReferenceOperation access, IrTerm receiver, IrTerm position, ref IrBlockId block)
+    {
+        // The CLR converts a long index to a native integer before checking the array.
+        // Only a 32-bit execution can overflow this conversion.
+        var tooWide = Outside(position, _factory.Integer(position.Type, int.MinValue), _factory.Integer(position.Type, int.MaxValue));
+        block = ApplyFaults(access, [new(IrExceptionKind.Overflow, And(tooWide, Unknown(access, block)))], block);
+        var length = _factory.Cast(position.Type, _factory.Length(receiver));
+        return Outside(position, _factory.Integer(position.Type, 0),
+            _factory.Binary(IrBinaryOperator.Subtract, length, _factory.Integer(position.Type, 1)));
     }
 
     private bool LowerImplicitIndexerArgument(IOperation argument, ImmutableArray<IrTerm>.Builder destination, ref IrBlockId block,
