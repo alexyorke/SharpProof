@@ -707,7 +707,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         // The caller tracks initialization for the constructed owner.
         bool ReadsOwnStorage(IOperation? expression)
         {
-            var first = !method.IsStatic || method.IsGenericMethod || method.ContainingType.IsGenericType
+            var first = !method.IsStatic || method.IsGenericMethod || method.ContainingType.IsGenericType ||
+                SymbolEqualityComparer.Default.Equals(method.ContainingType, _context.Target.ContainingType.ContainingType)
                 ? LeadingInitialization(expression)
                 : expression;
             return first is IFieldReferenceOperation { Field: { IsStatic: true, IsConst: false } storage } &&

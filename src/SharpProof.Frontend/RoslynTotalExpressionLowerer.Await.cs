@@ -10,14 +10,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (ShadowCallSkeleton || !_context.Target.IsAsync || operation.Type == null)
         { return null; }
+        var awaited = WithoutConfigureAwait(operation.Operation);
         if (operation.Type.TypeKind == TypeKind.Dynamic)
-        { return LowerDynamicDispatchAwait(operation, block, depth) ?? LowerDynamicCommandAwait(operation, block, depth); }
-        if (operation.Type.SpecialType != SpecialType.System_Void && !CSharpOperationSemantics.IsValueDomain(operation.Type) &&
+        {
+            // A typed task can return a dynamic value without requiring dynamic await dispatch.
+            if (awaited.Type is not INamedTypeSymbol { Arity: 1 } task || task.TypeArguments[0].TypeKind != TypeKind.Dynamic ||
+                !TotalLoweringContext.IsTaskType(task))
+            { return LowerDynamicDispatchAwait(operation, block, depth) ?? LowerDynamicCommandAwait(operation, block, depth); }
+        }
+        else if (operation.Type.SpecialType != SpecialType.System_Void && !CSharpOperationSemantics.IsValueDomain(operation.Type) &&
             !_context.IsAsyncJaggedResult(operation.Type))
         { return null; }
         if (RoslynVersionCompatibility.CheckDispatch(operation.Operation, _context.Compilation) == CompilerSupport.Unsupported)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
-        var awaited = WithoutConfigureAwait(operation.Operation);
         if (awaited != operation.Operation &&
             RoslynVersionCompatibility.CheckDispatch(awaited, _context.Compilation) == CompilerSupport.Unsupported)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
@@ -28,6 +33,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (awaited is IInvocationOperation call && (call.TargetMethod.PartialImplementationPart ?? call.TargetMethod) is { IsAsync: true } target &&
             !target.DeclaringSyntaxReferences.IsEmpty && !TotalLoweringContext.IsCustomTaskLikeClass(target))
         {
+            // Async source callees need separate result binding for a dynamic return.
+            if (operation.Type.TypeKind == TypeKind.Dynamic)
+            { return null; }
             var inlined = AwaitedSourceCall?.Invoke(call, block, depth);
             if (inlined != null || !(call.TargetMethod.IsVirtual || call.TargetMethod.IsOverride))
             { return inlined; }
