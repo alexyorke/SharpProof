@@ -1745,6 +1745,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                         sharedReferences: unknownConstructorReads ? sharedArguments : default) ||
                     (usedUnknownInitializer = _calls.MayRunUnknownInitializer(method.ContainingType,
                         anonymousCall: references == null && readOnly == null && IsAnonymousInitializerCall(invocation, method)) ||
+                        invocation is not IObjectCreationOperation && !OutsideProtectedRegions() &&
+                        method is { IsStatic: true, IsAsync: false, IsExtern: false, MethodKind: MethodKind.Ordinary } && !awaited && !detached &&
+                        _calls.MayRunStorageInitializer(method.ContainingType) ||
                         opaqueConstructor && invocation is IObjectCreationOperation creation && MayConstructWithUnknownInitializer(creation, method) ||
                         leadingBeforeFieldInitCall) && (
                         constructedReceiver != null

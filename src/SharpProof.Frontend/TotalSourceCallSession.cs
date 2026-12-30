@@ -64,6 +64,17 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return true;
     }
 
+    // A storage access on a beforefieldinit type runs its implicit initializer
+    // at the access itself, wherever that access occurs. The initializer can
+    // therefore be taken at the access site, unlike at a construction.
+    internal bool MayRunStorageInitializer(INamedTypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        return OpaqueCalls && UnknownInitializerCalls &&
+            HasNoExplicitStaticConstructor(type) && HasImplicitStaticInitializer(type) &&
+            !HasNoTypeInitialization(type);
+    }
+
     internal IMethodSymbol? TryTakeUnknownInitializer(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
@@ -71,6 +82,16 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         { return null; }
         SourceInitializationEffectsComplete = false;
         return type.StaticConstructors.First(static constructor => !constructor.IsImplicitlyDeclared);
+    }
+
+    internal IMethodSymbol? TryTakeStorageInitializer(INamedTypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        if (!MayRunUnknownInitializer(type) && !MayRunStorageInitializer(type))
+        { return null; }
+        SourceInitializationEffectsComplete = false;
+        return type.StaticConstructors.FirstOrDefault(static constructor => !constructor.IsImplicitlyDeclared) ??
+            type.StaticConstructors.FirstOrDefault(static constructor => constructor.IsImplicitlyDeclared);
     }
 
     internal bool CanTakeLeadingInitializer(INamedTypeSymbol type)
@@ -1353,6 +1374,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         { return false; }
         frame = caller.CreateFrame(method.OriginalDefinition);
         frame.UncheckedTypeInitialization = beforeFieldInitInstance || beforeFieldInitStatic;
+        frame.AdmitsStorageInitializer = caller.AdmitsStorageInitializer ||
+            (unknownInitializer && !awaited && !detached &&
+             method is { IsStatic: true, IsAsync: false, MethodKind: MethodKind.Ordinary } &&
+             MayRunStorageInitializer(method.ContainingType));
         frame.AwaitsAsync = awaited;
         frame.DetachesAsync = detached;
         frame.BindsOpaqueAsyncCall = opaqueAsync;
