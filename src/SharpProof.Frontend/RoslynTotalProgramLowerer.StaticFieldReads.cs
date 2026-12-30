@@ -301,8 +301,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         return operation switch
         {
-            IArrayElementReferenceOperation element when IsEntryInput(element.ArrayReference) =>
-                element.Indices.All(static index => IsEntryInput(index)),
+            IArrayElementReferenceOperation element => IsEntryArrayElementRead(element),
             IFieldReferenceOperation field when CSharpOperationSemantics.IsSupportedFieldRead(field.Field) =>
                 field.Instance == null || IsEntryInput(field.Instance),
             IPropertyReferenceOperation { Property.IsStatic: true, Property.GetMethod: { } getter, Arguments.IsEmpty: true } =>
