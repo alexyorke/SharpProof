@@ -28,11 +28,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     internal Func<INamedTypeSymbol, bool>? TypeInitializationFree { get; init; }
     internal Func<INamedTypeSymbol, IMethodSymbol?>? UnknownStaticInitializer { get; init; }
     internal IOperation? LeadingInitialization { get; set; }
-    internal ImmutableArray<IPropertyReferenceOperation> GuardedStaticReads { get; init; } = [];
-    internal bool IsLeadingStaticRead(IMemberReferenceOperation operation)
+    internal ImmutableArray<IOperation> GuardedInitializations { get; init; } = [];
+    internal bool IsLeadingInitialization(IOperation operation)
     {
-        return operation == LeadingInitialization ||
-            operation is IPropertyReferenceOperation property && GuardedStaticReads.Contains(property);
+        return operation == LeadingInitialization || GuardedInitializations.Contains(operation);
     }
     internal IFieldSymbol? UnorderedInitializerReceiver { get; set; }
     private INamedTypeSymbol? _initializedAtEntry;
@@ -2935,7 +2934,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             return FieldRead(operation, field, null, block, depth);
         }
         var initializer = operation is IFieldReferenceOperation ? UnknownStaticInitializer?.Invoke(owner) : null;
-        if (initializer == null && IsLeadingStaticRead(operation))
+        if (initializer == null && IsLeadingInitialization(operation))
         {
             initializer = Calls?.TryTakeLeadingInitializer(owner);
             if (initializer != null && operation == LeadingInitialization)
