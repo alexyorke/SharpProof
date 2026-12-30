@@ -43,13 +43,13 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return SymbolEqualityComparer.Default.Equals(method, Root);
     }
 
-    internal bool MayRunUnknownInitializer(INamedTypeSymbol type, bool leadingConstruction = false, bool anonymousInstanceCall = false)
+    internal bool MayRunUnknownInitializer(INamedTypeSymbol type, bool leadingConstruction = false, bool anonymousCall = false)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
         // A beforefieldinit type has no precise initializer call site. Its
         // effects may precede the constructor, so a construction covers them
         // only when the caller has observed nothing earlier.
-        return OpaqueCalls && (UnknownInitializerCalls || anonymousInstanceCall && Root?.MethodKind == MethodKind.AnonymousFunction) &&
+        return OpaqueCalls && (UnknownInitializerCalls || anonymousCall && Root?.MethodKind == MethodKind.AnonymousFunction) &&
             (type.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared) ||
              leadingConstruction && type.TypeKind == TypeKind.Class && !type.StaticConstructors.IsEmpty && HasNoExplicitStaticConstructor(type));
     }
