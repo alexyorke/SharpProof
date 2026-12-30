@@ -571,7 +571,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (type.TypeKind != TypeKind.Class || !constructor.Parameters.All(IsOrdinaryOutputOrInput) ||
                 HasCapturedReferenceArgument(creation.Arguments, creation) ||
                 ReferenceArguments(creation.Arguments, [], allowOpaqueStorage: true,
-                    allowHeapConstructorReferences: true) is not { } storage)
+                    allowHeapFieldReferences: true) is not { } storage)
             { return null; }
             references = storage;
         }
@@ -1670,7 +1670,9 @@ internal sealed partial class RoslynTotalProgramLowerer
             allowHeapOutputs: allowSourceOpaqueRefs,
             allowSourceExtendedOutputs: allowSourceOpaqueRefs,
             mutatedStorage: ref mutatedStorage,
-            requiresUnexpanded: out var opaqueReferences);
+            requiresUnexpanded: out var opaqueReferences,
+            allowHeapFieldReferences: _expressions.AllowOpaqueCalls &&
+                method.MethodKind is MethodKind.Ordinary or MethodKind.Constructor);
         var protectedOutputs = references != null && !OutsideProtectedRegions();
         var opaqueReadOnly = false;
         var readOnly = method.MethodKind is MethodKind.UserDefinedOperator or MethodKind.Conversion && !operands.IsDefault
@@ -2546,18 +2548,18 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReferenceArguments(ImmutableArray<IArgumentOperation> arguments, HashSet<int>? shared,
         bool allowOpaqueStorage = false, bool includeReadOnly = false, bool allowStaticStorage = false, bool allowImmutableArrayStorage = false,
-        bool allowHeapOutputs = false, bool allowHeapConstructorReferences = false)
+        bool allowHeapOutputs = false, bool allowHeapFieldReferences = false)
     {
         List<IrVarId>? mutatedStorage = null;
         return ReferenceArguments(arguments, shared, allowOpaqueStorage, includeReadOnly, allowStaticStorage,
             allowImmutableArrayStorage, allowHeapOutputs, allowSourceExtendedOutputs: false, ref mutatedStorage, out _,
-            allowHeapConstructorReferences: allowHeapConstructorReferences);
+            allowHeapFieldReferences: allowHeapFieldReferences);
     }
 
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReferenceArguments(ImmutableArray<IArgumentOperation> arguments, HashSet<int>? shared,
         bool allowOpaqueStorage, bool includeReadOnly, bool allowStaticStorage, bool allowImmutableArrayStorage,
         bool allowHeapOutputs, bool allowSourceExtendedOutputs, ref List<IrVarId>? mutatedStorage, out bool requiresUnexpanded,
-        bool allowHeapConstructorReferences = false)
+        bool allowHeapFieldReferences = false)
     {
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         requiresUnexpanded = false;
@@ -2644,7 +2646,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                 (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                 continue;
             }
-            if (allowHeapConstructorReferences && parameter.RefKind is RefKind.Ref or RefKind.Out &&
+            if (allowHeapFieldReferences && parameter.RefKind is RefKind.Ref or RefKind.Out &&
+                _context.Target.IsStatic &&
+                SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
                 CSharpOperationSemantics.IsValueDomain(parameter.Type) &&
                 value is IFieldReferenceOperation heapField &&
                 IsClassInstanceFieldPlace(heapField))
@@ -3251,11 +3255,11 @@ internal sealed partial class RoslynTotalProgramLowerer
     // opaque call cannot forget, so only class-instance field chains qualify.
     private static bool IsClassInstanceFieldPlace(IFieldReferenceOperation field)
     {
-        if (field.Field is not { IsStatic: false, RefKind: RefKind.None, ContainingType.TypeKind: TypeKind.Class })
+        if (field.Field is not { IsStatic: false, IsVolatile: false, RefKind: RefKind.None, ContainingType.TypeKind: TypeKind.Class })
         { return false; }
         for (IOperation? current = field.Instance; current is IFieldReferenceOperation nested; current = nested.Instance)
         {
-            if (nested.Field is not { IsStatic: false, RefKind: RefKind.None, ContainingType.TypeKind: TypeKind.Class })
+            if (nested.Field is not { IsStatic: false, IsVolatile: false, RefKind: RefKind.None, ContainingType.TypeKind: TypeKind.Class })
             { return false; }
         }
         return true;
