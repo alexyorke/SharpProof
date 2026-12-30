@@ -799,6 +799,47 @@ public sealed class StaticFieldLoweringTests
         Assert.That(writes.Select(static write => write.Region), Is.All.EqualTo(IrWriteRegion.Static));
     }
 
+    [TestCase("System.Collections.Generic.IList<Token> Target() => Token.None;")]
+    [TestCase("System.Collections.Generic.IList<Token> Target(string sql) { if (string.IsNullOrEmpty(sql)) return Token.None; return new System.Collections.Generic.List<Token>(); }")]
+    [TestCase("System.Collections.Generic.IList<Token> Target(string sql) { System.Console.WriteLine(sql); return Token.None; }")]
+    [TestCase("System.Collections.Generic.IList<Token> Target(string sql) { if (string.IsNullOrEmpty(sql)) return Token.None; if (!System.Text.RegularExpressions.Regex.IsMatch(sql, \"x\")) return Token.None; return new System.Collections.Generic.List<Token>(); }")]
+    public void AComputedStaticStructGetterReturnsAnEmptyCollection(string member)
+    {
+        const string nested = """
+            static Subject() { System.Console.WriteLine(); }
+            public readonly struct Token
+            {
+                public string Value { get; }
+                public Token(string value) { Value = value; }
+                public static System.Collections.Generic.IList<Token> None => System.Array.Empty<Token>();
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(member + nested, admitsUnknownCalls: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+            Assert.That(lowering.HasUncheckedStaticInitializer, Is.False);
+            Assert.That(lowering.SourceInitializationEffectsComplete, Is.True);
+        }
+    }
+
+    [TestCase("static Token() { System.Console.WriteLine(); }")]
+    [TestCase("private static readonly int Seed = System.Console.Read();")]
+    public void AComputedGetterStillChecksItsOwnStructInitializer(string initializer)
+    {
+        using var subject = TypedProgramSubject.Create($$"""
+            System.Collections.Generic.IList<Token> Target() => Token.None;
+            static Subject() { System.Console.WriteLine(); }
+            public readonly struct Token
+            {
+                {{initializer}}
+                public static System.Collections.Generic.IList<Token> None => System.Array.Empty<Token>();
+            }
+            """);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     [Test]
     public void LeadingStaticPropertyGetterWithPreconditionStaysRefused()
     {

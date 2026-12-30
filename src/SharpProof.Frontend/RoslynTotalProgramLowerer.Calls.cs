@@ -1671,6 +1671,15 @@ internal sealed partial class RoslynTotalProgramLowerer
                 unexpanded && ReferenceEquals(invocation, _leadingRefCall) && OutsideProtectedRegions()) &&
             !IsWithinCallerTypeInitialization(method.ContainingType) &&
             _calls?.MayRunLeadingCallInitializer(method.ContainingType) == true;
+        var initializedOwner = _initializedCallOwner ?? _expressions.InitializedAtEntry;
+        // A nested struct without a constructor can be reached through the
+        // caller's initialized type. Its getter still has to lower normally.
+        if (method is
+            {
+                IsStatic: true, MethodKind: MethodKind.PropertyGet,
+                ContainingType: { TypeKind: TypeKind.Struct, IsRefLikeType: false, ContainingType: not null, StaticConstructors.IsEmpty: true } owner
+            } && IsWithinCallerTypeInitialization(owner))
+        { initializedOwner = owner; }
         var usedUnknownInitializer = false;
         var poolMark = _calls?.ExpansionMark() ?? 0;
         var usedLeadingInitializer = false;
@@ -1684,7 +1693,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                     copyResult: copyResult, projectReferenceReturn: projectReferenceReturn,
                     sharedReferences: opaqueConstructor && !unknownConstructorReads ? default : sharedArguments, awaited: awaited,
                     detached: detached, opaqueTask: opaqueTask, chainedConstructor: constructedReceiver != null && invocation is IInvocationOperation,
-                    initializedOwner: _initializedCallOwner ?? _expressions.InitializedAtEntry,
+                    initializedOwner: initializedOwner,
                     staticFreeConstruction: invocation is IObjectCreationOperation allocation &&
                         allocation.Arguments.All(static argument => argument.Parameter?.RefKind == RefKind.None && IsEntryInput(argument.Value))) &&
                 !(_expressions.AllowOpaqueCalls && writeBack == null && (
