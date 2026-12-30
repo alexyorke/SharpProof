@@ -21,7 +21,7 @@ jobs:
           - core-tests
           - worker-tests
           - gates-tests
-          - fuzz-tests
+          - fuzz-and-gates-tests
           - package-tests-msbuild
           - package-tests-layout
           - package-tests-other
@@ -73,9 +73,18 @@ jobs:
             -e GITHUB_SHA="${{ github.sha }}" \
             -e LANE="${{ matrix.lane }}" \
             sharpproof-ci bash -euo pipefail -c '
+              # The container is discarded after the job, so the compiler server that
+              # Directory.Build.rsp turns off can safely speed up the builds here.
+              build_flags="-p:UseSharedCompilation=true"
+              # These Gates tests run in the shorter fuzz lane; gates-tests runs all the others.
+              moved_gates="FullyQualifiedName~.NativeEffectOracleGateTests.|FullyQualifiedName~.NativeEffectOracleSelectionTests."
+              other_gates="FullyQualifiedName!~.NativeEffectOracleGateTests.&FullyQualifiedName!~.NativeEffectOracleSelectionTests."
               case "$LANE" in
                 core-tests)
-                  dotnet build SharpProof.slnx -c Release
+                  dotnet build SharpProof.slnx -c Release $build_flags
+                  # One of these tests waits 30 seconds for a timeout, so run them alongside the rest.
+                  dotnet test src/SharpProof.Tool.Tests -c Release --no-build -- RunConfiguration.TreatNoTestsAsError=true &
+                  tool_tests=$!
                   for proj in \
                     src/SharpProof.Attributes.Tests \
                     src/SharpProof.Dataflow.Tests \
@@ -87,29 +96,32 @@ jobs:
                     src/SharpProof.Frontend.Tests \
                     src/SharpProof.Smt.Tests \
                     src/SharpProof.DeveloperExperience.Tests \
-                    src/SharpProof.Tool.Tests \
                     tests/SharpProof.Testing.Tests; do
                     dotnet test "$proj" -c Release --no-build -- RunConfiguration.TreatNoTestsAsError=true
                   done
+                  wait "$tool_tests"
                   ;;
                 worker-tests)
-                  dotnet build src/SharpProof.Worker.Tests -c Release
+                  dotnet build src/SharpProof.Worker.Tests -c Release $build_flags
                   dotnet test src/SharpProof.Worker.Tests -c Release --no-build -- RunConfiguration.TreatNoTestsAsError=true
                   ;;
                 gates-tests)
-                  dotnet build src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release -f netstandard2.0
-                  dotnet build tests/SharpProof.Gates.Tests -c Release
-                  dotnet test tests/SharpProof.Gates.Tests -c Release --no-build -- RunConfiguration.TreatNoTestsAsError=true
+                  dotnet build src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release -f netstandard2.0 $build_flags
+                  dotnet build tests/SharpProof.Gates.Tests -c Release $build_flags
+                  dotnet test tests/SharpProof.Gates.Tests -c Release --no-build --filter "$other_gates" -- RunConfiguration.TreatNoTestsAsError=true
                   ;;
-                fuzz-tests)
-                  dotnet build tests/SharpProof.Fuzz.Tests -c Release
+                fuzz-and-gates-tests)
+                  dotnet build tests/SharpProof.Fuzz.Tests -c Release $build_flags
                   dotnet test tests/SharpProof.Fuzz.Tests -c Release --no-build --filter "FullyQualifiedName!~FuzzConsoleCancellationTests" -- RunConfiguration.TreatNoTestsAsError=true
+                  dotnet build src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release -f netstandard2.0 $build_flags
+                  dotnet build tests/SharpProof.Gates.Tests -c Release $build_flags
+                  dotnet test tests/SharpProof.Gates.Tests -c Release --no-build --filter "$moved_gates" -- RunConfiguration.TreatNoTestsAsError=true
                   ;;
                 package-tests-*)
-                  dotnet build src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release
-                  dotnet build src/SharpProof.Verifier/SharpProof.Verifier.csproj -c Release
-                  dotnet build src/SharpProof.Package/SharpProof.Package.csproj -c Release
-                  dotnet build src/SharpProof.Package.IntegrationTests/SharpProof.Package.IntegrationTests.csproj -c Release
+                  dotnet build src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release $build_flags
+                  dotnet build src/SharpProof.Verifier/SharpProof.Verifier.csproj -c Release $build_flags
+                  dotnet build src/SharpProof.Package/SharpProof.Package.csproj -c Release $build_flags
+                  dotnet build src/SharpProof.Package.IntegrationTests/SharpProof.Package.IntegrationTests.csproj -c Release $build_flags
                   native_root=/opt/sharpproof/native
                   br_root="/tmp/native-br"
                   pkg_dir="/tmp/packages"
@@ -145,15 +157,16 @@ jobs:
                     -p:SharpProofPackageVersion="$version" \
                     -p:RepositoryCommit="$commit" \
                     -o "$pkg_dir"
+                  # Two groups of layout tests run in the other package lanes, so the three take similar time.
                   case "$LANE" in
                     package-tests-msbuild)
-                      pkg_filter="FullyQualifiedName~WorkerMsBuildIntegrationTests"
+                      pkg_filter="FullyQualifiedName~WorkerMsBuildIntegrationTests|FullyQualifiedName~PackageLayoutSmokeTests.MainPackageChecks"
                       ;;
                     package-tests-layout)
-                      pkg_filter="FullyQualifiedName~PackageLayoutSmokeTests"
+                      pkg_filter="FullyQualifiedName~PackageLayoutSmokeTests&FullyQualifiedName!~PackageLayoutSmokeTests.MainPackageChecks&FullyQualifiedName!~PackageLayoutSmokeTests.MainPackagePublishes"
                       ;;
                     package-tests-other)
-                      pkg_filter="FullyQualifiedName!~WorkerMsBuildIntegrationTests&FullyQualifiedName!~PackageLayoutSmokeTests"
+                      pkg_filter="FullyQualifiedName!~WorkerMsBuildIntegrationTests&(FullyQualifiedName!~PackageLayoutSmokeTests|FullyQualifiedName~PackageLayoutSmokeTests.MainPackagePublishes)"
                       ;;
                   esac
                   SHARPPROOF_PACKAGE_SOURCE="$pkg_dir" \
@@ -171,7 +184,7 @@ jobs:
           path: ${{ runner.temp }}/nuget-cache
           key: nuget-linux-${{ hashFiles('Directory.Packages.props', '**/packages.lock.json') }}
       - name: Run the process interrupt test in its own container
-        if: ${{ matrix.lane == 'fuzz-tests' && !cancelled() }}
+        if: ${{ matrix.lane == 'fuzz-and-gates-tests' && !cancelled() }}
         run: |
           docker run --rm \
             -v "${{ github.workspace }}:/workspace" \
