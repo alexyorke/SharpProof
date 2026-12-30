@@ -270,6 +270,14 @@ internal sealed class TypeInitializerAdmissionTests
         InitializationEffect.FreshValues
     )]
     [TestCase(
+        "private static readonly System.Collections.ObjectModel.ReadOnlyCollection<string> Empty = new(new System.Collections.Generic.List<string>());",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "private static readonly System.Collections.ObjectModel.ReadOnlyCollection<int> Items = new(new System.Collections.Generic.List<int> { 1, 2 });",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
         "private static readonly System.Collections.ObjectModel.ReadOnlyDictionary<int, string> Map = new(new System.Collections.Generic.Dictionary<int, string> { { 1, \"a\" } });",
         InitializationEffect.FreshValues
     )]
@@ -557,6 +565,13 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly int[] Buffer = System.GC.AllocateUninitializedArray<int>(65537);")]
     [TestCase("private static readonly byte[] Buffer = System.GC.AllocateUninitializedArray<byte>(16, true);")]
     [TestCase("private static readonly System.Uri[] Buffer = System.GC.AllocateUninitializedArray<System.Uri>(4);")]
+    [TestCase("private static readonly System.Collections.ObjectModel.ReadOnlyCollection<int> Items = new(null);")]
+    [TestCase(
+        "private static readonly System.Collections.ObjectModel.ReadOnlyCollection<int> Items = new(new System.Collections.Generic.List<int>(-1));"
+    )]
+    [TestCase(
+        "private static readonly System.Collections.ObjectModel.ReadOnlyCollection<string> Items = new(new System.Collections.Generic.List<string> { Ambient.Name });"
+    )]
     [TestCase(
         "private static readonly System.Collections.ObjectModel.ReadOnlyDictionary<int, int> Map = new((System.Collections.Generic.IDictionary<int, int>)null);"
     )]
