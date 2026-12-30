@@ -1671,13 +1671,14 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     if (value != null && (!CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree).GetConstantValue(value, cancellationToken).HasValue ||
                         !CSharpOperationSemantics.IsScalar(member is IFieldSymbol field ? field.Type : (member as IPropertySymbol)?.Type)))
                     { return true; }
-                    if (value != null && member is IFieldSymbol { IsReadOnly: false } or IPropertySymbol { SetMethod: not null })
-                    {
-                        if (member.GetAttributes().Any(static attribute => attribute.AttributeClass is { Name: "ThreadStaticAttribute" }))
-                        { SourceInitializationEffectsComplete = false; }
-                        else
-                        { _allocatingInitialization.Add(type); }
-                    }
+                    if (value == null)
+                    { continue; }
+                    if (member is IFieldSymbol perThread && CSharpOperationSemantics.HasThreadStaticAttribute(perThread) ||
+                        member is IPropertySymbol { SetMethod: not null } &&
+                            member.GetAttributes().Any(static attribute => attribute.AttributeClass is { Name: "ThreadStaticAttribute" }))
+                    { SourceInitializationEffectsComplete = false; }
+                    else if (member is IFieldSymbol { IsReadOnly: false } or IPropertySymbol { SetMethod: not null })
+                    { _allocatingInitialization.Add(type); }
                 }
             }
         }
