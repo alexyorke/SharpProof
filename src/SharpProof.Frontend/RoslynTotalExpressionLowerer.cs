@@ -1063,7 +1063,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (incrementedField.Target as IFieldReferenceOperation ?? _context.CapturedField(incrementedField.Target)) is { } incrementTarget &&
             IsMutableField(incrementTarget.Field, incrementTarget.Instance, allowUnknownInitializer: true,
                 liftedIncrement: incrementedField.Target is IFieldReferenceOperation && IsLiftedIncrement(incrementedField),
-                access: incrementTarget))
+                access: incrementTarget, allowAnyInstance: incrementedField.Target is IFieldReferenceOperation))
         { return FieldMutation(operation, incrementTarget, block, depth, captured: incrementedField.Target is not IFieldReferenceOperation); }
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } propertyStore &&
             StoredProperty(propertyStore) is { Arguments.Length: 0 } setProperty &&
@@ -1106,7 +1106,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         if (depth < 256 && operation is ICompoundAssignmentOperation compoundedField &&
             (compoundedField.Target as IFieldReferenceOperation ?? _context.CapturedField(compoundedField.Target)) is { } compoundTarget &&
-            IsMutableField(compoundTarget, allowUnknownInitializer: true))
+            IsMutableField(compoundTarget, allowUnknownInitializer: true,
+                allowAnyInstance: compoundedField.Target is IFieldReferenceOperation))
         { return FieldMutation(operation, compoundTarget, block, depth, captured: compoundedField.Target is not IFieldReferenceOperation); }
         if (depth < 256 && operation is IIncrementOrDecrementOperation or ICompoundAssignmentOperation &&
             PropertyMutation(operation, block, depth) is { } mutatedProperty)
@@ -3235,11 +3236,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     private IrTerm AsObject(IrTerm receiver)
     { return receiver.Type == _factory.ObjectType ? receiver : _factory.Cast(_factory.ObjectType, receiver); }
 
-    private bool IsMutableField(IFieldReferenceOperation field, bool allowUnknownInitializer = false)
-    { return IsMutableField(field.Field, field.Instance, allowUnknownInitializer, access: field); }
+    private bool IsMutableField(IFieldReferenceOperation field, bool allowUnknownInitializer = false, bool allowAnyInstance = false)
+    { return IsMutableField(field.Field, field.Instance, allowUnknownInitializer, access: field, allowAnyInstance: allowAnyInstance); }
 
     private bool IsMutableField(IFieldSymbol field, IOperation? instance, bool allowUnknownInitializer = false, bool liftedIncrement = false,
-        IOperation? access = null)
+        IOperation? access = null, bool allowAnyInstance = false)
     {
         field = BoundField(field);
         if (field.IsStatic)
@@ -3252,7 +3253,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         return CSharpOperationSemantics.IsSupportedFieldRead(field) &&
             CSharpOperationSemantics.IsSupportedFieldWrite(field, _context.Target.ContainingAssembly, simpleAssignment: liftedIncrement) &&
-            (IsImplicitThis(instance) || instance is IParameterReferenceOperation or ILocalReferenceOperation ||
+            (allowAnyInstance ? field.ContainingType.TypeKind != TypeKind.Struct :
+                IsImplicitThis(instance) || instance is IParameterReferenceOperation or ILocalReferenceOperation ||
                 liftedIncrement && instance is IPropertyReferenceOperation { Type.IsReferenceType: true });
     }
 
@@ -3427,10 +3429,20 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         else
         {
             var compound = (ICompoundAssignmentOperation)operation;
-            var right = LowerBodyValue(compound.Value, old.Continuation, depth + 1);
+            var held = old;
+            if (receiver != null && !IsImplicitThis(instance) &&
+                instance is not (IParameterReferenceOperation or ILocalReferenceOperation))
+            {
+                // A computed receiver (field, element, property or call) was
+                // evaluated once by the read above. Pin it and the old value
+                // before the RHS so the store still targets that location.
+                held = Pin(access, old);
+                receiver = Pin(instance!, receiver, held.Continuation);
+            }
+            var right = LowerBodyValue(compound.Value, held.Continuation, depth + 1);
             if (!right.Classification.IsExact)
             { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
-            var rule = CompoundRule(compound, old.Value, right.Value, right.Continuation);
+            var rule = CompoundRule(compound, held.Value, right.Value, right.Continuation);
             next = ApplyClassifiedRule(operation, rule, right.Continuation);
         }
         if (next.Classification.IsExact)
