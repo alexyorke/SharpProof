@@ -501,7 +501,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             (type.TypeKind == TypeKind.Struct || type.TypeKind == TypeKind.Class && HasNoUncheckedBeforeFieldInitBase(type)) &&
             !_calls.HasNoTypeInitialization(type) &&
             (_calls.MayRunUnknownInitializer(type,
-                leadingConstruction: creation == _expressions.LeadingInitialization && !IsWithinCallerTypeInitialization(type)) ||
+                leadingConstruction: (creation == _expressions.LeadingInitialization ||
+                    IsLeadingStaticAccessOf(creation, type)) && !IsWithinCallerTypeInitialization(type)) ||
              CanInitializeTemporaryStruct(creation));
     }
 
@@ -1581,11 +1582,15 @@ internal sealed partial class RoslynTotalProgramLowerer
     // the call may take the leading initializer like a leading call itself.
     private bool HasLeadingStaticReceiverOrArgument(IOperation invocation, IMethodSymbol method)
     {
-        if (invocation is not IInvocationOperation { IsVirtual: false } call ||
-            method is not { IsStatic: false, ContainingType: { TypeKind: TypeKind.Class } owner } ||
-            _calls?.MayRunLeadingCallInitializer(owner) != true)
-        { return false; }
-        var observed = FirstObservedInput(call);
+        return invocation is IInvocationOperation { IsVirtual: false } call &&
+            method is { IsStatic: false, ContainingType: { TypeKind: TypeKind.Class } owner } &&
+            _calls?.MayRunLeadingCallInitializer(owner) == true &&
+            IsLeadingStaticAccessOf(call, owner);
+    }
+
+    private bool IsLeadingStaticAccessOf(IOperation operation, INamedTypeSymbol owner)
+    {
+        var observed = FirstObservedInput(operation);
         if (observed == null || LeadingInitialization(observed) is not { } candidate ||
             !_expressions.IsLeadingInitialization(candidate))
         { return false; }
