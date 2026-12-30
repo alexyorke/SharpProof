@@ -1540,8 +1540,9 @@ internal sealed partial class RoslynTotalProgramLowerer
         bool projectReferenceReturn = false, bool leadingStatic = false)
     {
         var operands = operatorOperands.Operations;
-        awaited = awaited && method.IsAsync;
-        var detached = !awaited && method.IsAsync;
+        var implementation = method.PartialImplementationPart ?? method;
+        awaited = awaited && implementation.IsAsync;
+        var detached = !awaited && implementation.IsAsync;
         var shared = new HashSet<int>();
         List<IrVarId>? mutatedStorage = null;
         var allowSourceOpaqueRefs = _expressions.AllowOpaqueCalls &&
@@ -1657,8 +1658,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         var leadingBeforeFieldInitCall = constructedReceiver == null &&
             method.MethodKind == MethodKind.Ordinary &&
             (awaited ? ReferenceEquals(invocation, _leadingAwaitedCall)
-                : ReferenceEquals(invocation, _expressions.LeadingInitialization) ||
-                    unexpanded && OutsideProtectedRegions() && ReferenceEquals(invocation, _leadingRefCall)) &&
+                : !detached && (ReferenceEquals(invocation, _expressions.LeadingInitialization) ||
+                    unexpanded && OutsideProtectedRegions() && ReferenceEquals(invocation, _leadingRefCall))) &&
             !IsWithinCallerTypeInitialization(method.ContainingType) &&
             _calls?.MayRunLeadingCallInitializer(method.ContainingType) == true;
         var usedUnknownInitializer = false;
@@ -1695,7 +1696,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                                     contractOnly: true, unexpanded: true, operands: operands, referenceArguments: references != null,
                                     exactTarget: exactTarget, readOnlyArguments: readOnly != null, copyResult: copyResult,
                                     projectReferenceReturn: projectReferenceReturn,
-                                    sharedReferences: sharedArguments, awaited: awaited, detached: detached, unknownInitializer: true)
+                                    sharedReferences: sharedArguments, awaited: awaited, detached: detached, opaqueTask: opaqueTask,
+                                    unknownInitializer: true)
                                 : references == null && readOnly == null && (!awaited || TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition)) &&
                                     _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
                                         contractOnly: true, operands: operands, exactTarget: exactTarget, awaited: awaited,
@@ -1734,7 +1736,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         var returned = callee.Result is { } result
             ? _context.Temporary(unexpanded || graph == null ? _context.Type(method.ReturnType) : _context.Factory.GetVariableInfo(result).Type)
             : (IrVarId?)null;
-        var awaitedType = awaited ? TotalLoweringContext.ReturnedType(method) : null;
+        var awaitedType = awaited ? TotalLoweringContext.ReturnedType(implementation) : null;
         IrTerm marker = (detached || awaited && (unexpanded || graph == null)) && !method.ReturnsVoid ? _context.Factory.Null(_context.Type(method.ReturnType))
             : returned is { } resultStorage
             ? Bridge(_context.Factory.Variable(resultStorage), _context.Type(awaited ? awaitedType : method.ReturnType))
@@ -1918,10 +1920,18 @@ internal sealed partial class RoslynTotalProgramLowerer
                 argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation or ICollectionExpressionOperation };
             var explicitNestedVectorArray = graph != null && CSharpOperationSemantics.IsJaggedArrayInput(parameter) &&
                 argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation };
+            var argumentValue = callee.UsesCallSiteArguments && parameter.Type.TypeKind == TypeKind.Dynamic &&
+                argument.Value is IConversionOperation
+                {
+                    OperatorMethod: null, IsTryCast: false, Type.TypeKind: TypeKind.Dynamic,
+                    Conversion: { Exists: true, IsUserDefined: false, IsImplicit: true },
+                    Operand.Type.IsReferenceType: true
+                } dynamicRef
+                ? dynamicRef.Operand : argument.Value;
             var value = (callee.SourceCallPreconditions.IsEmpty &&
                 (graph == null && (!parameter.IsParams || argument.ArgumentKind == ArgumentKind.Explicit) || explicitReferenceArray || explicitNestedVectorArray)
                 ? _expressions.TryLowerReferenceArrayArgument(argument, block, depth + 1, allowNestedVector: explicitNestedVectorArray)
-                : null) ?? _expressions.LowerReceiverValue(argument.Value, block, depth + 1);
+                : null) ?? _expressions.LowerReceiverValue(argumentValue, block, depth + 1);
             block = value.Continuation;
             if (!value.Classification.IsExact)
             { return new(marker, block, value.Classification); }
@@ -2708,7 +2718,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet) ||
             _calls is not { UnknownInitializerCalls: true } && !lambdaAllowed)
         { return false; }
-        var mutating = CSharpOperationSemantics.IsMutableModeledStruct(method.ContainingType) && !method.IsReadOnly;
+        var mutating = !method.IsAsync && CSharpOperationSemantics.IsMutableModeledStruct(method.ContainingType) && !method.IsReadOnly;
         if (!mutating || _expressions.IsCopiedStructReceiver(instance))
         { return true; }
         var root = instance;

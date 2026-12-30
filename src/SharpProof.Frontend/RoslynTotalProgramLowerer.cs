@@ -148,19 +148,36 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     // when receiver and argument evaluation only uses values already held at entry.
     private static IInvocationOperation? LeadingAwaitedCall(IOperation? current)
     {
-        if (current is ISimpleAssignmentOperation
+        while (current != null)
+        {
+            if (current is IAwaitOperation awaited)
             {
-                IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } or IDiscardOperation
-            } assignment)
-        { current = assignment.Value; }
-        else if (current is IFlowCaptureOperation capture)
-        { current = capture.Value; }
-        return current is IAwaitOperation awaited &&
-            RoslynTotalExpressionLowerer.WithoutConfigureAwait(awaited.Operation) is IInvocationOperation
+                return RoslynTotalExpressionLowerer.WithoutConfigureAwait(awaited.Operation) is IInvocationOperation
+                    {
+                        TargetMethod.MethodKind: MethodKind.Ordinary
+                    } call && (call.TargetMethod.PartialImplementationPart ?? call.TargetMethod).IsAsync &&
+                    FirstObservedInput(call) == null
+                    ? call : null;
+            }
+            current = current switch
             {
-                TargetMethod.MethodKind: MethodKind.Ordinary
-            } call && FirstObservedInput(call) == null
-            ? call : null;
+                ISimpleAssignmentOperation
+                {
+                    IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } or IDiscardOperation
+                } assignment => assignment.Value,
+                IFlowCaptureOperation capture => capture.Value,
+                IParenthesizedOperation parenthesized => parenthesized.Operand,
+                IConversionOperation { OperatorMethod: null } conversion => conversion.Operand,
+                IUnaryOperation { OperatorMethod: null } unary => unary.Operand,
+                IBinaryOperation binary => binary.LeftOperand,
+                IIsNullOperation test => test.Operand,
+                IIsTypeOperation isType => isType.ValueOperand,
+                IIsPatternOperation pattern => pattern.Value,
+                IMemberReferenceOperation member => member.Instance,
+                _ => null
+            };
+        }
+        return null;
     }
 
     // A leading static ref/out/in call can include a beforefieldinit type's
