@@ -17,6 +17,36 @@ public sealed class DelegateEqualityContractTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("a == a", "Contract.Result<bool>()")]
+    [TestCase("a != a", "!Contract.Result<bool>()")]
+    [TestCase("a == b", "Contract.Result<bool>()", "object.ReferenceEquals(a, b)")]
+    [TestCase("a == b", "!Contract.Result<bool>()", "a == null && b != null")]
+    [TestCase("a != b", "Contract.Result<bool>()", "a != null && b == null")]
+    [TestCase("a == b", "Contract.Result<bool>()", "a == null && b == null")]
+    [TestCase("a == (a = null)", "!Contract.Result<bool>()", "a != null")]
+    public async Task DelegateComparisonsPreserveIdentityAndNullSemantics(string expression, string claim, string requires = "true")
+    {
+        var result = await VerifyAsync(
+            "System.Action a, System.Action b",
+            "Contract.Requires(" + requires + "); Contract.Ensures(" + claim + "); return " + expression + ";",
+            "bool"
+        );
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("a == b", "!Contract.Result<bool>()")]
+    [TestCase("a != b", "Contract.Result<bool>()")]
+    public async Task DistinctReferencesCanHaveMatchingInvocationLists(string expression, string claim)
+    {
+        var result = await VerifyAsync(
+            "System.Action a, System.Action b",
+            "Contract.Requires(a != null && b != null && !object.ReferenceEquals(a, b)); "
+                + "Contract.Ensures(" + claim + "); return " + expression + ";",
+            "bool"
+        );
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     [TestCase("value == null")]
     [TestCase("null == value")]
     [TestCase("value != null")]
