@@ -24,7 +24,7 @@ public sealed class FreeBsdHostContractTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(contract.Platform, Is.EqualTo(expectedRid));
-            Assert.That(contract.Z3Version, Is.EqualTo("4.12.2"));
+            Assert.That(contract.Z3Version, Is.EqualTo("5.4.2"));
             Assert.That(contract.Z3LibraryBytes, Is.GreaterThan(0));
             Assert.That(contract.Z3LibrarySha256, Does.Match("^[0-9a-f]{64}$"));
             Assert.That(contract.VerifierPackageId, Is.EqualTo("SharpProof.Verifier"));
@@ -236,7 +236,7 @@ public sealed class FreeBsdHostContractTests
         return $$"""
             {
               "z3": {
-                "version": "4.12.2",
+                "version": "5.4.2",
                 "managedAssemblyBytes": {{managedBytes}},
                 "managedAssemblySha256": "{{managedSha}}",
                 "freebsdX64": {
