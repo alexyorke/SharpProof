@@ -18,6 +18,18 @@ public sealed class ExtensionMethodGroupTests
     [TestCase("[DoesNotThrow] public static int M(string s) { Action a = s.Bump; return 1; }", "Proven")]
     [TestCase("[DoesNotThrow] public static Action M(string s) { return s.Bump; }", "Proven")]
     [TestCase("[DoesNotThrow] public static Action M(string s) { return new Action(s.Bump); }", "Proven")]
+    [TestCase("[DoesNotThrow] public static Action M(bool choose, string a, string b) => (choose ? a : b).Bump;", "Proven")]
+    [TestCase("[DoesNotThrow] public static Action M(string s) => Next(s ?? string.Empty).Bump; static string Next(string s) => s;", "Proven")]
+    [TestCase(
+        "[DoesNotThrow] public static Action M(bool choose) { Contract.Requires(choose); return (choose ? \"ok\" : Next()).Bump; } "
+            + "static string Next() => throw new InvalidOperationException();",
+        "Proven"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static Action M(bool choose) => (choose ? \"ok\" : Next()).Bump; "
+            + "static string Next() => throw new InvalidOperationException();",
+        "Refuted"
+    )]
     [TestCase(
         "public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 0); Text.Count = 0; Action a = s.Bump; a(); return Text.Count; }",
         "Unknown"
