@@ -574,8 +574,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
         {
             ArgumentNullException.ThrowIfNull(arguments);
             var startInfo = ProcessRunner.CreateStartInfo(_root, "dotnet", arguments);
-            startInfo.Environment["MSBUILDDISABLENODEREUSE"] = "1";
-            startInfo.Environment["DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER"] = "1";
             var result = await ProcessRunner.RunCapturedAsync(startInfo, TestContext.CurrentContext.CancellationToken);
             return new BuildResult(result.ExitCode, result.CombinedOutput);
         }
