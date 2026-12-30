@@ -373,10 +373,24 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                         ExactVirtualTarget(call.TargetMethod, call.Instance, baseCall: false))) &&
                     _calls?.MayRunLeadingCallInitializer(call.TargetMethod.ContainingType) == true &&
                     // Static calls normally require joined entry paths; the nullable
-                    // branch special case covers the eager initializer before the split.
+                    // branch special case covers the eager initializer before the split,
+                    // and a split whose every path first observes the same type
+                    // establishes initialization on each arm and at the join.
                     (!call.TargetMethod.IsStatic || pending.Count == 1 && pending.Contains(block) ||
-                        TryCoverNullableBranch(first, leading, block, call)))
-                { guarded.Add(call); }
+                        TryCoverNullableBranch(first, leading, block, call) ||
+                        TryCoverBranchCalls(first, call.TargetMethod.ContainingType)))
+                {
+                    guarded.Add(call);
+                    if (call.TargetMethod.IsStatic && pending.Count > 1)
+                    {
+                        prefix.Add(block);
+                        pending.Remove(block);
+                        if (block.FallThroughSuccessor?.Destination is { } next)
+                        { pending.Add(next); }
+                        if (block.ConditionalSuccessor?.Destination is { } branch)
+                        { pending.Add(branch); }
+                    }
+                }
             }
         }
         return guarded.ToImmutable();
@@ -392,6 +406,68 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     operation is IIsPatternOperation pattern &&
                         RoslynTotalExpressionLowerer.NullPatternPolarity(pattern.Pattern) != null && IsEntryInput(pattern.Value) ||
                     IsNullableEntryGuard(operation));
+        }
+
+        // Every path from the entry split must reach a static call to the
+        // same type as its first observation. Such a call establishes the
+        // initializer on its path, so a later call at the join is guarded
+        // for every path. A path that exits or first observes anything else
+        // keeps the call unguarded.
+        bool TryCoverBranchCalls(BasicBlock first, INamedTypeSymbol owner)
+        {
+            if (_calls == null || first.BranchValue == null || !IsEntryGuard(first, first.BranchValue) ||
+                SymbolEqualityComparer.Default.Equals(owner, _context.Target.ContainingType) ||
+                !_calls.CanTakeLeadingInitializer(owner) || _calls.HasNoTypeInitialization(owner))
+            { return false; }
+            var visited = new HashSet<BasicBlock>();
+            var pendingBlocks = new Stack<BasicBlock>();
+            PushSuccessors(first);
+            while (pendingBlocks.Count != 0)
+            {
+                var current = pendingBlocks.Pop();
+                if (!visited.Add(current))
+                { continue; }
+                // A rejoin reached without a covering call keeps the call
+                // unguarded: the join call alone cannot cover this arm.
+                if (!current.IsReachable || current.Predecessors.Length > 1 ||
+                    !IsUnprotectedRegion(current.EnclosingRegion))
+                { return false; }
+                var observation = FirstObservation(current, skipEntryGuards: true);
+                if (observation != null && !IsEntryGuard(current, observation))
+                {
+                    var candidate = LeadingInitialization(observation, includeInstanceGetter: true, capturedReceiver: receiver);
+                    if (candidate is IInvocationOperation
+                        {
+                            TargetMethod: { IsAsync: false, MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false,
+                                ContainingType.TypeKind: TypeKind.Class }
+                        } covering && SymbolEqualityComparer.Default.Equals(covering.TargetMethod.ContainingType, owner) &&
+                        _emission?.IsElided(covering) == false &&
+                        _calls.MayRunLeadingCallInitializer(owner) &&
+                        covering.Arguments.All(static argument => argument.Parameter?.RefKind == RefKind.None &&
+                            argument.InConversion.IsIdentity))
+                    { continue; }
+                    return false;
+                }
+                if (!PushSuccessors(current))
+                { return false; }
+            }
+            return visited.Count != 0;
+
+            bool PushSuccessors(BasicBlock from)
+            {
+                var pushed = false;
+                foreach (var successor in new[] { from.FallThroughSuccessor, from.ConditionalSuccessor })
+                {
+                    if (successor == null)
+                    { continue; }
+                    if (successor.Semantics != ControlFlowBranchSemantics.Regular || !successor.FinallyRegions.IsEmpty ||
+                        successor.Destination is not { } destination)
+                    { return false; }
+                    pendingBlocks.Push(destination);
+                    pushed = true;
+                }
+                return pushed;
+            }
         }
     }
 
