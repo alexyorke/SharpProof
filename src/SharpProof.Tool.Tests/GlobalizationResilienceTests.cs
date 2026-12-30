@@ -326,7 +326,7 @@ public sealed class GlobalizationResilienceTests
             throw new DirectoryNotFoundException("Could not locate the SharpProof repository root.");
         }
 
-        return Path.Combine(directory.FullName, "src", "SharpProof.Tool", "bin", configuration, "net8.0", "SharpProof.Tool.dll");
+        return Path.Combine(directory.FullName, "src", "SharpProof.Tool", "bin", configuration, "net10.0", "SharpProof.Tool.dll");
     }
 
     private sealed record ToolSnapshot(int DoctorExitCode, string DoctorOutput, int InitExitCode, int VerifyExitCode);
