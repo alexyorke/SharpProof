@@ -493,7 +493,10 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         {
             Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
             Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
-            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions)
+                .OfType<IrCallInstruction>()
+                .Single(instruction => subject.Factory.GetOperationInfo(instruction.Operation).SourceSpan is { } span &&
+                    subject.Source.Substring(span.Start, span.Length) is "zone.Strict(value)" or "zone.Lenient(value)");
             Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
         }
     }
