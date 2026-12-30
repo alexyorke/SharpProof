@@ -272,10 +272,19 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     ? !opaqueTask || !method.IsAsync || !IsAdmittedLocalAsync(method, allowPooling: true)
                     : method.IsAsync && !ImmediatelyReturnsTask(method, operation, caller)) ||
                 !SymbolEqualityComparer.Default.Equals(method.OriginalDefinition.ContainingSymbol, Root) ||
-                (!method.IsStatic || method.IsAsync || dispatchedReferences) && (writesReferences || readsReferences) ||
+                (method.IsAsync || dispatchedReferences) && (writesReferences || readsReferences) ||
                 method.Parameters.Any(static p => MayBeRefLike(p.Type) ||
                     p.RefKind != RefKind.None && !(p.RefKind is RefKind.Ref or RefKind.Out || p.RefKind.IsReadOnlyParameter())))
             { return false; }
+            if (RefusesExpansion && !method.IsStatic && (writesReferences || readsReferences))
+            {
+                // A local can access the same cell through a capture and a by-reference argument.
+                // Check the entire local call chain before treating the arguments as independent.
+                var remaining = AnonymousFunctionCreation.MaximumWork;
+                var independent = AnonymousFunctionCreation.LocalFunctionHasNoCaptures(method, _compilation, ref remaining, cancellationToken);
+                if (!Spend(AnonymousFunctionCreation.MaximumWork - remaining) || !independent)
+                { return false; }
+            }
             BoundExpansion |= !RefusesExpansion;
             return RefusesExpansion && !RefusesOnlyPlainCalls;
         }
