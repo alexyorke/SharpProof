@@ -46,6 +46,12 @@ public sealed class AsyncMethodTests
         """;
 
     [TestCase("[EnforcePure] public static async Task<int> M(int x) { return x + 1; }")]
+    [TestCase(
+        "[EnforcePure, System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncTaskMethodBuilder<>))] public static async Task<int> M(int x) => await Inner.Next(x);"
+    )]
+    [TestCase(
+        "[EnforcePure] public static async Task<int> M(int x) { return await Read(x); [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncValueTaskMethodBuilder<>))] static async ValueTask<int> Read(int n) => n + 1; }"
+    )]
     [TestCase("[EnforcePure] public static async Task M() { }")]
     [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) { await Task.CompletedTask; return value; }")]
     [TestCase("[EnforcePure] public static async Task<dynamic> M(dynamic value) { await Task.CompletedTask; return value; }")]
@@ -97,6 +103,9 @@ public sealed class AsyncMethodTests
     }
 
     [TestCase("[EnforcePure] public static async Task M() { Inner.S = 2; }")]
+    [TestCase(
+        "[EnforcePure, System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncValueTaskMethodBuilder))] public static async ValueTask M() { Inner.S = 2; }"
+    )]
     [TestCase(
         "[EnforcePure, System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder))] public static async ValueTask M() { Inner.S = 2; }"
     )]
