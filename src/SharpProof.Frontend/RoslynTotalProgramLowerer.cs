@@ -253,10 +253,13 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 }
                 else if (candidate is IInvocationOperation
                     {
-                        IsVirtual: false,
                         TargetMethod: { IsAsync: false, MethodKind: MethodKind.Ordinary,
                             ContainingType.TypeKind: TypeKind.Class }
                     } call && _emission?.IsElided(call) == false &&
+                    // Only the implementation selected by the receiver can establish
+                    // an initialization boundary for the declaring type.
+                    (!call.IsVirtual || SymbolEqualityComparer.Default.Equals(call.TargetMethod,
+                        ExactVirtualTarget(call.TargetMethod, call.Instance, baseCall: false))) &&
                     // A static call can cover the initializer only once all entry paths have joined.
                     (!call.TargetMethod.IsStatic || pending.Count == 1 && pending.Contains(block)) &&
                     _calls?.MayRunLeadingCallInitializer(call.TargetMethod.ContainingType) == true)
