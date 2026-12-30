@@ -40,6 +40,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         get => _initializedAtEntry;
         set => _initializedAtEntry = value;
     }
+    internal bool IsDeferredInitialization(IOperation operation)
+    { return _deferredRead is { } deferred && deferred.Read == operation; }
     private IrTerm? _implicitReceiver;
     internal bool AdmitsArrayWidening { get; init; } = true;
 
