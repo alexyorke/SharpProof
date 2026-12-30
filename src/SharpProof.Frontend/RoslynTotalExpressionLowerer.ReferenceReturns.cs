@@ -110,15 +110,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             var owner = field.Field.ContainingType;
             if (TypeInitializationFree?.Invoke(owner) == true || IsInitializedOwnType(owner) ||
-                SymbolEqualityComparer.Default.Equals(owner, _initializedAtEntry))
+                IsInitializedAtEntry(owner))
             { return new(_factory.Boolean(true), block, FrontendSubsetClassification.Exact); }
-            var initializer = UnknownStaticInitializer?.Invoke(owner);
-            if (initializer == null && field == LeadingInitialization)
-            {
-                initializer = Calls?.TryTakeLeadingInitializer(owner);
-                if (initializer != null)
-                { _initializedAtEntry = owner; }
-            }
+            var initializer = TakeUnknownOrLeadingInitializer(owner, field, includeGuarded: false);
             if (initializer == null)
             { return Approximate(field, block, FrontendAbstention.UnsupportedOperationKind); }
             var initialized = EmitOpaqueCall(field, initializer, [], block, null, IrOpaqueCallEffects.All);
