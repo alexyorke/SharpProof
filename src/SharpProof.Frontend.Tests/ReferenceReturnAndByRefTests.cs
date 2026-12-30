@@ -64,6 +64,8 @@ public sealed class ReferenceReturnAndByRefTests
     [TestCase("ref int Target(int[] a, int i) => ref Helper(a, i); static ref int Helper(int[] a, int i) => ref a[i];")]
     [TestCase("ref int Target(System.Span<int> s, int i) => ref s[i];")]
     [TestCase("ref readonly int Target(System.ReadOnlySpan<int> s, int i) => ref s[i];")]
+    [TestCase("ref int Target(System.Span<int> s) { var e = s.GetEnumerator(); e.MoveNext(); return ref e.Current; }")]
+    [TestCase("ref readonly int Target(System.ReadOnlySpan<int> s) { var e = s.GetEnumerator(); e.MoveNext(); ref readonly int r = ref e.Current; e.MoveNext(); return ref r; }")]
     [TestCase("ref int Target() => ref System.Runtime.CompilerServices.Unsafe.NullRef<int>();")]
     [TestCase("ref int Target(ref InlineFour buffer, int i) => ref buffer[i];")]
     [TestCase("ref dynamic Target(ref dynamic value) => ref value;")]

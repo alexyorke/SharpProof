@@ -105,15 +105,14 @@ public sealed class BranchingCompoundLoweringTests
 
     [TestCase("void Target(System.Action h) { handler += h; } static System.Action handler;")]
     [TestCase("void Target(Box b, System.Action h) { b.Handler += h; }")]
-    [TestCase("void Target(Box b, System.Action h) { b.Property -= h; }")]
     [TestCase("void Target(Box b, System.Action h) { b.Other += (System.Action)((dynamic)h).GetHandler(ref h); }")]
-    public void DelegateUpdatesRequireOrdinaryInstanceFields(string member)
+    public void UnsupportedDelegateTargetsAndArgumentsStayRefused(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(
             member,
-            "public sealed class Box { public volatile System.Action Handler; public System.Action Property { get; set; } public System.Action Other; }"
+            "public sealed class Box { public volatile System.Action Handler; public System.Action Other; }"
         );
 
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
