@@ -11,12 +11,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var access = captured == null ? increment?.Target ?? compound?.Target : _context.CapturedProperty(captured);
         if (access is not IPropertyReferenceOperation
             {
-                Property: { IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false, GetMethod: not null, SetMethod: not null } property
+                Property: { ReturnsByRef: false, ReturnsByRefReadonly: false, GetMethod: not null, SetMethod: not null } property
             } target)
         { return null; }
         var backing = CSharpOperationSemantics.SetterField(property);
         if (backing != null && (compound == null ||
             !CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(backing), _context.Target.ContainingAssembly, simpleAssignment: true)))
+        { return null; }
+        // Auto-properties mutate through their backing field above; a static
+        // explicit property has no receiver to pin and stores through its setter.
+        if (property.IsStatic && backing != null)
         { return null; }
         var userOperator = compound?.OperatorMethod != null && !property.IsIndexer;
         var delegateUpdate = compound != null && !property.IsIndexer && IsDelegateUpdate(compound);
@@ -29,7 +33,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return null; }
         var receiver = target.Instance;
         var held = false;
-        if (IsImplicitThis(receiver))
+        if (property.IsStatic)
+        {
+            if (receiver != null)
+            { return null; }
+        }
+        else if (IsImplicitThis(receiver))
         {
             if (!_context.Target.ContainingType.IsReferenceType)
             { return null; }
