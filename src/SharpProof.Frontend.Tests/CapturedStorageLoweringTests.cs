@@ -139,6 +139,7 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("Counter c = default; sink(() => c.Value); return c.Value;", "c")]
     [TestCase("Counter c = default; sink(() => c.Bump()); return c.Value;", "c")]
     [TestCase("Pair p = default; sink(() => ++p.Inner.Value); return p.Inner.Value;", "p")]
+    [TestCase("var p = (n, n); System.Func<int> f = () => p.Item1; sink(f); return p.Item2;", "p")]
     public async Task CapturedStructCellsAreForgottenAtCallbackBoundaries(string body, string expected)
     {
         var (lowered, forgotten) = await LowerAsync(body);
@@ -150,7 +151,6 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("var a = new int[1]; int Read() { a = null; return 0; } sink(Read); return a.Length;")]
     [TestCase("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); System.Array.Resize(ref a, 2); return a.Length;")]
     [TestCase("object o = n; int Bump() { o = null; return 1; } System.Func<int> f = () => o.GetHashCode(); sink(f); return o.GetHashCode() + Bump();")]
-    [TestCase("var p = (n, n); System.Func<int> f = () => p.Item1; sink(f); return p.Item2;")]
     [TestCase("Counter c = default; sink(() => { ref int r = ref c.Value; return ++r; }); return c.Value;")]
     [TestCase("Counter c = default; sink(() => { int.TryParse(\"1\", out c.Value); return 0; }); return c.Value;")]
     [TestCase("Counter c = default; sink(() => c.Value++); int.TryParse(\"1\", out c.Value); return c.Value;")]
