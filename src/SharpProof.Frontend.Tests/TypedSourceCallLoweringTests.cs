@@ -1208,6 +1208,33 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Not.Empty);
     }
 
+    [TestCase("S<int> s", "public struct S<T> { public string Name { get => field ??= \"n/a\"; set; } }", true)]
+    [TestCase("ref S<int> s", "public struct S<T> { public string Name { get => field ??= \"n/a\"; set; } }", true)]
+    [TestCase("in S<int> s", "public struct S<T> { public string Name { get => field ??= \"n/a\"; set; } }", false)]
+    [TestCase("S s", "public readonly struct S { public readonly System.TimeSpan Stamp; public string Name { get => field.Trim(); init; } }", false)]
+    public void ComputingFieldGettersOnUnmodeledStructsPreserveReceiverEffects(string parameter, string type, bool writesReceiver)
+    {
+        ArgumentNullException.ThrowIfNull(parameter);
+        ArgumentNullException.ThrowIfNull(type);
+
+        using var subject = TypedProgramSubject.Create(
+            "string Target(" + parameter + ") => s.Name;",
+            type,
+            languageVersion: LanguageVersion.Preview,
+            admitsUnknownCalls: true
+        );
+        subject.Context.AdmitsReferenceParameters = true;
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        var writes = instructions.OfType<IrWriteInstruction>().Select(static write => write.Region).ToArray();
+        Assert.That(writes.Contains(IrWriteRegion.Local), Is.EqualTo(writesReceiver));
+        Assert.That(writes.Contains(IrWriteRegion.Parameter), Is.EqualTo(subject.Context.Parameters.Single().Parameter.RefKind == RefKind.Ref));
+    }
+
     [TestCase("int Target() { S s = default; return s.Value; }", "public readonly ref struct S { public int Value => 1; }")]
     [TestCase("int Target() { S s = default; return s.Value; }", "public readonly ref struct S { public int N { get; } public int Value => N; }")]
     [TestCase("int Target() { S s = default; return s.IsEmpty ? 0 : 1; }", "public readonly ref struct S { public readonly int N; public bool IsEmpty => N == 0; }")]
