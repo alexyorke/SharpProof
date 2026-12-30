@@ -11,6 +11,8 @@ public sealed partial class BlockerCensusTests
     [TestCase("public static async Work M() { await System.Threading.Tasks.Task.Yield(); }")]
     [TestCase("public static async Work<int> M(int n) => n + 1;")]
     [TestCase("public async Work<string> M(string text) { await System.Threading.Tasks.Task.Yield(); return text; }")]
+    [TestCase("public static async Work Read() { } public static async Work M() { await Read(); }")]
+    [TestCase("public static async Work<int> Read(int n) => n + 1; public static async Work<int> M(int n) => await Read(n);")]
     public void TaskLikeClassRootsLowerExactlyInCensus(string member)
     {
         var (compilation, declaration) = Compile(TaskLikeClassFixture.Source + "public sealed class C { " + member + " }");

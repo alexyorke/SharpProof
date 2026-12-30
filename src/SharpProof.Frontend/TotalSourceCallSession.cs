@@ -165,6 +165,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 method.IsStatic && method.ContainingType.TypeKind == TypeKind.Interface && !method.IsAbstract && !method.IsVirtual) &&
             (method.ReturnsVoid && (!TotalLoweringContext.HasMethodBuilder(method) ||
                 TotalLoweringContext.IsAdmittedAsync(method, allowRootBuilders: true)) ||
+                TotalLoweringContext.IsCustomTaskLikeClass(method) ||
                 method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Interface, Arity: 1, Name: "IAsyncEnumerable" or "IAsyncEnumerator" } ||
                 method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Struct, Name: "ValueTask", Arity: 0 or 1, ContainingType: null } type &&
                 type.DeclaringSyntaxReferences.IsEmpty &&

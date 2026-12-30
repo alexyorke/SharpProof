@@ -63,9 +63,26 @@ public sealed class AsyncTaskLikeClassLoweringTests
         var source = TaskLikeClassFixture.Source
             .Replace("public struct Builder\n", "public class Builder\n", StringComparison.Ordinal)
             .Replace("public void Start<T>", "public virtual void Start<T>", StringComparison.Ordinal);
-        using var subject = TypedProgramSubject.Create("async Work Target() { }", source, admitsAsync: true);
-        Assert.That(subject.Context.HasScalarSignature, Is.False);
-        Assert.That(subject.Lower().IsExact, Is.False);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", source);
+        var builder = subject.Compilation.GetTypeByMetadataName("Builder")!;
+        Assert.That(TotalLoweringContext.HasDirectTaskLikeStart(builder), Is.False);
+    }
+
+    [Test]
+    public void ACustomAwaitUsesTheAwaiterResultInsteadOfTheBuilderInput()
+    {
+        var source = TaskLikeClassFixture.Source
+            .Replace("TaskAwaiter<T>", "TaskAwaiter<string>", StringComparison.Ordinal)
+            .Replace("default(T)!", "string.Empty", StringComparison.Ordinal)
+            + "public static class Helper { public static async Work<int> Read() => 1; }";
+        using var subject = TypedProgramSubject.Create(
+            "async Work<string> Target() => await Helper.Read();", source, admitsAsync: true, admitsUnknownCalls: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static site => site.Reason)));
+        var calls = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Select(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name)).ToArray();
+        Assert.That(calls.Any(name => name.Contains("Helper.Read", StringComparison.Ordinal)), Is.True);
+        Assert.That(calls, Does.Contain("opaque-call:await"));
     }
 
     [Test]

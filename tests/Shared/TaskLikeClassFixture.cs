@@ -2,9 +2,17 @@ internal static class TaskLikeClassFixture
 {
     internal const string Source = """
         [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(Builder))]
-        public sealed class Work { }
+        public sealed class Work
+        {
+            public System.Runtime.CompilerServices.TaskAwaiter GetAwaiter() =>
+                System.Threading.Tasks.Task.CompletedTask.GetAwaiter();
+        }
         [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(Builder<>))]
-        public sealed class Work<T> { }
+        public sealed class Work<T>
+        {
+            public System.Runtime.CompilerServices.TaskAwaiter<T> GetAwaiter() =>
+                System.Threading.Tasks.Task.FromResult(default(T)!).GetAwaiter();
+        }
         public struct Builder
         {
             public static Builder Create() => default;
