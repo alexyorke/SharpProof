@@ -28,7 +28,7 @@ internal static partial class CSharpOperationSemantics
         return type?.SpecialType is SpecialType.System_Object or SpecialType.System_String ||
             type?.TypeKind is TypeKind.Class or TypeKind.Interface or TypeKind.Delegate ||
             type is IArrayTypeSymbol array && array.ElementType is not IArrayTypeSymbol &&
-                (IsValueDomain(array.ElementType) || array.ElementType.TypeKind == TypeKind.Dynamic);
+                (IsValueDomainOrDynamic(array.ElementType));
     }
 
     internal static IConversionOperation? ReferenceUpcast(IOperation operation)
@@ -113,11 +113,16 @@ internal static partial class CSharpOperationSemantics
         return IsScalar(type) || IsReferenceDomain(type) || IsOpaqueDomain(type);
     }
 
+    internal static bool IsValueDomainOrDynamic(ITypeSymbol? type)
+    {
+        return IsValueDomain(type) || type?.TypeKind == TypeKind.Dynamic;
+    }
+
     // Projecting an address models evaluation of the location and its effects.
     // The pointee need not be representable as a value result.
     internal static bool IsAdmittedReferenceReturnType(ITypeSymbol? type)
     {
-        return IsValueDomain(type) || IsAdmittedArray(type) || type?.TypeKind == TypeKind.Dynamic;
+        return IsValueDomainOrDynamic(type) || IsAdmittedArray(type);
     }
 
     internal static bool IsPointerType(ITypeSymbol? type)

@@ -161,7 +161,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private static bool IsAdmittedCallType(ITypeSymbol? type)
     {
-        return type != null && (type.TypeKind == TypeKind.Dynamic || CSharpOperationSemantics.IsValueDomain(type));
+        return CSharpOperationSemantics.IsValueDomainOrDynamic(type);
     }
 
     private bool CanLowerFrameworkRefCall(IInvocationOperation invocation, Compilation? compilation, bool isRoot, int nesting)
