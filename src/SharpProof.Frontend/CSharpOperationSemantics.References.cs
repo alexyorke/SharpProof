@@ -332,7 +332,7 @@ internal static partial class CSharpOperationSemantics
             }
             return Fail(factory, FrontendAbstention.UnsupportedOperationKind);
         }
-        if (operation is IConversionOperation conversion && IsReferenceDomain(operation.Type))
+        if (operation is IConversionOperation conversion && (IsReferenceDomain(operation.Type) || IsAdmittedArray(operation.Type)))
         {
             var target = new RoslynTypeMapper(factory).GetTypeId(operation.Type);
             if (conversion.OperatorMethod == null && (operands[0] is IrNullTerm &&
