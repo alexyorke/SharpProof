@@ -243,6 +243,8 @@ public sealed class EnumeratorAndIteratorLoweringTests
     [TestCase("public partial class C { public partial IAsyncEnumerable<int> Items(); public IAsyncEnumerable<int> M() => Items(); } public partial class C { public async partial IAsyncEnumerable<int> Items() { await Task.Yield(); yield return 1; } }")]
     [TestCase("public class C { IEnumerable<int> Items([Optional] int x) { yield return x; } public IEnumerable<int> M() => Items(); }")]
     [TestCase("public class C { IEnumerable<int> Items([Optional] CancellationToken ct) { yield return 1; } public IEnumerable<int> M() => Items(); }")]
+    [TestCase("public class C { public static IEnumerable<int> M(int[] xs) { return Items(0); IEnumerable<int> Items(int i) { if (i == xs.Length) yield break; foreach (var x in System.Linq.Enumerable.Where(xs, y => y > i)) yield return x; foreach (var x in Items(i + 1)) yield return x; } } }")]
+    [TestCase("public class C { public static IEnumerable<int> M(int[] xs) { return Items(); IEnumerable<int> Items() { int Read() => xs.Length; yield return Read(); } } }")]
     public void IteratorCallsLowerAcrossBeforeFieldInitStructPartialAndOptionalForms(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -263,6 +265,20 @@ public sealed class EnumeratorAndIteratorLoweringTests
         Assert.That(result.IsExact, Is.True);
         Assert.That(result.HasUncheckedStaticInitializer, Is.True);
         Assert.That(result.SourceInitializationEffectsComplete, Is.False);
+    }
+
+    [TestCase("int Read() { xs = null; return 1; } yield return Read();")]
+    [TestCase("Func<int> read = () => { xs = null; return 1; }; yield return read();")]
+    public void LocalIteratorWithADeferredWriteToAnEnclosingCellStaysUnsupported(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        var result = Lower(
+            "public class C { public static IEnumerable<int> M(int[] xs) { return Items(); IEnumerable<int> Items() { "
+            + body + " } } }"
+        );
+
+        Assert.That(result.IsExact, Is.False);
     }
 
     [Test]

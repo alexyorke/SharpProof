@@ -6,6 +6,45 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class SourceConstructorReferenceTests
 {
+    [TestCase("ref", "new Change(d, ref x); return x;", false)]
+    [TestCase("out", "new Change(d, out x); return x;", false)]
+    [TestCase("ref", "try { new Change(d, ref x); } catch { return x; } return n;", false)]
+    [TestCase("out", "try { new Change(d, out x); } catch { return x; } return n;", false)]
+    [TestCase("out", "return new Change(d, out x) { Value = x }.Value;", false)]
+    [TestCase("ref", "new Change(d, ref x); return n;", true)]
+    public async Task DynamicConstructorsExposeWritesBeforeInitializersAndExceptionalExits(string kind, string body, bool proven)
+    {
+        var source = $$"""
+            using SharpProof.Attributes;
+            public sealed class Change
+            {
+                public int Value;
+                public Change(object d, {{kind}} int x)
+                {
+                    x = 0;
+                    if (d == null) throw new System.InvalidOperationException();
+                }
+            }
+            public static class Subject
+            {
+                public static int Target(dynamic d, int n)
+                {
+                    Contract.Ensures(Contract.Result<int>() == n);
+                    int x = n;
+                    {{body}}
+                }
+            }
+            """;
+        using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
+        Assert.That(project.Snapshot.Callables.Single(item => item.Entry.CallableId.Contains("Subject.Target", StringComparison.Ordinal))
+            .Total?.IsBodyAbstraction, Is.False);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        var claim = response.ClaimResults.Single();
+        Assert.That(claim.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), claim.Reason.ToString());
+    }
+
     [TestCase("try { new Change(ref x, true); } catch { return 10 / x; } return 0;")]
     [TestCase("try { new Change(ref x, false); } catch { return 0; } return 10 / x;")]
     [TestCase("try { new Change(out x); } catch { return 0; } return 10 / x;")]

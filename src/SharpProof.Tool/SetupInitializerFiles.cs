@@ -34,8 +34,10 @@ internal sealed class SetupInitializerFiles
         var original = await ReadAsync(path, cancellationToken).ConfigureAwait(false);
         if (original?.StartsWith('\uFEFF') == true && !content.StartsWith('\uFEFF'))
         { content = "\uFEFF" + content; }
+        // XML and JSON are generated with the platform's line ending, so follow the existing file instead.
+        content = content.Replace("\r\n", "\n", StringComparison.Ordinal);
         if (original?.Contains("\r\n", StringComparison.Ordinal) == true)
-        { content = content.Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\n", "\r\n", StringComparison.Ordinal); }
+        { content = content.Replace("\n", "\r\n", StringComparison.Ordinal); }
         if (!_changes.TryAdd(path, content))
         { throw new InvalidOperationException("Initializer file plans collide: " + Path.GetFileName(path)); }
     }
