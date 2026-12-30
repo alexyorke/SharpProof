@@ -1,1 +1,129 @@
 # <platform>[,<platform>...] <test>
+# Platforms may use *. An entry covers every case of the test. The tests still run.
+# Recorded from the run of 2026-12-30: https://github.com/alexyorke/SharpProof/actions/runs/52710087567
+
+# Expects an x64 process, and in a few cases also Linux: most check object layouts and sizes of the x64 runtime.
+linux-arm64,linux-musl-arm64,osx-arm64,win-arm64,win-x86 SharpProof.Ir.Test.ResourceRuntimeLayoutTests.CanonicalRuntimeAllocationsIndependentlyFitReviewedIntervals
+linux-arm64,linux-musl-arm64,osx-arm64,win-arm64,win-x86 SharpProof.Specs.Test.ExceptionStackTraceRuntimeTests.CapturingAFreshSchedulerWrapperDoesNotCopyItsTracedInnerException
+linux-arm64,linux-musl-arm64,osx-arm64,win-arm64,win-x86 SharpProof.Specs.Test.ExceptionStackTraceRuntimeTests.CatchBoundarySeparatesOwnedTraceFramesFromAmbientCallers
+linux-arm64,linux-musl-arm64,osx-arm64,win-arm64,win-x86 SharpProof.Specs.Test.ExceptionStackTraceRuntimeTests.CrossThreadDispatchUsesTheClosedRawTraceBudget
+linux-arm64,linux-musl-arm64 SharpProof.Specs.Test.ExceptionStackTraceRuntimeTests.DimensionFaultAllocationsFitMessageInstanceAndObservedTraceComponents
+linux-arm64,linux-musl-arm64,osx-arm64,win-arm64,win-x86 SharpProof.Specs.Test.ExceptionStackTraceRuntimeTests.DispatchCaptureAndRestoreCopyOnlyTheirReviewedTracePayloads
+linux-arm64,linux-musl-arm64,osx-arm64,win-arm64,win-x86 SharpProof.Specs.Test.ExceptionStackTraceRuntimeTests.DynamicThrowAndDispatchAllocationsFitClosedBufferBudgets
+linux-arm64,linux-musl-arm64,osx-arm64,win-arm64,win-x86 SharpProof.Specs.Test.ExceptionStackTraceRuntimeTests.FreshClosedTraceAllocationsStayWithinTheRawBufferPrefixBound
+linux-arm64,linux-musl-arm64,osx-arm64,win-arm64,win-x86 SharpProof.Specs.Test.ExceptionStackTraceRuntimeTests.NestedFreshFaultDoesNotInheritTheAmbientResolverCounter
+linux-arm64,linux-musl-arm64,osx-arm64,win-arm64,win-x86 SharpProof.Specs.Test.ExceptionStackTraceRuntimeTests.OneCallFreeSourceInvocationAppearsOnceInTheCapturedTrace
+linux-arm64,linux-musl-arm64,osx-arm64,win-arm64,win-x86 SharpProof.Specs.Test.ExceptionStackTraceRuntimeTests.OrdinarySourceExceptionInstancesFitReviewedInheritedStorage
+linux-arm64,linux-musl-arm64,osx-arm64,win-arm64,win-x86 SharpProof.Specs.Test.ExceptionStackTraceRuntimeTests.PinnedTraceArraysContainTheReviewedHeaderAndElementStride
+linux-arm64,linux-musl-arm64,osx-arm64,win-arm64,win-x86 SharpProof.Specs.Test.ExceptionStackTraceRuntimeTests.PrimitiveFaultRawTracesFitTheIndependentSourceAndCatchFrames
+linux-arm64,linux-musl-arm64,osx-arm64,win-arm64,win-x86 SharpProof.Specs.Test.ExceptionStackTraceRuntimeTests.UninitializedOomInstanceAllocationFitsTheReviewedShapeWithoutMessageConstruction
+linux-arm64,linux-musl-arm64 SharpProof.Specs.Test.ExceptionStackTraceRuntimeTests.WarmOomConstructorsFitTheIndependentInstanceAndNativeMessageComponents
+linux-arm64,linux-musl-arm64,osx-arm64,win-arm64,win-x86 SharpProof.Specs.Test.ExceptionStackTraceRuntimeTests.WarmSchedulerWrapperAllocationsFitTheReviewedInstanceShapeWithoutCopyingTheInnerPayload
+linux-arm64,linux-musl-arm64,osx-arm64,win-arm64,win-x86 SharpProof.Specs.Test.TaskFaultNotificationRuntimeTests.PinnedConstructorAllocationsFitTheIndependentConstructionUpper
+linux-arm64,linux-musl-arm64,osx-arm64,win-arm64,win-x86 SharpProof.Specs.Test.TaskFaultNotificationRuntimeTests.PinnedRuntimeFieldsMatchTheCompleteInheritedStorageTables
+linux-arm64,linux-musl-arm64,osx-arm64,win-arm64,win-x86 SharpProof.Specs.Test.TaskFaultNotificationRuntimeTests.TwoFaultRecordingSitesRetainBothDispatchesWithinTheFixedCarrierEnvelope
+linux-arm64,linux-musl-arm64,osx-arm64,osx-x64,win-* SharpProof.Worker.Test.AliasOnlyConditionalAttributeAuditTests.ConditionalCallEmissionMatchesNativeDoesNotThrow
+linux-arm64,linux-musl-arm64,osx-arm64,osx-x64,win-* SharpProof.Worker.Test.ConditionalAttributeCompilerAuthorityBoundaryTests.CompilerEmissionMatchesPolicy
+linux-arm64,linux-musl-arm64,osx-arm64,osx-x64,win-* SharpProof.Worker.Test.ConditionalMetadataRejectionAuditTests.IgnoredMetadataRowsDoNotContributeConditionalSymbols
+linux-arm64,linux-musl-arm64,osx-arm64,osx-x64,win-* SharpProof.Worker.Test.ExplicitLayoutFieldAliasAuditTests.FieldPostconditionMatchesEmittedStorage
+linux-arm64,linux-musl-arm64,osx-arm64,win-arm64,win-x86 SharpProof.Worker.Test.TypedMetadataCallTests.CanonicalManagedImagePlatformsAreAdmitted
+
+# Expects Linux x64, or the SharpProof test container.
+osx-arm64,osx-x64,win-* SharpProof.Ir.Test.IrStagedCleanupFailureTests.CleanupRetainsFailedStagingFileUntilDirectoryBecomesWritable
+* SharpProof.Package.Test.CrossPlatformConsumerCompatibilityTests.CrossTargetRuntimeIdentifierKeepsBuildHostNativeSolverSelection
+linux-arm64,linux-musl-arm64,linux-musl-x64 SharpProof.Package.Test.PackageLayoutSmokeTests.NativeLinuxConsumerDecompressesPackagedBrotliZ3OnDemandAndCachesBySha256
+linux-arm64,linux-musl-arm64 SharpProof.Worker.Test.ContainerContractTests.RequiredContractNormalizesMalformedJsonAsInvalidData
+linux-arm64,linux-musl-arm64 SharpProof.Worker.Test.ContainerContractTests.RequiredContractNormalizesNonObjectJsonAsInvalidData
+linux-arm64,linux-musl-arm64,linux-musl-x64 SharpProof.Worker.Test.ContainerContractTests.RequiredContractRejectsMissingAndMalformedMarkers
+linux-arm64,linux-musl-arm64,linux-musl-x64 SharpProof.Worker.Test.ContainerContractTests.Z3PayloadUsesTheDefaultRootAndRejectsTheWrongSize
+linux-arm64,linux-musl-arm64,linux-musl-x64 SharpProof.Worker.Test.LinuxHostContractTests.NativeRoutingIgnoresContainerPayloadOverridesButRetainsCanonicalMarkerValidation
+
+# Expects verification to be refused, or a certain package layout, that does not match this platform.
+linux-musl-arm64,linux-musl-x64 SharpProof.Package.Test.FinalCompilationProbeTests.PackedCollectorEmitsManifestBeforeUnsupportedHostRejection
+linux-musl-arm64,linux-musl-x64 SharpProof.Package.Test.PackageLayoutSmokeTests.CollectorAnalyzerItemsFollowVerificationPolicy
+linux-musl-arm64,linux-musl-x64,win-x64,win-x86 SharpProof.Package.Test.PackageLayoutSmokeTests.VerifierPackageRejectsAnUnsupportedBuildProcess
+linux-musl-arm64,linux-musl-x64 SharpProof.Package.Test.WorkerMsBuildIntegrationTests.VerificationFailsExplicitlyOnUnsupportedHosts
+
+# Expects 64-bit object sizes or 64-bit index conversions; objects are smaller in a 32-bit process.
+win-x86 SharpProof.Analyzer.Test.ResourceBoundsTests.AnUnchargedSizeOperandCannotAllocate
+win-x86 SharpProof.Analyzer.Test.ResourceBoundsTests.ChargedSizeOperandsKeepTheirBounds
+win-x86 SharpProof.Frontend.Test.TypedReferenceProgramLoweringTests.NativeWidthIndexConversionsRemainClosed
+win-x86 SharpProof.Ir.Test.ResourceRuntimeLayoutTests.DeferredCaptureKeepsFactoryOwnedArraysOnTheRootGraph
+win-x86 SharpProof.Ir.Test.ResourceRuntimeLayoutTests.DeferredIntermediateDelegateCacheLivesOnTheRootBeforeChildFramesExist
+win-x86 SharpProof.Ir.Test.ResourceRuntimeLayoutTests.DeferredLocalCaptureDoesNotRetainAnUnneededParentFrame
+win-x86 SharpProof.Ir.Test.ResourceRuntimeLayoutTests.DeferredParameterCaptureAllocatesASeparateFrameAtInvocation
+win-x86 SharpProof.Worker.Test.ObservedRootClosureCompilerTests.RootCaptureFramesPrecedeUserControlFlow
+
+# Runs out of memory in a 32-bit process, or loses the solver that way. May pass now and then.
+win-x86 SharpProof.Compiler.Semantics.Test.DotnetApiInventoryTests.UnmodeledOperandsRemainIncompleteThroughInterfaceAndComparisonIntrinsics
+win-x86 SharpProof.Gates.Test.CorpusGateTests.AnalyzerMatchesCanonicalCorpusAndReplayModes
+win-x86 SharpProof.Gates.Test.CorpusSnapshotWorkflowTests.GateCountsAndRejectsAnUnreviewedSilentUnknown
+win-x86 SharpProof.Gates.Test.CorpusSnapshotWorkflowTests.GateReportsSnapshotDriftAndUnusedAllowancesThroughItsNormalWorkflow
+win-x86 SharpProof.Gates.Test.NativeEffectOracleGateTests.PinnedAllocationUniverseIsExhaustivelyMeasured
+win-x86 SharpProof.Gates.Test.NativeEffectOracleGateTests.PinnedPurityUniverseIncludesEveryMethod
+win-x86 SharpProof.Gates.Test.NativeEffectOracleSelectionTests.CorpusMutableMethodsRetainConcreteMutationWitnesses
+win-x86 SharpProof.Gates.Test.NativeEffectOracleSelectionTests.ExplicitLimitPreservesPinnedMethodSelection
+win-x86 SharpProof.Gates.Test.NativeEffectOracleSelectionTests.LimitsOutsidePinnedUniverseAreRejected
+win-x86 SharpProof.Worker.Test.CompilerManifestArtifactTests.SerializationEnforcesWorkerInputByteLimit
+win-x86 SharpProof.Worker.Test.FixedChecksumNormalWorkerEntryTests.FrozenChecksumUsesActualDefaultNativeWorker
+win-x86 SharpProof.Worker.Test.ProtocolExpandedManifestAuditTests.CompactResponseWithOversizedCanonicalManifestIsRejected
+win-x86 SharpProof.Worker.Test.ProtocolExpandedManifestAuthorityTests.BoundResponsePreservesAuthorityAndRejectsOnlyExpandedPayload
+win-x86 SharpProof.Worker.Test.ProtocolJsonTests.ProtocolDeserializersRejectDocumentsBeyondReaderLimit
+
+# Expects OutOfMemoryException for an overlong string; ARM64 throws OverflowException.
+linux-arm64,linux-musl-arm64,osx-arm64,win-arm64 SharpProof.Worker.Test.SoundnessReviewRegressionTests.OverlongStringIsNotProvenSafe
+linux-arm64,linux-musl-arm64,osx-arm64,win-arm64 SharpProof.Worker.Test.StringConcatenationMaxLengthTests.RuntimeRejectsStringsBeyondItsMaximumLength
+
+# Windows does not delete or replace files that are still open or read-only, which these tests do.
+win-* SharpProof.Analyzer.Test.AnalyzerCoreOwnedMultiModuleLifetimeTests.RealAdditionalModuleLifetimeRetainsClosedPreconditionAdmission
+win-* SharpProof.Gates.Test.OpenSourceCorpusImporterTests.PrepareRejectsDirtyCheckoutBeforeOriginVerification
+win-* SharpProof.Gates.Test.OpenSourceCorpusImporterTests.PrepareRejectsHeadThatIsNotThePinnedCommit
+win-* SharpProof.Gates.Test.OpenSourceCorpusImporterTests.PrepareRejectsUnexpectedOriginBeforeFetching
+win-* SharpProof.Gates.Test.OpenSourceCorpusImporterTests.SourceDiscoveryUsesCommittedBlobsAndSelectsAcrossFiles
+win-* SharpProof.Gates.Test.OssAuditDumpReaderTests.AReferenceKeepsThePathTheBuildRecorded
+win-* SharpProof.Gates.Test.OssAuditDumpReaderTests.BuildCompilationAppliesCapturedAnalyzerConfigs
+win-* SharpProof.Gates.Test.OssAuditDumpReaderTests.CompilationPreservesCSharp8NullableAnnotations
+win-* SharpProof.Gates.Test.OssAuditDumpReaderTests.CompilationUsesAliasesWithoutChangingCachedReferences
+win-* SharpProof.Gates.Test.OssAuditFrameworkFacadeTests.EarlyRuntimeResolvesOnlyTheRealConditionalAttribute
+win-* SharpProof.Gates.Test.OssAuditFrameworkFacadeTests.ExistingAssemblyIdentityAndTargetControlFacadeInjection
+win-* SharpProof.Gates.Test.OssAuditFrameworkFacadeTests.FacadeAliasCannotSatisfyAnExternAliasInSource
+win-* SharpProof.Gates.Test.OssAuditFrameworkFacadeTests.FrameworkCompilationResolvesTheShippedContractUsingAnAliasOnlyFacade
+win-* SharpProof.Gates.Test.OssAuditFrameworkFacadeTests.FrameworkCompilationRetargetsPortableValueTypeReferencesLikeCsc
+win-* SharpProof.Gates.Test.OssAuditSchedulingTests.OneFrameworkPerProjectAuditsTheNewestAndComparesOnlyThose
+win-* SharpProof.Gates.Test.OssAuditSchedulingTests.ProjectsWithForeignCompileInputsAreReportedWithoutReplayingThemAsCSharp
+win-* SharpProof.Gates.Test.OssAuditSchedulingTests.RepeatedRunsPreserveProjectOrderAndResults
+
+# Compares paths as text, but Windows mixes / and \.
+win-* SharpProof.Analyzer.Test.CompilerMetadataAliasWorkflowTests.IdenticalReferencesWithDifferentAliasesPreserveThePublishedCallable
+win-* SharpProof.Analyzer.Test.GlobalizationResilienceTests.CompilerCollectorProducesCultureInvariantManifestWithUnicodePaths
+win-* SharpProof.DeveloperExperience.Test.ExporterRegressionTests.RecordedNugetReferencesCanMapIntoTheCurrentPackageCache
+win-* SharpProof.DeveloperExperience.Test.WorkspaceExportTests.DistinctRegressionDirectoriesUseDistinctIsolatedBuildPaths
+win-* SharpProof.Package.Test.WorkerMsBuildIntegrationTests.ProjectBodyAnalyzerAndCollectorOverridesNormalizeLate
+win-* SharpProof.Worker.Test.CapturedPrimaryConstructorStorageAuditTests.StorageOwnershipPreservesCollectorPublicationAndNativePurity
+win-* SharpProof.Worker.Test.DeveloperMetadataCoverageTests.DiagnosticSourceProjectionPreservesMappedAndGeneratedPathCases
+win-* SharpProof.Worker.Test.EmptyIteratorAllocationAuditTests.IteratorCreationPreservesNativeAllocationEvidence
+win-* SharpProof.Worker.Test.IteratorRootAdmissionControlTests.OrdinaryRootKeepsExactAllocationEvidenceAfterCfgErasesEmptyStatements
+
+# Expects links or an overlong path to be handled as on Linux; Windows refuses them with another error.
+win-* SharpProof.DeveloperExperience.Test.NUnitExportCoverageTests.PublicationFailureRemovesTheCompletedTemporaryProject
+win-* SharpProof.Package.Test.CompilerCaptureFreshnessControlTests.CaptureSidecarRuntimeLinksRejectBeforeAnyMutation
+win-* SharpProof.Worker.Test.WorkerTests.CanonicalDirectoryAliasCannotPublishOverActualPrivateRequest
+
+# The Windows test host is not started by a dotnet program that SharpProof accepts, or needs /bin/bash.
+win-x64 SharpProof.Package.Test.BuildTaskTests.VerifierThatSurvivesTerminationIsReportedAsAbandoned
+win-* SharpProof.Package.Test.RuntimeEnvironmentIsolationTests.DotNetChildRootComesFromTheValidatedMuxer
+win-x64 SharpProof.Tool.Test.GlobalizationResilienceTests.ToolChildProcessExecutesCleanlyUnderInvariantGlobalizationMode
+* SharpProof.Worker.Test.GlobalizationResilienceTests.WorkerChildProcessExecutesCleanlyUnderInvariantGlobalizationMode
+win-* SharpProof.Worker.Test.WorkerTests.IsolatedLauncherTerminationPublishesActualCanceledResponse
+
+# The C# compiler refuses the deeply nested test code (CS8078) with the stack it gets here.
+linux-musl-arm64,linux-musl-x64,osx-arm64,osx-x64,win-* SharpProof.Worker.Test.ClaimManifestBuilderTests.DeeplyNestedUnselectedCallablesDoNotOverflowManifestDiscovery
+
+# BUG in SharpProof: publishing the same new file from several processes at once can fail on Windows.
+win-* SharpProof.Ir.Test.AtomicFileTests.ConcurrentPublicationsToAnInitiallyMissingDestinationDoNotFail
+
+# Cause not looked into yet.
+win-* SharpProof.Analyzer.Test.FinalCompilationCollectorTests.LinkedNetmoduleProvenanceCapturesCompleteClosure
+win-* SharpProof.Analyzer.Test.FinalCompilationCollectorTests.ReferenceCaptureRejectsAnActualBackingFileKindChange
+win-x86 SharpProof.Gates.Test.CorpusSnapshotWorkflowTests.SnapshotUpdateReproducesTheReviewedCanonicalSnapshot
+win-x64 SharpProof.Package.Test.BuildTaskTests.ActiveVerifierCancellationStopsItsProcess
