@@ -370,7 +370,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         return null;
     }
 
-    // A leading static ref/out/in call can include a beforefieldinit type's
+    // A leading ref/out/in call can include a beforefieldinit type's
     // initializer when nothing observable precedes it and it is outside try/catch.
     private IOperation? LeadingBeforeFieldInitRefCall(IOperation? leading)
     {
@@ -388,9 +388,15 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private static bool IsLeadingBeforeFieldInitRefCall(IInvocationOperation invocation)
     {
         var method = invocation.TargetMethod;
-        if (invocation.Instance != null || !method.IsStatic || method.MethodKind != MethodKind.Ordinary ||
-            method.IsAsync || method.ContainingType.TypeKind is not (TypeKind.Class or TypeKind.Struct) ||
+        if (method.MethodKind != MethodKind.Ordinary || method.IsAsync ||
+            method.ContainingType.TypeKind is not (TypeKind.Class or TypeKind.Struct) ||
             !method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None))
+        { return false; }
+        // A class receiver held at entry needs no heap access. Its null check
+        // remains on the original call path, after evaluation of the arguments.
+        if (method.IsStatic ? invocation.Instance != null :
+            method.ContainingType.TypeKind != TypeKind.Class || invocation.IsVirtual ||
+            invocation.Instance is not { Type.IsReferenceType: true } receiver || !IsEntryInput(receiver))
         { return false; }
         foreach (var argument in invocation.Arguments)
         {
