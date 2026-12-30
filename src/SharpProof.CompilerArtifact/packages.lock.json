@@ -102,7 +102,7 @@
       },
       "System.Text.Json": {
         "type": "CentralTransitive",
-        "requested": "[10.0.16, )",
+        "requested": "[11.0.1, )",
         "resolved": "10.0.16",
         "contentHash": "z6dXhGH77lAOQXKUUmYMlAWXsLAnORVqAMRzrQ8ZluLGw9wVar2UY54GIlvf+Bw8U0ZsjH0pAq1B+SPoguDHJg==",
         "dependencies": {
