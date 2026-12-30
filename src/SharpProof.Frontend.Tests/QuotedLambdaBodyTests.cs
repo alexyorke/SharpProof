@@ -263,6 +263,47 @@ public sealed class QuotedLambdaBodyTests
         Assert.Throws<NullReferenceException>(() => compiled(null!));
     }
 
+    [TestCase("public Child Child = new Child();")]
+    [TestCase("public Child Child { get; } = new Child();")]
+    public async Task QuotedMemberInitializersDeferCapturedValueEvaluation(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(
+            "System.Linq.Expressions.Expression<System.Func<int, int>> Target(int numerator) => " +
+            "x => new Parent { Child = { Number = numerator / x } }.Child.Number;",
+            "public sealed class Parent { " + member + " } public sealed class Child { public int Number; }"
+        );
+        var owner = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(owner.IsExact, Is.True, owner.Classification.Abstention.ToString());
+        var ownerInstructions = owner.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        Assert.That(ownerInstructions.OfType<IrWriteInstruction>(), Is.Empty);
+        Assert.That(ownerInstructions.OfType<IrThrowInstruction>().Any(fault => fault.ExceptionKind == IrExceptionKind.DivideByZero), Is.False);
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var lambda = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var method = SourceBodyGraphs.BodySymbol(lambda, model, token)!;
+        var context = new TotalLoweringContext(subject.Factory, method) { Compilation = subject.Compilation, AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, checkExpressionTree: false, standaloneContext: context);
+        Assert.That(graph, Is.Not.Null);
+        Assert.That(context.CaptureInputs, Has.Length.EqualTo(1));
+        var projection = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(projection.IsExact, Is.True, projection.Classification.Abstention.ToString());
+        var interpreter = new IrProgramInterpreter(subject.Factory);
+        var compiled = ((Expression<Func<int, int>>)subject.Invoke([20])!).Compile();
+        var assignment = lambda.DescendantNodes().OfType<AssignmentExpressionSyntax>().Single(node => node.Left.ToString() == "Number");
+        var writes = projection.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>();
+        Assert.That(writes.Any(write => subject.Factory.GetOperationInfo(write.Operation).SourceSpan?.Start == assignment.SpanStart), Is.True);
+        Assert.That(compiled(4), Is.EqualTo(5));
+        Assert.That(interpreter.Execute(projection.Program, Inputs(0)).Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
+        Assert.Throws<DivideByZeroException>(() => compiled(0));
+
+        System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue> Inputs(int x) =>
+            ImmutableDictionaryCapture.Create(context.Inputs, binding => binding.Entry,
+                binding => subject.Value(binding.Entry, binding == context.Inputs[0] ? x : 20));
+    }
+
     [Test]
     public void IndependentSelectorsInLargeOwnersNeedNoClosureStorage()
     {

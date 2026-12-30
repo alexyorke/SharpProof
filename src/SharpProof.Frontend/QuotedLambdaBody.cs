@@ -44,7 +44,12 @@ internal static class QuotedLambdaBody
                     Parent: IInvocationOperation or IObjectCreationOperation or IPropertyReferenceOperation,
                     ArgumentKind: ArgumentKind.Explicit or ArgumentKind.DefaultValue or ArgumentKind.ParamArray,
                     Parameter.RefKind: RefKind.None
-                } or IArrayInitializerOperation { Parent: IArrayCreationOperation }) &&
+                } or IArrayInitializerOperation { Parent: IArrayCreationOperation } or IMemberInitializerOperation
+                {
+                    Parent: IObjectOrCollectionInitializerOperation,
+                    InitializedMember: IFieldReferenceOperation or IPropertyReferenceOperation,
+                    InitializedMember.Type.IsReferenceType: true
+                }) &&
                 !(scope.MethodKind == MethodKind.Ordinary && operation is
                     IBlockOperation or IReturnOperation { ReturnedValue: not null } or
                     IConditionalOperation { IsRef: false, Type: null } or
@@ -172,7 +177,7 @@ internal static class QuotedLambdaBody
                 constructor.IsImplicitlyDeclared || constructor.Locations.Any(static location => location.IsInMetadata),
             IInvocationOperation { TargetMethod: { MethodKind: MethodKind.Ordinary, RefKind: RefKind.None } method } =>
                 method.Locations.Any(static location => location.IsInMetadata) || includeSourceBody(method),
-            IObjectOrCollectionInitializerOperation { Parent: IObjectCreationOperation } => true,
+            IObjectOrCollectionInitializerOperation { Parent: IObjectCreationOperation or IMemberInitializerOperation } => true,
             ISimpleAssignmentOperation { IsRef: false, Parent: IAnonymousObjectCreationOperation or IObjectOrCollectionInitializerOperation } => true,
             IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver } => true,
             IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } instance =>
