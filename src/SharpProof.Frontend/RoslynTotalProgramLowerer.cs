@@ -1186,6 +1186,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 when _context.IsStoreTargetCapture(staticFieldCapture.Id) &&
                     (CSharpOperationSemantics.IsSupportedFieldWrite(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true) ||
                         _expressions.IsInitializedStaticWrite(staticField.Field, simpleAssignment: true) ||
+                        _expressions.IsThreadStaticCoalescingStore(staticField) ||
                         (_calls?.MayRunUnknownInitializer(staticField.Field.ContainingType) == true ||
                             staticField == _expressions.LeadingInitialization && _calls?.CanTakeLeadingInitializer(staticField.Field.ContainingType) == true) &&
                             CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true) ||
