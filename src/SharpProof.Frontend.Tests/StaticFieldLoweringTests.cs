@@ -661,6 +661,37 @@ public sealed class StaticFieldLoweringTests
         }
     }
 
+    // A property whose getter returns only a volatile field shares the
+    // volatile field read path, including on owners whose explicit static
+    // constructor the source-getter path refuses to inline through.
+    [TestCase("int Target(C c) => c.Prop;", "public class C { public volatile int Flag = 7; static C() { System.Console.WriteLine(); } public int Prop => Flag; }")]
+    [TestCase("int Target(C c) => c.Prop;", "public class C { public volatile int Flag = 7; static C() { System.Console.WriteLine(); } public int Prop { get { return Flag; } } }")]
+    [TestCase("int Target(Outer.Inner i) => i.Prop;", "public static class Outer { public class Inner { static Inner() { System.Console.WriteLine(); } public volatile int Flag = 7; public int Prop => Flag; } }")]
+    [TestCase("int Target(C<int> c) => c.Prop;", "public class C<T> { public volatile int Flag = 7; static C() { System.Console.WriteLine(); } public int Prop => Flag; }")]
+    [TestCase("int Target(C c) => c.Prop;", "public class C { public volatile int Flag; public int Prop => Flag; }")]
+    [TestCase("int Target(C c) { System.Console.WriteLine(); return c.Prop; }", "public class C { public volatile int Flag; public int Prop => Flag; }")]
+    public void InstanceVolatilePropertyReadsShareTheVolatileFieldPath(string member, string types)
+    {
+        using var subject = TypedProgramSubject.Create(member, types);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var calls = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToImmutableArray();
+        Assert.That(calls.Count(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.Synchronizes), Is.EqualTo(1));
+    }
+
+    [TestCase("int Target(S s) => s.Flag;", "public struct S { public volatile int Flag; }")]
+    [TestCase("int Target(S s) => s.Prop;", "public struct S { public volatile int Flag; public int Prop => Flag; }")]
+    [TestCase("void Target() { Slots.Flag = 1; }", "public static class Slots { static Slots() { System.Console.WriteLine(); } public static volatile int Flag; }")]
+    [TestCase("void Target() { Slots.Prop = 1; }", "public static class Slots { static Slots() { System.Console.WriteLine(); } public static volatile int Flag; public static int Prop { get => Flag; set => Flag = value; } }")]
+    public void VolatileReadsAndWritesThroughEffectfulInitializersStayRefused(string member, string types)
+    {
+        using var subject = TypedProgramSubject.Create(member, types);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.False);
+    }
+
     [Test]
     public void OwnTypeStaticFieldLikeEventLowersWhileCrossTypeEffectfulStaysRefused()
     {
