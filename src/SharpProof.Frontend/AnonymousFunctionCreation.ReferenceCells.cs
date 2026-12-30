@@ -85,7 +85,7 @@ internal static partial class AnonymousFunctionCreation
         return references;
     }
 
-    // A synchronous source helper can update the closure cells by ref. The
+    // A synchronous source helper can update the closure cells by ref/out. The
     // callback boundary invalidates each cell on both normal and fault paths.
     // Only admit distinct, directly named cells with no escaping references.
     private static bool IsDirectCallbackRefCall(IOperation use, IOperation body, HashSet<ISymbol> references,
@@ -93,7 +93,7 @@ internal static partial class AnonymousFunctionCreation
     {
         if (use.Parent is not IArgumentOperation
             {
-                Parameter.RefKind: RefKind.Ref,
+                Parameter.RefKind: RefKind.Ref or RefKind.Out,
                 Parent: IInvocationOperation
                 {
                     TargetMethod: { MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false, IsAsync: false,
@@ -113,7 +113,7 @@ internal static partial class AnonymousFunctionCreation
             { return false; }
             if (input.Parameter?.RefKind == RefKind.None)
             { continue; }
-            if (input.Parameter?.RefKind != RefKind.Ref ||
+            if (input.Parameter?.RefKind is not (RefKind.Ref or RefKind.Out) ||
                 input.Value is not (ILocalReferenceOperation { Local.RefKind: RefKind.None } or
                     IParameterReferenceOperation { Parameter.RefKind: RefKind.None }) ||
                 ReferencedStorage(input.Value) is not { } cell || !cells.Add(cell) ||

@@ -10,7 +10,8 @@ internal static partial class AnonymousFunctionCreation
             IsDirectLambdaWrite(use, body);
     }
 
-    private static bool IsForgettableReferenceLambdaWrite(IOperation use, ISymbol variable, IOperation body)
+    private static bool IsForgettableReferenceLambdaWrite(IOperation use, ISymbol variable, IOperation body,
+        Compilation compilation, HashSet<ISymbol> captured)
     {
         var type = variable is ILocalSymbol local ? local.Type : ((IParameterSymbol)variable).Type;
         // A constrained interface call can mutate a value-type instantiation
@@ -32,10 +33,55 @@ internal static partial class AnonymousFunctionCreation
                 ReferenceEquals(call.Instance, target) && !method.ReturnType.IsRefLikeType &&
                 SymbolEqualityComparer.Default.Equals(method.ContainingType, target.Type))
             { return IsSynchronousLambdaUse(target, body); }
+            // A synchronous source helper taking the cell by ref/out updates
+            // the same tracked cell; invalidation at callback boundaries
+            // covers it, unlike an opaque framework ref/out target.
+            if (target.Parent is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out })
+            { return IsDirectRefHelperCall(target, body, compilation, captured); }
             return target.Parent is not IArgumentOperation && IsDirectLambdaWrite(target, body);
         }
         return !CSharpOperationSemantics.IsScalar(type) && type.SpecialType != SpecialType.System_String &&
             IsDirectLambdaWrite(use, body);
+    }
+
+    private static bool IsDirectRefHelperCall(IOperation target, IOperation body, Compilation compilation,
+        HashSet<ISymbol> captured)
+    {
+        if (target.Parent is not IArgumentOperation
+            {
+                Parameter.RefKind: RefKind.Ref or RefKind.Out,
+                Parent: IInvocationOperation
+                {
+                    TargetMethod: { MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false, IsAsync: false,
+                        RefKind: RefKind.None, IsVararg: false, DeclaringSyntaxReferences.Length: 1 } method
+                } call
+            } argument || !ReferenceEquals(argument.Value, target) ||
+            !compilation.ContainsSyntaxTree(method.DeclaringSyntaxReferences[0].SyntaxTree) ||
+            method.ReturnType.IsRefLikeType || method.ReturnType is ITypeParameterSymbol { AllowsRefLikeType: true } ||
+            CSharpOperationSemantics.IsPointerType(method.ReturnType) ||
+            !WithinAnonymousFunction(target, body) || !IsSynchronousLambdaUse(target, body))
+        { return false; }
+
+        var cells = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        foreach (var input in call.Arguments)
+        {
+            if (input.Parameter?.RefKind == RefKind.None)
+            { continue; }
+            if (input.Parameter?.RefKind is not (RefKind.Ref or RefKind.Out) ||
+                input.Value is not (ILocalReferenceOperation { Local.RefKind: RefKind.None } or
+                    IParameterReferenceOperation { Parameter.RefKind: RefKind.None }) ||
+                ReferencedStorage(input.Value) is not { } cell || !cells.Add(cell) ||
+                !IsTrackedRefCell(cell, input.Value.Type, captured))
+            { return false; }
+        }
+        return true;
+    }
+
+    private static bool IsTrackedRefCell(ISymbol cell, ITypeSymbol? type, HashSet<ISymbol> captured)
+    {
+        return type != null && (CSharpOperationSemantics.IsScalar(type) ||
+            captured.Contains(cell) && type.SpecialType != SpecialType.System_String &&
+            (IsForgettableStruct(type) || type.IsReferenceType));
     }
 
     internal static bool IsForgettableStruct(ITypeSymbol type)
