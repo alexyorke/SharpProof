@@ -30,7 +30,11 @@ internal sealed partial class TotalLoweringContext
                 IMethodReferenceOperation { Method: { MethodKind: MethodKind.LocalFunction, IsStatic: false } }))
         { return; }
         var storage = OwnerCapturedStorage(null, calls);
-        if (storage.IsDefault || ReferenceStorageUnreadAfterExposure(storage, null))
+        // A delegate held only in a local may never run. Its struct writes
+        // still need cell tracking if the owner reads the struct after creation.
+        if (storage.IsDefault || ReferenceStorageUnreadAfterExposure(storage, null) &&
+            !storage.Any(static symbol => AnonymousFunctionCreation.IsForgettableStruct(
+                symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type)))
         { return; }
         _forgottenReferences = AnonymousFunctionCreation.ForgettableCapturedReferences(
             Target, storage, Compilation, SpecializeSourceType, original, cancellationToken);

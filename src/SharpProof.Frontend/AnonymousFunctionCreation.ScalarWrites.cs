@@ -13,13 +13,44 @@ internal static partial class AnonymousFunctionCreation
     private static bool IsForgettableReferenceLambdaWrite(IOperation use, ISymbol variable, IOperation body)
     {
         var type = variable is ILocalSymbol local ? local.Type : ((IParameterSymbol)variable).Type;
+        if (IsForgettableStruct(type))
+        {
+            var target = StructStorageUse(use);
+            if (target.Parent is IInvocationOperation { TargetMethod: { IsStatic: false, IsReadOnly: false, RefKind: RefKind.None } method } call &&
+                ReferenceEquals(call.Instance, target) && !method.ReturnType.IsRefLikeType &&
+                SymbolEqualityComparer.Default.Equals(method.ContainingType, target.Type))
+            { return IsSynchronousLambdaUse(target, body); }
+            return target.Parent is not IArgumentOperation && IsDirectLambdaWrite(target, body);
+        }
         return !CSharpOperationSemantics.IsScalar(type) && type.SpecialType != SpecialType.System_String &&
             IsDirectLambdaWrite(use, body);
     }
 
+    internal static bool IsForgettableStruct(ITypeSymbol type)
+    {
+        // An unmanaged modeled struct is copied by value. Forgetting its cell
+        // at a callback covers changes to its fields without invalidating copies.
+        return type.IsUnmanagedType && CSharpOperationSemantics.IsModeledStruct(type);
+    }
+
+    private static IOperation StructStorageUse(IOperation use)
+    {
+        // Follow storage paths, never a property or method returning a ref.
+        while (use.Parent is IFieldReferenceOperation { Field.IsStatic: false } field && ReferenceEquals(field.Instance, use) ||
+            use.Parent is IPropertyReferenceOperation property && ReferenceEquals(property.Instance, use) &&
+            CSharpOperationSemantics.StructAutoPropertyField(property.Property) != null)
+        { use = use.Parent; }
+        return use;
+    }
+
     private static bool IsDirectLambdaWrite(IOperation use, IOperation body)
     {
-        if (use.Syntax.Parent is RefExpressionSyntax || !IsDirectWrite(use))
+        return IsDirectWrite(use) && IsSynchronousLambdaUse(use, body);
+    }
+
+    private static bool IsSynchronousLambdaUse(IOperation use, IOperation body)
+    {
+        if (use.Syntax.Parent is RefExpressionSyntax)
         { return false; }
         for (var parent = use.Parent; parent != null && !ReferenceEquals(parent, body); parent = parent.Parent)
         {
