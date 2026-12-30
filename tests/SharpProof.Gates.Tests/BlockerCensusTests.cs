@@ -1457,7 +1457,7 @@ public sealed partial class BlockerCensusTests
     )]
     [TestCase(
         "public struct S { [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncTaskMethodBuilder))] public async System.Threading.Tasks.Task Run() { } }",
-        "ContractBinding: UnsupportedTarget: async method builder"
+        "(lowers exactly)"
     )]
     [TestCase(
         """
