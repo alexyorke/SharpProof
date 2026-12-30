@@ -315,6 +315,7 @@ public sealed class MethodGroupRefusalRegressionTests
     [TestCase("System.Func<string> Target<T>(T x) where T : class { return x.ToString; }")]
     [TestCase("System.Func<int, int> Target<T>(T x) where T : Base { return x.Twice; }")]
     [TestCase("System.Func<int, int> Target<T>(T x) where T : class, IShape { return x.Area; }")]
+    [TestCase("int Target<T>(T s) where T : IShape { System.Func<int, int> f = s.Area; return 1; }")]
     [TestCase("int Target(Shape s) { System.Func<int, int> f = s.Twice; return 1; }")]
     [TestCase("System.Func<string> Target(int x) { return x.ToString; }")]
     [TestCase("System.Action Target(System.Action d) { return d.Invoke; }")]
@@ -331,7 +332,6 @@ public sealed class MethodGroupRefusalRegressionTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention + " :: " + members);
     }
 
-    [TestCase("int Target<T>(T s) where T : IShape { System.Func<int, int> f = s.Area; return 1; }")]
     [TestCase("int Target(int? x) { System.Func<string> f = x.ToString; return 1; }")]
     [TestCase("int Target(int x) { int Local(int y) { x++; return y; } System.Func<int, int> f = Local; return 1; }")]
     public void OtherMethodGroupsStillStop(string members)
