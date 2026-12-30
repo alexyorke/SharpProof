@@ -70,13 +70,13 @@ The 96-repository follow-up compared 1,919,963 declarations. It found 2,328 more
 
 These six reasons had the most sole occurrences among methods with bodies in the 500-repository baseline. A method can encounter another blocker after the first one clears. The [four-library census](#four-library-census) gives current counts for a smaller sample.
 
-| Sole reason | Baseline methods | Repositories | Remaining shapes through `632ccc128` |
+| Sole reason | Baseline methods | Repositories | Remaining shapes through `49ba235b9` |
 | --- | ---: | ---: | --- |
 | `UnsupportedOperationKind: call source class static [type-initializer]` | 13,710 | 247 | Calls after earlier observations on types with effectful `beforefieldinit` initializers and callees that access static storage on types with explicit `.cctor` methods. #1513 covered later calls after a guaranteed storage read. |
 | `UnsupportedOperationKind: field source class static` | 7,598 | 230 | Conditional and protected reads, reads after source calls that might trigger initialization, `[ThreadStatic]` and unmodeled types. #1517 covered straight-line reads after independent observations. |
-| `UnsupportedOperationKind: AnonymousFunction` | 5,418 | 309 | Lambdas with non-forgettable mutable captures or unsupported closure shapes (#1442 lowered forgettable reference writes and expanded captures). |
-| `UnsupportedOperationKind: call source class instance [type-initializer]` | 4,302 | 149 | Non-leading instance calls on types with effectful static initializers (#1455 lowered leading and static-free cases). |
-| `UnsupportedOperationKind: new source class` | 4,108 | 179 | Effectful static initializers on non-leading allocations and unmodeled object/collection initializers (#1459 lowered remaining common shapes). |
+| `UnsupportedOperationKind: AnonymousFunction` | 5,418 | 309 | Lambdas with non-forgettable mutable captures or unsupported closure shapes. #1520 covered synchronous writes to captured modeled unmanaged structs. |
+| `UnsupportedOperationKind: call source class instance [type-initializer]` | 4,302 | 149 | Instance calls with earlier observations or indirect access to another type's static storage. #1518 covered later calls after a guaranteed read of the same type's static storage. |
+| `UnsupportedOperationKind: new source class` | 4,108 | 179 | Allocations that can access static state and unmodeled object or collection initializers. #1519 covered non-leading allocations through plain constructors that avoid static state. |
 | `UnsupportedOperationKind: property source class static` | 4,049 | 160 | Non-leading reads of static properties on types with effectful initializers (#1411 lowered leading and static-ctor auto-property cases). |
 
 Of the 653,204 incomplete declarations in the baseline, 173,809 have no body. These comprise 124,485 methods and 49,324 other declarations.
@@ -97,7 +97,7 @@ Other gaps include non-value-domain `ref` returns, compound writes through field
 
 ## Selected methods
 
-The [500-method gate](tests/SharpProof.Gates/Corpus/oss-methods.json) samples four libraries (`aalhour-c-sharp-algorithms`, `morelinq`, `nodatime`, `humanizer`). The [canonical snapshot](tests/SharpProof.Gates/Corpus/expected.canonical.snapshot) at `632ccc128` records **53 proven, 53 refuted and 394 unknown** methods. MoreLINQ's `Fold` (`OSS0234`) moved from `SP0047 UnsupportedOperationKind` to `SP0002` in [#1488](https://github.com/alexyorke/SharpProof/pull/1488). The analyzer now reports uncertainty about its effects. [#1512](https://github.com/alexyorke/SharpProof/pull/1512) moved seven Humanizer methods from `SP0047 UnsupportedOperationKind` to `SP0002` after adding long indices on string array reads. These are `OSS0455`, `OSS0459`, `OSS0461`, `OSS0475`, `OSS0485`, `OSS0486` and `OSS0490`. The table counts only unknowns.
+The [500-method gate](tests/SharpProof.Gates/Corpus/oss-methods.json) samples four libraries (`aalhour-c-sharp-algorithms`, `morelinq`, `nodatime`, `humanizer`). The [canonical snapshot](tests/SharpProof.Gates/Corpus/expected.canonical.snapshot) at `49ba235b9` records **53 proven, 53 refuted and 394 unknown** methods. MoreLINQ's `Fold` (`OSS0234`) moved from `SP0047 UnsupportedOperationKind` to `SP0002` in [#1488](https://github.com/alexyorke/SharpProof/pull/1488). The analyzer now reports uncertainty about its effects. [#1512](https://github.com/alexyorke/SharpProof/pull/1512) moved seven Humanizer methods from `SP0047 UnsupportedOperationKind` to `SP0002` after adding long indices on string array reads. These are `OSS0455`, `OSS0459`, `OSS0461`, `OSS0475`, `OSS0485`, `OSS0486` and `OSS0490`. The table counts only unknowns.
 
 | Diagnostic | Methods | Examples to investigate |
 | --- | ---: | --- |
@@ -120,7 +120,7 @@ Between `2e73eb9a9` and `0f30c7e90`, `OSS0479` moved from `SP0047 TypeInitialize
 
 ## Four-library census
 
-Running `dotnet run --project tests/SharpProof.Gates -- blocker-census` at `632ccc128` across the same four libraries found **2,934 of 3,048 methods (96.26%)** and **2,605 of 2,761 other entries (94.35%)** lowering exactly. Since `0f4fef50f`, Humanizer gained 43 exact methods and one other entry. [#1513](https://github.com/alexyorke/SharpProof/pull/1513) covered two formatter calls with a reference conversion using `as`. [#1512](https://github.com/alexyorke/SharpProof/pull/1512) cleared all 41 method blockers and the one other entry for string array reads.
+Running `dotnet run --project tests/SharpProof.Gates -- blocker-census` at `49ba235b9` across the same four libraries found **2,934 of 3,048 methods (96.26%)** and **2,605 of 2,761 other entries (94.35%)** lowering exactly. Since `0f4fef50f`, Humanizer gained 43 exact methods and one other entry. [#1513](https://github.com/alexyorke/SharpProof/pull/1513) covered two formatter calls with a reference conversion using `as`. [#1512](https://github.com/alexyorke/SharpProof/pull/1512) cleared all 41 method blockers and the one other entry for string array reads.
 
 | Sole blocker | Methods | Other entries |
 | --- | ---: | ---: |
