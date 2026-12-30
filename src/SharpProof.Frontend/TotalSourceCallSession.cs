@@ -1342,10 +1342,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             contractOnly && !unknownInitializer && !unexpanded && !IsActive(method) && !iterator &&
                 method.MethodKind != MethodKind.Constructor)
         { return false; }
-        var sameType = !caller.UncheckedTypeInitialization &&
-            (SymbolEqualityComparer.Default.Equals(caller.Target.ContainingType, method.ContainingType) ||
-                (method.IsStatic || method.MethodKind is MethodKind.Ordinary or MethodKind.Constructor && method.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct) &&
-                SymbolEqualityComparer.Default.Equals(initializedOwner, method.ContainingType));
+        var sameType = IsCallerContainingType(caller.UncheckedTypeInitialization, caller.Target.ContainingType, method) ||
+            !caller.UncheckedTypeInitialization &&
+            (method.IsStatic || method.MethodKind is MethodKind.Ordinary or MethodKind.Constructor && method.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct) &&
+            SymbolEqualityComparer.Default.Equals(initializedOwner, method.ContainingType);
         var mayInitialize = !sameType && !HasNoTypeInitialization(method.ContainingType);
         var coversInitializer = unexpanded && CSharpOperationSemantics.IsComputingFieldGetter(method);
         var beforeFieldInitInstance = mayInitialize && !unknownInitializer && !coversInitializer &&
@@ -1546,6 +1546,14 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return !method.IsExtern && method.DeclaringSyntaxReferences.Length == 1 &&
             _compilation.ContainsSyntaxTree(method.DeclaringSyntaxReferences[0].SyntaxTree) &&
             HasNoTypeInitialization(method.ContainingType);
+    }
+
+    // A caller already initializing the method's containing type needs no
+    // separate initializer coverage for the call.
+    internal static bool IsCallerContainingType(bool uncheckedTypeInitialization, INamedTypeSymbol? callerType, IMethodSymbol method)
+    {
+        return !uncheckedTypeInitialization &&
+            SymbolEqualityComparer.Default.Equals(callerType, method.ContainingType);
     }
 
     private static bool HasNoExplicitStaticConstructor(INamedTypeSymbol type)
