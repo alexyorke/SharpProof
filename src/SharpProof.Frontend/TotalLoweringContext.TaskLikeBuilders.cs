@@ -71,10 +71,11 @@ internal sealed partial class TotalLoweringContext
     internal static bool IsCustomTaskLike(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        // An empty completion token has no instance data to publish as a result.
+        // A fieldless completion token has no instance data to publish as a result;
+        // the builder's SetResult and the havoc after completion publish it instead.
         return method.ReturnType is INamedTypeSymbol task &&
             (task.TypeKind == TypeKind.Class ||
-                task is { TypeKind: TypeKind.Struct, Arity: 0, IsRefLikeType: false, DeclaringSyntaxReferences.IsEmpty: false } &&
+                task is { TypeKind: TypeKind.Struct, Arity: <= 1, IsRefLikeType: false, DeclaringSyntaxReferences.IsEmpty: false } &&
                 !task.GetMembers().OfType<IFieldSymbol>().Any(static field => !field.IsStatic)) &&
             TryGetTaskLikeCompletion(method, out _, out _);
     }
