@@ -1669,8 +1669,11 @@ internal sealed partial class RoslynTotalProgramLowerer
             (method.MethodKind == MethodKind.Ordinary && (awaited ? ReferenceEquals(invocation, _leadingAwaitedCall)
                 : !detached && _expressions.IsLeadingInitialization(invocation)) ||
                 unexpanded && ReferenceEquals(invocation, _leadingRefCall) && OutsideProtectedRegions()) &&
-            !IsWithinCallerTypeInitialization(method.ContainingType) &&
-            _calls?.MayRunLeadingCallInitializer(method.ContainingType) == true;
+            _calls?.MayRunLeadingCallInitializer(method.ContainingType) == true &&
+            (!IsWithinCallerTypeInitialization(method.ContainingType) ||
+                method is { MethodKind: MethodKind.Ordinary, IsStatic: true, IsGenericMethod: true, ContainingType.TypeKind: TypeKind.Class } &&
+                SymbolEqualityComparer.Default.Equals(method.ContainingType, _context.Target.ContainingType.ContainingType) &&
+                _calls.CanTakeLeadingInitializer(method.ContainingType) && _calls.ReadsOwnStaticStorageWithoutRecursion(method));
         var usedUnknownInitializer = false;
         var poolMark = _calls?.ExpansionMark() ?? 0;
         var usedLeadingInitializer = false;

@@ -3560,6 +3560,34 @@ public sealed partial class BlockerCensusTests
         "public static class Cache<T> { static readonly int Seed = System.Console.Read(); public static int Read<U>() => Seed; } public class C { private int _result; public void M(C other) { other._result = Cache<int>.Read<string>(); } }",
         "UnsupportedOperationKind: call source class static generic [type-initializer]"
     )]
+    [TestCase(
+        "public class Encoder { static readonly int Seed = System.Console.Read(); static int Measure<T>(T value) where T : unmanaged { System.Span<T> data = stackalloc T[1]; data[0] = value; return Seed + data.Length; } public class Reader<T> where T : unmanaged { public int M(T value) => Measure(value); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public class Encoder { static readonly int Seed = System.Console.Read(); static int Measure<T>(T value) where T : unmanaged { System.Span<T> data = stackalloc T[1]; data[0] = value; return Seed + data.Length; } public class Reader { public int M(int value) => Measure(value); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public class Encoder { static readonly int Seed = System.Console.Read(); static int Measure<T>(T value) { int count = 1; return Seed + count; } public class Reader { public int M(int value) => Measure(value); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public class Encoder { static readonly int Seed = System.Console.Read(); static int Measure<T>(T value) { int count = 1; return Seed + count; } public class Reader { public int M(int[] values) => values[0] + Measure(1); } }",
+        "UnsupportedOperationKind: call source class static generic [type-initializer] [same-type]"
+    )]
+    [TestCase(
+        "public class Encoder { static readonly int Seed = System.Console.Read(); static int Measure<T>(T value) => Measure(value); public class Reader { public int M(int value) => Measure(value); } }",
+        "UnsupportedOperationKind: call source class static generic [type-initializer] [same-type]"
+    )]
+    [TestCase(
+        "public class Encoder { static readonly int Seed = System.Console.Read(); static int Measure<T>(T value) { int count = Seed; return count + Measure(value); } public class Reader { public int M(int value) => Measure(value); } }",
+        "UnsupportedOperationKind: call source class static generic [type-initializer] [same-type]"
+    )]
+    [TestCase(
+        "public class Other { public static readonly int Seed = System.Console.Read(); } public class Encoder { static readonly int Seed = System.Console.Read(); static int Measure<T>(T value) { int count = 1; return Other.Seed + count; } public class Reader { public int M(int value) => Measure(value); } }",
+        "UnsupportedOperationKind: call source class static generic [type-initializer] [same-type]"
+    )]
     public void TypeInitializerCallsFollowLeadingConstructorAndAdmissionRules(string source, string expected)
     {
         ArgumentNullException.ThrowIfNull(source);
