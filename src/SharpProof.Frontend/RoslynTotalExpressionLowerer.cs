@@ -3246,6 +3246,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // planned leading (or, optionally, guarded) initialization, which then
     // marks the owner initialized at entry. Shared by field/property reads,
     // writes, mutations, volatile reads, and reference-return address checks.
+    // A null access selects the unknown-only sites (volatile writes, events,
+    // pointer expressions), which never take a leading initializer or mark.
     private IMethodSymbol? TakeUnknownOrLeadingInitializer(INamedTypeSymbol owner, IOperation? access,
         bool includeGuarded, bool consultUnknown = true)
     {
