@@ -69,6 +69,20 @@ internal static partial class CSharpOperationSemantics
         return (method.MethodImplementationFlags & System.Reflection.MethodImplAttributes.Synchronized) != 0;
     }
 
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<INamedTypeSymbol, System.Runtime.CompilerServices.StrongBox<bool>>
+        s_synchronizedValueTypes = new();
+
+    internal static bool HasSynchronizedValueTypeMember(INamedTypeSymbol? type)
+    {
+        // CoreCLR rejects the entire value type if any emitted member has the Synchronized flag.
+        // A partial declaration without an implementation is erased before emission.
+        return type is { IsValueType: true } &&
+            s_synchronizedValueTypes.GetValue(type.OriginalDefinition, static definition => new(
+                definition.GetMembers().OfType<IMethodSymbol>().Any(static method =>
+                    (!method.IsPartialDefinition || method.PartialImplementationPart != null) &&
+                    HasSynchronizedEntry(method.PartialImplementationPart ?? method)))).Value;
+    }
+
     internal static bool IsSupportedFieldWrite(IFieldSymbol field, IAssemblySymbol sourceAssembly, bool simpleAssignment = false, bool initializing = false)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));

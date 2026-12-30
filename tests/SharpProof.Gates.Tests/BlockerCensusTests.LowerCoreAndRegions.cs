@@ -12,9 +12,6 @@ public sealed partial class BlockerCensusTests
         "public sealed class C { private int _n; [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] public int M() => _n; }"
     )]
     [TestCase(
-        "public struct S { [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] public static int M(int x) => x; }"
-    )]
-    [TestCase(
         "public static class C { [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] public static int M(int x) { try { return 10 / x; } catch (System.DivideByZeroException) { return 0; } } }"
     )]
     [TestCase(
@@ -52,6 +49,17 @@ public sealed partial class BlockerCensusTests
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [TestCase("public int M() => 1;")]
+    [TestCase("public static int M() => 1;")]
+    public void SynchronizedValueTypeMembersReportTypeLoadFailure(string method)
+    {
+        var source = "using System.Runtime.CompilerServices; public struct S { [MethodImpl(MethodImplOptions.Synchronized)] " + method + " }";
+        var (compilation, declaration) = Compile(source);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(new[] { "ContractBinding: UnsupportedTarget: synchronized member on a value type" }));
     }
 
     [Test]
