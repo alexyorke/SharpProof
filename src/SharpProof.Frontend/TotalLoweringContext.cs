@@ -454,7 +454,8 @@ internal sealed partial class TotalLoweringContext
     public IrVarId? Result { get; private set; }
     public ImmutableArray<IrVarId> EntryVariables => [.. Inputs.Select(binding => binding.Entry)];
 
-    internal bool HasScalarSignature => (Target.IsStatic || AdmitsAnonymousFunction && Target.MethodKind == MethodKind.AnonymousFunction ||
+    internal bool HasScalarSignature => !CSharpOperationSemantics.HasSynchronizedValueTypeMember(Target.ContainingType) &&
+        (Target.IsStatic || AdmitsAnonymousFunction && Target.MethodKind == MethodKind.AnonymousFunction ||
         AdmitsDestructor && Target.MethodKind == MethodKind.Destructor ||
         BindsEventAccessorContract && Target.MethodKind is MethodKind.EventAdd or MethodKind.EventRemove ||
         Target.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or
