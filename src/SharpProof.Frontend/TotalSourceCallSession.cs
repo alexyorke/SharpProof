@@ -1049,7 +1049,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         { return false; }
         var sameType = !caller.UncheckedTypeInitialization &&
             (SymbolEqualityComparer.Default.Equals(caller.Target.ContainingType, method.ContainingType) ||
-                method.IsStatic && SymbolEqualityComparer.Default.Equals(initializedOwner, method.ContainingType));
+                (method.IsStatic || method.MethodKind == MethodKind.Ordinary && method.ContainingType.TypeKind == TypeKind.Class) &&
+                SymbolEqualityComparer.Default.Equals(initializedOwner, method.ContainingType));
         var mayInitialize = !sameType && !HasNoTypeInitialization(method.ContainingType);
         var coversInitializer = unexpanded && CSharpOperationSemantics.IsComputingFieldGetter(method);
         var beforeFieldInitInstance = mayInitialize && !unknownInitializer && !coversInitializer &&
