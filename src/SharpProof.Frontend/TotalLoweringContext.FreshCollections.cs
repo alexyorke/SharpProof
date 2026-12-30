@@ -272,85 +272,15 @@ internal sealed partial class TotalLoweringContext
         var state = GetOrCreateCollectionOriginState(kind);
         var tracked = state.Symbols;
         var trackedCaptures = state.Captures;
-        var definitions = ImmutableDictionary.CreateBuilder<ISymbol, ImmutableArray<IOperation>.Builder>(SymbolEqualityComparer.Default);
-        var captures = ImmutableDictionary.CreateBuilder<CaptureId, ImmutableArray<IOperation>.Builder>();
-        var definitionOrder = ImmutableArray.CreateBuilder<ISymbol>();
-        var captureOrder = ImmutableArray.CreateBuilder<CaptureId>();
-        var excluded = EmptySymbolSet.Default.ToBuilder();
-        var excludedCaptures = ImmutableHashSet.CreateBuilder<CaptureId>();
-        var escapedSymbols = ImmutableQueue<ISymbol>.Empty;
-        var escapedCaptures = ImmutableQueue<CaptureId>.Empty;
-        foreach (var operation in FactsOf(graph).All)
-        {
-            if (operation is IAssignmentOperation assignment &&
-                assignment is ISimpleAssignmentOperation or ICoalesceAssignmentOperation)
-            {
-                if (Symbol(assignment.Target) is { } target)
-                {
-                    if (!definitions.TryGetValue(target, out var values))
-                    {
-                        values = ImmutableArray.CreateBuilder<IOperation>();
-                        definitions.AddUnique(target, values);
-                        definitionOrder.Add(target);
-                    }
-                    values.Add(assignment.Value);
-                }
-                else if (!identityOnly && assignment.Target is not IFlowCaptureReferenceOperation &&
-                    !CSharpOperationSemantics.IsScalar(assignment.Value.Type))
-                { Exclude(assignment.Value); }
-            }
-            if (operation is IFlowCaptureOperation capture)
-            {
-                if (!captures.TryGetValue(capture.Id, out var values))
-                {
-                    values = ImmutableArray.CreateBuilder<IOperation>();
-                    captures.AddUnique(capture.Id, values);
-                    captureOrder.Add(capture.Id);
-                }
-                values.Add(capture.Value);
-            }
-            if (operation is IArgumentOperation argument && !CSharpOperationSemantics.IsScalar(argument.Value.Type) &&
-                (!identityOnly || argument.Parameter?.RefKind != RefKind.None))
-            { Exclude(argument.Value); }
-            if (IsDynamicReferenceArgument(operation))
-            { Exclude(operation); }
-            if (operation is ISimpleAssignmentOperation { IsRef: true } referenceAssignment)
-            { Exclude(referenceAssignment.Value); }
-            if (operation is IConditionalOperation { IsRef: true } conditional)
-            { Exclude(conditional); }
-            if (operation is IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None, Initializer: { } initializer })
-            { Exclude(initializer.Value); }
-            if (operation is IDeconstructionAssignmentOperation deconstruction)
-            {
-                Exclude(deconstruction.Target);
-                if (!identityOnly || deconstruction.Value.Type?.IsTupleType != true)
-                { Exclude(deconstruction.Value); }
-            }
-            if (operation is IAnonymousFunctionOperation || operation is ILocalFunctionOperation local &&
-                !SymbolEqualityComparer.Default.Equals(local.Symbol, Target))
-            { Exclude(operation, capturesReceiver: true); }
-        }
-        while (!escapedSymbols.IsEmpty || !escapedCaptures.IsEmpty)
-        {
-            if (!escapedSymbols.IsEmpty)
-            {
-                escapedSymbols = escapedSymbols.Dequeue(out var symbol);
-                if (definitions.TryGetValue(symbol, out var values))
-                {
-                    foreach (var value in values)
-                    { Exclude(value); }
-                }
-            }
-            else
-            {
-                escapedCaptures = escapedCaptures.Dequeue(out var capture);
-                if (captures.TryGetValue(capture, out var values))
-                {
-                    foreach (var value in values)
-                    { Exclude(value); }
-                }
-            }
-        }
+        var inventory = CollectReceiverDefinitions(FactsOf(graph), excludeRefDeclarators: true, deepExclusions: true,
+            identityOnly: identityOnly,
+            isIndexerStateMember: getter => lists ? CSharpOperationSemantics.IsListStateMember(getter) : CSharpOperationSemantics.IsDefaultDictionaryStateMember(getter));
+        var definitions = inventory.Definitions;
+        var captures = inventory.Captures;
+        var definitionOrder = inventory.DefinitionOrder;
+        var captureOrder = inventory.CaptureOrder;
+        var excluded = inventory.Excluded;
+        var excludedCaptures = inventory.ExcludedCaptures;
         var remaining = 4096;
         foreach (var key in definitionOrder)
         {
@@ -369,23 +299,6 @@ internal sealed partial class TotalLoweringContext
             }
         }
 
-        void Exclude(IOperation operation, bool capturesReceiver = false)
-        {
-            var pending = ImmutableStack<IOperation>.Empty.Push(operation);
-            while (!pending.IsEmpty)
-            {
-                pending = pending.Pop(out var child);
-                if (!capturesReceiver && child is IPropertyReferenceOperation
-                    { Property: { IsIndexer: true, GetMethod: { } getter } } && (lists ? CSharpOperationSemantics.IsListStateMember(getter) : CSharpOperationSemantics.IsDefaultDictionaryStateMember(getter)))
-                { continue; }
-                if (Symbol(child) is { } symbol && excluded.Add(symbol))
-                { escapedSymbols = escapedSymbols.Enqueue(symbol); }
-                if (child is IFlowCaptureReferenceOperation capture && excludedCaptures.Add(capture.Id))
-                { escapedCaptures = escapedCaptures.Enqueue(capture.Id); }
-                foreach (var nested in child.ChildOperations)
-                { pending = pending.Push(nested); }
-            }
-        }
         bool All(ImmutableArray<IOperation>.Builder values, int depth)
         {
             return values.Count != 0 && values.All(value => Resolve(value, depth + 1));
