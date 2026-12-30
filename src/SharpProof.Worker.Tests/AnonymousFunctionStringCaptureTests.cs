@@ -47,6 +47,18 @@ public sealed class AnonymousFunctionStringCaptureTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("if (n == \"before\") hook(() => System.GC.KeepAlive(n)); else n = \"before\"; return n;")]
+    [TestCase("if (n == \"before\") hook(() => System.GC.KeepAlive(n)); else n = \"before\"; return copy;")]
+    public async Task ACallbackInTheCapturingBranchCanChangeTheStringAndItsCopies(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var result = await ResultAsync(
+            "Contract.Requires(n == \"before\"); Contract.Ensures(Contract.Result<string>() == \"before\"); string copy = n; " + body
+        );
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     [Test]
     public async Task OwnerWriteAfterCallbackDoesNotProveTheWrittenContent()
     {
