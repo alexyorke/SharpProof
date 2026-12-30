@@ -1025,6 +1025,12 @@ public sealed partial class BlockerCensusTests
     [TestCase("int F() => n; return F();", "(lowers exactly)")]
     [TestCase("int y = n; int F(int value) { y += value; return y + n; } return F(1);", "(lowers exactly)")]
     [TestCase("int F() { n++; return n; } return F();", "(lowers exactly)")]
+    [TestCase("double y = n; double F() { y++; return y; } return (int)F();", "(lowers exactly)")]
+    [TestCase("float y = n; float F() { y++; return y; } return (int)F();", "(lowers exactly)")]
+    [TestCase(
+        "decimal y = n; decimal F() { y++; return y; } return (int)F();",
+        "UnsupportedCallable: captures state or nests a function"
+    )]
     [TestCase(
         "int y = n; int F() { y++; return y; } System.Func<int> f = F; return f();",
         "UnsupportedCallable: captures state or nests a function"
