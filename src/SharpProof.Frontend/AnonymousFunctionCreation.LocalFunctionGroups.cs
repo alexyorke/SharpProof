@@ -5,6 +5,51 @@ namespace SharpProof.Frontend;
 
 internal static partial class AnonymousFunctionCreation
 {
+    // A continuation can invoke a synchronous local helper that shares the async frame's
+    // counter. Include its indirect captures and allow only Interlocked updates to the cell.
+    private static bool CaptureAtomicHelper(IMethodSymbol function, IMethodSymbol? owner, Compilation compilation,
+        ref int remaining, CancellationToken cancellationToken, HashSet<ISymbol> captured, HashSet<ISymbol> counters)
+    {
+        if (owner is not { MethodKind: MethodKind.Ordinary, IsAsync: true } ||
+            function is not { IsAsync: false, ReturnsVoid: true, Parameters.IsEmpty: true, DeclaringSyntaxReferences.Length: 1 } ||
+            !SymbolEqualityComparer.Default.Equals(function.ContainingSymbol, owner) ||
+            function.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not LocalFunctionStatementSyntax syntax ||
+            !compilation.ContainsSyntaxTree(syntax.SyntaxTree))
+        { return false; }
+        var model = CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree);
+        if (model.GetOperation(syntax, cancellationToken) is not { } body)
+        { return false; }
+        var updatesCounter = false;
+        foreach (var operation in body.Descendants())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (--remaining < 0 || operation is IAnonymousFunctionOperation or ILocalFunctionOperation or IInstanceReferenceOperation or
+                IInvocationOperation { TargetMethod.MethodKind: MethodKind.LocalFunction } or
+                IMethodReferenceOperation { Method.MethodKind: MethodKind.LocalFunction })
+            { return false; }
+            if (ReferencedStorage(operation) is not { } variable || DeclaredWithin(variable, function))
+            { continue; }
+            if (!SymbolEqualityComparer.Default.Equals(variable.ContainingSymbol, owner))
+            { return false; }
+            captured.Add(variable);
+            if (!MayChange(operation, 0))
+            { continue; }
+            if (!IsAtomicCounterUpdate(operation, compilation))
+            { return false; }
+            counters.Add(variable);
+            updatesCounter = true;
+        }
+        return updatesCounter;
+    }
+
+    private static bool IsAtomicCounterUpdate(IOperation operation, Compilation compilation)
+    {
+        return operation is ILocalReferenceOperation { Local.RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Int32 or SpecialType.System_Int64,
+            Parent: IArgumentOperation { Parameter.RefKind: RefKind.Ref, Parent: IInvocationOperation
+                { TargetMethod: { IsStatic: true, Name: "Increment" or "Decrement" } method } } } &&
+            CSharpOperationSemantics.IsFrameworkInterlocked(method.ContainingType, compilation);
+    }
+
     internal static bool? LocalFunctionGroupCaptures(IDelegateCreationOperation creation, IMethodSymbol owner,
         Compilation? compilation, Action spend, CancellationToken cancellationToken)
     {
