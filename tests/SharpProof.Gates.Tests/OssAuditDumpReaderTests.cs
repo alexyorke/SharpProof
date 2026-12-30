@@ -258,7 +258,7 @@ public sealed class OssAuditDumpReaderTests
     public async Task AReferenceKeepsThePathTheBuildRecorded()
     {
         using var directory = new TempDirectory("oss-reference-paths-");
-        const string corePath = "/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Runtime.dll";
+        var corePath = DotnetRoot.Path + "/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Runtime.dll";
         var target = Path.Combine(directory.FullName, "refs");
         Directory.CreateDirectory(target);
         var name = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(corePath)));

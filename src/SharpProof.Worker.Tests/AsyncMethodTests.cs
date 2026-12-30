@@ -126,6 +126,8 @@ public sealed class AsyncMethodTests
     [TestCase(
         "[EnforcePure] public static async Task<dynamic> M(string text) { var json = System.Text.Json.JsonSerializer.Deserialize<dynamic>(text, options: null); return json; }"
     )]
+    [TestCase("[EnforcePure] public static async Task<dynamic> M(ValueTask<dynamic> t) => await t;")]
+    [TestCase("[DoesNotThrow] public static async Task<dynamic> M(Task<dynamic> t) => await t.ConfigureAwait(false);")]
     [TestCase("[EnforcePure] public static async Task<byte[][]> M(Task<byte[][]> t) => await t;")]
     [TestCase(
         "[EnforcePure] public static async Task<int> M(Task<byte[][]> t) { var local = await t; return local.Length; }"
@@ -449,11 +451,26 @@ public sealed class AsyncMethodTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
-    private static async Task<WorkerClaimResult> ResultAsync(string member, bool requireTotal = false, bool structReceiver = false)
+    [TestCase("[EnforcePure] public static async Work<int> M(int value) => value;")]
+    [TestCase("[DoesNotThrow] public static async Work M() { }")]
+    [TestCase("[ZeroAllocations] public static async Work M() { }")]
+    public async Task TaskLikeClassBuilderEffectsAreConservative(string member)
+    {
+        var result = await ResultAsync(member, requireTotal: true, additionalTypes: TaskLikeClassFixture.Source);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    private static async Task<WorkerClaimResult> ResultAsync(
+        string member,
+        bool requireTotal = false,
+        bool structReceiver = false,
+        string additionalTypes = ""
+    )
     {
         ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(additionalTypes);
         var owner = structReceiver ? "struct" : "sealed class";
-        using var project = await ShadowTestProject.CreateAsync(Types + "\npublic " + owner + " C { " + member + " }\n");
+        using var project = await ShadowTestProject.CreateAsync(Types + "\n" + additionalTypes + "\npublic " + owner + " C { " + member + " }\n");
         if (requireTotal)
         {
             Assert.That(

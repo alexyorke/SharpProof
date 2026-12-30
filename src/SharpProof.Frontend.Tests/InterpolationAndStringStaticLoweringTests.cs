@@ -18,7 +18,7 @@ public sealed class InterpolationAndStringStaticLoweringTests
     {
         var packRoot = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet", "packs", "Microsoft.NETCore.App.Ref")
-            : "/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref";
+            : DotnetRoot.Path + "/packs/Microsoft.NETCore.App.Ref";
         var directory = Directory
             .GetDirectories(packRoot, "10.*")
             .Order(StringComparer.Ordinal)
