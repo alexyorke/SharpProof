@@ -134,6 +134,9 @@ public sealed class MutableStructValueTests
     )]
     [TestCase("public static int M(Counter p) { Contract.Ensures(Contract.Result<int>() == 7); p.Count = 7; return p.Count; }")]
     [TestCase(
+        "public static int M(Holder h) { Contract.Requires(h != null); Contract.Ensures(Contract.Result<int>() == 3); h.Field.Count = 3; return h.Field.Count; }"
+    )]
+    [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var a = new Counter(1); Helpers.Change(a); return a.Count; }"
     )]
     [TestCase(
@@ -209,9 +212,6 @@ public sealed class MutableStructValueTests
         Assert.That((await ResultAsync(member)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    [TestCase(
-        "public static int M(Holder h) { Contract.Requires(h != null); Contract.Ensures(Contract.Result<int>() == 3); h.Field.Count = 3; return h.Field.Count; }"
-    )]
     [TestCase(
         "public static int M(Holder h) { Contract.Requires(h != null); Contract.Ensures(Contract.Result<int>() == 1); h.Field = default; h.Field.Bump(); return h.Field.Count; }"
     )]
