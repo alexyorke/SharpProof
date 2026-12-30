@@ -528,6 +528,12 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target(Zone zone, int value) { Guard.Check(zone, nameof(zone)); return zone.Lenient(value); }", true)]
     [TestCase("int Target(Zone zone, int value) { System.ArgumentNullException.ThrowIfNull(zone); return zone.Strict(value); }", true)]
     [TestCase("int Target(Zone zone, int value) => zone == null ? 0 : zone.Strict(value);", true)]
+    [TestCase("int Target(Zone zone, int value) => zone?.Guarded(value) ?? 0;", true)]
+    [TestCase("int Target(Zone zone, int value) => zone?.Guarded(value) ?? zone.Guarded(value);", false)]
+    [TestCase("int Target(Zone zone, int[] values) => zone?.Guarded(values[0]) ?? 0;", false)]
+    [TestCase("int Target(Zone[] zones, int value) => zones[0]?.Guarded(value) ?? 0;", false)]
+    [TestCase("int Target(Zone zone, int value) { Guard.Touch(zone); return zone?.Guarded(value) ?? 0; }", false)]
+    [TestCase("int Target(Zone zone, int value) { try { return zone?.Guarded(value) ?? 0; } catch { return 0; } }", false)]
     [TestCase("int Target(Zone zone, int[] values) { Guard.Check(zone, nameof(zone)); return zone.Strict(values[0]); }", false)]
     [TestCase("int Target(Zone zone, int[] values) { int n = values[0]; Guard.Check(zone, nameof(zone)); return zone.Strict(n); }", false)]
     [TestCase("int Target(Zone zone, int value) { Guard.Touch(zone); return zone.Strict(value); }", false)]
@@ -561,6 +567,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
                 private static readonly int Seed = System.Console.Read();
                 public int Strict(int value) => Resolve(value, Resolvers.Strict);
                 public int Lenient(int value) => Resolve(value, Resolvers.Lenient);
+                public int Guarded(int value) => value < 0 ? throw new System.ArgumentOutOfRangeException() : Resolve(value, Resolvers.Strict);
                 private int Resolve(int value, System.Func<int, int> resolver) => resolver(value);
             }
             """;
@@ -575,8 +582,10 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions)
                 .OfType<IrCallInstruction>()
                 .Single(instruction => subject.Factory.GetOperationInfo(instruction.Operation).SourceSpan is { } span &&
-                    subject.Source.Substring(span.Start, span.Length) is "zone.Strict(value)" or "zone.Lenient(value)");
+                    subject.Source.Substring(span.Start, span.Length) is "zone.Strict(value)" or "zone.Lenient(value)" or ".Guarded(value)");
             Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrThrowInstruction>()
+                .Any(static instruction => instruction.ExceptionKind == IrExceptionKind.Unknown), Is.True);
         }
     }
 
