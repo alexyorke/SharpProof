@@ -47,6 +47,17 @@ internal sealed class ArrayCreationMaxLengthTests
     )]
     [TestCase("public static long Target(int[] a) { Contract.Requires(a != null); return a.LongLength; }", WorkerClaimOutcome.Proven)]
     [TestCase("public static long Target(int[] a) { Contract.Requires(a == null); return a.LongLength; }", WorkerClaimOutcome.Refuted)]
+    [TestCase("public static long Target(int[][] a) { Contract.Requires(a != null); return a.LongLength; }", WorkerClaimOutcome.Proven)]
+    [TestCase("public static long Target(int[][] a) { Contract.Requires(a == null); return a.LongLength; }", WorkerClaimOutcome.Refuted)]
+    [TestCase("public static int Target() => new int[2][].Length;", WorkerClaimOutcome.Proven)]
+    [TestCase("public static long Target() => new int[2][].LongLength;", WorkerClaimOutcome.Proven)]
+    [TestCase("public static int Target(int n) { Contract.Requires(n == -1); return new int[n][].Length; }", WorkerClaimOutcome.Refuted)]
+    [TestCase("public static int Target() => Rows.Length; static int[][] Rows;", WorkerClaimOutcome.Unknown)]
+    [TestCase("public static int Target() => Rows == null ? 0 : Rows.Length; static int[][] Rows;", WorkerClaimOutcome.Unknown)]
+    [TestCase(
+        "public static int Target() { var rows = Rows; return rows == null ? 0 : rows.Length; } static int[][] Rows;",
+        WorkerClaimOutcome.Proven
+    )]
     [TestCase("public static int Target(int z) { return new int[] { 1, 2 }.Length; }", WorkerClaimOutcome.Proven)]
     [TestCase("public static int Target(int n) { Contract.Requires(n == -1); return new int[n].Length; }", WorkerClaimOutcome.Refuted)]
     [TestCase(
