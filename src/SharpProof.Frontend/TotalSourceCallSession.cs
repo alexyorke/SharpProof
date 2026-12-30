@@ -59,9 +59,23 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
         if (!OpaqueCalls || !UnknownInitializerCalls || !HasNoExplicitStaticConstructor(type))
         { return false; }
-        HasUncheckedStaticInitializer = true;
-        SourceInitializationEffectsComplete = false;
+        MarkInitializerTaken(markUnchecked: true);
         return true;
+    }
+
+    private void MarkInitializerTaken(bool markUnchecked)
+    {
+        if (markUnchecked)
+        { HasUncheckedStaticInitializer = true; }
+        SourceInitializationEffectsComplete = false;
+    }
+
+    private IMethodSymbol? TakeInitializer(IMethodSymbol? initializer, bool markUnchecked)
+    {
+        if (initializer == null)
+        { return null; }
+        MarkInitializerTaken(markUnchecked);
+        return initializer;
     }
 
     // A storage access on a beforefieldinit type runs its implicit initializer
@@ -80,8 +94,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
         if (!MayRunUnknownInitializer(type))
         { return null; }
-        SourceInitializationEffectsComplete = false;
-        return type.StaticConstructors.First(static constructor => !constructor.IsImplicitlyDeclared);
+        return TakeInitializer(type.StaticConstructors.First(static constructor => !constructor.IsImplicitlyDeclared), markUnchecked: false);
     }
 
     internal IMethodSymbol? TryTakeStorageInitializer(INamedTypeSymbol type)
@@ -89,26 +102,30 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
         if (!MayRunUnknownInitializer(type) && !MayRunStorageInitializer(type))
         { return null; }
-        SourceInitializationEffectsComplete = false;
-        return type.StaticConstructors.FirstOrDefault(static constructor => !constructor.IsImplicitlyDeclared) ??
-            type.StaticConstructors.FirstOrDefault(static constructor => constructor.IsImplicitlyDeclared);
+        return TakeInitializer(type.StaticConstructors.FirstOrDefault(static constructor => !constructor.IsImplicitlyDeclared) ??
+            type.StaticConstructors.FirstOrDefault(static constructor => constructor.IsImplicitlyDeclared), markUnchecked: false);
+    }
+
+    // Both leading-initializer predicates gate on the session admitting
+    // unknown initializers for a same-assembly class or struct type.
+    private bool IsOpaqueSameAssemblyType(INamedTypeSymbol type)
+    {
+        return OpaqueCalls && UnknownInitializerCalls &&
+            type.TypeKind is TypeKind.Class or TypeKind.Struct &&
+            SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _compilation.Assembly);
     }
 
     internal bool CanTakeLeadingInitializer(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        return OpaqueCalls && UnknownInitializerCalls &&
-            type.TypeKind is TypeKind.Class or TypeKind.Struct &&
-            SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _compilation.Assembly) &&
+        return IsOpaqueSameAssemblyType(type) &&
             type.StaticConstructors.Length == 1 && type.StaticConstructors[0].IsImplicitlyDeclared;
     }
 
     internal bool MayRunLeadingCallInitializer(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        return OpaqueCalls && UnknownInitializerCalls &&
-            type.TypeKind is TypeKind.Class or TypeKind.Struct &&
-            SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _compilation.Assembly) &&
+        return IsOpaqueSameAssemblyType(type) &&
             HasNoExplicitStaticConstructor(type) &&
             HasImplicitStaticInitializer(type);
     }
@@ -158,9 +175,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         { return null; }
         // A beforefieldinit initializer may already have run before entry.
         // Even a handler for the read would not cover every possible fault.
-        HasUncheckedStaticInitializer = true;
-        SourceInitializationEffectsComplete = false;
-        return type.StaticConstructors[0];
+        return TakeInitializer(type.StaticConstructors[0], markUnchecked: true);
     }
 
     internal static bool MayBeRefLike(ITypeSymbol type)
