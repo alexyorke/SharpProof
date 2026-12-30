@@ -292,10 +292,42 @@ internal sealed partial class RoslynTotalProgramLowerer
                 field.Instance == null || IsEntryInput(field.Instance),
             IPropertyReferenceOperation { Property.IsStatic: true, Property.GetMethod: { } getter, Arguments.IsEmpty: true } =>
                 getter.DeclaringSyntaxReferences.IsEmpty && getter.RefKind == RefKind.None,
-            IInvocationOperation { TargetMethod: { IsStatic: true, MethodKind: MethodKind.Ordinary } method } invocation =>
-                method.DeclaringSyntaxReferences.IsEmpty && method.RefKind == RefKind.None &&
-                _emission?.IsInvocationElided(invocation) == false && FirstObservedInput(invocation) == null,
+            IInvocationOperation invocation => IsObservationInvocation(invocation),
             _ => false
         };
+    }
+
+    // A call in the straight-line prefix may observe state before a deferred
+    // beforefieldinit read, whatever kind of call it is, as long as every
+    // value it consumes is already held by the caller or is itself a single
+    // observation. The deferred guard covers evaluating the call.
+    private bool IsObservationInvocation(IInvocationOperation invocation)
+    {
+        // An instance call on a struct that reads its own static storage is
+        // planned by the deferred struct-call path below, not as an observation.
+        if (invocation is
+            {
+                TargetMethod: { IsStatic: false, ContainingType: { TypeKind: TypeKind.Struct, IsRefLikeType: false } },
+                Instance: IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
+                    ILocalReferenceOperation { Local.RefKind: RefKind.None }
+            } && _context.Compilation is { } compilation && ReadsStaticStorage(invocation, compilation))
+        { return false; }
+        // A discarded establishing call that reads its owner's own storage
+        // is planned by the deferred establishing-call path, not consumed here.
+        if (invocation.Parent is ISimpleAssignmentOperation { IsRef: false, Target: IDiscardOperation } &&
+            _context.Compilation is { } establishingCompilation && ReadsStaticStorage(invocation, establishingCompilation))
+        { return false; }
+        return invocation.TargetMethod is { MethodKind: MethodKind.Ordinary, IsAsync: false, RefKind: RefKind.None } &&
+            _emission?.IsInvocationElided(invocation) == false &&
+            (invocation.Instance == null || IsEntryInput(invocation.Instance)) &&
+            invocation.Arguments.All(argument => argument.Parameter?.RefKind == RefKind.None &&
+                (IsEntryInput(argument.Value) || SingleObservation(UnwrapConversion(argument.Value))));
+    }
+
+    private static IOperation UnwrapConversion(IOperation operation)
+    {
+        while (operation is IConversionOperation { OperatorMethod: null } conversion)
+        { operation = conversion.Operand; }
+        return operation;
     }
 }
