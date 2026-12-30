@@ -394,6 +394,57 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
+    [TestCase("int Target(Reader a, Reader b) => a.Read() + b.ReadMore(1);", true)]
+    [TestCase("int Target(Reader a) => Reader.First + a.ReadMore(1);", true)]
+    [TestCase("int Target(Reader a) => Reader.ReadStatic() + a.ReadMore(1);", true)]
+    [TestCase("int Target(Reader a) => a.Read() + Reader.ReadStatic();", true)]
+    [TestCase("int Target(Reader a) => a.ReadMore(1) + a.ReadMore(2);", true)]
+    [TestCase("int Target(Reader a, Reader b) => b.ReadMore(a.Read());", true)]
+    [TestCase("int Target(Reader a, bool choose) => (choose ? a.Read() : a.Select(false)) + a.ReadMore(1);", true)]
+    [TestCase("int Target(Reader a, bool choose) => (choose ? a.Read() : 0) + a.ReadMore(1);", false)]
+    [TestCase("int Target(Reader a, bool choose) => choose ? a.Read() : a.Select(false);", true)]
+    [TestCase("int Target(Reader a) { int n = a.Read(); return a.ReadMore(n); }", true)]
+    [TestCase("int Target(Reader a, int[] data) { _ = a.Read(); return a.ReadMore(data[0]); }", true)]
+    [TestCase("int Target(Reader a, bool choose) => a.Select(choose) + a.ReadMore(1);", true)]
+    [TestCase("int Target(Reader a, bool choose) => a.Maybe(choose) + a.ReadMore(1);", false)]
+    [TestCase("int Target(Reader a, bool choose) { if (choose) _ = a.Read(); return a.ReadMore(1); }", false)]
+    [TestCase("int Target(Reader a) { try { _ = a.Read(); } catch { } return a.ReadMore(1); }", false)]
+    [TestCase("int Target(Reader a, int[] data) => a.ReadMore(data[0]);", false)]
+    [TestCase("int Target(Reader a, int[] data) { _ = data[0]; return a.Read(); }", false)]
+    [TestCase("int Target(Reader a) => a.VirtualRead() + a.ReadMore(1);", false)]
+    [TestCase("int Target(Reader a) { Reader.Log(a.Read()); return a.ReadMore(1); }", false)]
+    public void InstanceStorageReadEstablishesInitializationForLaterCalls(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        const string declarations = """
+            public class Reader
+            {
+                public static readonly int First = System.Console.Read();
+                private static readonly int Second = System.Console.Read();
+                public static int ReadStatic() => First;
+                public int Read() => First;
+                public int ReadMore(int x) => First + x;
+                public int Select(bool choose) => choose ? First : Second;
+                public int Maybe(bool choose) => choose ? First : 0;
+                public virtual int VirtualRead() => First;
+                [System.Diagnostics.Conditional("ENABLE_LOG")]
+                public static void Log(int value) { }
+            }
+            """;
+
+        using var subject = TypedProgramSubject.Create(member, declarations, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        }
+    }
+
     private const string StaticDeclarations = """
         public static class Side { public static int Hits; public static int Touch() { Hits++; return 1; } }
 
