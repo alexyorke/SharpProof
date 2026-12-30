@@ -808,6 +808,29 @@ internal sealed partial class TotalLoweringContext
             Target, watched, storage, Compilation, spend, default);
     }
 
+    // Shared capture-admission gate for delegate-creation and expression-tree
+    // lowering. Sites differ only in their unread-write set and tail condition.
+    // Evaluation order matches the previous per-site conditions exactly (spend
+    // and cache effects included): default storage rejects first, then the
+    // unread-after-exposure check for watched writes, then the scalar,
+    // forgotten-cell, and unread-reference alternatives, with tail evaluated
+    // only when every alternative fails.
+    internal bool AdmitsCapturedStorageGate(ImmutableArray<ISymbol> storage, bool captures,
+        ImmutableArray<ISymbol> mustBeUnread, Action? spend, Func<bool>? tail = null)
+    {
+        if (storage.IsDefault ||
+            !mustBeUnread.IsEmpty && !StorageUnreadAfterExposure(mustBeUnread, storage, spend))
+        { return false; }
+        return !captures || AdmitsCapturedStorage(storage) || ForgetsCapturedReferences ||
+            ReferenceStorageUnreadAfterExposure(storage, spend) || tail?.Invoke() == false;
+    }
+
+    internal static bool AdmitsCapturedStorage(ImmutableArray<ISymbol> storage)
+    {
+        return !storage.IsDefault && storage.All(static symbol => CSharpOperationSemantics.IsScalar(
+            symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type));
+    }
+
     internal bool TryTrackOpaqueLocalCaptures(ImmutableArray<ISymbol> captures)
     {
         if (_capturedValueStorage == null || !captures.All(symbol => _capturedValueStorage.Contains(symbol) ||
