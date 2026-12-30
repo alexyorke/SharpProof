@@ -373,7 +373,7 @@ public sealed class FrameworkTypeIdentityTests
         ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview), "framework.cs");
         var directory = Directory
-            .GetDirectories("/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref", "10.*")
+            .GetDirectories(DotnetRoot.Path + "/packs/Microsoft.NETCore.App.Ref", "10.*")
             .Order(StringComparer.Ordinal)
             .Last();
         var references = Directory

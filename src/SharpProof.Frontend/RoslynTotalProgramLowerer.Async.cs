@@ -32,19 +32,22 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private bool IsAsyncRoot => IsAsyncBody && (_context.AdmitsAsync || _context.DetachesAsync);
 
-    private void EmitAsyncEntry(IrBlockId entry, IOperation body)
+    private IrBlockId EmitAsyncEntry(IrBlockId entry, IOperation body)
     {
         RepositoryParameterGuard.ThrowIfInvalid(entry.IsDefault, nameof(entry));
         body = RepositoryParameterGuard.NotNull(body, nameof(body));
         if (!IsAsyncBody)
-        { return; }
+        { return entry; }
+        if (IsCustomTaskLikeRoot)
+        { return EmitTaskLikeEntry(entry, body); }
         if (_context.Target.ReturnsVoid)
         {
             EmitAsyncCall(entry, body, IrOpaqueCallEffects.All, AsyncVoidStartMember);
             _asyncVoidCompletion = _context.OpaqueCallSite(body, IrOpaqueCallEffects.All, AsyncVoidCompleteMember);
-            return;
+            return entry;
         }
         EmitAsyncCall(entry, body, IrOpaqueCallEffects.Allocates, AsyncTaskMember);
+        return entry;
     }
 
     private void EmitAsyncCall(IrBlockId block, IOperation site, IrOpaqueCallEffects effects, string name)
@@ -73,6 +76,12 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (!IsAsyncRoot)
         {
             _builder.ExceptionalExit(block, structural);
+            return;
+        }
+        if (IsCustomTaskLikeRoot)
+        {
+            EmitTaskLikeExit(block, structural, _context.OpaqueCallSite(body, IrOpaqueCallEffects.All, "async-builder-fault"),
+                "async-builder-fault");
             return;
         }
         EmitAsyncCall(block, body, IrOpaqueCallEffects.All, AsyncFaultMember);

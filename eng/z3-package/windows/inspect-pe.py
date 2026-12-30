@@ -33,7 +33,7 @@ for line in (output / "llvm-readobj.txt").read_text().splitlines():
 system_dlls = {
     "kernel32.dll", "kernelbase.dll", "advapi32.dll", "user32.dll",
     "shell32.dll", "ole32.dll", "ws2_32.dll", "bcrypt.dll", "ntdll.dll",
-    "ucrtbase.dll", "msvcrt.dll",
+    "ucrtbase.dll", "msvcrt.dll", "dbghelp.dll",
 }
 for name in imports:
     lowered = name.lower()
@@ -48,14 +48,14 @@ if not imports or not required.issubset(exports) or len([e for e in exports if e
 receipt = {
     "schemaVersion": 1,
     "rid": rid,
-    "z3Version": "4.12.2.0",
-    "sourceUrl": "https://github.com/Z3Prover/z3/archive/z3-4.12.2.tar.gz",
+    "z3Version": os.environ["Z3_VERSION"] + ".0",
+    "sourceUrl": os.environ["Z3_URL"],
     "sourceCommit": source_commit,
     "sourceArchiveSha256": source_sha,
     "sourceModified": False,
     "templateCompatibility": {
         "flag": "-fdelayed-template-parsing",
-        "reason": "Documented MSVC-style deferred parsing for Z3 4.12.2 dependent template bodies; no source patches",
+        "reason": "Documented MSVC-style deferred parsing for Z3 dependent template bodies; no source patches",
         "documentation": "https://clang.llvm.org/docs/MSVCCompatibility.html",
     },
     "headerCompatibility": {

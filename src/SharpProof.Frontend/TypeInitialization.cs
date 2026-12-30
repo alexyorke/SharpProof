@@ -19,6 +19,7 @@ internal static class TypeInitialization
     private sealed class Results
     {
         internal ConcurrentDictionary<INamedTypeSymbol, InitializationEffect> Types { get; } = new(SymbolEqualityComparer.Default);
+        internal ConcurrentDictionary<INamedTypeSymbol, InitializationEffect> DeclaringTypes { get; } = new(SymbolEqualityComparer.Default);
         internal ConcurrentDictionary<IFieldSymbol, InitializedStatic?> Statics { get; } = new(SymbolEqualityComparer.Default);
         internal ConcurrentDictionary<IFieldSymbol, bool> ImmutableStatics { get; } = new(SymbolEqualityComparer.Default);
     }
@@ -26,16 +27,18 @@ internal static class TypeInitialization
     private static readonly ConditionalWeakTable<Compilation, Results> Cache = new();
 
     internal static InitializationEffect Classify(CSharpCompilation compilation, INamedTypeSymbol type,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool includeContainingTypes = true)
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        var results = Cache.GetValue(compilation, static _ => new()).Types;
+        var cache = Cache.GetValue(compilation, static _ => new());
+        var results = includeContainingTypes ? cache.Types : cache.DeclaringTypes;
         if (results.TryGetValue(type, out var known))
         { return known; }
         var classifier = new TypeInitializerClassifier(compilation, cancellationToken);
         var effect = InitializationEffect.None;
-        for (var current = type; current != null && effect != InitializationEffect.Effectful; current = current.ContainingType)
+        for (var current = type; current != null && effect != InitializationEffect.Effectful;
+            current = includeContainingTypes ? current.ContainingType : null)
         { effect = Max(effect, classifier.Classify(current)); }
         return results.GetOrAdd(type, effect);
     }
@@ -447,7 +450,7 @@ internal static class TypeInitialization
                     return InitializationEffect.None;
                 case IArrayCreationOperation array when !immutableValues:
                     return Array(array, owner, constructor);
-                case ITupleOperation tuple when !immutableValues && CSharpOperationSemantics.FrameworkTupleLiteral(tuple) != null:
+                case ITupleOperation tuple when !immutableValues && CSharpOperationSemantics.TupleLiteral(tuple) != null:
                     return Tuple(tuple, owner, constructor);
                 case ICollectionExpressionOperation collection when !immutableValues &&
                     CSharpOperationSemantics.IsCallbackFreeEmptyCollectionExpression(collection):

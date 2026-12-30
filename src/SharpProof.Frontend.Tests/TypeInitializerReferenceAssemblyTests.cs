@@ -10,7 +10,7 @@ public sealed class TypeInitializerReferenceAssemblyTests
 {
     private static readonly Lazy<ImmutableArray<MetadataReference>> ReferencePack = new(static () =>
     {
-        var packs = "/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref";
+        var packs = DotnetRoot.Path + "/packs/Microsoft.NETCore.App.Ref";
         var directory = Directory.GetDirectories(packs, "8.*").Order(StringComparer.Ordinal).Last();
         return
         [
@@ -72,7 +72,7 @@ public sealed class TypeInitializerReferenceAssemblyTests
         const string source =
             "public static class C { private static readonly System.Text.RegularExpressions.Regex Name = "
             + "new(\"^[a-z]+$\", System.Text.RegularExpressions.RegexOptions.Compiled); }";
-        var netstandard = "/usr/share/dotnet/packs/NETStandard.Library.Ref/2.1.0/ref/netstandard2.1/netstandard.dll";
+        var netstandard = DotnetRoot.Path + "/packs/NETStandard.Library.Ref/2.1.0/ref/netstandard2.1/netstandard.dll";
 
         using (Assert.EnterMultipleScope())
         {
@@ -85,7 +85,7 @@ public sealed class TypeInitializerReferenceAssemblyTests
     [TestCase("System.Collections.Immutable.ImmutableHashSet.Create(System.StringComparer.Ordinal, new[] { \"a\" })")]
     public void ImmutableStringSetSpanOverloadIsAdmittedAgainstNet9ReferenceAssemblies(string initializer)
     {
-        var packs = "/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref";
+        var packs = DotnetRoot.Path + "/packs/Microsoft.NETCore.App.Ref";
         var directory = Directory.GetDirectories(packs, "9.*").Order(StringComparer.Ordinal).Last();
         ImmutableArray<MetadataReference> references =
         [
