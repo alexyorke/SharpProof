@@ -1249,9 +1249,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     _context.RecordPropertyCapture(otherPropertyCapture.Id, otherProperty);
                     return pinned.Continuation;
                 }
-            case IFlowCaptureOperation { Value: IPropertyReferenceOperation { Property.IsIndexer: true } target } compoundCapture
+            case IFlowCaptureOperation { Value: IPropertyReferenceOperation { Property.IsStatic: false } target } compoundCapture
                 when IsRootBody() && _context.IsCompoundTargetCapture(compoundCapture.Id) && _mergedCaptures?.Contains(compoundCapture.Id) != true &&
-                    _expressions.PinIndexerStoreTarget(target, block, readValue: true) is { } read:
+                    _expressions.PinPropertyStoreTarget(target, block, readValue: true) is { } read:
                 {
                     if (!read.Classification.IsExact)
                     { Abstain(new(_context.Site(target), read.Classification.Abstention)); }
@@ -1261,7 +1261,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 }
             case IFlowCaptureOperation { Value: IPropertyReferenceOperation { Arguments.Length: > 0 } indexer } indexerCapture
                 when IsRootBody() && _context.IsStoreTargetCapture(indexerCapture.Id) &&
-                    _expressions.PinIndexerStoreTarget(indexer, block) is { } held:
+                    _expressions.PinPropertyStoreTarget(indexer, block) is { } held:
                 {
                     if (!held.Classification.IsExact)
                     { Abstain(new(_context.Site(indexer), held.Classification.Abstention)); }
