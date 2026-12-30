@@ -1706,8 +1706,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         ImmutableArray<(int Ordinal, IrVarId? Local)> validatedReferences = default, bool sourceAccessor = false,
         bool allowReferenceReturn = false)
     {
+        if (!AllowOpaqueCalls)
+        { return null; }
         var dispatched = method.IsVirtual || method.IsAbstract || method.IsOverride || method.ContainingType.TypeKind == TypeKind.Interface;
-        var recordClone = IsRecordClone(method);
+        var unknownCall = dispatched || sourceAccessor || IsSynthesizedRecordCall(method);
         var copiedRefReturn = assigned == null && (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
             method.ContainingType.TypeKind is TypeKind.Class or TypeKind.Interface &&
             !method.ReturnType.IsRefLikeType && IsValueCopyUse(operation);
@@ -1717,7 +1719,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             SymbolEqualityComparer.Default.Equals(propertyReference.Property.GetMethod, method) &&
             !IsAdmittedSpanElement(propertyReference) && !IsAdmittedSpanEnumeratorCurrent(propertyReference) &&
             IsByRefPropertyValueUse(propertyReference, method.ReturnsByRefReadonly);
-        if (!AllowOpaqueCalls || !method.DeclaringSyntaxReferences.IsEmpty && !dispatched && !sourceAccessor && !recordClone ||
+        if (!method.DeclaringSyntaxReferences.IsEmpty && !unknownCall ||
             method.MethodKind == MethodKind.Constructor &&
                 SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _context.Target.ContainingAssembly) ||
             IsSharpProofApi(method.ContainingNamespace) ||
@@ -1791,7 +1793,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             receiver = validatedReferences.IsDefault && !sourceAccessor ? lowered.Value : Pin(instance, lowered.Value, lowered.Continuation);
             block = lowered.Continuation;
         }
-        var preconditions = dispatched || sourceAccessor || recordClone || !outputs.IsEmpty ? null : MetadataCallee?.Invoke(method);
+        var preconditions = unknownCall || !outputs.IsEmpty ? null : MetadataCallee?.Invoke(method);
         var values = ImmutableArray.CreateBuilder<IrTerm>(arguments.Length + (assigned != null ? 1 : 0));
         values.Count = arguments.Length + (assigned != null ? 1 : 0);
         var ordered = OrderOpaqueArguments(arguments);
@@ -1850,15 +1852,26 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var boxesObjectReceiver = instance != null && method.ContainingType.SpecialType == SpecialType.System_Object &&
             (structSelfCall || instance.Type?.IsValueType == true);
         var call = EmitOpaqueCall(operation, method, loweredValues, block, assigned != null ? loweredValues[loweredValues.Length - 1] : null,
-            (dispatched || sourceAccessor || recordClone || boxesObjectReceiver ? null : OpaqueEffects?.Invoke(method)) ?? IrOpaqueCallEffects.All);
+            (unknownCall || boxesObjectReceiver ? null : OpaqueEffects?.Invoke(method)) ?? IrOpaqueCallEffects.All);
         ForgetOutputs(operation, call.Continuation, outputs);
         return call;
     }
 
-    private bool IsRecordClone(IMethodSymbol method)
+    private bool IsSynthesizedRecordCall(IMethodSymbol method)
     {
-        if (!method.IsImplicitlyDeclared || method.Name != "<Clone>$" || !method.Parameters.IsEmpty ||
-            method.ContainingType is not { TypeKind: TypeKind.Class, IsRecord: true } owner)
+        if (!method.IsImplicitlyDeclared || method.ContainingType is not { IsRecord: true } owner)
+        { return false; }
+        if (owner.TypeKind == TypeKind.Struct)
+        {
+            // Roslyn attaches the record declaration to Equals(T), but there is no source body.
+            // EqualityComparer<T>.Default can execute user code, so retain the full call effects.
+            return method is { MethodKind: MethodKind.Ordinary, IsReadOnly: true, Name: nameof(object.Equals),
+                ReturnType.SpecialType: SpecialType.System_Boolean, Parameters.Length: 1 } &&
+                method.Parameters[0].RefKind == RefKind.None &&
+                SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, owner) &&
+                (IsInitializedOwnType(owner) || TypeInitializationFree?.Invoke(owner) == true);
+        }
+        if (owner.TypeKind != TypeKind.Class || method.Name != "<Clone>$" || !method.Parameters.IsEmpty)
         { return false; }
         for (var type = owner; type is { IsRecord: true }; type = type.BaseType)
         {
