@@ -305,6 +305,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             if (_context.IsSpecificationOperation(expression) ||
                 _context.Target.MethodKind == MethodKind.Constructor && CSharpOperationSemantics.IsObjectConstructorCall(expression) ||
                 skipEntryGuards && (IsEntryStringCapture(operation) ||
+                    operation is IFlowCaptureOperation { Value: var entryCapture } && IsEntryInput(entryCapture) ||
                     operation is IExpressionStatementOperation { Operation: IInvocationOperation guard } && IsEntryNullGuard(guard)) ||
                 expression is ISimpleAssignmentOperation { IsRef: false } assignment && IsEntryStore(assignment, skipEntryGuards))
             { continue; }
@@ -437,9 +438,18 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     // operation cannot establish initialization on another path or at a join.
     private ImmutableArray<IOperation> GuardedInitializations(ControlFlowGraph graph, IOperation? leading)
     {
-        if (leading == null || _context.Target.IsAsync ||
+        if (_context.Target.IsAsync ||
             _context.Target.MethodKind is not (MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation) ||
             graph.Blocks[0].FallThroughSuccessor?.Destination is not { } first)
+        { return []; }
+        // Entry stores before the first branch leave no leading operation in
+        // the first block. Seed the prefix from that fallthrough block when
+        // nothing observable precedes the branch the traversal then checks.
+        var entryOnlyFallthrough = leading == null && first.ConditionKind == ControlFlowConditionKind.None &&
+            first.BranchValue == null && FirstObservation(first, skipEntryGuards: true) == null &&
+            _calls?.UnknownInitializerCalls == true && IsRootBody() &&
+            !CSharpOperationSemantics.HasSynchronizedEntry(_context.Target);
+        if (leading == null && !entryOnlyFallthrough)
         { return []; }
 
         // A conditional access captures its receiver before testing it for null.
@@ -453,13 +463,22 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         // callee type's initializer, so a later this/base call can still take it.
         var benignStore = !_context.Target.IsStatic && leading is ISimpleAssignmentOperation benign &&
             IsEntryStore(benign, guarded: true);
-
         // A switch governing value is likewise captured from an entry input
         // before any comparison can observe an initializer.
         CaptureId? entryCapture = leading is IFlowCaptureOperation entry && IsEntryInput(entry.Value)
             ? entry.Id : null;
         var capturedEntry = receiver ?? entryCapture;
-        if (capturedEntry == null && !benignStore && !IsEntryGuard(first, leading) && !IsEntryStringCapture(leading) &&
+        // A switch discriminant is captured once before the case tests. Resolve
+        // those references to their definitions so a test on an entry value is
+        // recognized below even though the capture reference itself is not one.
+        var captureValues = new Dictionary<CaptureId, IOperation>();
+        foreach (var block in graph.Blocks)
+        {
+            foreach (var captured in block.Operations.OfType<IFlowCaptureOperation>())
+            { captureValues[captured.Id] = captured.Value; }
+        }
+
+        if (!entryOnlyFallthrough && capturedEntry == null && !benignStore && !IsEntryGuard(first, leading!) && !IsEntryStringCapture(leading!) &&
             leading is not IInvocationOperation { Parent: IExpressionStatementOperation })
         { return []; }
 
@@ -519,7 +538,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     // and a split whose every path first observes the same type
                     // establishes initialization on each arm and at the join.
                     (!call.TargetMethod.IsStatic || pending.Count == 1 && pending.Contains(block) ||
-                        TryCoverNullableBranch(first, leading, block, call) ||
+                        TryCoverNullableBranch(first, leading!, block, call) ||
                         TryCoverBranchCalls(first, call.TargetMethod.ContainingType)))
                 {
                     guarded.Add(call);
@@ -564,7 +583,28 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                         CSharpOperationSemantics.IsStringNullOrEmptyCall(call.TargetMethod) && IsEntryInput(call.Arguments[0].Value) ||
                     operation is IIsPatternOperation pattern &&
                         RoslynTotalExpressionLowerer.NullPatternPolarity(pattern.Pattern) != null && IsEntryInput(pattern.Value) ||
-                    IsNullableEntryGuard(operation));
+                    IsNullableEntryGuard(operation) ||
+                    operation is ISwitchOperation switchOperation && ResolvesToEntryInput(switchOperation.Value) ||
+                    operation is IBinaryOperation
+                    {
+                        OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals, OperatorMethod: null
+                    } equality && ResolvesToEntryInput(equality.LeftOperand) &&
+                        ResolvesToEntryInput(equality.RightOperand) ||
+                    operation is IIsPatternOperation capturedPattern &&
+                        capturedPattern.Pattern is IConstantPatternOperation or IDiscardPatternOperation &&
+                        ResolvesToEntryInput(capturedPattern.Value));
+        }
+
+        bool ResolvesToEntryInput(IOperation value)
+        {
+            var depth = 0;
+            while (value is IFlowCaptureReferenceOperation captureReference && depth++ < 8)
+            {
+                if (!captureValues.TryGetValue(captureReference.Id, out var definition))
+                { return false; }
+                value = definition;
+            }
+            return IsEntryInput(value);
         }
 
         // Every path from the entry split must reach a static call to the
