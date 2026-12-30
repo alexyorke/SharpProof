@@ -375,12 +375,26 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             MethodKind: MethodKind.PropertyGet, IsReadOnly: true, IsStatic: false, Parameters.IsEmpty: true,
             ReturnsByRef: false, ReturnsByRefReadonly: false, ContainingType: { TypeKind: TypeKind.Struct, IsRefLikeType: false },
             AssociatedSymbol: IPropertySymbol property, ReturnType: INamedTypeSymbol result
-        } && instance is IParameterReferenceOperation { Parameter: { RefKind: RefKind.None, ScopedKind: ScopedKind.None } } source &&
-            SymbolEqualityComparer.Default.Equals(source.Parameter.ContainingSymbol, Root) &&
+        } && IsCallerSpanSource(property, instance) &&
             CSharpOperationSemantics.IsOpaqueDomain(getter.ContainingType) && !CSharpOperationSemantics.IsModeledStruct(getter.ContainingType) &&
             CSharpOperationSemantics.IsBoundFrameworkType(result, "System.ReadOnlySpan`1", _compilation) &&
             !getter.GetAttributes().Any(static a => a.AttributeClass?.Name == "UnscopedRefAttribute") &&
             !property.GetAttributes().Any(static a => a.AttributeClass?.Name == "UnscopedRefAttribute");
+    }
+
+    private bool IsCallerSpanSource(IPropertySymbol property, IOperation? instance)
+    {
+        // A by-value foreach item of ReadOnlyMemory<T> cannot borrow the iteration slot.
+        // Its framework Span getter views the backing memory, even when the item is a copy.
+        return instance switch
+        {
+            IParameterReferenceOperation { Parameter: { RefKind: RefKind.None, ScopedKind: ScopedKind.None } source } =>
+                SymbolEqualityComparer.Default.Equals(source.ContainingSymbol, Root),
+            ILocalReferenceOperation { Local: { IsForEach: true, RefKind: RefKind.None, ScopedKind: ScopedKind.None } item } =>
+                SymbolEqualityComparer.Default.Equals(item.ContainingSymbol, Root) && property.Name == "Span" &&
+                CSharpOperationSemantics.IsBoundFrameworkType(property.ContainingType, "System.ReadOnlyMemory`1", _compilation),
+            _ => false
+        };
     }
 
     internal static bool IsOmittedNullArray(IParameterSymbol parameter, IArgumentOperation? argument)
