@@ -91,6 +91,7 @@ public sealed class RefOutSourceCallSoundnessTests
                 private static readonly int s_seed = System.Environment.ProcessorCount;
                 public static bool TryParse(string text, out int value) { value = s_seed; return text != null; }
                 public static void Step(ref int value) { value += s_seed; }
+                public static int ReadIn(in int value) => value + s_seed;
             }
             public static class C
             {
@@ -99,6 +100,19 @@ public sealed class RefOutSourceCallSoundnessTests
                     Contract.Ensures(Contract.Result<int>() == 1);
                     _ = Parser.TryParse(s, out _);
                     return 1;
+                }
+                public static int LeadingComputed(int input)
+                {
+                    Contract.Ensures(Contract.Result<int>() == input);
+                    int n = input + 1;
+                    Parser.Step(ref n);
+                    return input;
+                }
+                public static int LeadingWrapped(int input)
+                {
+                    Contract.Ensures(Contract.Result<int>() == input);
+                    _ = input + Parser.ReadIn(in input);
+                    return input;
                 }
                 public static int LeadingForgetsRef()
                 {
@@ -133,6 +147,15 @@ public sealed class RefOutSourceCallSoundnessTests
             response.ClaimResults.Single(item => item.ClaimId == provenClaim.ClaimId).Outcome,
             Is.EqualTo(WorkerClaimOutcome.Proven)
         );
+
+        foreach (var name in new[] { "LeadingComputed", "LeadingWrapped" })
+        {
+            var claim = response.Manifest.Claims.Single(item =>
+                item.CallableId.Contains("C." + name, StringComparison.Ordinal) && item.Kind == WorkerClaimKind.Postcondition
+            );
+            var result = response.ClaimResults.Single(item => item.ClaimId == claim.ClaimId);
+            Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), name + ": " + result.Reason);
+        }
 
         var forgetsClaim = response.Manifest.Claims.Single(static item =>
             item.CallableId.Contains("C.LeadingForgetsRef", StringComparison.Ordinal) && item.Kind == WorkerClaimKind.Postcondition
