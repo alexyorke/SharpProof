@@ -748,7 +748,7 @@ internal sealed partial class TotalLoweringContext
 
     private bool _ownerCapturedStorageComputed;
     private ImmutableArray<ISymbol> _ownerCapturedStorage;
-    private HashSet<ISymbol>? _capturedScalarStorage;
+    private HashSet<ISymbol>? _capturedValueStorage;
 
     internal ImmutableArray<ISymbol> OwnerCapturedStorage(Action? spend, TotalSourceCallSession? calls = null)
     {
@@ -760,8 +760,8 @@ internal sealed partial class TotalLoweringContext
             if (!_ownerCapturedStorage.IsDefault)
             {
                 _hasCapturedString |= _ownerCapturedStorage.Any(IsStringStorage);
-                _capturedScalarStorage = new HashSet<ISymbol>(_ownerCapturedStorage.Where(static symbol => CSharpOperationSemantics.IsScalar(
-                    symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type)), SymbolEqualityComparer.Default);
+                _capturedValueStorage = new HashSet<ISymbol>(_ownerCapturedStorage.Where(SourceBodyGraphs.IsScalarCapture),
+                    SymbolEqualityComparer.Default);
             }
             _ownerCapturedStorageComputed = true;
         }
@@ -782,17 +782,25 @@ internal sealed partial class TotalLoweringContext
             Target, watched, storage, Compilation, spend, default);
     }
 
-    internal bool HasCapturedScalarStorage(ISymbol symbol)
+    internal bool TryTrackOpaqueLocalCaptures(ImmutableArray<ISymbol> captures)
     {
-        symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
-        var type = symbol switch { ILocalSymbol local => local.Type, IParameterSymbol parameter => parameter.Type, _ => null };
-        return CSharpOperationSemantics.IsScalar(type) &&
-            (_capturedScalarStorage?.Contains(symbol) == true ||
-                CaptureOwner?.HasCapturedScalarStorage(symbol) == true);
+        if (_capturedValueStorage == null || !captures.All(symbol => _capturedValueStorage.Contains(symbol) ||
+            AnonymousFunctionCreation.IsForgettableStruct(symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type)))
+        { return false; }
+
+        // An opaque local can replace a captured struct or pass a callback that writes it later.
+        // Invalidate the whole cell at calls, preserving independent value copies.
+        _capturedValueStorage.UnionWith(captures);
+        return true;
+    }
+
+    private bool HasCapturedValueStorage(ISymbol symbol)
+    {
+        return _capturedValueStorage?.Contains(symbol) == true || CaptureOwner?.HasCapturedValueStorage(symbol) == true;
     }
 
     internal bool HasAnyForgottenCells =>
-        !CaptureInputs.IsEmpty || _hasCapturedString || _capturedScalarStorage is { Count: > 0 } ||
+        !CaptureInputs.IsEmpty || _hasCapturedString || _capturedValueStorage is { Count: > 0 } ||
         _forgottenReferences is { Count: > 0 } || HasEscapedAddresses ||
         CaptureOwner?.HasAnyForgottenCells == true;
 

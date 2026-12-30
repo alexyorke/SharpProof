@@ -1483,13 +1483,17 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Read() { int Nested() => ++x; return Nested(); } int Other() => a.Length; return Read();", false)]
     [TestCase("int Read() { a = null; return 1; } return Read();", false)]
     [TestCase("int Read() { System.Func<int> get = () => a.Length; return get(); } return Read();", false)]
-    public async Task AnOpaqueLocalCallRequiresAnInventoryOfOnlyScalarCells(string body, bool admitted)
+    [TestCase("Counter c = default; int Read() { c.Value++; return c.Value; } return Read();", true)]
+    [TestCase("Counter c = default; int Read() { c = default; return x; } return Read();", true)]
+    [TestCase("Box box = default; int Read() { box.Value = null; return x; } return Read();", false)]
+    public async Task AnOpaqueLocalCallRequiresTrackableValueCells(string body, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(body);
 
         using var subject = TypedProgramSubject.Create(
             "int Target() => 0;",
-            "public class B { public int N; public int Run(int x, int[] a) { " + body + " } }"
+            "public struct Counter { public int Value; } public struct Box { public object Value; } "
+                + "public class B { public int N; public int Run(int x, int[] a) { " + body + " } }"
         );
         var lowered = await LowerMemberAsync(subject);
 
