@@ -188,9 +188,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     }
 
     // A branch on entry values cannot observe an implicit initializer. Keep
-    // its call on the path that reads the property, and never assume that a
-    // guarded read initialized the owner on another path or at a later join.
-    private ImmutableArray<IPropertyReferenceOperation> GuardedStaticReads(ControlFlowGraph graph, IOperation? leading)
+    // the effects on the path that reaches the first read or call. A guarded
+    // operation cannot establish initialization on another path or at a join.
+    private ImmutableArray<IOperation> GuardedInitializations(ControlFlowGraph graph, IOperation? leading)
     {
         if (leading == null || _context.Target.IsAsync ||
             _context.Target.MethodKind is not (MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation) ||
@@ -199,7 +199,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { return []; }
 
         var prefix = new HashSet<BasicBlock> { graph.Blocks[0] };
-        var reads = ImmutableArray.CreateBuilder<IPropertyReferenceOperation>();
+        var guarded = ImmutableArray.CreateBuilder<IOperation>();
         foreach (var block in graph.Blocks)
         {
             if (!block.IsReachable || block.Predecessors.IsEmpty || !IsUnprotectedRegion(block.EnclosingRegion) ||
@@ -210,11 +210,22 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             var operation = FirstObservation(block, skipNullGuards: true);
             if (operation == null || IsEntryGuard(block, operation))
             { prefix.Add(block); }
-            else if (operation != leading && LeadingInitialization(operation) is IPropertyReferenceOperation { Property.IsStatic: true } property &&
-                _calls?.CanTakeLeadingInitializer(property.Property.ContainingType) == true)
-            { reads.Add(property); }
+            else if (operation != leading && LeadingInitialization(operation) is { } candidate)
+            {
+                if (candidate is IPropertyReferenceOperation { Property.IsStatic: true } property &&
+                    _calls?.CanTakeLeadingInitializer(property.Property.ContainingType) == true)
+                { guarded.Add(property); }
+                else if (candidate is IInvocationOperation
+                    {
+                        IsVirtual: false,
+                        TargetMethod: { IsStatic: false, IsAsync: false, MethodKind: MethodKind.Ordinary,
+                            ContainingType.TypeKind: TypeKind.Class }
+                    } call && _emission?.IsElided(call) == false &&
+                    _calls?.MayRunLeadingCallInitializer(call.TargetMethod.ContainingType) == true)
+                { guarded.Add(call); }
+            }
         }
-        return reads.ToImmutable();
+        return guarded.ToImmutable();
 
         static bool IsEntryGuard(BasicBlock block, IOperation operation)
         {
@@ -823,7 +834,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
             UnknownStaticInitializer = type => _calls?.TryTakeUnknownInitializer(type),
             LeadingInitialization = _context.Target.IsAsync ? null : LeadingInitialization(leading),
-            GuardedStaticReads = GuardedStaticReads(graph, leading),
+            GuardedInitializations = GuardedInitializations(graph, leading),
             AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
             RootBody = IsRootBody,
             InConstructionInitializer = InConstructionInitializer,
@@ -1278,6 +1289,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 when _context.IsStoreTargetCapture(staticFieldCapture.Id) &&
                     (CSharpOperationSemantics.IsSupportedFieldWrite(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true) ||
                         _expressions.IsInitializedStaticWrite(staticField.Field, simpleAssignment: true) ||
+                        _expressions.IsThreadStaticCoalescingStore(staticField) ||
                         (_calls?.MayRunUnknownInitializer(staticField.Field.ContainingType) == true ||
                             staticField == _expressions.LeadingInitialization && _calls?.CanTakeLeadingInitializer(staticField.Field.ContainingType) == true) &&
                             CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true) ||

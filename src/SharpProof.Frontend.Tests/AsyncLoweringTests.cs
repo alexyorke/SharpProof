@@ -933,10 +933,10 @@ public sealed class AsyncLoweringTests
     [TestCase("Derived", "object", true)]
     [TestCase("(Derived Item, bool Enabled)", "(Base Data, bool Active)", true)]
     [TestCase("(Derived Item, bool Enabled)", "(Derived Data, bool Active)", true)]
-    [TestCase("(Converted Item, bool Enabled)", "(Base Data, bool Active)", false)]
-    [TestCase("Converted", "Base", false)]
+    [TestCase("(Converted Item, bool Enabled)", "(Base Data, bool Active)", true)]
+    [TestCase("Converted", "Base", true)]
     [TestCase("int", "object", true)]
-    public void TupleElementConversionsPreserveAwaitAndRequireBuiltInWidening(string input, string output, bool admitted)
+    public void TupleElementConversionsPreserveAwaitAndOperatorEffects(string input, string output, bool admitted)
     {
         using var subject = TypedProgramSubject.Create(
             "async System.Threading.Tasks.Task<(" + output + " Item, string Error)> Target(System.Threading.Tasks.Task<("
@@ -959,6 +959,11 @@ public sealed class AsyncLoweringTests
         {
             var members = OpaqueMembers(subject, lowering);
             Assert.That(members.Count(static name => name == "await"), Is.EqualTo(1));
+            if (input.Contains("Converted", StringComparison.Ordinal))
+            {
+                var conversion = members.Single(static name => name.Contains("op_Implicit", StringComparison.Ordinal));
+                Assert.That(members.IndexOf("await"), Is.LessThan(members.IndexOf(conversion)));
+            }
             if (input == "int")
             {
                 Assert.That(members, Does.Contain("boxing"));

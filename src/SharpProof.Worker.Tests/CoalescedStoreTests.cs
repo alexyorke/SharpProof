@@ -113,6 +113,10 @@ public sealed class CoalescedStoreTests
     [TestCase(
         "public object? O { get; set; } public object M(object x) { Contract.Requires(x != null); Contract.Ensures(Contract.Result<object>() != null); O ??= x; return O!; }"
     )]
+    [TestCase(
+        "[System.ThreadStatic] static object slot; static int seed = System.Environment.TickCount; "
+            + "public static object M(object value) { Contract.Requires(value != null); Contract.Ensures(Contract.Result<object>() != null); return slot ??= value; }"
+    )]
     public async Task ACoalescedStoreStoresOnlyWhenTheTargetWasNull(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -160,6 +164,14 @@ public sealed class CoalescedStoreTests
     [TestCase("[DoesNotThrow] public void M(Box b, object x) { b.F ??= x; }")]
     [TestCase(
         "public bool M(Box a, Box c, object x) { Contract.Requires(a != null && c != null && a != c && x != null && a.O == null && c.O == null); Contract.Ensures(Contract.Result<bool>()); var p = a; p.O ??= ((p = c) != null ? x : x); return c.O == x; }"
+    )]
+    [TestCase(
+        "[System.ThreadStatic] static object slot; static int seed = System.Environment.TickCount; "
+            + "public static object M(object value) { Contract.Ensures(Contract.Result<object>() == value); return slot ??= value; }"
+    )]
+    [TestCase(
+        "[System.ThreadStatic] static object slot; static int seed = System.Environment.TickCount; "
+            + "[EnforcePure] public static object M(object value) => slot ??= value;"
     )]
     public async Task ACoalescedStoreIsNotMoreThanItIs(string member)
     {

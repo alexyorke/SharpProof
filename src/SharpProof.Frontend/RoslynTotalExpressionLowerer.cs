@@ -28,11 +28,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     internal Func<INamedTypeSymbol, bool>? TypeInitializationFree { get; init; }
     internal Func<INamedTypeSymbol, IMethodSymbol?>? UnknownStaticInitializer { get; init; }
     internal IOperation? LeadingInitialization { get; set; }
-    internal ImmutableArray<IPropertyReferenceOperation> GuardedStaticReads { get; init; } = [];
-    internal bool IsLeadingStaticRead(IMemberReferenceOperation operation)
+    internal ImmutableArray<IOperation> GuardedInitializations { get; init; } = [];
+    internal bool IsLeadingInitialization(IOperation operation)
     {
-        return operation == LeadingInitialization ||
-            operation is IPropertyReferenceOperation property && GuardedStaticReads.Contains(property);
+        return operation == LeadingInitialization || GuardedInitializations.Contains(operation);
     }
     internal IFieldSymbol? UnorderedInitializerReceiver { get; set; }
     private INamedTypeSymbol? _initializedAtEntry;
@@ -1022,6 +1021,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 var initialized = EmitOpaqueCall(operation, initializer, [], block, null, IrOpaqueCallEffects.All);
                 return FieldRead(operation, capturedRead.Field, capturedRead.Instance, initialized.Continuation, depth, captured: true);
             }
+            // Capturing the location did not create a value. A missing initializer
+            // must never fall through to the ordinary value-capture path.
+            if (IsThreadStaticCoalescingStore(capturedRead))
+            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
         }
         if (depth < 256 && _context.CapturedProperty(operation) is { } capturedPropertyRead)
         { return LowerBodyValue(capturedPropertyRead, block, depth + 1); }
@@ -1036,6 +1039,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 CSharpOperationSemantics.IsConstructorReadOnlyStore(
                     BoundField(capturedTarget.Field), capturedTarget.Instance, _context.Target, _context.Target.ContainingAssembly) ||
                 IsInitializedStaticWrite(capturedTarget.Field, simpleAssignment: true) ||
+                IsThreadStaticCoalescingStore(capturedTarget) ||
                 MayWriteUnknownInitializedStatic(capturedTarget.Field, simpleAssignment: true) ||
                 MayWriteLeadingStatic(capturedTarget, capturedTarget.Field, simpleAssignment: true)))
         { return FieldWrite(capturedStore, capturedTarget, block, depth, captured: true); }
@@ -2930,7 +2934,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             return FieldRead(operation, field, null, block, depth);
         }
         var initializer = operation is IFieldReferenceOperation ? UnknownStaticInitializer?.Invoke(owner) : null;
-        if (initializer == null && IsLeadingStaticRead(operation))
+        if (initializer == null && IsLeadingInitialization(operation))
         {
             initializer = Calls?.TryTakeLeadingInitializer(owner);
             if (initializer != null && operation == LeadingInitialization)
@@ -3166,6 +3170,23 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (property.SetMethod == null || property.SetMethod.GetAttributes().IsEmpty);
     }
 
+    // The CFG captures the location, reads it once, then assigns only on
+    // the null branch. The read has already checked type initialization.
+    internal bool IsThreadStaticCoalescingStore(IFieldReferenceOperation target)
+    {
+        target = RepositoryParameterGuard.NotNull(target, nameof(target));
+        var field = target.Field;
+        if (!AllowOpaqueCalls || ShadowCallSkeleton || field.IsReadOnly ||
+            !CSharpOperationSemantics.IsThreadStaticValueRead(field, _context.Target.ContainingAssembly))
+        { return false; }
+        var syntax = target.Syntax;
+        while (syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax parenthesized)
+        { syntax = parenthesized; }
+        return syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax assignment &&
+            assignment.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression &&
+            assignment.Left == syntax;
+    }
+
     private bool MayWriteLeadingStatic(IOperation? access, IFieldSymbol field, bool simpleAssignment = false)
     {
         field = BoundField(field);
@@ -3343,6 +3364,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return right; }
         var storeBlock = right.Continuation;
         if (field.IsStatic && !ShadowCallSkeleton && !IsInitializedOwnType(field.ContainingType) &&
+            !(captured && targetAccess is IFieldReferenceOperation target && IsThreadStaticCoalescingStore(target)) &&
             !IsInitializedAtEntry(field.ContainingType) &&
             !CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field), _context.Target.ContainingAssembly, simpleAssignment: true) &&
             !IsInitializedStaticWrite(field, simpleAssignment: true))
