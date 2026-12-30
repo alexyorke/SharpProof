@@ -244,9 +244,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                         TargetMethod: { IsAsync: false, MethodKind: MethodKind.Ordinary,
                             ContainingType.TypeKind: TypeKind.Class }
                     } call && _emission?.IsElided(call) == false &&
-                    // A static call can cover the initializer only once all entry paths have joined.
-                    (!call.TargetMethod.IsStatic || pending.Count == 1 && pending.Contains(block)) &&
-                    _calls?.MayRunLeadingCallInitializer(call.TargetMethod.ContainingType) == true)
+                    _calls?.MayRunLeadingCallInitializer(call.TargetMethod.ContainingType) == true &&
+                    (!call.TargetMethod.IsStatic || pending.Count == 1 && pending.Contains(block) ||
+                        TryCoverNullableBranch(first, leading, block, call)))
                 { guarded.Add(call); }
             }
         }
@@ -259,8 +259,60 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     operation is IInvocationOperation { Arguments.Length: 1 } call && call.Arguments[0].InConversion.IsIdentity &&
                         CSharpOperationSemantics.IsStringNullOrEmptyCall(call.TargetMethod) && IsEntryInput(call.Arguments[0].Value) ||
                     operation is IIsPatternOperation pattern &&
-                        RoslynTotalExpressionLowerer.NullPatternPolarity(pattern.Pattern) != null && IsEntryInput(pattern.Value));
+                        RoslynTotalExpressionLowerer.NullPatternPolarity(pattern.Pattern) != null && IsEntryInput(pattern.Value) ||
+                    IsNullableEntryGuard(operation));
         }
+    }
+
+    private static bool IsNullableEntryGuard(IOperation operation)
+    {
+        return operation is IPropertyReferenceOperation
+        {
+            Property: { Name: "HasValue", ContainingType.OriginalDefinition.SpecialType: SpecialType.System_Nullable_T },
+            Instance: IParameterReferenceOperation { Parameter.RefKind: RefKind.None }
+        };
+    }
+
+    private (IOperation Guard, INamedTypeSymbol Owner)? _nullableInitializer;
+
+    // The value arm can observe an eager initializer in the caller's own helper.
+    // Cover that possibility before the split, without marking the owner initialized
+    // on either arm. A plain return or a prior observation still blocks the call.
+    private bool TryCoverNullableBranch(BasicBlock first, IOperation guard, BasicBlock block, IInvocationOperation call)
+    {
+        if (_regionGraph != null || _frame != null || _preserveSourceCall != null ||
+            _context.Target.MethodKind != MethodKind.Ordinary || !IsNullableEntryGuard(guard) ||
+            guard is not IPropertyReferenceOperation { Instance: IParameterReferenceOperation input } ||
+            first.BranchValue != guard || !block.Operations.IsEmpty ||
+            block.FallThroughSuccessor?.Semantics != ControlFlowBranchSemantics.Return ||
+            block.BranchValue is not IInvocationOperation || _calls is not { } calls)
+        { return false; }
+
+        var whenTrue = first.ConditionKind == ControlFlowConditionKind.WhenTrue;
+        var absent = whenTrue ? first.FallThroughSuccessor : first.ConditionalSuccessor;
+        var present = whenTrue ? first.ConditionalSuccessor : first.FallThroughSuccessor;
+        if (absent?.Destination != block || present?.Destination is not { } sibling ||
+            !sibling.IsReachable || sibling.Predecessors.Length != 1 || !IsUnprotectedRegion(sibling.EnclosingRegion) ||
+            !sibling.Operations.IsEmpty || sibling.FallThroughSuccessor?.Semantics != ControlFlowBranchSemantics.Return ||
+            sibling.BranchValue is not IInvocationOperation
+            {
+                TargetMethod: { IsStatic: true, MethodKind: MethodKind.Ordinary, IsAsync: false, IsExtern: false }
+            } own || _emission?.IsElided(own) != false ||
+            !SymbolEqualityComparer.Default.Equals(own.TargetMethod.ContainingType, _context.Target.ContainingType) ||
+            !own.Arguments.All(argument => argument.Parameter?.RefKind == RefKind.None && argument.InConversion.IsIdentity &&
+                (IsEntryInput(argument.Value) || argument.Value is IPropertyReferenceOperation
+                {
+                    Property: { Name: "Value", ContainingType.OriginalDefinition.SpecialType: SpecialType.System_Nullable_T },
+                    Instance: IParameterReferenceOperation value
+                } && SymbolEqualityComparer.Default.Equals(value.Parameter, input.Parameter))))
+        { return false; }
+
+        var owner = call.TargetMethod.ContainingType;
+        if (SymbolEqualityComparer.Default.Equals(owner, _context.Target.ContainingType) ||
+            !calls.CanTakeLeadingInitializer(owner) || calls.HasNoTypeInitialization(owner))
+        { return false; }
+        _nullableInitializer = (guard, owner);
+        return true;
     }
 
     // A directly awaited opaque call can include the initializer's effects
@@ -498,6 +550,10 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             _context.Target.MethodKind != MethodKind.Ordinary || _context.Target.IsAsync ||
             _context.Compilation is not { } compilation)
         { return entry; }
+        if (_nullableInitializer is { } nullable && _calls.TryTakeLeadingInitializer(nullable.Owner) is { } eager)
+        {
+            return _expressions.EmitOpaqueCall(nullable.Guard, eager, [], entry, null, IrOpaqueCallEffects.All).Continuation;
+        }
         var returned = SingleExpression(operation);
         IInvocationOperation? leading = returned as IInvocationOperation;
         IInvocationOperation? alternate = null;
