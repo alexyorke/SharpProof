@@ -884,7 +884,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return immutableStatic; }
         if (depth < 256 && !ShadowCallSkeleton &&
             operation is IPropertyReferenceOperation { Property.IsStatic: true, Arguments.Length: 0 } initializedProperty &&
-            InitializedGetterField(initializedProperty) is { } initializedBacking &&
+            (InitializedGetterField(initializedProperty) ?? ThreadStaticGetterField(initializedProperty)) is { } initializedBacking &&
             TryReadInitializedField(initializedProperty, initializedBacking, block, depth) is { } propertyValue)
         { return propertyValue; }
         if (depth < 256 && operation is IPropertyReferenceOperation { Instance: IUtf8StringOperation literal } literalRead &&
@@ -2979,6 +2979,18 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         return BodyGetterField(property) == null
             ? CSharpOperationSemantics.GetterField(property.Property, admits: CSharpOperationSemantics.IsStaticFieldReadAfterInitialization)
+            : null;
+    }
+
+    // A [ThreadStatic] field read is admitted as a value use of per-thread
+    // storage (see the static field path in TryLowerStorageAndOperator).
+    // A static property whose getter returns only such a field, or whose
+    // auto-property backing field is one, shares that admission.
+    private IFieldSymbol? ThreadStaticGetterField(IPropertyReferenceOperation property)
+    {
+        return BodyGetterField(property) == null && AllowOpaqueCalls && IsValueUse(property)
+            ? CSharpOperationSemantics.GetterField(property.Property,
+                admits: field => CSharpOperationSemantics.IsThreadStaticValueRead(field, _context.Target.ContainingAssembly))
             : null;
     }
 

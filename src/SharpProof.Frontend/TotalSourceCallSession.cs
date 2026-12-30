@@ -1977,7 +1977,11 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     { continue; }
                     if (member is IFieldSymbol perThread && CSharpOperationSemantics.HasThreadStaticAttribute(perThread) ||
                         member is IPropertySymbol { SetMethod: not null } &&
-                            member.GetAttributes().Any(static attribute => attribute.AttributeClass is { Name: "ThreadStaticAttribute" }))
+                            member.GetAttributes().Any(static attribute => attribute.AttributeClass is { Name: "ThreadStaticAttribute" }) ||
+                        member is IPropertySymbol staticProperty && staticProperty.IsStatic &&
+                            (CSharpOperationSemantics.StaticGetOnlyAutoPropertyField(staticProperty) ??
+                                CSharpOperationSemantics.SetterField(staticProperty)) is { } backing &&
+                            CSharpOperationSemantics.HasThreadStaticAttribute(backing))
                     { SourceInitializationEffectsComplete = false; }
                     else if (member is IFieldSymbol { IsReadOnly: false } or IPropertySymbol { SetMethod: not null })
                     { _allocatingInitialization.Add(type); }
