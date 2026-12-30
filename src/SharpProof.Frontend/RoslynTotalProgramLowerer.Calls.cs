@@ -1707,8 +1707,11 @@ internal sealed partial class RoslynTotalProgramLowerer
                     ReferenceEquals(invocation, _leadingVirtualArgumentCall) || ReferenceEquals(invocation, _leadingReceiverCall?.Call) ||
                     instance is IObjectCreationOperation temporary && CanInitializeTemporaryStruct(temporary))) ||
                 unexpanded && ReferenceEquals(invocation, _leadingRefCall) && OutsideProtectedRegions()) &&
-            !IsWithinCallerTypeInitialization(method.ContainingType) &&
-            _calls?.MayRunLeadingCallInitializer(method.ContainingType) == true;
+            _calls?.MayRunLeadingCallInitializer(method.ContainingType) == true &&
+            (!IsWithinCallerTypeInitialization(method.ContainingType) ||
+                method is { MethodKind: MethodKind.Ordinary, IsStatic: true, IsGenericMethod: true, ContainingType.TypeKind: TypeKind.Class } &&
+                SymbolEqualityComparer.Default.Equals(method.ContainingType, _context.Target.ContainingType.ContainingType) &&
+                _calls.CanTakeLeadingInitializer(method.ContainingType) && _calls.ReadsOwnStaticStorageWithoutRecursion(method));
         var initializedOwner = _initializedCallOwner ?? _expressions.InitializedAtEntry;
         // A nested struct without a constructor can be reached through the
         // caller's initialized type. Its getter still has to lower normally.

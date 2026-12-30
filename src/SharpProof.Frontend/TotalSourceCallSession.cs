@@ -92,6 +92,34 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             HasImplicitStaticInitializer(type);
     }
 
+    // A nested caller can reach an enclosing generic helper before its
+    // initializer runs. Keep the whole call opaque when its body observes
+    // the owner's storage after work that cannot be moved to entry.
+    internal bool ReadsOwnStaticStorageWithoutRecursion(IMethodSymbol method)
+    {
+        if (method.DeclaringSyntaxReferences.Length != 1 || IsActive(method))
+        { return false; }
+        var syntax = method.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
+        if (!_compilation.ContainsSyntaxTree(syntax.SyntaxTree))
+        { return false; }
+        var model = CompilationModelProvider.GetSemanticModel(_compilation, syntax.SyntaxTree);
+        if (model.GetOperation(syntax, cancellationToken) is not IMethodBodyOperation body)
+        { return false; }
+        var readsStorage = false;
+        foreach (var operation in body.Descendants())
+        {
+            if (!Spend() || operation is IInvocationOperation call &&
+                (SymbolEqualityComparer.Default.Equals(call.TargetMethod.OriginalDefinition, method.OriginalDefinition) ||
+                    IsActive(call.TargetMethod)))
+            { return false; }
+            if (operation is IFieldReferenceOperation { Field: { IsStatic: true, IsConst: false } field } &&
+                SymbolEqualityComparer.Default.Equals(field.ContainingType, method.OriginalDefinition.ContainingType) &&
+                CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(field))
+            { readsStorage = true; }
+        }
+        return readsStorage;
+    }
+
     private static bool HasImplicitStaticInitializer(INamedTypeSymbol type)
     {
         for (var current = type; current != null; current = current.ContainingType)
