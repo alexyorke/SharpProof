@@ -404,9 +404,10 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         if (_calls?.UnknownInitializerCalls != true || !_expressions.AllowOpaqueCalls || !IsRootBody() ||
             CSharpOperationSemantics.HasSynchronizedEntry(_context.Target) ||
             _context.Target.MethodKind != MethodKind.Ordinary || _context.Target.IsAsync ||
-            _context.Compilation is not { } compilation || SingleExpression(operation) is not { } returned)
+            _context.Compilation is not { } compilation)
         { return entry; }
-        IInvocationOperation? leading = returned as IInvocationOperation;
+        var returned = SingleExpression(operation);
+        var leading = returned as IInvocationOperation;
         IInvocationOperation? alternate = null;
         IFieldSymbol? unorderedReceiver = null;
         if (leading is { Arguments.IsEmpty: false } outer &&
@@ -417,10 +418,15 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             { return entry; }
             leading = argument;
         }
-        if (returned is IConditionalOperation { WhenTrue: IInvocationOperation left, WhenFalse: IInvocationOperation right } choice &&
+        var firstExpression = returned is IBinaryOperation { LeftOperand: IConditionalOperation branch } ? branch : returned;
+        if (firstExpression is IConditionalOperation { WhenTrue: IInvocationOperation left, WhenFalse: IInvocationOperation right } choice &&
             EntryInput(choice.Condition) && SymbolEqualityComparer.Default.Equals(left.TargetMethod.ContainingType, right.TargetMethod.ContainingType))
         { leading = left; alternate = right; }
-        if (leading?.TargetMethod is not { IsStatic: true, ContainingType: { TypeKind: TypeKind.Class } owner } ||
+        // In a longer body, the CFG identifies the first observable evaluation.
+        // Only that call can establish initialization for subsequent instance calls.
+        if (leading == null && _expressions.LeadingInitialization is IInvocationOperation { TargetMethod.IsStatic: false } instance)
+        { leading = instance; }
+        if (leading?.TargetMethod.ContainingType is not { TypeKind: TypeKind.Class } owner ||
             owner.StaticConstructors.Length != 1 || !owner.StaticConstructors[0].IsImplicitlyDeclared ||
             SymbolEqualityComparer.Default.Equals(owner, _context.Target.ContainingType) ||
             !SelectsStorage(leading) || alternate != null && !SelectsStorage(alternate) ||
@@ -428,7 +434,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { return entry; }
         _initializedCallOwner = owner;
         _expressions.UnorderedInitializerReceiver = unorderedReceiver;
-        return _expressions.EmitOpaqueCall(returned, initializer, [], entry, null, IrOpaqueCallEffects.All).Continuation;
+        return _expressions.EmitOpaqueCall(returned ?? leading, initializer, [], entry, null, IrOpaqueCallEffects.All).Continuation;
 
         static bool AdmitReceiver(IOperation? receiver, out IFieldSymbol? unordered)
         {
@@ -452,18 +458,28 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         bool SelectsStorage(IInvocationOperation call)
         {
             var method = call.TargetMethod;
-            if (method is not { IsStatic: true, MethodKind: MethodKind.Ordinary, IsGenericMethod: false, IsAsync: false, RefKind: RefKind.None } ||
+            if (method is not { MethodKind: MethodKind.Ordinary, IsGenericMethod: false, IsAsync: false, RefKind: RefKind.None } ||
+                method.ReturnsVoid || call.IsVirtual || method.IsVirtual || method.IsOverride || method.IsAbstract || method.IsExtern ||
+                !method.IsStatic && _emission?.IsElided(call) != false ||
                 method.ContainingType.IsGenericType || method.PartialDefinitionPart != null || method.PartialImplementationPart != null ||
                 method.DeclaringSyntaxReferences.Length != 1 || CSharpOperationSemantics.HasSynchronizedEntry(method) ||
                 !method.GetAttributes().IsEmpty || call.Arguments.Any(static argument =>
                     argument.Parameter?.RefKind != RefKind.None || !argument.InConversion.IsIdentity || !EntryInput(argument.Value)))
             { return false; }
+            if (!method.IsStatic)
+            {
+                if (call.Instance == null || !AdmitReceiver(call.Instance, out var receiver) ||
+                    receiver != null && (alternate != null || unorderedReceiver != null))
+                { return false; }
+                unorderedReceiver ??= receiver;
+            }
             var syntax = method.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken);
             if (!compilation.ContainsSyntaxTree(syntax.SyntaxTree))
             { return false; }
             var model = Host.CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree);
             var value = SingleExpression(model.GetOperation(syntax, _cancellationToken));
             return ReadsOwnStorage(value) ||
+                !method.IsStatic && ReadsOwnStorage(LeadingInitialization(value)) ||
                 value is IConditionalOperation conditional && EntryInput(conditional.Condition) &&
                     ReadsOwnStorage(conditional.WhenTrue) && ReadsOwnStorage(conditional.WhenFalse);
 
