@@ -391,8 +391,6 @@ public sealed class WorkerVcReferenceTests
 
     [TestCase("int Target(int[] x, long index) { Contract.Ensures(true); return x[index]; }")]
     [TestCase("int Target(int[] x, ulong index) { Contract.Ensures(true); return x[index]; }")]
-    [TestCase("int[] Target(int[] x) { Contract.Ensures(true); return [..x, x.Length]; }")]
-    [TestCase("System.Collections.Generic.List<int> Target(int[] x) { Contract.Ensures(true); return [..x, x.Length]; }")]
     public void UnsupportedReferenceOperationsRemainUnenrolled(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -402,6 +400,26 @@ public sealed class WorkerVcReferenceTests
         );
 
         Assert.That(artifact.Callables.Single().Total, Is.Null);
+    }
+
+    [TestCase("int[]")]
+    [TestCase("System.Collections.Generic.List<int>")]
+    public async Task SpreadFollowedByLengthPreservesTheNullCheckAndOpaqueEffects(string returnType)
+    {
+        using var project = await ShadowTestProject.CreateAsync(
+            "using SharpProof.Attributes; public static class Subject { public static " + returnType +
+            " Target(int[] x) { Contract.Ensures(true); return [..x, x.Length]; } }"
+        );
+        var total = project.Snapshot.Callables.Single().Total;
+        Assert.That(total, Is.Not.Null);
+        Assert.That(total!.IsBodyAbstraction, Is.False);
+        var instructions = total.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        var spread = instructions.OfType<IrCallInstruction>().Single(call =>
+            total.Program.Factory.GetString(total.Program.Factory.GetMemberInfo(call.Member).Name)
+                .StartsWith("collection-expression:spread:", StringComparison.Ordinal));
+        Assert.That(IrOpaqueCallSite.Effects(total.Program.Factory, spread.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(instructions.OfType<IrThrowInstruction>().Select(instruction => instruction.ExceptionKind),
+            Does.Contain(IrExceptionKind.NullReference).And.Contain(IrExceptionKind.Unknown));
     }
 
     [Test]
