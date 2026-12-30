@@ -383,7 +383,8 @@ internal sealed class PassiveCallableVcPlan
             {
                 ArgumentNullException.ThrowIfNull(instruction);
                 ArgumentNullException.ThrowIfNull(receiver);
-                return CompleteExceptionResourceLock(Factory, instruction, receiver, ProbeExceptionResourceLock);
+                return CompleteExceptionResourceLock(Factory, instruction, receiver,
+                    static kind => InInvariantCulture(() => ProbeExceptionResourceLock(kind)));
             },
             AllocationObserver = allocationObserver,
             SnapshotVariables = _candidate.Parameters.Select(parameter => parameter.Old).ToImmutableHashSet(),
@@ -411,9 +412,27 @@ internal sealed class PassiveCallableVcPlan
     {
         return ObserveIntegralConvertInitialization(Factory, request, WarmIntegralConvert) ??
             ObserveDictionaryInitialization(Factory, request, WarmDefaultDictionary) ??
-            ObserveScalarExceptionInitialization(Factory, request, ProbeScalarExceptionInitialization) ??
-            ObserveExceptionInitialization(Factory, request, WarmExceptionConstructor) ??
-            ObserveExceptionResourceLock(Factory, request, ProbeExceptionResourceLock) ?? ObserveFrameworkValue(Factory, request, ReadDefaultComparer);
+            ObserveScalarExceptionInitialization(Factory, request, static kind => InInvariantCulture(() => ProbeScalarExceptionInitialization(kind))) ??
+            ObserveExceptionInitialization(Factory, request, static kind => InInvariantCulture(() => WarmExceptionConstructor(kind))) ??
+            ObserveExceptionResourceLock(Factory, request, static kind => InInvariantCulture(() => ProbeExceptionResourceLock(kind))) ??
+            ObserveFrameworkValue(Factory, request, ReadDefaultComparer);
+    }
+
+    // The model assumes the invariant culture, so observe the framework in it whatever language the machine uses.
+    // The execution context restores the previous culture without calling its members.
+    internal static T InInvariantCulture<T>(Func<T> observe)
+    {
+        ArgumentNullException.ThrowIfNull(observe);
+        if (ExecutionContext.Capture() is not { } context)
+        { return observe(); }
+        T result = default!;
+        ExecutionContext.Run(context, _ =>
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.InvariantCulture;
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+            result = observe();
+        }, null);
+        return result;
     }
 
     internal sealed record ResourceLockObservation(object? Synchronization);
