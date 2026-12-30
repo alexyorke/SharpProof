@@ -938,6 +938,19 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
     private INamedTypeSymbol? _guardedTemporaryStructOwner;
 
+    // Entry planning takes a beforefieldinit initializer only for a type that
+    // is not classification-free; the HasNoTypeInitialization check short-
+    // circuits before TryTakeLeadingInitializer's session side effects. The
+    // virtual-argument and nullable-eager sites take directly: their gates
+    // run on a different (outer/planning-time) owner, so they cannot share
+    // the gated form without changing which initializer is taken.
+    private bool TryTakeEntryInitializer(INamedTypeSymbol owner, out IMethodSymbol? initializer)
+    {
+        initializer = null;
+        return !_calls!.HasNoTypeInitialization(owner) &&
+            (initializer = _calls.TryTakeLeadingInitializer(owner)) != null;
+    }
+
     // A beforefieldinit initializer may run before an observed condition,
     // even when the branch constructing the receiver is skipped. On the
     // selected path the opaque constructor and member cover later execution.
@@ -950,7 +963,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { return entry; }
         var owner = call.TargetMethod.ContainingType;
         if (IsWithinCallerTypeInitialization(owner) || !_calls!.MayRunLeadingCallInitializer(owner) ||
-            _calls.HasNoTypeInitialization(owner) || _calls.TryTakeLeadingInitializer(owner) is not { } initializer)
+            !TryTakeEntryInitializer(owner, out var initializer))
         { return entry; }
         _guardedTemporaryStructOwner = owner;
         if (IsEntryInput(conditional.Condition))
@@ -1054,7 +1067,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             owner.StaticConstructors.Length != 1 || !owner.StaticConstructors[0].IsImplicitlyDeclared ||
             SymbolEqualityComparer.Default.Equals(owner, _context.Target.ContainingType) ||
             !SelectsStorage(leading) || alternate != null && !SelectsStorage(alternate) ||
-            _calls.HasNoTypeInitialization(owner) || _calls.TryTakeLeadingInitializer(owner) is not { } initializer)
+            !TryTakeEntryInitializer(owner, out var initializer))
         { return entry; }
         _initializedCallOwner = owner;
         _expressions.UnorderedInitializerReceiver = unorderedReceiver;
