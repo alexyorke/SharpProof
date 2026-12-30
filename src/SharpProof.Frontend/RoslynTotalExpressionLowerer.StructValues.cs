@@ -255,7 +255,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (operation is not ISimpleAssignmentOperation { IsRef: false, Target: IFieldReferenceOperation target } assignment ||
-            !IsFieldOfUnmodeledStruct(target) || Reject(operation, depth) != FrontendAbstention.None)
+            !IsFieldOfUnmodeledStruct(target, allowStructTupleElement: true) || Reject(operation, depth) != FrontendAbstention.None)
         { return null; }
         var holder = target.Instance;
         while (holder is IFieldReferenceOperation nested && IsFieldOfUnmodeledStruct(nested))
@@ -299,17 +299,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(right.Value, right.Continuation, FrontendSubsetClassification.Exact);
     }
 
-    private static bool IsFieldOfUnmodeledStruct(IFieldReferenceOperation reference)
+    private static bool IsFieldOfUnmodeledStruct(IFieldReferenceOperation reference, bool allowStructTupleElement = false)
     {
         return reference is
         {
             Instance: not null,
             Field:
             {
-                IsStatic: false, IsReadOnly: false, IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None,
-                ContainingType.IsTupleType: false
+                IsStatic: false, IsReadOnly: false, IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None
             }
-        } && CSharpOperationSemantics.IsUnmodeledStruct(reference.Field.ContainingType);
+        } && CSharpOperationSemantics.IsUnmodeledStruct(reference.Field.ContainingType) &&
+            (!reference.Field.ContainingType.IsTupleType ||
+                allowStructTupleElement && CSharpOperationSemantics.IsFrameworkTupleType(reference.Field.ContainingType) &&
+                reference.Field.Type.TypeKind == TypeKind.Struct && CSharpOperationSemantics.IsOpaqueDomain(reference.Field.Type));
     }
 
     private bool CanReplaceStructField(INamedTypeSymbol type)
