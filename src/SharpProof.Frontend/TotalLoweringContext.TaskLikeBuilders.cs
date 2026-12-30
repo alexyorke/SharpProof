@@ -40,7 +40,8 @@ internal sealed partial class TotalLoweringContext
         var starts = builder.GetMembers("Start");
         if (starts.Length != 1 || starts[0] is not IMethodSymbol
             {
-                IsStatic: false, IsExtern: false, ReturnsVoid: true, Arity: 1, Parameters.Length: 1,
+                IsStatic: false, IsExtern: false, IsVirtual: false, IsOverride: false, IsAbstract: false,
+                ReturnsVoid: true, Arity: 1, Parameters.Length: 1,
                 DeclaringSyntaxReferences.Length: 1, PartialDefinitionPart: null, PartialImplementationPart: null
             } start ||
             start.Parameters[0] is not { RefKind: RefKind.Ref } parameter ||

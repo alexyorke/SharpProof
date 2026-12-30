@@ -8,6 +8,17 @@ namespace SharpProof.Gates.Test;
 
 public sealed partial class BlockerCensusTests
 {
+    [TestCase("public static async Work M() { await System.Threading.Tasks.Task.Yield(); }")]
+    [TestCase("public static async Work<int> M(int n) => n + 1;")]
+    [TestCase("public async Work<string> M(string text) { await System.Threading.Tasks.Task.Yield(); return text; }")]
+    public void TaskLikeClassRootsLowerExactlyInCensus(string member)
+    {
+        var (compilation, declaration) = Compile(TaskLikeClassFixture.Source + "public sealed class C { " + member + " }");
+        CompilationAssert.NoErrors(compilation);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
     [TestCase(
         "public sealed class Item { } public static async System.Threading.Tasks.Task<Item> M(System.Threading.Tasks.Task<Item> t) => await t;",
         "(lowers exactly)"

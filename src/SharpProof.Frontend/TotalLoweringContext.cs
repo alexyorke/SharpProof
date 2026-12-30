@@ -177,7 +177,8 @@ internal sealed partial class TotalLoweringContext
     internal static bool IsAdmittedAsync(IMethodSymbol method, bool allowRootBuilders = false)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        if (!method.IsAsync || HasMethodBuilder(method) && !(allowRootBuilders && HasPoolingValueTaskBuilder(method)))
+        if (!method.IsAsync || HasMethodBuilder(method) && !(allowRootBuilders &&
+            (HasPoolingValueTaskBuilder(method) || IsCustomTaskLikeClass(method))))
         { return false; }
         // The state machine owns a copy of a struct receiver. At the root an
         // unmodeled copy can use the ordinary unknown-field-read rules. Inlining
@@ -195,7 +196,7 @@ internal sealed partial class TotalLoweringContext
         if (!supportedReceiver)
         { return false; }
         return method.ReturnsVoid ? allowRootBuilders && HasDefaultAsyncVoidBuilder(method)
-            : AsyncResultKind(method.ReturnType) != AsyncReturnKind.None;
+            : AsyncResultKind(method.ReturnType) != AsyncReturnKind.None || allowRootBuilders && IsCustomTaskLikeClass(method);
     }
 
     internal static bool HasPoolingValueTaskBuilder(IMethodSymbol method)
@@ -297,6 +298,8 @@ internal sealed partial class TotalLoweringContext
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         if (method.IsAsync && AsyncResultKind(method.ReturnType) is var kind && kind != AsyncReturnKind.None)
         { return kind == AsyncReturnKind.Value ? ((INamedTypeSymbol)method.ReturnType).TypeArguments[0] : null; }
+        if (method.IsAsync && IsCustomTaskLikeClass(method) && method.ReturnType is INamedTypeSymbol task)
+        { return task.Arity == 0 ? null : task.TypeArguments[0]; }
         return method.ReturnsVoid ? null : method.ReturnType;
     }
 
