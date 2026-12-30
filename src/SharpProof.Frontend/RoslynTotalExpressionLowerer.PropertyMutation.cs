@@ -12,13 +12,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (access is not IPropertyReferenceOperation
             {
                 Property: { IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false, GetMethod: not null, SetMethod: not null } property
-            } target ||
-            CSharpOperationSemantics.SetterField(property) != null)
+            } target)
         { return null; }
+        var backing = CSharpOperationSemantics.SetterField(property);
+        if (backing != null && (compound == null ||
+            !CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(backing), _context.Target.ContainingAssembly, simpleAssignment: true)))
+        { return null; }
+        var userOperator = compound?.OperatorMethod != null && !property.IsIndexer;
+        var delegateUpdate = compound != null && !property.IsIndexer && IsDelegateUpdate(compound);
         var appends = compound != null && CSharpOperationSemantics.IsStringAppend(compound);
         var lifted = increment != null && IsLiftedIncrement(increment);
         if (!HasPlainArguments(target.Arguments) || increment != null && !target.Arguments.IsEmpty ||
-            !appends && !lifted && (!IsLanguageOperator(increment, compound) ||
+            !appends && !lifted && !userOperator && !delegateUpdate && (!IsLanguageOperator(increment, compound) ||
                 !CSharpOperationSemantics.IsScalar(property.Type) ||
                 _factory.GetTypeInfo(_context.Type(property.Type)).Kind is not (IrTypeKind.Integer or IrTypeKind.Boolean)))
         { return null; }
@@ -62,17 +67,37 @@ internal sealed partial class RoslynTotalExpressionLowerer
             }
             else if (appends)
             { next = AppendString(compound!, old, read.Continuation, depth); }
+            else if (compound!.OperatorMethod is { } method)
+            {
+                // The getter ran before the RHS. Give the operator that value
+                // even if the RHS replaces the receiver or writes the property.
+                _context.PinOperand(compound.Target, old);
+                try
+                {
+                    next = UserCompound(compound, method, read.Continuation, depth) ??
+                        Approximate(operation, read.Continuation, FrontendAbstention.UnsupportedMutation);
+                }
+                finally
+                { _context.ReleaseOperand(compound.Target); }
+            }
             else
             {
                 var right = LowerBodyValue(compound!.Value, read.Continuation, depth + 1);
                 if (!right.Classification.IsExact)
                 { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
-                var rule = CompoundRule(compound, old, right.Value, right.Continuation);
-                next = ApplyClassifiedRule(operation, rule, right.Continuation);
+                next = delegateUpdate
+                    ? ApplyDelegateUpdate(compound, old, right)
+                    : ApplyClassifiedRule(operation, CompoundRule(compound, old, right.Value, right.Continuation), right.Continuation);
             }
             if (!next.Classification.IsExact)
             { return next; }
             var computed = Pin(operation, next.Value, next.Continuation);
+            if (backing != null)
+            {
+                var owner = held ? _context.PinnedOperand(receiver!) : ImplicitReceiver(receiver);
+                Store(next.Continuation, ReceiverWriteSite(operation, receiver), IrWriteRegion.Field, backing, owner, computed);
+                return new(computed, next.Continuation, FrontendSubsetClassification.Exact);
+            }
             _context.PinOperand(operation, computed);
             TotalBodyValue? stored;
             try
@@ -101,7 +126,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
     }
 
-    internal TotalBodyValue? PinIndexerStoreTarget(IPropertyReferenceOperation target, IrBlockId block, bool readValue = false)
+    internal TotalBodyValue? PinPropertyStoreTarget(IPropertyReferenceOperation target, IrBlockId block, bool readValue = false)
     {
         target = RepositoryParameterGuard.NotNull(target, nameof(target));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -109,7 +134,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var self = IsImplicitThis(receiver);
         if (!AllowOpaqueCalls && !readValue || receiver == null ||
             target.Property is not { IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false, SetMethod: not null } ||
-            target.Arguments.IsEmpty || !HasPlainArguments(target.Arguments) ||
+            !readValue && target.Arguments.IsEmpty || !HasPlainArguments(target.Arguments) ||
             (self ? !_context.Target.ContainingType.IsReferenceType
                 : receiver is IInstanceReferenceOperation || receiver.Type is not { IsReferenceType: true }))
         { return null; }

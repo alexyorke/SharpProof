@@ -195,13 +195,14 @@ internal static class SourceBodyGraphs
     private static ControlFlowGraph? CreateAnonymousFunctionGraph(AnonymousFunctionExpressionSyntax anonymous,
         SemanticModel model, bool checkExpressionTree, TotalLoweringContext? context, CancellationToken cancellationToken)
     {
-        if (IsInExpressionTree(anonymous, model, cancellationToken) &&
+        var quoted = IsInExpressionTree(anonymous, model, cancellationToken);
+        if (quoted &&
                 (checkExpressionTree || QuotedLambdaBody.Conversion(model, anonymous, cancellationToken) == null) ||
             model.GetOperation(anonymous, cancellationToken) is not IAnonymousFunctionOperation operation)
         { return null; }
-        if (Captures(operation, operation.Symbol, cancellationToken) &&
+        if (Captures(operation, operation.Symbol, cancellationToken, quoted: quoted) &&
             (context is not { AdmitsAnonymousFunction: true } ||
-                !BindStableInputs(operation, operation.Symbol, model, context, cancellationToken)))
+                !BindStableInputs(operation, operation.Symbol, model, context, cancellationToken, quoted)))
         { return null; }
         IOperation root = operation;
         while (root.Parent is { } parent)
@@ -212,11 +213,11 @@ internal static class SourceBodyGraphs
     // This is a standalone analysis. Inlined calls use the caller's actual frame
     // via shareOwnerStorage and must never manufacture independent inputs.
     private static bool BindStableInputs(IOperation operation, IMethodSymbol method, SemanticModel model,
-        TotalLoweringContext context, CancellationToken cancellationToken)
+        TotalLoweringContext context, CancellationToken cancellationToken, bool quoted = false)
     {
         var captures = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         if (method.IsStatic || !SymbolEqualityComparer.Default.Equals(context.Target, method) ||
-            Captures(operation, method, cancellationToken, inputs: captures))
+            Captures(operation, method, cancellationToken, inputs: captures, quoted: quoted))
         { return false; }
         var owner = method.ContainingSymbol as IMethodSymbol;
         var needsReceiver = operation.Descendants().Any(static use => use is IInstanceReferenceOperation
@@ -548,7 +549,7 @@ internal static class SourceBodyGraphs
     }
 
     private static bool Captures(IOperation body, IMethodSymbol method, CancellationToken cancellationToken,
-        ImmutableHashSet<IMethodSymbol>.Builder? visited = null, HashSet<ISymbol>? inputs = null)
+        ImmutableHashSet<IMethodSymbol>.Builder? visited = null, HashSet<ISymbol>? inputs = null, bool quoted = false)
     {
         if (visited is null)
         {
@@ -568,6 +569,10 @@ internal static class SourceBodyGraphs
                     if (Captures(nestedLocal, nestedLocal.Symbol, cancellationToken, visited))
                     { return true; }
                     continue;
+                // The validated quote contains another expression tree. Its
+                // parameters belong to the projection, not the owner's frame.
+                case IAnonymousFunctionOperation when quoted:
+                    break;
                 case IAnonymousFunctionOperation nested:
                     if (method is not { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction, ContainingSymbol: IMethodSymbol } ||
                         nested.Syntax is not AnonymousFunctionExpressionSyntax ||
@@ -603,13 +608,24 @@ internal static class SourceBodyGraphs
 
         bool NeedsFrame(IOperation reference, ISymbol variable)
         {
-            if (OwnedByFunction(reference, variable, method))
+            if (quoted ? DeclaredInProjection(variable, method) : OwnedByFunction(reference, variable, method))
             { return false; }
             if (inputs == null)
             { return true; }
             inputs.Add(variable);
             return false;
         }
+    }
+
+    private static bool DeclaredInProjection(ISymbol variable, IMethodSymbol method)
+    {
+        for (var owner = variable.ContainingSymbol as IMethodSymbol; owner?.MethodKind == MethodKind.AnonymousFunction;
+            owner = owner.ContainingSymbol as IMethodSymbol)
+        {
+            if (SymbolEqualityComparer.Default.Equals(owner, method))
+            { return true; }
+        }
+        return false;
     }
 
     private static bool OwnedByFunction(IOperation reference, ISymbol variable, IMethodSymbol method)
