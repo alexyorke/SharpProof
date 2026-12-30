@@ -83,6 +83,19 @@ public sealed class SourceConstructionCoverageTests
         {
             public float Rate = 1.5f;
         }
+        public sealed class CachedExtension
+        {
+            private static readonly System.Collections.ObjectModel.ReadOnlyCollection<CachedExtension> Empty =
+                new(new System.Collections.Generic.List<CachedExtension>());
+            public System.Collections.Generic.IReadOnlyList<CachedExtension> Options { get; }
+            public int Id { get; set; }
+            public CachedExtension(int id)
+            {
+                if (id < 0) throw new System.ArgumentOutOfRangeException();
+                Options = Empty;
+                Id = id;
+            }
+        }
         public class Loud
         {
             public static int Count;
@@ -215,6 +228,27 @@ public sealed class SourceConstructionCoverageTests
         }
         var postcondition = results.Single(static item => item.Kind == WorkerClaimKind.Postcondition).Result;
         Assert.That(postcondition.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(expected)), postcondition.Reason.ToString());
+    }
+
+    [TestCase(
+        "public static int M(int x) { Contract.Requires(x >= 0); Contract.Ensures(Contract.Result<int>() == 2); return new CachedExtension(x) { Id = 2 }.Id; }",
+        "Proven"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static int M(int x) { Contract.Requires(x < 0); return new CachedExtension(x) { Id = 2 }.Id; }",
+        "Refuted"
+    )]
+    [TestCase(
+        "[ZeroAllocations] public static int M(int x) { Contract.Requires(x >= 0); return new CachedExtension(x) { Id = 2 }.Id; }",
+        "Unknown"
+    )]
+    public async Task AReadOnlyListCachePreservesConstructorEffectsAndInitializedValues(string member, string expected)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(expected);
+        var result = await ResultAsync(member);
+
+        Assert.That(result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(expected)), result.Reason.ToString());
     }
 
     // The float has no field slot, but its initializer still runs and the
