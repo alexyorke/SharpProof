@@ -141,6 +141,59 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 property.GetAttributes().Any(static a => a.AttributeClass?.Name == "UnscopedRefAttribute"));
     }
 
+    private bool HasConstructedLocalReceiver(IMethodSymbol method, IOperation? instance, TotalLoweringContext caller)
+    {
+        static bool HasByValueInputs(IMethodSymbol symbol)
+        {
+            return symbol.Parameters.All(static p => p.RefKind == RefKind.None && !MayBeRefLike(p.Type) &&
+                !CSharpOperationSemantics.IsPointerType(p.Type));
+        }
+
+        // The opaque call path invalidates a mutable receiver on both normal and exceptional exits.
+        if (method is not { MethodKind: MethodKind.Ordinary, IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false } ||
+            !method.ReturnsVoid && !CSharpOperationSemantics.IsScalar(method.ReturnType) &&
+                !CSharpOperationSemantics.IsReferenceDomain(method.ReturnType) ||
+            !HasByValueInputs(method) ||
+            instance is not ILocalReferenceOperation
+            {
+                Local: { RefKind: RefKind.None, ScopedKind: ScopedKind.None, IsUsing: false, IsForEach: false,
+                    DeclaringSyntaxReferences.Length: 1 } local
+            } ||
+            Root is not { DeclaringSyntaxReferences.Length: 1 } root ||
+            !SymbolEqualityComparer.Default.Equals(caller.Target, root) ||
+            !SymbolEqualityComparer.Default.Equals(local.ContainingSymbol, root) ||
+            local.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not VariableDeclaratorSyntax
+            {
+                Initializer.Value: BaseObjectCreationExpressionSyntax creation
+            })
+        { return false; }
+
+        var model = CompilationModelProvider.GetSemanticModel(_compilation, creation.SyntaxTree);
+        if (model.GetOperation(creation, cancellationToken) is not IObjectCreationOperation
+            {
+                Constructor: { IsImplicitlyDeclared: false } constructor, Initializer: null
+            } || !HasByValueInputs(constructor))
+        { return false; }
+
+        var members = method.ContainingType.GetMembers();
+        if (!Spend(members.Length) || members.OfType<IFieldSymbol>().Any(field =>
+            !field.IsStatic && (field.RefKind != RefKind.None || CSharpOperationSemantics.IsPointerType(field.Type) ||
+                MayBeRefLike(field.Type) && !CSharpOperationSemantics.IsBoundFrameworkType(field.Type, "System.Span`1", _compilation) &&
+                    !CSharpOperationSemantics.IsBoundFrameworkType(field.Type, "System.ReadOnlySpan`1", _compilation))))
+        { return false; }
+
+        // A reassignment or a ref alias could introduce borrowed storage after construction.
+        if (model.GetOperation(root.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken), cancellationToken) is not { } body)
+        { return false; }
+        foreach (var operation in body.DescendantsAndSelf())
+        {
+            if (!Spend() || operation is ILocalReferenceOperation use && SymbolEqualityComparer.Default.Equals(use.Local, local) &&
+                (use.Parent is not IInvocationOperation invocation || !ReferenceEquals(invocation.Instance, use)))
+            { return false; }
+        }
+        return true;
+    }
+
     private bool CanOmitStructReceiver(IMethodSymbol method, IOperation? instance, TotalLoweringContext caller)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -148,7 +201,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var lambdaAllowed = Root?.MethodKind == MethodKind.AnonymousFunction && !method.ContainingType.IsRefLikeType;
         return (UnknownInitializerCalls || lambdaAllowed) && method.ContainingType.TypeKind == TypeKind.Struct &&
             (method.MethodKind == MethodKind.Ordinary
-                ? !method.ContainingType.IsRefLikeType || HasCallerLifetimeReceiver(instance, caller)
+                ? !method.ContainingType.IsRefLikeType || HasCallerLifetimeReceiver(instance, caller) ||
+                    HasConstructedLocalReceiver(method, instance, caller)
                 : method.MethodKind == MethodKind.PropertyGet &&
                     (!method.ContainingType.IsRefLikeType || HasCallerLifetimeReceiver(instance, caller)) &&
                     !CSharpOperationSemantics.IsComputingFieldGetter(method) &&
@@ -256,7 +310,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             method.MethodKind == MethodKind.Ordinary;
         var effectiveMethod = method.PartialImplementationPart ?? method;
         if (!OpaqueCalls || effectiveMethod.IsAsync && !CanBindOpaqueAsync(effectiveMethod) && !(opaqueTask && CanBindOpaqueTask(effectiveMethod)) ||
-            method.ContainingType.IsRefLikeType && !structStatic && !(structInstance && HasCallerLifetimeReceiver(instance, caller)) ||
+            method.ContainingType.IsRefLikeType && !structStatic && !(structInstance &&
+                (HasCallerLifetimeReceiver(instance, caller) || HasConstructedLocalReceiver(method, instance, caller))) ||
             MayBeRefLike(method.ReturnType) && !ReturnsCallerSpan(method, instance) &&
                 ((method.MethodKind != MethodKind.Ordinary || method.ContainingType.TypeKind != TypeKind.Class) &&
                 !structStatic && !(structInstance && HasNonLocalReturnReceiver(method, instance, caller)) ||
