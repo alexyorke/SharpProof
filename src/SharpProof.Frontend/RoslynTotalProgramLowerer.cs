@@ -437,23 +437,17 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             graph.Blocks[0].FallThroughSuccessor?.Destination is not { } first)
         { return []; }
 
-        // A conditional access captures its receiver before testing it for null.
-        // Only this capture can stand in for an entry value on the call path.
-        CaptureId? receiver = leading is IFlowCaptureOperation { Value.Type.IsReferenceType: true } capture &&
-            first.Operations.Length == 1 && first.ConditionKind != ControlFlowConditionKind.None &&
-            first.BranchValue is IIsNullOperation { Operand: IFlowCaptureReferenceOperation test } &&
-            test.Id.Equals(capture.Id) && IsEntryInput(capture.Value) ? capture.Id : null;
         // An instance method can first copy an element of an entry array or a
         // readonly field of this into a local. Neither read can trigger the
         // callee type's initializer, so a later this/base call can still take it.
         var benignStore = !_context.Target.IsStatic && leading is ISimpleAssignmentOperation benign &&
             IsEntryStore(benign, guarded: true);
 
-        // A switch governing value is likewise captured from an entry input
-        // before any comparison can observe an initializer.
-        CaptureId? entryCapture = leading is IFlowCaptureOperation entry && IsEntryInput(entry.Value)
-            ? entry.Id : null;
-        var capturedEntry = receiver ?? entryCapture;
+        // A conditional-access receiver or switch governing value is captured
+        // from an entry input before any branch can observe an initializer.
+        // Only this capture can stand in for an entry value on the guarded path.
+        CaptureId? capturedEntry = leading is IFlowCaptureOperation capture && IsEntryInput(capture.Value)
+            ? capture.Id : null;
         if (capturedEntry == null && !benignStore && !IsEntryGuard(first, leading) && !IsEntryStringCapture(leading) &&
             leading is not IInvocationOperation { Parent: IExpressionStatementOperation })
         { return []; }
@@ -471,12 +465,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             var operation = FirstObservation(block, skipEntryGuards: true);
             if (operation == null || IsEntryGuard(block, operation) || block == first && capturedEntry != null)
             {
-                prefix.Add(block);
-                pending.Remove(block);
-                if (block.FallThroughSuccessor?.Destination is { } next)
-                { pending.Add(next); }
-                if (block.ConditionalSuccessor?.Destination is { } branch)
-                { pending.Add(branch); }
+                AddToPrefix(block);
             }
             else if (operation != leading && LeadingInitialization(operation, includeInstanceGetter: true, capturedReceiver: capturedEntry) is { } candidate)
             {
@@ -520,12 +509,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     guarded.Add(call);
                     if (call.TargetMethod.IsStatic && pending.Count > 1)
                     {
-                        prefix.Add(block);
-                        pending.Remove(block);
-                        if (block.FallThroughSuccessor?.Destination is { } next)
-                        { pending.Add(next); }
-                        if (block.ConditionalSuccessor?.Destination is { } branch)
-                        { pending.Add(branch); }
+                        AddToPrefix(block);
                     }
                 }
             }
@@ -539,15 +523,20 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 // A dispatch branch whose comparison observes nothing beyond
                 // entry inputs (and the captured entry, skipped above) is
                 // still on the guarded prefix.
-                prefix.Add(block);
-                pending.Remove(block);
-                if (block.FallThroughSuccessor?.Destination is { } next)
-                { pending.Add(next); }
-                if (block.ConditionalSuccessor?.Destination is { } branch)
-                { pending.Add(branch); }
+                AddToPrefix(block);
             }
         }
         return guarded.ToImmutable();
+
+        void AddToPrefix(BasicBlock block)
+        {
+            prefix.Add(block);
+            pending.Remove(block);
+            if (block.FallThroughSuccessor?.Destination is { } next)
+            { pending.Add(next); }
+            if (block.ConditionalSuccessor?.Destination is { } branch)
+            { pending.Add(branch); }
+        }
 
         bool IsEntryGuard(BasicBlock block, IOperation operation)
         {
@@ -589,7 +578,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 var observation = FirstObservation(current, skipEntryGuards: true);
                 if (observation != null && !IsEntryGuard(current, observation))
                 {
-                    var candidate = LeadingInitialization(observation, includeInstanceGetter: true, capturedReceiver: receiver);
+                    var candidate = LeadingInitialization(observation, includeInstanceGetter: true, capturedReceiver: capturedEntry);
                     if (candidate is IInvocationOperation
                         {
                             TargetMethod: { IsAsync: false, MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false,
