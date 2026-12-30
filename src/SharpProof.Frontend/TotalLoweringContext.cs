@@ -911,12 +911,13 @@ internal sealed partial class TotalLoweringContext
     internal bool IsThisCapture(CaptureId capture)
     { return _thisCaptures != null && _thisCaptures.Contains(capture); }
 
-    private Dictionary<CaptureId, IFieldReferenceOperation>? _fieldCaptures;
     internal void RecordFieldCapture(CaptureId capture, IFieldReferenceOperation field)
-    { field = RepositoryParameterGuard.NotNull(field, nameof(field)); (_fieldCaptures ??= [])[capture] = field; }
+    { field = RepositoryParameterGuard.NotNull(field, nameof(field)); RecordCaptureStore(capture, field); }
     internal IFieldReferenceOperation? CapturedField(IOperation operation)
-    { operation = RepositoryParameterGuard.NotNull(operation, nameof(operation)); return operation is IFlowCaptureReferenceOperation reference && _fieldCaptures != null && _fieldCaptures.TryGetValue(reference.Id, out var field) ? field : null; }
+    { return CapturedStore<IFieldReferenceOperation>(operation); }
 
+    // Symbol-valued capture store, deliberately separate from _capturedStores:
+    // values are storage symbols resolved through Variable(), not operations.
     private Dictionary<CaptureId, ISymbol>? _storageCaptures;
     internal void RecordStorageCapture(CaptureId capture, ISymbol variable)
     { variable = RepositoryParameterGuard.NotNull(variable, nameof(variable)); (_storageCaptures ??= [])[capture] = variable; }
