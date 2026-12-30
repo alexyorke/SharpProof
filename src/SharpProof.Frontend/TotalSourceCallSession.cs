@@ -255,7 +255,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Interface, Arity: 1, Name: "IAsyncEnumerable" or "IAsyncEnumerator" } ||
                 method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Struct, Name: "ValueTask", Arity: 0 or 1, ContainingType: null } type &&
                 type.DeclaringSyntaxReferences.IsEmpty &&
-                (!TotalLoweringContext.HasMethodBuilder(method) || TotalLoweringContext.HasPoolingValueTaskBuilder(method)) &&
+                TotalLoweringContext.HasSupportedTaskBuilder(method, allowPooling: true) &&
                 type.ContainingNamespace is
                 {
                     Name: "Tasks",
@@ -275,7 +275,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             method.IsStatic && method.ContainingType.TypeKind == TypeKind.Interface && !method.IsAbstract && !method.IsVirtual)
         { return method.ReturnType.IsReferenceType && TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition); }
         return method.ContainingType is { TypeKind: TypeKind.Struct, IsRefLikeType: false } &&
-            (!TotalLoweringContext.HasMethodBuilder(method) || TotalLoweringContext.HasPoolingValueTaskBuilder(method)) &&
+            TotalLoweringContext.HasSupportedTaskBuilder(method, allowPooling: true) &&
             TotalLoweringContext.IsTaskType(method.ReturnType);
     }
 
@@ -291,8 +291,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return TotalLoweringContext.IsAdmittedAsync(method) ||
             method.IsAsync && method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Struct, Name: "ValueTask", Arity: 0 or 1, ContainingType: null } type &&
             type.DeclaringSyntaxReferences.IsEmpty &&
-            (!TotalLoweringContext.HasMethodBuilder(method) && IsExtensionsValueTask(type) ||
-                allowPooling && TotalLoweringContext.HasPoolingValueTaskBuilder(method)) &&
+            (IsExtensionsValueTask(type) || allowPooling) &&
+            TotalLoweringContext.HasSupportedTaskBuilder(method, allowPooling) &&
             (method.IsStatic || method.ContainingType.IsReferenceType || method.ContainingType.TypeKind == TypeKind.Struct) && type.ContainingNamespace is
             {
                 Name: "Tasks",
@@ -1512,7 +1512,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             return IsSafeSourceType(target.ContainingType) ||
                 (target.IsStatic
                     ? target.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.LocalFunction &&
-                        (!target.IsAsync || !TotalLoweringContext.HasMethodBuilder(target)) && !target.IsExtern &&
+                        (!target.IsAsync || TotalLoweringContext.HasSupportedTaskBuilder(target)) && !target.IsExtern &&
                         !target.IsAbstract && !target.IsVirtual && !target.IsPartialDefinition &&
                         HasNoExplicitStaticConstructor(target.ContainingType)
                     : target.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared)) &&
@@ -1696,7 +1696,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 // the awaited method introduces no new initializer on its own.
                 ILocalFunctionOperation { Symbol: { IsExtern: false,
                     ContainingSymbol: IMethodSymbol { IsAsync: true, MethodKind: MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation } } local }
-                    when !local.IsAsync || !TotalLoweringContext.HasMethodBuilder(local) => true,
+                    when !local.IsAsync || TotalLoweringContext.HasSupportedTaskBuilder(local) => true,
                 IAnonymousFunctionOperation or ILocalFunctionOperation or ICollectionExpressionOperation or
                     ITypeParameterObjectCreationOperation or ITranslatedQueryOperation or
                     IDynamicInvocationOperation or IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation or
