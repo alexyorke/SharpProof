@@ -590,8 +590,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             if (treeCaptures)
             {
                 var storage = _context.OwnerCapturedStorage(Spend, Calls);
-                if (storage.IsDefault || !AdmitsCapturedStorage(storage) && !_context.ForgetsCapturedReferences &&
-                    !_context.ReferenceStorageUnreadAfterExposure(storage, Spend))
+                if (!_context.AdmitsCapturedStorageGate(storage, captures: true, ImmutableArray<ISymbol>.Empty, Spend))
                 { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
             }
             return LowerExpressionTree(tree, block);
@@ -889,6 +888,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (InitializedGetterField(initializedProperty) ?? ThreadStaticGetterField(initializedProperty)) is { } initializedBacking &&
             TryReadInitializedField(initializedProperty, initializedBacking, block, depth) is { } propertyValue)
         { return propertyValue; }
+        if (depth < 256 && !ShadowCallSkeleton &&
+            operation is IPropertyReferenceOperation { Property.IsStatic: true, Arguments.Length: 0 } volatileProperty &&
+            VolatileGetterField(volatileProperty) is { } volatileBacking &&
+            VolatileFieldRead(volatileProperty, volatileBacking, block, depth) is { } volatileValue)
+        { return volatileValue; }
         if (depth < 256 && operation is IPropertyReferenceOperation { Instance: IUtf8StringOperation literal } literalRead &&
             Utf8LiteralRead(literalRead, literal, block, depth) is { } utf8)
         { return utf8; }
@@ -1067,6 +1071,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 liftedIncrement: incrementedField.Target is IFieldReferenceOperation && IsLiftedIncrement(incrementedField),
                 access: incrementTarget, allowAnyInstance: incrementedField.Target is IFieldReferenceOperation))
         { return FieldMutation(operation, incrementTarget, block, depth, captured: incrementedField.Target is not IFieldReferenceOperation); }
+        if (depth < 256 && operation is IIncrementOrDecrementOperation incrementedPlace &&
+            (incrementedPlace.Target as IFieldReferenceOperation ?? _context.CapturedField(incrementedPlace.Target)) is { } placeIncrementTarget &&
+            CSharpOperationSemantics.IsMutableModeledStruct(placeIncrementTarget.Field.ContainingType) &&
+            ModeledStructPlaceMutation(operation, placeIncrementTarget, block, depth) is { } placeIncremented)
+        { return placeIncremented; }
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } propertyStore &&
             StoredProperty(propertyStore) is { Arguments.Length: 0 } setProperty &&
             (CSharpOperationSemantics.SetterField(setProperty.Property) is { } setField &&
@@ -1084,14 +1093,16 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             CSharpOperationSemantics.SetterField(incrementedProperty.Property, readsValue: true) is { } incrementedBacking &&
             IsMutableField(incrementedBacking, incrementedProperty.Instance,
                 allowUnknownInitializer: HasNoPropertyAttributes(incrementedProperty.Property),
-                liftedIncrement: IsLiftedIncrement(propertyIncrement), access: incrementedProperty))
+                liftedIncrement: IsLiftedIncrement(propertyIncrement), access: incrementedProperty,
+                allowAnyInstance: incrementedBacking.ContainingType.TypeKind != TypeKind.Struct))
         { return FieldMutation(operation, incrementedProperty, incrementedBacking, incrementedProperty.Instance, block, depth); }
         if (depth < 256 && operation is ICompoundAssignmentOperation
             { OperatorMethod: null, Target: IPropertyReferenceOperation { Arguments.Length: 0 } compoundedProperty } propertyCompound &&
             !IsDelegateUpdate(propertyCompound) &&
             CSharpOperationSemantics.SetterField(compoundedProperty.Property, readsValue: true) is { } compoundedBacking &&
             IsMutableField(compoundedBacking, compoundedProperty.Instance,
-                allowUnknownInitializer: HasNoPropertyAttributes(compoundedProperty.Property), access: compoundedProperty))
+                allowUnknownInitializer: HasNoPropertyAttributes(compoundedProperty.Property), access: compoundedProperty,
+                allowAnyInstance: compoundedBacking.ContainingType.TypeKind != TypeKind.Struct))
         { return FieldMutation(operation, compoundedProperty, compoundedBacking, compoundedProperty.Instance, block, depth); }
         if (depth < 256 && operation is ICompoundAssignmentOperation
             { OperatorMethod: { } fieldOperator, Target: IFieldReferenceOperation { Field.Type.TypeKind: TypeKind.Struct } target } fieldCompound &&
@@ -1111,6 +1122,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             IsMutableField(compoundTarget, allowUnknownInitializer: true,
                 allowAnyInstance: compoundedField.Target is IFieldReferenceOperation))
         { return FieldMutation(operation, compoundTarget, block, depth, captured: compoundedField.Target is not IFieldReferenceOperation); }
+        if (depth < 256 && operation is ICompoundAssignmentOperation compoundedPlace &&
+            (compoundedPlace.Target as IFieldReferenceOperation ?? _context.CapturedField(compoundedPlace.Target)) is { } placeCompoundTarget &&
+            CSharpOperationSemantics.IsMutableModeledStruct(placeCompoundTarget.Field.ContainingType) &&
+            ModeledStructPlaceMutation(operation, placeCompoundTarget, block, depth) is { } placeCompounded)
+        { return placeCompounded; }
         if (depth < 256 && operation is IIncrementOrDecrementOperation or ICompoundAssignmentOperation &&
             PropertyMutation(operation, block, depth) is { } mutatedProperty)
         { return mutatedProperty; }
@@ -1125,7 +1141,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     CSharpOperationSemantics.IsStaticDynamicFieldReadAfterInitialization(fieldRead.Field))))
         { return FieldRead(operation, fieldRead.Field, fieldRead.Instance, block, depth); }
         if (depth < 256 && operation is IFieldReferenceOperation { Field.IsVolatile: true } volatileField &&
-            VolatileFieldRead(volatileField, block, depth) is { } acquired)
+            VolatileFieldRead(volatileField, volatileField.Field, block, depth) is { } acquired)
         { return acquired; }
         if (depth < 256 && !ShadowCallSkeleton && operation is IFieldReferenceOperation { Field.IsStatic: true, Instance: null } initializedRead &&
             (CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(initializedRead.Field) ||
@@ -1296,12 +1312,6 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             Parent: IArgumentOperation or IReturnOperation or IArrayInitializerOperation or ICollectionExpressionOperation
         } || operation is ILiteralOperation { Parent: ISimpleAssignmentOperation assignment } && assignment.Value == operation;
-    }
-
-    private static bool AdmitsCapturedStorage(ImmutableArray<ISymbol> storage)
-    {
-        return !storage.IsDefault && storage.All(static symbol => CSharpOperationSemantics.IsScalar(
-            symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type));
     }
 
     private TotalBodyValue Pin(IOperation operation, TotalBodyValue value)
@@ -1747,12 +1757,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             !allowReferenceReturn && !copiedRefReturn && !byRefPropertyRead && (method.ReturnsByRef || method.ReturnsByRefReadonly) || method.IsStatic != (instance == null) ||
             instance != null && !CSharpOperationSemantics.IsValueDomain(instance.Type) &&
                 !(instance.Type is IArrayTypeSymbol { IsSZArray: false } && CSharpOperationSemantics.IsAdmittedArray(instance.Type)) ||
-            !method.ReturnsVoid && method.ReturnType.TypeKind != TypeKind.Dynamic && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
+            !method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomainOrDynamic(method.ReturnType) &&
                 !(allowReferenceReturn && (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
                     CSharpOperationSemantics.IsAdmittedArray(method.ReturnType)) &&
                 !(operation is IInvocationOperation or IPropertyReferenceOperation && _context.SupportsArray(operation)) ||
-            assigned != null && !CSharpOperationSemantics.IsValueDomain(assigned.Type) &&
-                assigned.Type?.TypeKind != TypeKind.Dynamic && !CSharpOperationSemantics.IsNestedVector(assigned.Type))
+            assigned != null && !CSharpOperationSemantics.IsValueDomainOrDynamic(assigned.Type) &&
+                !CSharpOperationSemantics.IsNestedVector(assigned.Type))
         { return null; }
         var hasOutParameter = false;
         foreach (var parameter in method.Parameters)
@@ -3006,6 +3016,16 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             : null;
     }
 
+    // A static property whose getter returns only a volatile field shares
+    // the volatile field read path, including its synchronization snapshot.
+    private IFieldSymbol? VolatileGetterField(IPropertyReferenceOperation property)
+    {
+        return BodyGetterField(property) == null
+            ? CSharpOperationSemantics.GetterField(property.Property,
+                admits: static field => field.IsStatic && field.IsVolatile)
+            : null;
+    }
+
     private static bool CanReadInitializedProperty(IPropertySymbol property)
     {
         return property.RefKind == RefKind.None && !property.IsExtern && property.GetAttributes().IsEmpty &&
@@ -3044,8 +3064,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private bool FieldInitializationFree(IOperation operation, INamedTypeSymbol owner)
     {
+        // A nested member read triggers initialization of its declaring
+        // type. The enclosing type matters only if the declaring type's own
+        // initializer actually accesses it. Property operations reaching
+        // this predicate have already resolved to the field their getter
+        // returns, so they share the field boundary.
         return TypeInitializationFree?.Invoke(owner) == true ||
-            operation is IFieldReferenceOperation && Calls?.HasNoNestedFieldInitialization(owner) == true;
+            operation is IMemberReferenceOperation && Calls?.HasNoNestedFieldInitialization(owner) == true;
     }
 
     private TotalBodyValue? InitializedStaticRead(IOperation operation, IrBlockId block)

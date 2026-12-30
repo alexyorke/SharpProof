@@ -77,7 +77,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             { continue; }
             if (operation is ISimpleAssignmentOperation
                 {
-                    IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None }
+                    IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } or IDiscardOperation
                 } assignment)
             { operation = assignment.Value; }
             if (IsEntryInput(operation))
@@ -104,7 +104,10 @@ internal sealed partial class RoslynTotalProgramLowerer
             // property read. Keep argument evaluation in source order.
             if (observations == null && operation is IInvocationOperation { Instance: null, TargetMethod.IsStatic: true } call)
             { PlanPropertyArguments(call, entry); }
-            if (SingleObservation(operation))
+            // An establishing member read is planned below, not consumed as
+            // an observation. Earlier observations are deferred until after it.
+            if (SingleObservation(operation) &&
+                !(operation is IMemberReferenceOperation && LeadingInitialization(operation) == operation))
             { (observations ??= []).Add(operation); continue; }
             // In a left-associative chain, the first observation and the read
             // can both occur in the innermost binary expression.
@@ -136,6 +139,18 @@ internal sealed partial class RoslynTotalProgramLowerer
                     } structCall && _emission?.IsInvocationElided(structCall) == false &&
                     _context.Compilation is { } compilation && ReadsStaticStorage(structCall, compilation))
                 { _expressions.PlanDeferredInitialization(structCall, owner, observations, entry); }
+                else if (read is IInvocationOperation { TargetMethod: { } targetMethod } establishingCall &&
+                    // A beforefieldinit initializer may run before a heap-field
+                    // observation, so only array-element observations of entry
+                    // inputs may precede the deferred initializer here.
+                    observations.All(static observation => observation is IArrayElementReferenceOperation) &&
+                    establishingCall.Parent is ISimpleAssignmentOperation { IsRef: false, Target: IDiscardOperation } &&
+                    (establishingCall.Instance == null ||
+                        establishingCall.Instance is IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
+                            ILocalReferenceOperation { Local.RefKind: RefKind.None }) &&
+                    _emission?.IsInvocationElided(establishingCall) == false &&
+                    _context.Compilation is { } establishingCompilation && ReadsStaticStorage(establishingCall, establishingCompilation))
+                { _expressions.PlanDeferredInitialization(establishingCall, targetMethod.ContainingType, observations, entry); }
             }
             break;
         }
@@ -310,18 +325,23 @@ internal sealed partial class RoslynTotalProgramLowerer
                 TargetMethod: { IsStatic: false, ContainingType: { TypeKind: TypeKind.Struct, IsRefLikeType: false } },
                 Instance: IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
                     ILocalReferenceOperation { Local.RefKind: RefKind.None }
-            } && _context.Compilation is { } compilation && ReadsStaticStorage(invocation, compilation))
+            } && ReadsOwnStaticStorage(invocation))
         { return false; }
         // A discarded establishing call that reads its owner's own storage
         // is planned by the deferred establishing-call path, not consumed here.
         if (invocation.Parent is ISimpleAssignmentOperation { IsRef: false, Target: IDiscardOperation } &&
-            _context.Compilation is { } establishingCompilation && ReadsStaticStorage(invocation, establishingCompilation))
+            ReadsOwnStaticStorage(invocation))
         { return false; }
         return invocation.TargetMethod is { MethodKind: MethodKind.Ordinary, IsAsync: false, RefKind: RefKind.None } &&
             _emission?.IsInvocationElided(invocation) == false &&
             (invocation.Instance == null || IsEntryInput(invocation.Instance)) &&
             invocation.Arguments.All(argument => argument.Parameter?.RefKind == RefKind.None &&
                 (IsEntryInput(argument.Value) || SingleObservation(UnwrapConversion(argument.Value))));
+    }
+
+    private bool ReadsOwnStaticStorage(IInvocationOperation invocation)
+    {
+        return _context.Compilation is { } compilation && ReadsStaticStorage(invocation, compilation);
     }
 
     private static IOperation UnwrapConversion(IOperation operation)

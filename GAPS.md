@@ -113,12 +113,12 @@ Unsafe pointer writes and arithmetic, reference returns with ambiguous targets a
 
 ## Selected methods
 
-The [500-method gate](tests/SharpProof.Gates/Corpus/oss-methods.json) samples four libraries (`aalhour-c-sharp-algorithms`, `morelinq`, `nodatime`, `humanizer`). The [canonical snapshot](tests/SharpProof.Gates/Corpus/expected.canonical.snapshot) at `be545b6d3` records **53 proven, 54 refuted and 393 unknown** methods. MoreLINQ's `Fold` (`OSS0234`) moved from `SP0047 UnsupportedOperationKind` to `SP0002` in [#1488](https://github.com/alexyorke/SharpProof/pull/1488). The analyzer now reports uncertainty about its effects. [#1512](https://github.com/alexyorke/SharpProof/pull/1512) moved seven Humanizer methods from `SP0047 UnsupportedOperationKind` to `SP0002` after adding long indices on string array reads. These are `OSS0455`, `OSS0459`, `OSS0461`, `OSS0475`, `OSS0485`, `OSS0486` and `OSS0490`. After the Z3 upgrade in [#1560](https://github.com/alexyorke/SharpProof/pull/1560), MoreLINQ’s `ForEach` (`OSS0236`) moved from unknown to refuted. The table counts only unknowns.
+The [500-method gate](tests/SharpProof.Gates/Corpus/oss-methods.json) samples four libraries (`aalhour-c-sharp-algorithms`, `morelinq`, `nodatime`, `humanizer`). The [canonical snapshot](tests/SharpProof.Gates/Corpus/expected.canonical.snapshot) at `8660a07b8` on 2026-12-30 records **53 proven, 54 refuted and 393 unknown** methods. MoreLINQ's `Fold` (`OSS0234`) moved from `SP0047 UnsupportedOperationKind` to `SP0002` in [#1488](https://github.com/alexyorke/SharpProof/pull/1488). The analyzer now reports uncertainty about its effects. [#1512](https://github.com/alexyorke/SharpProof/pull/1512) moved seven Humanizer methods from `SP0047 UnsupportedOperationKind` to `SP0002` after adding long indices on string array reads. These are `OSS0455`, `OSS0459`, `OSS0461`, `OSS0475`, `OSS0485`, `OSS0486` and `OSS0490`. After the Z3 upgrade in [#1560](https://github.com/alexyorke/SharpProof/pull/1560), MoreLINQ’s `ForEach` (`OSS0236`) moved from unknown to refuted. The table counts only unknowns.
 
 | Diagnostic | Methods | Examples to investigate |
 | --- | ---: | --- |
-| `SP0002` | 327 | Observable effects and whether fresh state escapes (`OSS0234`, `OSS0308`, `OSS0229`, `OSS0326`). |
-| `SP0047 UnsupportedOperationKind` | 56 | Locate the first unsupported operation in the method body (`OSS0019`, `OSS0040`, `OSS0203`, `OSS0283`). |
+| `SP0002` | 328 | Observable effects and whether fresh state escapes (`OSS0234`, `OSS0308`, `OSS0229`, `OSS0326`). |
+| `SP0047 UnsupportedOperationKind` | 55 | Locate the first unsupported operation in the method body (`OSS0019`, `OSS0040`, `OSS0203`, `OSS0283`). |
 | `SP0047 UnsupportedTarget` | 9 | By-reference parameters and overrides (`OSS0008`, `OSS0009`, `OSS0012`, `OSS0095`, `OSS0096`, `OSS0104`, `OSS0212`, `OSS0470`, `OSS0471`). |
 | `SP0047 UnsupportedControlFlow` | 1 | Nested enumeration and early returns in `BellmanFordShortestPaths._checkOptimalityConditions` (`OSS0171`). |
 
@@ -127,7 +127,7 @@ The following selected methods still report `SP0047 UnsupportedOperationKind`.
 - Check tree comparisons and null tests (`OSS0019`).
 - Trace construction into array slots and calls with `out` arguments (`OSS0082`, `OSS0163`, `OSS0083`, `OSS0164`).
 - Inspect pattern matching in switches and nullable equality (`OSS0203`, `OSS0283`, `OSS0226`).
-- Trace captured variables, method groups and callbacks (`OSS0235`, `OSS0237`, `OSS0272`, `OSS0293`, `OSS0405`, `OSS0422`).
+- Trace captured variables, method groups and callbacks (`OSS0235`, `OSS0237`, `OSS0293`, `OSS0405`, `OSS0422`).
 - Check interface dispatch, static caches and struct calls (`OSS0301`, `OSS0313`, `OSS0328`, `OSS0358`, `OSS0392`, `OSS0406`, `OSS0420`, `OSS0434`).
 - Check culture-sensitive formatting, interpolation and `StringBuilder` calls (`OSS0385`, `OSS0403`, `OSS0447`, `OSS0449`).
 - Trace floating-point casts, struct iteration and concatenation in loops (`OSS0426`, `OSS0466`, `OSS0499`).
@@ -136,17 +136,17 @@ Between `2e73eb9a9` and `0f30c7e90`, `OSS0479` moved from `SP0047 TypeInitialize
 
 ## Four-library census
 
-Running `dotnet run --project tests/SharpProof.Gates -- blocker-census` at [`be545b6d3`](https://github.com/alexyorke/SharpProof/commit/be545b6d328797af3ab11b9ed35b8753b1ddc050) across the same four libraries found **2,983 of 3,048 methods (97.87%)** and **2,606 of 2,761 other entries (94.39%)** lowering exactly. Since `4599ce2fb`, 19 more methods and one more entry lower exactly. The gains include six NodaTime static property reads (#1618), three XML readers (#1579) and one Humanizer array length read (#1607). The additional entry is a NodaTime lambda (#1626). #1512 and #1513 cleared 43 Humanizer method blockers and one other entry. Between `49ba235b9` and `4599ce2fb`, 30 more methods became exact. These included 16 guarded static property reads (#1521), three compound indexer writes (#1534), three compound field writes (#1536), two guarded resolver calls (#1544), two delegate comparisons (#1547) and four property patterns (#1553).
+Running `dotnet run --project tests/SharpProof.Gates -- blocker-census` at [`8660a07b8`](https://github.com/alexyorke/SharpProof/commit/8660a07b83b9be78e01005fd68b33ce2f7864049) on 2026-12-30 across the same four libraries found **3,009 of 3,048 methods (98.72%)** and **2,607 of 2,761 other entries (94.42%)** lowering exactly. Since `be545b6d3`, 26 more methods and one more entry lower exactly. The totals are unchanged since `467bb9ffa`. Since `4599ce2fb`, 19 more methods and one more entry lower exactly. The gains include six NodaTime static property reads (#1618), three XML readers (#1579) and one Humanizer array length read (#1607). The additional entry is a NodaTime lambda (#1626). #1512 and #1513 cleared 43 Humanizer method blockers and one other entry. Between `49ba235b9` and `4599ce2fb`, 30 more methods became exact. These included 16 guarded static property reads (#1521), three compound indexer writes (#1534), three compound field writes (#1536), two guarded resolver calls (#1544), two delegate comparisons (#1547) and four property patterns (#1553).
 
 | Sole blocker | Methods | Other entries |
 | --- | ---: | ---: |
-| Static property on a class with static member initializers | 22 | 21 |
-| Static call on a class with a type initializer | 22 | 4 |
-| Instance property on a class with static member initializers | 8 | 13 |
+| Static property on a class with static member initializers | 18 | 21 |
+| Static call on a class with a type initializer | 12 | 4 |
+| Instance property on a class with static member initializers | 0 | 13 |
 | Captured state or nested function | 0 | 67 |
 | Declaration without a body | 0 | 41 |
 
-Of 28 methods blocked solely by source calls, 23 reach a callee type initializer. Four NodaTime parsers call a local function named `ParseNoStandardExpansion`. The census reports those four under `callee has no source body` because its call analysis looks for method declarations. The remaining Humanizer call is refused even though its callee lowers exactly.
+Of 16 methods blocked solely by source calls, 12 reach a callee type initializer. Four NodaTime parsers call a local function named `ParseNoStandardExpansion`. The census reports those four under `callee has no source body` because its call analysis looks for method declarations.
 
 ## Repository audit
 

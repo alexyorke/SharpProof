@@ -16,7 +16,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
             // A typed task can return a dynamic value without requiring dynamic await dispatch.
             if (awaited.Type is not INamedTypeSymbol { Arity: 1 } task || task.TypeArguments[0].TypeKind != TypeKind.Dynamic ||
                 !TotalLoweringContext.IsTaskType(task))
-            { return LowerDynamicDispatchAwait(operation, block, depth) ?? LowerDynamicCommandAwait(operation, block, depth); }
+            {
+                if (LowerDynamicDispatchAwait(operation, block, depth) is { } dispatched)
+                { return dispatched; }
+                if (LowerDynamicCommandAwait(operation, block, depth) is { } commanded)
+                { return commanded; }
+                // Pattern-based await on a statically typed awaitable binds
+                // GetAwaiter without the runtime binder; only the dynamic
+                // result needs object storage, so it shares the generic path.
+                // A dynamic awaited value still requires dynamic dispatch.
+                if (awaited.Type?.TypeKind == TypeKind.Dynamic)
+                { return null; }
+            }
         }
         else if (operation.Type.SpecialType != SpecialType.System_Void && !CSharpOperationSemantics.IsAdmittedReferenceReturnType(operation.Type))
         { return null; }

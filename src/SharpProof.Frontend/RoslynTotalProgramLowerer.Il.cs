@@ -202,7 +202,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                         values.Count = dependency.Method.Parameters.Length;
                         for (var parameter = values.Count - 1; parameter >= 0; parameter--)
                         { values[parameter] = IlStore(factory, Pop(), frame.Type(dependency.Method.Parameters[parameter].Type)); }
-                        var called = ExpandIl(dependency, values.ToImmutable(), block, site, exceptionTarget);
+                        var called = RemainingStack.Run(() => ExpandIl(dependency, values.ToImmutable(), block, site, exceptionTarget));
                         block = called.Continuation;
                         if (!dependency.Method.ReturnsVoid)
                         { stack.Add(IlLoad(factory, called.Value)); }
