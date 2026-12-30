@@ -27,6 +27,7 @@ public sealed class InterlockedAndUnsafeLoweringTests
     [TestCase("int Target(Entry[] entries, int i) => System.Threading.Interlocked.Increment(ref entries[i].Count);", true)]
     [TestCase("int Target(Entry entry) => System.Threading.Interlocked.Increment(ref entry.Count);", true)]
     [TestCase("System.Action Target(Box b, System.Action next) => System.Threading.Interlocked.Exchange(ref b.Handler, next);", true)]
+    [TestCase("bool Target(Box b) { var handler = b.Handler; return System.Threading.Interlocked.CompareExchange(ref b.Handler, null, handler) != handler; }", true)]
     [TestCase("T Target<T>(T[] a, int i, T v) where T : class => System.Threading.Interlocked.CompareExchange(ref a[i], v, null);", true)]
     [TestCase("T Target<T>(GenericBox<T> b, T v) where T : class => System.Threading.Interlocked.Exchange(ref b.Value, v);", true)]
     [TestCase("int Target(Derived d) => d.BumpBase();", true)]
