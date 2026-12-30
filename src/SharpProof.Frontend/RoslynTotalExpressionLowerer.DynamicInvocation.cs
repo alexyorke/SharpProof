@@ -15,12 +15,21 @@ internal sealed partial class RoslynTotalExpressionLowerer
             receiver = member.Instance;
             if (receiver?.Type?.TypeKind != TypeKind.Dynamic)
             {
-                if ((receiver?.Type ?? member.ContainingType) is not INamedTypeSymbol { TypeKind: TypeKind.Class, IsComImport: false } owner ||
+                if ((receiver?.Type ?? member.ContainingType) is not INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, IsComImport: false } owner ||
                     !CanDispatchStaticallyNamedGroup(owner, member.MemberName, receiver == null))
                 { return null; }
             }
         }
         else if (invocation.Operation.Type?.TypeKind == TypeKind.Dynamic)
+        { receiver = invocation.Operation; }
+        else if (invocation.Operation.Type is INamedTypeSymbol
+            {
+                TypeKind: TypeKind.Delegate, DelegateInvokeMethod: { RefKind: RefKind.None, IsVararg: false } invoke
+            } && !invoke.ReturnType.IsRefLikeType && (invoke.ReturnsVoid || IsAdmittedCallType(invoke.ReturnType)) &&
+            invoke.Parameters.All(static parameter =>
+                parameter.RefKind == RefKind.None && !parameter.Type.IsRefLikeType && IsAdmittedCallType(parameter.Type)) &&
+            syntax.ArgumentList.Arguments.All(static argument => argument.RefKindKeyword.RawKind == 0) &&
+            CanBindDynamically(invoke))
         { receiver = invocation.Operation; }
         else
         { return null; }
@@ -175,7 +184,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private bool CanDispatchStaticallyNamedGroup(INamedTypeSymbol owner, string name, bool isStatic)
     {
         var found = false;
+        // Interface inheritance has no BaseType chain. Check every inherited overload
+        // before allowing the runtime binder to select an instance method.
+        if (owner.TypeKind == TypeKind.Interface && (isStatic || !owner.AllInterfaces.All(CheckMembers)))
+        { return false; }
         for (var type = owner; type != null; type = type.BaseType)
+        {
+            if (!CheckMembers(type))
+            { return false; }
+        }
+        return found;
+
+        bool CheckMembers(INamedTypeSymbol type)
         {
             foreach (var candidate in type.GetMembers(name))
             {
@@ -186,7 +206,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 { return false; }
                 found = true;
             }
+            return true;
         }
-        return found;
     }
 }

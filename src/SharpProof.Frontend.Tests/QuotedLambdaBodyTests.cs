@@ -391,6 +391,55 @@ public sealed class QuotedLambdaBodyTests
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, getter.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
+    [TestCase("value ?? this")]
+    [TestCase("value != null ? value : this")]
+    public async Task QuotedSourceCallsEvaluateOnlyTheSelectedReceiver(string receiver)
+    {
+        ArgumentNullException.ThrowIfNull(receiver);
+        using var subject = TypedProgramSubject.Create(
+            "System.Linq.Expressions.Expression<System.Func<Row, int>> Target() => new Row { Offset = 7 }.Filter();",
+            "public sealed class Row { public int Offset; public int Read(int n) => n + Offset; " +
+            "public System.Linq.Expressions.Expression<System.Func<Row, int>> Filter() => value => (" + receiver + ").Read(3); }"
+        );
+        var owner = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(owner.IsExact, Is.True, owner.Classification.Abstention.ToString());
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var lambda = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var method = SourceBodyGraphs.BodySymbol(lambda, model, token)!;
+        var context = new TotalLoweringContext(subject.Factory, method) { Compilation = subject.Compilation, AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, checkExpressionTree: false, standaloneContext: context);
+        Assert.That(graph, Is.Not.Null);
+        Assert.That(context.Receiver, Is.Not.Null);
+        Assert.That(context.Inputs, Has.Length.EqualTo(2));
+        var projection = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(projection.IsExact, Is.True, projection.Classification.Abstention.ToString());
+        var interpreter = new IrProgramInterpreter(subject.Factory);
+        var field = owner.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>()
+            .First(write => write.IsFieldStore).Field!.Value;
+        var lambdaTree = (LambdaExpression)subject.Invoke([])!;
+        var compiled = lambdaTree.Compile();
+        foreach (var present in new[] { true, false })
+        {
+            var result = interpreter.Execute(projection.Program, Inputs(present));
+            Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), result.Unsupported?.Detail);
+            var argument = present ? Activator.CreateInstance(lambdaTree.Parameters.Single().Type) : null;
+            Assert.That(result.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger((int)compiled.DynamicInvoke(argument)!)));
+        }
+
+        System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue> Inputs(bool present) =>
+            ImmutableDictionaryCapture.Create(context.Inputs, binding => binding.Entry, binding =>
+            {
+                var type = subject.Factory.GetVariableInfo(binding.Entry).Type;
+                if (!present && binding != context.Receiver)
+                { return subject.Factory.CreateNullValue(type); }
+                var offset = subject.Factory.CreateIntegerValue(subject.Factory.GetMemberInfo(field).ReturnType,
+                    binding == context.Receiver ? 7L : 0L);
+                return subject.Factory.CreateReferenceValue(type, new IrObjectState().WithField(field, offset));
+            });
+    }
+
     [Test]
     public async Task QuotedVoidActionRetainsDeferredMetadataCallEffects()
     {

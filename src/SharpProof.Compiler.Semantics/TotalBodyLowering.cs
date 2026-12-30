@@ -112,7 +112,7 @@ internal static class TotalBodyLowering
             { return false; }
             frame.SourceCallPreconditions = [.. contracts.Clauses.Where(clause => clause.Kind == BoundContractKind.Requires)
                 .Select(clause => new TotalSourcePrecondition(clause.Value, clause.SafeCondition, clause.SourceOperation))];
-            if (frame.Target.IsExtern)
+            if (frame.Target.IsExtern || frame.BindsInterfaceDeclarationContract)
             { return true; }
             var syntax = frame.Target.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
             if (!frame.HasSpecificationCalls)

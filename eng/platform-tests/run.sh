@@ -13,10 +13,13 @@ mkdir -p "$work/results" "$work/package"
 "$python" -m zipfile -e "$1"/SharpProof.Verifier.*.nupkg "$work/package"
 export SHARPPROOF_PACKAGE_SOURCE="$1"
 export SHARPPROOF_REPO_ROOT="$PWD"
-# Deeply nested code overflows the stack below about 4 MB (here in hex), which ends
-# the whole test process. Linux threads get 8 MB, but Windows and Alpine give 1.5 MB
-# and macOS 512 KB, so SharpProof itself can still crash there.
-export DOTNET_DefaultStackSize=400000
+# Deeply nested code overflows small stacks, which ends the whole test process. 4 MB
+# is only sometimes enough on Windows, and .NET does not start with 8 MB on Alpine,
+# so use 6 MB (here in hex). Linux threads get 8 MB, but Windows and Alpine give
+# 1.5 MB and macOS 512 KB, so SharpProof itself can still crash there.
+export DOTNET_DefaultStackSize=600000
+# 32-bit processes need less stack and have little address space.
+if [[ "$2" = win-x86 ]]; then export DOTNET_DefaultStackSize=400000; fi
 if [[ "$(uname)" = Darwin ]]; then
   # The default temporary folder is behind a link, which SharpProof rejects.
   TMPDIR="$(cd "${TMPDIR:-/tmp}" && pwd -P)"

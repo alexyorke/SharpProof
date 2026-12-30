@@ -270,6 +270,14 @@ internal sealed class TypeInitializerAdmissionTests
         InitializationEffect.FreshValues
     )]
     [TestCase(
+        "private static readonly System.Collections.ObjectModel.ReadOnlyCollection<string> Empty = new(new System.Collections.Generic.List<string>());",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "private static readonly System.Collections.ObjectModel.ReadOnlyCollection<int> Items = new(new System.Collections.Generic.List<int> { 1, 2 });",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
         "private static readonly System.Collections.ObjectModel.ReadOnlyDictionary<int, string> Map = new(new System.Collections.Generic.Dictionary<int, string> { { 1, \"a\" } });",
         InitializationEffect.FreshValues
     )]
@@ -557,6 +565,13 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly int[] Buffer = System.GC.AllocateUninitializedArray<int>(65537);")]
     [TestCase("private static readonly byte[] Buffer = System.GC.AllocateUninitializedArray<byte>(16, true);")]
     [TestCase("private static readonly System.Uri[] Buffer = System.GC.AllocateUninitializedArray<System.Uri>(4);")]
+    [TestCase("private static readonly System.Collections.ObjectModel.ReadOnlyCollection<int> Items = new(null);")]
+    [TestCase(
+        "private static readonly System.Collections.ObjectModel.ReadOnlyCollection<int> Items = new(new System.Collections.Generic.List<int>(-1));"
+    )]
+    [TestCase(
+        "private static readonly System.Collections.ObjectModel.ReadOnlyCollection<string> Items = new(new System.Collections.Generic.List<string> { Ambient.Name });"
+    )]
     [TestCase(
         "private static readonly System.Collections.ObjectModel.ReadOnlyDictionary<int, int> Map = new((System.Collections.Generic.IDictionary<int, int>)null);"
     )]
@@ -1050,6 +1065,71 @@ internal sealed class TypeInitializerAdmissionTests
         var reference = fake.ToMetadataReference(aliases: ["Fake"]);
 
         Assert.That(Classify("extern alias Fake;\n" + source, "C", reference), Is.EqualTo(InitializationEffect.Effectful));
+    }
+
+    [TestCase("delegate { }", "", "", InitializationEffect.FreshValues)]
+    [TestCase("() => System.Console.WriteLine()", "", "", InitializationEffect.FreshValues)]
+    [TestCase("null", "", "", InitializationEffect.Effectful)]
+    [TestCase("delegate { }", "static Factory() { System.Console.WriteLine(); }", "", InitializationEffect.Effectful)]
+    [TestCase("delegate { }", "", "private int count = System.Console.Read();", InitializationEffect.Effectful)]
+    [TestCase("delegate { }", "", "static Wrapper() { System.Console.WriteLine(); }", InitializationEffect.Effectful)]
+    public void DirectWrapperFactoryChecksForwardedDelegateAndBothTypes(
+        string argument, string factoryMembers, string wrapperMembers, InitializationEffect expected
+    )
+    {
+        var source = $$"""
+            static class C
+            {
+                public static readonly System.IDisposable Value = Factory.Wrap({{argument}});
+            }
+            static class Factory
+            {
+                {{factoryMembers}}
+                public static System.IDisposable Wrap(System.Action callback) => new Wrapper(callback);
+                sealed class Wrapper(System.Action callback) : System.IDisposable
+                {
+                    {{wrapperMembers}}
+                    private System.Action? action = callback ?? throw new System.ArgumentNullException(nameof(callback));
+                    public void Dispose() => action?.Invoke();
+                }
+            }
+            """;
+        Assert.That(Classify(source, "C"), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void FactoryDelegateDoesNotProveAnotherForwardedArgumentNonNull()
+    {
+        const string source = """
+            static class C
+            {
+                public static readonly object Value = Make(delegate { }, null);
+                static object Make(System.Action first, System.Action second) => new Wrapper(second);
+                sealed class Wrapper(System.Action action)
+                {
+                    private System.Action value = action ?? throw new System.ArgumentNullException();
+                }
+            }
+            """;
+        Assert.That(Classify(source, "C"), Is.EqualTo(InitializationEffect.Effectful));
+    }
+
+    [Test]
+    public void FactoryReturnConversionCanExecuteUserCode()
+    {
+        const string source = """
+            static class C
+            {
+                public static readonly Result Value = Make();
+                static Result Make() => new Wrapper();
+                sealed class Wrapper { }
+                sealed class Result
+                {
+                    public static implicit operator Result(Wrapper value) => throw new System.Exception();
+                }
+            }
+            """;
+        Assert.That(Classify(source, "C"), Is.EqualTo(InitializationEffect.Effectful));
     }
 
     private static InitializationEffect Classify(string source, string typeName, MetadataReference? extra = null)

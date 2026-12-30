@@ -28,6 +28,15 @@ public sealed class AsyncIteratorCallTests
         "[DoesNotThrow] public static async IAsyncEnumerable<int> M(int n, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token = default) { token.ThrowIfCancellationRequested(); yield return 100 / n; }"
     )]
     [TestCase("[EnforcePure] public static async IAsyncEnumerable<int> M() { throw new InvalidOperationException(); yield break; }")]
+    [TestCase(
+        "[EnforcePure] public static bool M() { return Items() != null; static async IAsyncEnumerable<int> Items() { count++; await Task.Yield(); yield return count; } } private static int count;"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static IAsyncEnumerable<int> M(int n) { return Items(n); static async IAsyncEnumerable<int> Items(int x) { await Task.Yield(); yield return 1 / x; } }"
+    )]
+    [TestCase(
+        "public static bool M() { Contract.Ensures(Contract.Result<bool>()); int n = 0; _ = Items(n++); return n == 1; static async IAsyncEnumerator<int> Items(int x) { await Task.Yield(); yield return x; } }"
+    )]
     public async Task AsyncIteratorCallsAreProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -39,6 +48,9 @@ public sealed class AsyncIteratorCallTests
 
     [TestCase("[ZeroAllocations] public static async IAsyncEnumerable<int> M() { yield break; }")]
     [TestCase("[ZeroAllocations] public static async IAsyncEnumerator<int> M() { await Task.Yield(); yield return 1; }")]
+    [TestCase(
+        "[ZeroAllocations] public static IAsyncEnumerable<int> M() { return Items(); static async IAsyncEnumerable<int> Items() { yield break; } }"
+    )]
     public async Task AsyncIteratorAllocationsAreRefuted(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -57,6 +69,9 @@ public sealed class AsyncIteratorCallTests
     )]
     [TestCase(
         "[DoesNotThrow] public static object M() { return Items(); } private static async IAsyncEnumerable<int> Items() { yield return 1; }"
+    )]
+    [TestCase(
+        "[EnforcePure] public static async Task<int> M() { await foreach (var x in Items()) { return x; } return 0; static async IAsyncEnumerable<int> Items() { count++; await Task.Yield(); yield return count; } } private static int count;"
     )]
     public async Task AsyncIteratorEnumerationAndCallsStayUnknown(string member)
     {
