@@ -30,6 +30,8 @@ public sealed class StaticFieldLoweringTests
           public static class Consume
           {
               public static int Id(int x) => x;
+              public static int Combine(int input, int first, int second) => input + first + second;
+              public static int Observed { get { System.Console.WriteLine(); return 1; } }
               public static void Ignore(int x) { }
           }
           public static class Cache<T>
@@ -966,6 +968,8 @@ public sealed class StaticFieldLoweringTests
     [TestCase("int Target(int[] a) { int n = a[0]; return n + StructCache<int>.Seed; }")]
     [TestCase("int Target(int[] a) { int first = a[0]; int second = a[1]; return first + second + StructCache<int>.Value; }", 2)]
     [TestCase("int Target() => System.Environment.ProcessorCount + StructCache<int>.Seed + StructCache<int>.Mutable;")]
+    [TestCase("int Target(int n) => Consume.Combine(n, Cache<int>.Value, Cache<bool>.Value);")]
+    [TestCase("int Target(int n) => Consume.Combine(n, Cache<int>.Computed, Cache<bool>.Value);")]
     public void AReadAfterAnObservationCanInitializeBeforeOrAfterIt(string members, int observations = 1)
     {
         using var subject = TypedProgramSubject.Create(members, ExtraTypes, admitsUnknownCalls: true);
@@ -977,7 +981,7 @@ public sealed class StaticFieldLoweringTests
             .Where(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All)
             .Where(call => subject.Factory.GetOperationInfo(call.Operation).SourceSpan is { } span &&
                 subject.Source.Substring(span.Start, span.Length) is "BeforeFieldInit.Value" or "Cache<int>.Direct"
-                    or "StructCache<int>.Value" or "StructCache<int>.Seed" or "StructCache<int>.Mutable")
+                    or "StructCache<int>.Value" or "StructCache<int>.Seed" or "StructCache<int>.Mutable" or "Cache<bool>.Value")
             .ToArray();
         var reads = instructions.OfType<IrHavocInstruction>()
             .Where(read => IrOperationSites.ReadsStaticField(subject.Factory, read.Operation)).ToArray();
@@ -1105,6 +1109,11 @@ public sealed class StaticFieldLoweringTests
     [TestCase("int Target(bool flag) => flag ? Selector.Get() : 0;", true)]
     [TestCase("int Target() { try { return Selector.Get(); } catch { return 0; } }", true)]
     [TestCase("int Target() => Cache<int>.Value + Cache<bool>.Repeated;", true, false)]
+    [TestCase("int Target() => Consume.Combine(0, Consume.Observed, Cache<bool>.Value);", true)]
+    [TestCase("int Target() => Consume.Combine(0, Cache<int>.Value, Cache<bool>.Computed);", true, false)]
+    [TestCase("int Target() => Consume.Combine(0, Cache<int>.Value, Cache<bool>.Attributed);", true, false)]
+    [TestCase("int Target() => Consume.Combine(System.Environment.TickCount, Cache<int>.Value, Cache<bool>.Value);", true)]
+    [TestCase("int Target() { try { return Consume.Combine(0, Cache<int>.Value, Cache<bool>.Value); } catch { return 0; } }", true)]
     [TestCase("int Target() => Cache<int>.Value + Cache<int>.Attributed;", true, false)]
     [TestCase("int Target() { System.Console.WriteLine(); return Cache<int>.Computed; }", true)]
     [TestCase("int Target() { System.Console.WriteLine(); return Cache<int>.Attributed; }", true)]
