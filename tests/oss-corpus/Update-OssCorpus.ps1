@@ -21,7 +21,7 @@ function Get-GitLines([string[]]$Arguments) {
     return @($output | Where-Object { $_ -ne '' })
 }
 
-$manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+$manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding utf8 | ConvertFrom-Json
 if ($manifest.schemaVersion -ne 1) { throw "Unsupported sources.json schema version: $($manifest.schemaVersion)" }
 
 $gitlinkLines = Get-GitLines @('ls-files', '--stage', '--', 'tests/oss-corpus/repos')
@@ -37,7 +37,7 @@ foreach ($line in $gitlinkLines) {
 }
 
 $gitmodules = Join-Path $RepositoryRoot '.gitmodules'
-$gitmodulesText = if (Test-Path -LiteralPath $gitmodules) { Get-Content -LiteralPath $gitmodules -Raw } else { '' }
+$gitmodulesText = if (Test-Path -LiteralPath $gitmodules) { Get-Content -LiteralPath $gitmodules -Raw -Encoding utf8 } else { '' }
 
 $seen = @{}
 $lockRoot = Join-Path $corpusRoot 'locks'
