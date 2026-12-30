@@ -109,6 +109,37 @@ public sealed class SourceClassConstructionAndCallLoweringTests
         Assert.That(result.IsExact, Is.EqualTo(expected), result.Classification.Abstention.ToString());
     }
 
+    [Test]
+    public void NonLeadingConstructorReadsAReadOnlyListCacheBeforeItsObjectInitializer()
+    {
+        const string types = """
+            public sealed class Extension
+            {
+                private static readonly System.Collections.ObjectModel.ReadOnlyCollection<Extension> Empty =
+                    new(new System.Collections.Generic.List<Extension>());
+                public System.Collections.Generic.IReadOnlyList<Extension> Options { get; }
+                public int Id { get; set; }
+                public Extension(int id)
+                {
+                    if (id < 0) throw new System.ArgumentOutOfRangeException();
+                    Options = Empty;
+                    Id = id;
+                }
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int n) { var id = n + 1; return new Extension(id) { Id = 2 }.Id; }",
+            types,
+            admitsUnknownCalls: true
+        );
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.SourceInitializationEffectsComplete, Is.True);
+        Assert.That(lowered.SourceInitializationAllocates, Is.True);
+        Assert.That(lowered.HasUncheckedStaticInitializer, Is.False);
+    }
+
     [TestCase("public sealed class GenericThis<T> { private readonly System.Collections.Generic.List<T> _items = new(); public GenericThis() : this(default!) { } public GenericThis(T value) { _items.Add(value); } }")]
     [TestCase("public sealed class DerivedFromVirtual : BaseWithVirtual { public DerivedFromVirtual() : base() { } }")]
     [TestCase("public sealed class DerivedFromGenericInit : GenericBaseWithInit<string> { public DerivedFromGenericInit() : base(\"a\") { } }")]
