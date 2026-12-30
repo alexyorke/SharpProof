@@ -20,6 +20,7 @@ internal static class TypeInitialization
     {
         internal ConcurrentDictionary<INamedTypeSymbol, InitializationEffect> Types { get; } = new(SymbolEqualityComparer.Default);
         internal ConcurrentDictionary<INamedTypeSymbol, InitializationEffect> DeclaringTypes { get; } = new(SymbolEqualityComparer.Default);
+        internal ConcurrentDictionary<INamedTypeSymbol, InitializationEffect> ThreadStaticDeclaringTypes { get; } = new(SymbolEqualityComparer.Default);
         internal ConcurrentDictionary<IFieldSymbol, InitializedStatic?> Statics { get; } = new(SymbolEqualityComparer.Default);
         internal ConcurrentDictionary<IFieldSymbol, bool> ImmutableStatics { get; } = new(SymbolEqualityComparer.Default);
     }
@@ -27,15 +28,16 @@ internal static class TypeInitialization
     private static readonly ConditionalWeakTable<Compilation, Results> Cache = new();
 
     internal static InitializationEffect Classify(CSharpCompilation compilation, INamedTypeSymbol type,
-        CancellationToken cancellationToken, bool includeContainingTypes = true)
+        CancellationToken cancellationToken, bool includeContainingTypes = true, bool admitThreadStaticFields = false)
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
         var cache = Cache.GetValue(compilation, static _ => new());
-        var results = includeContainingTypes ? cache.Types : cache.DeclaringTypes;
+        var results = admitThreadStaticFields ? cache.ThreadStaticDeclaringTypes
+            : includeContainingTypes ? cache.Types : cache.DeclaringTypes;
         if (results.TryGetValue(type, out var known))
         { return known; }
-        var classifier = new TypeInitializerClassifier(compilation, cancellationToken);
+        var classifier = new TypeInitializerClassifier(compilation, cancellationToken, admitThreadStaticFields);
         var effect = InitializationEffect.None;
         for (var current = type; current != null && effect != InitializationEffect.Effectful;
             current = includeContainingTypes ? current.ContainingType : null)
@@ -167,7 +169,8 @@ internal static class TypeInitialization
     private static InitializationEffect Max(InitializationEffect left, InitializationEffect right)
     { return left >= right ? left : right; }
 
-    private sealed class TypeInitializerClassifier(CSharpCompilation compilation, CancellationToken cancellationToken)
+    private sealed class TypeInitializerClassifier(CSharpCompilation compilation, CancellationToken cancellationToken,
+        bool admitThreadStaticFields = false)
     {
         private const long MaximumArrayLength = 1 << 16;
 
@@ -242,7 +245,8 @@ internal static class TypeInitialization
         {
             return SymbolEqualityComparer.Default.Equals(member.ContainingType, owner) &&
                 (member is IFieldSymbol field
-                    ? IsInitializedOnly(field) || IsMutableStaticTarget(field, owner)
+                    ? IsInitializedOnly(field) || IsMutableStaticTarget(field, owner) ||
+                        admitThreadStaticFields && CSharpOperationSemantics.HasThreadStaticAttribute(field)
                     : member is IPropertySymbol { IsStatic: true, SetMethod: null } property
                         ? IsAutoProperty(property)
                         : IsMutableStaticTarget(member, owner));
