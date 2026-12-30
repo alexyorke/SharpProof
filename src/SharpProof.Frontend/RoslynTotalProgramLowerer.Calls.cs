@@ -1875,6 +1875,19 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         if (usedLeadingInitializer)
         { _ = _calls!.TryTakeLeadingInitializer(method.ContainingType); }
+        // A leading static call on a beforefieldinit type whose body reaches
+        // its own storage has already taken the initializer boundary through
+        // the unknown-initializer path above, just as a leading read does in
+        // the expression lowerer. Later accesses to the same type in this
+        // body may rely on that establishment instead of refusing every
+        // write after the call. Safe-body, detached, awaited, guarded and
+        // generic leading calls (whose accesses may be conditional, throw
+        // before reaching storage, or reach a differently constructed type)
+        // do not establish it.
+        if (usedUnknownInitializer && leadingBeforeFieldInitCall &&
+            method.IsStatic && !method.IsGenericMethod && !awaited && !detached &&
+            FirstObservableIsOwnStatic(method))
+        { _expressions.InitializedAtEntry = method.ContainingType; }
         var callee = frame!;
         if ((referencesHeap || opaqueReferences || opaqueReadOnly) && !callee.SourceCallPreconditions.IsEmpty)
         { return null; }
@@ -2398,6 +2411,116 @@ internal sealed partial class RoslynTotalProgramLowerer
                 .Select(static binding => (-1, (IrVarId?)binding.Variable))];
         }
     }
+
+    // The callee's first observable evaluation is an access to its own
+    // containing type's static storage: no earlier call, branch, throw or
+    // other-type access can complete (or escape) before that access, so
+    // taking the initializer boundary at this call is sound for the
+    // constructed containing type. Generic methods are excluded by the
+    // caller because definition operations cannot establish which
+    // constructed type's storage a method type argument selects.
+    private bool FirstObservableIsOwnStatic(IMethodSymbol method)
+    {
+        if (method.DeclaringSyntaxReferences.Length != 1 || _context.Compilation is not { } compilation)
+        { return false; }
+        var syntax = method.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken);
+        if (!compilation.ContainsSyntaxTree(syntax.SyntaxTree))
+        { return false; }
+        var model = CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree);
+        var body = model.GetOperation(syntax, _cancellationToken);
+        return body != null && Check(body) == FirstObservable.OwnStatic;
+
+        FirstObservable Check(IOperation operation)
+        {
+            SpendRegion();
+            switch (operation)
+            {
+                case IMethodBodyOperation methodBody:
+                    return methodBody.BlockBody != null ? Check(methodBody.BlockBody)
+                        : methodBody.ExpressionBody != null ? Check(methodBody.ExpressionBody) : FirstObservable.Other;
+                case IBlockOperation block:
+                    foreach (var statement in block.Operations)
+                    {
+                        if (Check(statement) is { } first and not FirstObservable.None)
+                        { return first; }
+                    }
+                    return FirstObservable.None;
+                case IExpressionStatementOperation statement:
+                    return Check(statement.Operation);
+                case IReturnOperation { ReturnedValue: { } returned }:
+                    return Check(returned);
+                case IInvocationOperation invocation:
+                    if (invocation.Instance != null && Check(invocation.Instance) is { } receiver and not FirstObservable.None)
+                    { return receiver; }
+                    foreach (var argument in invocation.Arguments)
+                    {
+                        if (Check(argument.Value) is { } argumentFirst and not FirstObservable.None)
+                        { return argumentFirst; }
+                    }
+                    return FirstObservable.Other;
+                case IObjectCreationOperation creation:
+                    foreach (var argument in creation.Arguments)
+                    {
+                        if (Check(argument.Value) is { } createdFirst and not FirstObservable.None)
+                        { return createdFirst; }
+                    }
+                    return FirstObservable.Other;
+                case IFieldReferenceOperation field when field.Field.IsStatic &&
+                    SymbolEqualityComparer.Default.Equals(field.Field.ContainingType?.OriginalDefinition, method.ContainingType.OriginalDefinition):
+                    return FirstObservable.OwnStatic;
+                case IPropertyReferenceOperation property when property.Property.IsStatic &&
+                    SymbolEqualityComparer.Default.Equals(property.Property.ContainingType?.OriginalDefinition, method.ContainingType.OriginalDefinition):
+                    return FirstObservable.OwnStatic;
+                case ISimpleAssignmentOperation assignment:
+                    if (Check(assignment.Value) is { } assignedValue and not FirstObservable.None)
+                    { return assignedValue; }
+                    return IsOwnStaticTarget(assignment.Target) ? FirstObservable.OwnStatic : FirstObservable.Other;
+                case ICompoundAssignmentOperation compound:
+                    if (Check(compound.Value) is { } valueFirst and not FirstObservable.None)
+                    { return valueFirst; }
+                    return IsOwnStaticTarget(compound.Target) ? FirstObservable.OwnStatic : FirstObservable.Other;
+                case IIncrementOrDecrementOperation increment:
+                    return IsOwnStaticTarget(increment.Target) ? FirstObservable.OwnStatic : FirstObservable.Other;
+                case IBinaryOperation { OperatorKind: not (BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr) } binary:
+                    if (Check(binary.LeftOperand) is { } left and not FirstObservable.None)
+                    { return left; }
+                    return Check(binary.RightOperand);
+                case IParenthesizedOperation parenthesized:
+                    return Check(parenthesized.Operand);
+                case IConversionOperation { OperatorMethod: null } conversion:
+                    return Check(conversion.Operand);
+                case IVariableDeclarationGroupOperation group:
+                    foreach (var declaration in group.Declarations)
+                    {
+                        if (Check(declaration) is { } declared and not FirstObservable.None)
+                        { return declared; }
+                    }
+                    return FirstObservable.None;
+                case IVariableDeclaratorOperation { Initializer.Value: { } initializer }:
+                    return Check(initializer);
+                case ILocalReferenceOperation or IParameterReferenceOperation or ILiteralOperation or
+                    IDiscardOperation or IInstanceReferenceOperation or IFlowCaptureReferenceOperation:
+                    return FirstObservable.None;
+                default:
+                    return FirstObservable.Other;
+            }
+
+            bool IsOwnStaticTarget(IOperation target)
+            {
+                return target switch
+                {
+                    IFieldReferenceOperation field => field.Field.IsStatic &&
+                        SymbolEqualityComparer.Default.Equals(field.Field.ContainingType?.OriginalDefinition, method.ContainingType.OriginalDefinition),
+                    IPropertyReferenceOperation property => property.Property.IsStatic &&
+                        SymbolEqualityComparer.Default.Equals(property.Property.ContainingType?.OriginalDefinition, method.ContainingType.OriginalDefinition),
+                    _ => false,
+                };
+            }
+        }
+
+    }
+
+    private enum FirstObservable { None, OwnStatic, Other }
 
     private bool OutsideProtectedRegions()
     {
