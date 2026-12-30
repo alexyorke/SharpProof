@@ -2206,7 +2206,11 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("class", "Change(ref shared);", false)]
     [TestCase("class", "Both(ref n, ref n);", false)]
     [TestCase("class", "other.ChangeVirtual(ref n);", false)]
-    [TestCase("struct", "Change(ref n);", false)]
+    [TestCase("struct", "Change(ref n);", true)]
+    [TestCase("struct", "try { Fill(out this.n); } catch { }", true)]
+    [TestCase("struct", "Change(ref other.n);", true)]
+    [TestCase("struct", "Both(ref n, ref n);", false)]
+    [TestCase("struct", "Change(ref shared);", false)]
     public async Task ReferenceArgumentsCheckFieldAndElementStorage(string kind, string statement, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(kind);
