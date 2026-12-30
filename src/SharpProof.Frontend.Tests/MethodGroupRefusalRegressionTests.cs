@@ -333,7 +333,6 @@ public sealed class MethodGroupRefusalRegressionTests
     }
 
     [TestCase("int Target(int? x) { System.Func<string> f = x.ToString; return 1; }")]
-    [TestCase("int Target(int x) { int Local(int y) { x++; return y; } System.Func<int, int> f = Local; return 1; }")]
     public void OtherMethodGroupsStillStop(string members)
     {
         using var subject = TypedProgramSubject.Create(members, InstanceTargets);
@@ -341,6 +340,7 @@ public sealed class MethodGroupRefusalRegressionTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False, members);
     }
 
+    [TestCase("int Target(int x) { int Local(int y) { x++; return y; } System.Func<int, int> f = Local; return 1; }")]
     [TestCase("int Target(int x) { int Local(int y) { return x + y; } System.Func<int, int> f = Local; return 1; }")]
     [TestCase("int Target(string s) { int Local(int y) { return s.Length + y; } System.Func<int, int> f = Local; return 1; }")]
     [TestCase(
