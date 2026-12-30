@@ -31,7 +31,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         // A custom task's GetResult can differ from the type passed to its builder's
         // SetResult. Lower the invocation and await separately using the actual await type.
         if (awaited is IInvocationOperation call && (call.TargetMethod.PartialImplementationPart ?? call.TargetMethod) is { IsAsync: true } target &&
-            !target.DeclaringSyntaxReferences.IsEmpty && !TotalLoweringContext.IsCustomTaskLikeClass(target))
+            !target.DeclaringSyntaxReferences.IsEmpty && !TotalLoweringContext.IsCustomTaskLike(target))
         {
             // Async source callees need separate result binding for a dynamic return.
             if (operation.Type.TypeKind == TypeKind.Dynamic)
