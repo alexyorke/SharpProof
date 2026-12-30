@@ -176,6 +176,11 @@ internal static class QuotedLambdaBody
                 method.Locations.Any(static location => location.IsInMetadata) || includeSourceBody(method),
             IObjectOrCollectionInitializerOperation { Parent: IObjectCreationOperation } => true,
             ISimpleAssignmentOperation { IsRef: false, Parent: IAnonymousObjectCreationOperation or IObjectOrCollectionInitializerOperation } => true,
+            IInvocationOperation
+            {
+                Instance: not null,
+                TargetMethod: { MethodKind: MethodKind.DelegateInvoke, ContainingType.TypeKind: TypeKind.Delegate, RefKind: RefKind.None } invoke
+            } => invoke.Parameters.All(static parameter => parameter.RefKind == RefKind.None && SupportedType(parameter.Type)),
             IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver } => true,
             IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } instance =>
                 function.MethodKind == MethodKind.Ordinary && !function.IsStatic ||

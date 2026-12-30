@@ -218,6 +218,49 @@ public sealed class QuotedLambdaBodyTests
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
+    [TestCase("callback(20 / x)")]
+    [TestCase("callback.Invoke(20 / x)")]
+    public async Task QuotedCapturedDelegatesKeepCallEffectsAndArgumentOrder(string invocation)
+    {
+        ArgumentNullException.ThrowIfNull(invocation);
+        using var subject = TypedProgramSubject.Create(
+            "System.Linq.Expressions.Expression<System.Func<int, int>> Target(System.Func<int, int> callback) => x => " + invocation + ";"
+        );
+        var owner = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(owner.IsExact, Is.True, owner.Classification.Abstention.ToString());
+        var instructions = owner.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        var calls = instructions.OfType<IrCallInstruction>().Select(call => IrOperationSites.Describe(subject.Factory, call.Operation));
+        Assert.That(calls, Does.Contain(IrOpaqueCallSite.Describe(IrOpaqueCallEffects.All, "expression-tree")));
+        Assert.That(instructions.OfType<IrThrowInstruction>().Any(fault => fault.ExceptionKind == IrExceptionKind.DivideByZero), Is.False);
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var lambda = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var method = SourceBodyGraphs.BodySymbol(lambda, model, token)!;
+        var context = new TotalLoweringContext(subject.Factory, method) { Compilation = subject.Compilation, AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, checkExpressionTree: false, standaloneContext: context);
+        Assert.That(graph, Is.Not.Null);
+        Assert.That(context.CaptureInputs, Has.Length.EqualTo(1));
+        var projection = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(projection.IsExact, Is.True, projection.Classification.Abstention.ToString());
+        var call = projection.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+
+        var compiled = ((Expression<Func<int, int>>)subject.Invoke([null!])!).Compile();
+        Assert.Throws<DivideByZeroException>(() => compiled(0));
+        Assert.Throws<NullReferenceException>(() => compiled(2));
+        var interpreter = new IrProgramInterpreter(subject.Factory);
+        Assert.That(interpreter.Execute(projection.Program, Inputs(0)).Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
+        Assert.That(interpreter.Execute(projection.Program, Inputs(2)).Exception!.Kind, Is.EqualTo(IrExceptionKind.NullReference));
+
+        System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue> Inputs(int x) =>
+            ImmutableDictionaryCapture.Create(context.Inputs, binding => binding.Entry,
+                binding => binding == context.Inputs[0] ? subject.Value(binding.Entry, x)
+                    : subject.Factory.CreateNullValue(subject.Factory.GetVariableInfo(binding.Entry).Type));
+    }
+
     [Test]
     public async Task ReadingTheProjectedMemberIsDeferredUntilInvocation()
     {
