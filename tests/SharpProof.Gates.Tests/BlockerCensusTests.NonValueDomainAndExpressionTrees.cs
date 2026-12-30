@@ -57,6 +57,9 @@ public sealed partial class BlockerCensusTests
     [TestCase("static int Count(int[][] rows) => rows.Length; public static int M() => Count(new int[3][]);")]
     [TestCase("static int Count(params int[][] rows) => rows.Length; public static int M(int[] a, int[] b) => Count(a, b);")]
     [TestCase("static int[][] Rows => new int[2][]; public static int M() => Rows.Length;")]
+    [TestCase("static int Count(in int[][] rows) => rows.Length; public static int M(int[][] rows) => Count(in rows);")]
+    [TestCase("static void Reset(ref int[][] rows) => rows = null; public static void M(int[][] rows) => Reset(ref rows);")]
+    [TestCase("static void Create(out int[][] rows) => rows = new int[2][]; public static int M() { Create(out var rows); return rows.Length; }")]
     public void NonValueDomainSourceCallsLowerExactlyInCensus(string members)
     {
         ArgumentNullException.ThrowIfNull(members);
