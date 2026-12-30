@@ -184,7 +184,15 @@ public sealed partial class BlockerCensusTests
     )]
     [TestCase(
         "public static async System.Threading.Tasks.Task<int[][][]> M() { await System.Threading.Tasks.Task.Yield(); return null!; }",
-        "ContractBinding: UnsupportedTarget: async result of array"
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static async System.Threading.Tasks.Task<int[,][]> M() { await System.Threading.Tasks.Task.Yield(); return null!; }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static async System.Threading.Tasks.Task<dynamic[]> M() { await System.Threading.Tasks.Task.Yield(); return null!; }",
+        "(lowers exactly)"
     )]
     [TestCase("public static void M(int n) { System.Span<byte> s = stackalloc byte[n]; s[0] = 1; }", "(lowers exactly)")]
     [TestCase(
@@ -482,6 +490,20 @@ public sealed partial class BlockerCensusTests
     [TestCase("public sealed class Box { public dynamic Value { get; init; } } public static Box M(object input) => new Box { Value = input };", "(lowers exactly)")]
     [TestCase("public static bool M(out dynamic value) { value = null; return false; }", "(lowers exactly)")]
     [TestCase("public static void M(out dynamic value, object input) { value = input; }", "(lowers exactly)")]
+    [TestCase("public static int[][] M(ref int x) => new int[0][];", "(lowers exactly)")]
+    [TestCase("public static int[][][] M() => new int[1][][];", "(lowers exactly)")]
+    [TestCase("public static int[,][] M(int n, int m) => new int[n, m][];", "(lowers exactly)")]
+    [TestCase("public static int[][,] M(int n) => new int[n][,];", "(lowers exactly)")]
+    [TestCase("public static dynamic[] M(int n) => new dynamic[n];", "(lowers exactly)")]
+    [TestCase("public static int M(int[][][] cube) => cube.Length;", "(lowers exactly)")]
+    [TestCase("public static int M(int[,][] grid) => grid.Length;", "(lowers exactly)")]
+    [TestCase("public static int M(int[][,] grid) => grid.Length;", "(lowers exactly)")]
+    [TestCase("public static int M(dynamic[] values) => values.Length;", "(lowers exactly)")]
+    [TestCase("public static void M(out int[][] rows) { rows = null!; }", "(lowers exactly)")]
+    [TestCase("public static void M(ref int[][] rows, int[][] other) { rows = other; }", "(lowers exactly)")]
+    [TestCase("public static int M(in int[][] rows) => rows.Length;", "(lowers exactly)")]
+    [TestCase("public static void M(out int[][][] cube) { cube = null!; }", "(lowers exactly)")]
+    [TestCase("public static void M(out dynamic[] values) { values = null!; }", "(lowers exactly)")]
     [TestCase("public static object M(dynamic value) => value;", "(lowers exactly)")]
     [TestCase("public static object M(string text) { dynamic x = text; return x; }", "(lowers exactly)")]
     [TestCase("public static object M(object item) { dynamic x = null; x = item; return (object)x; }", "(lowers exactly)")]
@@ -1528,7 +1550,7 @@ public sealed partial class BlockerCensusTests
     )]
     [TestCase(
         "public interface IReader { System.Threading.Tasks.Task<int[][][]> ReadAsync(); } public sealed class Reader : IReader { async System.Threading.Tasks.Task<int[][][]> IReader.ReadAsync() { await System.Threading.Tasks.Task.CompletedTask; return null!; } }",
-        "ContractBinding: UnsupportedTarget: async result of array"
+        "(lowers exactly)"
     )]
     public void ExplicitInterfaceAsyncJaggedResultsMatchOrdinaryBoundary(string source, string label)
     {
@@ -2596,7 +2618,7 @@ public sealed partial class BlockerCensusTests
     }
 
     [TestCase("public static void M(ref dynamic value) { }", "Ref parameter of dynamic")]
-    [TestCase("public static int[][] M(ref int x) => new int[0][];", "return of array")]
+    [TestCase("public static void M(in dynamic value) { }", "In parameter of dynamic")]
     public void UnsupportedSignatureNamesTheTypeThatBlocksTheBody(string member, string expected)
     {
         ArgumentNullException.ThrowIfNull(member);
