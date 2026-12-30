@@ -1713,6 +1713,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 SymbolEqualityComparer.Default.Equals(method.ContainingType, _context.Target.ContainingType.ContainingType) &&
                 _calls.CanTakeLeadingInitializer(method.ContainingType) && _calls.ReadsOwnStaticStorageWithoutRecursion(method));
         var laterStraightlineBeforeFieldInitCall = constructedReceiver == null && !awaited && !detached &&
+            _regionGraph == null &&
             method is { MethodKind: MethodKind.Ordinary, IsStatic: true } &&
             _calls?.MayRunLeadingCallInitializer(method.ContainingType) == true &&
             !IsWithinCallerTypeInitialization(method.ContainingType) &&

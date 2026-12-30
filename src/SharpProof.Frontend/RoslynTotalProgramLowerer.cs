@@ -231,7 +231,43 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 call.Arguments.All(argument => argument.Parameter?.RefKind == RefKind.None &&
                     argument.InConversion.IsIdentity && IsEntryInput(argument.Value)) &&
                 _calls!.MayRunLeadingCallInitializer(method.ContainingType) &&
+                _calls.CanTakeLeadingInitializer(method.ContainingType) &&
                 !IsWithinCallerTypeInitialization(method.ContainingType);
+        }
+    }
+
+    // The initializer may run before any earlier observation, so cover it at
+    // entry (like a leading call) rather than only at a later call site: an
+    // observation stored before the call must not keep its pre-initializer
+    // value. Pure callees keep the existing unchecked-inline path.
+    private IrBlockId InitializeLaterStraightlineCalls(IrBlockId entry)
+    {
+        if (_straightlineStaticCalls.IsEmpty || _calls?.UnknownInitializerCalls != true ||
+            !_expressions.AllowOpaqueCalls || !IsRootBody() || _context.Target.IsAsync)
+        { return entry; }
+        var emitted = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        if (_initializedCallOwner is { } initialized)
+        { emitted.Add(initialized); }
+        foreach (var call in _straightlineStaticCalls)
+        {
+            var method = call.TargetMethod;
+            var owner = method.ContainingType;
+            if (emitted.Contains(owner) || !TouchesStaticStorage(method))
+            { continue; }
+            if (_calls.TryTakeLeadingInitializer(owner) is { } initializer)
+            {
+                emitted.Add(owner);
+                SpendRegion();
+                entry = _expressions.EmitOpaqueCall(call, initializer, [], entry, null, IrOpaqueCallEffects.All).Continuation;
+            }
+        }
+        return entry;
+
+        bool TouchesStaticStorage(IMethodSymbol target)
+        {
+            target = target.PartialImplementationPart ?? target;
+            return target.DeclaringSyntaxReferences.Length != 1 ||
+                !_calls!.HasNoBeforeFieldInitStaticAccess(target, target.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken));
         }
     }
 
@@ -1386,6 +1422,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         {
             var continuation = LowerRootConstructionInitializers(entry, graph.OriginalOperation);
             continuation = InitializeLeadingCall(graph.OriginalOperation, continuation);
+            continuation = InitializeLaterStraightlineCalls(continuation);
             PlanFieldInitialization(graph, continuation);
             _builder.Goto(continuation, structural, _blocks[graph.Blocks[0]]);
         }

@@ -38,6 +38,7 @@ public sealed class StraightlineLaterStaticCallTypeInitializerTests
             public static int Read(int x) => Seed + x;
             public static int Pure(int x) => x + 3;
         }
+        public sealed class Box { public int Value; }
         public class ExplicitTouch
         {
             public static readonly int Seed;
@@ -65,6 +66,7 @@ public sealed class StraightlineLaterStaticCallTypeInitializerTests
     [TestCase("int Target(int x) { System.Console.WriteLine(x); return BeforeInitTouch.Read(x); }")]
     [TestCase("int Target(int[] a, bool flag) { int n = a[0]; return n + BeforeInitOther.SometimesRead(1, flag); }")]
     [TestCase("int Target(int[] a) { int n = a[0]; return n + BeforeInitOther.ReadAfterWrite(1); }")]
+    [TestCase("int Target(Box b) { int before = b.Value; _ = BeforeInitTouch.Read(1); return before; }")]
     public void LaterStraightlineTouchingStaticCallsKeepTheInitializerBoundary(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

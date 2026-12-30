@@ -1233,7 +1233,7 @@ public sealed partial class BlockerCensusTests
             private static readonly int Seed = System.Environment.ProcessorCount;
             public static int Leaf(int x) { return x + Seed; }
         }
-        public static class C { public static int M(int[] a, int x) { int n = a[0]; return n + D.Leaf(x); } }
+        public static class C { public static int M(int[] a, int x) { return System.Math.Max(a[0], D.Leaf(x)); } }
         """,
         "(callee type initializer)"
     )]
