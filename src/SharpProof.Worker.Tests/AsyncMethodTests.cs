@@ -460,6 +460,15 @@ public sealed class AsyncMethodTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
+    [TestCase("[EnforcePure] public static async Fixtures.Completion M() { }")]
+    [TestCase("[DoesNotThrow] public static async Fixtures.Completion M() { throw new System.Exception(); }")]
+    public async Task CompletionStructBuilderCallbacksKeepUnknownEffects(string member)
+    {
+        var types = "namespace Fixtures { " + TaskLikeCompletionStructFixture.Source + " }";
+        var result = await ResultAsync(member, requireTotal: true, additionalTypes: types);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     [TestCase("[EnforcePure] public static async Work<int> M(int value) => value;")]
     [TestCase("[DoesNotThrow] public static async Work M() { }")]
     [TestCase("[ZeroAllocations] public static async Work M() { }")]

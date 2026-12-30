@@ -8,6 +8,16 @@ namespace SharpProof.Gates.Test;
 
 public sealed partial class BlockerCensusTests
 {
+    [TestCase("Signal", "void GetResult() { }")]
+    [TestCase("Signal<T>", "T GetResult() => default;")]
+    public void CompletionStructRootsLowerExactlyInCensus(string owner, string result)
+    {
+        var (compilation, declaration) = Compile(TaskLikeCompletionStructFixture.Receiver(owner, result));
+        CompilationAssert.NoErrors(compilation);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
     [TestCase("public static async Work M() { await System.Threading.Tasks.Task.Yield(); }")]
     [TestCase("public static async Work<int> M(int n) => n + 1;")]
     [TestCase("public async Work<string> M(string text) { await System.Threading.Tasks.Task.Yield(); return text; }")]
