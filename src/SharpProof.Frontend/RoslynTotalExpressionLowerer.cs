@@ -1072,6 +1072,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 liftedIncrement: incrementedField.Target is IFieldReferenceOperation && IsLiftedIncrement(incrementedField),
                 access: incrementTarget, allowAnyInstance: incrementedField.Target is IFieldReferenceOperation))
         { return FieldMutation(operation, incrementTarget, block, depth, captured: incrementedField.Target is not IFieldReferenceOperation); }
+        if (depth < 256 && operation is IIncrementOrDecrementOperation incrementedPlace &&
+            (incrementedPlace.Target as IFieldReferenceOperation ?? _context.CapturedField(incrementedPlace.Target)) is { } placeIncrementTarget &&
+            CSharpOperationSemantics.IsMutableModeledStruct(placeIncrementTarget.Field.ContainingType) &&
+            ModeledStructPlaceMutation(operation, placeIncrementTarget, block, depth) is { } placeIncremented)
+        { return placeIncremented; }
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } propertyStore &&
             StoredProperty(propertyStore) is { Arguments.Length: 0 } setProperty &&
             (CSharpOperationSemantics.SetterField(setProperty.Property) is { } setField &&
@@ -1116,6 +1121,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             IsMutableField(compoundTarget, allowUnknownInitializer: true,
                 allowAnyInstance: compoundedField.Target is IFieldReferenceOperation))
         { return FieldMutation(operation, compoundTarget, block, depth, captured: compoundedField.Target is not IFieldReferenceOperation); }
+        if (depth < 256 && operation is ICompoundAssignmentOperation compoundedPlace &&
+            (compoundedPlace.Target as IFieldReferenceOperation ?? _context.CapturedField(compoundedPlace.Target)) is { } placeCompoundTarget &&
+            CSharpOperationSemantics.IsMutableModeledStruct(placeCompoundTarget.Field.ContainingType) &&
+            ModeledStructPlaceMutation(operation, placeCompoundTarget, block, depth) is { } placeCompounded)
+        { return placeCompounded; }
         if (depth < 256 && operation is IIncrementOrDecrementOperation or ICompoundAssignmentOperation &&
             PropertyMutation(operation, block, depth) is { } mutatedProperty)
         { return mutatedProperty; }
