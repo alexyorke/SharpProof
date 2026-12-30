@@ -779,6 +779,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             operation is IInvocationOperation split && CSharpOperationSemantics.ExpandedStringSeparators(split, _context.Compilation) is { } separators &&
             MetadataCallee?.Invoke(split.TargetMethod) == null)
         { return SplitWithSeparators(split, separators, block, depth); }
+        if (depth < 256 && AllowOpaqueCalls &&
+            operation is IInvocationOperation stringSpanCall &&
+            CSharpOperationSemantics.ExpandedStringStaticSpanArgument(stringSpanCall, _context.Compilation) is { } expandedSpan &&
+            MetadataCallee?.Invoke(stringSpanCall.TargetMethod) == null)
+        { return LowerStringStaticSpanCall(stringSpanCall, expandedSpan.Argument, expandedSpan.Collection, block, depth); }
         if (depth < 256 && operation is IInvocationOperation opaqueInvocation &&
             OpaqueCall(operation, opaqueInvocation.TargetMethod, opaqueInvocation.Instance, opaqueInvocation.Arguments, block, depth) is { } invoked)
         { return invoked; }
@@ -1309,7 +1314,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
         var leaves = ImmutableArray.CreateBuilder<IOperation>();
         var handled = CollectSplicedOperands(operation, depth, leaves);
-        var deferred = operation.Parent is IFlowCaptureOperation && spliced;
+        var joinedPrefix = operation.Parent is IFlowCaptureOperation capture && _joinedHandlers?.ContainsKey(capture.Id) == true;
+        handled |= joinedPrefix;
+        var deferred = operation.Parent is IFlowCaptureOperation && (joinedPrefix || spliced && !handled);
         return ConcatenateLeaves(operation, leaves.ToImmutable(), block, depth, deferred, handled);
     }
 
@@ -1357,22 +1364,19 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var checkedThrough = -1;
         if (handled && leaves.Skip(2).Any(HasHoistedValue))
         {
-            var interpolation = operation as IInterpolatedStringOperation;
-            var offset = 0;
-            if (operation is IBinaryOperation { RightOperand: IInterpolatedStringOperation right } && JoinedPrefix(right) != null)
-            {
-                interpolation = right;
-                offset = 1;
-            }
+            var (interpolation, offset) = FindHoistedInterpolation(operation);
             if (interpolation == null ||
-                CSharpOperationSemantics.StringOnlyInterpolationOperands(interpolation) is not { IsDefault: false } parts ||
-                !leaves.Skip(offset).SequenceEqual(parts))
+                CSharpOperationSemantics.StringOnlyInterpolationOperands(interpolation) is not { IsDefault: false } parts)
             { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
-            checkedThrough = LastHoistedPart(interpolation);
-            if (!CanPlanStringPrefix(interpolation, checkedThrough) ||
-                !interpolation.Parts.Take(checkedThrough).OfType<IInterpolationOperation>().All(IsAppended))
+            var lastHoisted = LastHoistedPart(interpolation);
+            if (lastHoisted < 0 || leaves.Length < offset + lastHoisted ||
+                !leaves.Skip(offset).Take(lastHoisted).SequenceEqual(parts.Take(lastHoisted)) ||
+                !CanPlanStringPrefix(interpolation, lastHoisted) ||
+                !interpolation.Parts.Take(lastHoisted).OfType<IInterpolationOperation>().All(IsAppended))
             { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
-            checkedThrough += offset;
+            var hoistedLeaves = ImmutableArray.CreateBuilder<IOperation>();
+            _ = CollectSplicedOperands(parts[lastHoisted], depth, hoistedLeaves);
+            checkedThrough = offset + lastHoisted + hoistedLeaves.Count - 1;
         }
         var operands = ImmutableArray.CreateBuilder<IrTerm>();
         var constant = ImmutableArray.CreateBuilder<string>();
@@ -1442,6 +1446,20 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             }
             constant.Clear();
         }
+    }
+
+    private (IInterpolatedStringOperation? Interpolation, int Offset) FindHoistedInterpolation(IOperation operation)
+    {
+        var current = operation;
+        while (current is IBinaryOperation binary && CSharpOperationSemantics.IsEmittedConcatenation(binary))
+        {
+            if (binary.RightOperand is IInterpolatedStringOperation right && JoinedPrefix(right) != null)
+            { return (right, 1); }
+            if (HasHoistedValue(binary.RightOperand))
+            { return (null, 0); }
+            current = binary.LeftOperand;
+        }
+        return (current as IInterpolatedStringOperation, 0);
     }
 
     private IrTerm CoalesceEmptyString(IrTerm operand)
@@ -1829,7 +1847,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private static bool IsExpandedArgument(IArgumentOperation argument)
     {
-        return IsExpandedArray(argument) || IsExpandedCollection(argument);
+        return IsExpandedArray(argument) || IsExpandedCollection(argument) || argument.ArgumentKind == ArgumentKind.ParamCollection;
     }
 
     private static int[]? OrderOpaqueArguments(ImmutableArray<IArgumentOperation> arguments)
