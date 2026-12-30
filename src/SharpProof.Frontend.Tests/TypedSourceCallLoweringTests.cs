@@ -1007,6 +1007,56 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(calls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
     }
 
+    [TestCase("System.Buffers.ReadOnlySequence<byte>", "Write")]
+    [TestCase("System.Buffers.ReadOnlySequence<byte>", "this.Write")]
+    [TestCase("System.ReadOnlyMemory<byte>[]", "Write")]
+    public async Task MutableStructCanWriteEachMemorySegment(string type, string method)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(method);
+
+        var invocation = method + "(segment.Span)";
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)] "
+                + "public struct B { public object First, Last, Head; public int Length, Position; "
+                + "public void Run(" + type + " input) { foreach (var segment in input) " + invocation + "; } "
+                + "private void Write(System.ReadOnlySpan<byte> bytes) { Position += bytes.Length; } }"
+        );
+
+        var lowered = await LowerMemberAsync(subject, admission: static _ => true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        var projection = calls.Single(call => subject.Factory.GetOperationInfo(call.Operation).SourceSpan?.Start
+            == subject.Source.IndexOf("segment.Span", StringComparison.Ordinal));
+        var write = calls.Single(call => subject.Factory.GetOperationInfo(call.Operation).SourceSpan?.Start
+            == subject.Source.IndexOf(invocation, StringComparison.Ordinal));
+        Assert.That(projection.Id.Value, Is.LessThan(write.Id.Value));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, write.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
+    [TestCase("System.Buffers.ReadOnlySequence<byte>", "var copy = segment; Write(copy.Span);", "")]
+    [TestCase("Segment[]", "Write(segment.Span);",
+        "public readonly struct Segment { public readonly System.DateTime Stamp; public System.ReadOnlySpan<byte> Span => default; }")]
+    public async Task MemorySegmentCallsRejectCopiesAndUserDefinedSpanGetters(string type, string body, string extra)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(extra);
+
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            "public struct B { public object Head; public int Position; "
+                + "public void Run(" + type + " input) { foreach (var segment in input) { " + body + " } } "
+                + "private void Write(System.ReadOnlySpan<byte> bytes) { Position += bytes.Length; } }" + extra
+        );
+
+        var lowered = await LowerMemberAsync(subject, admission: static _ => true);
+
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
     [Test]
     public void UserDefinedRecordStructEqualityStillUsesItsSourceBody()
     {
@@ -1206,6 +1256,33 @@ public sealed class TypedSourceCallLoweringTests
 
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Not.Empty);
+    }
+
+    [TestCase("S<int> s", "public struct S<T> { public string Name { get => field ??= \"n/a\"; set; } }", true)]
+    [TestCase("ref S<int> s", "public struct S<T> { public string Name { get => field ??= \"n/a\"; set; } }", true)]
+    [TestCase("in S<int> s", "public struct S<T> { public string Name { get => field ??= \"n/a\"; set; } }", false)]
+    [TestCase("S s", "public readonly struct S { public readonly System.TimeSpan Stamp; public string Name { get => field.Trim(); init; } }", false)]
+    public void ComputingFieldGettersOnUnmodeledStructsPreserveReceiverEffects(string parameter, string type, bool writesReceiver)
+    {
+        ArgumentNullException.ThrowIfNull(parameter);
+        ArgumentNullException.ThrowIfNull(type);
+
+        using var subject = TypedProgramSubject.Create(
+            "string Target(" + parameter + ") => s.Name;",
+            type,
+            languageVersion: LanguageVersion.Preview,
+            admitsUnknownCalls: true
+        );
+        subject.Context.AdmitsReferenceParameters = true;
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        var writes = instructions.OfType<IrWriteInstruction>().Select(static write => write.Region).ToArray();
+        Assert.That(writes.Contains(IrWriteRegion.Local), Is.EqualTo(writesReceiver));
+        Assert.That(writes.Contains(IrWriteRegion.Parameter), Is.EqualTo(subject.Context.Parameters.Single().Parameter.RefKind == RefKind.Ref));
     }
 
     [TestCase("int Target() { S s = default; return s.Value; }", "public readonly ref struct S { public int Value => 1; }")]

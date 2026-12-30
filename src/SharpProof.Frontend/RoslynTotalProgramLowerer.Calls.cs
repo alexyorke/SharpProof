@@ -1693,7 +1693,10 @@ internal sealed partial class RoslynTotalProgramLowerer
                         constructorInitializers: constructedReceiver != null, operands: operands, exactTarget: exactTarget,
                         readOnlyArguments: unknownConstructorReads, projectReferenceReturn: projectReferenceReturn,
                         sharedReferences: unknownConstructorReads ? sharedArguments : default) ||
-                    (usedUnknownInitializer = _calls.MayRunUnknownInitializer(method.ContainingType) ||
+                    (usedUnknownInitializer = _calls.MayRunUnknownInitializer(method.ContainingType,
+                        anonymousInstanceCall: IsRootBody() && invocation is IInvocationOperation { IsVirtual: false } &&
+                            method is { MethodKind: MethodKind.Ordinary, IsStatic: false, IsAsync: false, ContainingType.TypeKind: TypeKind.Class } &&
+                            references == null && readOnly == null) ||
                         opaqueConstructor && invocation is IObjectCreationOperation creation && MayConstructWithUnknownInitializer(creation, method) ||
                         leadingBeforeFieldInitCall) && (
                         constructedReceiver != null

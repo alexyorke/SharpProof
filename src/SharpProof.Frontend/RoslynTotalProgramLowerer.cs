@@ -314,10 +314,13 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 }
                 else if (candidate is IInvocationOperation
                     {
-                        IsVirtual: false,
                         TargetMethod: { IsAsync: false, MethodKind: MethodKind.Ordinary,
                             ContainingType.TypeKind: TypeKind.Class }
                     } call && _emission?.IsElided(call) == false &&
+                    // Only the implementation selected by the receiver can establish
+                    // an initialization boundary for the declaring type.
+                    (!call.IsVirtual || SymbolEqualityComparer.Default.Equals(call.TargetMethod,
+                        ExactVirtualTarget(call.TargetMethod, call.Instance, baseCall: false))) &&
                     // A static call can cover the initializer only once all entry paths have joined.
                     (!call.TargetMethod.IsStatic || pending.Count == 1 && pending.Contains(block)) &&
                     _calls?.MayRunLeadingCallInitializer(call.TargetMethod.ContainingType) == true)
@@ -583,7 +586,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     { continue; }
                     return argument.Value;
                 }
-                if (IsEntryInput(argument.Value))
+                if (IsEntryInput(argument.Value) ||
+                    argument.InConversion.IsIdentity && IsStableReceiverProperty(argument.Value))
                 { continue; }
                 return argument.Value;
             }
@@ -592,6 +596,18 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             return input;
         }
         return null;
+    }
+
+    // A get-only auto-property on this reads immutable storage. Its value
+    // cannot change when a later argument triggers a beforefieldinit constructor.
+    private static bool IsStableReceiverProperty(IOperation value)
+    {
+        return value is IPropertyReferenceOperation
+        {
+            Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true },
+            Property: { IsStatic: false, IsExtern: false, RefKind: RefKind.None, SetMethod: null, GetMethod: { } getter } property
+        } && property.GetAttributes().IsEmpty && getter.GetAttributes().IsEmpty &&
+            CSharpOperationSemantics.GetterField(property) is { IsReadOnly: true, AssociatedSymbol: IPropertySymbol };
     }
 
     private static bool IsEntryInput(IOperation value, int depth = 0)
@@ -735,7 +751,24 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             if (!compilation.ContainsSyntaxTree(syntax.SyntaxTree))
             { return false; }
             var model = Host.CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree);
-            var value = SingleExpression(model.GetOperation(syntax, _cancellationToken));
+            var body = model.GetOperation(syntax, _cancellationToken);
+            var value = SingleExpression(body);
+            if (method.IsStatic && method.IsGenericMethod)
+            {
+                // Only the normal return reaches later calls. A failed guard
+                // must throw before it can observe another source of state.
+                if (body is IMethodBodyOperation { BlockBody.Operations: { Length: 2 } operations } &&
+                    operations[0] is IConditionalOperation { WhenFalse: null } guard && IsEntryInput(guard.Condition) &&
+                    IsInitializerGuardThrow(guard.WhenTrue) && operations[1] is IReturnOperation result)
+                { value = result.ReturnedValue; }
+                else if (value is IConditionalOperation branch && IsEntryInput(branch.Condition))
+                {
+                    if (IsInitializerGuardThrow(branch.WhenTrue))
+                    { value = branch.WhenFalse; }
+                    else if (IsInitializerGuardThrow(branch.WhenFalse))
+                    { value = branch.WhenTrue; }
+                }
+            }
             return ReadsOwnStorage(value) ||
                 value is IConditionalOperation conditional && EntryInput(conditional.Condition) &&
                     ReadsOwnStorage(conditional.WhenTrue) && ReadsOwnStorage(conditional.WhenFalse);
@@ -744,7 +777,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             // The caller tracks initialization for the constructed owner.
             bool ReadsOwnStorage(IOperation? expression)
             {
-                var first = !method.IsStatic || method.IsGenericMethod || method.ContainingType.IsGenericType
+                var first = !method.IsStatic || method.IsGenericMethod || method.ContainingType.IsGenericType ||
+                    SymbolEqualityComparer.Default.Equals(method.ContainingType, _context.Target.ContainingType.ContainingType)
                     ? LeadingInitialization(expression)
                     : expression;
                 return first is IFieldReferenceOperation { Field: { IsStatic: true, IsConst: false } storage } &&
@@ -777,6 +811,20 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true }
                 };
         }
+    }
+
+    private static bool IsInitializerGuardThrow(IOperation? branch)
+    {
+        if (branch is IBlockOperation { Operations.Length: 1 } block)
+        { branch = block.Operations[0]; }
+        if (branch is IConversionOperation { IsImplicit: true, OperatorMethod: null, Operand: IThrowOperation thrown })
+        { branch = thrown; }
+        if (branch is not IThrowOperation { Exception: { } exception })
+        { return false; }
+        if (exception is IConversionOperation { IsImplicit: true, OperatorMethod: null, Conversion.IsReference: true } conversion)
+        { exception = conversion.Operand; }
+        return exception is IObjectCreationOperation creation && CSharpOperationSemantics.IsCoreExceptionCreation(creation) &&
+            creation.Arguments.All(static argument => IsEntryInput(argument.Value));
     }
 
     private int _constructionInitializers;
