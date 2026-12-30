@@ -428,6 +428,13 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     {
         if (depth > 8)
         { return false; }
+        // A reference "as" test only inspects the input's runtime type.
+        if (value is IConversionOperation
+            {
+                IsTryCast: true, OperatorMethod: null, Conversion.IsReference: true,
+                Type.IsReferenceType: true, Operand.Type.IsReferenceType: true
+            } test)
+        { return IsEntryInput(test.Operand, depth + 1); }
         while (value is IConversionOperation { OperatorMethod: null, IsTryCast: false, IsChecked: false } conversion &&
             conversion.Conversion is { IsUserDefined: false } &&
             (conversion.Conversion.IsImplicit && (conversion.Conversion.IsIdentity || conversion.Conversion.IsReference ||
@@ -485,8 +492,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         if (_calls?.UnknownInitializerCalls != true || !_expressions.AllowOpaqueCalls || !IsRootBody() ||
             CSharpOperationSemantics.HasSynchronizedEntry(_context.Target) ||
             _context.Target.MethodKind != MethodKind.Ordinary || _context.Target.IsAsync ||
-            _context.Compilation is not { } compilation || SingleExpression(operation) is not { } returned)
+            _context.Compilation is not { } compilation)
         { return entry; }
+        var returned = SingleExpression(operation);
         IInvocationOperation? leading = returned as IInvocationOperation;
         IInvocationOperation? alternate = null;
         IFieldSymbol? unorderedReceiver = null;
@@ -501,6 +509,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         if (returned is IConditionalOperation { WhenTrue: IInvocationOperation left, WhenFalse: IInvocationOperation right } choice &&
             EntryInput(choice.Condition) && SymbolEqualityComparer.Default.Equals(left.TargetMethod.ContainingType, right.TargetMethod.ContainingType))
         { leading = left; alternate = right; }
+        // A field-reading call at the first observable evaluation also covers
+        // later calls in a larger expression or subsequent statements.
+        if (leading == null && _expressions.LeadingInitialization is IInvocationOperation first &&
+            _emission?.IsElided(first) == false)
+        { leading = first; }
         if (leading?.TargetMethod is not { IsStatic: true, ContainingType: { TypeKind: TypeKind.Class } owner } ||
             owner.StaticConstructors.Length != 1 || !owner.StaticConstructors[0].IsImplicitlyDeclared ||
             SymbolEqualityComparer.Default.Equals(owner, _context.Target.ContainingType) ||
@@ -509,7 +522,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { return entry; }
         _initializedCallOwner = owner;
         _expressions.UnorderedInitializerReceiver = unorderedReceiver;
-        return _expressions.EmitOpaqueCall(returned, initializer, [], entry, null, IrOpaqueCallEffects.All).Continuation;
+        return _expressions.EmitOpaqueCall(returned ?? leading, initializer, [], entry, null, IrOpaqueCallEffects.All).Continuation;
 
         static bool AdmitReceiver(IOperation? receiver, out IFieldSymbol? unordered)
         {

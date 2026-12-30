@@ -36,6 +36,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     }
     internal IFieldSymbol? UnorderedInitializerReceiver { get; set; }
     private INamedTypeSymbol? _initializedAtEntry;
+    internal INamedTypeSymbol? InitializedAtEntry => _initializedAtEntry;
     private IrTerm? _implicitReceiver;
     internal bool AdmitsArrayWidening { get; init; } = true;
 
