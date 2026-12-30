@@ -13,6 +13,9 @@ namespace SharpProof.Frontend.Test;
 public sealed class ArrayReceiverModelOwnershipTests
 {
     [TestCase("int Target(int[][] rows) => rows.Length;", true)]
+    [TestCase("long Target(object rows) => ((int[][])rows).LongLength;", true)]
+    [TestCase("long Target(int[][] rows) => rows.LongLength;", true)]
+    [TestCase("long Target(int[][][] rows) => rows[0].LongLength;", true)]
     [TestCase("int Target(object[][] rows) => rows.Length;", true)]
     [TestCase("int Target(ref int[][] rows) => rows.Length;", false)]
     [TestCase("int Target(int[][][] rows) => rows.Length;", true)]
