@@ -307,7 +307,7 @@ public sealed class LinuxHostContractTests
                 {
                     z3 = new
                     {
-                        version = "4.12.2",
+                        version = "5.4.2",
                         libraryBytes = pin.libraryBytes,
                         librarySha256 = pin.librarySha256,
                         managedAssemblyBytes = managedBytes.Length,

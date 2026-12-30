@@ -68,7 +68,7 @@ public sealed class MacOsHostContractTests
         var contract = await new MacOsHostContract(true, architecture, architecture).ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken);
 
         Assert.That(contract.Platform, Is.EqualTo(rid));
-        Assert.That(contract.Z3Version, Is.EqualTo("4.12.2"));
+        Assert.That(contract.Z3Version, Is.EqualTo("5.4.2"));
         Assert.That(contract.Z3LibraryBytes, Is.GreaterThan(0));
         Assert.That(contract.Z3LibrarySha256, Does.Match("^[0-9a-f]{64}$"));
         Assert.That(contract.VerifierPackageId, Is.EqualTo("SharpProof.Verifier"));
@@ -265,7 +265,7 @@ public sealed class MacOsHostContractTests
                     {
                         z3 = new
                         {
-                            version = "4.12.2",
+                            version = "5.4.2",
                             managedAssemblyBytes = managedBytes.Length,
                             managedAssemblySha256 = Convert.ToHexStringLower(SHA256.HashData(managedBytes.AsSpan())),
                         },
