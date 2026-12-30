@@ -697,7 +697,7 @@ internal sealed class TypeInitializerAdmissionTests
     {
         const string members = "private static readonly System.Threading.Lock Gate = new();";
         var directory = Directory
-            .GetDirectories("/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref", "9.*")
+            .GetDirectories(DotnetRoot.Path + "/packs/Microsoft.NETCore.App.Ref", "9.*")
             .Order(StringComparer.Ordinal)
             .Last();
         var references = Directory

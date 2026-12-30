@@ -23,8 +23,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
         if (LowerCompletedAwait(operation, awaited, block, depth) is { } completed)
         { return completed; }
+        // A custom task's GetResult can differ from the type passed to its builder's
+        // SetResult. Lower the invocation and await separately using the actual await type.
         if (awaited is IInvocationOperation call && (call.TargetMethod.PartialImplementationPart ?? call.TargetMethod) is { IsAsync: true } target &&
-            !target.DeclaringSyntaxReferences.IsEmpty)
+            !target.DeclaringSyntaxReferences.IsEmpty && !TotalLoweringContext.IsCustomTaskLikeClass(target))
         {
             var inlined = AwaitedSourceCall?.Invoke(call, block, depth);
             if (inlined != null || !(call.TargetMethod.IsVirtual || call.TargetMethod.IsOverride))
