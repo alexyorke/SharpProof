@@ -2,7 +2,7 @@
 
 SharpProof lowered **2,632,195 of 3,285,399 declarations (80.12%)** exactly in the last audit baseline across [500 pinned repositories](tests/oss-corpus/sources.json). Exact lowering covers the whole body. Purity requires a separate verdict.
 
-The [reason inventory](#all-reported-reasons) retains **3,689** baseline labels after review through [`f3dcf3234`](https://github.com/alexyorke/SharpProof/commit/f3dcf3234abfd6dcb7ab6741bf73bf462a64f77b). The [four-library census](#four-library-census) and [selected methods](#selected-methods) give current results for their smaller samples.
+The [reason inventory](#all-reported-reasons) retains **3,688** baseline labels after review through [`4599ce2fb`](https://github.com/alexyorke/SharpProof/commit/4599ce2fb43847681df1d19b6719dc6857b411ce). The [four-library census](#four-library-census) and [selected methods](#selected-methods) give current results for their smaller samples.
 
 ## Scope and changes reviewed
 
@@ -20,6 +20,7 @@ A follow-up audit ran the first 100 repositories in manifest order on [`eb5bdfff
 | Pruned at `0f30c7e90` | — | — | 3,711 |
 | Pruned at `0f4fef50f` | — | — | 3,690 |
 | Pruned at `f3dcf3234` | — | — | 3,689 |
+| Pruned at `4599ce2fb` | — | — | 3,688 |
 
 ### Inventory pruning at `0f30c7e90` and `0f4fef50f`
 
@@ -43,6 +44,8 @@ The review of code and regression tests through `0f4fef50f` removed **21** more 
 | [#1494](https://github.com/alexyorke/SharpProof/pull/1494) covers [assigning a dynamic value to a discard](src/SharpProof.Frontend.Tests/DynamicParamsAndUnsupportedTypesLoweringTests.cs) | 1 | 1 | 0 | 0 |
 
 The review through `f3dcf3234` removed the remaining `ExpressionDepthLimit` label for instance calls on `System.String`. Both baseline occurrences came from [Piranha's `GenerateSlug`](https://github.com/PiranhaCMS/piranha.core/blob/90f9636b10f9e80b2bfaf7c45daa61d01d012f5a/core/Piranha/Utils.cs#L58). The [44-target replay in #1328](https://github.com/alexyorke/SharpProof/pull/1328) confirmed exact lowering for both `net8.0` and `net9.0`, raising the exact count from 7,182 to 7,184 of 9,682 declarations.
+
+The review at `4599ce2fb` removed `ContractBinding: UnsupportedTarget: In parameter of nullable`. The 13 methods and five other entries came from seven declarations. A focused census on the pinned sources confirmed that all seven signatures bind. Both [Serilog padding overloads](https://github.com/serilog/serilog/blob/43105b35095337d77f022561a8f2d3db2f9a7937/src/Serilog/Rendering/Padding.cs#L24), the [property token constructor](https://github.com/serilog/serilog/blob/43105b35095337d77f022561a8f2d3db2f9a7937/src/Serilog/Parsing/PropertyToken.cs#L34) and the two [ConsoleGUI character methods](https://github.com/TomaszRewak/C-sharp-console-gui-framework/blob/474c8c4601c2050a8aac2a4264be74277f227570/ConsoleGUI/Data/Character.cs#L29) lowered exactly. The two [cell methods](https://github.com/TomaszRewak/C-sharp-console-gui-framework/blob/474c8c4601c2050a8aac2a4264be74277f227570/ConsoleGUI/Data/Cell.cs#L37) reached a separate blocker, `UnsupportedOperationKind: new source struct Cell`.
 
 Since the previous full inventory (`386a7458e`), 37,587 declarations gained exact coverage and none lost it. The comparison matched all declarations by repository, project and framework, file, line, method name and kind. It preserved duplicate entries and normalized the NuGet cache directory.
 
@@ -198,7 +201,6 @@ To reproduce a case, use the [manifest](tests/oss-corpus/sources.json) to identi
 ```text
   Methods      Sole     Other  Reason
       489       489       282  ContractBinding: ContractApiUnavailable
-       13        13         5  ContractBinding: UnsupportedTarget: In parameter of nullable
         5         5       111  ContractBinding: UnsupportedTarget: In parameter of struct
         2         2         0  ContractBinding: UnsupportedTarget: Out parameter of array
         1         1         0  ContractBinding: UnsupportedTarget: Ref parameter of array
