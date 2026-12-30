@@ -45,9 +45,9 @@ public sealed class FloatingWrittenCaptureLoweringTests
             Is.True);
     }
 
-    [TestCase("decimal y = value; decimal F() { y++; return y; } return (int)F();")]
-    [TestCase("string y = \"a\"; string F() { y += \"b\"; return y; } return F().Length;")]
-    public void NonScalarWrittenCapturesDoNotShareOwnerStorage(string body)
+    [TestCase("System.DateTime y = System.DateTime.UnixEpoch; int F() { y = y.AddDays(1); return y.Year; } return F();")]
+    [TestCase("int? y = value; int? F() { y++; return y; } return F() ?? 0;")]
+    public void StructWrittenCapturesDoNotShareOwnerStorage(string body)
     {
         using var subject = TypedProgramSubject.Create("int Target(int value) { " + body + " }");
         var local = SingleLocalFunction(subject);
