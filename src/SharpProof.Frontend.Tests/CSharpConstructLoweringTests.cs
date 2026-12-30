@@ -178,13 +178,13 @@ public sealed class CSharpConstructLoweringTests
     }
 
     [Test]
-    public void CapturedMultiPartSplicedInterpolationStaysRefused()
+    public void CapturedMultiPartSplicedInterpolationLowers()
     {
         using var subject = TypedProgramSubject.Create(
             "string Target(string a, string b, string c, bool f) => $\"{a}-{b}-{c}-{a}\" + (f ? a : b);"
         );
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
 
-        Assert.That(lowered.IsExact, Is.False);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 }

@@ -99,7 +99,7 @@ internal static partial class CSharpOperationSemantics
         }
         if (type is INamedTypeSymbol
             {
-                ContainingType: null, MetadataName: "ReadOnlySpan`1", TypeArguments.Length: 1,
+                ContainingType: null, MetadataName: "ReadOnlySpan`1" or "Span`1", TypeArguments.Length: 1,
                 ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
             } span && span.TypeArguments[0].SpecialType == SpecialType.System_Char && IsFrameworkSymbol(span.OriginalDefinition))
         { return InterpolationPart.CharSpan; }
