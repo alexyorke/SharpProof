@@ -70,10 +70,10 @@ The 96-repository follow-up compared 1,919,963 declarations. It found 2,328 more
 
 These six reasons had the most sole occurrences among methods with bodies in the 500-repository baseline. A method can encounter another blocker after the first one clears. The [four-library census](#four-library-census) gives current counts for a smaller sample.
 
-| Sole reason | Baseline methods | Repositories | Remaining shape on `0f4fef50f` |
+| Sole reason | Baseline methods | Repositories | Remaining shapes through `632ccc128` |
 | --- | ---: | ---: | --- |
 | `UnsupportedOperationKind: call source class static [type-initializer]` | 13,710 | 247 | Calls after earlier observations on types with effectful `beforefieldinit` initializers and callees that access static storage on types with explicit `.cctor` methods. #1513 covered later calls after a guaranteed storage read. |
-| `UnsupportedOperationKind: field source class static` | 7,598 | 230 | Non-leading reads of static fields on types with effectful initializers, `[ThreadStatic]`, and unmodeled types (#1411 lowered leading and struct cases). |
+| `UnsupportedOperationKind: field source class static` | 7,598 | 230 | Conditional and protected reads, reads after source calls that might trigger initialization, `[ThreadStatic]` and unmodeled types. #1517 covered straight-line reads after independent observations. |
 | `UnsupportedOperationKind: AnonymousFunction` | 5,418 | 309 | Lambdas with non-forgettable mutable captures or unsupported closure shapes (#1442 lowered forgettable reference writes and expanded captures). |
 | `UnsupportedOperationKind: call source class instance [type-initializer]` | 4,302 | 149 | Non-leading instance calls on types with effectful static initializers (#1455 lowered leading and static-free cases). |
 | `UnsupportedOperationKind: new source class` | 4,108 | 179 | Effectful static initializers on non-leading allocations and unmodeled object/collection initializers (#1459 lowered remaining common shapes). |
@@ -85,24 +85,24 @@ Outside ordinary methods, the largest baseline categories were captured state or
 
 ### Changes since `0f30c7e90`
 
-- **References and storage.** #1486 covers single-binding `ref` locals over array and span elements, fields and selected calls, along with mixed, async jagged and dynamic array locals. Reassigning a `ref` local can still fail. #1487 models supported `Interlocked` and `Unsafe` calls with opaque effects. Thread-static fields and effectful type initializers still block those calls.
+- **References and storage.** #1486 covers single-binding `ref` locals over array and span elements, fields and selected calls, along with mixed, async jagged and dynamic array locals. #1516 covers standalone reassignments with a unique reaching target at each use. Ambiguous joins and reassignments across exception regions remain gaps. #1487 models supported `Interlocked` and `Unsafe` calls with opaque effects. Thread-static fields and effectful type initializers still block those calls.
 - **Arrays and collections.** #1413 admits jagged, mixed, dynamic and by-reference array signatures within depth and storage limits. #1488 covers selected empty source collections, builders, span literals, wider dimensions, rectangular initializers and floating-point stores using `System.Index`. Side effects after a spread can still block lowering.
 - **Dynamic values.** #1395 preserves effects of eager operators, member and indexer reads and writes, and supported construction through opaque calls. Some `ref`/`out` arguments, static receivers and initializers still fail. #1494 adds nonvolatile dynamic and jagged fields, array upcasts and standard tuple conversions. User-defined conversions of tuple elements remain unsupported.
 - **Source calls and expression trees.** #1464 admits more calls with jagged or dynamic arguments and quoted projections such as `row => row.Count`. Nested quotes and explicit source calls inside projections can still fail.
-- **Control flow.** #1497 covers synchronized static and class instance methods and generic catches and filters with exception constraints. Synchronized value-type instances and unresolved handler shapes remain gaps.
+- **Control flow.** #1497 covers synchronized static and class instance methods and generic catches and filters with exception constraints. #1515 reports an unsupported target when a value type has a synchronized member because CoreCLR rejects the type at load time. Some handler shapes remain unresolved.
 - **Async.** #1490 handles completed `ValueTask` awaits, partial implementations and more awaits yielding class values or `void`. Preconditions and static initialization can still block a call. Custom async builders and some `async void` declarations remain separate signature gaps.
-- **Strings.** #1498 handles the span parameter collections of `string.Concat`, `Format` and `Join` with expanded arguments or spread-free collection expressions. More branching interpolations lower, though a preceding expression can still block a branch, as in `(a + b) + $"middle {b} {(f ? a : b)} end {a}"`.
+- **Strings.** #1498 handles the span parameter collections of `string.Concat`, `Format` and `Join` with expanded arguments or spread-free collection expressions. #1514 covers branching interpolations after a string prefix, including `(a + b) + $"middle {b} {(f ? a : b)} end {a}"`.
 
 Other gaps include non-value-domain `ref` returns, compound writes through fields, properties and indexers, unsafe pointer writes and arithmetic, retaining a reference to `Span<T>.Enumerator.Current`, and unresolved aliases in by-reference calls.
 
 ## Selected methods
 
-The [500-method gate](tests/SharpProof.Gates/Corpus/oss-methods.json) samples four libraries (`aalhour-c-sharp-algorithms`, `morelinq`, `nodatime`, `humanizer`). The [canonical snapshot](tests/SharpProof.Gates/Corpus/expected.canonical.snapshot) at `0f4fef50f` records **53 proven, 53 refuted and 394 unknown** methods. MoreLINQ's `Fold` (`OSS0234`) moved from `SP0047 UnsupportedOperationKind` to `SP0002` in [#1488](https://github.com/alexyorke/SharpProof/pull/1488). The analyzer now reports uncertainty about its effects. The table counts only unknowns.
+The [500-method gate](tests/SharpProof.Gates/Corpus/oss-methods.json) samples four libraries (`aalhour-c-sharp-algorithms`, `morelinq`, `nodatime`, `humanizer`). The [canonical snapshot](tests/SharpProof.Gates/Corpus/expected.canonical.snapshot) at `632ccc128` records **53 proven, 53 refuted and 394 unknown** methods. MoreLINQ's `Fold` (`OSS0234`) moved from `SP0047 UnsupportedOperationKind` to `SP0002` in [#1488](https://github.com/alexyorke/SharpProof/pull/1488). The analyzer now reports uncertainty about its effects. [#1512](https://github.com/alexyorke/SharpProof/pull/1512) moved seven Humanizer methods from `SP0047 UnsupportedOperationKind` to `SP0002` after adding long indices on string array reads. These are `OSS0455`, `OSS0459`, `OSS0461`, `OSS0475`, `OSS0485`, `OSS0486` and `OSS0490`. The table counts only unknowns.
 
 | Diagnostic | Methods | Examples to investigate |
 | --- | ---: | --- |
-| `SP0002` | 321 | Observable effects and whether fresh state escapes (`OSS0234`, `OSS0308`, `OSS0229`, `OSS0326`). |
-| `SP0047 UnsupportedOperationKind` | 63 | Locate the first unsupported operation in the method body (`OSS0019`, `OSS0040`, `OSS0203`, `OSS0475`). |
+| `SP0002` | 328 | Observable effects and whether fresh state escapes (`OSS0234`, `OSS0308`, `OSS0229`, `OSS0326`). |
+| `SP0047 UnsupportedOperationKind` | 56 | Locate the first unsupported operation in the method body (`OSS0019`, `OSS0040`, `OSS0203`, `OSS0283`). |
 | `SP0047 UnsupportedTarget` | 9 | By-reference parameters and overrides (`OSS0008`, `OSS0009`, `OSS0012`, `OSS0095`, `OSS0096`, `OSS0104`, `OSS0212`, `OSS0470`, `OSS0471`). |
 | `SP0047 UnsupportedControlFlow` | 1 | Nested enumeration and early returns in `BellmanFordShortestPaths._checkOptimalityConditions` (`OSS0171`). |
 
@@ -113,24 +113,23 @@ The following selected methods still report `SP0047 UnsupportedOperationKind`.
 - Inspect pattern matching in switches and nullable equality (`OSS0203`, `OSS0283`, `OSS0226`).
 - Trace captured variables, method groups and callbacks (`OSS0235`, `OSS0237`, `OSS0272`, `OSS0293`, `OSS0405`, `OSS0422`).
 - Check interface dispatch, static caches and struct calls (`OSS0301`, `OSS0313`, `OSS0328`, `OSS0358`, `OSS0392`, `OSS0406`, `OSS0420`, `OSS0434`).
-- Check culture-sensitive formatting, interpolation and `StringBuilder` calls (`OSS0385`, `OSS0403`, `OSS0447`, `OSS0449`, `OSS0455`).
-- Trace floating-point casts, struct iteration and concatenation in loops (`OSS0426`, `OSS0461`, `OSS0466`, `OSS0499`).
+- Check culture-sensitive formatting, interpolation and `StringBuilder` calls (`OSS0385`, `OSS0403`, `OSS0447`, `OSS0449`).
+- Trace floating-point casts, struct iteration and concatenation in loops (`OSS0426`, `OSS0466`, `OSS0499`).
 
 Between `2e73eb9a9` and `0f30c7e90`, `OSS0479` moved from `SP0047 TypeInitializer` to proven, bringing the total from 52 to 53 proven. `OSS0018`, `OSS0035` and `OSS0091` moved from `SP0047 UnsupportedOperationKind` to `SP0002`.
 
 ## Four-library census
 
-Running `dotnet run --project tests/SharpProof.Gates -- blocker-census` at `f3dcf3234` across the same four libraries found **2,893 of 3,048 methods (94.91%)** and **2,604 of 2,761 other entries (94.31%)** lowering exactly. [#1513](https://github.com/alexyorke/SharpProof/pull/1513) added two Humanizer methods since `0f4fef50f`. Both `ByteSize.GetLargestWholeNumberSymbol` and `GetLargestWholeNumberFullWord` pass a reference conversion using `as` to the formatter.
+Running `dotnet run --project tests/SharpProof.Gates -- blocker-census` at `632ccc128` across the same four libraries found **2,934 of 3,048 methods (96.26%)** and **2,605 of 2,761 other entries (94.35%)** lowering exactly. Since `0f4fef50f`, Humanizer gained 43 exact methods and one other entry. [#1513](https://github.com/alexyorke/SharpProof/pull/1513) covered two formatter calls with a reference conversion using `as`. [#1512](https://github.com/alexyorke/SharpProof/pull/1512) cleared all 41 method blockers and the one other entry for string array reads.
 
 | Sole blocker | Methods | Other entries |
 | --- | ---: | ---: |
 | Static property on a class with static member initializers | 44 | 21 |
-| String array element reference | 41 | 1 |
 | Static call on a class with a type initializer | 22 | 4 |
 | Captured state or nested function | 0 | 67 |
 | Declaration without a body | 0 | 41 |
 
-All 41 methods blocked solely by string array element references come from Humanizer. Of 29 methods blocked solely by source calls, 26 reach a callee type initializer.
+Of 29 methods blocked solely by source calls, 26 reach a callee type initializer.
 
 ## Repository audit
 
