@@ -143,6 +143,14 @@ public sealed partial class BlockerCensusTests
     )]
     [TestCase("public static async void M() { await System.Threading.Tasks.Task.Yield(); }", "(lowers exactly)")]
     [TestCase(
+        "[System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(object))] public static async void M() { await System.Threading.Tasks.Task.Yield(); }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "[System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(object))] static async void Fire() { await System.Threading.Tasks.Task.Yield(); } public static void M() { Fire(); }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
         "static async System.Collections.Generic.IAsyncEnumerable<int> Values(int n) { yield return n; } public static object M() => Values(1);",
         "(lowers exactly)"
     )]
@@ -3528,6 +3536,14 @@ public sealed partial class BlockerCensusTests
             + "public ref struct Plan(object configuration, Map owner) { static readonly object Info = System.Console.Out; public object Build() => Info; } "
             + "public sealed class Map { public Pair Types; public object M(object config) => Types.ContainsGenericParameters ? null : new Plan(config, this).Build(); }",
         "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class Cache<T> { static readonly int Seed = System.Console.Read(); public static int Read<U>() => Seed; } public class C { private int _result; public void M() { _result = Cache<int>.Read<string>(); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class Cache<T> { static readonly int Seed = System.Console.Read(); public static int Read<U>() => Seed; } public class C { private int _result; public void M(C other) { other._result = Cache<int>.Read<string>(); } }",
+        "UnsupportedOperationKind: call source class static generic [type-initializer]"
     )]
     public void TypeInitializerCallsFollowLeadingConstructorAndAdmissionRules(string source, string expected)
     {

@@ -91,6 +91,12 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), claim.Reason.ToString());
     }
 
+    [TestCase("Counter c = default; void Set() { c.Value++; } Set(); return c.Value == 0;", "Unknown")]
+    [TestCase("Counter c = default; var copy = c; void Set() { c.Value++; } Set(); return copy.Value == 0;", "Proven")]
+    [TestCase(
+        "Counter c = default; void Set() { c.Value++; throw new System.Exception(); } try { Set(); } catch { return c.Value == 0; } return true;",
+        "Unknown"
+    )]
     [TestCase("int n = 1; void Set() { void Increase() { n++; } Increase(); } Set(); return n == 1;", "Unknown")]
     [TestCase("int old = x; void Set() { void Increase() { x++; } Increase(); } Set(); return x == old;", "Unknown")]
     [TestCase(
@@ -112,7 +118,7 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
 
-        var claim = await VerifyAsync(Subject("int x", "static int N;", body));
+        var claim = await VerifyAsync(Subject("int x", "static int N; public struct Counter { public int Value; }", body));
 
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
