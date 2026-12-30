@@ -2947,7 +2947,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         { throw new RegionIncompleteException(); }
         try
         {
-            LowerCore(graph, createFrame);
+            _ = RemainingStack.Run(() => { LowerCore(graph, createFrame); return true; });
             if (_abstentions.Count != 0)
             { throw new RegionIncompleteException(detail: "callee frame abstained"); }
         }
