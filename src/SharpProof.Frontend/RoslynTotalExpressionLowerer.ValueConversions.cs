@@ -112,6 +112,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
             } liftedUnaryOperator &&
             EmitLiftedSourceOperator(liftedUnaryOperator, liftedSourceUnary, [liftedUnaryOperator.Operand], block, depth) is { } liftedSourceUnaryCall)
         { return liftedSourceUnaryCall; }
+        if (AllowOpaqueCalls && operation is IBinaryOperation
+            {
+                IsLifted: false, Type.SpecialType: SpecialType.System_Boolean,
+                OperatorMethod: null or { ContainingType.SpecialType: SpecialType.System_Delegate or SpecialType.System_MulticastDelegate }
+            } comparison && CSharpOperationSemantics.IsUnmodeledDelegateEquality(comparison))
+        { return LowerDelegateEquality(comparison, block, depth); }
         if (operation is IBinaryOperation { OperatorMethod: { } operatorMethod, IsLifted: false } userOperator &&
             !CSharpOperationSemantics.IsUnmodeledDelegateEquality(userOperator) &&
             MetadataOperatorCall(userOperator, operatorMethod, block, depth) is { } operatorCall)
@@ -126,6 +132,34 @@ internal sealed partial class RoslynTotalExpressionLowerer
             MetadataConversionCall(userConversion, conversionMethod, block, depth) is { } metadataConversion)
         { return metadataConversion; }
         return null;
+    }
+
+    private TotalBodyValue LowerDelegateEquality(IBinaryOperation comparison, IrBlockId block, int depth)
+    {
+        var left = LowerBodyValue(comparison.LeftOperand, block, depth + 1);
+        if (!left.Classification.IsExact)
+        { return left; }
+        // The right operand can assign to the variable read on the left.
+        left = Pin(comparison.LeftOperand, left);
+        var right = LowerBodyValue(comparison.RightOperand, left.Continuation, depth + 1);
+        if (!right.Classification.IsExact)
+        { return right; }
+
+        var first = left.Value;
+        var second = right.Value;
+        if (first.Type != second.Type)
+        {
+            first = AsObject(first);
+            second = AsObject(second);
+        }
+        var same = _factory.Binary(IrBinaryOperator.Equal, first, second);
+        var none = _factory.Null(first.Type);
+        var bothPresent = And(_factory.Binary(IrBinaryOperator.NotEqual, first, none),
+            _factory.Binary(IrBinaryOperator.NotEqual, second, none));
+        // Different non-null objects may have the same ordered invocation list.
+        var equal = Or(same, And(bothPresent, Unknown(comparison, right.Continuation)));
+        return new(comparison.OperatorKind == BinaryOperatorKind.Equals ? equal : Not(equal),
+            right.Continuation, FrontendSubsetClassification.Exact);
     }
 
     private TotalBodyValue? LowerSourceUserConversion(IConversionOperation conversion, IMethodSymbol convert, IrBlockId block, int depth)
