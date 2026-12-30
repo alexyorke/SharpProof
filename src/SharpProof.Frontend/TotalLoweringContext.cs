@@ -892,6 +892,27 @@ internal sealed partial class TotalLoweringContext
     internal ISymbol? StorageCaptureSymbol(CaptureId capture)
     { return _storageCaptures != null && _storageCaptures.TryGetValue(capture, out var variable) ? variable : null; }
 
+    internal IParameterSymbol? CapturedRefStructReceiver(IOperation? instance)
+    {
+        // A later argument can branch after Roslyn has captured the receiver's address.
+        // Only a single, unscoped root ref slot can be recovered from that capture.
+        if (instance is not IFlowCaptureReferenceOperation { IsInitialization: false, Parent: IInvocationOperation call } capture ||
+            !ReferenceEquals(call.Instance, capture) ||
+            call.TargetMethod is not
+            {
+                MethodKind: MethodKind.Ordinary, IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false
+            } method ||
+            !method.ReturnsVoid && !CSharpOperationSemantics.IsScalar(method.ReturnType) &&
+                !CSharpOperationSemantics.IsReferenceDomain(method.ReturnType) ||
+            method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type.IsRefLikeType ||
+                CSharpOperationSemantics.IsPointerType(p.Type) || p.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
+            StorageCaptureSymbol(capture.Id) is not IParameterSymbol
+                { RefKind: RefKind.Ref, ScopedKind: ScopedKind.None, Type.IsRefLikeType: true } parameter ||
+            !SymbolEqualityComparer.Default.Equals(parameter.Type, method.ContainingType) || !IsWritableRootReference(parameter))
+        { return null; }
+        return parameter;
+    }
+
     private Dictionary<CaptureId, (IOperation Value, bool FromEnd)>? _stringSliceCaptures;
 
     internal void TrackStringSliceCaptures(ControlFlowGraph graph)

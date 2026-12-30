@@ -123,6 +123,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     {
         if (instance == null || !SymbolEqualityComparer.Default.Equals(caller.Target, Root))
         { return false; }
+        if (caller.CapturedRefStructReceiver(instance) != null)
+        { return true; }
         var current = instance;
         while (current is IFieldReferenceOperation { Field: { IsStatic: false, RefKind: RefKind.None }, Instance: { } owner })
         { current = owner; }
