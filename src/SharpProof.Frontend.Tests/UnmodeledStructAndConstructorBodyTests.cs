@@ -12,6 +12,8 @@ public sealed class UnmodeledStructAndConstructorBodyTests
 {
     [TestCase("public readonly struct Point { public double X { get; } public double Y { get; } public Point(double x, double y) { X = x; Y = y; } }")]
     [TestCase("public struct Box<T> { private T _value; public Box(T value) { _value = value; } }")]
+    [TestCase("public struct S<T> { public T Value; public S(T v) { Value = v; Use(this); } static void Use(S<T> value) { } }")]
+    [TestCase("public readonly struct S { public readonly System.TimeSpan Stamp; public S(System.TimeSpan v) { Stamp = v; System.Console.WriteLine(this); } }")]
     [TestCase("public class Outer<T> { public struct Inner { public int X; public Inner(int x) { X = x; } } }")]
     [TestCase(
         "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] "
