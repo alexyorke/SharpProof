@@ -11,7 +11,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return null; }
         if (@event.IsStatic && !MayUseStaticEvent(owner))
         {
-            if (ShadowCallSkeleton || UnknownStaticInitializer?.Invoke(owner) is not { } initializer)
+            if (ShadowCallSkeleton)
+            { return null; }
+            var initializer = TakeUnknownOrLeadingInitializer(owner, null, includeGuarded: false);
+            if (initializer == null)
             { return null; }
             block = EmitOpaqueCall(read, initializer, [], block, null, IrOpaqueCallEffects.All).Continuation;
         }
@@ -44,7 +47,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 TypeInitializationFree?.Invoke(@event.ContainingType) == true &&
                 HasNoPreconditions?.Invoke(accessor, _context) == true);
         if (@event.IsStatic && !@event.DeclaringSyntaxReferences.IsEmpty && !MayUseStaticEvent(@event.ContainingType) &&
-            (ShadowCallSkeleton || UnknownStaticInitializer?.Invoke(@event.ContainingType) == null))
+            (ShadowCallSkeleton || TakeUnknownOrLeadingInitializer(@event.ContainingType, null, includeGuarded: false) == null))
         { return null; }
         return OpaqueCall(assignment, accessor, reference.Instance, [], block, depth, assignment.HandlerValue,
             sourceAccessor: sourceAccessor);
