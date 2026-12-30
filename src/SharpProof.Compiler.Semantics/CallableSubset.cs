@@ -29,20 +29,12 @@ internal static class CallableSubset
     {
         method = ArgumentNullGuard.NotNull(method, nameof(method));
         var references = method.Parameters.Where(static parameter => parameter.RefKind != RefKind.None).ToImmutableArray();
-        return references.Length == 1 && references[0].RefKind == RefKind.Out && IsScalar(references[0].Type);
-    }
-
-    private static bool IsScalar(ITypeSymbol type)
-    {
-        return type.TypeKind == TypeKind.Enum || type.SpecialType is SpecialType.System_Boolean or SpecialType.System_Char or
-            SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16 or
-            SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64;
+        return references.Length == 1 && references[0].RefKind == RefKind.Out && CSharpOperationSemantics.IsScalar(references[0].Type);
     }
 
     private static bool IsUnsupportedType(ITypeSymbol type)
     {
-        if (type.TypeKind is TypeKind.Dynamic or TypeKind.FunctionPointer or TypeKind.Pointer or
-            TypeKind.TypeParameter)
+        if (type.TypeKind is TypeKind.Dynamic or TypeKind.TypeParameter || CSharpOperationSemantics.IsPointerType(type))
         { return true; }
         if (type is IArrayTypeSymbol array)
         { return IsUnsupportedType(array.ElementType); }
