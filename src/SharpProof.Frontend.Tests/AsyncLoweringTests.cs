@@ -268,6 +268,47 @@ public sealed class AsyncLoweringTests
         Assert.That(OpaqueMembers(subject, lowering), Does.Contain("async-fault"));
     }
 
+    [TestCase("System.Threading.Interlocked.Decrement(ref pending)", true)]
+    [TestCase("--pending", false)]
+    public void ContinuationsCanCallLocalFunctionsWithAtomicCounters(string update, bool exact)
+    {
+        ArgumentNullException.ThrowIfNull(update);
+
+        using var subject = TypedProgramSubject.Create(
+            $$"""
+            async System.Threading.Tasks.Task Target(System.Threading.Tasks.Task task, System.Action onEnd)
+            {
+                int pending = 1;
+                void Finish()
+                {
+                    if ({{update}} == 0)
+                        onEnd();
+                }
+
+                await System.Threading.Tasks.Task.CompletedTask;
+                _ = task.ContinueWith(t => Finish());
+                Finish();
+            }
+            """,
+            admitsAsync: true
+        );
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.EqualTo(exact), lowering.Classification.Abstention.ToString());
+        if (exact)
+        {
+            Assert.That(OpaqueMembers(subject, lowering), Does.Contain("closure-frame"));
+            Assert.That(
+                lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+                    .OfType<IrCallInstruction>()
+                    .Any(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name)
+                            .Contains("ContinueWith", StringComparison.Ordinal) &&
+                        IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All),
+                Is.True
+            );
+        }
+    }
+
     [TestCase("async void Target(int x) { if (x == 0) return; await System.Threading.Tasks.Task.CompletedTask; }")]
     [TestCase("async void Target(int x) { if (x == 0) throw new System.InvalidOperationException(); }")]
     [TestCase("async void Target(System.Threading.Tasks.Task task) { await task; }")]
