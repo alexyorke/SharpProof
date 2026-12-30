@@ -12,6 +12,8 @@ public sealed class UnmodeledStructAndConstructorBodyTests
 {
     [TestCase("public readonly struct Point { public double X { get; } public double Y { get; } public Point(double x, double y) { X = x; Y = y; } }")]
     [TestCase("public struct Box<T> { private T _value; public Box(T value) { _value = value; } }")]
+    [TestCase("public struct S<T> { public T Value; public S(T v) { Value = v; Use(this); } static void Use(S<T> value) { } }")]
+    [TestCase("public readonly struct S { public readonly System.TimeSpan Stamp; public S(System.TimeSpan v) { Stamp = v; System.Console.WriteLine(this); } }")]
     [TestCase("public class Outer<T> { public struct Inner { public int X; public Inner(int x) { X = x; } } }")]
     [TestCase(
         "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] "
@@ -103,6 +105,56 @@ public sealed class UnmodeledStructAndConstructorBodyTests
         Assert.That(replay.Exception?.Kind, Is.EqualTo(throws ? IrExceptionKind.DivideByZero : (IrExceptionKind?)null));
         Assert.That(writes, Has.Count.EqualTo(expectedWrites));
         Assert.That(writes.All(write => !IrWriteSites.IsObservable(factory, write)), Is.True);
+    }
+
+    [TestCase("readonly", "readonly")]
+    [TestCase("readonly", "")]
+    [TestCase("", "")]
+    public async Task ConstructorDeconstructionEvaluatesBothValuesBeforeWritingFields(string firstModifier, string secondModifier)
+    {
+        var source = $$"""
+            public class C
+            {
+                private {{firstModifier}} System.Guid id;
+                private {{secondModifier}} int number;
+                public C() { (id, this.number) = (System.Guid.NewGuid(), System.Console.Read()); }
+            }
+            """;
+        var (context, lowered) = await LowerPublicConstructorAsync(source, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var effects = lowered.Program.Blocks.SelectMany(static block => block.Instructions)
+            .Where(static instruction => instruction is IrCallInstruction or IrWriteInstruction { Region: IrWriteRegion.Field })
+            .ToArray();
+        Assert.That(effects, Has.Length.EqualTo(4));
+        Assert.That(effects.Take(2), Is.All.InstanceOf<IrCallInstruction>());
+        Assert.That(effects.Skip(2), Is.All.InstanceOf<IrWriteInstruction>());
+        var calls = effects.OfType<IrCallInstruction>()
+            .Select(call => context.Factory.GetString(context.Factory.GetMemberInfo(call.Member).Name)).ToArray();
+        Assert.That(calls[0], Does.Contain("NewGuid"));
+        Assert.That(calls[1], Does.Contain("Read"));
+    }
+
+    [TestCase("public class C { readonly System.Guid a, b; public C(System.Guid x, System.Guid y) { (a, b) = (x, y); } }")]
+    [TestCase("public class C { readonly System.Guid a, b; public C((System.Guid, System.Guid) pair) { (a, b) = pair; } }")]
+    public async Task ReadonlyStructFieldsAcceptTupleDeconstructionInTheirConstructor(string source)
+    {
+        var (_, lowered) = await LowerPublicConstructorAsync(source, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var writes = lowered.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrWriteInstruction>().Where(static write => write.Region == IrWriteRegion.Field);
+        Assert.That(writes.Count(), Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task DeconstructionDoesNotTreatAnUnrelatedReceiverAsThis()
+    {
+        const string source =
+            "public class C { readonly System.Guid a; System.Guid b; public C(C other, System.Guid x) { (a, other.b) = (x, x); } }";
+        var (_, lowered) = await LowerPublicConstructorAsync(source, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.False);
     }
 
     [Test]

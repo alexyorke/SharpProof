@@ -23,6 +23,7 @@
     <Compile Include="..\Shared\CompilationAssert.cs" />
     <Compile Include="..\Shared\ParameterGuardContractTests.cs" />
     <Compile Include="..\Shared\TaskLikeClassFixture.cs" />
+    <Compile Include="..\Shared\TaskLikeCompletionStructFixture.cs" />
     <Compile Include="..\Shared\TempDirectory.cs" />
   </ItemGroup>
 

@@ -534,9 +534,12 @@ internal sealed partial class TotalLoweringContext
 
     internal bool SpecializesToNullDefault(ITypeSymbol? type)
     {
+        if (type is ITypeParameterSymbol && CSharpOperationSemantics.IsMixedArrayType(SpecializeReceiverElement(type)))
+        { return true; }
         return type is ITypeParameterSymbol && SpecializeReceiverElement(type) is { } known &&
             !SymbolEqualityComparer.Default.Equals(known, type) &&
-            (CSharpOperationSemantics.IsReferenceDomain(known) || CSharpOperationSemantics.IsModeledStruct(known));
+            (CSharpOperationSemantics.IsReferenceDomain(known) || CSharpOperationSemantics.IsNestedVector(known) ||
+                CSharpOperationSemantics.IsModeledStruct(known));
     }
 
     internal void SpecializeTypeParameter(ITypeParameterSymbol parameter, ITypeSymbol scalar)

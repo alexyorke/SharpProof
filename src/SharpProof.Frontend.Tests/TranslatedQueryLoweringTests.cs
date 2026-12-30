@@ -94,6 +94,59 @@ public sealed class TranslatedQueryLoweringTests
     }
 
     [Test]
+    public async Task AStringParameterCanBeCapturedInOneBranchAndReassignedInAnother()
+    {
+        const string source = """
+            using System.Collections.Generic;
+            using System.Linq;
+            public static class Subject
+            {
+                public static string Target(string word, int number, IEnumerable<string> endings)
+                {
+                    if (number <= 10)
+                    {
+                        foreach (var ending in endings.Where(key => word.EndsWith(key)))
+                        {
+                            return word.Substring(0, word.Length - ending.Length);
+                        }
+                    }
+                    else if (number < 100)
+                    {
+                        word = "a" + word;
+                    }
+                    else
+                    {
+                        word = "b" + word;
+                    }
+                    return word;
+                }
+            }
+            """;
+        var (compilation, method) = await CompileMethodAsync(source);
+        var lowered = await LowerAsync(compilation, method, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("if (pick) hook(() => word); else word = \"other\";", true)]
+    [TestCase("if (pick) word = \"other\"; else hook(() => word);", true)]
+    [TestCase("if (pick) { hook(() => word); word = \"later\"; } else word = \"other\";", false)]
+    [TestCase("if (pick) hook(() => word); else word = \"other\"; word = \"later\";", false)]
+    [TestCase("if (pick) hook(() => word = \"later\"); else word = \"other\";", false)]
+    [TestCase("if (pick) hook(() => word); else { hook(() => word); word = \"other\"; }", false)]
+    [TestCase("while (pick) { if (word != null) hook(() => word); else word = \"other\"; pick = false; }", false)]
+    public void OnlySeparateBranchesCanExposeAndReassignAStringParameter(string body, bool expected)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create(
+            "string Target(string word, bool pick, System.Action<System.Func<string>> hook) { " + body + " return word; }"
+        );
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(expected), lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
     public async Task QueryWritingCapturedReferenceReadAfterExposureIsRefused()
     {
         const string source = """

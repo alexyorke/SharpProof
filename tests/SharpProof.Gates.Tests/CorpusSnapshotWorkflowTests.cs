@@ -66,15 +66,22 @@ public sealed class CorpusSnapshotWorkflowTests
         var corpusDirectory = CopyCorpus(temporary.FullName);
         var snapshotPath = Path.Combine(corpusDirectory, "expected.canonical.snapshot");
         var before = (await File.ReadAllBytesAsync(snapshotPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
-        var previousSource = Environment.GetEnvironmentVariable(OpenSourceCorpusImporter.SourceEnvironmentVariable);
-        try
+        if (OperatingSystem.IsLinux())
         {
-            Environment.SetEnvironmentVariable(OpenSourceCorpusImporter.SourceEnvironmentVariable, null);
-            await CorpusGate.WriteActualSnapshotAsync(temporary.FullName, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            await GatesCommandWorkflowTests.RunCorpusUpdateCommandAsync(temporary.FullName);
         }
-        finally
+        else
         {
-            Environment.SetEnvironmentVariable(OpenSourceCorpusImporter.SourceEnvironmentVariable, previousSource);
+            var previousSource = Environment.GetEnvironmentVariable(OpenSourceCorpusImporter.SourceEnvironmentVariable);
+            try
+            {
+                Environment.SetEnvironmentVariable(OpenSourceCorpusImporter.SourceEnvironmentVariable, null);
+                await CorpusGate.WriteActualSnapshotAsync(temporary.FullName, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(OpenSourceCorpusImporter.SourceEnvironmentVariable, previousSource);
+            }
         }
 
         Assert.That(await File.ReadAllBytesAsync(snapshotPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(before));

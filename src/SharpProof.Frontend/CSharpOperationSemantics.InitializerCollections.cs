@@ -144,11 +144,19 @@ internal static partial class CSharpOperationSemantics
             identity.PublicKeyToken.SequenceEqual(MicrosoftToken);
     }
 
-    private static bool IsBoundReadOnlyDictionary(ITypeSymbol? type, Compilation? compilation)
+    private static bool IsBoundReadOnlyWrapper(INamedTypeSymbol type, ITypeSymbol source, Compilation? compilation)
     {
-        return type is INamedTypeSymbol named &&
-            compilation?.GetTypeByMetadataName("System.Collections.ObjectModel.ReadOnlyDictionary`2") is { DeclaringSyntaxReferences.IsEmpty: true } bound &&
-            SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, bound) &&
+        var metadataName = type.MetadataName switch
+        {
+            "ReadOnlyDictionary`2" when IsFrameworkGenericInterface(source, "IDictionary`2", 2) =>
+                "System.Collections.ObjectModel.ReadOnlyDictionary`2",
+            "ReadOnlyCollection`1" when IsFrameworkGenericInterface(source, "IList`1", 1) =>
+                "System.Collections.ObjectModel.ReadOnlyCollection`1",
+            _ => null
+        };
+        return metadataName != null &&
+            compilation?.GetTypeByMetadataName(metadataName) is { DeclaringSyntaxReferences.IsEmpty: true } bound &&
+            SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, bound) &&
             (IsFrameworkSymbol(bound) || bound.ContainingAssembly.Identity is { Name: "System.ObjectModel" } identity &&
                 identity.PublicKeyToken.SequenceEqual(MicrosoftToken));
     }
@@ -200,8 +208,7 @@ internal static partial class CSharpOperationSemantics
         { return false; }
         if (creation.Initializer == null && creation.Arguments.Length == 1 &&
             constructor.Parameters.Length == 1 && constructor.Parameters[0].RefKind == RefKind.None &&
-            IsFrameworkGenericInterface(constructor.Parameters[0].Type, "IDictionary`2", 2) &&
-            IsBoundReadOnlyDictionary(type, creation.SemanticModel?.Compilation) &&
+            IsBoundReadOnlyWrapper(type, constructor.Parameters[0].Type, creation.SemanticModel?.Compilation) &&
             creation.Arguments[0] is { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None } wrapped)
         {
             var inner = wrapped.Value;

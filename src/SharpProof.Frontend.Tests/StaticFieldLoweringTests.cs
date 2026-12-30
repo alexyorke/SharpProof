@@ -30,6 +30,8 @@ public sealed class StaticFieldLoweringTests
           public static class Consume
           {
               public static int Id(int x) => x;
+              public static int Combine(int input, int first, int second) => input + first + second;
+              public static int Observed { get { System.Console.WriteLine(); return 1; } }
               public static void Ignore(int x) { }
           }
           public static class Cache<T>
@@ -172,6 +174,51 @@ public sealed class StaticFieldLoweringTests
         Assert.That(effects, Has.Length.EqualTo(5));
         Assert.That(effects[2], Is.TypeOf<IrCallInstruction>());
         Assert.That(effects.OfType<IrWriteInstruction>().Select(static write => write.Region), Is.All.EqualTo(IrWriteRegion.Static));
+    }
+
+    [Test]
+    public void CallbackBeforeReadingFactoryAllocatedStaticFieldKeepsInitializationComplete()
+    {
+        const string member = """
+            System.IDisposable Target(System.IObserver<int> observer, bool completed)
+            {
+                if (completed)
+                {
+                    observer.OnCompleted();
+                    return Holder.Empty;
+                }
+                return null!;
+            }
+            """;
+        const string types = """
+            static class Holder
+            {
+                public static readonly System.IDisposable Empty = Factory.Wrap(delegate { });
+            }
+            static class Factory
+            {
+                public static System.IDisposable Wrap(System.Action callback) => new Wrapper(callback);
+                sealed class Wrapper(System.Action callback) : System.IDisposable
+                {
+                    private System.Action? action = callback ?? throw new System.ArgumentNullException(nameof(callback));
+                    public void Dispose() => action?.Invoke();
+                }
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(member, types, admitsUnknownCalls: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(lowering.SourceInitializationAllocates, Is.True);
+            Assert.That(lowering.SourceInitializationEffectsComplete, Is.True);
+            Assert.That(lowering.HasUncheckedStaticInitializer, Is.False);
+            Assert.That(instructions.OfType<IrCallInstruction>(), Has.Exactly(1).Items);
+            Assert.That(instructions.OfType<IrHavocInstruction>()
+                .Count(read => IrOperationSites.ReadsStaticField(subject.Factory, read.Operation)), Is.EqualTo(1));
+        }
     }
 
     [TestCase("int Target() => Slots.Value + Slots.Value;", "[System.ThreadStatic] public static int Value = 1;", 2, 0, false)]
@@ -797,6 +844,47 @@ public sealed class StaticFieldLoweringTests
         Assert.That(writes.Select(static write => write.Region), Is.All.EqualTo(IrWriteRegion.Static));
     }
 
+    [TestCase("System.Collections.Generic.IList<Token> Target() => Token.None;")]
+    [TestCase("System.Collections.Generic.IList<Token> Target(string sql) { if (string.IsNullOrEmpty(sql)) return Token.None; return new System.Collections.Generic.List<Token>(); }")]
+    [TestCase("System.Collections.Generic.IList<Token> Target(string sql) { System.Console.WriteLine(sql); return Token.None; }")]
+    [TestCase("System.Collections.Generic.IList<Token> Target(string sql) { if (string.IsNullOrEmpty(sql)) return Token.None; if (!System.Text.RegularExpressions.Regex.IsMatch(sql, \"x\")) return Token.None; return new System.Collections.Generic.List<Token>(); }")]
+    public void AComputedStaticStructGetterReturnsAnEmptyCollection(string member)
+    {
+        const string nested = """
+            static Subject() { System.Console.WriteLine(); }
+            public readonly struct Token
+            {
+                public string Value { get; }
+                public Token(string value) { Value = value; }
+                public static System.Collections.Generic.IList<Token> None => System.Array.Empty<Token>();
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(member + nested, admitsUnknownCalls: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+            Assert.That(lowering.HasUncheckedStaticInitializer, Is.False);
+            Assert.That(lowering.SourceInitializationEffectsComplete, Is.True);
+        }
+    }
+
+    [TestCase("static Token() { System.Console.WriteLine(); }")]
+    [TestCase("private static readonly int Seed = System.Console.Read();")]
+    public void AComputedGetterStillChecksItsOwnStructInitializer(string initializer)
+    {
+        using var subject = TypedProgramSubject.Create($$"""
+            System.Collections.Generic.IList<Token> Target() => Token.None;
+            static Subject() { System.Console.WriteLine(); }
+            public readonly struct Token
+            {
+                {{initializer}}
+                public static System.Collections.Generic.IList<Token> None => System.Array.Empty<Token>();
+            }
+            """);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     [Test]
     public void LeadingStaticPropertyGetterWithPreconditionStaysRefused()
     {
@@ -1023,6 +1111,8 @@ public sealed class StaticFieldLoweringTests
     [TestCase("int Target(int[] a) { int n = a[0]; return n + StructCache<int>.Seed; }")]
     [TestCase("int Target(int[] a) { int first = a[0]; int second = a[1]; return first + second + StructCache<int>.Value; }", 2)]
     [TestCase("int Target() => System.Environment.ProcessorCount + StructCache<int>.Seed + StructCache<int>.Mutable;")]
+    [TestCase("int Target(int n) => Consume.Combine(n, Cache<int>.Value, Cache<bool>.Value);")]
+    [TestCase("int Target(int n) => Consume.Combine(n, Cache<int>.Computed, Cache<bool>.Value);")]
     public void AReadAfterAnObservationCanInitializeBeforeOrAfterIt(string members, int observations = 1)
     {
         using var subject = TypedProgramSubject.Create(members, ExtraTypes, admitsUnknownCalls: true);
@@ -1034,7 +1124,7 @@ public sealed class StaticFieldLoweringTests
             .Where(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All)
             .Where(call => subject.Factory.GetOperationInfo(call.Operation).SourceSpan is { } span &&
                 subject.Source.Substring(span.Start, span.Length) is "BeforeFieldInit.Value" or "Cache<int>.Direct"
-                    or "StructCache<int>.Value" or "StructCache<int>.Seed" or "StructCache<int>.Mutable")
+                    or "StructCache<int>.Value" or "StructCache<int>.Seed" or "StructCache<int>.Mutable" or "Cache<bool>.Value")
             .ToArray();
         var reads = instructions.OfType<IrHavocInstruction>()
             .Where(read => IrOperationSites.ReadsStaticField(subject.Factory, read.Operation)).ToArray();
@@ -1162,6 +1252,11 @@ public sealed class StaticFieldLoweringTests
     [TestCase("int Target(bool flag) => flag ? Selector.Get() : 0;", true)]
     [TestCase("int Target() { try { return Selector.Get(); } catch { return 0; } }", true)]
     [TestCase("int Target() => Cache<int>.Value + Cache<bool>.Repeated;", true, false)]
+    [TestCase("int Target() => Consume.Combine(0, Consume.Observed, Cache<bool>.Value);", true)]
+    [TestCase("int Target() => Consume.Combine(0, Cache<int>.Value, Cache<bool>.Computed);", true, false)]
+    [TestCase("int Target() => Consume.Combine(0, Cache<int>.Value, Cache<bool>.Attributed);", true, false)]
+    [TestCase("int Target() => Consume.Combine(System.Environment.TickCount, Cache<int>.Value, Cache<bool>.Value);", true)]
+    [TestCase("int Target() { try { return Consume.Combine(0, Cache<int>.Value, Cache<bool>.Value); } catch { return 0; } }", true)]
     [TestCase("int Target() => Cache<int>.Value + Cache<int>.Attributed;", true, false)]
     [TestCase("int Target() { System.Console.WriteLine(); return Cache<int>.Computed; }", true)]
     [TestCase("int Target() { System.Console.WriteLine(); return Cache<int>.Attributed; }", true)]
@@ -1202,6 +1297,47 @@ public sealed class StaticFieldLoweringTests
 
         Assert.That(lowering.IsExact, Is.False);
         Assert.That(lowering.SourceInitializationEffectsComplete, Is.EqualTo(effectsComplete));
+    }
+
+    [TestCase("public string Text { get; } = null!;", "Text", true)]
+    [TestCase("public string Text { get; } = null!;", "other.Text", false)]
+    [TestCase("public string Text { get; set; } = null!;", "Text", false)]
+    [TestCase("public virtual string Text { get; } = null!;", "Text", false)]
+    [TestCase("public string Text => throw new System.Exception();", "Text", false)]
+    public void StaticCallAfterAnInstancePropertyArgumentRequiresStableReceiverStorage(
+        string declaration, string argument, bool admitted)
+    {
+        var source = ExtraTypes + $$"""
+            public class Reader
+            {
+                {{declaration}}
+                private static int ConsumeText(string text, int value) => value;
+                public int Target(Reader other) => ConsumeText({{argument}}, Selector.Get());
+            }
+            """;
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
+        var compilation = CSharpCompilation.Create(
+            "Reader", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = tree.GetRoot(token).DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(static method => method.Identifier.ValueText == "Target");
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!) { AdmitsUnknownInitializerCalls = true };
+        context.ModelReceiver();
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            ControlFlowGraph.Create(syntax, model, token)!, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
+        if (!admitted)
+        { return; }
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(lowering.SourceInitializationEffectsComplete, Is.False);
+            Assert.That(lowering.HasUncheckedStaticInitializer, Is.True);
+            var calls = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>();
+            Assert.That(calls.Any(call => IrOpaqueCallSite.Effects(context.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+        }
     }
 
     [TestCase("Sink sink;", true, true)]

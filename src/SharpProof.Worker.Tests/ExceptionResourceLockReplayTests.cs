@@ -192,6 +192,20 @@ internal sealed class ExceptionResourceLockReplayTests
         Assert.That(replay.ConsumedApproximation, Is.EqualTo(priorApproximation));
     }
 
+    [TestCase("dfa0074b-07cb-47a4-91f7-a52720081e9c")]
+    [TestCase("620a541f-925e-43d1-a9c4-5d225f3a1070")]
+    [TestCase("651addfe-f486-4f40-a2e3-38faa7690d44")]
+    [TestCase("e97534c8-56e5-4649-9299-3c8a872e314c")]
+    [TestCase("609a7b8b-47ef-4f20-82be-13cce2e6d48a")]
+    [TestCase("03716c0f-94dc-4796-b8ed-c36a22a93d29")]
+    [TestCase("fe189551-a2e0-4237-8534-190f99ac8d8c")]
+    public void EveryReviewedPlatformExecutesTheMetadataProbe(string module)
+    {
+        var synchronization = new object();
+
+        Assert.That(PassiveCallableVcPlan.ObserveResourceLockModule(new Guid(module), () => synchronization), Is.SameAs(synchronization));
+    }
+
     [Test]
     public void AnUnreviewedModuleNeverExecutesTheMetadataProbe()
     {

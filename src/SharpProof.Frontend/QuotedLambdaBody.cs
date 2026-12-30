@@ -44,7 +44,12 @@ internal static class QuotedLambdaBody
                     Parent: IInvocationOperation or IObjectCreationOperation or IPropertyReferenceOperation,
                     ArgumentKind: ArgumentKind.Explicit or ArgumentKind.DefaultValue or ArgumentKind.ParamArray,
                     Parameter.RefKind: RefKind.None
-                } or IArrayInitializerOperation { Parent: IArrayCreationOperation }) &&
+                } or IArrayInitializerOperation { Parent: IArrayCreationOperation } or IMemberInitializerOperation
+                {
+                    Parent: IObjectOrCollectionInitializerOperation,
+                    InitializedMember: IFieldReferenceOperation or IPropertyReferenceOperation,
+                    InitializedMember.Type.IsReferenceType: true
+                }) &&
                 !(scope.MethodKind == MethodKind.Ordinary && operation is
                     IBlockOperation or IReturnOperation { ReturnedValue: not null } or
                     IConditionalOperation { IsRef: false, Type: null } or
@@ -174,7 +179,7 @@ internal static class QuotedLambdaBody
                 constructor.IsImplicitlyDeclared || constructor.Locations.Any(static location => location.IsInMetadata),
             IInvocationOperation { TargetMethod: { MethodKind: MethodKind.Ordinary, RefKind: RefKind.None } method } =>
                 method.Locations.Any(static location => location.IsInMetadata) || includeSourceBody(method),
-            IObjectOrCollectionInitializerOperation { Parent: IObjectCreationOperation } => true,
+            IObjectOrCollectionInitializerOperation { Parent: IObjectCreationOperation or IMemberInitializerOperation } => true,
             ISimpleAssignmentOperation { IsRef: false, Parent: IAnonymousObjectCreationOperation or IObjectOrCollectionInitializerOperation } => true,
             IInvocationOperation
             {
@@ -184,9 +189,7 @@ internal static class QuotedLambdaBody
             IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver } => true,
             IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } instance =>
                 function.MethodKind == MethodKind.Ordinary && !function.IsStatic ||
-                function.ContainingType.TypeKind == TypeKind.Class &&
-                    instance.Parent is IInvocationOperation { TargetMethod: { IsStatic: false } target } &&
-                    target.Locations.Any(static location => location.IsInSource),
+                function.ContainingType.TypeKind == TypeKind.Class && IsSourceCallReceiver(instance),
             IConditionalOperation { IsRef: false, WhenFalse: not null } => true,
             ICoalesceOperation { ValueConversion.IsUserDefined: false } => true,
             IDefaultValueOperation => true,
@@ -206,6 +209,20 @@ internal static class QuotedLambdaBody
                 CSharpOperationSemantics.TryGetUnary(unary.OperatorKind, out _),
             _ => false
         };
+    }
+
+    private static bool IsSourceCallReceiver(IOperation receiver)
+    {
+        // Follow only the alternatives that supply the receiver. Conditions
+        // and arguments are checked independently as projection expressions.
+        while (receiver.Parent is ICoalesceOperation or IConditionalOperation { IsRef: false })
+        {
+            if (receiver.Parent is IConditionalOperation conditional && conditional.Condition == receiver)
+            { return false; }
+            receiver = receiver.Parent;
+        }
+        return receiver.Parent is IInvocationOperation { TargetMethod: { IsStatic: false } target } invocation &&
+            invocation.Instance == receiver && target.Locations.Any(static location => location.IsInSource);
     }
 
     private static bool InScope(ISymbol variable, IMethodSymbol function)
