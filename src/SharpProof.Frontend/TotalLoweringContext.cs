@@ -177,8 +177,7 @@ internal sealed partial class TotalLoweringContext
     internal static bool IsAdmittedAsync(IMethodSymbol method, bool allowRootBuilders = false)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        if (!method.IsAsync || HasMethodBuilder(method) && !(allowRootBuilders &&
-            (HasPoolingValueTaskBuilder(method) || IsCustomTaskLikeClass(method))))
+        if (!method.IsAsync)
         { return false; }
         // The state machine owns a copy of a struct receiver. At the root an
         // unmodeled copy can use the ordinary unknown-field-read rules. Inlining
@@ -195,8 +194,13 @@ internal sealed partial class TotalLoweringContext
                 : method.MethodKind == MethodKind.Ordinary && CSharpOperationSemantics.IsModeledStruct(method.ContainingType));
         if (!supportedReceiver)
         { return false; }
-        return method.ReturnsVoid ? allowRootBuilders && HasDefaultAsyncVoidBuilder(method)
-            : AsyncResultKind(method.ReturnType) != AsyncReturnKind.None || allowRootBuilders && IsCustomTaskLikeClass(method);
+        // C# always selects AsyncVoidMethodBuilder for async void, even with a method-level override.
+        if (method.ReturnsVoid)
+        { return allowRootBuilders && HasDefaultAsyncVoidBuilder(method); }
+        if (allowRootBuilders && IsCustomTaskLikeClass(method))
+        { return true; }
+        return AsyncResultKind(method.ReturnType) != AsyncReturnKind.None &&
+            (!HasMethodBuilder(method) || allowRootBuilders && HasPoolingValueTaskBuilder(method));
     }
 
     internal static bool HasPoolingValueTaskBuilder(IMethodSymbol method)
