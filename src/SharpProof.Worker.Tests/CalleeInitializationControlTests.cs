@@ -82,6 +82,47 @@ internal sealed class CalleeInitializationControlTests
         Assert.That(response.ClaimResults.Single(row => row.ClaimId != purity).Outcome, Is.EqualTo(ensures));
     }
 
+    [TestCase("public Other(int value) { Value = value; }", "new Other(x)")]
+    [TestCase("", "new Other { Value = x }")]
+    public async Task NonLeadingAllocationsPreserveValuesAndLeaveInitializerEffectsUnknown(string constructor, string allocation)
+    {
+        ArgumentNullException.ThrowIfNull(constructor);
+        ArgumentNullException.ThrowIfNull(allocation);
+
+        var source = $$"""
+            using SharpProof.Attributes;
+            public sealed class Other
+            {
+                private static readonly int Seed = System.Console.Read();
+                public int Value;
+                {{constructor}}
+            }
+            public static class Subject
+            {
+                [EnforcePure, DoesNotThrow]
+                public static int Target(int x)
+                {
+                    Contract.Ensures(Contract.Result<int>() == x);
+                    if (x < 0) return x;
+                    return {{allocation}}.Value;
+                }
+            }
+            """;
+        using var project = await ShadowTestProject.CreateAsync(source);
+        using var worker = SharpProofWorker.Create(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(response.Errors, Is.Empty);
+        var callable = project.Snapshot.CompilerManifest.Callables.Single();
+        var effectClaims = callable.EffectClaims.Select(static claim => claim.ClaimId).ToArray();
+        Assert.That(effectClaims, Has.Length.EqualTo(2));
+        foreach (var claim in effectClaims)
+        {
+            Assert.That(response.ClaimResults.Single(row => row.ClaimId == claim).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+        }
+        Assert.That(response.ClaimResults.Single(row => !effectClaims.Contains(row.ClaimId)).Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+    }
+
     [TestCase("public sealed class Derived : Base { }", WorkerClaimOutcome.Proven)]
     [TestCase("public sealed class Derived : Base { public Derived() : base(2) { } }", WorkerClaimOutcome.Proven)]
     [TestCase("public sealed class Derived : Base { public Derived() : base(2) { Counter.Count++; } }", WorkerClaimOutcome.Unknown)]
