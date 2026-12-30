@@ -21,6 +21,12 @@ internal static class ProcessRunner
         {
             startInfo.ArgumentList.Add(argument);
         }
+        if (string.Equals(fileName, "dotnet", StringComparison.Ordinal))
+        {
+            // A reused MSBuild process would keep the redirected output open after the command exits.
+            startInfo.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+            startInfo.Environment["DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER"] = "1";
+        }
         return startInfo;
     }
 
