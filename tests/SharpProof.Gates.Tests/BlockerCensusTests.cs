@@ -143,6 +143,14 @@ public sealed partial class BlockerCensusTests
     )]
     [TestCase("public static async void M() { await System.Threading.Tasks.Task.Yield(); }", "(lowers exactly)")]
     [TestCase(
+        "[System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(object))] public static async void M() { await System.Threading.Tasks.Task.Yield(); }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "[System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(object))] static async void Fire() { await System.Threading.Tasks.Task.Yield(); } public static void M() { Fire(); }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
         "static async System.Collections.Generic.IAsyncEnumerable<int> Values(int n) { yield return n; } public static object M() => Values(1);",
         "(lowers exactly)"
     )]

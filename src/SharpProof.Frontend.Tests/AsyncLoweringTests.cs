@@ -1041,6 +1041,10 @@ public sealed class AsyncLoweringTests
 
     [TestCase("public struct S { public int N; public void Run() { async System.Threading.Tasks.Task Core() { await System.Threading.Tasks.Task.CompletedTask; } _ = Core(); } }", false)]
     [TestCase("public struct S { public int N; public void Run() { async void Core() { await System.Threading.Tasks.Task.CompletedTask; } Core(); } }", true)]
+    [TestCase(
+        "public struct S { public void Run() { [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(object))] async void Core() { await System.Threading.Tasks.Task.CompletedTask; } Core(); } }",
+        true
+    )]
     [TestCase("public ref struct S { public void Run() { async System.Threading.Tasks.Task Core() { await System.Threading.Tasks.Task.CompletedTask; } _ = Core(); } }", false)]
     [TestCase("public ref struct S { public void Run() { async void Core() { await System.Threading.Tasks.Task.CompletedTask; } Core(); } }", true)]
     public async Task AsyncLocalFunctionsInsideStructsLowerWithoutAStructReceiver(string source, bool returnsVoid)
