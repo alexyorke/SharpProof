@@ -78,19 +78,21 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (refused.Contains(local))
             { continue; }
             if (written.Contains(local) && (local.RefKind != RefKind.Ref ||
-                uses.Any(access => access.Binding is IFieldReferenceOperation field && !WritableField(field.Field))))
+                uses.Any(access => access.Binding is IFieldReferenceOperation field && !WritableField(field))))
             { continue; }
             if (PlanRefLocal(uses, spend) is { } binding)
             { bound.Add(local, binding); }
         }
         return bound.ToImmutable();
 
-        bool WritableField(IFieldSymbol field)
+        bool WritableField(IFieldReferenceOperation reference)
         {
+            var field = reference.Field;
             return !field.IsReadOnly &&
                 (CSharpOperationSemantics.IsSupportedFieldWrite(field, owner.ContainingAssembly, simpleAssignment: true) ||
                     field.ContainingType.IsReferenceType && CSharpOperationSemantics.HasIndependentFieldStorage(field) &&
-                    field.Type.TypeKind == TypeKind.Struct);
+                    field.Type.TypeKind == TypeKind.Struct ||
+                    StructArrayElement(reference, writable: true) != null);
         }
 
         void CollectGraphFacts(IOperation root)
@@ -269,7 +271,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 { return false; }
                 if (field.Field.IsStatic)
                 { return CSharpOperationSemantics.IsSupportedFieldRead(field.Field); }
-                return field.Instance != null && field.Field.ContainingType.IsReferenceType;
+                return field.Instance != null && field.Field.ContainingType.IsReferenceType ||
+                    StructArrayElement(field, writable: local.RefKind == RefKind.Ref) != null;
 
             case IPropertyReferenceOperation span when IsSpanIndexerRef(span, compilation):
                 return SymbolEqualityComparer.Default.Equals(span.Type, type) &&
@@ -328,6 +331,21 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return false; }
         var dispatched = method.IsVirtual || method.IsAbstract || method.IsOverride || method.ContainingType.TypeKind == TypeKind.Interface;
         return method.DeclaringSyntaxReferences.IsEmpty || dispatched;
+    }
+
+    private static IArrayElementReferenceOperation? StructArrayElement(IFieldReferenceOperation field, bool writable = false)
+    {
+        IOperation? current = field;
+        while (current is IFieldReferenceOperation access)
+        {
+            if (access.Field is not { IsStatic: false, IsConst: false, IsVolatile: false, IsFixedSizeBuffer: false,
+                    RefKind: RefKind.None, ContainingType.TypeKind: TypeKind.Struct } member ||
+                writable && member.IsReadOnly || !CSharpOperationSemantics.HasIndependentFieldStorage(member))
+            { return null; }
+            current = access.Instance;
+        }
+        return current is IArrayElementReferenceOperation { Type.TypeKind: TypeKind.Struct } element &&
+            CSharpOperationSemantics.IsModeledElementAccess(element) ? element : null;
     }
 
     private static bool IsSupportedRefUse(ILocalReferenceOperation use, TotalLoweringContext context,
@@ -534,22 +552,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private TotalBodyValue BindRefLocal(ISimpleAssignmentOperation operation, ILocalSymbol declared, IrBlockId block, int depth)
     {
-        switch (operation.Value)
+        // Store the array location, not a copy of the struct containing the field.
+        var target = operation.Value is IFieldReferenceOperation fieldTarget && StructArrayElement(fieldTarget) is { } elementTarget
+            ? elementTarget : operation.Value;
+        switch (target)
         {
             case IArrayElementReferenceOperation element:
                 {
-                    var array = PinStoreReceiver(element.ArrayReference, block);
-                    if (!array.Classification.IsExact)
-                    { return Approximate(operation, array.Continuation, array.Classification.Abstention); }
-                    var current = array.Continuation;
-                    foreach (var index in element.Indices)
-                    {
-                        var pinned = PinStoreReceiver(index, current);
-                        if (!pinned.Classification.IsExact)
-                        { return Approximate(operation, pinned.Continuation, pinned.Classification.Abstention); }
-                        current = pinned.Continuation;
-                    }
-                    return ElementAccess(element, null, current, depth, addressOnly: true,
+                    var location = PinArrayElementTarget(element, block);
+                    if (!location.Classification.IsExact)
+                    { return Approximate(operation, location.Continuation, location.Classification.Abstention); }
+                    return ElementAccess(element, null, location.Continuation, depth, addressOnly: true,
                         readOnlyAddress: declared.RefKind == RefKind.RefReadOnly);
                 }
 
@@ -621,6 +634,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 return ElementAccess(access, isRead ? null : operation, block, depth, alreadyChecked: true);
 
             case IFieldReferenceOperation field:
+                if (StructArrayElement(field) is { } element)
+                {
+                    if (isRead)
+                    { return UnknownStructValue(operation, block); }
+                    return LowerStructFieldRefMutation(operation, null, element, block, depth);
+                }
                 if (isRead)
                 { return FieldRead(operation, field.Field, field.Instance, block, depth); }
                 if (operation is ISimpleAssignmentOperation fieldStore)
@@ -748,6 +767,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (boundTarget == null || _boundAliases?.Contains(boundTarget) != true)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
 
+        if (boundTarget is IFieldReferenceOperation reference && StructArrayElement(reference) is { } element)
+        { boundTarget = element; }
+        return LowerStructFieldRefMutation(operation, target, boundTarget, block, depth);
+    }
+
+    private TotalBodyValue LowerStructFieldRefMutation(IOperation operation, IFieldReferenceOperation? target,
+        IOperation boundTarget, IrBlockId block, int depth)
+    {
         TotalBodyValue result;
         TotalBodyValue stored;
         if (operation is ISimpleAssignmentOperation simple)
@@ -759,7 +786,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         else
         {
-            var old = LowerBodyValue(target, block, depth + 1);
+            var old = target == null ? UnknownStructValue(operation, block) : LowerBodyValue(target, block, depth + 1);
             if (!old.Classification.IsExact)
             { return Approximate(operation, old.Continuation, old.Classification.Abstention); }
             if (operation is IIncrementOrDecrementOperation increment)

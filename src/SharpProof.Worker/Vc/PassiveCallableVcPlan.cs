@@ -383,7 +383,8 @@ internal sealed class PassiveCallableVcPlan
             {
                 ArgumentNullException.ThrowIfNull(instruction);
                 ArgumentNullException.ThrowIfNull(receiver);
-                return CompleteExceptionResourceLock(Factory, instruction, receiver, ProbeExceptionResourceLock);
+                return CompleteExceptionResourceLock(Factory, instruction, receiver,
+                    static kind => InInvariantCulture(() => ProbeExceptionResourceLock(kind)));
             },
             AllocationObserver = allocationObserver,
             SnapshotVariables = _candidate.Parameters.Select(parameter => parameter.Old).ToImmutableHashSet(),
@@ -411,9 +412,27 @@ internal sealed class PassiveCallableVcPlan
     {
         return ObserveIntegralConvertInitialization(Factory, request, WarmIntegralConvert) ??
             ObserveDictionaryInitialization(Factory, request, WarmDefaultDictionary) ??
-            ObserveScalarExceptionInitialization(Factory, request, ProbeScalarExceptionInitialization) ??
-            ObserveExceptionInitialization(Factory, request, WarmExceptionConstructor) ??
-            ObserveExceptionResourceLock(Factory, request, ProbeExceptionResourceLock) ?? ObserveFrameworkValue(Factory, request, ReadDefaultComparer);
+            ObserveScalarExceptionInitialization(Factory, request, static kind => InInvariantCulture(() => ProbeScalarExceptionInitialization(kind))) ??
+            ObserveExceptionInitialization(Factory, request, static kind => InInvariantCulture(() => WarmExceptionConstructor(kind))) ??
+            ObserveExceptionResourceLock(Factory, request, static kind => InInvariantCulture(() => ProbeExceptionResourceLock(kind))) ??
+            ObserveFrameworkValue(Factory, request, ReadDefaultComparer);
+    }
+
+    // The model assumes the invariant culture, so observe the framework in it whatever language the machine uses.
+    // The execution context restores the previous culture without calling its members.
+    internal static T InInvariantCulture<T>(Func<T> observe)
+    {
+        ArgumentNullException.ThrowIfNull(observe);
+        if (ExecutionContext.Capture() is not { } context)
+        { return observe(); }
+        T result = default!;
+        ExecutionContext.Run(context, _ =>
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.InvariantCulture;
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+            result = observe();
+        }, null);
+        return result;
     }
 
     internal sealed record ResourceLockObservation(object? Synchronization);
@@ -513,10 +532,20 @@ internal sealed class PassiveCallableVcPlan
         }));
     }
 
+    // System.Private.CoreLib in .NET 10.0.16. The exception constructors and System.SR have the same code in all of these.
+    private static readonly ImmutableHashSet<Guid> ReviewedCoreLibraries = ImmutableHashSet.Create(
+        new Guid("dfa0074b-07cb-47a4-91f7-a52720081e9c"), // Linux x64, glibc and musl
+        new Guid("620a541f-925e-43d1-a9c4-5d225f3a1070"), // Linux ARM64, glibc and musl
+        new Guid("651addfe-f486-4f40-a2e3-38faa7690d44"), // Windows x64
+        new Guid("e97534c8-56e5-4649-9299-3c8a872e314c"), // Windows ARM64
+        new Guid("609a7b8b-47ef-4f20-82be-13cce2e6d48a"), // Windows x86
+        new Guid("03716c0f-94dc-4796-b8ed-c36a22a93d29"), // macOS x64
+        new Guid("fe189551-a2e0-4237-8534-190f99ac8d8c")); // macOS ARM64
+
     internal static object? ObserveResourceLockModule(Guid module, Func<object?> observe)
     {
         ArgumentNullException.ThrowIfNull(observe);
-        return module == new Guid("dfa0074b-07cb-47a4-91f7-a52720081e9c") ? observe() : null;
+        return ReviewedCoreLibraries.Contains(module) ? observe() : null;
     }
 
     internal static IrValue? ObserveExceptionInitialization(IrFactory factory, IrHavocRequest request, Func<string, bool> observe)

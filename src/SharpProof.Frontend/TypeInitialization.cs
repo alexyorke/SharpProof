@@ -502,8 +502,8 @@ internal static class TypeInitialization
                 case IObjectCreationOperation creation when !immutableValues:
                     return Creation(creation, owner, constructor);
                 case IInvocationOperation invocation when !immutableValues && constructor == null &&
-                    DirectFactory(invocation) is { } created:
-                    return Creation(created, owner, invocation.TargetMethod);
+                    DirectFactory(invocation, owner, out var nonNullParameter) is { } created:
+                    return Creation(created, owner, invocation.TargetMethod, nonNullParameter);
                 case IInvocationOperation invocation when !immutableValues && constructor == null &&
                     DirectDelegateFactory(invocation, owner):
                     return InitializationEffect.FreshValues;
@@ -544,35 +544,48 @@ internal static class TypeInitialization
             }
         }
 
-        // A source factory that only forwards constants and parameters to its
-        // own type's constructor has the same effects as direct construction.
-        // Check the constructor and its type initialization through Creation.
-        private IObjectCreationOperation? DirectFactory(IInvocationOperation invocation)
+        // A direct factory may allocate a separate wrapper and return it through a reference conversion.
+        // A forwarded delegate literal proves only its corresponding constructor argument non-null.
+        private IObjectCreationOperation? DirectFactory(IInvocationOperation invocation, INamedTypeSymbol owner,
+            out IParameterSymbol? nonNullParameter)
         {
+            nonNullParameter = null;
             var method = invocation.TargetMethod;
             if (invocation.Instance != null || !method.IsStatic || method.MethodKind != MethodKind.Ordinary ||
                 method.IsAsync || method.IsGenericMethod || method.IsAbstract || method.IsVirtual || method.IsExtern ||
                 method.RefKind != RefKind.None || method.ContainingType.IsGenericType || !IsSource(method.ContainingType) ||
-                !SymbolEqualityComparer.Default.Equals(method.ReturnType, method.ContainingType) ||
+                method.ContainingType.TypeKind is not (TypeKind.Class or TypeKind.Struct) ||
                 CSharpOperationSemantics.HasSynchronizedEntry(method) || method.DeclaringSyntaxReferences.Length != 1 ||
                 method.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not MethodDeclarationSyntax declaration)
             { return null; }
+            IParameterSymbol? delegateParameter = null;
             foreach (var input in invocation.Arguments)
             {
                 if (!Spend() || input.Parameter?.RefKind != RefKind.None ||
-                    input.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue) || !input.Value.ConstantValue.HasValue)
+                    input.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue))
+                { return null; }
+                if (input.Value is IDelegateCreationOperation { Target: IAnonymousFunctionOperation })
+                { delegateParameter = input.Parameter; }
+                else if (!input.Value.ConstantValue.HasValue)
                 { return null; }
             }
             var expression = declaration.ExpressionBody?.Expression ??
                 (declaration.Body is { Statements.Count: 1 } body ? (body.Statements[0] as ReturnStatementSyntax)?.Expression : null);
             if (expression == null || Host.CompilationModelProvider.GetSemanticModel(_compilation, declaration.SyntaxTree)
-                .GetOperation(expression, cancellationToken) is not IObjectCreationOperation { Initializer: null } creation ||
-                !SymbolEqualityComparer.Default.Equals(creation.Type, method.ReturnType))
+                .GetOperation(expression, cancellationToken) is not IObjectCreationOperation { Initializer: null, Type: { } createdType } creation ||
+                _compilation.ClassifyConversion(createdType, method.ReturnType) is not { IsImplicit: true } conversion ||
+                !conversion.IsIdentity && !conversion.IsReference)
+            { return null; }
+            if (!SymbolEqualityComparer.Default.Equals(method.ContainingType, owner) &&
+                Classify(method.ContainingType) == InitializationEffect.Effectful)
             { return null; }
             foreach (var argument in creation.Arguments)
             {
                 if (!Spend() || !argument.Value.ConstantValue.HasValue && argument.Value is not IParameterReferenceOperation)
                 { return null; }
+                if (argument.Value is IParameterReferenceOperation forwarded &&
+                    SymbolEqualityComparer.Default.Equals(delegateParameter, forwarded.Parameter))
+                { nonNullParameter = argument.Parameter; }
             }
             return creation;
         }
@@ -909,9 +922,42 @@ internal static class TypeInitialization
                 };
         }
 
-        private InitializationEffect Creation(IObjectCreationOperation creation, INamedTypeSymbol owner, IMethodSymbol? constructor)
+        // The two-argument ResourceManager constructor stores the resource
+        // name and assembly. Resource lookup remains a separate call. Limit
+        // this to non-null metadata of the same loaded, closed source type.
+        private bool IsResourceManagerCreation(IObjectCreationOperation creation, INamedTypeSymbol owner)
         {
-            if (CSharpOperationSemantics.IsCoreObjectCreation(creation))
+            if (creation is not { Initializer: null, Constructor: { Parameters.Length: 2 } constructor, Arguments.Length: 2 } ||
+                !CSharpOperationSemantics.IsBoundFrameworkType(constructor.ContainingType, "System.Resources.ResourceManager", _compilation) ||
+                owner.IsGenericType || !IsSource(owner) ||
+                _compilation.Assembly.GetAttributes().Any(attribute =>
+                    CSharpOperationSemantics.IsBoundFrameworkType(attribute.AttributeClass,
+                        "System.Resources.NeutralResourcesLanguageAttribute", _compilation) &&
+                    (attribute.ConstructorArguments.Length != 1 || attribute.ConstructorArguments[0].Value is not ("" or "en"))))
+            { return false; }
+            foreach (var argument in creation.Arguments)
+            {
+                if (argument is not
+                    {
+                        ArgumentKind: ArgumentKind.Explicit, Parameter: { RefKind: RefKind.None } parameter,
+                        Value: IPropertyReferenceOperation
+                        {
+                            Arguments.IsEmpty: true, Property: { IsStatic: false } property,
+                            Instance: ITypeOfOperation typeOf
+                        }
+                    } ||
+                    !SymbolEqualityComparer.Default.Equals(typeOf.TypeOperand, owner) || !IsLoadedTypeOf(typeOf) ||
+                    !CSharpOperationSemantics.IsBoundFrameworkType(property.ContainingType, "System.Type", _compilation) ||
+                    (parameter.Ordinal == 0 ? property.Name != "FullName" : property.Name != "Assembly"))
+                { return false; }
+            }
+            return true;
+        }
+
+        private InitializationEffect Creation(IObjectCreationOperation creation, INamedTypeSymbol owner, IMethodSymbol? constructor,
+            IParameterSymbol? nonNullParameter = null)
+        {
+            if (CSharpOperationSemantics.IsCoreObjectCreation(creation) || IsResourceManagerCreation(creation, owner))
             { return InitializationEffect.FreshValues; }
             if (CSharpOperationSemantics.IsCallbackFreeCollectionCreation(creation, out var stored, IsLoadedTypeOf))
             { return Stored(stored, owner, constructor); }
@@ -933,7 +979,7 @@ internal static class TypeInitialization
             }
             if (effect == InitializationEffect.Effectful)
             { return effect; }
-            effect = Max(effect, Constructor(created.OriginalDefinition, owner));
+            effect = Max(effect, Constructor(created.OriginalDefinition, owner, nonNullParameter: nonNullParameter));
             if (effect == InitializationEffect.Effectful || creation.Initializer == null)
             { return effect; }
             return ObjectInitializer(creation.Initializer, type, owner, constructor, effect);
@@ -1005,7 +1051,7 @@ internal static class TypeInitialization
         }
 
         private InitializationEffect Constructor(IMethodSymbol constructor, INamedTypeSymbol owner, bool immutableValues = false,
-            bool asBase = false)
+            bool asBase = false, IParameterSymbol? nonNullParameter = null)
         {
             var type = constructor.ContainingType;
             var sourceBase = type.TypeKind == TypeKind.Class && type.BaseType?.SpecialType != SpecialType.System_Object;
@@ -1019,7 +1065,7 @@ internal static class TypeInitialization
             { _baseConstructors++; }
             try
             {
-                var effect = InstanceInitializers(type, constructor, immutableValues);
+                var effect = InstanceInitializers(type, constructor, immutableValues, nonNullParameter);
                 if (effect == InitializationEffect.Effectful)
                 { return effect; }
                 if (constructor.IsImplicitlyDeclared)
@@ -1091,7 +1137,8 @@ internal static class TypeInitialization
                 : Max(effect, Constructor(baseConstructor.OriginalDefinition, owner, asBase: true));
         }
 
-        private InitializationEffect InstanceInitializers(INamedTypeSymbol type, IMethodSymbol constructor, bool immutableValues)
+        private InitializationEffect InstanceInitializers(INamedTypeSymbol type, IMethodSymbol constructor, bool immutableValues,
+            IParameterSymbol? nonNullParameter)
         {
             var effect = InitializationEffect.None;
             foreach (var member in type.GetMembers())
@@ -1110,10 +1157,14 @@ internal static class TypeInitialization
                         : (syntax as PropertyDeclarationSyntax)?.Initializer;
                     if (clause == null)
                     { continue; }
-                    effect = member is IEventSymbol ? InitializationEffect.Effectful
-                        : Max(effect, Host.CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree)
-                            .GetOperation(clause, cancellationToken) is ISymbolInitializerOperation initializer
-                            ? Value(initializer.Value, type, constructor, immutableValues) : InitializationEffect.Effectful);
+                    if (member is IEventSymbol || Host.CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree)
+                        .GetOperation(clause, cancellationToken) is not ISymbolInitializerOperation initializer)
+                    { return InitializationEffect.Effectful; }
+                    var value = initializer.Value;
+                    if (value is ICoalesceOperation { Value: IParameterReferenceOperation input, ValueConversion.IsIdentity: true } &&
+                        SymbolEqualityComparer.Default.Equals(input.Parameter, nonNullParameter))
+                    { value = input; }
+                    effect = Max(effect, Value(value, type, constructor, immutableValues));
                     if (effect == InitializationEffect.Effectful)
                     { return effect; }
                 }
