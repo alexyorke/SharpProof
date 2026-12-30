@@ -758,6 +758,10 @@ public sealed class StaticFieldLoweringTests
     [TestCase("int Target(bool flag) => flag ? Cache<int>.Value : Cache<int>.Repeated;")]
     [TestCase("int Target(bool flag) => flag ? Cache<int>.Computed : 0;")]
     [TestCase("int Target(bool flag, object arg) { if (flag && arg != null) return Consume.Id(Cache<int>.Value); return 0; }")]
+    [TestCase("int Target(string text) { if (text.Length == 0) throw new System.ArgumentException(); if (text.Length == 1) return text[0] switch { 'a' => Cache<int>.Value, 'b' => Cache<int>.Repeated, _ => 0 }; return 0; }")]
+    [TestCase("int Target(string text) { switch (text[0]) { case 'a': return Cache<int>.Computed; default: return 0; } }")]
+    [TestCase("int Target(string text) => text.Length != 1 ? 0 : Cache<int>.Value;")]
+    [TestCase("int Target(string text, int index) => text[index] == 'a' ? Cache<int>.Value : 0;")]
     public void EntryGuardsKeepImplicitInitializerEffectsOnThePropertyPath(string member)
     {
         using var subject = TypedProgramSubject.Create(member, ExtraTypes, admitsUnknownCalls: true);
@@ -772,6 +776,31 @@ public sealed class StaticFieldLoweringTests
         Assert.That(calls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
         Assert.That(blocks.SelectMany(block => block.Instructions).OfType<IrThrowInstruction>()
             .Any(thrown => thrown.ExceptionKind == IrExceptionKind.Unknown), Is.True);
+    }
+
+    [Test]
+    public void CharacterSelectionPreservesTheIndexChecksAndTheSelectedInitializer()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(string text) { switch (text[0]) { case 'a': return Cache<int>.Value; default: return 0; } }",
+            ExtraTypes, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        var exceptions = instructions.OfType<IrThrowInstruction>().Select(thrown => thrown.ExceptionKind).ToArray();
+        var calls = instructions.OfType<IrCallInstruction>()
+            .Where(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All)
+            .ToArray();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(exceptions, Does.Contain(IrExceptionKind.NullReference));
+            Assert.That(exceptions, Does.Contain(IrExceptionKind.IndexOutOfRange));
+            Assert.That(exceptions, Does.Contain(IrExceptionKind.Unknown));
+            Assert.That(calls, Has.Length.EqualTo(1));
+            Assert.That(calls.All(call => subject.Factory.GetOperationInfo(call.Operation).SourceSpan is { } span &&
+                subject.Source.Substring(span.Start, span.Length) == "Cache<int>.Value"), Is.True);
+        }
     }
 
     [TestCase("int Target(object arg) { Guard.Check(arg); return Cache<int>.Value; }")]
@@ -951,6 +980,11 @@ public sealed class StaticFieldLoweringTests
     [TestCase("int Target(bool flag) { if (flag) return Selector.Property; return Selector.Get(); }", true, false)]
     [TestCase("int Target(bool flag) { if (flag) _ = Selector.Property; return Selector.Get(); }", true, false)]
     [TestCase("int Target() => System.Environment.UserInteractive ? Cache<int>.Value : 0;", true)]
+    [TestCase("int Target(string text) => text[System.Environment.TickCount] switch { 'a' => Cache<int>.Value, _ => 0 };", true)]
+    [TestCase("int Target(string[] text) => text[0].Length == 1 ? Cache<int>.Value : 0;", true)]
+    [TestCase("int Target(char[] text) => text[0] switch { 'a' => Cache<int>.Value, _ => 0 };", true)]
+    [TestCase("int Target(string text) { if (text.Length == 1) _ = Cache<int>.Value; return Cache<int>.Repeated; }", true, false)]
+    [TestCase("int Target(string text) { try { return text[0] == 'a' ? Cache<int>.Value : 0; } catch { return 0; } }", true)]
     [TestCase("int Target(bool flag) { try { return flag ? Cache<int>.Value : 0; } catch { return 0; } }", true)]
     [TestCase("int Target(bool flag) { while (flag) { flag = Cache<int>.Value == 0; } return 1; }", true)]
     [TestCase("int Target() { System.Console.WriteLine(); return BeforeFieldInit.Value; }", false)]

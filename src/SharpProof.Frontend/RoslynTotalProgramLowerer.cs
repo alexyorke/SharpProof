@@ -131,7 +131,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         return current;
     }
 
-    private IOperation? FirstObservation(BasicBlock block, bool skipNullGuards = false)
+    private IOperation? FirstObservation(BasicBlock block, bool skipEntryGuards = false)
     {
         foreach (var operation in block.Operations)
         {
@@ -140,7 +140,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             // user base call. The parameterless object constructor is inert.
             if (_context.IsSpecificationOperation(expression) ||
                 _context.Target.MethodKind == MethodKind.Constructor && CSharpOperationSemantics.IsObjectConstructorCall(expression) ||
-                skipNullGuards && operation is IExpressionStatementOperation { Operation: IInvocationOperation guard } && IsEntryNullGuard(guard) ||
+                skipEntryGuards && (IsEntryStringCapture(operation) ||
+                    operation is IExpressionStatementOperation { Operation: IInvocationOperation guard } && IsEntryNullGuard(guard)) ||
                 expression is ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } } localInit &&
                     IsEntryInput(localInit.Value))
             { continue; }
@@ -195,7 +196,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         if (leading == null || _context.Target.IsAsync ||
             _context.Target.MethodKind is not (MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation) ||
             graph.Blocks[0].FallThroughSuccessor?.Destination is not { } first ||
-            !IsEntryGuard(first, leading) && leading is not IInvocationOperation { Parent: IExpressionStatementOperation })
+            !IsEntryGuard(first, leading) && !IsEntryStringCapture(leading) &&
+                leading is not IInvocationOperation { Parent: IExpressionStatementOperation })
         { return []; }
 
         var prefix = new HashSet<BasicBlock> { graph.Blocks[0] };
@@ -207,7 +209,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     edge.Semantics != ControlFlowBranchSemantics.Regular))
             { continue; }
 
-            var operation = FirstObservation(block, skipNullGuards: true);
+            var operation = FirstObservation(block, skipEntryGuards: true);
             if (operation == null || IsEntryGuard(block, operation))
             { prefix.Add(block); }
             else if (operation != leading && LeadingInitialization(operation) is { } candidate)
@@ -230,10 +232,57 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         static bool IsEntryGuard(BasicBlock block, IOperation operation)
         {
             return block.ConditionKind != ControlFlowConditionKind.None && block.BranchValue == operation &&
-                (IsEntryInput(operation) || operation is IIsNullOperation test && IsEntryInput(test.Operand) ||
+                (IsEntryInput(operation) || IsStringGuard(operation) ||
+                    operation is IIsNullOperation test && IsEntryInput(test.Operand) ||
                     operation is IIsPatternOperation pattern &&
                         RoslynTotalExpressionLowerer.NullPatternPolarity(pattern.Pattern) != null && IsEntryInput(pattern.Value));
         }
+    }
+
+    // A string's length and characters are immutable. Keep the original
+    // null and bounds checks, but allow successful reads to select an arm.
+    private static bool IsEntryStringCapture(IOperation operation)
+    {
+        return operation is IFlowCaptureOperation capture && IsEntryStringRead(capture.Value);
+    }
+
+    private static bool IsEntryStringRead(IOperation operation)
+    {
+        return operation is IPropertyReferenceOperation { Instance: { } receiver } property &&
+            IsEntryInput(receiver) &&
+            (property.Property is
+                {
+                    ContainingType.SpecialType: SpecialType.System_String, MetadataName: "Length",
+                    IsStatic: false, Type.SpecialType: SpecialType.System_Int32, Parameters.IsEmpty: true
+                } ||
+                CSharpOperationSemantics.IsStringCharsIndexer(property.Property) &&
+                    property.Arguments.Length == 1 && IsEntryInput(property.Arguments[0].Value));
+    }
+
+    private static bool IsStringGuard(IOperation operation)
+    {
+        // Every predecessor must be in the entry prefix, where the only
+        // captures allowed by FirstObservation are immutable string reads.
+        static bool Selector(IOperation value)
+        {
+            // An ordinary character comparison promotes both operands to int.
+            if (value is IConversionOperation
+                {
+                    IsImplicit: true, OperatorMethod: null, Conversion.IsNumeric: true,
+                    Type.SpecialType: SpecialType.System_Int32, Operand.Type.SpecialType: SpecialType.System_Char
+                } promotion)
+            { value = promotion.Operand; }
+            return IsEntryStringRead(value) || value is IFlowCaptureReferenceOperation
+                { Type.SpecialType: SpecialType.System_Char or SpecialType.System_Int32 };
+        }
+
+        return operation is IBinaryOperation
+            {
+                OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals, OperatorMethod: null
+            } comparison &&
+            (Selector(comparison.LeftOperand) && IsEntryInput(comparison.RightOperand) ||
+                Selector(comparison.RightOperand) && IsEntryInput(comparison.LeftOperand)) ||
+            operation is IIsPatternOperation { Pattern: IConstantPatternOperation } pattern && Selector(pattern.Value);
     }
 
     // A directly awaited opaque call can include the initializer's effects
