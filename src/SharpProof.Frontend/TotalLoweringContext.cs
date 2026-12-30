@@ -330,6 +330,7 @@ internal sealed partial class TotalLoweringContext
     internal bool CaptureResourceLoopEntries { get; init; }
     internal bool AdmitsUnknownInitializerCalls { get; init; }
     internal bool UncheckedTypeInitialization { get; set; }
+    internal bool AdmitsStorageInitializer { get; set; }
     internal object Origin { get; } = new();
     internal TotalLoweringContext CreateFrame(IMethodSymbol target)
     {
