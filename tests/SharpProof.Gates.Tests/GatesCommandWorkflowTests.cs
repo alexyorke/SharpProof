@@ -24,16 +24,12 @@ public sealed class GatesCommandWorkflowTests : IDisposable
         var temp = new TempDirectory("SharpProof-gates-command-");
         try
         {
-            runtimeDir = Path.Combine(temp.FullName, "runtime");
-            var builtDirectory = Path.GetDirectoryName(typeof(CorpusGate).Assembly.Location)!;
-            CopyDirectory(builtDirectory, runtimeDir);
+            runtimeDir = CopyRuntime(temp.FullName);
             var root = RepositoryLayout.FindRoot();
             CopyDirectory(
                 Path.Combine(root, "tests/SharpProof.Gates", "Corpus"),
                 Path.Combine(temp.FullName, "tests/SharpProof.Gates", "Corpus")
             );
-            File.Copy(Path.Combine(root, "SharpProof.slnx"), Path.Combine(temp.FullName, "SharpProof.slnx"));
-            File.Copy(Path.Combine(root, "global.json"), Path.Combine(temp.FullName, "global.json"));
             return temp;
         }
         catch
@@ -41,6 +37,18 @@ public sealed class GatesCommandWorkflowTests : IDisposable
             temp.Dispose();
             throw;
         }
+    }
+
+    private static string CopyRuntime(string targetRoot)
+    {
+        ArgumentNullException.ThrowIfNull(targetRoot);
+        var runtimeDir = Path.Combine(targetRoot, "runtime");
+        var builtDirectory = Path.GetDirectoryName(typeof(CorpusGate).Assembly.Location)!;
+        CopyDirectory(builtDirectory, runtimeDir);
+        var root = RepositoryLayout.FindRoot();
+        File.Copy(Path.Combine(root, "SharpProof.slnx"), Path.Combine(targetRoot, "SharpProof.slnx"));
+        File.Copy(Path.Combine(root, "global.json"), Path.Combine(targetRoot, "global.json"));
+        return runtimeDir;
     }
 
     [OneTimeTearDown]
@@ -112,10 +120,10 @@ public sealed class GatesCommandWorkflowTests : IDisposable
         }
     }
 
-    [Test]
-    public async Task DefaultCorpusCommandVerifiesTheReviewedCorpus()
+    internal static async Task<CorpusGateResult> RunDefaultCorpusCommandAsync()
     {
-        var result = await RunAsync([]);
+        using var isolatedRepository = CreateIsolatedRepository(out var runtimeDir);
+        var result = await RunAsync([], isolatedRepository.FullName, runtimeDir);
 
         Assert.That(result.ExitCode, Is.Zero, result.Error);
         Assert.That(result.Error, Does.StartWith("Corpus gate wall time: "));
@@ -128,21 +136,18 @@ public sealed class GatesCommandWorkflowTests : IDisposable
             Assert.That(document.RootElement.GetProperty("Passed").GetBoolean(), Is.True);
             Assert.That(document.RootElement.GetProperty("CaseCount").GetInt32(), Is.EqualTo(762));
         }
+
+        return document.RootElement.Deserialize<CorpusGateResult>()!;
     }
 
-    [Test]
-    public async Task CorpusUpdateCommandReproducesTheReviewedSnapshot()
+    internal static async Task RunCorpusUpdateCommandAsync(string targetRoot)
     {
-        using var isolatedRepository = CreateIsolatedRepository(out var isolatedRuntimeDirectory);
-        var snapshot = Path.Combine(isolatedRepository.FullName, "tests/SharpProof.Gates", "Corpus", "expected.canonical.snapshot");
-        var before = (await File.ReadAllBytesAsync(snapshot, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
-
-        var result = await RunAsync(["corpus-update"], isolatedRepository.FullName, isolatedRuntimeDirectory);
+        ArgumentNullException.ThrowIfNull(targetRoot);
+        var result = await RunAsync(["corpus-update"], targetRoot, CopyRuntime(targetRoot));
 
         Assert.That(result.ExitCode, Is.Zero, result.Error);
         Assert.That(result.Error, Is.Empty);
         Assert.That(result.Output, Is.EqualTo("Updated the canonical corpus snapshot." + Environment.NewLine));
-        Assert.That(await File.ReadAllBytesAsync(snapshot, TestContext.CurrentContext.CancellationToken), Is.EqualTo(before));
     }
 
     private Task<GateProcessResult> RunAsync(ImmutableArray<string> arguments)

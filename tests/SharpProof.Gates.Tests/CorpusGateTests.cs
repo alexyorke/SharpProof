@@ -1113,7 +1113,9 @@ public sealed class CorpusGateTests
         CorpusGateResult result;
         try
         {
-            result = await CorpusGate.RunAsync(root, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            result = OperatingSystem.IsLinux()
+                ? await GatesCommandWorkflowTests.RunDefaultCorpusCommandAsync()
+                : await CorpusGate.RunAsync(root, cancellationToken: TestContext.CurrentContext.CancellationToken);
         }
         catch (InvalidOperationException exception) when (exception.Data["SharpProof.Corpus.WorkerFailure"] is string diagnostics)
         {
