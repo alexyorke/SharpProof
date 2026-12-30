@@ -9,11 +9,37 @@ namespace SharpProof.Gates.Test;
 
 public sealed partial class BlockerCensusTests
 {
+    [TestCase("public Expression<Func<int, bool>> M() => x => x > Count;", true)]
+    [TestCase("public Expression<Func<int, bool>> M() => x => x > this.Threshold;", true)]
+    [TestCase("public Expression<Func<int, Expression<Func<int, int>>>> M() => x => y => x + y + Count;", true)]
+    [TestCase("public Expression<Func<int, int>> M() => x => x + Mutating;", false)]
+    [TestCase("public Expression<Func<int, int>> M() => x => x + VolatileCount;", false)]
+    [TestCase("public Expression<Func<int, int>> M(int n) { n++; return x => x + Count + n; }", false)]
+    public void QuotedMemberReadsRequireSupportedStorageOnTheEnclosingReceiver(string member, bool exact)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var (compilation, declaration) = Compile(
+            "using System; using System.Linq.Expressions; public class C { int Count; int Threshold { get; set; } " +
+            "int Mutating => Count++; volatile int VolatileCount; " + member + " }"
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        foreach (var lambda in declaration.DescendantNodes().OfType<LambdaExpressionSyntax>())
+        {
+            var labels = BlockerCensus.Blockers(compilation, lambda, token);
+            Assert.That(labels.SequenceEqual(ExactRow), Is.EqualTo(exact), lambda + " " + string.Join(", ", labels));
+        }
+    }
+
     [TestCase("public static Expression<Func<int, Expression<Func<int, bool>>>> M() => x => y => y > x;")]
     [TestCase("public static Expression<Func<int, Expression<Func<int, int>>>> M(int bias) => x => y => x + y + bias;")]
     [TestCase("public static Expression<Func<int, Expression<Func<int, int>>>> M(int bias) => x => y => y + bias;")]
     [TestCase("public static Expression<Func<IQueryable<int>, int, bool>> M() => (rows, n) => rows.Any(value => value > n);")]
     [TestCase("public static Expression<Func<IQueryable<int>, int, bool>> M(int bias) => (rows, n) => rows.Any(value => value > n + bias);")]
+    [TestCase(
+        "static int Probe(int n) => n + 1; " +
+        "public static Expression<Func<int, Expression<Func<int, int>>>> M() => x => y => Probe(x + y);"
+    )]
     public void NestedQuotedLambdasRequireTheirEnclosingTreeConstruction(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -36,7 +62,7 @@ public sealed partial class BlockerCensusTests
     {
         ArgumentNullException.ThrowIfNull(member);
         var (compilation, declaration) = Compile(
-            "using System; using System.Linq.Expressions; public static class C { static int Probe(int x) => x; " + member + " }"
+            "using System; using System.Linq.Expressions; public static class C { static int Probe(int x) => throw new InvalidOperationException(); " + member + " }"
         );
         var token = TestContext.CurrentContext.CancellationToken;
         Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
@@ -67,6 +93,13 @@ public sealed partial class BlockerCensusTests
     [TestCase("public static Expression<Func<Row, bool>> M() => row => row.Name == nameof(Row);", "(lowers exactly)")]
     [TestCase("public static Expression<Func<Row, decimal>> M() => row => -(decimal)row.Count;", "(lowers exactly)")]
     [TestCase("public static Expression<Action<System.Collections.Generic.List<int>>> M() => list => list.Clear();", "(lowers exactly)")]
+    [TestCase("static int Read(Row r) => r.Count; public static Expression<Func<Row, int>> M() => row => Read(row);", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, int>> M() => row => row.Read();", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<Row, int>> M() => row => row.Read() + row.Read();", "(lowers exactly)")]
+    [TestCase(
+        "static int Twice(int n) => n + n; static int Probe(int n) { var x = Twice(n); if (x < 0) return 0; return x; } " +
+        "public static Expression<Func<int, int>> M() => x => Probe(x);", "(lowers exactly)"
+    )]
     public void QuotedExpressionTreeExpandedBodiesLowerExactlyInCensus(string member, string expected)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -74,7 +107,7 @@ public sealed partial class BlockerCensusTests
 
         var (compilation, declaration) = Compile(
             "using System; using System.Linq.Expressions; public enum Kind { None, Active } public static class C { "
-                + "public sealed class Row { public string Name { get; set; } public int Count; public int? NullableCount; public Guid Tag; public DateTime Created; public Kind Kind; public System.Collections.Generic.List<int> Items; public int[] Scores; public Row Parent { get; set; } public int Mutating => Count++; } "
+                + "public sealed class Row { public string Name { get; set; } public int Count; public int? NullableCount; public Guid Tag; public DateTime Created; public Kind Kind; public System.Collections.Generic.List<int> Items; public int[] Scores; public Row Parent { get; set; } public int Mutating => Count++; public int Read() => Count; } "
                 + member
                 + " }"
         );
@@ -86,6 +119,22 @@ public sealed partial class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { expected }), string.Join(", ", labels));
     }
 
+    [TestCase("x => Read(x)")]
+    [TestCase("x => this.Read(x)")]
+    public void QuotedSourceCallsCaptureTheEnclosingReceiver(string projection)
+    {
+        ArgumentNullException.ThrowIfNull(projection);
+        var (compilation, declaration) = Compile(
+            "using System; using System.Linq.Expressions; public class C { int count; int Read(int x) => x + count; " +
+            "public Expression<Func<int, int>> M() => " + projection + "; }"
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var lambda = declaration.DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, token);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(", ", labels));
+    }
+
     [TestCase("static int Read(dynamic value) => value is string s ? s.Length : -1; public static int M(object x) => Read(x);")]
     [TestCase("static int Read(dynamic value) => value is int n ? n : 0; public static int M(int x) => Read(x);")]
     [TestCase("static int Read(dynamic value) => value is System.Guid ? 1 : 0; public static int M(System.Guid g) => Read(g);")]
@@ -95,6 +144,9 @@ public sealed partial class BlockerCensusTests
     [TestCase("static int Count(int[][] rows) => rows.Length; public static int M() => Count(new int[3][]);")]
     [TestCase("static int Count(params int[][] rows) => rows.Length; public static int M(int[] a, int[] b) => Count(a, b);")]
     [TestCase("static int[][] Rows => new int[2][]; public static int M() => Rows.Length;")]
+    [TestCase("static int Count(in int[][] rows) => rows.Length; public static int M(int[][] rows) => Count(in rows);")]
+    [TestCase("static void Reset(ref int[][] rows) => rows = null; public static void M(int[][] rows) => Reset(ref rows);")]
+    [TestCase("static void Create(out int[][] rows) => rows = new int[2][]; public static int M() { Create(out var rows); return rows.Length; }")]
     public void NonValueDomainSourceCallsLowerExactlyInCensus(string members)
     {
         ArgumentNullException.ThrowIfNull(members);

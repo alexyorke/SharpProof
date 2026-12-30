@@ -326,10 +326,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 }
             case IConversionOperation
             {
-                OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsNullable: true, IsUserDefined: false },
+                OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsUserDefined: false },
                 Type: INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable,
                 Operand.Type: INamedTypeSymbol { TypeKind: TypeKind.Struct } source
             } wrap when AllowOpaqueCalls && CSharpOperationSemantics.ModeledNullableUnderlying(nullable) == null &&
+                // Target-typed new creates the underlying struct and uses an object creation conversion.
+                (wrap.Conversion.IsNullable || wrap.Operand is IObjectCreationOperation &&
+                    Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(wrap).IsObjectCreation) &&
                 SymbolEqualityComparer.Default.Equals(UnwrapTupleUnderlying(source), UnwrapTupleUnderlying(nullable.TypeArguments[0])):
                 return UnknownNullableResult(operation, wrap.Operand, block, depth);
             case IConversionOperation
