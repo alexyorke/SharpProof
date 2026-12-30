@@ -91,6 +91,54 @@ public sealed class QuotedLambdaBodyTests
         Assert.That(result.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(compiled(3))));
     }
 
+    [TestCase("Count")]
+    [TestCase("this.Count")]
+    [TestCase("Threshold")]
+    [TestCase("this.Threshold")]
+    public async Task QuotedMemberReadsUseTheEnclosingReceiverAtInvocation(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(
+            "System.Linq.Expressions.Expression<System.Func<int, int>> Target(int offset) { " +
+            "var row = new Row { Count = 2, Threshold = 2 }; var result = row.Filter(offset); " +
+            "row.Count = 7; row.Threshold = 7; return result; }",
+            "public class Row { public int Count; public int Threshold { get; set; } " +
+            "public System.Linq.Expressions.Expression<System.Func<int, int>> Filter(int offset) => x => x + offset + " + member + "; }"
+        );
+        var owner = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(owner.IsExact, Is.True, owner.Classification.Abstention.ToString());
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var lambda = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var method = SourceBodyGraphs.BodySymbol(lambda, model, token)!;
+        var context = new TotalLoweringContext(subject.Factory, method) { Compilation = subject.Compilation, AdmitsAnonymousFunction = true };
+        Assert.That(SourceBodyGraphs.CreateGraph(lambda, method, model, token, standaloneContext: context), Is.Null);
+        Assert.That(context.Receiver, Is.Null);
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, checkExpressionTree: false, standaloneContext: context);
+        Assert.That(graph, Is.Not.Null);
+        Assert.That(context.Inputs, Has.Length.EqualTo(3));
+        Assert.That(context.Inputs[1], Is.EqualTo(context.Receiver));
+        Assert.That(context.CaptureInputs, Has.Length.EqualTo(1));
+        var projection = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(projection.IsExact, Is.True, projection.Classification.Abstention.ToString());
+
+        // Seed the receiver with the values written after the tree was built.
+        var state = new IrObjectState();
+        foreach (var write in owner.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>())
+        {
+            if (write.Field is { } field)
+            { state.WithField(field, subject.Value(context.Inputs[0].Entry, 7)); }
+        }
+        var receiver = subject.Factory.CreateReferenceValue(context.ReceiverValue()!.Type, state);
+        var inputs = ImmutableDictionaryCapture.Create(context.Inputs, binding => binding.Entry,
+            binding => binding == context.Receiver ? receiver : subject.Value(binding.Entry, binding == context.Inputs[0] ? 3 : 5));
+        var result = new IrProgramInterpreter(subject.Factory).Execute(projection.Program, inputs);
+        var compiled = ((Expression<Func<int, int>>)subject.Invoke([5])!).Compile();
+        Assert.That(result.ConsumedApproximation, Is.False);
+        Assert.That(result.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(compiled(3))));
+    }
+
     [Test]
     public async Task CapturedDivisionCanFaultOnlyWhenTheTreeIsInvoked()
     {
