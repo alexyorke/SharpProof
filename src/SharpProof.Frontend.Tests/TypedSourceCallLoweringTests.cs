@@ -3905,6 +3905,53 @@ public sealed class TypedSourceCallLoweringTests
             span.Start == receiver && read.Id.Value > initializer.Id.Value), Is.EqualTo(approximate));
     }
 
+    [TestCase("private Reader reader { get; set; }", "reader.Reset();", true, true)]
+    [TestCase("private Reader reader { get; }", "reader.Reset();", true, false)]
+    [TestCase("private Reader reader;", "reader.Reset();", true, true)]
+    [TestCase("private readonly Reader reader;", "reader.Reset();", true, false)]
+    [TestCase("private Reader reader { get; set; }", "reader.Reset(n);", true, true)]
+    [TestCase("private Reader reader { get; set; }", "reader.Reset(values[0]);", false, false)]
+    [TestCase("private Reader reader { get; set; }", "_ = values[0]; reader.Reset();", false, false)]
+    [TestCase("private Reader reader { get; set; }", "try { reader.Reset(); } catch { }", false, false)]
+    [TestCase("private Reader reader { get; set; }", "if (n > 0) reader.Reset();", false, false)]
+    [TestCase("private Reader reader { get { System.Console.WriteLine(); return null; } }", "reader.Reset();", false, false)]
+    [TestCase("private volatile Reader reader;", "reader.Reset();", false, false)]
+    [TestCase("private Reader reader { get; set; }", "other.reader.Reset();", false, false)]
+    [TestCase("private Reader reader { get; set; }", "reader.Plain();", true, false)]
+    public async Task LeadingInstanceCallsPreserveReceiverOrder(string receiver, string statement, bool admitted, bool approximate)
+    {
+        ArgumentNullException.ThrowIfNull(receiver);
+        ArgumentNullException.ThrowIfNull(statement);
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            "public class Reader { static int value = System.Console.Read(); "
+                + "public void Reset(int n = 0) { System.Console.WriteLine(n); _ = value; } public void Plain() { } } "
+                + "public class B { " + receiver + " public int Run(B other, int n, int[] values) { " + statement + " return 1; } }"
+        );
+        var lowered = await LowerMemberAsync(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (!admitted)
+        {
+            return;
+        }
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var start = subject.Source.IndexOf(statement, StringComparison.Ordinal);
+        var unordered = instructions.OfType<IrHavocInstruction>().Where(read =>
+            subject.Factory.GetOperationInfo(read.Operation).SourceSpan is { Length: 6 } span && span.Start == start).ToArray();
+        Assert.That(unordered, Has.Length.EqualTo(approximate ? 1 : 0));
+        if (statement != "reader.Plain();")
+        {
+            Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+            var call = instructions.OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            if (approximate)
+            {
+                Assert.That(unordered[0].Id.Value, Is.LessThan(call.Id.Value));
+            }
+        }
+    }
+
     private static async Task<FrontendProgramLoweringResult> LowerMemberAsync(
         TypedProgramSubject subject,
         string name = "Run",
