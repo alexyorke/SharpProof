@@ -77,11 +77,50 @@ internal static partial class AnonymousFunctionCreation
             if (variable == null || !references.Contains(variable))
             { continue; }
             var use = operation.Type is { } type && IsForgettableStruct(type) ? StructStorageUse(operation) : operation;
-            if (use.Parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } ||
-                use.Syntax.Parent is ArgumentSyntax { RefKindKeyword.RawKind: not 0 })
+            if ((use.Parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } ||
+                use.Syntax.Parent is ArgumentSyntax { RefKindKeyword.RawKind: not 0 }) &&
+                (use != operation || !IsDirectCallbackRefCall(use, root, references, compilation, ref remaining)))
             { return null; }
         }
         return references;
+    }
+
+    // A synchronous source helper can update the closure cells by ref. The
+    // callback boundary invalidates each cell on both normal and fault paths.
+    // Only admit distinct, directly named cells with no escaping references.
+    private static bool IsDirectCallbackRefCall(IOperation use, IOperation body, HashSet<ISymbol> references,
+        Compilation compilation, ref int remaining)
+    {
+        if (use.Parent is not IArgumentOperation
+            {
+                Parameter.RefKind: RefKind.Ref,
+                Parent: IInvocationOperation
+                {
+                    TargetMethod: { MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false, IsAsync: false,
+                        RefKind: RefKind.None, IsVararg: false, DeclaringSyntaxReferences.Length: 1 } method
+                } call
+            } argument || !ReferenceEquals(argument.Value, use) ||
+            !compilation.ContainsSyntaxTree(method.DeclaringSyntaxReferences[0].SyntaxTree) ||
+            method.ReturnType.IsRefLikeType || method.ReturnType is ITypeParameterSymbol { AllowsRefLikeType: true } ||
+            CSharpOperationSemantics.IsPointerType(method.ReturnType) ||
+            !WithinAnonymousFunction(use, body) || !IsSynchronousLambdaUse(use, body))
+        { return false; }
+
+        var cells = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        foreach (var input in call.Arguments)
+        {
+            if (--remaining < 0)
+            { return false; }
+            if (input.Parameter?.RefKind == RefKind.None)
+            { continue; }
+            if (input.Parameter?.RefKind != RefKind.Ref ||
+                input.Value is not (ILocalReferenceOperation { Local.RefKind: RefKind.None } or
+                    IParameterReferenceOperation { Parameter.RefKind: RefKind.None }) ||
+                ReferencedStorage(input.Value) is not { } cell || !cells.Add(cell) ||
+                !references.Contains(cell) && !CSharpOperationSemantics.IsScalar(input.Value.Type))
+            { return false; }
+        }
+        return true;
     }
 
     private static bool IsForgettableCell(ITypeSymbol type, ISymbol symbol, IMethodSymbol owner, SemanticModel model,
