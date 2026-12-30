@@ -2,7 +2,7 @@
 
 SharpProof lowered **2,632,195 of 3,285,399 declarations (80.12%)** exactly in the last audit baseline across [500 pinned repositories](tests/oss-corpus/sources.json). Exact lowering covers the whole body. Purity requires a separate verdict.
 
-The [reason inventory](#all-reported-reasons) retains **3,688** baseline labels after review through [`4599ce2fb`](https://github.com/alexyorke/SharpProof/commit/4599ce2fb43847681df1d19b6719dc6857b411ce). The [four-library census](#four-library-census) and [selected methods](#selected-methods) give current results for their smaller samples.
+The [reason inventory](#all-reported-reasons) retains **3,686** baseline labels after review through [`8e5bf4b18`](https://github.com/alexyorke/SharpProof/commit/8e5bf4b185da3e9fde4328641a402c63fc480341). The [four-library census](#four-library-census) and [selected methods](#selected-methods) give current results for their smaller samples.
 
 ## Scope and changes reviewed
 
@@ -21,6 +21,7 @@ A follow-up audit ran the first 100 repositories in manifest order on [`eb5bdfff
 | Pruned at `0f4fef50f` | — | — | 3,690 |
 | Pruned at `f3dcf3234` | — | — | 3,689 |
 | Pruned at `4599ce2fb` | — | — | 3,688 |
+| Pruned at `8e5bf4b18` | — | — | 3,686 |
 
 ### Inventory pruning at `0f30c7e90` and `0f4fef50f`
 
@@ -46,6 +47,10 @@ The review of code and regression tests through `0f4fef50f` removed **21** more 
 The review through `f3dcf3234` removed the remaining `ExpressionDepthLimit` label for instance calls on `System.String`. Both baseline occurrences came from [Piranha's `GenerateSlug`](https://github.com/PiranhaCMS/piranha.core/blob/90f9636b10f9e80b2bfaf7c45daa61d01d012f5a/core/Piranha/Utils.cs#L58). The [44-target replay in #1328](https://github.com/alexyorke/SharpProof/pull/1328) confirmed exact lowering for both `net8.0` and `net9.0`, raising the exact count from 7,182 to 7,184 of 9,682 declarations.
 
 The review at `4599ce2fb` removed `ContractBinding: UnsupportedTarget: In parameter of nullable`. The 13 methods and five other entries came from seven declarations. A focused census on the pinned sources confirmed that all seven signatures bind. Both [Serilog padding overloads](https://github.com/serilog/serilog/blob/43105b35095337d77f022561a8f2d3db2f9a7937/src/Serilog/Rendering/Padding.cs#L24), the [property token constructor](https://github.com/serilog/serilog/blob/43105b35095337d77f022561a8f2d3db2f9a7937/src/Serilog/Parsing/PropertyToken.cs#L34) and the two [ConsoleGUI character methods](https://github.com/TomaszRewak/C-sharp-console-gui-framework/blob/474c8c4601c2050a8aac2a4264be74277f227570/ConsoleGUI/Data/Character.cs#L29) lowered exactly. The two [cell methods](https://github.com/TomaszRewak/C-sharp-console-gui-framework/blob/474c8c4601c2050a8aac2a4264be74277f227570/ConsoleGUI/Data/Cell.cs#L37) reached a separate blocker, `UnsupportedOperationKind: new source struct Cell`.
+
+The review through `8e5bf4b18` retired two signature labels. The `RefReadOnlyParameter parameter of struct` reports covered two Orleans methods on two target frameworks each and four Garnet constructors. The [overload check](https://github.com/dotnet/orleans/blob/4e887e9c914a2f2647fb3c81de963511521dd9cb/src/Orleans.Core/Messaging/OverloadDetectionLogic.cs#L12) and [placement score](https://github.com/dotnet/orleans/blob/4e887e9c914a2f2647fb3c81de963511521dd9cb/src/Orleans.Runtime/Placement/ResourceOptimizedPlacementDirector.cs#L185) lowered exactly in focused probes. The [range index](https://github.com/microsoft/garnet/blob/ff769f86e0ca316e7308d14682ac4e648c1de05c/libs/server/Resp/RangeIndex/RangeIndexManager.Locking.cs#L43) and [vector](https://github.com/microsoft/garnet/blob/ff769f86e0ca316e7308d14682ac4e648c1de05c/libs/server/Resp/Vector/VectorManager.Locking.cs#L32) constructors passed signature checks and reached reference field assignments or constructor forwarding.
+
+All three `async result of array` reports used jagged arrays. The [Pororoca resolver](https://github.com/alexandrehtrb/Pororoca/blob/3c3404d4484be47f3162b34b13e67ed6cd95b9aa/src/Pororoca.Domain/Features/RequestRepeater/HttpRepetitionValidator.cs#L75) lowered exactly in a focused probe. Both Element-Blazor `ScanFilesAsync` methods reached `Await of dynamic` and `DynamicInvocation of dynamic` after their `Task<string[][]>` signatures bound. The probes used the pinned method bodies with local definitions for dependencies.
 
 Since the previous full inventory (`386a7458e`), 37,587 declarations gained exact coverage and none lost it. The comparison matched all declarations by repository, project and framework, file, line, method name and kind. It preserved duplicate entries and normalized the NuGet cache directory.
 
@@ -93,7 +98,7 @@ Outside ordinary methods, the largest baseline categories were captured state or
 - **Dynamic values.** #1395 preserves effects of eager operators, member and indexer reads and writes, and supported construction through opaque calls. Some `ref`/`out` arguments, static receivers and initializers still fail. #1494 adds nonvolatile dynamic and jagged fields, array upcasts and standard tuple conversions. User-defined conversions of tuple elements remain unsupported.
 - **Source calls and expression trees.** #1464 admits more calls with jagged or dynamic arguments and quoted projections such as `row => row.Count`. Nested quotes and explicit source calls inside projections can still fail.
 - **Control flow.** #1497 covers synchronized static and class instance methods and generic catches and filters with exception constraints. #1515 reports an unsupported target when a value type has a synchronized member because CoreCLR rejects the type at load time. Some handler shapes remain unresolved.
-- **Async.** #1490 handles completed `ValueTask` awaits, partial implementations and more awaits yielding class values or `void`. Preconditions and static initialization can still block a call. Custom async builders and some `async void` declarations remain separate signature gaps.
+- **Async.** #1490 handles completed `ValueTask` awaits, partial implementations and more awaits yielding class values or `void`. Preconditions and static initialization can still block a call. #1565 handles builder attributes that C# ignores on `async void`. Custom task-like builders and unsupported async bodies remain gaps.
 - **Strings.** #1498 handles the span parameter collections of `string.Concat`, `Format` and `Join` with expanded arguments or spread-free collection expressions. #1514 covers branching interpolations after a string prefix, including `(a + b) + $"middle {b} {(f ? a : b)} end {a}"`.
 
 Other gaps include non-value-domain `ref` returns, compound writes through fields, properties and indexers, unsafe pointer writes and arithmetic, retaining a reference to `Span<T>.Enumerator.Current`, and unresolved aliases in by-reference calls.
@@ -201,9 +206,7 @@ To reproduce a case, use the [manifest](tests/oss-corpus/sources.json) to identi
         5         5       111  ContractBinding: UnsupportedTarget: In parameter of struct
         2         2         0  ContractBinding: UnsupportedTarget: Out parameter of array
         1         1         0  ContractBinding: UnsupportedTarget: Ref parameter of array
-        4         4         4  ContractBinding: UnsupportedTarget: RefReadOnlyParameter parameter of struct
         7         7         0  ContractBinding: UnsupportedTarget: async method builder
-        3         3         0  ContractBinding: UnsupportedTarget: async result of array
       368       368        18  ContractBinding: UnsupportedTarget: async return of class
         2         2         0  ContractBinding: UnsupportedTarget: async return of struct
        15        15         1  ContractBinding: UnsupportedTarget: async void
