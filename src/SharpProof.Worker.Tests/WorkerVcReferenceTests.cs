@@ -579,6 +579,17 @@ public sealed class WorkerVcReferenceTests
         Assert.That(refutation.Outcome, Is.TypeOf<RefutedOutcome>(), refutation.Reason.ToString());
     }
 
+    [TestCase("int[][,]", "return Keep(rows);", "result == rows", "static T Keep<T>(T input) => input;")]
+    [TestCase("int[,][]", "return Keep(rows);", "result == rows", "static T Keep<T>(T input) => input;")]
+    [TestCase("int[][,]", "return Keep(rows);", "result == rows", "static T[][,] Keep<T>(T[][,] input) => input;")]
+    [TestCase("int[,][]", "return Keep(rows);", "result == rows", "static T[,][] Keep<T>(T[,][] input) => input;")]
+    [TestCase("int[][,]", "return Create<int>();", "result != rows && result.Length == 3", "static T[][,] Create<T>() => new T[3][,];")]
+    [TestCase("int[,][]", "return Missing<int[,][]>();", "result == null", "static T Missing<T>() => default(T);")]
+    public Task GenericMixedRankResultsPreserveIdentityAndDefaults(string type, string body, string predicate, string helper)
+    {
+        return CheckJaggedResultAsync(type, type + " rows", body, predicate, helper);
+    }
+
     [TestCase("int", true)]
     [TestCase("byte", true)]
     [TestCase("object", true)]
