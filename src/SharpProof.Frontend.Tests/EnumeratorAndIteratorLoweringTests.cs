@@ -94,6 +94,23 @@ public sealed class EnumeratorAndIteratorLoweringTests
         Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
     }
 
+    [TestCase("public static class C { public static int M(Span<DateTime> s) { var e = s.GetEnumerator(); return e.MoveNext() ? e.Current.Year : 0; } }")]
+    [TestCase("public static class C { public static long M(Span<TimeSpan> s) { var e = s.GetEnumerator(); return e.Current.Ticks; } }")]
+    [TestCase("public static class C { public static int M(Span<KeyValuePair<int, string>> s) { var e = s.GetEnumerator(); return e.Current.Key; } }")]
+    [TestCase("public static class C { public static bool M(Span<int?> s) { var e = s.GetEnumerator(); return e.Current.HasValue; } }")]
+    [TestCase("public static class C { public static int M(Span<(int count, long total)> s) { var e = s.GetEnumerator(); return e.Current.count; } }")]
+    [TestCase("public struct Item { public int Value; } public static class C { public static int M(Span<Item> s) { var e = s.GetEnumerator(); return e.Current.Value; } }")]
+    [TestCase("public struct Item { public int Value; public readonly int Get() => Value; } public static class C { public static int M(Span<Item> s) { var e = s.GetEnumerator(); return e.Current.Get(); } }")]
+    [TestCase("public static class C { public static string M(Span<DateTime> s) { var e = s.GetEnumerator(); return e.MoveNext() ? e.Current.ToString() : \"\"; } }")]
+    public void CurrentCanSupplyAValueWithoutRetainingTheElementReference(string source)
+    {
+        var result = Lower(source);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var getter = CurrentCalls(result).Single();
+        Assert.That(IrOpaqueCallSite.Effects(result.Program.Factory, getter.Operation),
+            Is.EqualTo(IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.Throws));
+    }
+
     [Test]
     public void ExternalMetadataByRefEnumeratorAndStaticRefReadOnlyPropertyLower()
     {
@@ -203,7 +220,11 @@ public sealed class EnumeratorAndIteratorLoweringTests
 
     [TestCase("public static class C { static void Touch(ref int x) { x = 1; } public static void M(Span<int> s) { var e = s.GetEnumerator(); if (e.MoveNext()) Touch(ref e.Current); } }")]
     [TestCase("public static class C { static void Read(in int x) { } public static void M(ReadOnlySpan<int> s) { var e = s.GetEnumerator(); if (e.MoveNext()) Read(in e.Current); } }")]
-    [TestCase("public static class C { public static string M(Span<DateTime> s) { var e = s.GetEnumerator(); return e.MoveNext() ? e.Current.ToString() : \"\"; } }")]
+    [TestCase("public struct Item { public int Value; public int Get() => ++Value; } public static class C { public static int M(Span<Item> s) { var e = s.GetEnumerator(); return e.Current.Get(); } }")]
+    [TestCase("public struct Item { public int Value; public int Count { get { return ++Value; } } } public static class C { public static int M(Span<Item> s) { var e = s.GetEnumerator(); return e.Current.Count; } }")]
+    [TestCase("public struct Item { public int Value; } public static class C { public static void M(Span<Item> s) { var e = s.GetEnumerator(); e.Current.Value++; } }")]
+    [TestCase("public struct Item { public int Value; } public static class C { static void Set(ref int x) { x = 1; } public static void M(Span<Item> s) { var e = s.GetEnumerator(); Set(ref e.Current.Value); } }")]
+    [TestCase("public struct Item { public int Value; } public static class C { public static void M(Span<Item> s, bool flag) { var e = s.GetEnumerator(); e.Current.Value = flag ? 3 : 4; } }")]
     public void ByRefEnumeratorUsesThatExposeReferencesStayUnsupported(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
