@@ -39,9 +39,11 @@ internal static partial class CSharpOperationSemantics
             IsTryCast: false, OperatorMethod: null,
             Conversion: { IsReference: true, IsImplicit: true },
             Type: { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not (SpecialType.System_String or SpecialType.System_Object) },
-            Operand.Type: { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Delegate, SpecialType: not SpecialType.System_String }
-                or IArrayTypeSymbol { IsSZArray: true, ElementType: not IArrayTypeSymbol }
-        } conversion ? conversion : null;
+            Operand.Type: { } operandType
+        } conversion &&
+            (operandType is { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Delegate, SpecialType: not SpecialType.System_String } ||
+                operandType is IArrayTypeSymbol && (IsReferenceDomain(operandType) || IsNestedVector(operandType)))
+            ? conversion : null;
     }
 
     internal static IConversionOperation? ReferenceDowncast(IOperation operation)
@@ -102,7 +104,8 @@ internal static partial class CSharpOperationSemantics
             } || !IsOpaqueDomain(source) ||
             compilation is not Microsoft.CodeAnalysis.CSharp.CSharpCompilation csharp)
         { return false; }
-        return csharp.ClassifyConversion(source, target).IsBoxing;
+        var classifiedTarget = target.TypeKind == TypeKind.Dynamic ? csharp.ObjectType : target;
+        return csharp.ClassifyConversion(source, classifiedTarget).IsBoxing;
     }
 
     internal static bool IsValueDomain(ITypeSymbol? type)

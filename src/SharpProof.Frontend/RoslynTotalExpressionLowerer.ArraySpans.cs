@@ -16,7 +16,7 @@ internal static partial class CSharpOperationSemantics
                 Operand.Type: IArrayTypeSymbol { IsSZArray: true } array,
                 Type: INamedTypeSymbol { Arity: 1 } span
             } conversion ||
-            !IsValueDomain(array))
+            !(IsValueDomain(array) || IsNestedVector(array)))
         { return false; }
         var isSpan = IsBoundFrameworkType(span, "System.Span`1", compilation);
         var isReadOnlySpan = !isSpan && IsBoundFrameworkType(span, "System.ReadOnlySpan`1", compilation);

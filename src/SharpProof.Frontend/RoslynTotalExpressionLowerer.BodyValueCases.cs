@@ -510,7 +510,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         } && (source is not ITypeParameterSymbol || conversion.IsImplicit && conversion.Parent is IArgumentOperation) &&
             CSharpOperationSemantics.IsOpaqueDomain(source) &&
             _context.Compilation is Microsoft.CodeAnalysis.CSharp.CSharpCompilation csharp &&
-            csharp.ClassifyConversion(source, target).IsBoxing;
+            csharp.ClassifyConversion(source, target.TypeKind == TypeKind.Dynamic ? csharp.ObjectType : target).IsBoxing;
     }
 
     private TotalBodyValue LowerOpaqueBoxing(IOperation operation, IConversionOperation opaqueBoxing, IrBlockId block, int depth)
@@ -549,42 +549,216 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return LowerBodyValue(conversion.Operand, block, depth + 1);
     }
 
-    private bool CanWidenTuple(IConversionOperation conversion)
+    private readonly struct TupleConversionEffects(bool allocates, bool mayOverflow, bool mayThrowInvalidCast,
+        bool mayThrowNullReference, bool mayThrowUnknown)
     {
-        if (!AllowOpaqueCalls || conversion.Operand is ITupleOperation || conversion is not
-            {
-                OperatorMethod: null, IsTryCast: false, Conversion: { IsImplicit: true, IsUserDefined: false },
-                Operand.Type: INamedTypeSymbol { IsTupleType: true } source,
-                Type: INamedTypeSymbol { IsTupleType: true } target
-            } ||
-            !conversion.Conversion.IsIdentity && !Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(conversion).IsTupleConversion ||
-            _context.Compilation is not Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation)
-        { return false; }
-        return CanCopyElements(source, target, 0);
+        internal bool Allocates { get; } = allocates;
+        internal bool MayOverflow { get; } = mayOverflow;
+        internal bool MayThrowInvalidCast { get; } = mayThrowInvalidCast;
+        internal bool MayThrowNullReference { get; } = mayThrowNullReference;
+        internal bool MayThrowUnknown { get; } = mayThrowUnknown;
+    }
 
-        // A tuple conversion can hide per-element operators, casts or boxing.
-        // Only identity and implicit reference conversions need no further evaluation.
-        bool CanCopyElements(INamedTypeSymbol input, INamedTypeSymbol output, int depth)
+    private TotalBodyValue? LowerTupleConversion(IConversionOperation conversion, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (!AllowOpaqueCalls || conversion is not
+            {
+                OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsUserDefined: false },
+                Operand.Type: { } source,
+                Type: { } target
+            } ||
+            !TryClassifyTupleConversion(conversion, source, target, out var effects))
+        { return null; }
+        var input = LowerBodyValue(conversion.Operand, block, depth + 1);
+        if (!input.Classification.IsExact)
+        { return Approximate(conversion, input.Continuation, input.Classification.Abstention); }
+        var current = ApplyTupleConversionEffects(conversion, effects, input.Continuation);
+        return UnknownStructValue(conversion, current);
+    }
+
+    private IrBlockId ApplyTupleConversionEffects(IOperation operation, TupleConversionEffects effects, IrBlockId block)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (effects.Allocates)
+        { AllocationMayHappen(operation, block, "boxing"); }
+        if (effects.MayOverflow || effects.MayThrowInvalidCast || effects.MayThrowNullReference || effects.MayThrowUnknown)
         {
-            if (depth > 32 || !CSharpOperationSemantics.IsFrameworkTupleType(input) ||
-                !CSharpOperationSemantics.IsFrameworkTupleType(output) || input.TupleElements.Length != output.TupleElements.Length)
+            var faults = ImmutableArray.CreateBuilder<TotalThrow>();
+            if (effects.MayOverflow)
+            { faults.Add(new(IrExceptionKind.Overflow, Unknown(operation, block))); }
+            if (effects.MayThrowNullReference)
+            { faults.Add(new(IrExceptionKind.NullReference, Unknown(operation, block))); }
+            if (effects.MayThrowInvalidCast)
+            { faults.Add(new(IrExceptionKind.InvalidCast, Unknown(operation, block))); }
+            if (effects.MayThrowUnknown)
+            { faults.Add(new(IrExceptionKind.Unknown, Unknown(operation, block))); }
+            block = ApplyRule(operation, new TotalScalarRule(_factory.Boolean(true), faults.ToImmutable(),
+                FrontendSubsetClassification.Exact), block).Continuation;
+        }
+        return block;
+    }
+
+    private bool TryClassifyTupleConversion(IConversionOperation conversion, ITypeSymbol source, ITypeSymbol target,
+        out TupleConversionEffects effects)
+    {
+        effects = default;
+        if (_context.Compilation is not Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation ||
+            !CSharpOperationSemantics.TryGetFrameworkTupleElementTypes(source, out var sourceElements) ||
+            !CSharpOperationSemantics.TryGetFrameworkTupleElementTypes(target, out var targetElements) ||
+            sourceElements.Length != targetElements.Length)
+        { return false; }
+
+        var allocates = false;
+        var mayOverflow = false;
+        var mayThrowInvalidCast = false;
+        var mayThrowNullReference = false;
+        var mayThrowUnknown = false;
+        bool? checkedContext = null;
+
+        bool CheckPairs(ImmutableArray<ITypeSymbol> fromElements, ImmutableArray<ITypeSymbol> toElements, int depth)
+        {
+            if (depth > 32 || fromElements.Length != toElements.Length)
             { return false; }
-            for (var i = 0; i < input.TupleElements.Length; i++)
+            for (var i = 0; i < fromElements.Length; i++)
             {
                 Spend?.Invoke();
-                var from = input.TupleElements[i].Type;
-                var to = output.TupleElements[i].Type;
-                if (SymbolEqualityComparer.Default.Equals(from, to))
-                { continue; }
-                if (from is INamedTypeSymbol { IsTupleType: true } nestedInput &&
-                    to is INamedTypeSymbol { IsTupleType: true } nestedOutput && CanCopyElements(nestedInput, nestedOutput, depth + 1))
-                { continue; }
-                if (!from.IsReferenceType || !to.IsReferenceType ||
-                    compilation.ClassifyConversion(from, to) is not { IsImplicit: true, IsReference: true, IsUserDefined: false })
+                if (!CheckElement(fromElements[i], toElements[i], depth))
                 { return false; }
             }
             return true;
         }
+
+        bool CheckElement(ITypeSymbol from, ITypeSymbol to, int depth)
+        {
+            if (SymbolEqualityComparer.Default.Equals(from, to))
+            { return true; }
+            if (CSharpOperationSemantics.TryGetFrameworkTupleElementTypes(from, out var nestedFrom) &&
+                CSharpOperationSemantics.TryGetFrameworkTupleElementTypes(to, out var nestedTo) &&
+                nestedFrom.Length == nestedTo.Length)
+            { return CheckPairs(nestedFrom, nestedTo, depth + 1); }
+            if (from.TypeKind == TypeKind.Dynamic && to.SpecialType == SpecialType.System_Object)
+            { return true; }
+            if (to.TypeKind == TypeKind.Dynamic)
+            {
+                if (from.IsReferenceType)
+                { return true; }
+                if (!from.IsRefLikeType && CSharpOperationSemantics.IsValueDomain(from))
+                {
+                    allocates = true;
+                    return true;
+                }
+                return false;
+            }
+            if (from.TypeKind == TypeKind.Dynamic)
+            { return false; }
+            var standard = compilation.ClassifyConversion(from, to);
+            if (!standard.Exists || standard.IsUserDefined || standard.IsDynamic)
+            { return false; }
+            if (standard.IsIdentity)
+            { return true; }
+            if (standard.IsReference)
+            {
+                if (standard.IsImplicit)
+                { return true; }
+                if (AsksObject(null, from, to))
+                { return false; }
+                mayThrowInvalidCast = true;
+                return true;
+            }
+            if (standard.IsBoxing)
+            {
+                if (from.IsRefLikeType || !CSharpOperationSemantics.IsValueDomain(from))
+                { return false; }
+                allocates = true;
+                return true;
+            }
+            if (standard.IsUnboxing)
+            {
+                if (to.IsRefLikeType || !CSharpOperationSemantics.IsValueDomain(to))
+                { return false; }
+                mayThrowInvalidCast = true;
+                if (CompilerIdentityBridge.GetNullableUnderlyingType(to) == null)
+                { mayThrowNullReference = true; }
+                return true;
+            }
+            if (standard.IsNullable)
+            {
+                var fromUnderlying = CompilerIdentityBridge.GetNullableUnderlyingType(from);
+                var toUnderlying = CompilerIdentityBridge.GetNullableUnderlyingType(to);
+                if (fromUnderlying != null && toUnderlying == null)
+                {
+                    mayThrowUnknown = true;
+                    return CheckElement(fromUnderlying, to, depth + 1);
+                }
+                if (fromUnderlying == null && toUnderlying != null)
+                { return CheckElement(from, toUnderlying, depth + 1); }
+                if (fromUnderlying != null && toUnderlying != null)
+                { return CheckElement(fromUnderlying, toUnderlying, depth + 1); }
+                return false;
+            }
+            if (standard.IsNumeric || standard.IsEnumeration)
+            {
+                if (standard.IsImplicit && standard.IsNumeric)
+                { return true; }
+                checkedContext ??= ConversionChecked(conversion);
+                if (checkedContext is not { } isChecked)
+                { return false; }
+                if (CSharpOperationSemantics.ConversionMayOverflow(from, to, isChecked))
+                { mayOverflow = true; }
+                return true;
+            }
+            return false;
+        }
+
+        if (!CheckPairs(sourceElements, targetElements, 0))
+        { return false; }
+        effects = new(allocates, mayOverflow, mayThrowInvalidCast, mayThrowNullReference, mayThrowUnknown);
+        return true;
+    }
+
+    private TotalBodyValue? LowerCovariantArrayUpcast(IConversionOperation conversion, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (!AllowOpaqueCalls || !CanWidenArray(conversion) || conversion is not
+            {
+                IsTryCast: false, OperatorMethod: null,
+                Conversion: { IsReference: true, IsImplicit: true },
+                Type: IArrayTypeSymbol target,
+                Operand.Type: IArrayTypeSymbol source
+            } ||
+            !(CSharpOperationSemantics.IsReferenceDomain(source) || CSharpOperationSemantics.IsNestedVector(source)) ||
+            !(CSharpOperationSemantics.IsReferenceDomain(target) || CSharpOperationSemantics.IsNestedVector(target)))
+        { return null; }
+        var type = _context.Type(target);
+        var needsSequenceApproximation = _factory.GetTypeInfo(type).Kind == IrTypeKind.Sequence && _context.Type(source) != type;
+        if (needsSequenceApproximation && conversion.Parent is IArgumentOperation { Parent: IInvocationOperation call } &&
+            MetadataCallee?.Invoke(call.TargetMethod) != null)
+        { return null; }
+        var operand = LowerBodyValue(conversion.Operand, block, depth + 1);
+        if (!operand.Classification.IsExact)
+        { return Approximate(conversion, operand.Continuation, operand.Classification.Abstention); }
+        if (operand.Value.Type == type)
+        { return operand; }
+        if (_factory.GetTypeInfo(type).Kind == IrTypeKind.Sequence)
+        {
+            var current = operand.Continuation;
+            var site = _context.Site(conversion);
+            var isNull = _factory.Binary(IrBinaryOperator.Equal, operand.Value, _factory.Null(operand.Value.Type));
+            var result = _context.Temporary(type);
+            var nullBlock = _builder!.CreateBlock("array-upcast:null");
+            var nonNullBlock = _builder.CreateBlock("array-upcast:array");
+            var joinBlock = _builder.CreateBlock("array-upcast:join");
+            _builder.Branch(current, site, isNull, nullBlock, nonNullBlock);
+            _builder.Assign(nullBlock, site, result, _factory.Null(type));
+            _builder.Goto(nullBlock, site, joinBlock);
+            _builder.Assign(nonNullBlock, site, result, NonNullSequence(conversion, type, nonNullBlock));
+            _builder.Goto(nonNullBlock, site, joinBlock);
+            return new(_factory.Variable(result), joinBlock, FrontendSubsetClassification.Exact);
+        }
+        return _factory.CanCast(type, operand.Value)
+            ? new(_factory.Cast(type, operand.Value), operand.Continuation, operand.Classification)
+            : Approximate(conversion, operand.Continuation, FrontendAbstention.UnsupportedType);
     }
 
     private static ITypeSymbol UnwrapTupleUnderlying(ITypeSymbol type)
