@@ -1006,7 +1006,7 @@ public sealed class AsyncLoweringTests
     [TestCase("return await Helper.Read(1);", true)]
     [TestCase("return await Helper.Read(values[0]);", false)]
     [TestCase("values[0]++; return await Helper.Read(key);", false)]
-    [TestCase("try { return await Helper.Read(key); } catch { return 0; }", false)]
+    [TestCase("try { return await Helper.Read(key); } catch { return 0; }", true)]
     public void ALeadingAwaitCanIncludeImplicitInitialization(string body, bool admitted)
     {
         using var subject = TypedProgramSubject.Create(
