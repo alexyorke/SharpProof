@@ -2,7 +2,7 @@
   "version": "5.4.2",
   "libraries": {
     "url": "https://github.com/alexyorke/SharpProof/releases/download/z3-libraries-5.4.2/z3-libraries-5.4.2.zip",
-    "sha256": ""
+    "sha256": "2a9293e197b73825ea36c278aff9fa4112ebb206657e54f4540a8632c281c658"
   },
   "sources": {
     "code": {

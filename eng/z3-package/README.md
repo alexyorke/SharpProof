@@ -11,7 +11,7 @@ Z3 comes in two files, both built from the versions and checksums in `package.js
 
 1. Change the version, addresses and checksums under `sources` in `package.json`, and the `libraries` address.
 2. Run the "Z3 package" workflow on that branch. It builds, packs and tries both files.
-3. Put `z3-libraries-<version>.zip` from the run on a new `z3-libraries-<version>` release, and its
+3. Put `z3-libraries-<version>.zip` from the run on a new `z3-libraries-<version>` pre-release, and its
    checksum in `package.json`.
 4. Replace the package in `feed/` with the one from the run.
 5. Update the version in `Directory.Packages.props`, `ci.yml` and `SharpProof.Verifier.nuspec`, and the sizes and
