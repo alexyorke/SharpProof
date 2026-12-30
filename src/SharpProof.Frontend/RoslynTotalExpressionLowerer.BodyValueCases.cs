@@ -305,11 +305,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
             var mustBeUnread = unreadWrites.IsEmpty ? unresolvedReferenceWrites
                 : unresolvedReferenceWrites.IsEmpty ? unreadWrites
                 : unreadWrites.AddRange(unresolvedReferenceWrites);
-            if (storage.IsDefault ||
-                !mustBeUnread.IsEmpty && !_context.StorageUnreadAfterExposure(mustBeUnread, storage, Spend) ||
-                captures && !AdmitsCapturedStorage(storage) && !_context.ForgetsCapturedReferences &&
-                !_context.ReferenceStorageUnreadAfterExposure(storage, Spend) &&
-                (writesCaptures || newShape || !AnonymousFunctionCreation.IsUnexposedImmediateReturn(creation, _context.Target, Spend, default)))
+            if (!_context.AdmitsCapturedStorageGate(storage, captures, mustBeUnread, Spend,
+                () => writesCaptures || newShape ||
+                    !AnonymousFunctionCreation.IsUnexposedImmediateReturn(creation, _context.Target, Spend, default)))
             { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
             return LowerAnonymousFunctionCreation(operation, creation, captures, block);
         }
@@ -318,10 +316,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 () => Spend?.Invoke(), default) is { } localCaptures)
         {
             var storage = _context.OwnerCapturedStorage(Spend, Calls);
-            return storage.IsDefault || localCaptures && !AdmitsCapturedStorage(storage) &&
-                !_context.ForgetsCapturedReferences && !_context.ReferenceStorageUnreadAfterExposure(storage, Spend)
-                ? Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind)
-                : LowerAnonymousFunctionCreation(operation, creation, localCaptures, block, "method-group");
+            return _context.AdmitsCapturedStorageGate(storage, localCaptures, ImmutableArray<ISymbol>.Empty, Spend)
+                ? LowerAnonymousFunctionCreation(operation, creation, localCaptures, block, "method-group")
+                : Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
         }
         if (CSharpOperationSemantics.ClosedExtensionReceiver(creation, _context.Compilation) is { } extensionReceiver)
         {
