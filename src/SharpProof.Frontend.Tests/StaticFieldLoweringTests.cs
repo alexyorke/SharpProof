@@ -273,6 +273,73 @@ public sealed class StaticFieldLoweringTests
         Assert.That(lowering.IsExact, Is.False);
     }
 
+    [TestCase(
+        "int Target() => Slots.Prop;",
+        "[field: System.ThreadStatic] public static int Prop { get; } = 1;",
+        1, 0, false
+    )]
+    [TestCase(
+        "int Target() => Slots.Prop;",
+        "[field: System.ThreadStatic] public static int Prop { get; set; } = 1;",
+        1, 0, false
+    )]
+    [TestCase(
+        "int Target() => Slots.Prop;",
+        "[System.ThreadStatic] public static int Value = 1; public static int Prop => Value;",
+        1, 0, false
+    )]
+    [TestCase(
+        "int Target() => Slots.Prop;",
+        "[System.ThreadStatic] public static int Value = 1; public static int Prop { get { return Value; } }",
+        1, 0, false
+    )]
+    [TestCase(
+        "int Target() => Slots.Prop;",
+        "[System.ThreadStatic] public static int Value = System.Console.Read(); public static int Prop => Value;",
+        1, 1, true
+    )]
+    public void ThreadStaticBackedStaticPropertyReadsKeepPerThreadValuesAndInitializerEffects(
+        string member, string fields, int reads, int calls, bool uncheckedInitializer
+    )
+    {
+        using var subject = TypedProgramSubject.Create(member, "public static class Slots { " + fields + " }");
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsUnknownInitializerCalls = true };
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            subject.Graph, context, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true
+        );
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var staticReads = instructions.OfType<IrHavocInstruction>()
+            .Where(read => IrOperationSites.ReadsStaticField(subject.Factory, read.Operation)).ToArray();
+        var initializers = instructions.OfType<IrCallInstruction>().ToArray();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(lowering.SourceInitializationEffectsComplete, Is.False);
+            Assert.That(lowering.HasUncheckedStaticInitializer, Is.EqualTo(uncheckedInitializer));
+            Assert.That(staticReads, Has.Length.EqualTo(reads));
+            Assert.That(staticReads.SelectMany(static read => read.Variables).Distinct().Count(), Is.EqualTo(reads));
+            Assert.That(initializers, Has.Length.EqualTo(calls));
+            Assert.That(initializers.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+            Assert.That(initializers.All(call => staticReads.All(read => read.Id.Value > call.Id.Value)), Is.True);
+        }
+    }
+
+    [TestCase("int Target() => ++Slots.Prop;")]
+    [TestCase("void Target() { System.Console.WriteLine(); Slots.Prop = 1; }")]
+    public void ThreadStaticBackedStaticPropertyWritesStayRefused(string member)
+    {
+        const string fields =
+            "public static class Slots { [field: System.ThreadStatic] public static int Prop { get; set; } = System.Console.Read(); }";
+        using var subject = TypedProgramSubject.Create(member, fields);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsUnknownInitializerCalls = true };
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            subject.Graph, context, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true
+        );
+
+        Assert.That(lowering.IsExact, Is.False);
+    }
+
     [TestCase("private static volatile int Slot = 5;")]
     [TestCase("[System.ThreadStatic] private static int Slot = 5;")]
     public async Task UnsupportedStaticStorageIsNeverSkipped(string member)
