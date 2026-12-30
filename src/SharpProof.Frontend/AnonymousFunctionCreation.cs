@@ -6,7 +6,7 @@ namespace SharpProof.Frontend;
 
 internal static partial class AnonymousFunctionCreation
 {
-    private const int MaximumWork = 4096;
+    internal const int MaximumWork = 4096;
 
     internal static ImmutableArray<ISymbol> OwnerCapturedStorage(IMethodSymbol owner, Compilation? compilation, Action spend,
         CancellationToken cancellationToken, bool nested = false)

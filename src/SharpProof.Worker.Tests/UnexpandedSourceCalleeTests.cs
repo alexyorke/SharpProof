@@ -233,6 +233,21 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("System.Guid g", "N = 0; Change(ref g); return N == 0;", "Unknown")]
     [TestCase("System.Guid g", "Change(ref g); return true;", "Proven")]
     [TestCase("", "int? x = 1; Reset(ref x); return x.HasValue;", "Unknown")]
+    [TestCase(
+        "",
+        "Cell x = default; void Update(ref Cell c) { decimal? d = 2m; d++; c = new Cell(1); } Update(ref x); return x.Value == 0;",
+        "Unknown"
+    )]
+    [TestCase(
+        "",
+        "Cell x = default; var copy = x; void Update(ref Cell c) { decimal? d = 2m; d++; c = new Cell(1); } Update(ref x); return copy.Value == 0;",
+        "Proven"
+    )]
+    [TestCase(
+        "",
+        "Cell x = default; void Update(ref Cell c) { c = new Cell(1); throw new System.Exception(); } try { Update(ref x); } catch { return x.Value == 0; } return true;",
+        "Unknown"
+    )]
     [TestCase("", "var x = new Cell(1); Clear(ref x); return x.Value == 1;", "Unknown")]
     public async Task UnknownGenericAndStructCallsForgetOutputsAndEffects(string parameters, string body, string outcome)
     {
