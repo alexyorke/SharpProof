@@ -89,11 +89,16 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private IInvocationOperation? _leadingAwaitedCall;
     private IOperation? _leadingRefCall;
 
+    private static bool IsProtectedRegionKind(ControlFlowRegionKind kind)
+    {
+        return kind is not (ControlFlowRegionKind.Root or ControlFlowRegionKind.LocalLifetime);
+    }
+
     private static bool IsUnprotectedRegion(ControlFlowRegion? region)
     {
         for (; region != null; region = region.EnclosingRegion)
         {
-            if (region.Kind is not (ControlFlowRegionKind.Root or ControlFlowRegionKind.LocalLifetime))
+            if (IsProtectedRegionKind(region.Kind))
             { return false; }
         }
         return true;
@@ -1927,7 +1932,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             { return true; }
             var current = pending.Peek();
             pending = pending.Pop();
-            if (current.Kind is not (ControlFlowRegionKind.Root or ControlFlowRegionKind.LocalLifetime))
+            if (IsProtectedRegionKind(current.Kind))
             { return true; }
             foreach (var child in current.NestedRegions)
             {
