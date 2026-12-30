@@ -72,9 +72,13 @@ internal static partial class AnonymousFunctionCreation
                 IParameterReferenceOperation parameter => parameter.Parameter,
                 _ => null
             };
-            if (--remaining < 0 || variable != null && references.Contains(variable) &&
-                (operation.Parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } ||
-                    operation.Syntax.Parent is ArgumentSyntax { RefKindKeyword.RawKind: not 0 }))
+            if (--remaining < 0)
+            { return null; }
+            if (variable == null || !references.Contains(variable))
+            { continue; }
+            var use = operation.Type is { } type && IsForgettableStruct(type) ? StructStorageUse(operation) : operation;
+            if (use.Parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } ||
+                use.Syntax.Parent is ArgumentSyntax { RefKindKeyword.RawKind: not 0 })
             { return null; }
         }
         return references;
@@ -90,7 +94,7 @@ internal static partial class AnonymousFunctionCreation
                 owner.Parameters.All(static parameter => parameter.RefKind == RefKind.None) &&
                 SourceBodyGraphs.StableCapture(symbol, owner, model, cancellationToken);
         }
-        return type.IsReferenceType || type.TypeKind == TypeKind.TypeParameter ||
+        return type.IsReferenceType || type.TypeKind == TypeKind.TypeParameter || IsForgettableStruct(type) ||
             type is INamedTypeSymbol { IsValueType: true, IsRefLikeType: false, DeclaringSyntaxReferences.IsEmpty: true } named &&
                 (named.IsReadOnly || named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T);
     }
