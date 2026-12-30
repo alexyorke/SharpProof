@@ -492,6 +492,17 @@ public sealed class WorkerVcReferenceTests
         );
     }
 
+    [TestCase("return Forward(rows);", "result == rows", "static T[][] Forward<T>(T[][] input) => input;")]
+    [TestCase("return Forward<int[]>(rows);", "result == rows", "static T[] Forward<T>(T[] input) => input;")]
+    [TestCase("return Forward<int[][]>(rows);", "result == rows", "static T Forward<T>(T input) => input;")]
+    [TestCase("return Allocate<int>();", "result != rows && result.Length == 2", "static T[][] Allocate<T>() => new T[2][];")]
+    [TestCase("return Missing<int[][]>();", "result == null", "static T Missing<T>() => default(T);")]
+    [TestCase("return Wrap(row);", "result != rows && result.Length == 1", "static T[][] Wrap<T>(T[] value) => new T[][] { value };")]
+    public Task GenericJaggedSourceCallsPreserveAliasesAndFreshness(string body, string predicate, string helper)
+    {
+        return CheckJaggedResultAsync("int[][]", "int[][] rows, int[] row", body, predicate, helper);
+    }
+
     private static async Task CheckJaggedResultAsync(string type, string parameters, string body, string predicate, string helper = "")
     {
         var claim = predicate.Replace("result", "Contract.Result<" + type + ">()", StringComparison.Ordinal);

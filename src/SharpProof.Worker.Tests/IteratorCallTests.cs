@@ -29,6 +29,12 @@ public sealed class IteratorCallTests
     [TestCase(
         "public static bool M() { Contract.Ensures(Contract.Result<bool>()); return Items(1) != null; } private static IEnumerable<int> Items(int n) { yield return n; }"
     )]
+    [TestCase(
+        "[EnforcePure] public static IEnumerable<int> M(int[] xs) { return Items(); IEnumerable<int> Items() { int Read() { count++; return xs.Length; } yield return Read(); } } static int count;"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static IEnumerable<int> M(int[] xs) { return Items(); IEnumerable<int> Items() { Func<int> read = () => xs.Length; yield return read(); } }"
+    )]
     public async Task IteratorCallsAreProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -63,6 +69,9 @@ public sealed class IteratorCallTests
     )]
     [TestCase(
         "[EnforcePure] public static bool M() { return Items().GetEnumerator().MoveNext(); } private static IEnumerable<int> Items() { yield return 1; }"
+    )]
+    [TestCase(
+        "[EnforcePure] public static bool M(int[] xs) { return Items().GetEnumerator().MoveNext(); IEnumerable<int> Items() { int Read() { count++; return xs.Length; } yield return Read(); } } static int count;"
     )]
     public async Task IteratorEnumerationStaysUnknown(string member)
     {

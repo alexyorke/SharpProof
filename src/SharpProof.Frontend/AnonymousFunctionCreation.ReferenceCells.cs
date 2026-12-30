@@ -23,7 +23,7 @@ internal static partial class AnonymousFunctionCreation
             var type = symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type;
             if (CSharpOperationSemantics.IsScalar(type))
             { continue; }
-            if (specialize(type) is { } actual && IsForgettableCell(actual, symbol, owner, model, cancellationToken))
+            if (specialize(type) is { } actual && IsForgettableCell(actual, symbol, owner, model, original, cancellationToken))
             { references.Add(symbol); }
             else
             { unforgettables.Add(symbol); }
@@ -85,17 +85,50 @@ internal static partial class AnonymousFunctionCreation
     }
 
     private static bool IsForgettableCell(ITypeSymbol type, ISymbol symbol, IMethodSymbol owner, SemanticModel model,
-        CancellationToken cancellationToken)
+        ImmutableArray<IOperation> original, CancellationToken cancellationToken)
     {
         if (type.SpecialType == SpecialType.System_String)
         {
             // Restoring a string cell after a callback need not restore its contents.
             return owner.MethodKind == MethodKind.Ordinary &&
                 owner.Parameters.All(static parameter => parameter.RefKind == RefKind.None) &&
-                SourceBodyGraphs.StableCapture(symbol, owner, model, cancellationToken);
+                (SourceBodyGraphs.StableCapture(symbol, owner, model, cancellationToken) ||
+                    !owner.IsAsync && symbol is IParameterSymbol { Type.SpecialType: SpecialType.System_String } parameter &&
+                    HasSeparateCaptureAndAssignmentBranches(parameter, original, cancellationToken));
         }
         return type.IsReferenceType || type.TypeKind == TypeKind.TypeParameter || IsForgettableStruct(type) ||
             type is INamedTypeSymbol { IsValueType: true, IsRefLikeType: false, DeclaringSyntaxReferences.IsEmpty: true } named &&
                 (named.IsReadOnly || named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T);
+    }
+
+    // A top-level if/else can expose the cell on only one path. Keep every
+    // assignment in the other arm and reject jumps that could reach both.
+    private static bool HasSeparateCaptureAndAssignmentBranches(IParameterSymbol parameter, ImmutableArray<IOperation> original,
+        CancellationToken cancellationToken)
+    {
+        if (original.IsDefaultOrEmpty || original.Length > MaximumWork ||
+            original[0] is not IMethodBodyOperation { BlockBody: { } body })
+        { return false; }
+        var capture = original.OfType<IParameterReferenceOperation>().FirstOrDefault(use =>
+            SymbolEqualityComparer.Default.Equals(use.Parameter, parameter) && WithinFunction(use, body));
+        if (capture?.Syntax.Ancestors().OfType<IfStatementSyntax>().FirstOrDefault(statement => statement.Parent == body.Syntax)
+            is not { Else: { } other } branch)
+        { return false; }
+
+        var inThen = branch.Statement.Span.Contains(capture.Syntax.Span);
+        var captureBranch = inThen ? branch.Statement : other.Statement;
+        var assignmentBranch = inThen ? other.Statement : branch.Statement;
+        foreach (var operation in original)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (operation is IBranchOperation { BranchKind: BranchKind.GoTo })
+            { return false; }
+            if (operation is not IParameterReferenceOperation use || !SymbolEqualityComparer.Default.Equals(use.Parameter, parameter))
+            { continue; }
+            if (WithinFunction(use, body) && !captureBranch.Span.Contains(use.Syntax.Span) ||
+                MayChange(use, 0) && !assignmentBranch.Span.Contains(use.Syntax.Span))
+            { return false; }
+        }
+        return true;
     }
 }
