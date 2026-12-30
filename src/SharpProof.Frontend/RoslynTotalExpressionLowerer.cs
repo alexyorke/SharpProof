@@ -588,8 +588,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             if (treeCaptures)
             {
                 var storage = _context.OwnerCapturedStorage(Spend, Calls);
-                if (storage.IsDefault || !AdmitsCapturedStorage(storage) && !_context.ForgetsCapturedReferences &&
-                    !_context.ReferenceStorageUnreadAfterExposure(storage, Spend))
+                if (!_context.AdmitsCapturedStorageGate(storage, captures: true, ImmutableArray<ISymbol>.Empty, Spend))
                 { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
             }
             return LowerExpressionTree(tree, block);
@@ -1293,12 +1292,6 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             Parent: IArgumentOperation or IReturnOperation or IArrayInitializerOperation or ICollectionExpressionOperation
         } || operation is ILiteralOperation { Parent: ISimpleAssignmentOperation assignment } && assignment.Value == operation;
-    }
-
-    private static bool AdmitsCapturedStorage(ImmutableArray<ISymbol> storage)
-    {
-        return !storage.IsDefault && storage.All(static symbol => CSharpOperationSemantics.IsScalar(
-            symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type));
     }
 
     private TotalBodyValue Pin(IOperation operation, TotalBodyValue value)
