@@ -154,14 +154,16 @@ internal static class QuotedLambdaBody
                 Parent: IFieldReferenceOperation or IPropertyReferenceOperation
             } instance => instance.Syntax is not BaseExpressionSyntax,
             IFieldReferenceOperation { Instance: not null, Field.IsStatic: false } field =>
-                CSharpOperationSemantics.IsSupportedFieldRead(field.Field),
+                CSharpOperationSemantics.IsSupportedFieldRead(field.Field) ||
+                CSharpOperationSemantics.UnmodeledStructReadReceiver(field) != null,
             IFieldReferenceOperation { Instance: null, Field.IsStatic: true } staticField =>
                 staticField.Field.HasConstantValue ||
                 staticField.Field.Locations.Any(static location => location.IsInMetadata) &&
                     CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(staticField.Field),
             IPropertyReferenceOperation { Instance: not null, Property.IsStatic: false } property =>
                 property.Arguments.IsEmpty && (CSharpOperationSemantics.GetterField(property.Property) != null ||
-                    CSharpOperationSemantics.IsLength(property) || property.Property.ContainingType.IsAnonymousType) ||
+                    CSharpOperationSemantics.IsLength(property) || property.Property.ContainingType.IsAnonymousType ||
+                    CSharpOperationSemantics.UnmodeledStructReadReceiver(property) != null) ||
                 property.Property.GetMethod is { RefKind: RefKind.None } getter &&
                     getter.Locations.Any(static location => location.IsInMetadata),
             IPropertyReferenceOperation { Instance: null, Property.IsStatic: true, Arguments.IsEmpty: true } staticProperty =>
