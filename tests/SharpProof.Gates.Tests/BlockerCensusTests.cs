@@ -3564,7 +3564,7 @@ public sealed partial class BlockerCensusTests
     )]
     [TestCase(
         "public readonly struct Token { static readonly int Seed = System.Environment.ProcessorCount; public int Value { get; } public Token(int v) { Value = v; } public int Read() => Value + Seed; } public static class C { public static int M(int[] a, Token t) { int n = a[0]; return n + t.Read(); } }",
-        "UnsupportedOperationKind: call source struct instance [type-initializer]"
+        "(lowers exactly)"
     )]
     [TestCase(
         "public readonly record struct Pair(System.Type First, System.Type Second) { public bool ContainsGenericParameters => First.ContainsGenericParameters || Second.ContainsGenericParameters; } "
