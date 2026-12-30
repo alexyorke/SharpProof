@@ -114,20 +114,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             graph.Blocks[0].FallThroughSuccessor is not { FinallyRegions.IsEmpty: true, Destination: { Predecessors.Length: 1 } first } ||
             !IsUnprotectedRegion(first.EnclosingRegion))
         { return null; }
-        var current = first.BranchValue;
-        foreach (var operation in first.Operations)
-        {
-            var expression = operation is IExpressionStatementOperation statement ? statement.Operation : operation;
-            // A plain class constructor has no earlier instance initializer or
-            // user base call. The parameterless object constructor is inert.
-            if (_context.IsSpecificationOperation(expression) ||
-                _context.Target.MethodKind == MethodKind.Constructor && CSharpOperationSemantics.IsObjectConstructorCall(expression) ||
-                expression is ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } } localInit &&
-                    IsEntryInput(localInit.Value))
-            { continue; }
-            current = expression;
-            break;
-        }
+        var current = FirstObservation(first);
         // Evaluating this as a simple store target cannot observe state. A
         // setter runs after the RHS. Ref getters and index arguments do not.
         if (_context.Target.MethodKind == MethodKind.Constructor && current is ISimpleAssignmentOperation
@@ -142,6 +129,100 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             } assignment)
         { current = assignment.Value; }
         return current;
+    }
+
+    private IOperation? FirstObservation(BasicBlock block, bool skipNullGuards = false)
+    {
+        foreach (var operation in block.Operations)
+        {
+            var expression = operation is IExpressionStatementOperation statement ? statement.Operation : operation;
+            // A plain class constructor has no earlier instance initializer or
+            // user base call. The parameterless object constructor is inert.
+            if (_context.IsSpecificationOperation(expression) ||
+                _context.Target.MethodKind == MethodKind.Constructor && CSharpOperationSemantics.IsObjectConstructorCall(expression) ||
+                skipNullGuards && operation is IExpressionStatementOperation { Operation: IInvocationOperation guard } && IsEntryNullGuard(guard) ||
+                expression is ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } } localInit &&
+                    IsEntryInput(localInit.Value))
+            { continue; }
+            return expression;
+        }
+        return block.BranchValue;
+    }
+
+    // On the successful path a null guard only inspects arguments. The
+    // throw path cannot reach a later read. Recognize the body, not a name
+    // or attribute, and still lower the original invocation and exception.
+    private bool IsEntryNullGuard(IInvocationOperation call)
+    {
+        var method = call.TargetMethod;
+        if (_context.Compilation is not { } compilation || call.Instance != null || !method.IsStatic ||
+            method.MethodKind != MethodKind.Ordinary || method.IsAsync || method.IsExtern ||
+            call.Arguments.Length != method.Parameters.Length ||
+            CSharpOperationSemantics.HasSynchronizedEntry(method) ||
+            call.Arguments.Any(static argument => argument.Parameter?.RefKind != RefKind.None ||
+                !argument.InConversion.IsIdentity || !IsEntryInput(argument.Value)))
+        { return false; }
+        if (TryMatchBclGuard(method, compilation) == BclGuardKind.ThrowIfNull)
+        { return IsReferenceGuardArgument(call); }
+        if (method.DeclaringSyntaxReferences.Length != 1 || !method.ContainingType.StaticConstructors.IsEmpty ||
+            !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, compilation.Assembly))
+        { return false; }
+        var syntax = method.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken);
+        var model = Host.CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree);
+        if (model.GetOperation(syntax, _cancellationToken) is not IMethodBodyOperation { BlockBody.Operations: { Length: 2 } body } ||
+            body[0] is not IConditionalOperation
+            {
+                Condition: IIsPatternOperation
+                {
+                    Value: IParameterReferenceOperation checkedValue,
+                    Pattern: IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: null } }
+                },
+                WhenTrue: var failure,
+                WhenFalse: null
+            } ||
+            body[1] is not IReturnOperation { ReturnedValue: IParameterReferenceOperation returned })
+        { return false; }
+        return (failure is IThrowOperation || failure is IBlockOperation { Operations.Length: 1 } block && block.Operations[0] is IThrowOperation) &&
+            SymbolEqualityComparer.Default.Equals(checkedValue.Parameter, returned.Parameter) &&
+            _calls?.HasNoPreconditions(_context, method) == true;
+    }
+
+    // A branch on entry values cannot observe an implicit initializer. Keep
+    // its call on the path that reads the property, and never assume that a
+    // guarded read initialized the owner on another path or at a later join.
+    private ImmutableArray<IPropertyReferenceOperation> GuardedStaticReads(ControlFlowGraph graph, IOperation? leading)
+    {
+        if (leading == null || _context.Target.IsAsync ||
+            _context.Target.MethodKind is not (MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation) ||
+            graph.Blocks[0].FallThroughSuccessor?.Destination is not { } first ||
+            !IsEntryGuard(first, leading) && leading is not IInvocationOperation { Parent: IExpressionStatementOperation })
+        { return []; }
+
+        var prefix = new HashSet<BasicBlock> { graph.Blocks[0] };
+        var reads = ImmutableArray.CreateBuilder<IPropertyReferenceOperation>();
+        foreach (var block in graph.Blocks)
+        {
+            if (!block.IsReachable || block.Predecessors.IsEmpty || !IsUnprotectedRegion(block.EnclosingRegion) ||
+                block.Predecessors.Any(edge => !prefix.Contains(edge.Source) || !edge.FinallyRegions.IsEmpty ||
+                    edge.Semantics != ControlFlowBranchSemantics.Regular))
+            { continue; }
+
+            var operation = FirstObservation(block, skipNullGuards: true);
+            if (operation == null || IsEntryGuard(block, operation))
+            { prefix.Add(block); }
+            else if (operation != leading && LeadingInitialization(operation) is IPropertyReferenceOperation { Property.IsStatic: true } property &&
+                _calls?.CanTakeLeadingInitializer(property.Property.ContainingType) == true)
+            { reads.Add(property); }
+        }
+        return reads.ToImmutable();
+
+        static bool IsEntryGuard(BasicBlock block, IOperation operation)
+        {
+            return block.ConditionKind != ControlFlowConditionKind.None && block.BranchValue == operation &&
+                (IsEntryInput(operation) || operation is IIsNullOperation test && IsEntryInput(test.Operand) ||
+                    operation is IIsPatternOperation pattern &&
+                        RoslynTotalExpressionLowerer.NullPatternPolarity(pattern.Pattern) != null && IsEntryInput(pattern.Value));
+        }
     }
 
     // A directly awaited opaque call can include the initializer's effects
@@ -718,6 +799,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
             UnknownStaticInitializer = type => _calls?.TryTakeUnknownInitializer(type),
             LeadingInitialization = _context.Target.IsAsync ? null : LeadingInitialization(leading),
+            GuardedStaticReads = GuardedStaticReads(graph, leading),
             AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
             RootBody = IsRootBody,
             InConstructionInitializer = InConstructionInitializer,

@@ -700,6 +700,89 @@ public sealed class StaticFieldLoweringTests
         Assert.That(lowering.SourceInitializationEffectsComplete, Is.EqualTo(!admitted));
     }
 
+    [TestCase("int Target(object arg) { if (arg == null) throw new System.ArgumentNullException(nameof(arg)); return Cache<int>.Value; }")]
+    [TestCase("int Target(object arg) { if (arg is null) throw new System.ArgumentNullException(nameof(arg)); return Cache<int>.Computed; }")]
+    [TestCase("int Target(object arg) => arg is not null ? Cache<int>.Value : 0;")]
+    [TestCase("int Target(bool flag) => flag ? Cache<int>.Value : Cache<int>.Repeated;")]
+    [TestCase("int Target(bool flag) => flag ? Cache<int>.Computed : 0;")]
+    [TestCase("int Target(bool flag, object arg) { if (flag && arg != null) return Consume.Id(Cache<int>.Value); return 0; }")]
+    public void EntryGuardsKeepImplicitInitializerEffectsOnThePropertyPath(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member, ExtraTypes, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+        Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+        var blocks = lowered.Program.Blocks;
+        var calls = blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        Assert.That(calls, Is.Not.Empty);
+        Assert.That(calls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+        Assert.That(blocks.SelectMany(block => block.Instructions).OfType<IrThrowInstruction>()
+            .Any(thrown => thrown.ExceptionKind == IrExceptionKind.Unknown), Is.True);
+    }
+
+    [TestCase("int Target(object arg) { Guard.Check(arg); return Cache<int>.Value; }")]
+    [TestCase("int Target(object arg) { System.ArgumentNullException.ThrowIfNull(arg); return Cache<int>.Computed; }")]
+    public void NullGuardsBeforeStaticReadsLeaveTheSuccessfulPathObservationFree(string member)
+    {
+        const string guard = """
+            public static class Guard
+            {
+                public static T Check<T>(T argument) where T : class
+                {
+                    if (argument is null) throw new System.ArgumentNullException(nameof(argument));
+                    return argument;
+                }
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(member, ExtraTypes + guard, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+        Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+    }
+
+    [TestCase("if (arg is null) throw new System.ArgumentNullException(nameof(arg)); return arg;", true)]
+    [TestCase("if (arg is null) throw new System.ArgumentNullException(nameof(arg)); System.Console.WriteLine(); return arg;", false)]
+    [TestCase("if (arg is null) throw new System.ArgumentNullException(nameof(arg)); return arg;", false, true)]
+    public async Task ExplicitImplementationChecksTheActualNullGuardBody(string body, bool admitted, bool synchronized = false)
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var source = ExtraTypes + $$"""
+            public interface IReader { int Read(object arg); }
+            public sealed class Reader : IReader
+            {
+                {{(synchronized ? "[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]" : "")}}
+                private static T Check<T>(T arg, string name) where T : class { {{body}} }
+                int IReader.Read(object arg) { Check(arg, nameof(arg)); return Cache<int>.Value; }
+            }
+            """;
+        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
+        var compilation = CSharpCompilation.Create(
+            "Reader", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = (await tree.GetRootAsync(token)).DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(static method => method.ExplicitInterfaceSpecifier != null);
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!) { AdmitsUnknownInitializerCalls = true };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            ControlFlowGraph.Create(syntax, model, token)!, context, static _ => true, null, token, opaqueCalls: true
+        );
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.HasUncheckedStaticInitializer, Is.EqualTo(admitted));
+        Assert.That(lowered.SourceInitializationEffectsComplete, Is.EqualTo(!admitted));
+    }
+
+    [TestCase("int Target(bool flag) => flag ? Cache<int>.Value : 0;", false)]
+    [TestCase("int Target(bool flag) => flag ? Cache<int>.Computed : 0;", false)]
+    [TestCase("int Target(bool flag) { if (flag) System.Console.WriteLine(); return Cache<int>.Value; }", true)]
+    [TestCase("int Target(bool flag) { if (flag) return Cache<int>.Value; System.Console.WriteLine(); return Cache<int>.Repeated; }", true, false)]
+    [TestCase("int Target() => System.Environment.UserInteractive ? Cache<int>.Value : 0;", true)]
+    [TestCase("int Target(bool flag) { try { return flag ? Cache<int>.Value : 0; } catch { return 0; } }", true)]
+    [TestCase("int Target(bool flag) { while (flag) { flag = Cache<int>.Value == 0; } return 1; }", true)]
     [TestCase("int Target() { return BeforeFieldInit.Value; }", false)]
     [TestCase("int Target() => System.Math.Max(System.Environment.TickCount, Selector.Get());", true)]
     [TestCase("void Target() { System.Console.WriteLine(); System.Console.WriteLine(Selector.Get()); }", true)]
@@ -715,7 +798,6 @@ public sealed class StaticFieldLoweringTests
     [TestCase("int Target() => Cache<int>.Value + Cache<int>.Attributed;", true, false)]
     [TestCase("int Target() { System.Console.WriteLine(); return Cache<int>.Computed; }", true)]
     [TestCase("int Target() { System.Console.WriteLine(); return Cache<int>.Attributed; }", true)]
-    [TestCase("int Target(bool flag) => flag ? Cache<int>.Computed : 0;", true)]
     [TestCase("int Target() { try { return Cache<int>.Computed; } catch { return -1; } }", true)]
     [TestCase("int Target() { System.Console.WriteLine(); return BeforeInitStaticStruct.Seed; }", true)]
     [TestCase("int Target(bool flag) => flag ? BeforeInitStaticStruct.Seed : 0;", true)]
