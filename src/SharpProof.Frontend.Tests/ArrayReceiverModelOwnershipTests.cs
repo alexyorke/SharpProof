@@ -222,6 +222,7 @@ public sealed class ArrayReceiverModelOwnershipTests
     [TestCase("int Target(int[][] rows) => Size(rows); static int Size(int[][] value) => value.Length;")]
     [TestCase("int[][] Target(int n) => Allocate(n); static int[][] Allocate(int n) => new int[n][];")]
     [TestCase("int[][] Target(int[][] rows) { static int[][] Keep(int[][] value) => value; return Keep(rows); }")]
+    [TestCase("int Target(int[][] rows) => Size(ref rows); static int Size(ref int[][] value) => value.Length;")]
     public void SourceCallsCanPassAndReturnNestedVectors(string method)
     {
         ArgumentNullException.ThrowIfNull(method);
@@ -232,10 +233,9 @@ public sealed class ArrayReceiverModelOwnershipTests
         Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
     }
 
-    [TestCase("int Target(int[][] rows) => Size(ref rows); static int Size(ref int[][] value) => value.Length;")]
     [TestCase("int Target() => Size(); static int Size(int[][] value = null) => value.Length;")]
     [TestCase("int Target(int[] row) => Size(row); static int Size(params int[][] value) => value.Length;")]
-    public void SourceFramesRequireAnExplicitByValueNestedArray(string method)
+    public void SourceFramesRequireExplicitNestedArrayArgumentsWithoutOpaqueCalls(string method)
     {
         ArgumentNullException.ThrowIfNull(method);
 

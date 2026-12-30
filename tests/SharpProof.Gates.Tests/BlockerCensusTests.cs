@@ -482,6 +482,12 @@ public sealed partial class BlockerCensusTests
         "public struct Buffer { public System.DateTime Created; public int[] Data; public readonly System.ReadOnlySpan<int> View => Data; } static void Read(System.ReadOnlySpan<int> data, ref int n) { n = data[0]; } public static void M(Buffer b, ref int n) => Read(b.View, ref n);",
         "(lowers exactly)"
     )]
+    [TestCase("public static int M(dynamic d, ref int n, ref int m) { d.Change(ref n); return m; }", "(lowers exactly)")]
+    [TestCase("public static int M(dynamic d, out int n) { d.Read(out n); return n; }", "(lowers exactly)")]
+    [TestCase("public static int M(dynamic d, int n) { d.Change(ref n); return n; }", "(lowers exactly)")]
+    [TestCase("public static int M(dynamic d) { d.Read(out int n); return n; }", "(lowers exactly)")]
+    [TestCase("public static int M(dynamic d, int n) { d.Change(ref n, ref n); return n; }", "(lowers exactly)")]
+    [TestCase("public static int M(dynamic d, int[] a, bool flag) { d.Change(ref a[0], flag ? 1 : 2); return a[0]; }", "(lowers exactly)")]
     [TestCase("public static dynamic M(dynamic value) => !value;", "(lowers exactly)")]
     [TestCase("public static dynamic M(dynamic value) => checked(-value);", "(lowers exactly)")]
     [TestCase("public static void M(dynamic value) { }", "(lowers exactly)")]
@@ -3380,6 +3386,13 @@ public sealed partial class BlockerCensusTests
         "UnsupportedCallable: expression tree"
     )]
     [TestCase("public static Expression<Func<int, bool>> M() => (Expression<Func<int, bool>>)(x => x > 0);", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<int, int>> M(Func<int, int> map) => x => map(x);", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<int, int>> M(Func<int, int> map) => x => map.Invoke(x);", "(lowers exactly)")]
+    [TestCase("public static Expression<Action<int>> M(Action<int> action) => x => action(x);", "(lowers exactly)")]
+    [TestCase(
+        "public static Expression<Func<int, int>> M(Func<int, int> map) { map = null!; return x => map(x); }",
+        "UnsupportedCallable: captures state or nests a function"
+    )]
     public void ExpressionTreeEntryRequiresItsOwnConversionInTheOwner(string member, string expected)
     {
         var (compilation, declaration) = Compile(
@@ -3502,6 +3515,14 @@ public sealed partial class BlockerCensusTests
     [TestCase(
         "public static class D { static readonly int Seed = System.Environment.ProcessorCount; public static int Checked(int x) { if (x < Seed) throw new System.InvalidOperationException(); return x; } } public static class C { public static int M(int x) { int y = D.Checked(x); if (y == 0) throw new System.ArgumentException(); return y; } }",
         "(lowers exactly)"
+    )]
+    [TestCase(
+        "public class Cache<T> { static readonly int Seed = System.Console.Read(); public int Read<U>() => Seed; } public class C { public static int M(Cache<int> a, Cache<int> b) => a.Read<string>() + b.Read<int>(); }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public class Cache<T> { static readonly int Seed = System.Console.Read(); public int Read<U>() => Seed; } public class C { public static int M(Cache<int> a, Cache<string> b) => a.Read<string>() + b.Read<int>(); }",
+        "UnsupportedOperationKind: call source class instance generic [type-initializer]"
     )]
     [TestCase(
         "public sealed class Opt { static readonly int Seed = System.Environment.ProcessorCount; public int Value { get; } public Opt(int v) { Value = v; } public Opt With(int v) => v == Value ? this : new Opt(v); } public static class C { public static Opt M(int[] a, Opt o, int v) { int n = a[0]; return o.With(v + n); } }",
