@@ -143,6 +143,14 @@ public sealed partial class BlockerCensusTests
     )]
     [TestCase("public static async void M() { await System.Threading.Tasks.Task.Yield(); }", "(lowers exactly)")]
     [TestCase(
+        "[System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(object))] public static async void M() { await System.Threading.Tasks.Task.Yield(); }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "[System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(object))] static async void Fire() { await System.Threading.Tasks.Task.Yield(); } public static void M() { Fire(); }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
         "static async System.Collections.Generic.IAsyncEnumerable<int> Values(int n) { yield return n; } public static object M() => Values(1);",
         "(lowers exactly)"
     )]
@@ -3531,6 +3539,14 @@ public sealed partial class BlockerCensusTests
     [TestCase(
         "public readonly struct Token { static readonly int Seed = System.Environment.ProcessorCount; public int Value { get; } public Token(int v) { Value = v; } public int Read() => Value + Seed; } public static class C { public static int M(int[] a, Token t) { int n = a[0]; return n + t.Read(); } }",
         "UnsupportedOperationKind: call source struct instance [type-initializer]"
+    )]
+    [TestCase(
+        "public static class Cache<T> { static readonly int Seed = System.Console.Read(); public static int Read<U>() => Seed; } public class C { private int _result; public void M() { _result = Cache<int>.Read<string>(); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class Cache<T> { static readonly int Seed = System.Console.Read(); public static int Read<U>() => Seed; } public class C { private int _result; public void M(C other) { other._result = Cache<int>.Read<string>(); } }",
+        "UnsupportedOperationKind: call source class static generic [type-initializer]"
     )]
     public void TypeInitializerCallsFollowLeadingConstructorAndAdmissionRules(string source, string expected)
     {

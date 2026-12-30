@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using SharpProof.Frontend.Host;
 
 namespace SharpProof.Frontend;
 
@@ -19,11 +20,17 @@ internal static class QuotedLambdaBody
         // A nested lambda is independently analyzable only when it has its own
         // expression conversion. The enclosing projection constructs that quote.
         var pending = new Stack<(IOperation Operation, IMethodSymbol Scope)>();
+        var sourceBodies = new Dictionary<IMethodSymbol, bool>(SymbolEqualityComparer.Default);
         pending.Push((value, function.Symbol));
         while (pending.Count != 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var (operation, scope) = pending.Pop();
+            if (operation is IMethodBodyOperation)
+            {
+                sourceBodies[scope] = true;
+                continue;
+            }
             if (operation is IAnonymousFunctionOperation nested)
             {
                 if (Body(nested, expressionType) is not { } nestedValue)
@@ -37,11 +44,17 @@ internal static class QuotedLambdaBody
                     Parent: IInvocationOperation or IObjectCreationOperation or IPropertyReferenceOperation,
                     ArgumentKind: ArgumentKind.Explicit or ArgumentKind.DefaultValue or ArgumentKind.ParamArray,
                     Parameter.RefKind: RefKind.None
-                } or IArrayInitializerOperation { Parent: IArrayCreationOperation }))
+                } or IArrayInitializerOperation { Parent: IArrayCreationOperation }) &&
+                !(scope.MethodKind == MethodKind.Ordinary && operation is
+                    IBlockOperation or IReturnOperation { ReturnedValue: not null } or
+                    IConditionalOperation { IsRef: false, Type: null } or
+                    IVariableDeclarationGroupOperation or IVariableDeclarationOperation or
+                    IVariableDeclaratorOperation { Symbol.RefKind: RefKind.None, Initializer: not null } or
+                    IVariableInitializerOperation))
             {
                 var rootVoid = scope.ReturnsVoid && operation.Parent is IExpressionStatementOperation &&
                     operation.Type?.SpecialType == SpecialType.System_Void;
-                if (!rootVoid && !SupportedType(operation.Type) || !IsProjection(operation, scope))
+                if (!rootVoid && !SupportedType(operation.Type) || !IsProjection(operation, scope, IncludeSourceBody))
                 { return null; }
             }
             if (operation is not INameOfOperation)
@@ -51,6 +64,32 @@ internal static class QuotedLambdaBody
             }
         }
         return conversion;
+
+        bool IncludeSourceBody(IMethodSymbol target)
+        {
+            // Check the callee in its own scope. Its parameters are bound by
+            // normal source-call lowering when the projection is invoked.
+            var method = target.OriginalDefinition;
+            if (sourceBodies.TryGetValue(method, out var complete))
+            { return complete; }
+            if (method.IsAbstract || method.IsVirtual || method.IsOverride || method.IsExtern || method.IsAsync ||
+                method.ReturnsVoid || method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None ||
+                    !SupportedType(parameter.Type)) || method.DeclaringSyntaxReferences.Length != 1)
+            { return false; }
+            var reference = method.DeclaringSyntaxReferences[0];
+            if (!model.Compilation.ContainsSyntaxTree(reference.SyntaxTree) ||
+                reference.GetSyntax(cancellationToken) is not MethodDeclarationSyntax declaration ||
+                CompilationModelProvider.GetSemanticModel(model.Compilation, reference.SyntaxTree)
+                    .GetOperation(declaration, cancellationToken) is not IMethodBodyOperation body ||
+                (body.BlockBody ?? body.ExpressionBody) is not { } block)
+            { return false; }
+            // Mark completion after the body. A call back into an unfinished
+            // method is recursive, while another use of a checked method is safe.
+            sourceBodies.Add(method, false);
+            pending.Push((body, method));
+            pending.Push((block, method));
+            return true;
+        }
     }
 
     private static IOperation? Body(IAnonymousFunctionOperation function, INamedTypeSymbol expressionType)
@@ -97,7 +136,7 @@ internal static class QuotedLambdaBody
         return type is { IsRefLikeType: false } && CSharpOperationSemantics.IsValueDomain(type);
     }
 
-    private static bool IsProjection(IOperation operation, IMethodSymbol function)
+    private static bool IsProjection(IOperation operation, IMethodSymbol function, Func<IMethodSymbol, bool> includeSourceBody)
     {
         return operation switch
         {
@@ -106,6 +145,14 @@ internal static class QuotedLambdaBody
             // an independent body can read it. Quoting a value never reads it.
             IParameterReferenceOperation { Parameter.RefKind: RefKind.None } reference => InScope(reference.Parameter, function),
             ILocalReferenceOperation { Local.RefKind: RefKind.None } local => InScope(local.Local, function),
+            // Bind the object at invocation and read the member from its current
+            // storage. The field or property still has to pass its own checks.
+            IInstanceReferenceOperation
+            {
+                ReferenceKind: InstanceReferenceKind.ContainingTypeInstance,
+                Type.TypeKind: TypeKind.Class,
+                Parent: IFieldReferenceOperation or IPropertyReferenceOperation
+            } instance => instance.Syntax is not BaseExpressionSyntax,
             IFieldReferenceOperation { Instance: not null, Field.IsStatic: false } field =>
                 CSharpOperationSemantics.IsSupportedFieldRead(field.Field),
             IFieldReferenceOperation { Instance: null, Field.IsStatic: true } staticField =>
@@ -124,10 +171,15 @@ internal static class QuotedLambdaBody
             IObjectCreationOperation { Constructor: { } constructor } =>
                 constructor.IsImplicitlyDeclared || constructor.Locations.Any(static location => location.IsInMetadata),
             IInvocationOperation { TargetMethod: { MethodKind: MethodKind.Ordinary, RefKind: RefKind.None } method } =>
-                method.Locations.Any(static location => location.IsInMetadata),
+                method.Locations.Any(static location => location.IsInMetadata) || includeSourceBody(method),
             IObjectOrCollectionInitializerOperation { Parent: IObjectCreationOperation } => true,
             ISimpleAssignmentOperation { IsRef: false, Parent: IAnonymousObjectCreationOperation or IObjectOrCollectionInitializerOperation } => true,
             IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver } => true,
+            IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } instance =>
+                function.MethodKind == MethodKind.Ordinary && !function.IsStatic ||
+                function.ContainingType.TypeKind == TypeKind.Class &&
+                    instance.Parent is IInvocationOperation { TargetMethod: { IsStatic: false } target } &&
+                    target.Locations.Any(static location => location.IsInSource),
             IConditionalOperation { IsRef: false, WhenFalse: not null } => true,
             ICoalesceOperation { ValueConversion.IsUserDefined: false } => true,
             IDefaultValueOperation => true,
