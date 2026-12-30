@@ -379,6 +379,16 @@ public sealed class StaticFieldLoweringTests
         "int Target() => Outer.Inner.Prop;",
         "public static class Outer { public static int Counter; static Outer() { Counter = 1; System.Console.WriteLine(); } public static class Inner { public static readonly int Value = Outer.Counter; public static int Prop => Value; } }"
     )]
+    public void NestedStaticReadsThroughEffectfulInitializersStayRefused(string member, string types)
+    {
+        using var subject = TypedProgramSubject.Create(member, types);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.False);
+    }
+
+    // A mutation triggers only the declaring type's initializer, like the
+    // corresponding read, so it shares the declaring-type boundary.
     [TestCase(
         "int Target() => ++Outer.Inner.Prop;",
         "public static class Outer { static Outer() { System.Console.WriteLine(); } public static class Inner { public static int Prop { get; set; } = 7; } }"
@@ -387,12 +397,12 @@ public sealed class StaticFieldLoweringTests
         "int Target() => ++Outer.Inner.Value;",
         "public static class Outer { static Outer() { System.Console.WriteLine(); } public static class Inner { public static int Value = 7; } }"
     )]
-    public void NestedStaticReadsThroughEffectfulInitializersStayRefused(string member, string types)
+    public void NestedStaticMutationsShareTheDeclaringTypeBoundary(string member, string types)
     {
         using var subject = TypedProgramSubject.Create(member, types);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
 
-        Assert.That(lowering.IsExact, Is.False);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
     [TestCase("private static volatile int Slot = 5;")]
