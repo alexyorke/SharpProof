@@ -12,7 +12,10 @@ internal static partial class CSharpOperationSemantics
         return creation.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } &&
             creation.Target is IMethodReferenceOperation
             {
-                Instance.Type: { IsReferenceType: true, TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Array or TypeKind.TypeParameter or TypeKind.Delegate },
+                // A type parameter constrained only by interfaces is neither a
+                // Roslyn reference nor value type, but dispatching a constrained
+                // method group through it is the same as through the interface.
+                Instance.Type: { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Array or TypeKind.TypeParameter or TypeKind.Delegate },
                 Method: { MethodKind: MethodKind.Ordinary, IsStatic: false } method
             } &&
             IsDispatched(method);
