@@ -48,6 +48,10 @@ public sealed class AsyncLoweringTests
             public static async System.Threading.Tasks.ValueTask Override() { }
             [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncTaskMethodBuilder))]
             public static async System.Threading.Tasks.Task OverrideTask() { }
+            [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncTaskMethodBuilder<>))]
+            public static async System.Threading.Tasks.Task<int> OverrideTaskResult() => 1;
+            [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncValueTaskMethodBuilder<>))]
+            public static async System.Threading.Tasks.ValueTask<int> OverrideValueTaskResult() => 2;
         }
         """;
 
@@ -780,7 +784,9 @@ public sealed class AsyncLoweringTests
 
     [TestCase("Pooled", "Override")]
     [TestCase("Pooled", "OverrideTask")]
-    public void AsyncMembersWithAnotherBuilderAreNotAdmitted(string type, string name)
+    [TestCase("Pooled", "OverrideTaskResult")]
+    [TestCase("Pooled", "OverrideValueTaskResult")]
+    public void AsyncMembersWithExplicitDefaultBuildersAreAdmitted(string type, string name)
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(name);
@@ -788,8 +794,8 @@ public sealed class AsyncLoweringTests
         using var subject = TypedProgramSubject.Create("int Target() { return 0; }", Helpers);
         var method = subject.Compilation.GetTypeByMetadataName(type)!.GetMembers(name).OfType<IMethodSymbol>().Single();
 
-        Assert.That(TotalLoweringContext.IsAdmittedAsync(method), Is.False);
-        Assert.That(new TotalLoweringContext(new IrFactory(), method) { AdmitsAsync = true }.HasScalarSignature, Is.False);
+        Assert.That(TotalLoweringContext.IsAdmittedAsync(method), Is.True);
+        Assert.That(new TotalLoweringContext(new IrFactory(), method) { AdmitsAsync = true }.HasScalarSignature, Is.True);
     }
 
     [TestCase("return await item.Read();", "Read")]
@@ -825,7 +831,7 @@ public sealed class AsyncLoweringTests
     }
 
     [Test]
-    public void AnUnmodeledReceiverCannotBypassTheCustomBuilderRestriction()
+    public void AnUnmodeledReceiverWithAnExplicitDefaultBuilderRetainsTheCallAndAwait()
     {
         using var subject = TypedProgramSubject.Create(
             "async System.Threading.Tasks.Task<int> Target(Cursor<int> item) => await item.Read();",
@@ -839,7 +845,11 @@ public sealed class AsyncLoweringTests
             admitsAsync: true,
             admitsUnknownCalls: true
         );
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var calls = OpaqueMembers(subject, lowering);
+        Assert.That(calls.Count(static name => name.Contains(".Read", StringComparison.Ordinal)), Is.EqualTo(1));
+        Assert.That(calls.Count(static name => name == "await"), Is.EqualTo(1));
     }
 
     [TestCase("return await Read();")]
