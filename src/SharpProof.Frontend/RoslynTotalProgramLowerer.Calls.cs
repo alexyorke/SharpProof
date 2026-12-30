@@ -2548,12 +2548,25 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 Field: { IsStatic: false, IsReadOnly: false, RefKind: RefKind.None } component,
                 Instance: { } owner
-            } && CSharpOperationSemantics.IsMutableModeledStruct(component.ContainingType))
+            } && (CSharpOperationSemantics.IsMutableModeledStruct(component.ContainingType) ||
+                IsUnmodeledStructComponent(component)))
         { root = owner; }
         if (root is IInstanceReferenceOperation && (_context.Target.IsReadOnly || _context.Target.MethodKind == MethodKind.Constructor))
         { return null; }
         return root is ILocalReferenceOperation or IParameterReferenceOperation or IInstanceReferenceOperation
             ? OpaqueStructStorage(root) : null;
+    }
+
+    // A field of an unmodeled (for example generic) struct still aliases
+    // its owner's storage slot. Stepping to the owner is sound for the
+    // opaque-call invalidation in the extended-outputs path when the
+    // component has independent storage; the final root check in
+    // ModeledFieldStorage rejects heap receivers.
+    private static bool IsUnmodeledStructComponent(IFieldSymbol field)
+    {
+        return field.ContainingType is { TypeKind: TypeKind.Struct, IsRefLikeType: false } &&
+            !field.IsVolatile && !field.IsFixedSizeBuffer &&
+            CSharpOperationSemantics.HasIndependentFieldStorage(field);
     }
 
     private bool CanAddressOpaqueField(IFieldReferenceOperation reference, bool allowImmutableArrayStorage)
