@@ -1,3 +1,4 @@
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using SharpProof.Frontend.Host;
 
 namespace SharpProof.Frontend;
@@ -1500,6 +1501,29 @@ internal sealed partial class RoslynTotalProgramLowerer
             _calls.HasNoTypeInitialization(field.ContainingType);
     }
 
+    private bool IsAnonymousInitializerCall(IOperation operation, IMethodSymbol method)
+    {
+        if (!IsRootBody() || _context.Target.MethodKind != MethodKind.AnonymousFunction ||
+            method.IsAsync || method.ContainingType.TypeKind != TypeKind.Class)
+        { return false; }
+        if (!method.IsStatic)
+        { return method.MethodKind == MethodKind.Ordinary && operation is IInvocationOperation { IsVirtual: false }; }
+
+        // A foreach can obtain its collection from an explicitly initialized
+        // type and call back into that type on the matching iteration. Keep
+        // each operation at its own site, including the empty sequence path.
+        if (_context.Compilation is not { } compilation ||
+            operation.Syntax.Ancestors().TakeWhile(static node => node is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax))
+                .OfType<CommonForEachStatementSyntax>().FirstOrDefault() is not { AwaitKeyword.RawKind: 0 } loop)
+        { return false; }
+        var model = CompilationModelProvider.GetSemanticModel(compilation, loop.SyntaxTree);
+        return model.GetSymbolInfo(loop.Expression, _cancellationToken).Symbol is IPropertySymbol { IsStatic: true } collection &&
+            SymbolEqualityComparer.Default.Equals(collection.ContainingType, method.ContainingType) &&
+            (operation is IPropertyReferenceOperation && operation.Syntax == loop.Expression ||
+                operation is IInvocationOperation { IsVirtual: false } && method.MethodKind == MethodKind.Ordinary &&
+                loop.Statement.Span.Contains(operation.Syntax.Span));
+    }
+
     private TotalBodyValue? InlineSourceGetter(IPropertyReferenceOperation property, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -1703,9 +1727,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                         readOnlyArguments: unknownConstructorReads, projectReferenceReturn: projectReferenceReturn,
                         sharedReferences: unknownConstructorReads ? sharedArguments : default) ||
                     (usedUnknownInitializer = _calls.MayRunUnknownInitializer(method.ContainingType,
-                        anonymousInstanceCall: IsRootBody() && invocation is IInvocationOperation { IsVirtual: false } &&
-                            method is { MethodKind: MethodKind.Ordinary, IsStatic: false, IsAsync: false, ContainingType.TypeKind: TypeKind.Class } &&
-                            references == null && readOnly == null) ||
+                        anonymousCall: references == null && readOnly == null && IsAnonymousInitializerCall(invocation, method)) ||
                         opaqueConstructor && invocation is IObjectCreationOperation creation && MayConstructWithUnknownInitializer(creation, method) ||
                         leadingBeforeFieldInitCall) && (
                         constructedReceiver != null
