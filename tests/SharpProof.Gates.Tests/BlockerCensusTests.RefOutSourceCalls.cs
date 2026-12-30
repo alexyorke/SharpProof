@@ -42,6 +42,10 @@ public sealed partial class BlockerCensusTests
         "public readonly struct V { public readonly int N; } public static class C { static int Combine(in V a, in V b) { int m = 0; var r = __makeref(m); return a.N + b.N; } public static int M(in V a) => Combine(in a, in a); }",
         "(lowers exactly)"
     )]
+    [TestCase(
+        "public class C { static int Split(in int x, out int rest, int scale) { rest = x % scale; return x / scale; } public static int M(int x) { int n = x; return Split(n, out n, 10) + Split(n, out n, 2); } }",
+        "(lowers exactly)"
+    )]
     public void SourceStaticRefOutAndInvalidOperationFallbackCasesLowerInCensus(string source, string expected)
     {
         ArgumentNullException.ThrowIfNull(source);

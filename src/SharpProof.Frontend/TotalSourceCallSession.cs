@@ -213,6 +213,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 method.IsStatic && method.ContainingType.TypeKind == TypeKind.Interface && !method.IsAbstract && !method.IsVirtual) &&
             (method.ReturnsVoid && (!TotalLoweringContext.HasMethodBuilder(method) ||
                 TotalLoweringContext.IsAdmittedAsync(method, allowRootBuilders: true)) ||
+                TotalLoweringContext.IsCustomTaskLikeClass(method) ||
                 method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Interface, Arity: 1, Name: "IAsyncEnumerable" or "IAsyncEnumerator" } ||
                 method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Struct, Name: "ValueTask", Arity: 0 or 1, ContainingType: null } type &&
                 type.DeclaringSyntaxReferences.IsEmpty &&
@@ -289,10 +290,19 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     ? !opaqueTask || !method.IsAsync || !IsAdmittedLocalAsync(method, allowPooling: true)
                     : method.IsAsync && !ImmediatelyReturnsTask(method, operation, caller)) ||
                 !SymbolEqualityComparer.Default.Equals(method.OriginalDefinition.ContainingSymbol, Root) ||
-                (!method.IsStatic || method.IsAsync || dispatchedReferences) && (writesReferences || readsReferences) ||
+                (method.IsAsync || dispatchedReferences) && (writesReferences || readsReferences) ||
                 method.Parameters.Any(static p => MayBeRefLike(p.Type) ||
                     p.RefKind != RefKind.None && !(p.RefKind is RefKind.Ref or RefKind.Out || p.RefKind.IsReadOnlyParameter())))
             { return false; }
+            if (RefusesExpansion && !method.IsStatic && (writesReferences || readsReferences))
+            {
+                // A local can access the same cell through a capture and a by-reference argument.
+                // Check the entire local call chain before treating the arguments as independent.
+                var remaining = AnonymousFunctionCreation.MaximumWork;
+                var independent = AnonymousFunctionCreation.LocalFunctionHasNoCaptures(method, _compilation, ref remaining, cancellationToken);
+                if (!Spend(AnonymousFunctionCreation.MaximumWork - remaining) || !independent)
+                { return false; }
+            }
             BoundExpansion |= !RefusesExpansion;
             return RefusesExpansion && !RefusesOnlyPlainCalls;
         }
@@ -329,13 +339,12 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         { return false; }
         if (method.Parameters.Any(static parameter => MayBeRefLike(parameter.Type)))
         {
-            if (!writesReferences && (readsReferences && method.Parameters.Any(static p => p.RefKind.IsReadOnlyParameter() && MayBeRefLike(p.Type)) ||
-                !readsReferences && method.Parameters.Any(static p => p.RefKind != RefKind.None) ||
+            if (!writesReferences && (!readsReferences && method.Parameters.Any(static p => p.RefKind != RefKind.None) ||
                 method.MethodKind != MethodKind.Ordinary ||
                 method.ContainingType.TypeKind != TypeKind.Class && !structInstance && !structStatic ||
                 MayBeRefLike(method.ReturnType)) ||
                 arguments.Any(argument => argument.Parameter is { } parameter && MayBeRefLike(parameter.Type) &&
-                    !HasCallerLifetime(argument.Value, parameter.RefKind)))
+                    !HasCallerLifetime(argument.Value, parameter.RefKind, caller)))
             { return false; }
         }
         if (RefusesExpansion && (!RefusesOnlyPlainCalls ||
@@ -448,8 +457,12 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             argument is { ArgumentKind: ArgumentKind.DefaultValue, IsImplicit: true, Value.ConstantValue: { HasValue: true, Value: null } };
     }
 
-    private bool HasCallerLifetime(IOperation value, RefKind kind)
+    private bool HasCallerLifetime(IOperation value, RefKind kind, TotalLoweringContext caller)
     {
+        // The root struct receiver is caller-owned even though Roslyn does not expose it as a parameter.
+        if (kind != RefKind.None && value is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
+            HasCallerLifetimeReceiver(value, caller))
+        { return true; }
         if (kind == RefKind.None && value is ICollectionExpressionOperation { Type: INamedTypeSymbol { Arity: 1 } span } &&
             (CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _compilation) ||
                 CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _compilation)))
@@ -1665,6 +1678,20 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             return (isSimpleWrite || property.GetMethod is not { } getter || IsSafeSourceMethod(getter)) &&
                 (!(isSimpleWrite || isReadModifyWrite) || property.SetMethod is not { } setter || IsSafeSourceMethod(setter));
         }
+    }
+
+    // A nested field triggers initialization of its declaring type. The enclosing type
+    // matters only if the declaring type's own initializer actually accesses it.
+    internal bool HasNoNestedFieldInitialization(INamedTypeSymbol type)
+    {
+        if (type is not { TypeKind: TypeKind.Class, ContainingType: not null } ||
+            type.StaticConstructors.Length != 1 || !type.StaticConstructors[0].IsImplicitlyDeclared ||
+            _compilation is not CSharpCompilation compilation || !Spend())
+        { return false; }
+        var effect = TypeInitialization.Classify(compilation, type, cancellationToken, includeContainingTypes: false);
+        if (effect == InitializationEffect.FreshValues)
+        { SourceInitializationAllocates = true; }
+        return effect != InitializationEffect.Effectful;
     }
 
     internal bool HasNoTypeInitialization(INamedTypeSymbol type)

@@ -9,6 +9,28 @@ namespace SharpProof.Gates.Test;
 
 public sealed partial class BlockerCensusTests
 {
+    [TestCase("public Expression<Func<int, bool>> M() => x => x > Count;", true)]
+    [TestCase("public Expression<Func<int, bool>> M() => x => x > this.Threshold;", true)]
+    [TestCase("public Expression<Func<int, Expression<Func<int, int>>>> M() => x => y => x + y + Count;", true)]
+    [TestCase("public Expression<Func<int, int>> M() => x => x + Mutating;", false)]
+    [TestCase("public Expression<Func<int, int>> M() => x => x + VolatileCount;", false)]
+    [TestCase("public Expression<Func<int, int>> M(int n) { n++; return x => x + Count + n; }", false)]
+    public void QuotedMemberReadsRequireSupportedStorageOnTheEnclosingReceiver(string member, bool exact)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var (compilation, declaration) = Compile(
+            "using System; using System.Linq.Expressions; public class C { int Count; int Threshold { get; set; } " +
+            "int Mutating => Count++; volatile int VolatileCount; " + member + " }"
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        foreach (var lambda in declaration.DescendantNodes().OfType<LambdaExpressionSyntax>())
+        {
+            var labels = BlockerCensus.Blockers(compilation, lambda, token);
+            Assert.That(labels.SequenceEqual(ExactRow), Is.EqualTo(exact), lambda + " " + string.Join(", ", labels));
+        }
+    }
+
     [TestCase("public static Expression<Func<int, Expression<Func<int, bool>>>> M() => x => y => y > x;")]
     [TestCase("public static Expression<Func<int, Expression<Func<int, int>>>> M(int bias) => x => y => x + y + bias;")]
     [TestCase("public static Expression<Func<int, Expression<Func<int, int>>>> M(int bias) => x => y => y + bias;")]
@@ -49,6 +71,28 @@ public sealed partial class BlockerCensusTests
             var labels = BlockerCensus.Blockers(compilation, lambda, token);
             Assert.That(labels, Is.Not.EqualTo(ExactRow), lambda.ToString());
         }
+    }
+
+    [TestCase("public static Expression<Func<(int Key, string Name), int>> M() => row => row.Key;", true)]
+    [TestCase("public static Expression<Func<Row<int>, int>> M() => row => row.Value;", true)]
+    [TestCase("public static Expression<Func<Row<int>, int>> M() => row => row.Count;", true)]
+    [TestCase("public static Expression<Func<Row<int>, int>> M() => row => row.Alias;", true)]
+    [TestCase("public static Expression<Func<Row<int>[], int>> M() => rows => rows[0].Value;", true)]
+    [TestCase("public static Expression<Func<Row<int>, int>> M() => row => row.Mutating;", false)]
+    [TestCase("public static Expression<Func<Row<int>, int>> M() => row => row.VolatileCount;", false)]
+    public void QuotedStructProjectionsRequireSupportedMemberReads(string member, bool exact)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var (compilation, declaration) = Compile(
+            "using System; using System.Linq.Expressions; public static class C { " +
+            "public struct Row<T> { public T Value; public int Count { get; } public T Alias => Value; " +
+            "public volatile int VolatileCount; public int Mutating => VolatileCount++; } " + member + " }"
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var lambda = declaration.DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, token);
+        Assert.That(labels.SequenceEqual(ExactRow), Is.EqualTo(exact), string.Join(", ", labels));
     }
 
     [TestCase("public static Expression<Func<Row, bool>> M() => row => row.NullableCount == null;", "(lowers exactly)")]

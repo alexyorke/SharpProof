@@ -28,9 +28,8 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
     }
 
-    [TestCase("object Target(dynamic x, int i) => x.Read(ref i);")]
     [TestCase("object Target(ref dynamic x) => x;")]
-    public void RuntimeBindingAndByReferenceDynamicParametersRemainUnsupported(string member)
+    public void ByReferenceDynamicParametersRemainUnsupported(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
@@ -1901,6 +1900,32 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
     }
 
+    [TestCase("int Read(ref int n) { decimal? d = 2m; d++; n++; return n; } return Read(ref x);", true)]
+    [TestCase("int Read(out int n) { decimal? d = 2m; d++; n = 1; return n; } return Read(out x);", true)]
+    [TestCase("int Read(in int n) { decimal? d = 2m; d++; return n; } return Read(in x);", true)]
+    [TestCase("int Read(ref int n) { n++; return n; } try { return Read(ref x); } catch { return 0; }", true)]
+    [TestCase("int Read(ref int n) { decimal? d = 2m; d++; n++; return x; } return Read(ref x);", false)]
+    [TestCase("int Read(ref int n) { decimal? d = 2m; d++; n++; return N; } return Read(ref x);", false)]
+    [TestCase("int Other() => N; int Read(ref int n) => n + Other(); return Read(ref x);", false)]
+    [TestCase("int Read(ref int n, ref int m) => n + m; return Read(ref x, ref x);", false)]
+    public async Task OpaqueLocalReferenceCallsRequireAnIndependentFrame(string body, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            "public class B { public int N; public int Run(int x) { " + body + " } }"
+        );
+        var lowered = await LowerMemberAsync(subject);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        }
+    }
+
     [TestCase("int Read() => N; return Read();", true)]
     [TestCase("int Read() => this.N + x; return Read();", true)]
     [TestCase("int Read() => ++N; return Read();", true)]
@@ -2256,7 +2281,11 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("class", "Change(ref shared);", false)]
     [TestCase("class", "Both(ref n, ref n);", false)]
     [TestCase("class", "other.ChangeVirtual(ref n);", false)]
-    [TestCase("struct", "Change(ref n);", false)]
+    [TestCase("struct", "Change(ref n);", true)]
+    [TestCase("struct", "try { Fill(out this.n); } catch { }", true)]
+    [TestCase("struct", "Change(ref other.n);", true)]
+    [TestCase("struct", "Both(ref n, ref n);", false)]
+    [TestCase("struct", "Change(ref shared);", false)]
     public async Task ReferenceArgumentsCheckFieldAndElementStorage(string kind, string statement, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(kind);

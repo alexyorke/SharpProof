@@ -6591,8 +6591,8 @@
       "declarationSha256": "d3d29d6501da6fc833303250c0ce2c500a897bb6ff92875f98a869cb4da412b4",
       "methodName": "ForEach",
       "mode": "effects",
-      "expectedVerdict": "Unknown",
-      "support": "IntentionallyUnsupported"
+      "expectedVerdict": "Refuted",
+      "support": "Supported"
     },
     {
       "id": "OSS0237",

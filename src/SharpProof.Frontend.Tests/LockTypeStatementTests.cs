@@ -13,7 +13,7 @@ public sealed class LockTypeStatementTests
     private static readonly Lazy<ImmutableArray<MetadataReference>> ReferencePack = new(static () =>
     {
         var directory = Directory
-            .GetDirectories("/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref", "9.*")
+            .GetDirectories(DotnetRoot.Path + "/packs/Microsoft.NETCore.App.Ref", "9.*")
             .Order(StringComparer.Ordinal)
             .Last();
         return
