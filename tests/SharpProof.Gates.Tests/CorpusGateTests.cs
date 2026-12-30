@@ -858,12 +858,18 @@ public sealed class CorpusGateTests
         {
             using var cancellation = new CancellationTokenSource();
             var read = OpenSourceCorpusImporter.ReadGitAsync(root, ["status", "--porcelain"], cancellation.Token, executable);
-            for (var attempt = 0; attempt < 100 && !File.Exists(pidPath); attempt++)
+            // The shell creates the file before it writes the process ID, so wait for the whole line.
+            var pidText = string.Empty;
+            for (var attempt = 0; attempt < 100 && !pidText.EndsWith('\n'); attempt++)
             {
                 await Task.Delay(10, TestContext.CurrentContext.CancellationToken);
+                if (File.Exists(pidPath))
+                {
+                    pidText = await File.ReadAllTextAsync(pidPath, TestContext.CurrentContext.CancellationToken);
+                }
             }
-            Assert.That(File.Exists(pidPath), Is.True);
-            processId = int.Parse(await File.ReadAllTextAsync(pidPath, TestContext.CurrentContext.CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
+            Assert.That(pidText, Does.EndWith("\n"));
+            processId = int.Parse(pidText, System.Globalization.CultureInfo.InvariantCulture);
 
             await cancellation.CancelAsync();
             var canceled = false;
