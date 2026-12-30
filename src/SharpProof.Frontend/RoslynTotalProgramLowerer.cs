@@ -189,11 +189,14 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
         // A readonly field of the current class instance is stable across an
         // initializer. Another receiver could be null, and a struct can change.
+        // Reading an element of an entry array cannot trigger another type's
+        // initializer either; the copied local is then an entry value.
         return IsEntryInput(assignment.Value) || guarded && assignment.Value is IFieldReferenceOperation
         {
             Field: { IsStatic: false, IsReadOnly: true, RefKind: RefKind.None },
             Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true }
-        };
+        } || guarded && assignment.Value is IArrayElementReferenceOperation element &&
+            IsEntryInput(element.ArrayReference) && element.Indices.All(static index => IsEntryInput(index));
     }
 
     // On the successful path a null guard only inspects arguments. The
@@ -313,7 +316,12 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             first.Operations.Length == 1 && first.ConditionKind != ControlFlowConditionKind.None &&
             first.BranchValue is IIsNullOperation { Operand: IFlowCaptureReferenceOperation test } &&
             test.Id.Equals(capture.Id) && IsEntryInput(capture.Value) ? capture.Id : null;
-        if (receiver == null && !IsEntryGuard(first, leading) && !IsEntryStringCapture(leading) &&
+        // An instance method can first copy an element of an entry array or a
+        // readonly field of this into a local. Neither read can trigger the
+        // callee type's initializer, so a later this/base call can still take it.
+        var benignStore = !_context.Target.IsStatic && leading is ISimpleAssignmentOperation benign &&
+            IsEntryStore(benign, guarded: true);
+        if (receiver == null && !benignStore && !IsEntryGuard(first, leading) && !IsEntryStringCapture(leading) &&
             leading is not IInvocationOperation { Parent: IExpressionStatementOperation })
         { return []; }
 
@@ -356,6 +364,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                         TargetMethod: { IsAsync: false, MethodKind: MethodKind.Ordinary,
                             ContainingType.TypeKind: TypeKind.Class }
                     } call && _emission?.IsElided(call) == false &&
+                    // After benign stores only a this/base receiver establishes the
+                    // boundary; a parameter receiver keeps the earlier refusal.
+                    (!benignStore || call.Instance is IInstanceReferenceOperation) &&
                     // Only the implementation selected by the receiver can establish
                     // an initialization boundary for the declaring type.
                     (!call.IsVirtual || SymbolEqualityComparer.Default.Equals(call.TargetMethod,
