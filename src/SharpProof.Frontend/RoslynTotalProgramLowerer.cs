@@ -141,12 +141,26 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             if (_context.IsSpecificationOperation(expression) ||
                 _context.Target.MethodKind == MethodKind.Constructor && CSharpOperationSemantics.IsObjectConstructorCall(expression) ||
                 skipNullGuards && operation is IExpressionStatementOperation { Operation: IInvocationOperation guard } && IsEntryNullGuard(guard) ||
-                expression is ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } } localInit &&
-                    IsEntryInput(localInit.Value))
+                expression is ISimpleAssignmentOperation { IsRef: false } assignment && IsEntryStore(assignment, skipNullGuards))
             { continue; }
             return expression;
         }
         return block.BranchValue;
+    }
+
+    private static bool IsEntryStore(ISimpleAssignmentOperation assignment, bool guarded)
+    {
+        if (assignment.Target is not ILocalReferenceOperation { Local.RefKind: RefKind.None } &&
+            !(guarded && assignment.Target is IParameterReferenceOperation { Parameter.RefKind: RefKind.None }))
+        { return false; }
+
+        // A readonly field of the current class instance is stable across an
+        // initializer. Another receiver could be null, and a struct can change.
+        return IsEntryInput(assignment.Value) || guarded && assignment.Value is IFieldReferenceOperation
+        {
+            Field: { IsStatic: false, IsReadOnly: true, RefKind: RefKind.None },
+            Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true }
+        };
     }
 
     // On the successful path a null guard only inspects arguments. The
@@ -199,6 +213,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { return []; }
 
         var prefix = new HashSet<BasicBlock> { graph.Blocks[0] };
+        var pending = new HashSet<BasicBlock> { first };
         var guarded = ImmutableArray.CreateBuilder<IOperation>();
         foreach (var block in graph.Blocks)
         {
@@ -209,7 +224,14 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
             var operation = FirstObservation(block, skipNullGuards: true);
             if (operation == null || IsEntryGuard(block, operation))
-            { prefix.Add(block); }
+            {
+                prefix.Add(block);
+                pending.Remove(block);
+                if (block.FallThroughSuccessor?.Destination is { } next)
+                { pending.Add(next); }
+                if (block.ConditionalSuccessor?.Destination is { } branch)
+                { pending.Add(branch); }
+            }
             else if (operation != leading && LeadingInitialization(operation) is { } candidate)
             {
                 if (candidate is IPropertyReferenceOperation { Property.IsStatic: true } property &&
@@ -218,9 +240,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 else if (candidate is IInvocationOperation
                     {
                         IsVirtual: false,
-                        TargetMethod: { IsStatic: false, IsAsync: false, MethodKind: MethodKind.Ordinary,
+                        TargetMethod: { IsAsync: false, MethodKind: MethodKind.Ordinary,
                             ContainingType.TypeKind: TypeKind.Class }
                     } call && _emission?.IsElided(call) == false &&
+                    // A static call can cover the initializer only once all entry paths have joined.
+                    (!call.TargetMethod.IsStatic || pending.Count == 1 && pending.Contains(block)) &&
                     _calls?.MayRunLeadingCallInitializer(call.TargetMethod.ContainingType) == true)
                 { guarded.Add(call); }
             }
@@ -231,6 +255,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         {
             return block.ConditionKind != ControlFlowConditionKind.None && block.BranchValue == operation &&
                 (IsEntryInput(operation) || operation is IIsNullOperation test && IsEntryInput(test.Operand) ||
+                    operation is IInvocationOperation { Arguments.Length: 1 } call && call.Arguments[0].InConversion.IsIdentity &&
+                        CSharpOperationSemantics.IsStringNullOrEmptyCall(call.TargetMethod) && IsEntryInput(call.Arguments[0].Value) ||
                     operation is IIsPatternOperation pattern &&
                         RoslynTotalExpressionLowerer.NullPatternPolarity(pattern.Pattern) != null && IsEntryInput(pattern.Value));
         }
