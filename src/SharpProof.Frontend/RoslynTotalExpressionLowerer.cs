@@ -1028,7 +1028,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             var owner = capturedRead.Field.ContainingType;
             if (!capturedRead.Field.IsStatic || ShadowCallSkeleton ||
                 CSharpOperationSemantics.IsSupportedFieldRead(capturedRead.Field) ||
-                TypeInitializationFree?.Invoke(owner) == true || IsInitializedOwnType(owner) ||
+                FieldInitializationFree(capturedRead, owner) || IsInitializedOwnType(owner) ||
                 IsInitializedAtEntry(owner))
             { return FieldRead(operation, capturedRead.Field, capturedRead.Instance, block, depth, captured: true); }
             var initializer = TakeUnknownOrLeadingInitializer(owner, capturedRead, includeGuarded: false);
@@ -3362,7 +3362,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (field.IsStatic && !ShadowCallSkeleton && !CSharpOperationSemantics.IsSupportedFieldRead(field) &&
-            TypeInitializationFree?.Invoke(field.ContainingType) != true && !IsInitializedOwnType(field.ContainingType) &&
+            TypeInitializationFree?.Invoke(field.ContainingType) != true &&
+            !(access is IMemberReferenceOperation memberAccess && FieldInitializationFree(memberAccess, field.ContainingType)) &&
+            !IsInitializedOwnType(field.ContainingType) &&
             !IsInitializedAtEntry(field.ContainingType))
         {
             var initializer = TakeUnknownOrLeadingInitializer(field.ContainingType, access, includeGuarded: false);
