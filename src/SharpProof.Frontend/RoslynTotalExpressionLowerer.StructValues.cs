@@ -139,6 +139,29 @@ internal sealed partial class RoslynTotalExpressionLowerer
             Reject(operation, depth) != FrontendAbstention.None)
         { return null; }
         var writeSite = FreshReceiver ? _context.FreshWriteSite(operation) : _context.Site(operation);
+        if (operation is ISimpleAssignmentOperation
+            {
+                IsRef: true, Parent: IExpressionStatementOperation,
+                Target: IFieldReferenceOperation
+                {
+                    Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance },
+                    Field: { IsStatic: false, IsReadOnly: true, RefKind: RefKind.Ref or RefKind.RefReadOnly } refField
+                },
+                Value: IParameterReferenceOperation { Parameter: { ScopedKind: ScopedKind.None } source }
+            } binding &&
+            _context.Target.ContainingType is { IsRefLikeType: true, IsReadOnly: true } owner &&
+            SymbolEqualityComparer.Default.Equals(refField.ContainingType, owner) &&
+            SymbolEqualityComparer.Default.Equals(refField.Type, source.Type) &&
+            _context.OwnsParameter(source) &&
+            (source.RefKind == RefKind.Ref || refField.RefKind == RefKind.RefReadOnly && source.RefKind.IsReadOnlyParameter()))
+        {
+            // A ref field stores the caller's location. Reading the pointee here
+            // would lose aliasing and could dereference a null managed reference.
+            var address = LowerReferenceAddress(binding.Value, block, refField.RefKind == RefKind.RefReadOnly, depth + 1);
+            if (address.Classification.IsExact)
+            { _builder!.Write(address.Continuation, writeSite, IrWriteRegion.Field); }
+            return address;
+        }
         if (operation is ISimpleAssignmentOperation { IsRef: false } simple)
         {
             if (IsUnmodeledStructThis(simple.Target))
