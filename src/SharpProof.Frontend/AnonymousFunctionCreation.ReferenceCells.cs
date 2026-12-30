@@ -135,7 +135,7 @@ internal static partial class AnonymousFunctionCreation
                     !owner.IsAsync && symbol is IParameterSymbol { Type.SpecialType: SpecialType.System_String } parameter &&
                     HasSeparateCaptureAndAssignmentBranches(parameter, original, cancellationToken));
         }
-        return type.IsReferenceType || type.TypeKind == TypeKind.TypeParameter || IsForgettableStruct(type) ||
+        return type.IsReferenceType || type.TypeKind == TypeKind.TypeParameter || IsForgettableCellStruct(type) ||
             type is INamedTypeSymbol { IsValueType: true, IsRefLikeType: false, DeclaringSyntaxReferences.IsEmpty: true } named &&
                 (named.IsReadOnly || named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T);
     }

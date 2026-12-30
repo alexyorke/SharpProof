@@ -25,12 +25,24 @@ internal static partial class AnonymousFunctionCreation
             constrainedMethod.Parameters.All(static parameter => parameter.RefKind == RefKind.None && !parameter.Type.IsRefLikeType &&
                 parameter.Type is not ITypeParameterSymbol { AllowsRefLikeType: true }))
         { return IsSynchronousLambdaUse(use, body); }
-        if (IsForgettableStruct(type))
+        // A synchronous property read on a captured value-type receiver can
+        // mutate the cell through a non-readonly getter. Forgetting the cell
+        // at the callback boundary covers it, as for a constrained call.
+        if (use.Parent is IPropertyReferenceOperation
+            {
+                Property.GetMethod: { RefKind: RefKind.None } getter, Instance: { } propertyInstance
+            } property && ReferenceEquals(propertyInstance, use) &&
+            !getter.ReturnType.IsRefLikeType &&
+            getter.Parameters.All(static parameter => parameter.RefKind == RefKind.None && !parameter.Type.IsRefLikeType) &&
+            (type is ITypeParameterSymbol { AllowsRefLikeType: false } || IsForgettableCellStruct(type)))
+        { return IsSynchronousLambdaUse(use, body); }
+        if (IsForgettableCellStruct(type))
         {
             var target = StructStorageUse(use);
             if (target.Parent is IInvocationOperation { TargetMethod: { IsStatic: false, IsReadOnly: false, RefKind: RefKind.None } method } call &&
                 ReferenceEquals(call.Instance, target) && !method.ReturnType.IsRefLikeType &&
-                SymbolEqualityComparer.Default.Equals(method.ContainingType, target.Type))
+                (SymbolEqualityComparer.Default.Equals(method.ContainingType, target.Type) ||
+                    method.ContainingType.TypeKind == TypeKind.Interface))
             { return IsSynchronousLambdaUse(target, body); }
             return target.Parent is not IArgumentOperation && IsDirectLambdaWrite(target, body);
         }
@@ -81,6 +93,16 @@ internal static partial class AnonymousFunctionCreation
             { return false; }
         }
         return true;
+    }
+
+    internal static bool IsForgettableCellStruct(ITypeSymbol type)
+    {
+        // An unmodeled struct (including a generic instantiation) is stored as
+        // one opaque variable. Forgetting that variable at a callback boundary
+        // covers in-place writes without modeling its fields.
+        return IsForgettableStruct(type) ||
+            type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false } &&
+                !CSharpOperationSemantics.IsModeledStruct(type);
     }
 
     private static IOperation StructStorageUse(IOperation use)
