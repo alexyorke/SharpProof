@@ -385,6 +385,8 @@ internal static partial class AnonymousFunctionCreation
             function = found!;
         }
         HashSet<ISymbol>? queryReferenced = null;
+        var captured = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        HashSet<ISymbol>? counters = null;
         foreach (var operation in function.Descendants())
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -392,7 +394,10 @@ internal static partial class AnonymousFunctionCreation
                 operation is ILocalFunctionOperation { Symbol: { IsStatic: false } localFunction } && !DeclaredWithin(localFunction, symbol) ||
                 operation is IInvocationOperation { TargetMethod: { MethodKind: MethodKind.LocalFunction, IsStatic: false } invokedLocal } &&
                     !DeclaredWithin(invokedLocal, symbol) &&
-                    !LocalFunctionHasNoCaptures(invokedLocal.OriginalDefinition, compilation, ref remaining, cancellationToken) ||
+                    !LocalFunctionHasNoCaptures(invokedLocal.OriginalDefinition, compilation, ref remaining, cancellationToken) &&
+                    (delegateType == null || symbol.IsAsync || isQuery ||
+                        !CaptureAtomicHelper(invokedLocal.OriginalDefinition, owner, compilation, ref remaining, cancellationToken,
+                            captured, counters ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default))) ||
                 operation is IMethodReferenceOperation { Method: { MethodKind: MethodKind.LocalFunction, IsStatic: false } referencedLocal } &&
                     !DeclaredWithin(referencedLocal, symbol) &&
                     !LocalFunctionHasNoCaptures(referencedLocal.OriginalDefinition, compilation, ref remaining, cancellationToken))
@@ -417,7 +422,6 @@ internal static partial class AnonymousFunctionCreation
         // Without captures there is no storage to bind to that frame.
         if (owner == null)
         { return !usesThis && flow.CapturedInside.IsEmpty ? false : null; }
-        var captured = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         bool? primaryDelegateSafe = null;
         foreach (var capture in flow.CapturedInside)
         {
@@ -464,9 +468,9 @@ internal static partial class AnonymousFunctionCreation
                 { return true; }
                 if (variable == null || !captured.Contains(variable) || !WithinFunction(operation, body) || !MayChange(operation, 0))
                 { return false; }
-                if (!WithinAnonymousFunction(operation, body))
-                { return true; }
                 writes = true;
+                if (!WithinAnonymousFunction(operation, body))
+                { return counters?.Contains(variable) != true || !IsAtomicCounterUpdate(operation, compilation); }
                 if (IsScalarLambdaWrite(operation, variable, body))
                 { return false; }
                 if (IsForgettableReferenceLambdaWrite(operation, variable, body))
