@@ -2524,12 +2524,7 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private bool OutsideProtectedRegions()
     {
-        for (var region = _regionGraph == null ? null : _regionSource.EnclosingRegion; region != null; region = region.EnclosingRegion)
-        {
-            if (region.Kind is not (ControlFlowRegionKind.Root or ControlFlowRegionKind.LocalLifetime))
-            { return false; }
-        }
-        return true;
+        return IsUnprotectedRegion(_regionGraph == null ? null : _regionSource.EnclosingRegion);
     }
 
     private bool IsCapturedVariable(IOperation? value, IOperation call)
