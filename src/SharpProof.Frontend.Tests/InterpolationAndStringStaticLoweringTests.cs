@@ -82,14 +82,18 @@ public sealed class InterpolationAndStringStaticLoweringTests
 
     [TestCase("string.Join(((string)((dynamic)a).GetSep(ref a)), a, b)")]
     [TestCase("string.Join(\",\", a, (string)((dynamic)a).GetItem(ref a))")]
-    public async Task StaticStringSpanCollectionCallsPropagateArgumentAbstentions(string expression)
+    public async Task StaticStringSpanCollectionCallsPreserveReferenceArgumentEffects(string expression)
     {
         ArgumentNullException.ThrowIfNull(expression);
 
-        var (invocation, compilation, lowered, _) = await LowerNet10Async(expression);
+        var (invocation, compilation, lowered, factory) = await LowerNet10Async(expression);
 
         Assert.That(CSharpOperationSemantics.ExpandedStringStaticSpanArgument(invocation, compilation), Is.Not.Null);
-        Assert.That(lowered.IsExact, Is.False);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        Assert.That(calls.Take(2).Select(call => factory.GetString(factory.GetMemberInfo(call.Member).Name)),
+            Is.EqualTo(new[] { "opaque-call:dynamic-dispatch", "opaque-call:dynamic-conversion" }));
+        Assert.That(calls.Last().Arguments, Has.Length.EqualTo(3));
     }
 
     [Test]
