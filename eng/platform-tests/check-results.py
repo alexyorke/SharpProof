@@ -22,17 +22,19 @@ problems = []
 if (work / "not-built.txt").exists():
     problems += [f"{name} did not build" for name in (work / "not-built.txt").read_text().split()]
 totals = collections.Counter()
-results = sorted((work / "results").glob("*.trx"))
-for path in results:
+# A project writes one file for each .NET version it tests.
+for path in sorted((work / "results").glob("*/*.trx")):
     root = ElementTree.parse(path).getroot()
     methods = {}
     for test in root.iter(NS + "UnitTest"):
         method = test.find(NS + "TestMethod")
         methods[test.get("id")] = method.get("className").split(",")[0] + "." + method.get("name").split("(")[0]
     if not methods:
-        problems.append(f"{path.stem} ran no tests")
-    if root.find(NS + "ResultSummary").get("outcome") == "Aborted":
-        problems.append(f"{path.stem} stopped before it finished")
+        problems.append(f"{path.parent.name} ran no tests")
+    # The tests that never finished are missing from the file, so only these entries show them.
+    for info in root.iter(NS + "RunInfo"):
+        if info.get("outcome") == "Error":
+            problems.append(f"{path.parent.name} did not finish: {(info.findtext(NS + 'Text') or '').strip()[:600]}")
     for result in root.iter(NS + "UnitTestResult"):
         outcome, name = result.get("outcome"), methods[result.get("testId")]
         if outcome != "Failed":
@@ -45,8 +47,9 @@ for path in results:
             message = (result.findtext(f"{NS}Output/{NS}ErrorInfo/{NS}Message") or "").strip()
             problems.append(f"{name}: {result.get('testName')}\n      {message[:600]}")
 
-if len(results) != 16:
-    problems.append(f"expected results from 16 test projects, found {len(results)}")
+projects = {path.parent.name for path in (work / "results").glob("*/*.trx")}
+if len(projects) != 16:
+    problems.append(f"expected results from 16 test projects, found {len(projects)}: {', '.join(sorted(projects))}")
 print(f"{rid}: " + ", ".join(f"{count} {kind}" for kind, count in sorted(totals.items())))
 for name in sorted(name for name, count in known.items() if not count):
     print(f"  no longer fails, so remove it from known-failures.txt: {name}")

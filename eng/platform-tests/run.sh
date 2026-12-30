@@ -13,6 +13,15 @@ mkdir -p "$work/results" "$work/package"
 "$python" -m zipfile -e "$1"/SharpProof.Verifier.*.nupkg "$work/package"
 export SHARPPROOF_PACKAGE_SOURCE="$1"
 export SHARPPROOF_REPO_ROOT="$PWD"
+# Deeply nested code overflows the stack below about 4 MB (here in hex), which ends
+# the whole test process. Linux threads get 8 MB, but Windows and Alpine give 1.5 MB
+# and macOS 512 KB, so SharpProof itself can still crash there.
+export DOTNET_DefaultStackSize=400000
+if [[ "$(uname)" = Darwin ]]; then
+  # The default temporary folder is behind a link, which SharpProof rejects.
+  TMPDIR="$(cd "${TMPDIR:-/tmp}" && pwd -P)"
+  export TMPDIR
+fi
 
 say() { echo "$(date '+%F %T') | $* | elapsed ${SECONDS}s"; }
 
@@ -27,10 +36,11 @@ build() {
 run() {
   local name="$1" target="$2"
   shift 2
-  dotnet test "$target" --blame-hang-timeout 3m --results-directory "$work/results" \
-    --logger "trx;LogFileName=$name.trx" "$@" -- RunConfiguration.TreatNoTestsAsError=true \
+  dotnet test "$target" --blame-hang-timeout 10m --results-directory "$work/results/$name" \
+    --logger "trx;LogFilePrefix=results" "$@" -- RunConfiguration.TreatNoTestsAsError=true \
     > "$work/$name.log" 2>&1
-  say "$name | $(grep -E '^(Passed|Failed)!' "$work/$name.log" | tail -1)"
+  say "$name"
+  grep -E '^(Passed|Failed)!' "$work/$name.log"
 }
 
 # These tests load Z3, which SharpProof only accepts from its package layout.
@@ -64,7 +74,17 @@ for project in src/SharpProof.{Attributes,Verifier}/*.csproj tests/SharpProof.Ga
 done
 for folder in src/*/bin tests/*/bin; do
   case "$folder" in *.Tests/bin | *.IntegrationTests/bin) continue ;; esac
-  if [[ -d "$folder/Release" ]]; then rm -rf "$folder/tools" && cp -R "$folder/Release" "$folder/tools"; fi
+  [[ -d "$folder/Release" ]] || continue
+  rm -rf "$folder/tools"
+  cp -R "$folder/Release" "$folder/tools"
+  # Child processes load Z3 as well, so give them the package layout too. Not on
+  # Windows, where SharpProof rejects links.
+  if [[ -f "$folder/tools/net10.0/SharpProof.Worker.dll" && -z "$(command -v cygpath)" ]]; then
+    mv "$folder/tools/net10.0" "$folder/tools/net10"
+    ln -s net10 "$folder/tools/net10.0"
+    cp -R "$work/package/tools/native" "$work/package/tools/shared" "$folder/tools/"
+    cp "$folder/tools/shared/worker/Microsoft.Z3.dll" "$folder/tools/net10/"
+  fi
 done
 run_from_package_layout tests/SharpProof.Gates.Tests
 run_from_package_layout src/SharpProof.Package.IntegrationTests

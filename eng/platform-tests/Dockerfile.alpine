@@ -1,7 +1,7 @@
 # The .NET SDKs the tests use, on Alpine (musl) Linux.
-FROM mcr.microsoft.com/dotnet/sdk:8.0-alpine AS dotnet8
-FROM mcr.microsoft.com/dotnet/sdk:9.0-alpine AS dotnet9
-FROM mcr.microsoft.com/dotnet/sdk:10.0-alpine
+FROM mcr.microsoft.com/dotnet/sdk:8.0.428-alpine3.24 AS dotnet8
+FROM mcr.microsoft.com/dotnet/sdk:9.0.321-alpine3.24 AS dotnet9
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405-alpine3.24
 
 RUN apk add --no-cache bash git python3 \
     && git config --system --add safe.directory '*' \
