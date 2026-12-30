@@ -1337,13 +1337,11 @@ public sealed class StaticFieldLoweringTests
     [TestCase("int Target() { System.Console.WriteLine(); return StructCache<int>.Value + StructCache<string>.Value; }", true, false)]
     [TestCase("int Target() { System.Console.WriteLine(); return StructCache<int>.Mutable++; }", true)]
     [TestCase("int Target() { System.Console.WriteLine(); return BeforeInitStaticStruct.Seed; }", true)]
-    [TestCase("int Target(bool flag) => flag ? BeforeInitStaticStruct.Seed : 0;", true)]
     [TestCase("int Target() { try { return BeforeInitStaticStruct.Seed; } catch { return -1; } }", true)]
     [TestCase("void Target() { Cache<int>.Direct = System.Environment.ProcessorCount; }", true)]
     [TestCase("void Target() { Cache<int>.Custom = System.Environment.ProcessorCount; }", true)]
     [TestCase("BoxArg Target() => new BoxArg { Number = BeforeFieldInit.Value };", true)]
     [TestCase("int Target() => System.Environment.TickCount + Cache<int>.Value;", true)]
-    [TestCase("int Target(bool flag) => flag ? BeforeFieldInit.Value : 0;", true)]
     [TestCase("int Target() { return ExplicitInit.Value; }", false)]
     [TestCase("int Target() { try { return BeforeFieldInit.Value; } catch { return -1; } }", true)]
     public void BeforeFieldInitAndDisallowedUnknownInitializerCrossTypeReadsStayRefused(string members, bool admitUnknownInitializers, bool effectsComplete = true)
