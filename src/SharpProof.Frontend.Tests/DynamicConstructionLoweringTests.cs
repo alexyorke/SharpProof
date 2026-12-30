@@ -41,6 +41,7 @@ public sealed class DynamicConstructionLoweringTests
     [TestCase("C Target(dynamic d) => new(d) { X = 1 };", 1)]
     [TestCase("C Target(dynamic d, bool test) => new C(d) { X = test ? 1 : 2 };", 1)]
     [TestCase("C Target(dynamic d, int i) { try { return new C(d) { X = 10 / i }; } catch (System.Exception) { return null; } }", 1)]
+    [TestCase("C Target(dynamic d, int i) => new C(d) { X = d.Read(ref i) };", 1)]
     public void ConstructionWithAnInitializerLowersBothStages(string member, int expectedStores)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -137,12 +138,21 @@ public sealed class DynamicConstructionLoweringTests
         Assert.That(result.IsExact, Is.False);
     }
 
+    [Test]
+    public void ReferenceWritesInAnArgumentPrecedeDynamicConstruction()
+    {
+        using var subject = TypedProgramSubject.Create("Template Target(dynamic d, int i) => new Template(null, d.Get(ref i));" + Template);
+        var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var calls = result.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>();
+        Assert.That(calls.Select(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name)),
+            Is.EqualTo(new[] { "opaque-call:dynamic-dispatch", "opaque-call:dynamic-construction" }));
+    }
+
     [TestCase("Template Target(dynamic data) => new Template(null, data);", false)]
     [TestCase("C Target(dynamic d) => new C(d) { X = 1 }; public class C { public C(object d) { } public int X; }", false)]
     [TestCase("C Target(dynamic d, int i) => new C(d, ref i); public class C { public C(object d, ref int i) { } }", true)]
-    [TestCase("C Target(dynamic d, int i) => new C(d) { X = d.Read(ref i) }; public class C { public C(object d) { } public int X; }", true)]
     [TestCase("C Target(dynamic d, int i) => new C(d, ref i) { X = 1 }; public class C { public C(object d, ref int i) { } public int X; }", true)]
-    [TestCase("Template Target(dynamic d, int i) => new Template(null, d.Get(ref i));", true)]
     public void RejectedConstructionDoesNotSkipOutputWritesOrUnsupportedArguments(string member, bool opaque)
     {
         ArgumentNullException.ThrowIfNull(member);
