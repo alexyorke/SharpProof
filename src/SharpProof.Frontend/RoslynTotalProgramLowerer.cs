@@ -679,7 +679,24 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             if (!compilation.ContainsSyntaxTree(syntax.SyntaxTree))
             { return false; }
             var model = Host.CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree);
-            var value = SingleExpression(model.GetOperation(syntax, _cancellationToken));
+            var body = model.GetOperation(syntax, _cancellationToken);
+            var value = SingleExpression(body);
+            if (method.IsStatic && method.IsGenericMethod)
+            {
+                // Only the normal return reaches later calls. A failed guard
+                // must throw before it can observe another source of state.
+                if (body is IMethodBodyOperation { BlockBody.Operations: { Length: 2 } operations } &&
+                    operations[0] is IConditionalOperation { WhenFalse: null } guard && IsEntryInput(guard.Condition) &&
+                    IsInitializerGuardThrow(guard.WhenTrue) && operations[1] is IReturnOperation result)
+                { value = result.ReturnedValue; }
+                else if (value is IConditionalOperation branch && IsEntryInput(branch.Condition))
+                {
+                    if (IsInitializerGuardThrow(branch.WhenTrue))
+                    { value = branch.WhenFalse; }
+                    else if (IsInitializerGuardThrow(branch.WhenFalse))
+                    { value = branch.WhenTrue; }
+                }
+            }
             return ReadsOwnStorage(value) ||
                 value is IConditionalOperation conditional && EntryInput(conditional.Condition) &&
                     ReadsOwnStorage(conditional.WhenTrue) && ReadsOwnStorage(conditional.WhenFalse);
@@ -722,6 +739,20 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true }
                 };
         }
+    }
+
+    private static bool IsInitializerGuardThrow(IOperation? branch)
+    {
+        if (branch is IBlockOperation { Operations.Length: 1 } block)
+        { branch = block.Operations[0]; }
+        if (branch is IConversionOperation { IsImplicit: true, OperatorMethod: null, Operand: IThrowOperation thrown })
+        { branch = thrown; }
+        if (branch is not IThrowOperation { Exception: { } exception })
+        { return false; }
+        if (exception is IConversionOperation { IsImplicit: true, OperatorMethod: null, Conversion.IsReference: true } conversion)
+        { exception = conversion.Operand; }
+        return exception is IObjectCreationOperation creation && CSharpOperationSemantics.IsCoreExceptionCreation(creation) &&
+            creation.Arguments.All(static argument => IsEntryInput(argument.Value));
     }
 
     private int _constructionInitializers;
