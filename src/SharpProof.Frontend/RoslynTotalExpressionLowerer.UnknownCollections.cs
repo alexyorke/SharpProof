@@ -34,6 +34,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
             block = lowered.Continuation;
             values.Add(Capture(element, lowered).Value);
         }
+        for (var index = 0; index < prefixLength; index++)
+        {
+            if (collection.Elements[index] is ISpreadOperation { Operand.Type.IsReferenceType: true } spread)
+            { block = CheckReceiver(spread.Operand, values[index], block); }
+        }
         if (shape is UnknownCollectionShape.Compiler or UnknownCollectionShape.Class)
         { _builder!.Allocate(block, _context.Site(collection), type, target, CompilerCollectionLength(collection, block)); }
         if (shape == UnknownCollectionShape.Class)

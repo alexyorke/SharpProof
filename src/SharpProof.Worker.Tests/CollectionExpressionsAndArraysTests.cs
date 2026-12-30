@@ -54,6 +54,8 @@ public sealed class CollectionExpressionsAndArraysTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("[DoesNotThrow] public static int[] M(int[] x) { Contract.Requires(x == null); return [..x, x.Length]; }")]
+    [TestCase("[DoesNotThrow] public static List<int> M(int[] x) { Contract.Requires(x == null); return [..x, x.Length]; }")]
     [TestCase("[DoesNotThrow] public static byte[] M(long n) { Contract.Requires(n == -1L); return new byte[n]; }")]
     [TestCase("[DoesNotThrow] public static byte[] M() => new byte[3000000000L];")]
     [TestCase("[DoesNotThrow] public static byte[] M() => new byte[3000000000u];")]
