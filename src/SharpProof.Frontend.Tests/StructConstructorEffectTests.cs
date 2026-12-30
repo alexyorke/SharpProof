@@ -108,6 +108,85 @@ public sealed class StructConstructorEffectTests
         Assert.That(Lower(new IrFactory(), constructor, graph!, opaqueCalls: false).IsExact, Is.False);
     }
 
+    [TestCase("ref readonly Cell", "ref readonly Cell")]
+    [TestCase("in Cell", "ref readonly Cell")]
+    [TestCase("ref int", "ref int")]
+    [TestCase("ref int", "ref readonly int")]
+    public async Task RefFieldInitializationStoresTheAddressWithoutReadingThePointee(string parameter, string field)
+    {
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", $$"""
+            public struct Cell { public int[] Data; }
+            public readonly ref struct Holder
+            {
+                private readonly {{field}} slot;
+                public Holder({{parameter}} source) { slot = ref source; }
+            }
+            """);
+        var (constructor, graph) = await ConstructorGraph(subject, "Holder");
+        var lowered = Lower(subject.Factory, constructor, graph!, opaqueCalls: true, admitsReferences: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var write = instructions.OfType<IrWriteInstruction>().Single();
+        Assert.That(write.Region, Is.EqualTo(IrWriteRegion.Field));
+        Assert.That(write.IsFieldStore, Is.False);
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        Assert.That(instructions.OfType<IrThrowInstruction>(), Is.Empty);
+    }
+
+    [Test]
+    public async Task AChainedConstructorForwardsTheNullAddressWithoutDereferencingIt()
+    {
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", """
+            public readonly ref struct Holder
+            {
+                private readonly ref readonly int slot;
+                private readonly ref int other;
+                public Holder(ref readonly int source)
+                    : this(in source, ref System.Runtime.CompilerServices.Unsafe.NullRef<int>()) { }
+                private Holder(ref readonly int source, ref int second)
+                {
+                    slot = ref source;
+                    other = ref second;
+                }
+            }
+            """);
+        var (constructor, graph) = await ConstructorGraph(subject, "Holder");
+        var lowered = Lower(subject.Factory, constructor, graph!, opaqueCalls: true, admitsReferences: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name), Does.Contain("Holder"));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(Lower(new IrFactory(), constructor, graph!, opaqueCalls: false, admitsReferences: true).IsExact, Is.False);
+    }
+
+    [Test]
+    public async Task ASourceNullRefWithAnObservableBodyCannotBeElided()
+    {
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", """
+            public static class Unsafe
+            {
+                static int storage;
+                public static ref int NullRef<T>() { storage++; return ref storage; }
+            }
+            public readonly ref struct Holder
+            {
+                private readonly ref readonly int slot;
+                private readonly ref int other;
+                public Holder(ref readonly int source) : this(in source, ref Unsafe.NullRef<int>()) { }
+                private Holder(ref readonly int source, ref int second)
+                {
+                    slot = ref source;
+                    other = ref second;
+                }
+            }
+            """);
+        var (constructor, graph) = await ConstructorGraph(subject, "Holder");
+        var lowered = Lower(subject.Factory, constructor, graph!, opaqueCalls: true, admitsReferences: true);
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
     private static async Task<(IMethodSymbol, ControlFlowGraph?)> ConstructorGraph(TypedProgramSubject subject, string name)
     {
         var token = TestContext.CurrentContext.CancellationToken;
@@ -118,9 +197,19 @@ public sealed class StructConstructorEffectTests
         return (constructor, SourceBodyGraphs.CreateGraph(syntax, constructor, model, token));
     }
 
-    private static FrontendProgramLoweringResult Lower(IrFactory factory, IMethodSymbol constructor, ControlFlowGraph graph, bool opaqueCalls)
+    private static FrontendProgramLoweringResult Lower(
+        IrFactory factory,
+        IMethodSymbol constructor,
+        ControlFlowGraph graph,
+        bool opaqueCalls,
+        bool admitsReferences = false
+    )
     {
-        var context = new TotalLoweringContext(factory, constructor) { AdmitsUnknownInitializerCalls = opaqueCalls };
+        var context = new TotalLoweringContext(factory, constructor)
+        {
+            AdmitsUnknownInitializerCalls = opaqueCalls,
+            AdmitsReferenceParameters = admitsReferences
+        };
         context.ModelReceiver();
         return RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null,
             TestContext.CurrentContext.CancellationToken, opaqueCalls: opaqueCalls);
