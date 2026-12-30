@@ -861,9 +861,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return immutableStatic; }
         if (depth < 256 && !ShadowCallSkeleton &&
             operation is IPropertyReferenceOperation { Property.IsStatic: true, Arguments.Length: 0 } initializedProperty &&
-            BodyGetterField(initializedProperty) == null &&
-            CSharpOperationSemantics.GetterField(initializedProperty.Property,
-                admits: CSharpOperationSemantics.IsStaticFieldReadAfterInitialization) is { } initializedBacking &&
+            InitializedGetterField(initializedProperty) is { } initializedBacking &&
             TryReadInitializedField(initializedProperty, initializedBacking, block, depth) is { } propertyValue)
         { return propertyValue; }
         if (depth < 256 && operation is IPropertyReferenceOperation { Instance: IUtf8StringOperation literal } literalRead &&
@@ -991,7 +989,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver } &&
             _implicitReceiver is { } activeImplicitReceiver)
         { return new(activeImplicitReceiver, block, FrontendSubsetClassification.Exact); }
-        if (depth < 256 && InRootConstructionInitializer?.Invoke() == true &&
+        if (depth < 256 && (_inClosedExtensionReceiver || InRootConstructionInitializer?.Invoke() == true) &&
             operation is ICoalesceOperation { ValueConversion.MethodSymbol: null } coalesce &&
             coalesce.Value.Type?.IsReferenceType == true && coalesce.WhenNull.Type?.IsReferenceType == true &&
             CSharpOperationSemantics.IsReferenceDomain(coalesce.Type))
@@ -1708,8 +1706,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         ImmutableArray<(int Ordinal, IrVarId? Local)> validatedReferences = default, bool sourceAccessor = false,
         bool allowReferenceReturn = false)
     {
+        if (!AllowOpaqueCalls)
+        { return null; }
         var dispatched = method.IsVirtual || method.IsAbstract || method.IsOverride || method.ContainingType.TypeKind == TypeKind.Interface;
-        var recordClone = IsRecordClone(method);
+        var unknownCall = dispatched || sourceAccessor || IsSynthesizedRecordCall(method);
         var copiedRefReturn = assigned == null && (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
             method.ContainingType.TypeKind is TypeKind.Class or TypeKind.Interface &&
             !method.ReturnType.IsRefLikeType && IsValueCopyUse(operation);
@@ -1719,7 +1719,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             SymbolEqualityComparer.Default.Equals(propertyReference.Property.GetMethod, method) &&
             !IsAdmittedSpanElement(propertyReference) && !IsAdmittedSpanEnumeratorCurrent(propertyReference) &&
             IsByRefPropertyValueUse(propertyReference, method.ReturnsByRefReadonly);
-        if (!AllowOpaqueCalls || !method.DeclaringSyntaxReferences.IsEmpty && !dispatched && !sourceAccessor && !recordClone ||
+        if (!method.DeclaringSyntaxReferences.IsEmpty && !unknownCall ||
             method.MethodKind == MethodKind.Constructor &&
                 SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _context.Target.ContainingAssembly) ||
             IsSharpProofApi(method.ContainingNamespace) ||
@@ -1793,7 +1793,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             receiver = validatedReferences.IsDefault && !sourceAccessor ? lowered.Value : Pin(instance, lowered.Value, lowered.Continuation);
             block = lowered.Continuation;
         }
-        var preconditions = dispatched || sourceAccessor || recordClone || !outputs.IsEmpty ? null : MetadataCallee?.Invoke(method);
+        var preconditions = unknownCall || !outputs.IsEmpty ? null : MetadataCallee?.Invoke(method);
         var values = ImmutableArray.CreateBuilder<IrTerm>(arguments.Length + (assigned != null ? 1 : 0));
         values.Count = arguments.Length + (assigned != null ? 1 : 0);
         var ordered = OrderOpaqueArguments(arguments);
@@ -1852,15 +1852,26 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var boxesObjectReceiver = instance != null && method.ContainingType.SpecialType == SpecialType.System_Object &&
             (structSelfCall || instance.Type?.IsValueType == true);
         var call = EmitOpaqueCall(operation, method, loweredValues, block, assigned != null ? loweredValues[loweredValues.Length - 1] : null,
-            (dispatched || sourceAccessor || recordClone || boxesObjectReceiver ? null : OpaqueEffects?.Invoke(method)) ?? IrOpaqueCallEffects.All);
+            (unknownCall || boxesObjectReceiver ? null : OpaqueEffects?.Invoke(method)) ?? IrOpaqueCallEffects.All);
         ForgetOutputs(operation, call.Continuation, outputs);
         return call;
     }
 
-    private bool IsRecordClone(IMethodSymbol method)
+    private bool IsSynthesizedRecordCall(IMethodSymbol method)
     {
-        if (!method.IsImplicitlyDeclared || method.Name != "<Clone>$" || !method.Parameters.IsEmpty ||
-            method.ContainingType is not { TypeKind: TypeKind.Class, IsRecord: true } owner)
+        if (!method.IsImplicitlyDeclared || method.ContainingType is not { IsRecord: true } owner)
+        { return false; }
+        if (owner.TypeKind == TypeKind.Struct)
+        {
+            // Roslyn attaches the record declaration to Equals(T), but there is no source body.
+            // EqualityComparer<T>.Default can execute user code, so retain the full call effects.
+            return method is { MethodKind: MethodKind.Ordinary, IsReadOnly: true, Name: nameof(object.Equals),
+                ReturnType.SpecialType: SpecialType.System_Boolean, Parameters.Length: 1 } &&
+                method.Parameters[0].RefKind == RefKind.None &&
+                SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, owner) &&
+                (IsInitializedOwnType(owner) || TypeInitializationFree?.Invoke(owner) == true);
+        }
+        if (owner.TypeKind != TypeKind.Class || method.Name != "<Clone>$" || !method.Parameters.IsEmpty)
         { return false; }
         for (var type = owner; type is { IsRecord: true }; type = type.BaseType)
         {
@@ -2877,12 +2888,22 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return ApplyRule(operation, CSharpOperationSemantics.FieldRead(_factory, _factory.Variable(value), receiver), block);
     }
 
-    private (IFieldReferenceOperation Read, IMethodSymbol Initializer, IrVarId Ready, HashSet<IOperation> Observations)? _deferredField;
+    private (IMemberReferenceOperation Read, IMethodSymbol Initializer, IrVarId Ready, HashSet<IOperation> Observations)? _deferredField;
 
-    internal void PlanFieldInitialization(IFieldReferenceOperation read, HashSet<IOperation> observations, IrBlockId entry)
+    internal void PlanFieldInitialization(IMemberReferenceOperation read, HashSet<IOperation> observations, IrBlockId entry)
     {
-        var owner = read.Field.ContainingType;
-        if (!IsValueUse(read) || IsInitializedOwnType(owner) || TypeInitializationFree?.Invoke(owner) == true ||
+        var field = read switch
+        {
+            IFieldReferenceOperation { Field.ContainingType.TypeKind: TypeKind.Class } direct
+                when CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(direct.Field) => direct.Field,
+            IPropertyReferenceOperation { Property.ContainingType.TypeKind: TypeKind.Struct, Arguments.IsEmpty: true } property
+                when CanReadInitializedProperty(property.Property) => InitializedGetterField(property),
+            _ => null
+        };
+        if (field == null || !IsValueUse(read))
+        { return; }
+        var owner = field.ContainingType;
+        if (IsInitializedOwnType(owner) || TypeInitializationFree?.Invoke(owner) == true ||
             Calls?.TryTakeLeadingInitializer(owner) is not { } initializer)
         { return; }
         var ready = _context.Temporary(_factory.BooleanType);
@@ -2911,6 +2932,19 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return done;
     }
 
+    private IFieldSymbol? InitializedGetterField(IPropertyReferenceOperation property)
+    {
+        return BodyGetterField(property) == null
+            ? CSharpOperationSemantics.GetterField(property.Property, admits: CSharpOperationSemantics.IsStaticFieldReadAfterInitialization)
+            : null;
+    }
+
+    private static bool CanReadInitializedProperty(IPropertySymbol property)
+    {
+        return property.RefKind == RefKind.None && !property.IsExtern && property.GetAttributes().IsEmpty &&
+            property.GetMethod is { } getter && getter.GetAttributes().IsEmpty;
+    }
+
     // A getter known to return just its field shares the field's initialization
     // boundary. Leave explicit type constructors to the source getter path,
     // which also handles the getter's own contracts.
@@ -2920,9 +2954,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var owner = field.ContainingType;
         if (TypeInitializationFree?.Invoke(owner) == true || IsInitializedOwnType(owner))
         { return FieldRead(operation, field, null, block, depth); }
-        if (operation is IPropertyReferenceOperation { Property: var property } &&
-            (property.RefKind != RefKind.None || property.IsExtern || !property.GetAttributes().IsEmpty ||
-                property.GetMethod is not { } getter || !getter.GetAttributes().IsEmpty))
+        if (operation is IPropertyReferenceOperation { Property: var property } && !CanReadInitializedProperty(property))
         { return null; }
         if (SymbolEqualityComparer.Default.Equals(owner, _initializedAtEntry))
         { return FieldRead(operation, field, null, block, depth); }
