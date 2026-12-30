@@ -173,11 +173,14 @@ public sealed class DynamicConstructionLoweringTests
 
     [TestCase("new C(value)")]
     [TestCase("new C(value) { X = 1 }")]
+    [TestCase("new C(value, ref n)")]
+    [TestCase("new C(value, ref n) { X = 1 }")]
     public void AllConstructorCandidatesMustBeFreeOfUncheckedPreconditions(string expression)
     {
         ArgumentNullException.ThrowIfNull(expression);
         using var subject = TypedProgramSubject.Create(
-            "C Target(dynamic value) => " + expression + "; public class C { public C(object value) { } public C(int value) { } public int X; }");
+            "C Target(dynamic value, int n) => " + expression + "; public class C { public C(object value) { } " +
+            "public C(int value) { } public C(object value, ref int n) { } public int X; }");
         var result = RoslynProgramLowering.LowerCandidate(
             subject.Graph, subject.Context, static _ => false, null, TestContext.CurrentContext.CancellationToken, null, opaqueCalls: true);
         Assert.That(result.IsExact, Is.False);
@@ -196,8 +199,9 @@ public sealed class DynamicConstructionLoweringTests
 
     [TestCase("Template Target(dynamic data) => new Template(null, data);", false)]
     [TestCase("C Target(dynamic d) => new C(d) { X = 1 }; public class C { public C(object d) { } public int X; }", false)]
-    [TestCase("C Target(dynamic d, int i) => new C(d, ref i); public class C { public C(object d, ref int i) { } }", true)]
-    [TestCase("C Target(dynamic d, int i) => new C(d, ref i) { X = 1 }; public class C { public C(object d, ref int i) { } public int X; }", true)]
+    [TestCase("C Target(dynamic d, int i) => new C(d, ref i); public class C { public C(object d, ref int i) { } }", false)]
+    [TestCase("C Target(dynamic d, int[] a) { ref int x = ref a[0]; return new C(d, ref x); } public class C { public C(object d, ref int x) { } }", true)]
+    [TestCase("C Target(dynamic d, int i) { System.Action f = () => i++; return new C(d, out i); } public class C { public C(object d, out int x) { x = 1; } }", true)]
     public void RejectedConstructionDoesNotSkipOutputWritesOrUnsupportedArguments(string member, bool opaque)
     {
         ArgumentNullException.ThrowIfNull(member);
