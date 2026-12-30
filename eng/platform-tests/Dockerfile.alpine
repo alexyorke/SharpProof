@@ -1,0 +1,20 @@
+# The .NET SDKs the tests use, on Alpine (musl) Linux.
+FROM mcr.microsoft.com/dotnet/sdk:8.0.428-alpine3.24 AS dotnet8
+FROM mcr.microsoft.com/dotnet/sdk:9.0.321-alpine3.24 AS dotnet9
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405-alpine3.24
+
+RUN apk add --no-cache bash git python3 \
+    && git config --system --add safe.directory '*' \
+    && adduser -D -u 1001 tester
+
+COPY --from=dotnet8 /usr/share/dotnet/sdk /usr/share/dotnet/sdk
+COPY --from=dotnet8 /usr/share/dotnet/shared /usr/share/dotnet/shared
+COPY --from=dotnet8 /usr/share/dotnet/packs /usr/share/dotnet/packs
+COPY --from=dotnet9 /usr/share/dotnet/sdk /usr/share/dotnet/sdk
+COPY --from=dotnet9 /usr/share/dotnet/shared /usr/share/dotnet/shared
+COPY --from=dotnet9 /usr/share/dotnet/packs /usr/share/dotnet/packs
+
+# The file permission tests need a user that is not root; 1001 owns the
+# checkout on GitHub's runners.
+USER tester
+WORKDIR /workspace

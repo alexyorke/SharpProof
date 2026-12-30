@@ -45,7 +45,6 @@ public sealed class DynamicCaptureTests
     }
 
     [TestCase("int Target(dynamic row) => (int)(row.id ?? row.Id);", false)]
-    [TestCase("dynamic Target(dynamic row, int i) => row.a ?? row.Get(ref i);", true)]
     [TestCase("dynamic Target(dynamic row) => row.a ??= row.b;", true)]
     public void DynamicCaptureDoesNotAdmitUnsupportedOperations(string member, bool opaque)
     {

@@ -142,7 +142,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         EmitRootExceptionalExit(_regionExceptionalExit, structural, graph.OriginalOperation);
         var leading = LeadingOperation(graph);
         _leadingAwaitedCall = _context.Target.IsAsync ? LeadingAwaitedCall(leading) : null;
-        _leadingRefCall = LeadingBeforeFieldInitRefCall(graph);
+        _leadingRefCall = LeadingBeforeFieldInitRefCall(leading);
         _expressions = new(_context, _builder, _regionExceptionalExit)
         {
             ElementAliasLocals = aliases,
@@ -190,7 +190,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         _regionSource = graph.Blocks[0];
         var continuation = LowerRootConstructionInitializers(entry, graph.OriginalOperation);
         _builder.Goto(continuation, structural, _blocks[graph.Blocks[0]]);
-        EmitAsyncEntry(_blocks[graph.Blocks[0]], graph.OriginalOperation);
+        _blocks[graph.Blocks[0]] = EmitAsyncEntry(_blocks[graph.Blocks[0]], graph.OriginalOperation);
         var localInitialization = _regionLocals.Count == 0 ? default : RegionLocalInitialization();
         foreach (var source in graph.Blocks)
         {
