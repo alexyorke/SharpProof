@@ -452,8 +452,9 @@ internal static partial class CSharpOperationSemantics
         } && IsFrameworkSymbol(type);
     }
 
-    private static bool IsFrameworkSymbol(ISymbol symbol)
+    internal static bool IsFrameworkSymbol(ISymbol symbol)
     {
+        symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
         if (!symbol.DeclaringSyntaxReferences.IsEmpty)
         { return false; }
         var identity = symbol.ContainingAssembly.Identity;
