@@ -31,33 +31,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 !CSharpOperationSemantics.IsScalar(property.Type) ||
                 _factory.GetTypeInfo(_context.Type(property.Type)).Kind is not (IrTypeKind.Integer or IrTypeKind.Boolean)))
         { return null; }
-        var receiver = target.Instance;
-        var held = false;
-        if (property.IsStatic)
-        {
-            if (receiver != null)
-            { return null; }
-        }
-        else if (IsImplicitThis(receiver))
-        {
-            if (!_context.Target.ContainingType.IsReferenceType)
-            { return null; }
-        }
-        else if (receiver is null or IInstanceReferenceOperation || receiver.Type is not { IsReferenceType: true })
-        { return null; }
-        else
-        { held = true; }
         if (RootBody?.Invoke() == false)
+        { return null; }
+        var receiver = target.Instance;
+        if (!TryPinPropertyReceiver(target, captured == null, ref block, out var held, out var pinFailure))
         { return null; }
         try
         {
-            if (captured == null && held)
-            {
-                var pinned = PinStoreReceiver(receiver!, block);
-                if (!pinned.Classification.IsExact)
-                { return Approximate(operation, pinned.Continuation, pinned.Classification.Abstention); }
-                block = pinned.Continuation;
-            }
+            if (pinFailure != null)
+            { return Approximate(operation, pinFailure.Value.Continuation, pinFailure.Value.Classification.Abstention); }
             if (captured == null && PinIndexerArguments(operation, target.Arguments, ref block, depth) is { } failed)
             { return failed; }
             // A branching RHS has already evaluated the receiver, arguments and getter.
@@ -135,25 +117,60 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
     }
 
+    // Shared receiver discipline for property read-modify-write and captured
+    // property stores, for instance and static properties alike: a static
+    // property has no receiver to pin, an implicit `this` receiver needs a
+    // reference-type target, and any other receiver must be a reference-type
+    // place whose value is pinned before the getter or right-hand side can
+    // replace it. Returns false when the receiver shape is not admissible;
+    // a failed pin is reported through `failure` for the caller to abstain
+    // with its own operation. `held` follows the pin attempt so callers can
+    // release the pinned operand exactly as before.
+    private bool TryPinPropertyReceiver(IPropertyReferenceOperation target, bool pin, ref IrBlockId block,
+        out bool held, out TotalBodyValue? failure)
+    {
+        held = false;
+        failure = null;
+        var receiver = target.Instance;
+        if (target.Property.IsStatic)
+        {
+            return receiver == null;
+        }
+        if (IsImplicitThis(receiver))
+        {
+            return _context.Target.ContainingType.IsReferenceType;
+        }
+        if (receiver is null or IInstanceReferenceOperation || receiver.Type is not { IsReferenceType: true })
+        {
+            return false;
+        }
+        held = true;
+        if (!pin)
+        {
+            return true;
+        }
+        var pinned = PinStoreReceiver(receiver, block);
+        if (!pinned.Classification.IsExact)
+        {
+            failure = pinned;
+            return true;
+        }
+        block = pinned.Continuation;
+        return true;
+    }
+
     internal TotalBodyValue? PinPropertyStoreTarget(IPropertyReferenceOperation target, IrBlockId block, bool readValue = false)
     {
         target = RepositoryParameterGuard.NotNull(target, nameof(target));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var receiver = target.Instance;
-        var self = IsImplicitThis(receiver);
-        if (!AllowOpaqueCalls && !readValue || receiver == null ||
+        if (!AllowOpaqueCalls && !readValue ||
             target.Property is not { IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false, SetMethod: not null } ||
-            !readValue && target.Arguments.IsEmpty || !HasPlainArguments(target.Arguments) ||
-            (self ? !_context.Target.ContainingType.IsReferenceType
-                : receiver is IInstanceReferenceOperation || receiver.Type is not { IsReferenceType: true }))
+            !readValue && target.Arguments.IsEmpty || !HasPlainArguments(target.Arguments))
         { return null; }
-        if (!self)
-        {
-            var pinned = PinStoreReceiver(receiver, block);
-            if (!pinned.Classification.IsExact)
-            { return pinned; }
-            block = pinned.Continuation;
-        }
+        if (!TryPinPropertyReceiver(target, pin: true, ref block, out _, out var pinFailure))
+        { return null; }
+        if (pinFailure != null)
+        { return pinFailure; }
         if (PinIndexerArguments(target, target.Arguments, ref block, 0) is { } failure)
         { return failure; }
         return readValue ? LowerBodyValue(target, block, 1)
