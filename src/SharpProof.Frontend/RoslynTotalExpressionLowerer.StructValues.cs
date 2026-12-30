@@ -357,8 +357,27 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? ModeledStructPlaceStore(ISimpleAssignmentOperation assignment, IFieldSymbol leafField,
         IOperation? leafInstance, IrBlockId block, int depth)
     {
-        if (Reject(assignment, depth) != FrontendAbstention.None ||
-            !TryParseStructFieldPlace(leafField, leafInstance, out var chain))
+        if (Reject(assignment, depth) != FrontendAbstention.None)
+        { return null; }
+        if (leafInstance is IFlowCaptureReferenceOperation capture && IsStructPlaceLeafField(leafField))
+        {
+            // The struct value was captured by an object creation (for example
+            // `new Point { X = 1 }`): replace the leaf in the captured value
+            // and assign the replaced struct back to the capture variable.
+            var field = BoundField(leafField);
+            var containing = (INamedTypeSymbol)field.ContainingType;
+            var storage = _context.Capture(capture.Id, containing);
+            var capturedRight = LowerBodyValue(assignment.Value, block, depth + 1);
+            if (!capturedRight.Classification.IsExact)
+            { return capturedRight; }
+            var capturedCurrent = _context.BridgeValue(_factory.Variable(storage), _context.Type(containing));
+            var capturedReplaced = ReplaceStructFieldValue(assignment, containing, field, capturedRight.Value, capturedCurrent, capturedRight.Continuation);
+            var assigned = _builder!.Assign(capturedRight.Continuation, _context.Site(assignment), storage,
+                _context.BridgeValue(capturedReplaced, _factory.GetVariableInfo(storage).Type));
+            _builder.Write(capturedRight.Continuation, assigned.Operation, IrWriteRegion.Local);
+            return new(capturedRight.Value, capturedRight.Continuation, FrontendSubsetClassification.Exact);
+        }
+        if (!TryParseStructFieldPlace(leafField, leafInstance, out var chain))
         { return null; }
         if (!TryLowerStructPlaceOwner(assignment, chain[chain.Count - 1].Instance, block, depth, out var owner, out var current, out var failure))
         { return failure; }
@@ -423,17 +442,24 @@ internal sealed partial class RoslynTotalExpressionLowerer
             : new(next.Value, current, FrontendSubsetClassification.Exact);
     }
 
+    private bool IsStructPlaceLeafField(IFieldSymbol field)
+    {
+        field = BoundField(field);
+        return field is not { IsStatic: true, IsReadOnly: true, IsVolatile: true, IsFixedSizeBuffer: true } &&
+            field.RefKind == RefKind.None && field.ContainingType is INamedTypeSymbol &&
+            CSharpOperationSemantics.IsMutableModeledStruct(field.ContainingType) &&
+            HasModeledFieldStorage(field) && FieldMember(field) != null &&
+            SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, _context.Target.ContainingAssembly) &&
+            CanReplaceStructField((INamedTypeSymbol)field.ContainingType);
+    }
+
     private bool TryParseStructFieldPlace(IFieldSymbol leafField, IOperation? leafInstance,
         out List<(IFieldSymbol Field, IOperation? Instance)> chain)
     {
         chain = [];
-        leafField = BoundField(leafField);
-        if (leafField is { IsStatic: true, IsReadOnly: true, IsVolatile: true, IsFixedSizeBuffer: true } ||
-            leafField.RefKind != RefKind.None || leafInstance == null ||
-            !CSharpOperationSemantics.IsMutableModeledStruct(leafField.ContainingType) ||
-            !HasModeledFieldStorage(leafField) || FieldMember(leafField) == null ||
-            !SymbolEqualityComparer.Default.Equals(leafField.ContainingAssembly, _context.Target.ContainingAssembly))
+        if (leafInstance == null || !IsStructPlaceLeafField(leafField))
         { return false; }
+        leafField = BoundField(leafField);
         chain.Add((leafField, leafInstance));
         while (chain[chain.Count - 1].Instance is IFieldReferenceOperation inner)
         {
