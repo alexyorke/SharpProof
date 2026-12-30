@@ -111,7 +111,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     private bool AdmitReferenceArray(IOperation array)
     {
         if (RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
-            CSharpOperationSemantics.IsNestedVector(array.Type) && !_context.SupportsNestedVector(array))
+            CSharpOperationSemantics.IsAdmittedArray(array.Type) && !_context.SupportsArray(array))
         { return false; }
         var parent = array.Parent;
         while (parent is IConversionOperation)
@@ -451,9 +451,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         if (depth < 256 && operation is IArrayCreationOperation arrayCreation &&
             (CSharpOperationSemantics.IsSupportedArrayCreation(arrayCreation) ||
-                arrayCreation is { Initializer: null, DimensionSizes.Length: 1 } &&
+                arrayCreation is { Initializer: null, DimensionSizes.Length: 1, Type: IArrayTypeSymbol { IsSZArray: true } } &&
                 CSharpOperationSemantics.IsSupportedArrayDimensionType(arrayCreation.DimensionSizes[0].Type) &&
-                _context.SupportsNestedVector(arrayCreation)))
+                _context.SupportsArray(arrayCreation)))
         { return LowerArrayCreation(operation, arrayCreation, block, depth); }
         if (depth < 256 && operation is IArrayCreationOperation initializedMatrix &&
             CSharpOperationSemantics.IsSupportedRectangularArrayInitializer(initializedMatrix,
@@ -462,7 +462,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IArrayCreationOperation
             {
                 Type: IArrayTypeSymbol { Rank: > 1 } matrix, Initializer: null
-            } rectangular && rectangular.DimensionSizes.Length == matrix.Rank && CSharpOperationSemantics.IsReferenceDomain(matrix) &&
+            } rectangular && rectangular.DimensionSizes.Length == matrix.Rank &&
+            (CSharpOperationSemantics.IsReferenceDomain(matrix) || _context.AcceptsAdmittedArray(matrix)) &&
             CSharpOperationSemantics.TryGetRectangularArrayElementWidth(matrix.ElementType, out var bytesPerElement) &&
             rectangular.DimensionSizes.All(static size => CSharpOperationSemantics.IsSupportedArrayDimensionType(size.Type)))
         { return LowerRectangularArrayCreation(rectangular, block, depth, bytesPerElement); }
@@ -602,7 +603,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             {
                 IsImplicit: true, IsTryCast: false, OperatorMethod: null,
                 Operand: ILiteralOperation { ConstantValue: { HasValue: true, Value: null } }
-            } && _context.SupportsNestedVector(operation))
+            } && _context.SupportsArray(operation))
         { return new(_factory.Null(_context.Type(operation.Type)), block, FrontendSubsetClassification.Exact); }
         if (depth < 256 && operation is IConversionOperation
             {
@@ -1649,9 +1650,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _context.Target.ContainingAssembly) ||
             IsSharpProofApi(method.ContainingNamespace) ||
             !allowReferenceReturn && !copiedRefReturn && !byRefPropertyRead && (method.ReturnsByRef || method.ReturnsByRefReadonly) || method.IsStatic != (instance == null) ||
-            instance != null && !CSharpOperationSemantics.IsValueDomain(instance.Type) ||
+            instance != null && !CSharpOperationSemantics.IsValueDomain(instance.Type) &&
+                !(instance.Type is IArrayTypeSymbol { IsSZArray: false } && CSharpOperationSemantics.IsAdmittedArray(instance.Type)) ||
             !method.ReturnsVoid && method.ReturnType.TypeKind != TypeKind.Dynamic && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
-                !(operation is IInvocationOperation or IPropertyReferenceOperation && _context.SupportsNestedVector(operation)) ||
+                !(operation is IInvocationOperation or IPropertyReferenceOperation && _context.SupportsArray(operation)) ||
             assigned != null && !CSharpOperationSemantics.IsValueDomain(assigned.Type) &&
                 assigned.Type?.TypeKind != TypeKind.Dynamic && !CSharpOperationSemantics.IsNestedVector(assigned.Type))
         { return null; }
@@ -1912,7 +1914,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return null; }
         var value = CSharpOperationSemantics.OpaqueArgument(argument.Value);
         // Passing a nested sequence to an unknown callee can expose its rows.
-        if (!allowNestedVector && CSharpOperationSemantics.IsNestedVector(value.Type))
+        if (!allowNestedVector && CSharpOperationSemantics.IsAdmittedArray(value.Type))
         { return null; }
         if (value is IConversionOperation { OperatorMethod: null, IsTryCast: false, Operand: ICollectionExpressionOperation converted } conversion &&
             !conversion.Conversion.IsUserDefined && SymbolEqualityComparer.Default.Equals(conversion.Type, converted.Type))
@@ -3852,7 +3854,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return FrontendAbstention.UnsupportedOperationKind; }
         var type = operation is ISimpleAssignmentOperation { Type: null } untyped ? untyped.Target.Type : operation.Type;
         return CSharpOperationSemantics.IsValueDomain(type) ||
-            operation is IParameterReferenceOperation input && CSharpOperationSemantics.IsJaggedArrayInput(input.Parameter) ||
+            operation is IParameterReferenceOperation input && _context.IsAdmittedArrayParameter(input.Parameter) ||
+            operation is ISimpleAssignmentOperation { IsRef: false, Target: IParameterReferenceOperation arrayTarget } &&
+                _context.IsWritableArrayReference(arrayTarget.Parameter) ||
             operation is IFieldReferenceOperation field &&
                 (CSharpOperationSemantics.IsNestedVectorField(field.Field) ||
                     field.Field.IsStatic && !field.Field.IsVolatile &&
@@ -3867,7 +3871,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 CSharpOperationSemantics.IsNestedVector(type) ||
             operation is ISimpleAssignmentOperation { IsRef: false, Target: IParameterReferenceOperation nestedParameter } &&
                 CSharpOperationSemantics.IsJaggedArrayInput(nestedParameter.Parameter) ||
-            operation is IFlowCaptureReferenceOperation && _context.SupportsNestedVector(operation) ||
+            operation is IFlowCaptureReferenceOperation && _context.SupportsArray(operation) ||
+            operation is IConversionOperation { OperatorMethod: null, IsTryCast: false, Conversion.IsIdentity: true } &&
+                _context.AcceptsAdmittedArray(type) ||
             (operation is IDefaultValueOperation || IsDefaultLiteral(operation)) &&
                 (AllowOpaqueCalls && type?.TypeKind == TypeKind.Dynamic || _context.SupportsNestedVector(operation)) ||
             (CSharpOperationSemantics.IsNestedVector(type) || CSharpOperationSemantics.IsMixedArrayType(type)) &&
@@ -3920,7 +3926,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (pattern is IDiscardPatternOperation)
         { return _factory.Boolean(true); }
 
-        if ((CSharpOperationSemantics.IsReferenceDomain(input) || CSharpOperationSemantics.IsNestedVector(input) ||
+        if ((CSharpOperationSemantics.IsReferenceDomain(input) || CSharpOperationSemantics.IsAdmittedArray(input) ||
                 CSharpOperationSemantics.IsMixedArrayType(input) || input.TypeKind == TypeKind.Dynamic ||
                 CSharpOperationSemantics.IsPointerType(input)) &&
             pattern is IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: null } })

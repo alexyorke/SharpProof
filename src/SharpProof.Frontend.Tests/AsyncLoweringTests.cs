@@ -213,9 +213,22 @@ public sealed class AsyncLoweringTests
         }
     }
 
+    [TestCase("async System.Threading.Tasks.Task<byte[][][]> Target() => null;")]
+    [TestCase("async System.Threading.Tasks.Task<int[,][]> Target() => null;")]
+    [TestCase("async System.Threading.Tasks.Task<int[][,]> Target() => null;")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic[]> Target() => null;")]
+    public void AsyncExtendedArrayResultsLowerToObjectStorage(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static item => item.Reason)));
+    }
+
     [TestCase("async System.Threading.Tasks.Task<byte> Target(System.Threading.Tasks.Task<byte[][]> task) => (await task)[0][0];")]
     [TestCase("async System.Threading.Tasks.Task<int> Target(System.Threading.Tasks.Task<byte[][]> task) { var rows = await task; return rows.Length; }")]
-    [TestCase("async System.Threading.Tasks.Task<byte[][][]> Target() => null;")]
     [TestCase("async System.Threading.Tasks.Task<byte[]> Target(System.Collections.Generic.List<byte[]> rows) => rows.ToArray()[0];")]
     public void JaggedResultsDoNotOpenNestedAccess(string member)
     {
@@ -1094,15 +1107,13 @@ public sealed class AsyncLoweringTests
 
     [TestCase(
         "public interface IReader { System.Threading.Tasks.Task<byte[][]> ReadAsync(); } public sealed class Reader : IReader { async System.Threading.Tasks.Task<byte[][]> IReader.ReadAsync() { await System.Threading.Tasks.Task.CompletedTask; return null!; } }",
-        "Reader",
-        true
+        "Reader"
     )]
     [TestCase(
         "public interface IReader { System.Threading.Tasks.Task<byte[][][]> ReadAsync(); } public sealed class Reader : IReader { async System.Threading.Tasks.Task<byte[][][]> IReader.ReadAsync() { await System.Threading.Tasks.Task.CompletedTask; return null!; } }",
-        "Reader",
-        false
+        "Reader"
     )]
-    public async Task ExplicitInterfaceAsyncJaggedResultsFollowTheTwoDimensionalBoundary(string source, string typeName, bool admitted)
+    public async Task ExplicitInterfaceAsyncExtendedJaggedResultsAreAdmitted(string source, string typeName)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(typeName);
@@ -1117,11 +1128,7 @@ public sealed class AsyncLoweringTests
         var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAsync = true };
         context.ModelReceiver();
 
-        Assert.That(context.HasScalarSignature, Is.EqualTo(admitted));
-        if (!admitted)
-        {
-            return;
-        }
+        Assert.That(context.HasScalarSignature, Is.True);
 
         var declaration = await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(token);
         var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);

@@ -1460,11 +1460,11 @@ public sealed class UnexpandedSourceCalleeTests
     }
 
     [TestCase("double[][,]? grid = null", "", "int n = 0; Run(n++); return n == 1;", "Proven")]
-    [TestCase("double[][,]? grid = null", "", "return Run(1) == 1;", "Unknown")]
+    [TestCase("double[][,]? grid = null", "", "return Run(1) == 1;", "Proven")]
     [TestCase("double[][,]? grid = null", "", "N = 0; Run(1); return N == 0;", "Unknown")]
-    [TestCase("double[][,]? grid = null", "Contract.Requires(n > 0);", "Run(0); return true;", "Unknown")]
+    [TestCase("double[][,]? grid = null", "Contract.Requires(n > 0);", "Run(0); return true;", "Proven")]
     [TestCase("int[,]? grid = null", "", "N = 0; Run(1); return N == 0;", "Unknown")]
-    [TestCase("double[][,]? grid = null", "Contract.Requires(grid == null);", "Run(1); return true;", "Unknown")]
+    [TestCase("double[][,]? grid = null", "Contract.Requires(grid == null);", "Run(1); return true;", "Proven")]
     public async Task OmittingAnOptionalArrayOutsideTheValueDomainPreservesAllEffects(
         string optional,
         string contract,

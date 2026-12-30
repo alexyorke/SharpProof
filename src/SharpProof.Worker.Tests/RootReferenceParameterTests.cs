@@ -65,6 +65,14 @@ public sealed class RootReferenceParameterTests
     [TestCase("[DoesNotThrow] public static void M(out Cell x) { x = default; }")]
     [TestCase("[DoesNotThrow] public static void M(out dynamic x) { x = null; }")]
     [TestCase("[DoesNotThrow] public static object M(out dynamic x, object value) { x = value; return x; }")]
+    [TestCase("[DoesNotThrow] public static void M(out int[][] x) { x = null; }")]
+    [TestCase("[DoesNotThrow] public static void M(out int[][] x, int[][] value) { x = value; }")]
+    [TestCase("[DoesNotThrow] public static int M(ref int[][] x) { x = new int[2][]; return x.Length; }")]
+    [TestCase("[DoesNotThrow] public static int M(in int[][] x) => x != null ? x.Length : 0;")]
+    [TestCase("[DoesNotThrow] public static void M(out int[][][] x) { x = []; }")]
+    [TestCase("[DoesNotThrow] public static void M(ref int[,][] x, int[,][] value) { x = value; }")]
+    [TestCase("[DoesNotThrow] public static void M(out dynamic[] x) { x = []; }")]
+    [TestCase("[DoesNotThrow] public static int[][] M(ref int x) { x = 1; return new int[x][]; }")]
     [TestCase("[DoesNotThrow] public static void M(out Cell x, Cell y) { x = y; }")]
     [TestCase("[DoesNotThrow] public static int M(out Cell x) { x = default; return 1 / (x.Number + 1); }")]
     [TestCase("[DoesNotThrow] public static int M(int v, out Cell x) { x = new Cell(v); return v; }")]
@@ -146,6 +154,11 @@ public sealed class RootReferenceParameterTests
     [TestCase("[DoesNotThrow] public static int M(out Cell x, System.Action a) { x = new Cell(1); a(); return 1 / x.Number; }")]
     [TestCase("[EnforcePure] public static void M(out Cell x) { x = default; }")]
     [TestCase("[EnforcePure] public static void M(out dynamic x, object value) { x = value; }")]
+    [TestCase("[EnforcePure] public static void M(out int[][] x) { x = null; }")]
+    [TestCase("[EnforcePure] public static void M(ref int[][] x, int[][] other) { x = other; }")]
+    [TestCase("[EnforcePure] public static void M(out int[][][] x) { x = null; }")]
+    [TestCase("[EnforcePure] public static void M(out dynamic[] x) { x = null; }")]
+    [TestCase("[DoesNotThrow] public static int M(ref int[][] a, out int[][] b) { a = new int[1][]; b = null; return a.Length; }")]
     [TestCase("[DoesNotThrow] public static int M(ref object other, out dynamic x) { other = new object(); x = null; return other.GetHashCode(); }")]
     [TestCase("[EnforcePure] public static void M(int v, out Cell x) { S.TryCell(v, out x); }")]
     public async Task ModeledOutStoresAreNotProven(string member)
@@ -156,6 +169,43 @@ public sealed class RootReferenceParameterTests
 
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
         Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedCallable), "the member must lower");
+    }
+
+    // Every member here can throw when the caller passes overlapping storage.
+    [TestCase("[DoesNotThrow] public static int[][] M(ref int x, int[][] rows) { if (rows == null || rows.Length != 1 || rows[0] == null || rows[0].Length != 1) return null; x = 1; rows[0][0] = 0; var d = 1 / x; return rows; }")]
+    [TestCase("[DoesNotThrow] public static int[][] M(ref int x, int[] row) { if (row == null || row.Length != 1) return null; x = 1; row[0] = 0; var d = 1 / x; return new int[1][]; }")]
+    [TestCase("[DoesNotThrow] public static int[][] M(ref int[] row, int[][] rows) { row = new int[1]; if (rows != null && rows.Length == 1) rows[0] = null; var n = row.Length; return rows; }")]
+    [TestCase("[DoesNotThrow] public static int[][] M(ref int[] row, int[][] rows) { if (rows == null || rows.Length != 1) return null; rows[0] = new int[1]; row = null; var n = rows[0].Length; return rows; }")]
+    [TestCase("[DoesNotThrow] public static int[][] M(ref int[][] a, ref int[][] b) { a = new int[1][]; b = null; var n = a.Length; return null; }")]
+    [TestCase("[DoesNotThrow] public static int[][] M(out int[][] a, out int[][] b) { a = new int[1][]; b = null; var n = a.Length; return null; }")]
+    [TestCase("[DoesNotThrow] public static int[][] M(in int[][] a, ref int[][] b) { if (a == null) return null; b = null; var n = a.Length; return null; }")]
+    [TestCase("[DoesNotThrow] public static int[][] M(ref int[][] a, int[][][] cube) { a = new int[1][]; if (cube != null && cube.Length == 1) cube[0] = null; var n = a.Length; return null; }")]
+    [TestCase("[DoesNotThrow] public static int[][,] M(ref int[,] a, int[][,] grids) { a = new int[1, 1]; if (grids != null && grids.Length == 1) grids[0] = null; var n = a.Length; return grids; }")]
+    [TestCase("[DoesNotThrow] public static int[][] M(out int[][] alias) { var rows = new int[1][]; alias = rows; alias[0] = new int[1]; var d = 1 / (rows[0] == null ? 1 : 0); return rows; }")]
+    [TestCase("[DoesNotThrow] public static dynamic[] M(ref dynamic[] a, ref object[] b) { a = new dynamic[1]; b = null; var n = a.Length; return null; }")]
+    [TestCase("[DoesNotThrow] public static int[][] M(ref object a, dynamic[] values) { a = \"x\"; if (values != null && values.Length == 1) values[0] = null; var n = a.GetHashCode(); return null; }")]
+    [TestCase("[DoesNotThrow] public static int[][] M(ref int[][] a, System.Action act) { a = new int[1][]; act(); var n = a.Length; return null; }")]
+    public async Task OverlappingArrayStorageIsNotProven(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var result = await ResultAsync(member);
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("[DoesNotThrow] public static int[][] M(ref int x, int[][] rows) { x = 1; var d = 1 / x; return rows; }")]
+    [TestCase("[DoesNotThrow] public static int[][] M(ref int[] row, int[][] rows) { row = new int[1]; var n = row.Length; return rows; }")]
+    [TestCase("[DoesNotThrow] public static int[][] M(ref int[][] a, ref int[][] b) { b = null; a = new int[1][]; var n = a.Length; return a; }")]
+    [TestCase("[DoesNotThrow] public static int[][] M(out int[][] alias) { var rows = new int[1][]; alias = rows; var n = rows.Length + alias.Length; return rows; }")]
+    [TestCase("[DoesNotThrow] public static dynamic[] M(ref dynamic[] a, ref object[] b) { b = null; a = new dynamic[1]; var n = a.Length; return a; }")]
+    public async Task ArrayResultsAlongsideReferenceParametersAreProven(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var result = await ResultAsync(member);
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [TestCase("[DoesNotThrow] public static void M(out Cell x) { x = default; x.Number = 1; }")]

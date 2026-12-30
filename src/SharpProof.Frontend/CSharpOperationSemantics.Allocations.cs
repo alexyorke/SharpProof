@@ -112,7 +112,7 @@ internal static partial class CSharpOperationSemantics
 
     private static bool IsReferenceElementArray(IArrayTypeSymbol array, ImmutableArray<IOperation> elements)
     {
-        return IsVectorValue(array) && (IsReferenceDomain(array.ElementType) || array.ElementType is IArrayTypeSymbol) &&
+        return IsVectorValue(array) && (IsReferenceDomain(array.ElementType) || IsAdmittedArray(array.ElementType)) &&
             elements.All(element => element is not ISpreadOperation &&
                 (SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType) ||
                     element.Type == null && element.ConstantValue is { HasValue: true, Value: null }));
