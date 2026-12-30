@@ -2457,6 +2457,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             constructor.Parameters.Any(parameter => parameter.RefKind != RefKind.None && parameter.Ordinal != condition?.Parameter?.Ordinal &&
                 (references.IsDefaultOrEmpty || !allowSource && !parameter.RefKind.IsReadOnlyParameter())))
         { return null; }
+        var deferAllocation = !allowSource && constructor.IsImplicitlyDeclared && !constructor.ContainingType.DeclaringSyntaxReferences.IsEmpty;
+        // The opaque constructor includes an explicit static constructor at
+        // the allocation site. A beforefieldinit initializer may run earlier,
+        // so the fallback needs the same leading boundary as a static read.
+        if (deferAllocation && type.IsReferenceType && Calls is { } calls &&
+            constructor.ContainingType.StaticConstructors.Any(static ctor => ctor.IsImplicitlyDeclared) &&
+            !calls.HasNoTypeInitialization(constructor.ContainingType) &&
+            (creation != LeadingInitialization || calls.TryTakeLeadingInitializer(constructor.ContainingType) == null))
+        { return null; }
         var hasExpandedArray = false;
         var invalidArgument = false;
         foreach (var argument in creation.Arguments)
@@ -2520,7 +2529,6 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             ByParameter(constructor, creation.Arguments, values.ToImmutable(), assigned: false) is { } byParameter)
         { MetadataPreconditions!(creation, preconditions, byParameter, block); }
         var valueSnapshot = values.ToImmutable();
-        var deferAllocation = !allowSource && constructor.IsImplicitlyDeclared && !constructor.ContainingType.DeclaringSyntaxReferences.IsEmpty;
         var created = deferAllocation || opaqueResult
             ? new TotalBodyValue(_factory.Boolean(true), block, FrontendSubsetClassification.Exact)
             : AllocateValue(creation, block);
