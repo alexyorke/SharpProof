@@ -819,19 +819,24 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             // The address of a field chain rooted in an own struct value (a
             // local, parameter or this storage) likewise reads no contents
             // and cannot fault: every step past the root is a struct field.
-            if (IsOwnStructFieldAddress(value, parameter.RefKind))
+            if (OwnStructFieldAddressRoot(value, parameter.RefKind) != OwnStorageKind.None)
             { continue; }
             return false;
         }
         return true;
     }
 
-    private static bool IsOwnStructFieldAddress(IOperation value, RefKind refKind)
+    private enum OwnStorageKind { None, Local, Parameter, This }
+
+    // Classifies the root of a field chain rooted in own struct storage:
+    // every step past the root is a struct field, so taking the address
+    // reads no contents and cannot fault.
+    private static OwnStorageKind OwnStructFieldAddressRoot(IOperation value, RefKind refKind)
     {
         while (value is IParenthesizedOperation parenthesized)
         { value = parenthesized.Operand; }
         if (value is not IFieldReferenceOperation fieldReference)
-        { return false; }
+        { return OwnStorageKind.None; }
         var outermost = true;
         while (fieldReference is IFieldReferenceOperation reference)
         {
@@ -839,15 +844,15 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             var instance = reference.Instance;
             if (field.IsStatic || field.RefKind != RefKind.None || field.IsFixedSizeBuffer || field.IsVolatile ||
                 instance == null)
-            { return false; }
+            { return OwnStorageKind.None; }
             var isInnermost = instance is not IFieldReferenceOperation;
             if (isInnermost
                 ? field.ContainingType.TypeKind != TypeKind.Struct &&
                     instance is not IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
                 : field.ContainingType.TypeKind != TypeKind.Struct)
-            { return false; }
+            { return OwnStorageKind.None; }
             if (outermost && refKind is RefKind.Ref or RefKind.Out && field.IsReadOnly)
-            { return false; }
+            { return OwnStorageKind.None; }
             outermost = false;
             if (instance is not IFieldReferenceOperation next)
             {
@@ -855,22 +860,30 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 // whose innermost field was just checked above.
                 return instance switch
                 {
-                    ILocalReferenceOperation { Local.RefKind: RefKind.None } => instance.Type?.IsValueType == true,
-                    IParameterReferenceOperation => instance.Type?.IsValueType == true,
-                    IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } => true,
-                    _ => false
+                    ILocalReferenceOperation { Local.RefKind: RefKind.None } =>
+                        instance.Type?.IsValueType == true ? OwnStorageKind.Local : OwnStorageKind.None,
+                    IParameterReferenceOperation =>
+                        instance.Type?.IsValueType == true ? OwnStorageKind.Parameter : OwnStorageKind.None,
+                    IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } =>
+                        OwnStorageKind.This,
+                    _ => OwnStorageKind.None
                 };
             }
             fieldReference = next;
         }
-        return false;
+        return OwnStorageKind.None;
     }
 
-    private static bool IsThisRootedFieldChain(IOperation value)
+    // The storage operation at the head of a struct field chain: steps
+    // through field references whose owner is a struct value.
+    private static IOperation StructFieldChainRoot(IOperation value, bool requirePlainField)
     {
-        while (value is IFieldReferenceOperation { Instance: { } instance })
-        { value = instance; }
-        return value is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance };
+        var root = value;
+        while (root is IFieldReferenceOperation { Field.IsStatic: false, Instance: { } owner } reference &&
+            (!requirePlainField || reference.Field.RefKind == RefKind.None) &&
+            owner.Type?.TypeKind == TypeKind.Struct)
+        { root = owner; }
+        return root;
     }
 
     private static bool IsLeadingBeforeFieldInitRefOperator(IOperation operation)
