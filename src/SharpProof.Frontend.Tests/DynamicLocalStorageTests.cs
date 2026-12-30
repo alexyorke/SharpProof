@@ -54,6 +54,10 @@ public sealed class DynamicLocalStorageTests
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member);
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+        var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var calls = result.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>();
+        Assert.That(calls.Select(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name)),
+            Is.EqualTo(new[] { "opaque-call:dynamic-dispatch", "opaque-call:dynamic-get" }));
     }
 }

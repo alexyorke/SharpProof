@@ -305,6 +305,33 @@ public sealed class CapturedStorageLoweringTests
         Assert.That(writes.Select(static write => write.Operation), Is.SupersetOf(calls.Select(static call => call.Operation)));
     }
 
+    [TestCase(
+        "var i = keys.FindIndex(other => value.CompareTo(other) == 0); if (i >= 0) return i; "
+            + "i = keys.FindLastIndex(other => value.CompareTo(other) > 0); return keys.IndexOf(value, i + 1);"
+    )]
+    [TestCase(
+        "var i = keys.FindLastIndex(delegate(T other) { return value.CompareTo(other) > 0; }); "
+            + "keys.Insert(i + 1, value); return i;"
+    )]
+    public void AConstrainedReceiverIsForgottenAtCallbackBoundaries(string body)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target<T>(T value, System.Collections.Generic.List<T> keys) where T : System.IComparable<T> { " + body + " }"
+        );
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var current = subject.Context.Parameters[0].Current;
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var calls = instructions.OfType<IrCallInstruction>().Where(call =>
+            subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name).Contains("Find", StringComparison.Ordinal));
+        var writes = instructions.OfType<IrAssignInstruction>()
+            .Where(assign => assign.Target == current && assign.Value is IrVariableTerm source
+                && subject.Factory.GetString(subject.Factory.GetVariableInfo(source.Variable).Name)
+                    .StartsWith("reference-alias:", StringComparison.Ordinal));
+        Assert.That(calls, Is.Not.Empty);
+        Assert.That(writes.Select(static assign => assign.Operation), Is.SupersetOf(calls.Select(static call => call.Operation)));
+    }
+
     [Test]
     public async Task CoalescingCapturedTypeParameterInExpressionTreeLowers()
     {

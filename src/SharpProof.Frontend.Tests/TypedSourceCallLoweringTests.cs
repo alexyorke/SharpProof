@@ -28,9 +28,8 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
     }
 
-    [TestCase("object Target(dynamic x, int i) => x.Read(ref i);")]
     [TestCase("object Target(ref dynamic x) => x;")]
-    public void RuntimeBindingAndByReferenceDynamicParametersRemainUnsupported(string member)
+    public void ByReferenceDynamicParametersRemainUnsupported(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
@@ -975,6 +974,64 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
+    [TestCase("readonly record struct Pair(System.Type First, System.Type Second);")]
+    [TestCase("record struct Pair(int Value);")]
+    [TestCase("record struct Pair { public int Value; }")]
+    public void SynthesizedRecordStructEqualityRetainsUnknownEffects(string declaration)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+
+        using var subject = TypedProgramSubject.Create("bool Target(Pair a, Pair b) => a.Equals(b);", "public " + declaration);
+        var lowered = LowerClaim(subject);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
+    [Test]
+    public async Task RecordStructInstanceCanCompareNestedRecordFields()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            "public readonly record struct Pair(System.Type First, System.Type Second); "
+                + "public readonly record struct B(Pair Left, Pair Right) { "
+                + "public bool Run(B other) => Left.Equals(other.Left) && Right.Equals(other.Right); }"
+        );
+
+        var lowered = await LowerMemberAsync(subject, admission: static _ => true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        Assert.That(calls, Has.Length.EqualTo(2));
+        Assert.That(calls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+    }
+
+    [Test]
+    public void UserDefinedRecordStructEqualityStillUsesItsSourceBody()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "bool Target(Pair a, Pair b) => a.Equals(b);",
+            "public readonly record struct Pair(int Value) { public bool Equals(Pair other) => Value == other.Value; }"
+        );
+
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+    }
+
+    [Test]
+    public void SynthesizedRecordStructEqualityRequiresSafeTypeInitialization()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "bool Target(Pair a, Pair b) => a.Equals(b);",
+            "public readonly record struct Pair(int Value) { static Pair() { System.Console.WriteLine(); } }"
+        );
+
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     [TestCase("s.Read(1)")]
     [TestCase("s.Computed")]
     [TestCase("s[1]")]
@@ -1087,7 +1144,11 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("int Target(scoped S s) => s.Read();", "public readonly ref struct S { public int Read() => 1; }")]
     [TestCase("int Target() { S s = default; return s.Read(); }", "public readonly ref struct S { public int Read() => 1; }")]
-    [TestCase("int Target() { S s = default; return s.Value; }", "public readonly ref struct S { public int Value => 1; }")]
+    [TestCase("int Target() { S s = default; return s.Value; }", "public ref struct S { public int N; public int Value => ++N; }")]
+    [TestCase("int Target() { S s = default; return s.Value; }", "public readonly ref struct S { public readonly ref int N; public int Value => ++N; }")]
+    [TestCase("int Target() { S s = default; return s.Value; }", "public readonly ref struct S { public readonly System.Span<int> Data; public int Value => Data[0]; }")]
+    [TestCase("int Target() { S s = default; return s.Values.Length; }", "public readonly ref struct S { public System.Span<int> Values => default; }")]
+    [TestCase("int Target() { S s = default; return s.Value; }", "public readonly ref struct S { static int counter; public ref readonly int Value => ref counter; }")]
     [TestCase(
         "int Target(ref int x) { S s = default; return Helper(s, ref x); } static int Helper(S s, ref int x) => s.Read();",
         "public readonly ref struct S { public int Read() => 1; }"
@@ -1147,6 +1208,15 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Not.Empty);
     }
 
+    [TestCase("int Target() { S s = default; return s.Value; }", "public readonly ref struct S { public int Value => 1; }")]
+    [TestCase("int Target() { S s = default; return s.Value; }", "public readonly ref struct S { public int N { get; } public int Value => N; }")]
+    [TestCase("int Target() { S s = default; return s.IsEmpty ? 0 : 1; }", "public readonly ref struct S { public readonly int N; public bool IsEmpty => N == 0; }")]
+    [TestCase("int Target(scoped S s) => s.Value;", "public readonly ref struct S { public int N { get; } public int Value => N + 1; }")]
+    [TestCase("int Target() => default(S).Value;", "public readonly ref struct S { public int Value => 1; }")]
+    [TestCase("int Target() => new S().Value;", "public readonly ref struct S { public int Value => 1; }")]
+    [TestCase("int Target() { S s = default; return s.Count; }", "public readonly ref struct S { readonly string text; public int Count => text.Length; }")]
+    [TestCase("string Target(scoped S s) => s.Text;", "public readonly ref struct S { readonly string text; public string Text => text.Trim(); }")]
+    [TestCase("int Target() { S s = default; return s.Count; }", "public readonly ref struct S { readonly int[] data; public int Count => data.Length; }")]
     [TestCase("int Target(S<int> s) => s.Computed;", "public struct S<T> { public int Computed => 1; }")]
     [TestCase("double Target(Rect r) => r.Area;", "public struct Rect { public double W; public double H; public double Area => W * H; }")]
     [TestCase("int Target(ref S<int> s) => s.Computed;", "public struct S<T> { public int Computed => 1; }")]
@@ -2135,7 +2205,11 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("class", "Change(ref shared);", false)]
     [TestCase("class", "Both(ref n, ref n);", false)]
     [TestCase("class", "other.ChangeVirtual(ref n);", false)]
-    [TestCase("struct", "Change(ref n);", false)]
+    [TestCase("struct", "Change(ref n);", true)]
+    [TestCase("struct", "try { Fill(out this.n); } catch { }", true)]
+    [TestCase("struct", "Change(ref other.n);", true)]
+    [TestCase("struct", "Both(ref n, ref n);", false)]
+    [TestCase("struct", "Change(ref shared);", false)]
     public async Task ReferenceArgumentsCheckFieldAndElementStorage(string kind, string statement, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(kind);

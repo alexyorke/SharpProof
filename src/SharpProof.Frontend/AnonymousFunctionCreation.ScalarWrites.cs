@@ -13,6 +13,18 @@ internal static partial class AnonymousFunctionCreation
     private static bool IsForgettableReferenceLambdaWrite(IOperation use, ISymbol variable, IOperation body)
     {
         var type = variable is ILocalSymbol local ? local.Type : ((IParameterSymbol)variable).Type;
+        // A constrained interface call can mutate a value-type instantiation
+        // in place. Track the actual closure cell across callback boundaries.
+        if (type is ITypeParameterSymbol { AllowsRefLikeType: false } &&
+            use.Parent is IInvocationOperation
+            {
+                TargetMethod: { MethodKind: MethodKind.Ordinary, IsStatic: false, RefKind: RefKind.None,
+                    ContainingType.TypeKind: TypeKind.Interface } constrainedMethod
+            } invocation && ReferenceEquals(invocation.Instance, use) &&
+            !constrainedMethod.ReturnType.IsRefLikeType && constrainedMethod.ReturnType is not ITypeParameterSymbol { AllowsRefLikeType: true } &&
+            constrainedMethod.Parameters.All(static parameter => parameter.RefKind == RefKind.None && !parameter.Type.IsRefLikeType &&
+                parameter.Type is not ITypeParameterSymbol { AllowsRefLikeType: true }))
+        { return IsSynchronousLambdaUse(use, body); }
         if (IsForgettableStruct(type))
         {
             var target = StructStorageUse(use);
