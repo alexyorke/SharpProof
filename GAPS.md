@@ -70,14 +70,14 @@ The 96-repository follow-up compared 1,919,963 declarations. It found 2,328 more
 
 These six reasons had the most sole occurrences among methods with bodies in the 500-repository baseline. A method can encounter another blocker after the first one clears. The [four-library census](#four-library-census) gives current counts for a smaller sample.
 
-| Sole reason | Baseline methods | Repositories | Remaining shapes through `49ba235b9` |
+| Sole reason | Baseline methods | Repositories | Coverage through `4599ce2fb` |
 | --- | ---: | ---: | --- |
 | `UnsupportedOperationKind: call source class static [type-initializer]` | 13,710 | 247 | Calls after earlier observations on types with effectful `beforefieldinit` initializers and callees that access static storage on types with explicit `.cctor` methods. #1513 covered later calls after a guaranteed storage read. |
-| `UnsupportedOperationKind: field source class static` | 7,598 | 230 | Conditional and protected reads, reads after source calls that might trigger initialization, `[ThreadStatic]` and unmodeled types. #1517 covered straight-line reads after independent observations. |
+| `UnsupportedOperationKind: field source class static` | 7,598 | 230 | Conditional or protected reads, reads after calls that might trigger initialization and reads of unmodeled types remain gaps. #1517 covered straight-line reads after independent observations. #1526 and #1548 added `[ThreadStatic]` reads and `??=` on supported fields with initializers. |
 | `UnsupportedOperationKind: AnonymousFunction` | 5,418 | 309 | Lambdas with non-forgettable mutable captures or unsupported closure shapes. #1520 covered synchronous writes to captured modeled unmanaged structs. |
-| `UnsupportedOperationKind: call source class instance [type-initializer]` | 4,302 | 149 | Instance calls with earlier observations or indirect access to another type's static storage. #1518 covered later calls after a guaranteed read of the same type's static storage. |
+| `UnsupportedOperationKind: call source class instance [type-initializer]` | 4,302 | 149 | Instance calls with earlier observations or indirect access to another type's static storage. #1518 covered later calls after a guaranteed read of the same type's static storage. #1544 covered nonvirtual calls after a null guard, including two NodaTime zone resolvers. |
 | `UnsupportedOperationKind: new source class` | 4,108 | 179 | Allocations that can access static state and unmodeled object or collection initializers. #1519 covered non-leading allocations through plain constructors that avoid static state. |
-| `UnsupportedOperationKind: property source class static` | 4,049 | 160 | Non-leading reads of static properties on types with effectful initializers (#1411 lowered leading and static-ctor auto-property cases). |
+| `UnsupportedOperationKind: property source class static` | 4,049 | 160 | #1411 lowered leading and static-ctor auto-property cases. #1521 covered reads after entry guards including argument null checks. Earlier heap observations and protected paths still block some reads. |
 
 Of the 653,204 incomplete declarations in the baseline, 173,809 have no body. These comprise 124,485 methods and 49,324 other declarations.
 
@@ -85,15 +85,17 @@ Outside ordinary methods, the largest baseline categories were captured state or
 
 ### Changes since `0f30c7e90`
 
-- **References and storage.** #1486 covers single-binding `ref` locals over array and span elements, fields and selected calls, along with mixed, async jagged and dynamic array locals. #1516 covers standalone reassignments with a unique reaching target at each use. Ambiguous joins and reassignments across exception regions remain gaps. #1487 models supported `Interlocked` and `Unsafe` calls with opaque effects. Thread-static fields and effectful type initializers still block those calls.
-- **Arrays and collections.** #1413 admits jagged, mixed, dynamic and by-reference array signatures within depth and storage limits. #1488 covers selected empty source collections, builders, span literals, wider dimensions, rectangular initializers and floating-point stores using `System.Index`. Side effects after a spread can still block lowering.
-- **Dynamic values.** #1395 preserves effects of eager operators, member and indexer reads and writes, and supported construction through opaque calls. Some `ref`/`out` arguments, static receivers and initializers still fail. #1494 adds nonvolatile dynamic and jagged fields, array upcasts and standard tuple conversions. User-defined conversions of tuple elements remain unsupported.
-- **Source calls and expression trees.** #1464 admits more calls with jagged or dynamic arguments and quoted projections such as `row => row.Count`. Nested quotes and explicit source calls inside projections can still fail.
-- **Control flow.** #1497 covers synchronized static and class instance methods and generic catches and filters with exception constraints. #1515 reports an unsupported target when a value type has a synchronized member because CoreCLR rejects the type at load time. Some handler shapes remain unresolved.
+- **References and storage.** #1486 covers single-binding `ref` locals over array and span elements, fields and selected calls, along with mixed, async jagged and dynamic array locals. #1516 covers standalone reassignments with a unique reaching target at each use. Ambiguous joins and reassignments across exception regions remain gaps. #1487 models supported `Interlocked` and `Unsafe` calls with opaque effects. Thread-static fields and effectful type initializers still block those calls. #1537 covers address effects on `ref dynamic` and bounded nested array returns. #1557 retains a `Span<T>` or `ReadOnlySpan<T>` enumerator’s `Current` address across cursor changes.
+- **Arrays and collections.** #1413 admits jagged, mixed, dynamic and by-reference array signatures within depth and storage limits. #1488 covers selected empty source collections, builders, span literals, wider dimensions, rectangular initializers and floating-point stores using `System.Index`. #1540 preserves evaluation order for side effects around supported spreads, including `[..first, n++, ..second]`.
+- **Dynamic values.** #1395 preserves effects of eager operators, member and indexer reads and writes, and supported construction through opaque calls. #1546 covers supported object and collection initializers on dynamic construction. Some `ref`/`out` arguments and static receivers still fail. #1494 adds nonvolatile dynamic and jagged fields, array upcasts and standard tuple conversions. #1542 adds user-defined element conversions, including checked and lifted operators.
+- **Source calls and expression trees.** #1464 admits more calls with jagged or dynamic arguments and quoted projections such as `row => row.Count`. #1551 handles nested quotes with captures from the enclosing projection. Explicit source calls inside projections can still fail.
+- **Control flow.** #1497 covers synchronized static and class instance methods and generic catches and filters with exception constraints. #1515 reports an unsupported target when a value type has a synchronized member because CoreCLR rejects the type at load time. #1553 distinguishes interface properties with the same name and admits repeated reads of `TimeOnly` components in patterns. Some handler shapes remain unresolved.
 - **Async.** #1490 handles completed `ValueTask` awaits, partial implementations and more awaits yielding class values or `void`. Preconditions and static initialization can still block a call. Custom async builders and some `async void` declarations remain separate signature gaps.
 - **Strings.** #1498 handles the span parameter collections of `string.Concat`, `Format` and `Join` with expanded arguments or spread-free collection expressions. #1514 covers branching interpolations after a string prefix, including `(a + b) + $"middle {b} {(f ? a : b)} end {a}"`.
+- **Compound writes.** #1534 and #1552 preserve receiver evaluation and getter order across branching right-hand sides for supported indexers and instance properties. #1536 covers user-defined compound operators on struct fields of the current class instance.
+- **Delegate equality.** #1547 handles null and identity comparisons and keeps equality of distinct non-null delegates symbolic when their invocation lists could match.
 
-Other gaps include non-value-domain `ref` returns, compound writes through fields, properties and indexers, unsafe pointer writes and arithmetic, retaining a reference to `Span<T>.Enumerator.Current`, and unresolved aliases in by-reference calls.
+Unsafe pointer writes and arithmetic, reference returns with ambiguous targets and unresolved aliases in by-reference calls remain gaps.
 
 ## Selected methods
 
@@ -120,12 +122,13 @@ Between `2e73eb9a9` and `0f30c7e90`, `OSS0479` moved from `SP0047 TypeInitialize
 
 ## Four-library census
 
-Running `dotnet run --project tests/SharpProof.Gates -- blocker-census` at `49ba235b9` across the same four libraries found **2,934 of 3,048 methods (96.26%)** and **2,605 of 2,761 other entries (94.35%)** lowering exactly. Since `0f4fef50f`, Humanizer gained 43 exact methods and one other entry. [#1513](https://github.com/alexyorke/SharpProof/pull/1513) covered two formatter calls with a reference conversion using `as`. [#1512](https://github.com/alexyorke/SharpProof/pull/1512) cleared all 41 method blockers and the one other entry for string array reads.
+Running `dotnet run --project tests/SharpProof.Gates -- blocker-census` at [`4599ce2fb`](https://github.com/alexyorke/SharpProof/commit/4599ce2fb43847681df1d19b6719dc6857b411ce) across the same four libraries found **2,964 of 3,048 methods (97.24%)** and **2,605 of 2,761 other entries (94.35%)** lowering exactly. Since `0f4fef50f`, 73 more methods and one more entry lower exactly. #1512 and #1513 cleared 43 Humanizer method blockers and one other entry. Since `49ba235b9`, 30 more methods lower exactly. The gains include 16 guarded static property reads (#1521), three compound indexer writes (#1534), three compound field writes (#1536), two guarded resolver calls (#1544), two delegate comparisons (#1547) and four property patterns (#1553).
 
 | Sole blocker | Methods | Other entries |
 | --- | ---: | ---: |
-| Static property on a class with static member initializers | 44 | 21 |
+| Static property on a class with static member initializers | 28 | 21 |
 | Static call on a class with a type initializer | 22 | 4 |
+| Instance property on a class with static member initializers | 8 | 13 |
 | Captured state or nested function | 0 | 67 |
 | Declaration without a body | 0 | 41 |
 
