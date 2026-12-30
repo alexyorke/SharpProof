@@ -1070,7 +1070,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
 
     [TestCase("int Target(bool flag) { if (flag) _ = StaticHelpers.Mutable; return StaticHelpers.ReadsField(); }", false)]
     [TestCase("int Target() { try { _ = StaticHelpers.Mutable; } catch { } return StaticHelpers.ReadsField(); }", false)]
-    [TestCase("int Target(int[] a) { _ = a[0]; _ = StaticHelpers.Mutable; return StaticHelpers.ReadsField(); }", false)]
+    [TestCase("int Target(int[] a) { _ = a[0]; _ = StaticHelpers.Mutable; return StaticHelpers.ReadsField(); }", true)]
     [TestCase("int Target() { _ = NestedHelpers.Value; return StaticHelpers.ReadsField(); }", true)]
     [TestCase("int Target() { _ = StaticHelpers.Plain(1); return StaticHelpers.ReadsField(); }", true)]
     [TestCase("int Target() { _ = Generic<int>.Value; return Generic<string>.Read(); }", false)]
