@@ -177,7 +177,8 @@ internal sealed partial class TotalLoweringContext
     internal static bool IsAdmittedAsync(IMethodSymbol method, bool allowRootBuilders = false)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        if (!method.IsAsync || !HasSupportedTaskBuilder(method, allowPooling: allowRootBuilders))
+        // C# always selects AsyncVoidMethodBuilder for async void, even with a method-level override.
+        if (!method.IsAsync || !method.ReturnsVoid && !HasSupportedTaskBuilder(method, allowPooling: allowRootBuilders))
         { return false; }
         // The state machine owns a copy of a struct receiver. At the root an
         // unmodeled copy can use the ordinary unknown-field-read rules. Inlining
