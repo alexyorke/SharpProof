@@ -82,7 +82,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
     }
 
-    private bool IsUnsafeNullRef(IMethodSymbol method)
+    internal bool IsUnsafeNullRef(IMethodSymbol method)
     {
         return method is { Name: "NullRef", IsStatic: true, Arity: 1, ReturnsByRef: true, Parameters.IsEmpty: true } &&
             CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType,
