@@ -1783,6 +1783,16 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         if (usedLeadingInitializer)
         { _ = _calls!.TryTakeLeadingInitializer(method.ContainingType); }
+        // A leading call (or leading static getter/setter) on a beforefieldinit
+        // type has already taken its initializer boundary at this point, just
+        // as a leading read does in the expression lowerer. Later accesses to
+        // the same type in this body may rely on that establishment instead of
+        // refusing every write after the call.
+        if (usedLeadingInitializer || leadingBeforeFieldInitCall ||
+            frame is { UncheckedTypeInitialization: true } &&
+            _expressions.IsLeadingInitialization(invocation) &&
+            _calls?.MayRunLeadingCallInitializer(method.ContainingType) == true)
+        { _expressions.InitializedAtEntry = method.ContainingType; }
         var callee = frame!;
         if ((referencesHeap || opaqueReferences || opaqueReadOnly) && !callee.SourceCallPreconditions.IsEmpty)
         { return null; }
