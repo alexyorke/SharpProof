@@ -94,7 +94,7 @@ internal static partial class CSharpOperationSemantics
             { return false; }
             current = nested.ElementType;
         }
-        return IsValueDomain(current) || current.TypeKind == TypeKind.Dynamic;
+        return IsValueDomainOrDynamic(current);
     }
 
     internal static bool IsJaggedArrayInput(IParameterSymbol parameter)
@@ -165,7 +165,7 @@ internal static partial class CSharpOperationSemantics
             if (++depth > IrTypeInfo.MaximumDepth)
             { return false; }
             if (array.ElementType is not IArrayTypeSymbol)
-            { return IsValueDomain(array.ElementType) || array.ElementType.TypeKind == TypeKind.Dynamic; }
+            { return IsValueDomainOrDynamic(array.ElementType); }
             type = array.ElementType;
         }
         return false;
@@ -306,7 +306,7 @@ internal static partial class CSharpOperationSemantics
     {
         access = RepositoryParameterGuard.NotNull(access, nameof(access));
         return access.ArrayReference.Type is IArrayTypeSymbol array && array.Rank == access.Indices.Length &&
-            (IsValueDomain(array.ElementType) || array.ElementType.TypeKind == TypeKind.Dynamic ||
+            (IsValueDomainOrDynamic(array.ElementType) ||
                 IsNestedVector(array) || IsMixedArrayType(array)) && access.Indices.All(index =>
                 index.Type?.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int16 or SpecialType.System_SByte or
                     SpecialType.System_Byte or SpecialType.System_UInt16 or SpecialType.System_Char or SpecialType.System_UInt32);
