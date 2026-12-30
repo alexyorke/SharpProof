@@ -975,6 +975,64 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
+    [TestCase("readonly record struct Pair(System.Type First, System.Type Second);")]
+    [TestCase("record struct Pair(int Value);")]
+    [TestCase("record struct Pair { public int Value; }")]
+    public void SynthesizedRecordStructEqualityRetainsUnknownEffects(string declaration)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+
+        using var subject = TypedProgramSubject.Create("bool Target(Pair a, Pair b) => a.Equals(b);", "public " + declaration);
+        var lowered = LowerClaim(subject);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
+    [Test]
+    public async Task RecordStructInstanceCanCompareNestedRecordFields()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            "public readonly record struct Pair(System.Type First, System.Type Second); "
+                + "public readonly record struct B(Pair Left, Pair Right) { "
+                + "public bool Run(B other) => Left.Equals(other.Left) && Right.Equals(other.Right); }"
+        );
+
+        var lowered = await LowerMemberAsync(subject, admission: static _ => true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        Assert.That(calls, Has.Length.EqualTo(2));
+        Assert.That(calls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+    }
+
+    [Test]
+    public void UserDefinedRecordStructEqualityStillUsesItsSourceBody()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "bool Target(Pair a, Pair b) => a.Equals(b);",
+            "public readonly record struct Pair(int Value) { public bool Equals(Pair other) => Value == other.Value; }"
+        );
+
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+    }
+
+    [Test]
+    public void SynthesizedRecordStructEqualityRequiresSafeTypeInitialization()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "bool Target(Pair a, Pair b) => a.Equals(b);",
+            "public readonly record struct Pair(int Value) { static Pair() { System.Console.WriteLine(); } }"
+        );
+
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     [TestCase("s.Read(1)")]
     [TestCase("s.Computed")]
     [TestCase("s[1]")]
