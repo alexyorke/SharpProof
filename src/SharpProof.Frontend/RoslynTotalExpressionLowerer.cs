@@ -2551,6 +2551,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             }
             if (argument.Parameter!.RefKind == RefKind.Out)
             {
+                // A heap out operand still evaluates its receiver and indices.
+                if (!references.IsDefaultOrEmpty &&
+                    argument.Value is IFieldReferenceOperation or IArrayElementReferenceOperation or IPropertyReferenceOperation)
+                {
+                    var effect = LowerBodyValue(argument.Value, block, depth + 1);
+                    if (!effect.Classification.IsExact)
+                    { return Approximate(creation, effect.Continuation, effect.Classification.Abstention); }
+                    block = effect.Continuation;
+                }
                 values[index] = CSharpOperationSemantics.DefaultValue(_factory, _context.Type(argument.Parameter.Type));
                 continue;
             }
