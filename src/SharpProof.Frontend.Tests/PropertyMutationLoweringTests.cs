@@ -245,7 +245,7 @@ public sealed class PropertyMutationLoweringTests
     [TestCase("void Target(Other o) { Util.First(new Other[][] { new Other[1] }[0]).Explicit += 1; }", false)]
     [TestCase("void Target(Other o) { o.Explicit += Util.First(new Other[][] { new Other[1] }[0]).Auto; }", false)]
     [TestCase("void Target(Other o) { o.State += 1; }", false)]
-    [TestCase("void Target() { Other.S += 1; }", false)]
+    [TestCase("void Target() { Other.S += 1; }", true)]
     [TestCase("void Target(Other o) { o[0] += 1; }", true)]
     [TestCase("void Target(System.Collections.Generic.Dictionary<int, int> d, int key) { d[key] += 1; }", true)]
     [TestCase("void Target(System.Collections.Generic.Dictionary<int, long> d, int key) { d[key] += 1; }", true)]
