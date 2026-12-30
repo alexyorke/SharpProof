@@ -2313,6 +2313,16 @@ internal sealed partial class RoslynTotalProgramLowerer
                     (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                     continue;
                 }
+                if (value is IFieldReferenceOperation fieldReference &&
+                    ModeledFieldStorage(fieldReference) is { } containingStorage &&
+                    (variables ??= EmptySymbolSet.Default.ToBuilder()).Add(fieldReference.Field))
+                {
+                    // A ref to a component aliases the complete value in the caller's slot.
+                    requiresUnexpanded = true;
+                    (mutatedStorage ??= []).Add(containingStorage);
+                    (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
+                    continue;
+                }
                 if (parameter.RefKind == RefKind.Out &&
                     (value is IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true } } outElement &&
                         CSharpOperationSemantics.IsModeledElementAccess(outElement) ||
@@ -2408,6 +2418,21 @@ internal sealed partial class RoslynTotalProgramLowerer
             (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, storage));
         }
         return references?.ToImmutable();
+    }
+
+    private IrVarId? ModeledFieldStorage(IFieldReferenceOperation field)
+    {
+        IOperation root = field;
+        while (root is IFieldReferenceOperation
+            {
+                Field: { IsStatic: false, IsReadOnly: false, RefKind: RefKind.None } component,
+                Instance: { } owner
+            } && CSharpOperationSemantics.IsMutableModeledStruct(component.ContainingType))
+        { root = owner; }
+        if (root is IInstanceReferenceOperation && (_context.Target.IsReadOnly || _context.Target.MethodKind == MethodKind.Constructor))
+        { return null; }
+        return root is ILocalReferenceOperation or IParameterReferenceOperation or IInstanceReferenceOperation
+            ? OpaqueStructStorage(root) : null;
     }
 
     private bool CanAddressOpaqueField(IFieldReferenceOperation reference, bool allowImmutableArrayStorage)
@@ -2731,28 +2756,22 @@ internal sealed partial class RoslynTotalProgramLowerer
         while (root is IFieldReferenceOperation { Field: { IsStatic: false, RefKind: RefKind.None }, Instance: { } owner } &&
             owner.Type?.TypeKind == TypeKind.Struct)
         { root = owner; }
-        if (_expressions.TryStructStorage(root, out var storage))
-        {
-            mutatedReceiver = storage;
-            return true;
-        }
-        if (root is IParameterReferenceOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } &&
-            _expressions.TryReferenceArgumentStorage(root, out var refStorage))
-        {
-            mutatedReceiver = refStorage;
-            return true;
-        }
-        if (_expressions.IsImplicitThis(root))
-        {
-            if (_context.Receiver is { } self)
-            { mutatedReceiver = self.Current; }
-            return true;
-        }
-        return root is IFieldReferenceOperation { Field.RefKind: RefKind.None } or
+        mutatedReceiver = OpaqueStructStorage(root);
+        return mutatedReceiver != null || root is IFieldReferenceOperation { Field.RefKind: RefKind.None } or
             IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol } ||
             _expressions.IsImplicitThis(root) ||
             root is IParameterReferenceOperation { Parameter.RefKind: RefKind.In or RefKind.RefReadOnlyParameter } ||
             _expressions.IsCopiedStructReceiver(root);
+    }
+
+    private IrVarId? OpaqueStructStorage(IOperation root)
+    {
+        if (_expressions.TryStructStorage(root, out var storage))
+        { return storage; }
+        if (root is IParameterReferenceOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } &&
+            _expressions.TryReferenceArgumentStorage(root, out var refStorage))
+        { return refStorage; }
+        return _expressions.IsImplicitThis(root) ? _context.Receiver?.Current : null;
     }
 
     private static ImmutableArray<(int Ordinal, IrVarId? Local)> CombineExposedOutputs(
