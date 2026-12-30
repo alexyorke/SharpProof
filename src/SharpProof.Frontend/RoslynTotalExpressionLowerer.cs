@@ -1721,6 +1721,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             instance != null && !CSharpOperationSemantics.IsValueDomain(instance.Type) &&
                 !(instance.Type is IArrayTypeSymbol { IsSZArray: false } && CSharpOperationSemantics.IsAdmittedArray(instance.Type)) ||
             !method.ReturnsVoid && method.ReturnType.TypeKind != TypeKind.Dynamic && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
+                !(allowReferenceReturn && (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
+                    CSharpOperationSemantics.IsAdmittedArray(method.ReturnType)) &&
                 !(operation is IInvocationOperation or IPropertyReferenceOperation && _context.SupportsArray(operation)) ||
             assigned != null && !CSharpOperationSemantics.IsValueDomain(assigned.Type) &&
                 assigned.Type?.TypeKind != TypeKind.Dynamic && !CSharpOperationSemantics.IsNestedVector(assigned.Type))
