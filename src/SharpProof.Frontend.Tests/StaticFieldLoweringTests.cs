@@ -340,6 +340,61 @@ public sealed class StaticFieldLoweringTests
         Assert.That(lowering.IsExact, Is.False);
     }
 
+    // The enclosing type has an effectful explicit constructor, but the
+    // nested declaring type's own initializer is pure and never accesses
+    // the enclosing type, so nested field and property reads share the
+    // same initialization-free boundary.
+    [TestCase("int Target() => Outer.Inner.Value;","public static class Inner { public static readonly int Value = 7; }")]
+    [TestCase("int Target() => Outer.Inner.Prop;","public static class Inner { public static readonly int Value = 7; public static int Prop => Value; }")]
+    [TestCase("int Target() => Outer.Inner.Prop;","public static class Inner { public static readonly int Value = 7; public static int Prop { get { return Value; } } }")]
+    [TestCase("int Target() => Outer.Inner.Prop;","public static class Inner { public static int Prop { get; } = 7; }")]
+    [TestCase("int Target() => Outer.Inner.Prop;","public static class Inner { public static int Prop { get; set; } = 7; }")]
+    [TestCase("int Target() => Outer.Inner.Value;","public static class Inner { public static int Value = 7; }")]
+    [TestCase("int Target() => Outer.Inner.Value;","public static class Inner { [System.ThreadStatic] public static int Value = 1; }")]
+    [TestCase("int Target() => Outer.Inner.Prop;","public static class Inner { [field: System.ThreadStatic] public static int Prop { get; } = 7; }")]
+    [TestCase("int Target() => Outer.Inner.Flag;","public static class Inner { public static volatile int Flag = 7; }")]
+    [TestCase("int Target() => Outer.Inner.Prop;","public static class Inner { public static volatile int Flag = 7; public static int Prop => Flag; }")]
+    public void NestedStaticFieldAndPropertyReadsShareTheDeclaringTypeBoundary(string member, string inner)
+    {
+        const string outer = "public static class Outer { static Outer() { System.Console.WriteLine(); } ";
+        using var subject = TypedProgramSubject.Create(member, outer + inner + " }");
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(
+            lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrHavocInstruction>()
+                .Count(read => IrOperationSites.ReadsStaticField(subject.Factory, read.Operation)),
+            Is.EqualTo(1));
+    }
+
+    [TestCase(
+        "int Target() => Outer.Inner.Prop;",
+        "public static class Outer { public static class Inner { static Inner() { System.Console.WriteLine(); } public static readonly int Value = 7; public static int Prop => Value; } }"
+    )]
+    [TestCase(
+        "int Target() => Outer.Inner.Value;",
+        "public static class Outer { public static class Inner { static Inner() { System.Console.WriteLine(); } public static readonly int Value = 7; } }"
+    )]
+    [TestCase(
+        "int Target() => Outer.Inner.Prop;",
+        "public static class Outer { public static int Counter; static Outer() { Counter = 1; System.Console.WriteLine(); } public static class Inner { public static readonly int Value = Outer.Counter; public static int Prop => Value; } }"
+    )]
+    [TestCase(
+        "int Target() => ++Outer.Inner.Prop;",
+        "public static class Outer { static Outer() { System.Console.WriteLine(); } public static class Inner { public static int Prop { get; set; } = 7; } }"
+    )]
+    [TestCase(
+        "int Target() => ++Outer.Inner.Value;",
+        "public static class Outer { static Outer() { System.Console.WriteLine(); } public static class Inner { public static int Value = 7; } }"
+    )]
+    public void NestedStaticReadsThroughEffectfulInitializersStayRefused(string member, string types)
+    {
+        using var subject = TypedProgramSubject.Create(member, types);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.False);
+    }
+
     [TestCase("private static volatile int Slot = 5;")]
     [TestCase("[System.ThreadStatic] private static int Slot = 5;")]
     public async Task UnsupportedStaticStorageIsNeverSkipped(string member)
