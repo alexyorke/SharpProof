@@ -65,6 +65,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var model = _context.Compilation is { } compilation
             ? CompilationModelProvider.GetSemanticModel(compilation, pattern.Syntax.SyntaxTree) : pattern.SemanticModel;
         var reads = new HashSet<string>(StringComparer.Ordinal);
+        var symbols = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         foreach (var (arm, guard) in arms)
         {
             Spend?.Invoke();
@@ -77,13 +78,28 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 Spend?.Invoke();
                 if (subpattern.ExpressionColon is { } colon)
                 {
-                    reads.Add(colon.Expression.GetFirstToken().ValueText);
+                    // Distinct interfaces can declare the same property name.
+                    // An inherited property still resolves to its original member.
+                    if (colon.Expression is IdentifierNameSyntax &&
+                        model?.GetSymbolInfo(colon.Expression).Symbol is IPropertySymbol { ContainingType.TypeKind: TypeKind.Interface } property)
+                    { symbols.Add(property); }
+                    else
+                    { reads.Add(colon.Expression.GetFirstToken().ValueText); }
                 }
             }
         }
         return recursive.PropertySubpatterns.Any(part => part.Member is IMemberReferenceOperation member &&
-            reads.Contains(member.Member.Name) &&
-            (member is IPropertyReferenceOperation property ? !CSharpOperationSemantics.IsLength(property) : canMutate));
+            (reads.Contains(member.Member.Name) || symbols.Contains(member.Member)) &&
+            (member is IPropertyReferenceOperation property ? !IsStablePatternRead(property) : canMutate));
+    }
+
+    private bool IsStablePatternRead(IPropertyReferenceOperation property)
+    {
+        // The compiler can share a getter between switch arms. Reading a
+        // component of a TimeOnly value again has no observable side effects.
+        return CSharpOperationSemantics.IsLength(property) ||
+            property.Property is { IsStatic: false, Name: "Hour" or "Minute" or "Second" or "Millisecond" or "Ticks" } &&
+            CSharpOperationSemantics.IsBoundFrameworkType(property.Property.ContainingType, "System.TimeOnly", _context.Compilation);
     }
 
     private TotalBodyValue? RecursivePattern(IOperation operation, IIsPatternOperation pattern, IOperation input, ITypeSymbol inputType, IrBlockId block, int depth)
