@@ -1351,6 +1351,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             var binary = (IBinaryOperation)current;
             var left = CollectSplicedOperands(binary.LeftOperand, nesting + 1, leaves);
+            if (IsIndependentHandler(binary.RightOperand))
+            {
+                leaves.Add(binary.RightOperand);
+                return left;
+            }
             var right = CollectSplicedOperands(binary.RightOperand, nesting + 1, leaves);
             return left || right;
         }
@@ -1528,9 +1533,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var built = _context.Temporary(_factory.StringType);
         _builder.Havoc(join, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, built);
         var result = _factory.Variable(built);
+        // Keep the handler's frozen operands for the enclosing length check.
+        // With more than four pieces the enclosing result is also buffered.
+        var pieces = operands.Length > 4 && IsIndependentHandler(operation) ? operands : default;
         return Capture(operation, new(_factory.Conditional(
             _factory.Binary(IrBinaryOperator.Equal, result, _factory.Null(_factory.StringType)), _factory.String(""), result),
-            join, FrontendSubsetClassification.Exact));
+            join, FrontendSubsetClassification.Exact, pieces));
     }
 
     private const int MaximumConcatenationOperands = 64;
