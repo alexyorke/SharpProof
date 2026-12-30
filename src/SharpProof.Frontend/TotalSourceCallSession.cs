@@ -43,13 +43,13 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return SymbolEqualityComparer.Default.Equals(method, Root);
     }
 
-    internal bool MayRunUnknownInitializer(INamedTypeSymbol type, bool leadingConstruction = false)
+    internal bool MayRunUnknownInitializer(INamedTypeSymbol type, bool leadingConstruction = false, bool anonymousInstanceCall = false)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
         // A beforefieldinit type has no precise initializer call site. Its
         // effects may precede the constructor, so a construction covers them
         // only when the caller has observed nothing earlier.
-        return OpaqueCalls && UnknownInitializerCalls &&
+        return OpaqueCalls && (UnknownInitializerCalls || anonymousInstanceCall && Root?.MethodKind == MethodKind.AnonymousFunction) &&
             (type.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared) ||
              leadingConstruction && type.TypeKind == TypeKind.Class && !type.StaticConstructors.IsEmpty && HasNoExplicitStaticConstructor(type));
     }
@@ -272,10 +272,19 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     ? !opaqueTask || !method.IsAsync || !IsAdmittedLocalAsync(method, allowPooling: true)
                     : method.IsAsync && !ImmediatelyReturnsTask(method, operation, caller)) ||
                 !SymbolEqualityComparer.Default.Equals(method.OriginalDefinition.ContainingSymbol, Root) ||
-                (!method.IsStatic || method.IsAsync || dispatchedReferences) && (writesReferences || readsReferences) ||
+                (method.IsAsync || dispatchedReferences) && (writesReferences || readsReferences) ||
                 method.Parameters.Any(static p => MayBeRefLike(p.Type) ||
                     p.RefKind != RefKind.None && !(p.RefKind is RefKind.Ref or RefKind.Out || p.RefKind.IsReadOnlyParameter())))
             { return false; }
+            if (RefusesExpansion && !method.IsStatic && (writesReferences || readsReferences))
+            {
+                // A local can access the same cell through a capture and a by-reference argument.
+                // Check the entire local call chain before treating the arguments as independent.
+                var remaining = AnonymousFunctionCreation.MaximumWork;
+                var independent = AnonymousFunctionCreation.LocalFunctionHasNoCaptures(method, _compilation, ref remaining, cancellationToken);
+                if (!Spend(AnonymousFunctionCreation.MaximumWork - remaining) || !independent)
+                { return false; }
+            }
             BoundExpansion |= !RefusesExpansion;
             return RefusesExpansion && !RefusesOnlyPlainCalls;
         }
@@ -1651,6 +1660,20 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             return (isSimpleWrite || property.GetMethod is not { } getter || IsSafeSourceMethod(getter)) &&
                 (!(isSimpleWrite || isReadModifyWrite) || property.SetMethod is not { } setter || IsSafeSourceMethod(setter));
         }
+    }
+
+    // A nested field triggers initialization of its declaring type. The enclosing type
+    // matters only if the declaring type's own initializer actually accesses it.
+    internal bool HasNoNestedFieldInitialization(INamedTypeSymbol type)
+    {
+        if (type is not { TypeKind: TypeKind.Class, ContainingType: not null } ||
+            type.StaticConstructors.Length != 1 || !type.StaticConstructors[0].IsImplicitlyDeclared ||
+            _compilation is not CSharpCompilation compilation || !Spend())
+        { return false; }
+        var effect = TypeInitialization.Classify(compilation, type, cancellationToken, includeContainingTypes: false);
+        if (effect == InitializationEffect.FreshValues)
+        { SourceInitializationAllocates = true; }
+        return effect != InitializationEffect.Effectful;
     }
 
     internal bool HasNoTypeInitialization(INamedTypeSymbol type)
