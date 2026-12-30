@@ -922,10 +922,42 @@ internal static class TypeInitialization
                 };
         }
 
+        // The two-argument ResourceManager constructor stores the resource
+        // name and assembly. Resource lookup remains a separate call. Limit
+        // this to non-null metadata of the same loaded, closed source type.
+        private bool IsResourceManagerCreation(IObjectCreationOperation creation, INamedTypeSymbol owner)
+        {
+            if (creation is not { Initializer: null, Constructor: { Parameters.Length: 2 } constructor, Arguments.Length: 2 } ||
+                !CSharpOperationSemantics.IsBoundFrameworkType(constructor.ContainingType, "System.Resources.ResourceManager", _compilation) ||
+                owner.IsGenericType || !IsSource(owner) ||
+                _compilation.Assembly.GetAttributes().Any(attribute =>
+                    CSharpOperationSemantics.IsBoundFrameworkType(attribute.AttributeClass,
+                        "System.Resources.NeutralResourcesLanguageAttribute", _compilation) &&
+                    (attribute.ConstructorArguments.Length != 1 || attribute.ConstructorArguments[0].Value is not ("" or "en"))))
+            { return false; }
+            foreach (var argument in creation.Arguments)
+            {
+                if (argument is not
+                    {
+                        ArgumentKind: ArgumentKind.Explicit, Parameter: { RefKind: RefKind.None } parameter,
+                        Value: IPropertyReferenceOperation
+                        {
+                            Arguments.IsEmpty: true, Property: { IsStatic: false } property,
+                            Instance: ITypeOfOperation typeOf
+                        }
+                    } ||
+                    !SymbolEqualityComparer.Default.Equals(typeOf.TypeOperand, owner) || !IsLoadedTypeOf(typeOf) ||
+                    !CSharpOperationSemantics.IsBoundFrameworkType(property.ContainingType, "System.Type", _compilation) ||
+                    (parameter.Ordinal == 0 ? property.Name != "FullName" : property.Name != "Assembly"))
+                { return false; }
+            }
+            return true;
+        }
+
         private InitializationEffect Creation(IObjectCreationOperation creation, INamedTypeSymbol owner, IMethodSymbol? constructor,
             IParameterSymbol? nonNullParameter = null)
         {
-            if (CSharpOperationSemantics.IsCoreObjectCreation(creation))
+            if (CSharpOperationSemantics.IsCoreObjectCreation(creation) || IsResourceManagerCreation(creation, owner))
             { return InitializationEffect.FreshValues; }
             if (CSharpOperationSemantics.IsCallbackFreeCollectionCreation(creation, out var stored, IsLoadedTypeOf))
             { return Stored(stored, owner, constructor); }

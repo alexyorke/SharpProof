@@ -234,6 +234,67 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             _calls?.HasNoPreconditions(_context, method) == true;
     }
 
+    // An overloaded comparison can be an entry guard when all it does is
+    // compare fields of value copies. Check the actual source body and trap
+    // any calls or storage reads that can observe initializer effects.
+    private bool IsEntryValueComparison(IOperation value, int depth = 0)
+    {
+        if (depth > 8)
+        { return false; }
+        if (IsEntryInput(value))
+        { return true; }
+        if (value is IPropertyReferenceOperation { Property.IsStatic: true } property &&
+            CSharpOperationSemantics.StaticGetOnlyAutoPropertyField(property.Property) is
+                { IsReadOnly: true, Type.IsValueType: true } field &&
+            CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(field))
+        {
+            return SymbolEqualityComparer.Default.Equals(field.ContainingType, _context.Target.ContainingType) ||
+                _calls?.HasNoTypeInitialization(field.ContainingType) == true;
+        }
+        if (value is IFieldReferenceOperation
+            {
+                Field: { IsStatic: false, IsReadOnly: true, IsVolatile: false, RefKind: RefKind.None, Type.IsValueType: true },
+                Instance: { Type.IsValueType: true } receiver
+            })
+        { return IsEntryValueComparison(receiver, depth + 1); }
+        if (value is IBinaryOperation
+            {
+                OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals or
+                    BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr,
+                IsChecked: false
+            } binary)
+        {
+            return IsEntryValueComparison(binary.LeftOperand, depth + 1) &&
+                IsEntryValueComparison(binary.RightOperand, depth + 1) &&
+                (binary.OperatorMethod == null || IsComparisonMethod(binary.OperatorMethod));
+        }
+        return value is IInvocationOperation
+            {
+                IsVirtual: false, Instance: { Type.IsValueType: true } instance,
+                TargetMethod: { Name: "Equals", IsReadOnly: true } target,
+                Arguments.Length: 1
+            } call && IsEntryValueComparison(instance, depth + 1) &&
+            IsEntryValueComparison(call.Arguments[0].Value, depth + 1) && IsComparisonMethod(target);
+
+        bool IsComparisonMethod(IMethodSymbol method)
+        {
+            if (_context.Compilation is not { } compilation || method.ContainingType.TypeKind != TypeKind.Struct ||
+                !CSharpOperationSemantics.IsModeledStruct(method.ContainingType) ||
+                method.ReturnType.SpecialType != SpecialType.System_Boolean || method.DeclaringSyntaxReferences.Length != 1 ||
+                method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
+                CSharpOperationSemantics.HasSynchronizedEntry(method) ||
+                !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, compilation.Assembly) ||
+                _calls?.HasNoTypeInitialization(method.ContainingType) != true)
+            { return false; }
+            var syntax = method.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken);
+            var model = Host.CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree);
+            return model.GetOperation(syntax, _cancellationToken) is IMethodBodyOperation body &&
+                (body.BlockBody ?? body.ExpressionBody) is { Operations.Length: 1 } block &&
+                block.Operations[0] is IReturnOperation { ReturnedValue: { } returned } &&
+                _calls.HasNoPreconditions(_context, method) && IsEntryValueComparison(returned, depth + 1);
+        }
+    }
+
     private IPropertyReferenceOperation? _guardedEntryProperty;
 
     // A branch on entry values cannot observe an implicit initializer. Keep
@@ -276,15 +337,15 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 if (block.ConditionalSuccessor?.Destination is { } branch)
                 { pending.Add(branch); }
             }
-            else if (operation != leading && LeadingInitialization(operation, capturedReceiver: receiver) is { } candidate)
+            else if (operation != leading && LeadingInitialization(operation, includeInstanceGetter: true, capturedReceiver: receiver) is { } candidate)
             {
-                if (candidate is IPropertyReferenceOperation { Property.IsStatic: true } property &&
+                if (candidate is IPropertyReferenceOperation property &&
                     _calls?.CanTakeLeadingInitializer(property.Property.ContainingType) == true)
                 {
                     guarded.Add(property);
                     // A read immediately after entry guards dominates all subsequent
                     // statements. Reads found on individual branches do not.
-                    if (block == first && operation is ISimpleAssignmentOperation
+                    if (property.Property.IsStatic && block == first && operation is ISimpleAssignmentOperation
                         {
                             IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None }, Value: var value
                         } && ReferenceEquals(value, property))
@@ -307,10 +368,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         }
         return guarded.ToImmutable();
 
-        static bool IsEntryGuard(BasicBlock block, IOperation operation)
+        bool IsEntryGuard(BasicBlock block, IOperation operation)
         {
             return block.ConditionKind != ControlFlowConditionKind.None && block.BranchValue == operation &&
                 (IsEntryInput(operation) || IsStringGuard(operation) ||
+                    operation is IBinaryOperation { OperatorMethod: not null } && IsEntryValueComparison(operation) ||
                     operation is IIsNullOperation test && IsEntryInput(test.Operand) ||
                     operation is IInvocationOperation { Arguments.Length: 1 } call && call.Arguments[0].InConversion.IsIdentity &&
                         CSharpOperationSemantics.IsStringNullOrEmptyCall(call.TargetMethod) && IsEntryInput(call.Arguments[0].Value) ||
@@ -487,12 +549,23 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         return true;
     }
 
-    private static IOperation? LeadingInitialization(IOperation? current, bool includeReferenceCalls = false, CaptureId? capturedReceiver = null)
+    private static IOperation? LeadingInitialization(
+        IOperation? current,
+        bool includeInstanceGetter = false,
+        bool includeReferenceCalls = false,
+        CaptureId? capturedReceiver = null)
     {
         while (current != null)
         {
             if (current is IMemberReferenceOperation { Member.IsStatic: true } ||
                 includeReferenceCalls && IsLeadingBeforeFieldInitRefOperator(current))
+            { return current; }
+            if (includeInstanceGetter && current is IPropertyReferenceOperation
+                {
+                    Property: { IsStatic: false, IsVirtual: false, IsOverride: false, IsAbstract: false, RefKind: RefKind.None,
+                        ContainingType.TypeKind: TypeKind.Class, GetMethod: not null },
+                    Arguments.IsEmpty: true, Instance: { } receiver
+                } && IsEntryInput(receiver))
             { return current; }
             // The arguments run before the constructor or call. Anything they read
             // could already see the initializer's effects.

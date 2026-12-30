@@ -25,6 +25,10 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly string Text = string.Empty;", InitializationEffect.None)]
     [TestCase("private static readonly string[] Texts = [string.Empty, \"a\"];", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.Type Key = typeof(C);", InitializationEffect.FreshValues)]
+    [TestCase("public static System.Resources.ResourceManager Resources { get; } = new(typeof(C).FullName!, typeof(C).Assembly);", InitializationEffect.FreshValues)]
+    [TestCase("public static System.Resources.ResourceManager Resources { get; } = new(null!, typeof(C).Assembly);", InitializationEffect.Effectful)]
+    [TestCase("public static System.Resources.ResourceManager Resources { get; } = new(typeof(C).FullName!, typeof(string).Assembly);", InitializationEffect.Effectful)]
+    [TestCase("public static System.Resources.ResourceManager Resources { get; } = new(typeof(C).FullName!, typeof(C).Assembly, null);", InitializationEffect.Effectful)]
     [TestCase("private static readonly object Key = typeof(int[]);", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.Type Key = typeof(System.Collections.Generic.List<C>);", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.Type[] Types = System.Type.EmptyTypes;", InitializationEffect.FreshValues)]
@@ -421,6 +425,20 @@ internal sealed class TypeInitializerAdmissionTests
         ArgumentNullException.ThrowIfNull(members);
 
         Assert.That(Classify("public static class C { " + members + " }", "C"), Is.EqualTo(expected));
+    }
+
+    [TestCase("en", InitializationEffect.FreshValues)]
+    [TestCase("invalid culture!", InitializationEffect.Effectful)]
+    public void ResourceManagerConstructionChecksNeutralLanguage(string language, InitializationEffect expected)
+    {
+        var source = $$"""
+            [assembly: System.Resources.NeutralResourcesLanguage("{{language}}")]
+            public static class C
+            {
+                public static System.Resources.ResourceManager Resources { get; } = new(typeof(C).FullName!, typeof(C).Assembly);
+            }
+            """;
+        Assert.That(Classify(source, "C"), Is.EqualTo(expected));
     }
 
     [TestCase("private static readonly System.StringComparer Comparer = System.StringComparer.CurrentCulture;")]
@@ -1136,7 +1154,8 @@ internal sealed class TypeInitializerAdmissionTests
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var tree = CSharpSyntaxTree.ParseText(
-            source.StartsWith("extern alias", StringComparison.Ordinal) ? source + "\n" + Shared : Shared + "\n" + source,
+            source.StartsWith("extern alias", StringComparison.Ordinal) || source.StartsWith("[assembly:", StringComparison.Ordinal)
+                ? source + "\n" + Shared : Shared + "\n" + source,
             cancellationToken: token
         );
         var compilation = CSharpCompilation.Create(
