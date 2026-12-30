@@ -49,6 +49,8 @@ internal sealed partial class TotalLoweringContext
             }
             if (operation is IArgumentOperation { Parameter.RefKind: not RefKind.None } argument)
             { Exclude(argument.Value); }
+            if (IsDynamicReferenceArgument(operation))
+            { Exclude(operation); }
             if (operation is IAnonymousFunctionOperation ||
                 operation is ILocalFunctionOperation localFunction && !SymbolEqualityComparer.Default.Equals(localFunction.Symbol, Target))
             {
@@ -169,6 +171,8 @@ internal sealed partial class TotalLoweringContext
             { Exclude(initializer.Value); }
             if (operation is IArgumentOperation { Parameter.RefKind: not RefKind.None } argument)
             { Exclude(argument.Value); }
+            if (IsDynamicReferenceArgument(operation))
+            { Exclude(operation); }
             if (operation is IAnonymousFunctionOperation ||
                 operation is ILocalFunctionOperation localFunction && !SymbolEqualityComparer.Default.Equals(localFunction.Symbol, Target))
             {
