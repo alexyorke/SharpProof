@@ -473,7 +473,7 @@ internal static partial class AnonymousFunctionCreation
                 { return counters?.Contains(variable) != true || !IsAtomicCounterUpdate(operation, compilation); }
                 if (IsScalarLambdaWrite(operation, variable, body))
                 { return false; }
-                if (IsForgettableReferenceLambdaWrite(operation, variable, body))
+                if (IsForgettableReferenceLambdaWrite(operation, variable, body, compilation, captured))
                 { (directReferences ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(variable); }
                 else
                 { (unread ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(variable); }
