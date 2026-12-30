@@ -1552,7 +1552,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         var operands = operatorOperands.Operations;
         var implementation = method.PartialImplementationPart ?? method;
         awaited = awaited && implementation.IsAsync;
-        var detached = !awaited && implementation.IsAsync;
+        // An async iterator returns its state machine before any await in the body can run.
+        var detached = !awaited && implementation.IsAsync && !TotalLoweringContext.IsStaticLocalAsyncIterator(implementation);
         var shared = new HashSet<int>();
         List<IrVarId>? mutatedStorage = null;
         var allowSourceOpaqueRefs = _expressions.AllowOpaqueCalls &&

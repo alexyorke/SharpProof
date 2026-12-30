@@ -243,6 +243,10 @@ public sealed class EnumeratorAndIteratorLoweringTests
     [TestCase("public partial class C { public partial IAsyncEnumerable<int> Items(); public IAsyncEnumerable<int> M() => Items(); } public partial class C { public async partial IAsyncEnumerable<int> Items() { await Task.Yield(); yield return 1; } }")]
     [TestCase("public class C { IEnumerable<int> Items([Optional] int x) { yield return x; } public IEnumerable<int> M() => Items(); }")]
     [TestCase("public class C { IEnumerable<int> Items([Optional] CancellationToken ct) { yield return 1; } public IEnumerable<int> M() => Items(); }")]
+    [TestCase("public static class C { public static IAsyncEnumerable<T> M<T>(this IEnumerable<T> source) { ArgumentNullException.ThrowIfNull(source); return Items(source); static async IAsyncEnumerable<T> Items(IEnumerable<T> xs) { foreach (var x in xs) yield return x; } } }")]
+    [TestCase("public static class C { public static IAsyncEnumerable<int> M(int n) { return Items(n); static async IAsyncEnumerable<int> Items(int x) { await Task.Yield(); yield return x; } } }")]
+    [TestCase("public static class C { public static IAsyncEnumerator<int> M(int n) { return Items(n); static async IAsyncEnumerator<int> Items(int x) { await Task.Yield(); yield return x; } } }")]
+    [TestCase("public static class C { public static IAsyncEnumerable<T> M<T>(IEnumerable<T> xs) { return Items(xs, default); static async IAsyncEnumerable<T> Items(IEnumerable<T> source, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token) { await Task.Yield(); foreach (var x in source) yield return x; } } }")]
     public void IteratorCallsLowerAcrossBeforeFieldInitStructPartialAndOptionalForms(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
