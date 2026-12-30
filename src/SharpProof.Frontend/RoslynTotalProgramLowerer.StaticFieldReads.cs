@@ -310,18 +310,23 @@ internal sealed partial class RoslynTotalProgramLowerer
                 TargetMethod: { IsStatic: false, ContainingType: { TypeKind: TypeKind.Struct, IsRefLikeType: false } },
                 Instance: IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
                     ILocalReferenceOperation { Local.RefKind: RefKind.None }
-            } && _context.Compilation is { } compilation && ReadsStaticStorage(invocation, compilation))
+            } && ReadsOwnStaticStorage(invocation))
         { return false; }
         // A discarded establishing call that reads its owner's own storage
         // is planned by the deferred establishing-call path, not consumed here.
         if (invocation.Parent is ISimpleAssignmentOperation { IsRef: false, Target: IDiscardOperation } &&
-            _context.Compilation is { } establishingCompilation && ReadsStaticStorage(invocation, establishingCompilation))
+            ReadsOwnStaticStorage(invocation))
         { return false; }
         return invocation.TargetMethod is { MethodKind: MethodKind.Ordinary, IsAsync: false, RefKind: RefKind.None } &&
             _emission?.IsInvocationElided(invocation) == false &&
             (invocation.Instance == null || IsEntryInput(invocation.Instance)) &&
             invocation.Arguments.All(argument => argument.Parameter?.RefKind == RefKind.None &&
                 (IsEntryInput(argument.Value) || SingleObservation(UnwrapConversion(argument.Value))));
+    }
+
+    private bool ReadsOwnStaticStorage(IInvocationOperation invocation)
+    {
+        return _context.Compilation is { } compilation && ReadsStaticStorage(invocation, compilation);
     }
 
     private static IOperation UnwrapConversion(IOperation operation)
