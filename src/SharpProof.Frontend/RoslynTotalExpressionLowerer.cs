@@ -2898,21 +2898,24 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private (IMemberReferenceOperation Read, IMethodSymbol Initializer, IrVarId Ready, HashSet<IOperation> Observations)? _deferredField;
     private IObjectCreationOperation? _pendingConstructor;
-    private IMethodSymbol? _valuePrefixHelper;
+    private IInvocationOperation? _valuePrefixHelper;
 
     internal void ConfirmConstructorObservation(IOperation operation, IrProgram program)
     {
         if (operation != _pendingConstructor || _valuePrefixHelper is not { } helper)
         { return; }
-        var identity = CompilerIdentityBridge.InternSymbol(_factory, helper);
-        if (program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().Any(call =>
+        var identity = CompilerIdentityBridge.InternSymbol(_factory, helper.TargetMethod);
+        var expected = _factory.GetOperationInfo(_context.Site(helper)).SourceSpan;
+        if (expected != null && program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().Any(call =>
             _factory.GetMemberInfo(call.Member).Identity == identity &&
-            IrOpaqueCallSite.Effects(_factory, call.Operation) == IrOpaqueCallEffects.All))
+            IrOpaqueCallSite.Effects(_factory, call.Operation) == IrOpaqueCallEffects.All &&
+            _factory.GetOperationInfo(call.Operation).SourceSpan is { } actual &&
+            actual.Document == expected.Document && actual.Start == expected.Start && actual.Length == expected.Length))
         { _pendingConstructor = null; }
     }
 
     internal void PlanFieldInitialization(IMemberReferenceOperation read, HashSet<IOperation> observations, IrBlockId entry,
-        IMethodSymbol? valuePrefixHelper = null)
+        IInvocationOperation? valuePrefixHelper = null)
     {
         var field = read switch
         {

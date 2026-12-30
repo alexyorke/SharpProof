@@ -127,14 +127,14 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
     }
 
-    private IMethodSymbol? _valuePrefixHelper;
+    private IInvocationOperation? _valuePrefixHelper;
 
-    private bool PlanValueArguments(IObjectCreationOperation creation, HashSet<IOperation> observations, IrBlockId entry)
+    private void PlanValueArguments(IObjectCreationOperation creation, HashSet<IOperation> observations, IrBlockId entry)
     {
         foreach (var argument in creation.Arguments)
         {
             if (argument.Parameter?.RefKind != RefKind.None || !argument.InConversion.IsIdentity)
-            { return false; }
+            { return; }
             if (argument.Value is IPropertyReferenceOperation
                 {
                     Property: { IsStatic: true, ContainingType.TypeKind: TypeKind.Class },
@@ -142,12 +142,11 @@ internal sealed partial class RoslynTotalProgramLowerer
                 } property && property != _expressions.LeadingInitialization)
             {
                 _expressions.PlanFieldInitialization(property, observations, entry, _valuePrefixHelper);
-                return true;
+                return;
             }
             if (!IsValuePrefix(argument.Value, observations, 0))
-            { return false; }
+            { return; }
         }
-        return false;
     }
 
     private bool IsValuePrefix(IOperation value, HashSet<IOperation> observations, int depth)
@@ -215,7 +214,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 } invocation || FirstObservedInput(invocation) != null ||
                 _calls?.HasNoPreconditions(_context, helper) != true)
             { return false; }
-            _valuePrefixHelper = helper;
+            _valuePrefixHelper = invocation;
             observations.Add(creation);
         }
         return true;
