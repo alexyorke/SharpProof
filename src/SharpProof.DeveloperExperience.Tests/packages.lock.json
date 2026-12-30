@@ -142,16 +142,16 @@
       },
       "NuGet.Common": {
         "type": "Transitive",
-        "resolved": "6.14.0",
-        "contentHash": "E+IyoDez4kPrjNPYp41fScowTuSjGifXfjrtU9p9XlQDOGig6vrikQDCMeo6BT6YmT9vUZ+Tb1CX8ru8z0bkNg==",
+        "resolved": "8.0.1",
+        "contentHash": "58ZIr7qG9gTioJmTIvt/cJ/70+RnSBouBni5p8yNk3WdeHQAhIdOp6LF87mTlWfq6e65ymgvRfX7IVoxq7CQ7w==",
         "dependencies": {
-          "NuGet.Frameworks": "6.14.0"
+          "NuGet.Frameworks": "8.0.1"
         }
       },
       "NuGet.Frameworks": {
         "type": "Transitive",
-        "resolved": "6.14.0",
-        "contentHash": "xZ37J58DQAkVUX29qoMwla26iBYRScdcfSGNe1FIZjCX1tpafN9n7TinrkRxaJqYzW0D8Ob8a3eRSYhwEUauCA=="
+        "resolved": "8.0.1",
+        "contentHash": "ZuN1TdmVn9+U+BRD6H/Puk0SfFFt8G3Xt/JFRscFNmVqSIPGC5/uWGpyMKV4Hd/1SOo7QLm3c/Sb+or+p6bFIw=="
       },
       "System.Composition": {
         "type": "Transitive",
@@ -198,8 +198,8 @@
       },
       "System.Security.Cryptography.ProtectedData": {
         "type": "Transitive",
-        "resolved": "4.4.0",
-        "contentHash": "cJV7ScGW7EhatRsjehfvvYVBvtiSMKgN8bOVI0bQhnF5bU7vnHVIsH49Kva7i7GWaWYvmEzkYVk1TC+gZYBEog=="
+        "resolved": "8.0.0",
+        "contentHash": "+TUFINV2q2ifyXauQXRwy4CiBhqvDEDZeVJU7qfxya4aRYOKzVBpN+4acx25VcPB9ywUN6C0n8drWl110PhZEg=="
       },
       "sharpproof.analyzer": {
         "type": "Project",
@@ -273,7 +273,7 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.CodeAnalysis.CSharp": "[4.14.0, )",
-          "NuGet.Configuration": "[6.14.0, )",
+          "NuGet.Configuration": "[8.0.1, )",
           "SharpProof.Compiler.Semantics": "[1.0.0, )",
           "SharpProof.CompilerArtifact": "[1.0.0, )",
           "SharpProof.CompilerCollector": "[1.0.0, )",
@@ -312,12 +312,12 @@
       },
       "NuGet.Configuration": {
         "type": "CentralTransitive",
-        "requested": "[6.14.0, )",
-        "resolved": "6.14.0",
-        "contentHash": "YwoF+Nm0IGdNP/LQ97xysCQlhy4oWIzD4oGcbvz5bQGogPrqn/5lSGwP8llmVv+zfJ6tZZDAT9vh4Q+gH0Aqqg==",
+        "requested": "[8.0.1, )",
+        "resolved": "8.0.1",
+        "contentHash": "FZaz3GWjlzH7KfM7EeJqNDnL7joDjTVuVodOnAYkcT6w+fglZ87qXi7RDaIwXbHPE00MFzVARCOiEp8mIAK7kw==",
         "dependencies": {
-          "NuGet.Common": "6.14.0",
-          "System.Security.Cryptography.ProtectedData": "4.4.0"
+          "NuGet.Common": "8.0.1",
+          "System.Security.Cryptography.ProtectedData": "8.0.0"
         }
       }
     }
