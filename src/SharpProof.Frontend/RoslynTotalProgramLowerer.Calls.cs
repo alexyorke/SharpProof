@@ -1502,7 +1502,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (_preserveSourceCall != null || property.Property.GetMethod is not { } getter)
         { return null; }
-        var leading = property.Property.IsStatic && _expressions.IsLeadingInitialization(property);
+        var leading = _expressions.IsLeadingInitialization(property);
         return ExactVirtualTarget(getter, property.Instance, baseCall: property.Instance?.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.BaseExpressionSyntax) is { } exact
             ? InlineSourceMember(property, exact, property.Instance, property.Arguments, block, depth, exactTarget: true, leadingStatic: leading)
             : InlineSourceMember(property, getter, property.Instance, property.Arguments, block, depth, leadingStatic: leading);

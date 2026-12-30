@@ -445,6 +445,73 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         }
     }
 
+    [TestCase("int Target(Parser p) { System.ArgumentNullException.ThrowIfNull(p); return p.Value; }", true)]
+    [TestCase("int Target(Parser p) { System.ArgumentNullException.ThrowIfNull(p); return p.Cached.GetHashCode(); }", true)]
+    [TestCase("int Target(Parser p, string text) { System.ArgumentNullException.ThrowIfNull(text); System.ArgumentNullException.ThrowIfNull(p); return p.Cached.GetHashCode(); }", true)]
+    [TestCase("int Target(Parser p) => p is null ? 0 : p.Value;", true)]
+    [TestCase("int Target(Parser p, bool flag) => flag ? p.Value : 0;", true)]
+    [TestCase("int Target(Parser p, bool flag) { if (flag) _ = p.Value; return p.Value; }", false)]
+    [TestCase("int Target(Parser p, int[] a) { int x = a[0]; System.ArgumentNullException.ThrowIfNull(p); return p.Value + x; }", false)]
+    [TestCase("int Target(Parser p) { try { System.ArgumentNullException.ThrowIfNull(p); return p.Value; } catch { return 0; } }", false)]
+    [TestCase("int Target(Parser[] p, bool flag) => flag ? p[0].Value : 0;", false)]
+    [TestCase("int Target(Parser p, bool flag) { if (flag) _ = p.VirtualValue; return p.Value; }", false)]
+    public void InstancePropertyReadsAfterArgumentGuardsPreserveTheInitializerBoundary(string member, bool admitted)
+    {
+        const string declarations = """
+            public class Parser
+            {
+                private static readonly int Token = System.Console.Read();
+                private object cache;
+                public int Value => Token;
+                public virtual int VirtualValue => Token;
+                public object Cached => Ensure(ref cache, () => new object());
+                private object Ensure(ref object field, System.Func<object> factory)
+                {
+                    lock (this) { return field ??= factory(); }
+                }
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(member, declarations, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (!admitted)
+        { return; }
+        Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+        Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>()
+            .Any(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+        Assert.That(instructions.OfType<IrThrowInstruction>().Any(thrown => thrown.ExceptionKind == IrExceptionKind.Unknown), Is.True);
+    }
+
+    [TestCase("public readonly struct Key", "public readonly int Value;", "left.Value == right.Value", "public static Key Default { get; } = new Key();", true)]
+    [TestCase("public readonly struct Key", "public readonly int Value;", "left.Value == right.Value && System.Console.Read() > 0", "public static Key Default { get; } = new Key();", false)]
+    [TestCase("public struct Key", "public int Value;", "left.Value == right.Value", "public static Key Default { get; } = new Key();", false)]
+    [TestCase("public readonly struct Key", "public readonly int Value;", "left.Value == right.Value", "public static Key Default { get; set; }", false)]
+    public void OnlyValueComparisonsCanGuardAnInstanceGetter(string type, string field, string comparison, string property, bool admitted)
+    {
+        var declarations = $$"""
+            {{type}}
+            {
+                {{field}}
+                public static bool operator ==(Key left, Key right) => {{comparison}};
+                public static bool operator !=(Key left, Key right) => !(left == right);
+            }
+            public sealed class Cache
+            {
+                private static readonly int Token = System.Console.Read();
+                public int Value => Token;
+            }
+            """;
+        var member = "int Target(Cache cache, Key key) { System.ArgumentNullException.ThrowIfNull(cache); "
+            + "return key == Default ? cache.Value : 0; } " + property;
+        using var subject = TypedProgramSubject.Create(member, declarations, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.HasUncheckedStaticInitializer, Is.EqualTo(admitted));
+        Assert.That(lowered.SourceInitializationEffectsComplete, Is.EqualTo(!admitted));
+    }
+
     [TestCase("int Target(Zone zone, int value) { Guard.Check(zone, nameof(zone)); return zone.Strict(value); }", true)]
     [TestCase("int Target(Zone zone, int value) { Guard.Check(zone, nameof(zone)); return zone.Lenient(value); }", true)]
     [TestCase("int Target(Zone zone, int value) { System.ArgumentNullException.ThrowIfNull(zone); return zone.Strict(value); }", true)]
