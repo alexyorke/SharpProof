@@ -1274,8 +1274,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     private bool HasInstanceInitializers(INamedTypeSymbol type)
     {
         return type.GetMembers().Any(member => !member.IsStatic && member.DeclaringSyntaxReferences.Any(reference =>
-            reference.GetSyntax(cancellationToken) is VariableDeclaratorSyntax { Initializer: not null } or
-                PropertyDeclarationSyntax { Initializer: not null }));
+            InstanceInitializerClauses.MemberInitializerClause(reference.GetSyntax(cancellationToken)) != null));
     }
 
     private bool Construct(IMethodSymbol constructor, object? instance, object?[] arguments)
@@ -1336,14 +1335,9 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             foreach (var reference in member.DeclaringSyntaxReferences)
             {
                 var syntax = reference.GetSyntax(cancellationToken);
-                if (syntax is PropertyDeclarationSyntax partial && partial.Modifiers.Any(SyntaxKind.PartialKeyword))
+                if (InstanceInitializerClauses.IsPartialPropertyDeclaration(syntax))
                 { return false; }
-                var clause = syntax switch
-                {
-                    VariableDeclaratorSyntax variable => (SyntaxNode?)variable.Initializer,
-                    PropertyDeclarationSyntax property => property.Initializer,
-                    _ => null
-                };
+                var clause = InstanceInitializerClauses.MemberInitializerClause(syntax);
                 if (clause != null && !clauses.Contains(clause))
                 { clauses.Add(clause); }
             }

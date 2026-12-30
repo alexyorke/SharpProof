@@ -89,11 +89,16 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private IInvocationOperation? _leadingAwaitedCall;
     private IOperation? _leadingRefCall;
 
+    private static bool IsProtectedRegionKind(ControlFlowRegionKind kind)
+    {
+        return kind is not (ControlFlowRegionKind.Root or ControlFlowRegionKind.LocalLifetime);
+    }
+
     private static bool IsUnprotectedRegion(ControlFlowRegion? region)
     {
         for (; region != null; region = region.EnclosingRegion)
         {
-            if (region.Kind is not (ControlFlowRegionKind.Root or ControlFlowRegionKind.LocalLifetime))
+            if (IsProtectedRegionKind(region.Kind))
             { return false; }
         }
         return true;
@@ -313,6 +318,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             if (_context.IsSpecificationOperation(expression) ||
                 _context.Target.MethodKind == MethodKind.Constructor && CSharpOperationSemantics.IsObjectConstructorCall(expression) ||
                 skipEntryGuards && (IsEntryStringCapture(operation) || IsEntrySelectorCapture(operation) ||
+                    operation is IFlowCaptureOperation { Value: var entryCapture } && IsEntryInput(entryCapture) ||
                     operation is IExpressionStatementOperation { Operation: IInvocationOperation guard } && IsEntryNullGuard(guard)) ||
                 expression is ISimpleAssignmentOperation { IsRef: false } assignment && IsEntryStore(assignment, skipEntryGuards))
             { continue; }
@@ -445,9 +451,18 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     // operation cannot establish initialization on another path or at a join.
     private ImmutableArray<IOperation> GuardedInitializations(ControlFlowGraph graph, IOperation? leading)
     {
-        if (leading == null || _context.Target.IsAsync ||
+        if (_context.Target.IsAsync ||
             _context.Target.MethodKind is not (MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation) ||
             graph.Blocks[0].FallThroughSuccessor?.Destination is not { } first)
+        { return []; }
+        // Entry stores before the first branch leave no leading operation in
+        // the first block. Seed the prefix from that fallthrough block when
+        // nothing observable precedes the branch the traversal then checks.
+        var entryOnlyFallthrough = leading == null && first.ConditionKind == ControlFlowConditionKind.None &&
+            first.BranchValue == null && FirstObservation(first, skipEntryGuards: true) == null &&
+            _calls?.UnknownInitializerCalls == true && IsRootBody() &&
+            !CSharpOperationSemantics.HasSynchronizedEntry(_context.Target);
+        if (leading == null && !entryOnlyFallthrough)
         { return []; }
 
         // A conditional access captures its receiver before testing it for null.
@@ -461,14 +476,23 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         // callee type's initializer, so a later this/base call can still take it.
         var benignStore = !_context.Target.IsStatic && leading is ISimpleAssignmentOperation benign &&
             IsEntryStore(benign, guarded: true);
-
         // A switch governing value is likewise captured from an entry input
         // before any comparison can observe an initializer.
         CaptureId? entryCapture = leading is IFlowCaptureOperation entry && IsEntryInput(entry.Value)
             ? entry.Id : null;
         var capturedEntry = receiver ?? entryCapture;
-        if (capturedEntry == null && !benignStore && !IsGuardOperation(leading) && !IsEntryStringCapture(leading) &&
-            !IsEntrySelectorCapture(leading) && leading is not IInvocationOperation { Parent: IExpressionStatementOperation })
+        // A switch discriminant is captured once before the case tests. Resolve
+        // those references to their definitions so a test on an entry value is
+        // recognized below even though the capture reference itself is not one.
+        var captureValues = new Dictionary<CaptureId, IOperation>();
+        foreach (var block in graph.Blocks)
+        {
+            foreach (var captured in block.Operations.OfType<IFlowCaptureOperation>())
+            { captureValues[captured.Id] = captured.Value; }
+        }
+
+        if (!entryOnlyFallthrough && capturedEntry == null && !benignStore && !IsGuardOperation(leading!) && !IsEntryStringCapture(leading!) &&
+            !IsEntrySelectorCapture(leading!) && leading is not IInvocationOperation { Parent: IExpressionStatementOperation })
         { return []; }
 
         var prefix = new HashSet<BasicBlock> { graph.Blocks[0] };
@@ -483,14 +507,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
             var operation = FirstObservation(block, skipEntryGuards: true);
             if (operation == null || IsEntryGuard(block, operation) || block == first && capturedEntry != null)
-            {
-                prefix.Add(block);
-                pending.Remove(block);
-                if (block.FallThroughSuccessor?.Destination is { } next)
-                { pending.Add(next); }
-                if (block.ConditionalSuccessor?.Destination is { } branch)
-                { pending.Add(branch); }
-            }
+            { ExtendPrefix(block); }
             else if (operation != leading && LeadingInitialization(operation, includeInstanceGetter: true, capturedReceiver: capturedEntry) is { } candidate)
             {
                 if (candidate is IFieldReferenceOperation fieldRead &&
@@ -527,19 +544,12 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     // and a split whose every path first observes the same type
                     // establishes initialization on each arm and at the join.
                     (!call.TargetMethod.IsStatic || pending.Count == 1 && pending.Contains(block) ||
-                        TryCoverNullableBranch(first, leading, block, call) ||
+                        TryCoverNullableBranch(first, leading!, block, call) ||
                         TryCoverBranchCalls(first, call.TargetMethod.ContainingType)))
                 {
                     guarded.Add(call);
                     if (call.TargetMethod.IsStatic && pending.Count > 1)
-                    {
-                        prefix.Add(block);
-                        pending.Remove(block);
-                        if (block.FallThroughSuccessor?.Destination is { } next)
-                        { pending.Add(next); }
-                        if (block.ConditionalSuccessor?.Destination is { } branch)
-                        { pending.Add(branch); }
-                    }
+                    { ExtendPrefix(block); }
                 }
             }
             else if (operation == block.BranchValue &&
@@ -552,15 +562,20 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 // A dispatch branch whose comparison observes nothing beyond
                 // entry inputs (and the captured entry, skipped above) is
                 // still on the guarded prefix.
-                prefix.Add(block);
-                pending.Remove(block);
-                if (block.FallThroughSuccessor?.Destination is { } next)
-                { pending.Add(next); }
-                if (block.ConditionalSuccessor?.Destination is { } branch)
-                { pending.Add(branch); }
+                ExtendPrefix(block);
             }
         }
         return guarded.ToImmutable();
+
+        void ExtendPrefix(BasicBlock block)
+        {
+            prefix.Add(block);
+            pending.Remove(block);
+            if (block.FallThroughSuccessor?.Destination is { } next)
+            { pending.Add(next); }
+            if (block.ConditionalSuccessor?.Destination is { } branch)
+            { pending.Add(branch); }
+        }
 
         bool IsEntryGuard(BasicBlock block, IOperation operation)
         {
@@ -577,7 +592,28 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     CSharpOperationSemantics.IsStringNullOrEmptyCall(call.TargetMethod) && IsEntryInput(call.Arguments[0].Value) ||
                 operation is IIsPatternOperation pattern &&
                     RoslynTotalExpressionLowerer.NullPatternPolarity(pattern.Pattern) != null && IsEntryInput(pattern.Value) ||
-                IsNullableEntryGuard(operation);
+                IsNullableEntryGuard(operation) ||
+                operation is ISwitchOperation switchOperation && ResolvesToEntryInput(switchOperation.Value) ||
+                operation is IBinaryOperation
+                {
+                    OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals, OperatorMethod: null
+                } equality && ResolvesToEntryInput(equality.LeftOperand) &&
+                    ResolvesToEntryInput(equality.RightOperand) ||
+                operation is IIsPatternOperation capturedPattern &&
+                    capturedPattern.Pattern is IConstantPatternOperation or IDiscardPatternOperation &&
+                    ResolvesToEntryInput(capturedPattern.Value);
+        }
+
+        bool ResolvesToEntryInput(IOperation value)
+        {
+            var depth = 0;
+            while (value is IFlowCaptureReferenceOperation captureReference && depth++ < 8)
+            {
+                if (!captureValues.TryGetValue(captureReference.Id, out var definition))
+                { return false; }
+                value = definition;
+            }
+            return IsEntryInput(value);
         }
 
         // Every path from the entry split must reach a static call to the
@@ -587,9 +623,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         // keeps the call unguarded.
         bool TryCoverBranchCalls(BasicBlock first, INamedTypeSymbol owner)
         {
-            if (_calls == null || first.BranchValue == null || !IsEntryGuard(first, first.BranchValue) ||
-                SymbolEqualityComparer.Default.Equals(owner, _context.Target.ContainingType) ||
-                !_calls.CanTakeLeadingInitializer(owner) || _calls.HasNoTypeInitialization(owner))
+            if (first.BranchValue == null || !IsEntryGuard(first, first.BranchValue) ||
+                !CanCoverInitializerOwner(owner))
             { return false; }
             var visited = new HashSet<BasicBlock>();
             var pendingBlocks = new Stack<BasicBlock>();
@@ -614,7 +649,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                                 ContainingType.TypeKind: TypeKind.Class }
                         } covering && SymbolEqualityComparer.Default.Equals(covering.TargetMethod.ContainingType, owner) &&
                         _emission?.IsElided(covering) == false &&
-                        _calls.MayRunLeadingCallInitializer(owner) &&
+                        _calls?.MayRunLeadingCallInitializer(owner) == true &&
                         covering.Arguments.All(static argument => argument.Parameter?.RefKind == RefKind.None &&
                             argument.InConversion.IsIdentity))
                     { continue; }
@@ -664,7 +699,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             guard is not IPropertyReferenceOperation { Instance: IParameterReferenceOperation input } ||
             first.BranchValue != guard || !block.Operations.IsEmpty ||
             block.FallThroughSuccessor?.Semantics != ControlFlowBranchSemantics.Return ||
-            block.BranchValue is not IInvocationOperation || _calls is not { } calls)
+            block.BranchValue is not IInvocationOperation || _calls == null)
         { return false; }
 
         var whenTrue = first.ConditionKind == ControlFlowConditionKind.WhenTrue;
@@ -687,11 +722,19 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { return false; }
 
         var owner = call.TargetMethod.ContainingType;
-        if (SymbolEqualityComparer.Default.Equals(owner, _context.Target.ContainingType) ||
-            !calls.CanTakeLeadingInitializer(owner) || calls.HasNoTypeInitialization(owner))
+        if (!CanCoverInitializerOwner(owner))
         { return false; }
         _nullableInitializer = (guard, owner);
         return true;
+    }
+
+    // An eager initializer outside the caller's own type can be taken when
+    // the type has an implicit initializer with effects to model.
+    private bool CanCoverInitializerOwner(INamedTypeSymbol owner)
+    {
+        return _calls != null &&
+            !SymbolEqualityComparer.Default.Equals(owner, _context.Target.ContainingType) &&
+            _calls.CanTakeLeadingInitializer(owner) && !_calls.HasNoTypeInitialization(owner);
     }
 
     // A string's length and characters are immutable. Keep the original
@@ -959,19 +1002,24 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             // The address of a field chain rooted in an own struct value (a
             // local, parameter or this storage) likewise reads no contents
             // and cannot fault: every step past the root is a struct field.
-            if (IsOwnStructFieldAddress(value, parameter.RefKind))
+            if (OwnStructFieldAddressRoot(value, parameter.RefKind) != OwnStorageKind.None)
             { continue; }
             return false;
         }
         return true;
     }
 
-    private static bool IsOwnStructFieldAddress(IOperation value, RefKind refKind)
+    private enum OwnStorageKind { None, Local, Parameter, This }
+
+    // Classifies the root of a field chain rooted in own struct storage:
+    // every step past the root is a struct field, so taking the address
+    // reads no contents and cannot fault.
+    private static OwnStorageKind OwnStructFieldAddressRoot(IOperation value, RefKind refKind)
     {
         while (value is IParenthesizedOperation parenthesized)
         { value = parenthesized.Operand; }
         if (value is not IFieldReferenceOperation fieldReference)
-        { return false; }
+        { return OwnStorageKind.None; }
         var outermost = true;
         while (fieldReference is IFieldReferenceOperation reference)
         {
@@ -979,15 +1027,15 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             var instance = reference.Instance;
             if (field.IsStatic || field.RefKind != RefKind.None || field.IsFixedSizeBuffer || field.IsVolatile ||
                 instance == null)
-            { return false; }
+            { return OwnStorageKind.None; }
             var isInnermost = instance is not IFieldReferenceOperation;
             if (isInnermost
                 ? field.ContainingType.TypeKind != TypeKind.Struct &&
                     instance is not IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
                 : field.ContainingType.TypeKind != TypeKind.Struct)
-            { return false; }
+            { return OwnStorageKind.None; }
             if (outermost && refKind is RefKind.Ref or RefKind.Out && field.IsReadOnly)
-            { return false; }
+            { return OwnStorageKind.None; }
             outermost = false;
             if (instance is not IFieldReferenceOperation next)
             {
@@ -995,22 +1043,30 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 // whose innermost field was just checked above.
                 return instance switch
                 {
-                    ILocalReferenceOperation { Local.RefKind: RefKind.None } => instance.Type?.IsValueType == true,
-                    IParameterReferenceOperation => instance.Type?.IsValueType == true,
-                    IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } => true,
-                    _ => false
+                    ILocalReferenceOperation { Local.RefKind: RefKind.None } =>
+                        instance.Type?.IsValueType == true ? OwnStorageKind.Local : OwnStorageKind.None,
+                    IParameterReferenceOperation =>
+                        instance.Type?.IsValueType == true ? OwnStorageKind.Parameter : OwnStorageKind.None,
+                    IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } =>
+                        OwnStorageKind.This,
+                    _ => OwnStorageKind.None
                 };
             }
             fieldReference = next;
         }
-        return false;
+        return OwnStorageKind.None;
     }
 
-    private static bool IsThisRootedFieldChain(IOperation value)
+    // The storage operation at the head of a struct field chain: steps
+    // through field references whose owner is a struct value.
+    private static IOperation StructFieldChainRoot(IOperation value, bool requirePlainField)
     {
-        while (value is IFieldReferenceOperation { Instance: { } instance })
-        { value = instance; }
-        return value is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance };
+        var root = value;
+        while (root is IFieldReferenceOperation { Field.IsStatic: false, Instance: { } owner } reference &&
+            (!requirePlainField || reference.Field.RefKind == RefKind.None) &&
+            owner.Type?.TypeKind == TypeKind.Struct)
+        { root = owner; }
+        return root;
     }
 
     private static bool IsLeadingBeforeFieldInitRefOperator(IOperation operation)
@@ -2317,7 +2373,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             { return true; }
             var current = pending.Peek();
             pending = pending.Pop();
-            if (current.Kind is not (ControlFlowRegionKind.Root or ControlFlowRegionKind.LocalLifetime))
+            if (IsProtectedRegionKind(current.Kind))
             { return true; }
             foreach (var child in current.NestedRegions)
             {

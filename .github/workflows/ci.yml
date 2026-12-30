@@ -6,6 +6,10 @@ on:
   push:
     branches: [master]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -19,6 +23,7 @@ jobs:
       matrix:
         lane:
           - core-tests
+          - core-rest-tests
           - worker-tests
           - gates-tests
           - fuzz-and-gates-tests
@@ -102,6 +107,10 @@ jobs:
 
               case "$LANE" in
                 core-tests)
+                  dotnet build src/SharpProof.Frontend.Tests -c Release $build_flags
+                  run_tests src/SharpProof.Frontend.Tests
+                  ;;
+                core-rest-tests)
                   dotnet build SharpProof.slnx -c Release $build_flags
                   # One of these tests waits 30 seconds for a timeout, so run them alongside the rest.
                   run_tests src/SharpProof.Tool.Tests &
@@ -114,7 +123,6 @@ jobs:
                     src/SharpProof.Ir.Tests \
                     src/SharpProof.Specs.Tests \
                     src/SharpProof.Analyzer.Tests \
-                    src/SharpProof.Frontend.Tests \
                     src/SharpProof.Smt.Tests \
                     src/SharpProof.DeveloperExperience.Tests \
                     tests/SharpProof.Testing.Tests; do
@@ -160,20 +168,28 @@ jobs:
                   done
                   commit="$(git rev-parse HEAD)"
                   version="0.0.0-ci"
+                  # Pack concurrently: --no-build packs write distinct packages to $pkg_dir and only
+                  # read their own build outputs, unlike the builds above, whose project graphs overlap.
                   dotnet pack src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release --no-build \
                     -p:Version="$version" \
                     -p:RepositoryCommit="$commit" \
-                    -o "$pkg_dir"
+                    -o "$pkg_dir" &
+                  pack_attributes=$!
                   dotnet pack src/SharpProof.Verifier/SharpProof.Verifier.csproj -c Release --no-build \
                     -p:SharpProofPackageVersion="$version" \
                     -p:RepositoryCommit="$commit" \
                     -p:SharpProofNativeRoot="$native_root" \
                     -p:SharpProofNativeBrRoot="$br_root" \
-                    -o "$pkg_dir"
+                    -o "$pkg_dir" &
+                  pack_verifier=$!
                   dotnet pack src/SharpProof.Package/SharpProof.Package.csproj -c Release --no-build \
                     -p:SharpProofPackageVersion="$version" \
                     -p:RepositoryCommit="$commit" \
-                    -o "$pkg_dir"
+                    -o "$pkg_dir" &
+                  pack_package=$!
+                  wait "$pack_attributes"
+                  wait "$pack_verifier"
+                  wait "$pack_package"
                   # Keep the resource contract checks and publishing tests together in package-tests-other.
                   case "$LANE" in
                     package-tests-msbuild)
