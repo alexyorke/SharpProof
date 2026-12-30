@@ -215,7 +215,7 @@ public sealed class UnmodeledStructAndConstructorBodyTests
         false
     )]
     [TestCase(
-        "public class Base { public Base() { dynamic d = 1; _ = d[0]; } } "
+        "public class Base { public Base() { dynamic d = 1; d.Run(ref d); } } "
             + "public sealed class Derived : Base { int x = 1; public Derived() { x = 2; } }",
         false,
         false

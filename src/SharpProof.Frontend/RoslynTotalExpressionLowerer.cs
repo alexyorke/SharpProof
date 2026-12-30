@@ -576,6 +576,24 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { return LowerDynamicInvocation(dynamicCall, block, depth); }
             if (operation is IUnaryOperation
                 {
+                    OperatorKind: UnaryOperatorKind.Plus or UnaryOperatorKind.Minus or UnaryOperatorKind.Not or UnaryOperatorKind.BitwiseNegation,
+                    OperatorMethod: null, IsLifted: false, Type.TypeKind: TypeKind.Dynamic, Operand.Type.TypeKind: TypeKind.Dynamic
+                } dynamicUnary)
+            { return DynamicBinding(operation, null, [dynamicUnary.Operand], null, block, depth, "dynamic-unary"); }
+            // Only eager operators evaluate both operands before the binder runs.
+            if (operation is IBinaryOperation
+                {
+                    OperatorMethod: null, Type.TypeKind: TypeKind.Dynamic, IsLifted: false,
+                    OperatorKind: not (BinaryOperatorKind.None or BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr)
+                } dynamicBinary)
+            { return DynamicBinding(operation, null, [dynamicBinary.LeftOperand, dynamicBinary.RightOperand], null, block, depth, "dynamic-binary"); }
+            if (operation is IDynamicObjectCreationOperation construction)
+            { return LowerDynamicConstruction(construction, block, depth); }
+            if (operation is IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation or
+                ISimpleAssignmentOperation { Target: IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation })
+            { return DynamicAccess(operation, block, depth); }
+            if (operation is IUnaryOperation
+                {
                     OperatorKind: UnaryOperatorKind.True or UnaryOperatorKind.False, OperatorMethod: null,
                     Operand.Type.TypeKind: TypeKind.Dynamic, Type.SpecialType: SpecialType.System_Boolean
                 } truth)
@@ -3902,6 +3920,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             operation is IParameterReferenceOperation output && _context.IsDynamicOutput(output.Parameter) ||
             operation is ISimpleAssignmentOperation { IsRef: false, Target: IParameterReferenceOperation target } &&
                 _context.IsDynamicOutput(target.Parameter) ||
+            AllowOpaqueCalls && operation is IFlowCaptureReferenceOperation { Type.TypeKind: TypeKind.Dynamic } capture &&
+                !_context.IsStoreTargetCapture(capture.Id) ||
             type?.TypeKind == TypeKind.Dynamic && AllowOpaqueCalls &&
                 operation is ILocalReferenceOperation { Local.RefKind: RefKind.None } or
                     IFlowCaptureReferenceOperation or
