@@ -3504,6 +3504,14 @@ public sealed partial class BlockerCensusTests
         "(lowers exactly)"
     )]
     [TestCase(
+        "public class Cache<T> { static readonly int Seed = System.Console.Read(); public int Read<U>() => Seed; } public class C { public static int M(Cache<int> a, Cache<int> b) => a.Read<string>() + b.Read<int>(); }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public class Cache<T> { static readonly int Seed = System.Console.Read(); public int Read<U>() => Seed; } public class C { public static int M(Cache<int> a, Cache<string> b) => a.Read<string>() + b.Read<int>(); }",
+        "UnsupportedOperationKind: call source class instance generic [type-initializer]"
+    )]
+    [TestCase(
         "public sealed class Opt { static readonly int Seed = System.Environment.ProcessorCount; public int Value { get; } public Opt(int v) { Value = v; } public Opt With(int v) => v == Value ? this : new Opt(v); } public static class C { public static Opt M(int[] a, Opt o, int v) { int n = a[0]; return o.With(v + n); } }",
         "(lowers exactly)"
     )]

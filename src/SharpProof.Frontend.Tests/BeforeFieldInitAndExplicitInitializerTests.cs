@@ -413,6 +413,14 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target(Reader a, int[] data) { _ = data[0]; return a.Read(); }", false)]
     [TestCase("int Target(Reader a) => a.VirtualRead() + a.ReadMore(1);", false)]
     [TestCase("int Target(Reader a) { Reader.Log(a.Read()); return a.ReadMore(1); }", false)]
+    [TestCase("int Target(Reader a, Reader b) => a.Read<int>() + b.ReadMore<string>(1);", true)]
+    [TestCase("int Target(Reader a) => a.ReadMore<int>(1) + a.ReadMore<string>(2);", true)]
+    [TestCase("int Target(Reader<int> a, Reader<int> b) => a.Read<string>() + b.Read<object>();", true)]
+    [TestCase("int Target(Reader<int> a, bool flag) => (flag ? a.Read<int>() : a.Read<string>()) + a.Read<object>();", true)]
+    [TestCase("int Target(Reader<int> a, Reader<string> b) => a.Read<int>() + b.Read<int>();", false)]
+    [TestCase("int Target(Reader<int> a) => a.ReadOther<string>() + a.Read<int>();", false)]
+    [TestCase("int Target(Reader a, bool flag) => a.Maybe<int>(flag) + a.ReadMore<string>(1);", false)]
+    [TestCase("int Target(Reader a, int[] data) => a.ReadMore<int>(data[0]) + a.Read<string>();", false)]
     public void InstanceStorageReadEstablishesInitializationForLaterCalls(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -424,11 +432,21 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
                 public static int ReadStatic() => First;
                 public int Read() => First;
                 public int ReadMore(int x) => First + x;
+                public int Read<T>() => First;
+                public int ReadMore<T>(int x) => First + x;
+                public int Maybe<T>(bool choose) => choose ? First : 0;
                 public int Select(bool choose) => choose ? First : Second;
                 public int Maybe(bool choose) => choose ? First : 0;
                 public virtual int VirtualRead() => First;
                 [System.Diagnostics.Conditional("ENABLE_LOG")]
                 public static void Log(int value) { }
+            }
+
+            public class Reader<T>
+            {
+                public static readonly int First = System.Console.Read();
+                public int Read<U>() => First;
+                public int ReadOther<U>() => Reader<U>.First;
             }
             """;
 
