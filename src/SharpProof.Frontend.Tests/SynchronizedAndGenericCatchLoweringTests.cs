@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Numerics;
+using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -17,9 +18,6 @@ public sealed class SynchronizedAndGenericCatchLoweringTests
     )]
     [TestCase(
         "public sealed class C { private int _n; [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] public int Target() => _n; }"
-    )]
-    [TestCase(
-        "public struct S { [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] public static int Target(int x) => x; }"
     )]
     [TestCase(
         "public static class C { [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] public static int Target(int x) { try { return 10 / x; } catch (System.DivideByZeroException) { return 0; } } }"
@@ -47,16 +45,47 @@ public sealed class SynchronizedAndGenericCatchLoweringTests
         );
     }
 
-    [Test]
-    public void SynchronizedValueTypeInstanceMethodRemainsUnsupported()
+    [TestCase("[MethodImpl(MethodImplOptions.Synchronized)] public int Target() => 1;")]
+    [TestCase("[MethodImpl(MethodImplOptions.Synchronized)] public static int Target() => 1;")]
+    [TestCase("public int Value { [MethodImpl(MethodImplOptions.Synchronized)] get; } public int Target() => 1;")]
+    [TestCase("partial void M(); [MethodImpl(MethodImplOptions.Synchronized)] partial void M() { } public int Target() => 1;")]
+    public void SynchronizedMemberPreventsValueTypeLoading(string members)
     {
-        var source =
-            "public struct S { [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] public int Target() => 1; }";
-
-        var result = LowerMethod(source, "Target");
+        var source = "using System.Runtime.CompilerServices; public partial struct S { " + members + " }";
+        var (result, _, compilation) = LowerMethodWithContext(source, "Target");
+        using var image = new MemoryStream();
+        CompilationAssert.EmitSucceeded(compilation.Emit(image, cancellationToken: TestContext.CurrentContext.CancellationToken));
+        image.Position = 0;
+        var runtime = new AssemblyLoadContext(null, isCollectible: true);
+        try
+        {
+            var assembly = runtime.LoadFromStream(image);
+            Assert.Throws<TypeLoadException>(() => assembly.GetType("S", throwOnError: true));
+        }
+        finally
+        {
+            runtime.Unload();
+        }
 
         Assert.That(result.IsExact, Is.False);
-        Assert.That(result.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedControlFlow));
+        Assert.That(result.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedType));
+        Assert.That(result.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrLockInstruction>(), Is.Empty);
+    }
+
+    [Test]
+    public void ErasedSynchronizedPartialMethodDoesNotBlockValueType()
+    {
+        var source = """
+            using System.Runtime.CompilerServices;
+            public partial struct S
+            {
+                [MethodImpl(MethodImplOptions.Synchronized)] partial void M();
+                public int Target() => 1;
+            }
+            """;
+        var result = LowerMethod(source, "Target");
+
+        Assert.That(result.IsExact, Is.True);
     }
 
     [Test]
@@ -129,7 +158,7 @@ public sealed class SynchronizedAndGenericCatchLoweringTests
     {
         var source =
             "public static class C { public static int Target<T>(int x) where T : System.IO.IOException { try { return 10 / x; } catch (T) { return 17; } } }";
-        var (result, context) = LowerMethodWithContext(source, "Target");
+        var (result, context, _) = LowerMethodWithContext(source, "Target");
 
         Assert.That(result.IsExact, Is.True);
 
@@ -193,7 +222,7 @@ public sealed class SynchronizedAndGenericCatchLoweringTests
         return LowerMethodWithContext(source, methodName).Result;
     }
 
-    private static (FrontendProgramLoweringResult Result, TotalLoweringContext Context) LowerMethodWithContext(
+    private static (FrontendProgramLoweringResult Result, TotalLoweringContext Context, CSharpCompilation Compilation) LowerMethodWithContext(
         string source,
         string methodName
     )
@@ -234,6 +263,6 @@ public sealed class SynchronizedAndGenericCatchLoweringTests
             token,
             opaqueCalls: true
         );
-        return (lowered, context);
+        return (lowered, context, compilation);
     }
 }
