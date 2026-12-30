@@ -1085,9 +1085,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     // Havoc at the call cannot cover an escaping callback that reassigns a captured
                     // variable later. Check the owner as a whole, including sibling local functions.
                     var model = CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree);
-                    if (declaration.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Body is not { } ownerBody ||
-                        model.GetOperation(ownerBody, cancellationToken) is not { } body ||
-                        !AnonymousFunctionCreation.HasStableNestedCaptures(body, captures, () => Spend(), cancellationToken))
+                    if (!HasStableOwnerCaptures(declaration, model, captures))
                     { return false; }
                 }
             }
@@ -1105,6 +1103,16 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     !SourceBodyGraphs.SharedOwnerStorage(localFunction, method.OriginalDefinition, caller.Target, model, cancellationToken, allowReceiver: true).IsDefault)
                 {
                     capturesReceiver = true;
+                }
+                if (!sharesOwner && !capturesReceiver && !method.IsStatic && !method.IsAsync &&
+                    OpaqueCalls && UnknownInitializerCalls && caller.Target.MethodKind == MethodKind.Ordinary &&
+                    caller.Target.ContainingType.TypeKind == TypeKind.Class && SymbolEqualityComparer.Default.Equals(caller.Target, Root) &&
+                    CanBeIterator(method) && TryCheckOwnBodyIterator(method, declaration, out var deferred) && deferred &&
+                    caller.OwnerCapturedStorage(() => Spend(), this) is { IsDefault: false } captures)
+                {
+                    // Constructing the iterator does not execute its nested functions. A later
+                    // enumeration can run them, so no captured cell may be reassigned by a closure.
+                    sharesOwner = HasStableOwnerCaptures(declaration, model, captures);
                 }
                 if (sharesOwner || capturesReceiver)
                 { localGraph = SourceBodyGraphs.CreateGraph(declaration, method.OriginalDefinition, model, cancellationToken, shareOwnerStorage: true); }
@@ -1364,6 +1372,13 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _compilation.Assembly) &&
             HasNoExplicitStaticConstructor(type) &&
             CSharpOperationSemantics.IsDirectObjectConstructor(constructor, false, cancellationToken);
+    }
+
+    private bool HasStableOwnerCaptures(SyntaxNode declaration, SemanticModel model, ImmutableArray<ISymbol> captures)
+    {
+        return declaration.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Body is { } ownerBody &&
+            model.GetOperation(ownerBody, cancellationToken) is { } body &&
+            AnonymousFunctionCreation.HasStableNestedCaptures(body, captures, () => Spend(), cancellationToken);
     }
 
     private bool TryCheckOwnBodyIterator(IMethodSymbol method, SyntaxNode declaration, out bool iterator)
