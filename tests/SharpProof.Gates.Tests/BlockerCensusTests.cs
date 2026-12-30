@@ -1025,6 +1025,12 @@ public sealed partial class BlockerCensusTests
     [TestCase("int F() => n; return F();", "(lowers exactly)")]
     [TestCase("int y = n; int F(int value) { y += value; return y + n; } return F(1);", "(lowers exactly)")]
     [TestCase("int F() { n++; return n; } return F();", "(lowers exactly)")]
+    [TestCase("double y = n; double F() { y++; return y; } return (int)F();", "(lowers exactly)")]
+    [TestCase("float y = n; float F() { y++; return y; } return (int)F();", "(lowers exactly)")]
+    [TestCase(
+        "decimal y = n; decimal F() { y++; return y; } return (int)F();",
+        "UnsupportedCallable: captures state or nests a function"
+    )]
     [TestCase(
         "int y = n; int F() { y++; return y; } System.Func<int> f = F; return f();",
         "UnsupportedCallable: captures state or nests a function"
@@ -1233,7 +1239,7 @@ public sealed partial class BlockerCensusTests
             private static readonly int Seed = System.Environment.ProcessorCount;
             public static int Leaf(int x) { return x + Seed; }
         }
-        public static class C { public static int M(int[] a, int x) { int n = a[0]; return n + D.Leaf(x); } }
+        public static class C { public static int M(int[] a, int x) { return System.Math.Max(a[0], D.Leaf(x)); } }
         """,
         "(callee type initializer)"
     )]
@@ -3592,7 +3598,7 @@ public sealed partial class BlockerCensusTests
     )]
     [TestCase(
         "public static class D { static readonly int Seed = System.Environment.ProcessorCount; public static int Compute(int x) => x + Seed; } public static class C { public static int M(int[] a, int x) { int n = a[0]; return n + D.Compute(x); } }",
-        "UnsupportedOperationKind: call source class static [type-initializer]"
+        "(lowers exactly)"
     )]
     [TestCase(
         "public readonly struct Token { static readonly int Seed = System.Environment.ProcessorCount; public int Value { get; } public Token(int v) { Value = v; } public int Read() => Value + Seed; } public static class C { public static int M(int[] a, Token t) { int n = a[0]; return n + t.Read(); } }",

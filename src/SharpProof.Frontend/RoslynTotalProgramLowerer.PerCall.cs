@@ -71,7 +71,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             CompactIr = CompactIr
         };
         var start = _context.Factory.Mark();
-        var lowered = lowerer.Lower(graph);
+        var lowered = RemainingStack.Run(() => lowerer.Lower(graph));
         _calls.Finish(recording, key, lowerer, lowered, callee, bindings, start);
         return (lowerer, lowered, IrInstructionMap.Identity);
     }

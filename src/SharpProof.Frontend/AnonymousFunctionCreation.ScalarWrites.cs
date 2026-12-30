@@ -59,19 +59,7 @@ internal static partial class AnonymousFunctionCreation
     private static bool IsDirectRefHelperCall(IOperation target, IOperation body, Compilation compilation,
         HashSet<ISymbol> captured)
     {
-        if (target.Parent is not IArgumentOperation
-            {
-                Parameter.RefKind: RefKind.Ref or RefKind.Out,
-                Parent: IInvocationOperation
-                {
-                    TargetMethod: { MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false, IsAsync: false,
-                        RefKind: RefKind.None, IsVararg: false, DeclaringSyntaxReferences.Length: 1 } method
-                } call
-            } argument || !ReferenceEquals(argument.Value, target) ||
-            !compilation.ContainsSyntaxTree(method.DeclaringSyntaxReferences[0].SyntaxTree) ||
-            method.ReturnType.IsRefLikeType || method.ReturnType is ITypeParameterSymbol { AllowsRefLikeType: true } ||
-            CSharpOperationSemantics.IsPointerType(method.ReturnType) ||
-            !WithinAnonymousFunction(target, body) || !IsSynchronousLambdaUse(target, body))
+        if (!IsDirectRefHelperInvocation(target, body, compilation, out var call))
         { return false; }
 
         var cells = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
