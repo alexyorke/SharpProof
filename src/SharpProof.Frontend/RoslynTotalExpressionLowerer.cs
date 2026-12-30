@@ -1084,14 +1084,16 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             CSharpOperationSemantics.SetterField(incrementedProperty.Property, readsValue: true) is { } incrementedBacking &&
             IsMutableField(incrementedBacking, incrementedProperty.Instance,
                 allowUnknownInitializer: HasNoPropertyAttributes(incrementedProperty.Property),
-                liftedIncrement: IsLiftedIncrement(propertyIncrement), access: incrementedProperty))
+                liftedIncrement: IsLiftedIncrement(propertyIncrement), access: incrementedProperty,
+                allowAnyInstance: incrementedBacking.ContainingType.TypeKind != TypeKind.Struct))
         { return FieldMutation(operation, incrementedProperty, incrementedBacking, incrementedProperty.Instance, block, depth); }
         if (depth < 256 && operation is ICompoundAssignmentOperation
             { OperatorMethod: null, Target: IPropertyReferenceOperation { Arguments.Length: 0 } compoundedProperty } propertyCompound &&
             !IsDelegateUpdate(propertyCompound) &&
             CSharpOperationSemantics.SetterField(compoundedProperty.Property, readsValue: true) is { } compoundedBacking &&
             IsMutableField(compoundedBacking, compoundedProperty.Instance,
-                allowUnknownInitializer: HasNoPropertyAttributes(compoundedProperty.Property), access: compoundedProperty))
+                allowUnknownInitializer: HasNoPropertyAttributes(compoundedProperty.Property), access: compoundedProperty,
+                allowAnyInstance: compoundedBacking.ContainingType.TypeKind != TypeKind.Struct))
         { return FieldMutation(operation, compoundedProperty, compoundedBacking, compoundedProperty.Instance, block, depth); }
         if (depth < 256 && operation is ICompoundAssignmentOperation
             { OperatorMethod: { } fieldOperator, Target: IFieldReferenceOperation { Field.Type.TypeKind: TypeKind.Struct } target } fieldCompound &&
