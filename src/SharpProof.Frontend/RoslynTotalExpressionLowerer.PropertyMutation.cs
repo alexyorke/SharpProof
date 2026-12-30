@@ -7,7 +7,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var increment = operation as IIncrementOrDecrementOperation;
         var compound = operation as ICompoundAssignmentOperation;
-        if ((increment?.Target ?? compound?.Target) is not IPropertyReferenceOperation
+        var captured = compound?.Target as IFlowCaptureReferenceOperation;
+        var access = captured == null ? increment?.Target ?? compound?.Target : _context.CapturedProperty(captured);
+        if (access is not IPropertyReferenceOperation
             {
                 Property: { IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false, GetMethod: not null, SetMethod: not null } property
             } target ||
@@ -15,9 +17,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return null; }
         var appends = compound != null && CSharpOperationSemantics.IsStringAppend(compound);
         var lifted = increment != null && IsLiftedIncrement(increment);
-        if (appends
-            ? !HasPlainArguments(target.Arguments)
-            : !target.Arguments.IsEmpty || !lifted && (!IsLanguageOperator(increment, compound) ||
+        if (!HasPlainArguments(target.Arguments) || increment != null && !target.Arguments.IsEmpty ||
+            !appends && !lifted && (!IsLanguageOperator(increment, compound) ||
                 !CSharpOperationSemantics.IsScalar(property.Type) ||
                 _factory.GetTypeInfo(_context.Type(property.Type)).Kind is not (IrTypeKind.Integer or IrTypeKind.Boolean)))
         { return null; }
@@ -36,16 +37,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return null; }
         try
         {
-            if (held)
+            if (captured == null && held)
             {
                 var pinned = PinStoreReceiver(receiver!, block);
                 if (!pinned.Classification.IsExact)
                 { return Approximate(operation, pinned.Continuation, pinned.Classification.Abstention); }
                 block = pinned.Continuation;
             }
-            if (PinIndexerArguments(operation, target.Arguments, ref block, depth) is { } failed)
+            if (captured == null && PinIndexerArguments(operation, target.Arguments, ref block, depth) is { } failed)
             { return failed; }
-            var read = LowerBodyValue(target, block, depth + 1);
+            // A branching RHS has already evaluated the receiver, arguments and getter.
+            var read = captured == null ? LowerBodyValue(target, block, depth + 1)
+                : new TotalBodyValue(_factory.Variable(_context.Capture(captured.Id, target.Type)), block, FrontendSubsetClassification.Exact);
             if (!read.Classification.IsExact)
             { return Approximate(operation, read.Continuation, read.Classification.Abstention); }
             var old = Pin(target, read.Value, read.Continuation);
@@ -73,7 +76,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
             _context.PinOperand(operation, computed);
             TotalBodyValue? stored;
             try
-            { stored = StoreProperty(operation, target, operation, next.Continuation, depth); }
+            {
+                // A modeled collection getter needs the matching state update. The
+                // receiver, arguments and computed value are already pinned.
+                stored = compound != null && property.IsIndexer
+                    ? DictionaryBody(operation, next.Continuation, depth, target) ??
+                        ListBody(operation, next.Continuation, depth, target)
+                    : null;
+                stored ??= StoreProperty(operation, target, operation, next.Continuation, depth);
+            }
             finally
             { _context.ReleaseOperand(operation); }
             return stored is { Classification.IsExact: true } done
@@ -90,13 +101,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
     }
 
-    internal TotalBodyValue? PinIndexerStoreTarget(IPropertyReferenceOperation target, IrBlockId block)
+    internal TotalBodyValue? PinIndexerStoreTarget(IPropertyReferenceOperation target, IrBlockId block, bool readValue = false)
     {
         target = RepositoryParameterGuard.NotNull(target, nameof(target));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var receiver = target.Instance;
         var self = IsImplicitThis(receiver);
-        if (!AllowOpaqueCalls || receiver == null ||
+        if (!AllowOpaqueCalls && !readValue || receiver == null ||
             target.Property is not { IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false, SetMethod: not null } ||
             target.Arguments.IsEmpty || !HasPlainArguments(target.Arguments) ||
             (self ? !_context.Target.ContainingType.IsReferenceType
@@ -109,8 +120,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { return pinned; }
             block = pinned.Continuation;
         }
-        return PinIndexerArguments(target, target.Arguments, ref block, 0) ??
-            new TotalBodyValue(_factory.Boolean(true), block, FrontendSubsetClassification.Exact);
+        if (PinIndexerArguments(target, target.Arguments, ref block, 0) is { } failure)
+        { return failure; }
+        return readValue ? LowerBodyValue(target, block, 1)
+            : new TotalBodyValue(_factory.Boolean(true), block, FrontendSubsetClassification.Exact);
     }
 
     private TotalBodyValue? StoreProperty(IOperation store, IPropertyReferenceOperation target, IOperation assigned,

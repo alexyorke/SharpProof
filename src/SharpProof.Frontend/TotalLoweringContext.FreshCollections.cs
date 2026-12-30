@@ -60,7 +60,7 @@ internal sealed partial class TotalLoweringContext
 
         internal (bool Arrays, bool Dictionaries, bool HashSets, bool Lists, bool Comparers, bool CapturedReceiver) Bases { get; }
 
-        internal ImmutableArray<CaptureId> StoreTargets { get; }
+        internal (ImmutableArray<CaptureId> Simple, ImmutableArray<CaptureId> Compound) StoreTargets { get; }
     }
 
     private static GraphFacts FactsOf(ControlFlowGraph graph)
