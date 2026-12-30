@@ -21,6 +21,7 @@ jobs:
           - core-tests
           - core-rest-tests
           - worker-tests
+          - worker-tests-b
           - gates-tests
           - fuzz-and-gates-tests
           - package-tests-msbuild
@@ -85,6 +86,9 @@ jobs:
               snapshot_update="FullyQualifiedName~.CorpusSnapshotWorkflowTests.SnapshotUpdateReproducesTheReviewedCanonicalSnapshot"
               oracle_gates="FullyQualifiedName~.NativeEffectOracleGateTests.|FullyQualifiedName~.NativeEffectOracleSelectionTests."
               other_gates="FullyQualifiedName!~.CorpusSnapshotWorkflowTests.SnapshotUpdateReproducesTheReviewedCanonicalSnapshot&FullyQualifiedName!~.NativeEffectOracleGateTests.&FullyQualifiedName!~.NativeEffectOracleSelectionTests."
+              # Split Worker.Tests by test-class initial (A-M vs the rest) to balance the two lanes.
+              worker_a="FullyQualifiedName~.Test.A|FullyQualifiedName~.Test.B|FullyQualifiedName~.Test.C|FullyQualifiedName~.Test.D|FullyQualifiedName~.Test.E|FullyQualifiedName~.Test.F|FullyQualifiedName~.Test.G|FullyQualifiedName~.Test.H|FullyQualifiedName~.Test.I|FullyQualifiedName~.Test.J|FullyQualifiedName~.Test.K|FullyQualifiedName~.Test.L|FullyQualifiedName~.Test.M"
+              worker_b="FullyQualifiedName!~.Test.A&FullyQualifiedName!~.Test.B&FullyQualifiedName!~.Test.C&FullyQualifiedName!~.Test.D&FullyQualifiedName!~.Test.E&FullyQualifiedName!~.Test.F&FullyQualifiedName!~.Test.G&FullyQualifiedName!~.Test.H&FullyQualifiedName!~.Test.I&FullyQualifiedName!~.Test.J&FullyQualifiedName!~.Test.K&FullyQualifiedName!~.Test.L&FullyQualifiedName!~.Test.M"
 
               run_tests() {
                 local project=$1
@@ -128,7 +132,11 @@ jobs:
                   ;;
                 worker-tests)
                   dotnet build src/SharpProof.Worker.Tests -c Release $build_flags
-                  run_tests src/SharpProof.Worker.Tests
+                  run_tests src/SharpProof.Worker.Tests --filter "$worker_a"
+                  ;;
+                worker-tests-b)
+                  dotnet build src/SharpProof.Worker.Tests -c Release $build_flags
+                  run_tests src/SharpProof.Worker.Tests --filter "$worker_b"
                   ;;
                 gates-tests)
                   run_gates "$other_gates"
