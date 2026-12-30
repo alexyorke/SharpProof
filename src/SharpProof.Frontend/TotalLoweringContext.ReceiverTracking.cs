@@ -222,14 +222,22 @@ internal sealed partial class TotalLoweringContext
         internal ImmutableArray<CaptureId>.Builder CaptureOrder { get; } = ImmutableArray.CreateBuilder<CaptureId>();
 
         internal ImmutableHashSet<ISymbol>.Builder Excluded { get; } = EmptySymbolSet.Default.ToBuilder();
+
+        internal ImmutableHashSet<CaptureId>.Builder ExcludedCaptures { get; } = ImmutableHashSet.CreateBuilder<CaptureId>();
     }
 
-    // Receiver-kind-independent inventory shared by array and comparer tracking:
-    // assignment definitions and flow captures from the original/flow graphs, minus
-    // symbols whose storage may be aliased or mutated elsewhere. Kind-specific
-    // resolution (array element type, default comparer) stays with each caller;
-    // excludeRefDeclarators preserves the comparer pass's ref-declarator exclusion.
-    private ReceiverDefinitionInventory CollectReceiverDefinitions(GraphFacts facts, bool excludeRefDeclarators)
+    // Receiver-kind-independent inventory shared by array, comparer, and fresh
+    // collection tracking: assignment definitions and flow captures, minus symbols
+    // whose storage may be aliased or mutated elsewhere. Kind-specific resolution
+    // (array element type, default comparer, collection origin) stays with each
+    // caller. excludeRefDeclarators preserves the comparer pass's ref-declarator
+    // exclusion. deepExclusions (fresh collections) selects the divergent semantics
+    // behind opt-in flags: one pass over all operations, simple/coalesce-only
+    // definitions, deep exclusion with excluded captures and escape propagation;
+    // identityOnly gates three exclusion triggers and isIndexerStateMember is the
+    // indexer-state skip predicate. The shallow two-pass mode is unchanged.
+    private ReceiverDefinitionInventory CollectReceiverDefinitions(GraphFacts facts, bool excludeRefDeclarators,
+        bool deepExclusions = false, bool identityOnly = false, Func<IMethodSymbol, bool>? isIndexerStateMember = null)
     {
         facts = RepositoryParameterGuard.NotNull(facts, nameof(facts));
         var inventory = new ReceiverDefinitionInventory();
@@ -238,6 +246,69 @@ internal sealed partial class TotalLoweringContext
         var captures = inventory.Captures;
         var captureOrder = inventory.CaptureOrder;
         var excluded = inventory.Excluded;
+        var excludedCaptures = inventory.ExcludedCaptures;
+        var escapedSymbols = ImmutableQueue<ISymbol>.Empty;
+        var escapedCaptures = ImmutableQueue<CaptureId>.Empty;
+        if (deepExclusions)
+        {
+            foreach (var operation in facts.All)
+            {
+                if (operation is IAssignmentOperation assignment &&
+                    assignment is ISimpleAssignmentOperation or ICoalesceAssignmentOperation)
+                {
+                    if (Symbol(assignment.Target) is { } target)
+                    { AddDefinition(target, assignment.Value); }
+                    else if (!identityOnly && assignment.Target is not IFlowCaptureReferenceOperation &&
+                        !CSharpOperationSemantics.IsScalar(assignment.Value.Type))
+                    { ExcludeDeep(assignment.Value); }
+                }
+                if (operation is IFlowCaptureOperation capture)
+                { AddCapture(capture.Id, capture.Value); }
+                if (operation is IArgumentOperation argument && !CSharpOperationSemantics.IsScalar(argument.Value.Type) &&
+                    (!identityOnly || argument.Parameter?.RefKind != RefKind.None))
+                { ExcludeDeep(argument.Value); }
+                if (IsDynamicReferenceArgument(operation))
+                { ExcludeDeep(operation); }
+                if (operation is ISimpleAssignmentOperation { IsRef: true } referenceAssignment)
+                { ExcludeDeep(referenceAssignment.Value); }
+                if (operation is IConditionalOperation { IsRef: true } conditional)
+                { ExcludeDeep(conditional); }
+                if (operation is IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None, Initializer: { } initializer })
+                { ExcludeDeep(initializer.Value); }
+                if (operation is IDeconstructionAssignmentOperation deconstruction)
+                {
+                    ExcludeDeep(deconstruction.Target);
+                    if (!identityOnly || deconstruction.Value.Type?.IsTupleType != true)
+                    { ExcludeDeep(deconstruction.Value); }
+                }
+                if (operation is IAnonymousFunctionOperation ||
+                    operation is ILocalFunctionOperation local &&
+                    !SymbolEqualityComparer.Default.Equals(local.Symbol, Target))
+                { ExcludeDeep(operation, capturesReceiver: true); }
+            }
+            while (!escapedSymbols.IsEmpty || !escapedCaptures.IsEmpty)
+            {
+                if (!escapedSymbols.IsEmpty)
+                {
+                    escapedSymbols = escapedSymbols.Dequeue(out var symbol);
+                    if (definitions.TryGetValue(symbol, out var values))
+                    {
+                        foreach (var value in values)
+                        { ExcludeDeep(value); }
+                    }
+                }
+                else
+                {
+                    escapedCaptures = escapedCaptures.Dequeue(out var capture);
+                    if (captures.TryGetValue(capture, out var values))
+                    {
+                        foreach (var value in values)
+                        { ExcludeDeep(value); }
+                    }
+                }
+            }
+            return inventory;
+        }
         foreach (var operation in facts.Original)
         {
             if (operation is IConditionalOperation { IsRef: true } conditional)
@@ -291,6 +362,39 @@ internal sealed partial class TotalLoweringContext
         {
             if (Symbol(operation) is { } symbol)
             { excluded.Add(symbol); }
+        }
+
+        void ExcludeDeep(IOperation operation, bool capturesReceiver = false)
+        {
+            var pending = ImmutableStack<IOperation>.Empty.Push(operation);
+            while (!pending.IsEmpty)
+            {
+                pending = pending.Pop(out var child);
+                if (!capturesReceiver && isIndexerStateMember != null &&
+                    child is IPropertyReferenceOperation { Property: { IsIndexer: true, GetMethod: { } getter } } &&
+                    isIndexerStateMember(getter))
+                { continue; }
+                if (Symbol(child) is { } symbol && excluded.Add(symbol))
+                { escapedSymbols = escapedSymbols.Enqueue(symbol); }
+                if (child is IFlowCaptureReferenceOperation capture && excludedCaptures.Add(capture.Id))
+                { escapedCaptures = escapedCaptures.Enqueue(capture.Id); }
+                foreach (var nested in child.ChildOperations)
+                { pending = pending.Push(nested); }
+            }
+        }
+
+        void AddDefinition(ISymbol target, IOperation value)
+        {
+            if (!definitions.TryGetValue(target, out var values))
+            { definitions.Add(target, values = ImmutableArray.CreateBuilder<IOperation>()); definitionOrder.Add(target); }
+            values.Add(value);
+        }
+
+        void AddCapture(CaptureId id, IOperation value)
+        {
+            if (!captures.TryGetValue(id, out var values))
+            { captures.Add(id, values = ImmutableArray.CreateBuilder<IOperation>()); captureOrder.Add(id); }
+            values.Add(value);
         }
     }
 
