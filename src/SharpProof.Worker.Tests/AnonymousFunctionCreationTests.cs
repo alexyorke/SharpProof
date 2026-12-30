@@ -23,6 +23,8 @@ public sealed class AnonymousFunctionCreationTests
     [TestCase("[EnforcePure] public static int M(int n) { System.Func<int> f = () => n; return n + 1; }")]
     [TestCase("[EnforcePure] public static System.Func<int> M(int n) { int x = n; x++; return () => x; }")]
     [TestCase("[EnforcePure] public static System.Action<int> M() { return delegate (int x) { s_count = x; }; }")]
+    [TestCase("[EnforcePure] public static int M() { Counter c = default; System.Action a = () => c.Bump(); return c.Value; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); Counter c = default; System.Action a = () => c.Value++; return c.Value; }")]
     public async Task CreatingADelegateRunsNoneOfTheBody(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -163,6 +165,17 @@ public sealed class AnonymousFunctionCreationTests
         );
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task AnOpaqueCallbackPreservesTheScalarSnapshotOfACapturedField()
+    {
+        var result = await ResultAsync(
+            "public static class C { public static int M(int n, System.Action<System.Action> hook) { "
+                + "Contract.Ensures(Contract.Result<int>() == n); Counter c = default; c.Value = n; var before = c.Value; "
+                + "hook(() => c.Value++); return before; } }"
+        );
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [Test]
