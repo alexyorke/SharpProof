@@ -759,7 +759,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         bool referenceArguments = false, bool exactTarget = false, bool readOnlyArguments = false,
         ImmutableArray<(int Ordinal, IrVarId Storage)> sharedReferences = default, bool awaited = false, bool detached = false,
         bool unknownInitializer = false, bool unexpanded = false, bool copyResult = false, bool opaqueTask = false,
-        bool chainedConstructor = false, INamedTypeSymbol? initializedOwner = null, bool projectReferenceReturn = false)
+        bool chainedConstructor = false, INamedTypeSymbol? initializedOwner = null, bool projectReferenceReturn = false,
+        bool staticFreeConstruction = false)
     {
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -1068,10 +1069,11 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     !CSharpOperationSemantics.ConstructorDispatchesOnThis(method, _compilation, cancellationToken) &&
                     HasNoBeforeFieldInitStaticAccess(method, declaration)));
         var beforeFieldInitStatic = mayInitialize && !unknownInitializer && !coversInitializer && UnknownInitializerCalls &&
-            method.IsStatic && method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet &&
-            (!method.IsAsync || opaqueAwait || detached) && (!contractOnly || unexpanded) &&
-            HasNoExplicitStaticConstructor(method.ContainingType) &&
-            (iterator || HasNoBeforeFieldInitStaticAccess(method, declaration));
+            (method.IsStatic && method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet &&
+                (!method.IsAsync || opaqueAwait || detached) && (!contractOnly || unexpanded) &&
+                HasNoExplicitStaticConstructor(method.ContainingType) &&
+                (iterator || HasNoBeforeFieldInitStaticAccess(method, declaration)) ||
+             staticFreeConstruction && !contractOnly && CanConstructWithoutStaticAccess(method));
         var beforeFieldInitChainedConstructor = mayInitialize && !unknownInitializer && !coversInitializer &&
             UnknownInitializerCalls && contractOnly && chainedConstructor && IsRoot(caller.Target) &&
             method.MethodKind == MethodKind.Constructor && method.ContainingType.TypeKind == TypeKind.Class &&
@@ -1256,6 +1258,20 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             { return false; }
         }
         return true;
+    }
+
+    // An allocation alone does not trigger a beforefieldinit initializer. A
+    // plain constructor can run in an unchecked frame if it never reads static
+    // state. Exclude instance initializers and base calls outside its body.
+    internal bool CanConstructWithoutStaticAccess(IMethodSymbol constructor)
+    {
+        var type = constructor.ContainingType;
+        return type is { TypeKind: TypeKind.Class, IsRecord: false, BaseType.SpecialType: SpecialType.System_Object } &&
+            CanTakeLeadingInitializer(type) && HasNoExplicitStaticConstructor(type) &&
+            CSharpOperationSemantics.IsPlainConstructor(constructor, cancellationToken) &&
+            (constructor.IsImplicitlyDeclared || constructor.DeclaringSyntaxReferences.Length == 1 &&
+                !CSharpOperationSemantics.ConstructorDispatchesOnThis(constructor, _compilation, cancellationToken) &&
+                HasNoBeforeFieldInitStaticAccess(constructor, constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken)));
     }
 
     // Allocating the factory's own type need not touch static state. Require
