@@ -129,11 +129,31 @@ public sealed class CapturedStorageLoweringTests
         Assert.That(forgotten, Is.EquivalentTo(expected.Split(',')));
     }
 
+    [TestCase("Counter c = default; System.Func<int> f = () => c.Value++; return c.Value;", "")]
+    [TestCase("Counter c = default; sink(() => c.Value++); return c.Value;", "c")]
+    [TestCase("Counter c = default; sink(() => c.Count += n); return c.Count;", "c,n")]
+    [TestCase("Counter c = default; sink(() => { c = default; return 0; }); return c.Value;", "c")]
+    [TestCase("Counter c = default; var copy = c; sink(() => c.Value = 1); return copy.Value + c.Value;", "c")]
+    [TestCase("Counter c = default; sink(() => c.Value); return c.Value;", "c")]
+    [TestCase("Counter c = default; sink(() => c.Bump()); return c.Value;", "c")]
+    [TestCase("Pair p = default; sink(() => ++p.Inner.Value); return p.Inner.Value;", "p")]
+    public async Task CapturedStructCellsAreForgottenAtCallbackBoundaries(string body, string expected)
+    {
+        var (lowered, forgotten) = await LowerAsync(body);
+        Assert.That(lowered, Is.True);
+        Assert.That(forgotten, Is.EquivalentTo(expected.Split(',', StringSplitOptions.RemoveEmptyEntries)));
+    }
+
     [TestCase("var a = new int[1]; int Read() => a[0]; sink(Read); System.Array.Resize(ref a, 2); return a.Length;")]
     [TestCase("var a = new int[1]; int Read() { a = null; return 0; } sink(Read); return a.Length;")]
     [TestCase("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); System.Array.Resize(ref a, 2); return a.Length;")]
     [TestCase("object o = n; int Bump() { o = null; return 1; } System.Func<int> f = () => o.GetHashCode(); sink(f); return o.GetHashCode() + Bump();")]
     [TestCase("var p = (n, n); System.Func<int> f = () => p.Item1; sink(f); return p.Item2;")]
+    [TestCase("Counter c = default; sink(() => { ref int r = ref c.Value; return ++r; }); return c.Value;")]
+    [TestCase("Counter c = default; sink(() => { int.TryParse(\"1\", out c.Value); return 0; }); return c.Value;")]
+    [TestCase("Counter c = default; sink(() => c.Value++); int.TryParse(\"1\", out c.Value); return c.Value;")]
+    [TestCase("Counter c = default; sink(() => c.Value++); ref int r = ref c.Value; return r;")]
+    [TestCase("Counter c = default; System.Func<System.Threading.Tasks.Task<int>> f = async () => { await System.Threading.Tasks.Task.Yield(); return c.Value++; }; return c.Value;")]
     [TestCase("string s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); s = \"changed\"; return s.Length;")]
     [TestCase("string s = n.ToString(); System.Func<int> f = () => (s = \"changed\").Length; sink(f); return s.Length;")]
     public async Task OtherReferenceCapturesReadAfterExposureAreRefused(string body)
@@ -294,7 +314,9 @@ public sealed class CapturedStorageLoweringTests
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var tree = CSharpSyntaxTree.ParseText(
-            "public static class C { public static int Target(int n, System.Action<System.Func<int>> sink"
+            "public struct Counter { public int Value; public int Count { get; set; } public int Bump() => ++Value; } "
+                + "public struct Pair { public Counter Inner; } "
+                + "public static class C { public static int Target(int n, System.Action<System.Func<int>> sink"
                 + parameters
                 + ") { "
                 + body
@@ -308,7 +330,10 @@ public sealed class CapturedStorageLoweringTests
             TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
-        var method = (await tree.GetRootAsync(token)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(token))
+            .DescendantNodes()
+            .OfType<MethodDeclarationSyntax>()
+            .Single(static item => item.Identifier.ValueText == "Target");
         var model = compilation.GetSemanticModel(tree);
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(method, token)!)
