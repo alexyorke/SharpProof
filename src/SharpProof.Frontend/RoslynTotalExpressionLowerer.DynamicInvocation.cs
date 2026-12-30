@@ -34,7 +34,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             creation.Syntax is not Microsoft.CodeAnalysis.CSharp.Syntax.BaseObjectCreationExpressionSyntax { ArgumentList: { } arguments } ||
             creation.Initializer != null && InRootConstructionInitializer?.Invoke() != true ||
             arguments.Arguments.Count != creation.Arguments.Length ||
-            arguments.Arguments.Any(static argument => argument.RefKindKeyword.RawKind != 0) ||
             owner.InstanceConstructors.IsEmpty || owner.InstanceConstructors.Any(constructor => !CanBindDynamically(constructor)))
         { return null; }
         var constructed = DynamicBinding(creation, null, creation.Arguments, null, block, depth, "dynamic-construction");
@@ -79,7 +78,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         for (var index = 0; index < arguments.Length + (assigned == null ? 0 : 1); index++)
         {
             var argument = index < arguments.Length ? arguments[index] : assigned!;
-            if (operation is IDynamicInvocationOperation invocation && invocation.GetArgumentRefKind(index) is { } kind && kind != RefKind.None)
+            if (TotalLoweringContext.DynamicArgumentRefKind(operation, index) is { } kind && kind != RefKind.None)
             {
                 if (kind is not (RefKind.Ref or RefKind.Out) ||
                     LowerDynamicReferenceArgument(argument, kind, block, depth + 1, outputs ??= []) is not { } reference)
