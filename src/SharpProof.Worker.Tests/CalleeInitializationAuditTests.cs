@@ -10,6 +10,7 @@ public sealed class CalleeInitializationAuditTests
 {
     [TestCase("public static int State = 1;", true)]
     [TestCase("[System.ThreadStatic] public static int State = 1;", false)]
+    [TestCase("[System.ThreadStatic] public static readonly int State = 1;", false)]
     [TestCase("public static readonly int State = 1;", true)]
     [TestCase("", true)]
     public async Task CalleeInitializationIsIncludedInPurityAdmission(string field, bool pure)
