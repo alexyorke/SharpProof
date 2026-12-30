@@ -603,6 +603,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             if (operation is IDynamicInvocationOperation dynamicCall)
             { return LowerDynamicInvocation(dynamicCall, block, depth); }
+            if (operation is IFunctionPointerInvocationOperation pointerCall)
+            { return LowerFunctionPointerInvocation(pointerCall, block, depth); }
             if (operation is IUnaryOperation
                 {
                     OperatorKind: UnaryOperatorKind.Plus or UnaryOperatorKind.Minus or UnaryOperatorKind.Not or UnaryOperatorKind.BitwiseNegation,
