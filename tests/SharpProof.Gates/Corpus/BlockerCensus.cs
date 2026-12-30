@@ -393,7 +393,7 @@ internal static class BlockerCensus
             return null;
         }
         var captures = SourceBodyGraphs.SharedOwnerStorage(local, method, owner, model, cancellationToken);
-        if (captures.IsDefaultOrEmpty || !captures.All(SourceBodyGraphs.IsScalarCapture))
+        if (captures.IsDefaultOrEmpty || !captures.All(SourceBodyGraphs.IsSharedWritableCapture))
         {
             return null;
         }
