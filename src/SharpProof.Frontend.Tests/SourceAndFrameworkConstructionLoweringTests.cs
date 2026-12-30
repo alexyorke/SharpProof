@@ -45,6 +45,32 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
         Assert.That(writes.All(write => write.IsFieldStore && !IrWriteSites.IsObservable(factory, write)), Is.True);
     }
 
+    [Test]
+    public async Task DynamicConstructionInAFieldInitializerStoresTheInnerMemberBeforeTheOuterField()
+    {
+        const string source = """
+            public sealed class Box
+            {
+                public Box(object data) { }
+                public int Value;
+            }
+            public sealed class C
+            {
+                public Box Item = new Box((dynamic)"a") { Value = 4 };
+                public C() { }
+            }
+            """;
+        var (context, lowered) = await LowerConstructorAsync(source, modelReceiver: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(context.Factory.GetString(context.Factory.GetMemberInfo(call.Member).Name), Is.EqualTo("opaque-call:dynamic-construction"));
+        var writes = instructions.OfType<IrWriteInstruction>().ToArray();
+        Assert.That(writes, Has.Length.EqualTo(2));
+        Assert.That(writes[0].Id.Value, Is.GreaterThan(call.Id.Value));
+        Assert.That(writes[1].Id.Value, Is.GreaterThan(writes[0].Id.Value));
+    }
+
     [TestCase("System.TimeSpan Interval { get; } = System.TimeSpan.FromSeconds(30);")]
     [TestCase("System.DateTimeOffset expiry = System.DateTimeOffset.MinValue;")]
     [TestCase("Cell<int> cell = new Cell<int>(2);")]
