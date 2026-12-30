@@ -329,7 +329,16 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             Field: { IsStatic: false, IsReadOnly: true, RefKind: RefKind.None },
             Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true }
         } || guarded && assignment.Value is IArrayElementReferenceOperation element &&
-            IsEntryInput(element.ArrayReference) && element.Indices.All(static index => IsEntryInput(index));
+            IsEntryArrayElementRead(element);
+    }
+
+    // An array element read from an entry array with entry indices cannot
+    // trigger another type's initializer; callers that copy it into a local
+    // or consume it as a single observation hold an entry value afterwards.
+    private static bool IsEntryArrayElementRead(IArrayElementReferenceOperation element)
+    {
+        return IsEntryInput(element.ArrayReference) &&
+            element.Indices.All(static index => IsEntryInput(index));
     }
 
     // On the successful path a null guard only inspects arguments. The
