@@ -28,7 +28,7 @@
     <PackageVersion Include="NUnit3TestAdapter" Version="6.4.0" />
     <PackageVersion Include="System.Collections.Immutable" Version="9.0.23" />
     <PackageVersion Include="System.Composition.AttributedModel" Version="11.0.1" />
-    <PackageVersion Include="System.Text.Json" Version="10.0.16" />
+    <PackageVersion Include="System.Text.Json" Version="11.0.1" />
   </ItemGroup>
 
   <!-- The prototype CLI loads projects through MSBuild. Its versions stay out of
