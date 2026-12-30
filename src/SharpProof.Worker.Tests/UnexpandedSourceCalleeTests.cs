@@ -1722,6 +1722,26 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
+    [TestCase("long n = x; Copy(n, out n); return n == x;", "Unknown")]
+    [TestCase("long n = x; return Copy(in n, out n) == x;", "Unknown")]
+    [TestCase("long n = x; int i = 0; Copy(n, out n, i++); return i == 1;", "Proven")]
+    [TestCase("long n = x; if (other != null) return true; other.Copy(in n, out n, 0, other = this); return false;", "Proven")]
+    public async Task AnInstanceCallCanAliasTheReadonlyAndWritableArguments(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+
+        var claim = await VerifyAsync(
+            "public class B { private long Copy(in long a, out long b, int step = 0, B next = null) { b = 42; return a; } "
+                + "public bool Target(long x, B other) { Contract.Ensures(Contract.Result<bool>()); "
+                + body
+                + " } }"
+        );
+
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+        Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
+    }
+
     [TestCase("S<int> s", "int i = 0; s.Change(i++); return i == 1;", "Proven")]
     [TestCase("S<int> s", "N = 0; s.Change(1); return N == 0;", "Unknown")]
     [TestCase("S<int> s", "int x = 1; s.Bump(ref x, out var y); return x == 1;", "Unknown")]
