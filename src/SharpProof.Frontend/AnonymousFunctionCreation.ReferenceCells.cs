@@ -85,25 +85,40 @@ internal static partial class AnonymousFunctionCreation
         return references;
     }
 
-    // A synchronous source helper can update the closure cells by ref/out. The
-    // callback boundary invalidates each cell on both normal and fault paths.
-    // Only admit distinct, directly named cells with no escaping references.
-    private static bool IsDirectCallbackRefCall(IOperation use, IOperation body, HashSet<ISymbol> references,
-        Compilation compilation, ref int remaining)
+    // Shared shape of a synchronous source-helper call taking a closure cell
+    // by ref/out: an ordinary static method declared in this compilation with
+    // no ref-like return, invoked on the use itself from a synchronous lambda.
+    private static bool IsDirectRefHelperInvocation(IOperation use, IOperation body, Compilation compilation,
+        out IInvocationOperation call)
     {
-        if (use.Parent is not IArgumentOperation
+        if (use.Parent is IArgumentOperation
             {
                 Parameter.RefKind: RefKind.Ref or RefKind.Out,
                 Parent: IInvocationOperation
                 {
                     TargetMethod: { MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false, IsAsync: false,
                         RefKind: RefKind.None, IsVararg: false, DeclaringSyntaxReferences.Length: 1 } method
-                } call
-            } argument || !ReferenceEquals(argument.Value, use) ||
-            !compilation.ContainsSyntaxTree(method.DeclaringSyntaxReferences[0].SyntaxTree) ||
-            method.ReturnType.IsRefLikeType || method.ReturnType is ITypeParameterSymbol { AllowsRefLikeType: true } ||
-            CSharpOperationSemantics.IsPointerType(method.ReturnType) ||
-            !WithinAnonymousFunction(use, body) || !IsSynchronousLambdaUse(use, body))
+                } invocation
+            } argument && ReferenceEquals(argument.Value, use) &&
+            compilation.ContainsSyntaxTree(method.DeclaringSyntaxReferences[0].SyntaxTree) &&
+            !method.ReturnType.IsRefLikeType && method.ReturnType is not ITypeParameterSymbol { AllowsRefLikeType: true } &&
+            !CSharpOperationSemantics.IsPointerType(method.ReturnType) &&
+            WithinAnonymousFunction(use, body) && IsSynchronousLambdaUse(use, body))
+        {
+            call = invocation;
+            return true;
+        }
+        call = null!;
+        return false;
+    }
+
+    // A synchronous source helper can update the closure cells by ref/out. The
+    // callback boundary invalidates each cell on both normal and fault paths.
+    // Only admit distinct, directly named cells with no escaping references.
+    private static bool IsDirectCallbackRefCall(IOperation use, IOperation body, HashSet<ISymbol> references,
+        Compilation compilation, ref int remaining)
+    {
+        if (!IsDirectRefHelperInvocation(use, body, compilation, out var call))
         { return false; }
 
         var cells = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
