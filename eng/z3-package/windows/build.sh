@@ -7,9 +7,9 @@ readonly compiler="$root/compiler"
 readonly source="$root/src/z3"
 readonly compiler_archive=llvm-mingw-20261006-ucrt-ubuntu-22.04-x86_64.tar.xz
 readonly compiler_sha=5f9c6ed95b2d4bdb2869a488c5fd5857fbdabcf288a0aa3eb1da43f6a08d8ab4
-readonly source_archive=z3-4.12.2.tar.gz
-readonly source_sha=9f58f3710bd2094085951a75791550f547903d75fe7e2fcb373c5f03fc761b8f
-readonly source_commit=e417f7d78509b2d0c9ebc911fee7632e6ef546b6
+readonly source_archive=z3.tar.gz
+readonly source_sha="${Z3_SHA256:?}"
+readonly source_commit="${Z3_COMMIT:?}"
 
 test "$(uname -m)" = x86_64
 test -d /archives
@@ -82,7 +82,7 @@ for rid in ${TARGET_RIDS:-win-x64 win-arm64 win-x86}; do
   if [[ "$rid" = win-arm64 ]]; then
     grep -q '^#define __ARM_ARCH_ISA_A64 1$' "$output/target-macros.txt"
   fi
-  # Z3 4.12.2 contains unused dependent template bodies with invalid member
+  # Z3 contains unused dependent template bodies with invalid member
   # names. Use Clang's documented MSVC-style deferred parsing, preserving the
   # verified source rather than patching solver code. Instantiated bodies
   # remain checked by the compiler.
@@ -129,7 +129,7 @@ for rid in ${TARGET_RIDS:-win-x64 win-arm64 win-x86}; do
   dpkg-query -W cmake ninja-build python3 xz-utils curl > "$output/bootstrap-packages.txt"
   cmake "${cmake_args[@]}" > "$output/configure.log" 2>&1
   cmake --build "$build" --target libz3 > "$output/build.log" 2>&1
-  # Z3 4.12.2's top-level CMakeLists sets CMAKE_RUNTIME_OUTPUT_DIRECTORY
+  # Z3's top-level CMakeLists sets CMAKE_RUNTIME_OUTPUT_DIRECTORY
   # to PROJECT_BINARY_DIR, so the Windows DLL is in the build root.
   if [[ ! -f "$build/libz3.dll" ]]; then
     echo "Expected Z3 DLL missing: $build/libz3.dll" >&2

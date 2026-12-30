@@ -41,11 +41,21 @@ public sealed class DynamicMemberLoweringTests
             Is.EqualTo(new[] { "opaque-call:dynamic-get", "opaque-call:dynamic-dispatch", "opaque-call:dynamic-index-get", "opaque-call:dynamic-index-set" }));
     }
 
+    [TestCase("void Target(dynamic d, int i) { d.Name = d.Read(ref i); }", "dynamic-set")]
+    [TestCase("void Target(dynamic d, int i) { d[d.Read(ref i)] = 1; }", "dynamic-index-set")]
+    [TestCase("object Target(dynamic d, int i) => d.Read(ref i).Name;", "dynamic-get")]
+    public void AReferenceArgumentRunsBeforeTheEnclosingMemberAccess(string member, string boundary)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var calls = result.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>();
+        Assert.That(calls.Select(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name)),
+            Is.EqualTo(new[] { "opaque-call:dynamic-dispatch", "opaque-call:" + boundary }));
+    }
+
     [TestCase("object Target(dynamic d) => d.Name;", false)]
     [TestCase("void Target(dynamic d) { d[1] = 2; }", false)]
-    [TestCase("void Target(dynamic d, int i) { d.Name = d.Read(ref i); }", true)]
-    [TestCase("void Target(dynamic d, int i) { d[d.Read(ref i)] = 1; }", true)]
-    [TestCase("object Target(dynamic d, int i) => d.Read(ref i).Name;", true)]
     public void ReadsAndWritesRequireOpaqueCallsAndSupportedChildren(string member, bool opaque)
     {
         ArgumentNullException.ThrowIfNull(member);

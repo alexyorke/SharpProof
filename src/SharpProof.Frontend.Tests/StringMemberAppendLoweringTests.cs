@@ -32,7 +32,7 @@ public sealed class StringMemberAppendLoweringTests
     [TestCase("string Target(System.Collections.Generic.List<string> d, string s) => d[^1] += \", \" + s;")]
     [TestCase(
         "void Target(System.Collections.Generic.List<string> d, string s) { ((System.Collections.Generic.List<string>)((dynamic)d).GetList(ref d))[^1] += s; }",
-        false
+        true
     )]
     [TestCase("void Target(System.Collections.Generic.List<string> d, nint n) { d[^1] += n + 1; }", false)]
     [TestCase("void Target(System.Collections.Generic.List<string> d, int n, string s) { d[^n] += s; }", false)]
