@@ -1360,6 +1360,10 @@ public sealed class TypedSourceCallLoweringTests
         "int Target(int[] a, S<int> s) { int n = a[0]; return n + s.Read(); }",
         "public readonly struct S<T> { static int n = System.Environment.TickCount; public int Read() => n; }"
     )]
+    [TestCase("int Target(int n) => new S(n).Read(ref n);", "public ref struct S(int n) { public int Read(ref int value) => value; }")]
+    [TestCase("int Target(int n) => new S(ref n).Read();", "public ref struct S { public S(ref int n) { } public int Read() => 0; }")]
+    [TestCase("System.Span<int> Target(int n) => new S(n).Read();", "public ref struct S(int n) { public System.Span<int> Read() => default; }")]
+    [TestCase("int Target(int n) => new S(n) { Value = 1 }.Read();", "public ref struct S(int n) { public int Value; public int Read() => Value; }")]
     public void OmittedStructReceiversStillRequireSafeCalls(string member, string type)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -1369,6 +1373,52 @@ public sealed class TypedSourceCallLoweringTests
         subject.Context.AdmitsReferenceParameters = true;
 
         Assert.That(LowerClaim(subject).IsExact, Is.False);
+    }
+
+    [TestCase("public ref struct Plan(object configuration, object owner)", "static readonly object Info = System.Console.Out;")]
+    [TestCase("public ref struct Plan(object configuration, object owner)", "static Plan() { System.Console.WriteLine(); }")]
+    [TestCase("public ref struct Plan(object configuration, object owner)", "")]
+    [TestCase("public struct Plan(object configuration, object owner)", "static readonly object Info = System.Console.Out;")]
+    public void ATemporaryStructReceiverPreservesConstructorAndMemberEffects(string declaration, string initializer)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "object Target(bool skip, object config, object owner) => skip ? null : new Plan(config, owner).Build();",
+            declaration + " { " + initializer + " readonly object _owner = owner; public object Build() => _owner; }"
+        );
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        Assert.That(calls, Has.Length.EqualTo(2));
+        Assert.That(calls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+    }
+
+    [TestCase("static readonly object Info = System.Console.Out;", "public object Build() => _owner;")]
+    [TestCase("static readonly object Info = System.Console.Out;", "public object Build() => Info;")]
+    [TestCase("static Plan() { System.Console.WriteLine(); }", "public object Build() => _owner;")]
+    [TestCase("", "public object Build() => _owner;")]
+    public void AStructBuilderCanFollowAnObservedGuard(string initializer, string member)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "object Target(Owner owner, object config) => owner.Types.ContainsGenericParameters ? null : new Plan(config, owner).Build();",
+            "public sealed class Owner { public Pair Types; } "
+                + "public readonly record struct Pair(System.Type First, System.Type Second) "
+                + "{ public bool ContainsGenericParameters => First.ContainsGenericParameters || Second.ContainsGenericParameters; } "
+                + "public ref struct Plan(object configuration, Owner owner) { " + initializer + " readonly object _owner = owner; " + member + " }"
+        );
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.SourceInitializationEffectsComplete, Is.EqualTo(initializer.Length == 0));
+        var implicitInitializer = initializer.StartsWith("static readonly", StringComparison.Ordinal);
+        Assert.That(lowered.HasUncheckedStaticInitializer, Is.EqualTo(implicitInitializer));
+        if (implicitInitializer)
+        {
+            var program = lowered.Program;
+            var choice = (IrBranchInstruction)program.GetBlock(program.Entry).Terminator;
+            var eager = program.GetBlock(choice.WhenTrue).Instructions.OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, eager.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(program.GetBlock(choice.WhenFalse).Instructions.OfType<IrCallInstruction>(), Is.Empty);
+        }
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
     }
 
     [TestCase("int Target() { var c = new Counter(); c.Reset(); return c.Count; }")]
