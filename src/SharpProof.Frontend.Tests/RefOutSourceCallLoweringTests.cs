@@ -306,6 +306,41 @@ public sealed class RefOutSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.False);
     }
 
+    [TestCase("int n = x; return Copy(n, out n);")]
+    [TestCase("return this.Copy(in x, out x);")]
+    [TestCase("return other.Copy(output: out x, input: x);")]
+    [TestCase("return other.Copy(in x, out x, other = this);")]
+    public async Task InstanceReadOnlyAndWritableArgumentsMayShareStorage(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        var source = "public class Receiver { public int Parse(int x, Receiver other) { " + body + " } "
+            + "private int Copy(in int input, out int output, Receiver next = null) { output = 42; return input; } }";
+        var lowered = await LowerDeclaredMemberAsync(source, "Receiver", "Parse", TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(lowered.Program.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        var start = lowered.Program.Factory.GetOperationInfo(call.Operation).SourceSpan!.Start;
+        var writes = instructions.OfType<IrWriteInstruction>().Where(write =>
+            write.Region == IrWriteRegion.Local && lowered.Program.Factory.GetOperationInfo(write.Operation).SourceSpan?.Start == start);
+        Assert.That(writes, Has.Exactly(1).Items);
+    }
+
+    [TestCase("public int Parse(int x) => Copy(ref x, out x); private int Copy(ref int a, out int b) { b = a; return b; }")]
+    [TestCase("public int Parse(ref int x) => Copy(in x, out x); private int Copy(in int a, out int b) { b = 1; return a; }")]
+    [TestCase("public int Parse(int x) => Copy(in x, out x); protected virtual int Copy(in int a, out int b) { b = 1; return a; }")]
+    public async Task InstanceAliasingStillRequiresOneWritableLocalAndAnExactTarget(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var source = "public class Receiver { " + member + " }";
+        var lowered = await LowerDeclaredMemberAsync(source, "Receiver", "Parse", TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
     [TestCase("ModeledReadOnly", "Plus")]
     [TestCase("ModeledReadOnly", "SelfCombine")]
     [TestCase("ModeledMutable", "Reset")]

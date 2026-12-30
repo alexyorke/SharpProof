@@ -2491,7 +2491,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                         if (!allowOpaqueStorage || sharing || !CSharpOperationSemantics.IsValueDomain(parameter.Type) ||
                             parameter.ContainingSymbol is not IMethodSymbol
                             {
-                                MethodKind: MethodKind.Ordinary, IsStatic: true, ContainingType.TypeKind: TypeKind.Class
+                                MethodKind: MethodKind.Ordinary, ContainingType.TypeKind: TypeKind.Class
                             } target || !SymbolEqualityComparer.Default.Equals(target.ContainingType, _context.Target.ContainingType))
                         { return null; }
                         requiresUnexpanded = true;
