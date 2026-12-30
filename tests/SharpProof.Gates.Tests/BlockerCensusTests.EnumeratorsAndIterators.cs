@@ -40,6 +40,14 @@ public sealed partial class BlockerCensusTests
         "(lowers exactly)"
     )]
     [TestCase(
+        "public static class C { public static int M(System.Span<int[][]> s) { var e = s.GetEnumerator(); ref int[][] r = ref e.Current; e.MoveNext(); return r.Length; } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class C { public static int M(System.ReadOnlySpan<int> s) { var e = s.GetEnumerator(); ref readonly int r = ref e.Current; e.MoveNext(); return r; } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
         "public struct Item { public int V; } public static class C { public static int M(System.ReadOnlySpan<Item> s) => s[0].V; }",
         "(lowers exactly)"
     )]

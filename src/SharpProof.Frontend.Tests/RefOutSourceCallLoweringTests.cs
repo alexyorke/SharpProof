@@ -139,6 +139,8 @@ public sealed class RefOutSourceCallLoweringTests
                 return text != null;
             }
             public static void Step(ref int value) { value += s_seed; }
+            public static int Add(ref int value, int delta) { value += s_seed + delta; return value; }
+            public static int Pair(ref int first, ref int second) { first += s_seed; return second; }
             public static int ReadIn(in int value) => value + s_seed;
             public static bool Guarded(string text, out int value)
             {
@@ -254,6 +256,26 @@ public sealed class RefOutSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
+    [TestCase("int Target(int x) => 1 + BeforeFieldInitParser.ReadIn(in x);", true)]
+    [TestCase("int Target(int x) => x + BeforeFieldInitParser.ReadIn(in x);", true)]
+    [TestCase("long Target(int x) => BeforeFieldInitParser.ReadIn(in x);", true)]
+    [TestCase("int Target(int x) => System.Math.Abs(BeforeFieldInitParser.ReadIn(in x));", true)]
+    [TestCase("int Target(int x) { int n = x + 1; BeforeFieldInitParser.Step(ref n); return n; }", true)]
+    [TestCase("int Target(int x) { int n = x + 1; return BeforeFieldInitParser.Add(ref n, x * 2); }", true)]
+    [TestCase("bool Target(object value, out int n) => BeforeFieldInitParser.TryParse(value as string, out n);", true)]
+    [TestCase("bool Target(string s, out int n) => BeforeFieldInitParser.TryParse(s, out n) == true;", true)]
+    [TestCase("int Target(int x) => checked(x + 1) + BeforeFieldInitParser.ReadIn(in x);", false)]
+    [TestCase("int Target(int x) => (10 / x) + BeforeFieldInitParser.ReadIn(in x);", false)]
+    [TestCase("int Target(int x) => BeforeFieldInitParser.Add(ref x, System.Environment.TickCount);", false)]
+    [TestCase("int Target(int x) => BeforeFieldInitParser.Add(ref x, checked(x + 1));", false)]
+    [TestCase("bool Target(object value, out int n) => BeforeFieldInitParser.TryParse((string)value, out n);", false)]
+    [TestCase("bool Target(string s, Box b) => BeforeFieldInitParser.TryParse(s, out b.Count);", false)]
+    [TestCase("bool Target(string s, int[] values) => BeforeFieldInitParser.TryParse(s, out values[0]);", false)]
+    [TestCase("int Target(int x) => BeforeFieldInitParser.Pair(ref x, ref x);", false)]
+    [TestCase("int Target(ref int x) { int first = x; return first + BeforeFieldInitParser.ReadIn(in x); }", false)]
+    [TestCase("int Target(int x) => System.Math.Abs(x) + BeforeFieldInitParser.ReadIn(in x);", false)]
+    [TestCase("int Target(int x) => BeforeFieldInitParser.Add(ref x, x);", true)]
+    [TestCase("int Target(int x) => BeforeFieldInitParser.Add(delta: x + 1, value: ref x);", true)]
     [TestCase("bool Target(string s, out int x) => BeforeFieldInitParser.TryParse(s, out x);", true)]
     [TestCase("int Target(string s) => BeforeFieldInitParser.TryParse(s, out var x) ? x : -1;", true)]
     [TestCase("int Target(string s) { if (!BeforeFieldInitParser.TryParse(s, out var x)) throw new System.FormatException(); return x; }", true)]
@@ -298,6 +320,44 @@ public sealed class RefOutSourceCallLoweringTests
                 Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
                 Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
             }
+        }
+    }
+
+    [Test]
+    public async Task AStructReceiverCanStillBePassedByReferenceAtEntry()
+    {
+        const string source = """
+            public struct Receiver
+            {
+                public int Count;
+                public void Parse() => Parser.Step(ref this);
+            }
+
+            public static class Parser
+            {
+                private static readonly int Seed = System.Environment.ProcessorCount;
+                public static void Step(ref Receiver item) { item.Count += Seed; }
+            }
+            """;
+        var lowered = await LowerDeclaredMemberAsync(source, "Receiver", "Parse", TestContext.CurrentContext.CancellationToken);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+    }
+
+    [TestCase("bool Parse(string s) => BeforeFieldInitParser.TryParse(s, out count);", true)]
+    [TestCase("void Parse(string s) => BeforeFieldInitParser.Step(ref this.count);", true)]
+    [TestCase("bool Parse(string s) => BeforeFieldInitParser.TryParse(s, out other.count);", false)]
+    [TestCase("bool Parse(string s) => BeforeFieldInitParser.TryParse(s, out values[0]);", false)]
+    [TestCase("int Parse(string s) => BeforeFieldInitParser.Pair(ref count, ref count);", false)]
+    public async Task AnOwnFieldAddressCanPrecedeAnUnknownInitializer(string method, bool admitted)
+    {
+        var source = Declarations + "public sealed class Receiver { int count; Receiver other; int[] values; public " + method + " }";
+        var lowered = await LowerDeclaredMemberAsync(source, "Receiver", "Parse", TestContext.CurrentContext.CancellationToken);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
         }
     }
 

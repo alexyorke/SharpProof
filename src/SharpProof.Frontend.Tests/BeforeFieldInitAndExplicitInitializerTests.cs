@@ -557,11 +557,68 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
 
         using var subject = TypedProgramSubject.Create(member, declarations, admitsUnknownCalls: true);
         var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
         {
             Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
             Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+        }
+    }
+
+    [TestCase("if (string.IsNullOrEmpty(text)) text = fallback; return Lookup.Resolve(text);", true)]
+    [TestCase("if (text is null) text = fallback; return Lookup.Resolve(text);", true)]
+    [TestCase("if (text is null) return 0; return Lookup.Resolve(text);", false)]
+    [TestCase("if (text is null) return Lookup.Resolve(text); return 0;", false)]
+    [TestCase("if (string.IsNullOrEmpty(text)) text = mutable; return Lookup.Resolve(text);", false)]
+    [TestCase("if (string.IsNullOrEmpty(text)) text = other.fallback; return Lookup.Resolve(text);", false)]
+    [TestCase("if (IsNullOrEmpty(text)) text = fallback; return Lookup.Resolve(text);", false)]
+    [TestCase("if (string.IsNullOrEmpty(text)) mutable = fallback; return Lookup.Resolve(text);", false)]
+    [TestCase("if (string.IsNullOrEmpty(text)) text = fallback; try { return Lookup.Resolve(text); } catch { return 0; }", false)]
+    public async Task GuardedStaticCallsKeepInitializerEffectsAfterSelectingAnEntryValue(string body, bool admitted)
+    {
+        var source = $$"""
+            public static class Lookup
+            {
+                private static readonly int seed = System.Console.Read();
+                public static int Resolve(string text) => text is null ? throw new System.ArgumentNullException() : seed;
+            }
+            public sealed class Reader
+            {
+                private readonly string fallback = "default";
+                private string mutable = "";
+                private static bool IsNullOrEmpty(string text) { System.Console.WriteLine(); return text == null; }
+                public int Target(string text, Reader other) { {{body}} }
+            }
+            """;
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
+        var compilation = CSharpCompilation.Create("GuardedStaticCall", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = (await tree.GetRootAsync(token)).DescendantNodes()
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
+            .Single(static method => method.Identifier.ValueText == "Target");
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax, token)!)
+        {
+            AdmitsUnknownInitializerCalls = true,
+        };
+        context.ModelReceiver();
+        var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(syntax, model, token)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+            var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+            var call = instructions.OfType<IrCallInstruction>()
+                .Single(instruction => context.Factory.GetOperationInfo(instruction.Operation).SourceSpan is { } span &&
+                    source.Substring(span.Start, span.Length) == "Lookup.Resolve(text)");
+            Assert.That(IrOpaqueCallSite.Effects(context.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(instructions.OfType<IrThrowInstruction>().Any(thrown => thrown.ExceptionKind == IrExceptionKind.Unknown), Is.True);
         }
     }
 
@@ -579,6 +636,11 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             public static int Extension(this string value) => value.Length;
             public static int Count(params int[] values) => values.Length;
             public static int ReadsField() => s_token;
+            public static int ReadsField<T>() => s_token;
+            public static int Add(int left, int right) => left + right;
+            public static int Sum<T>(int value) => Add(value, s_token);
+            public static int Choose<T>(int value, bool flag) => flag ? Add(value, s_token) : Add(value, Mutable);
+            public static int ObserveFirst<T>() => Add(System.Console.Read(), s_token);
             public static int Resolve(System.Globalization.CultureInfo culture) => s_token;
             public static int WritesField() { Mutable = 2; return 1; }
             public static int ReadsAuto() => Auto;
@@ -603,6 +665,9 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         {
             public static int Value = Side.Touch();
             public static int Read() => Value;
+            public static int Read<U>() => Value;
+            public static int MaybeRead<U>(bool flag) => flag ? Value : 0;
+            public static int ReadOther<U>() => Generic<U>.Value;
         }
 
         public sealed partial class Factory
@@ -659,7 +724,13 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target(int[] a) { int first = StaticHelpers.ReadsField(); return a[0] + StaticHelpers.ReadsField() + first; }")]
     [TestCase("int Target(bool flag) { int first = StaticHelpers.Mutable; return flag ? StaticHelpers.ReadsField() : first; }")]
     [TestCase("int Target() { int first = StaticHelpers.Mutable; try { return StaticHelpers.ReadsField(); } catch { return first; } }")]
-    public void ALeadingStorageReadCoversLaterStaticCalls(string member)
+    [TestCase("int Target() => StaticHelpers.ReadsField<int>() + StaticHelpers.ReadsField<string>();")]
+    [TestCase("int Target() => Generic<int>.Read<string>() + Generic<int>.Read<object>();")]
+    [TestCase("int Target(int[] a) { int first = Generic<int>.Read<string>(); return a[0] + Generic<int>.Read<int>() + first; }")]
+    [TestCase("int Target(bool flag) => (flag ? Generic<int>.Read<int>() : Generic<int>.Read<string>()) + Generic<int>.Read<object>();", 3)]
+    [TestCase("int Target(int n) => StaticHelpers.Sum<int>(n) + StaticHelpers.ReadsField<string>();")]
+    [TestCase("int Target(int n, bool flag) => StaticHelpers.Choose<int>(n, flag) + StaticHelpers.ReadsField<string>();", 3)]
+    public void ALeadingStorageReadCoversLaterStaticCalls(string member, int expectedReads = 2)
     {
         ArgumentNullException.ThrowIfNull(member);
 
@@ -679,7 +750,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
             Assert.That(calls, Has.Length.EqualTo(1));
             Assert.That(IrOpaqueCallSite.Effects(subject.Factory, calls[0].Operation), Is.EqualTo(IrOpaqueCallEffects.All));
-            Assert.That(reads, Has.Length.EqualTo(2));
+            Assert.That(reads, Has.Length.EqualTo(expectedReads));
             Assert.That(reads.All(read => read.Id.Value > calls[0].Id.Value), Is.True);
         }
     }
@@ -690,6 +761,13 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target() { _ = NestedHelpers.Value; return StaticHelpers.ReadsField(); }", false)]
     [TestCase("int Target() { _ = StaticHelpers.Plain(1); return StaticHelpers.ReadsField(); }", false)]
     [TestCase("int Target() { _ = Generic<int>.Value; return Generic<string>.Read(); }", false)]
+    [TestCase("int Target() => Generic<int>.Read<int>() + Generic<int>.Read<string>();", true)]
+    [TestCase("int Target() => Generic<int>.Read<int>() + Generic<string>.Read<int>();", false)]
+    [TestCase("int Target(bool flag) => (flag ? Generic<int>.Read<int>() : Generic<string>.Read<int>()) + Generic<int>.Read<int>();", false)]
+    [TestCase("int Target(bool flag) => Generic<int>.MaybeRead<int>(flag) + Generic<int>.Read<string>();", false)]
+    [TestCase("int Target() => Generic<int>.ReadOther<string>() + Generic<int>.Read<string>();", false)]
+    [TestCase("int Target() => StaticHelpers.ObserveFirst<int>() + StaticHelpers.ReadsField<string>();", false)]
+    [TestCase("int Target(int[] a) => a[0] + Generic<int>.Read<string>();", false)]
     [TestCase("int Target() { _ = Generic<int>.Value; return Generic<int>.Read(); }", true)]
     [TestCase("int Target(int x) => StaticHelpers.Plain(x);", true)]
     [TestCase("void Target(object o) => StaticHelpers.ThrowIfNull(o);", true)]
