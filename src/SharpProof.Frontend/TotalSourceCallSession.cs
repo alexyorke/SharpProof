@@ -386,7 +386,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     internal static bool IsOmittedNullArray(IParameterSymbol parameter, IArgumentOperation? argument)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        return parameter is { RefKind: RefKind.None, Type: IArrayTypeSymbol, HasExplicitDefaultValue: true, ExplicitDefaultValue: null } &&
+        return parameter is { Type: IArrayTypeSymbol, HasExplicitDefaultValue: true, ExplicitDefaultValue: null } &&
+            (parameter.RefKind == RefKind.None ||
+                parameter.RefKind.IsReadOnlyParameter() && CSharpOperationSemantics.IsAdmittedArray(parameter.Type)) &&
             !CSharpOperationSemantics.IsValueDomain(parameter.Type) &&
             argument is { ArgumentKind: ArgumentKind.DefaultValue, IsImplicit: true, Value.ConstantValue: { HasValue: true, Value: null } };
     }
@@ -878,6 +880,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                         SymbolEqualityComparer.Default.Equals(parameter.Type, method.ReturnType) &&
                         !sharedReferences.IsDefaultOrEmpty && sharedReferences.Any(reference => reference.Ordinal == parameter.Ordinal)) &&
                     !((vectorCall || opaqueAsync) && CSharpOperationSemantics.IsJaggedArrayInput(parameter)) &&
+                    !(vectorCall && method.IsStatic && method.MethodKind == MethodKind.Ordinary &&
+                        parameter.RefKind != RefKind.None && CSharpOperationSemantics.IsAdmittedArray(parameter.Type)) &&
                     !(dynamicCallable && parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic }) &&
                     !(opaqueCallable &&
                         (IsOmittedNullDynamic(parameter, arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == parameter.Ordinal)) ||
@@ -945,9 +949,12 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             }
             if (!CSharpOperationSemantics.IsValueDomain(parameter.Type) && parameter.Type is IArrayTypeSymbol)
             {
-                if (IsOmittedNullArray(parameter, argument) && (opaqueCallable || OpaqueCalls && CSharpOperationSemantics.IsJaggedArrayInput(parameter)))
+                if (parameter.RefKind is RefKind.Ref or RefKind.Out && argument.Value is not
+                    (ILocalReferenceOperation or IParameterReferenceOperation or IDeclarationExpressionOperation or IDiscardOperation))
+                { return false; }
+                if (IsOmittedNullArray(parameter, argument) && (opaqueCallable || OpaqueCalls && CSharpOperationSemantics.IsAdmittedArray(parameter.Type)))
                 {
-                    if (opaqueCallable && !CSharpOperationSemantics.IsJaggedArrayInput(parameter))
+                    if (opaqueCallable && !CSharpOperationSemantics.IsAdmittedArray(parameter.Type))
                     { useCallSiteArguments = true; }
                 }
                 else if (OpaqueCalls && IsEmptyParamsArray(argument) && CSharpOperationSemantics.IsJaggedArrayInput(parameter))
@@ -1006,7 +1013,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             if (!method.IsStatic)
             {
                 if (caller.OwnerCapturedStorage(() => Spend(), this) is not { IsDefault: false } captures ||
-                    !opaqueAsync && !captures.All(caller.HasCapturedScalarStorage))
+                    !opaqueAsync && !caller.TryTrackOpaqueLocalCaptures(captures))
                 { return false; }
                 if (opaqueTask && !captures.IsEmpty)
                 {
