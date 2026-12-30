@@ -66,6 +66,9 @@ public sealed class InitializedStaticReadTests
         "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Loud.Count >= 0 ? x + 1 : x + 1; }"
     )]
     [TestCase(
+        "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return LoudFieldsOnly.Count >= 0 ? x + 1 : x + 1; }"
+    )]
+    [TestCase(
         "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return ThreadSlots.Value == 1 ? x : x; }"
     )]
     public async Task AdmittedInitializerStaticsAreRead(string member)
@@ -87,9 +90,6 @@ public sealed class InitializedStaticReadTests
     [TestCase("[ZeroAllocations] public static int M() { return Loud.Count; }")]
     [TestCase(
         "public static int M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); int before = b.Value; int ignored = Loud.Count; return before == b.Value ? 1 : 0; }"
-    )]
-    [TestCase(
-        "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return LoudFieldsOnly.Count >= 0 ? x + 1 : x + 1; }"
     )]
     [TestCase("[DoesNotThrow] public static int M() => LoudFieldsOnly.Count;")]
     [TestCase("[EnforcePure] public static int M() => LoudFieldsOnly.Count;")]
