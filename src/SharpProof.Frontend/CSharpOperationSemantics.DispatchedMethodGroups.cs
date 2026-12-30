@@ -6,18 +6,26 @@ namespace SharpProof.Frontend;
 
 internal static partial class CSharpOperationSemantics
 {
+    // Receiver kinds that carry an instance method group. A type parameter
+    // constrained only by interfaces is neither a Roslyn reference nor value
+    // type, but dispatching a constrained method group through it is the
+    // same as through the interface.
+    internal static bool IsMethodGroupReceiverKind(ITypeSymbol? type)
+    {
+        return type?.TypeKind is TypeKind.Class or TypeKind.Interface or TypeKind.Array or
+            TypeKind.TypeParameter or TypeKind.Delegate;
+    }
+
     internal static bool IsDispatchedMethodGroupConversion(IDelegateCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         return creation.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } &&
             creation.Target is IMethodReferenceOperation
             {
-                // A type parameter constrained only by interfaces is neither a
-                // Roslyn reference nor value type, but dispatching a constrained
-                // method group through it is the same as through the interface.
-                Instance.Type: { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Array or TypeKind.TypeParameter or TypeKind.Delegate },
+                Instance: { Type: { } receiverType },
                 Method: { MethodKind: MethodKind.Ordinary, IsStatic: false } method
             } &&
+            IsMethodGroupReceiverKind(receiverType) &&
             IsDispatched(method);
     }
 

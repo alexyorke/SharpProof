@@ -852,9 +852,9 @@ internal static partial class CSharpOperationSemantics
                 Method: { IsStatic: false } method
             } &&
             (method.MethodKind == MethodKind.DelegateInvoke && receiverType.TypeKind == TypeKind.Delegate ||
-                method is { MethodKind: MethodKind.Ordinary, IsAbstract: false, IsVirtual: false, IsOverride: false } &&
+                method.MethodKind == MethodKind.Ordinary && !IsDispatched(method) &&
                     (receiver is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } ||
-                        receiverType.TypeKind is TypeKind.Class or TypeKind.Array or TypeKind.TypeParameter or TypeKind.Interface or TypeKind.Delegate));
+                        IsMethodGroupReceiverKind(receiverType)));
     }
 
     internal static bool IsValueTypeMethodGroupConversion(IDelegateCreationOperation creation)
