@@ -546,6 +546,15 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             public static int Read() => Value;
             public static int Read<U>() => Value;
             public static int MaybeRead<U>(bool flag) => flag ? Value : 0;
+            public static int Checked<U>(int value)
+            {
+                if (value < 0) throw new System.ArgumentOutOfRangeException(nameof(value));
+                return Value;
+            }
+            public static int Conditional<U>(int value) => value >= 0 ? Value : throw new System.ArgumentOutOfRangeException();
+            public static int EarlyReturn<U>(int value) { if (value < 0) return 0; return Value; }
+            public static int ObservingGuard<U>() => System.Console.Read() < 0 ? throw new System.ArgumentOutOfRangeException() : Value;
+            public static int ObservingThrow<U>(int value) => value < 0 ? throw new System.ArgumentNullException(System.Console.ReadLine()) : Value;
             public static int ReadOther<U>() => Generic<U>.Value;
         }
 
@@ -605,6 +614,8 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target() { int first = StaticHelpers.Mutable; try { return StaticHelpers.ReadsField(); } catch { return first; } }")]
     [TestCase("int Target() => StaticHelpers.ReadsField<int>() + StaticHelpers.ReadsField<string>();")]
     [TestCase("int Target() => Generic<int>.Read<string>() + Generic<int>.Read<object>();")]
+    [TestCase("int Target(int value) => Generic<int>.Checked<string>(value) + Generic<int>.Checked<int>(value);")]
+    [TestCase("int Target(int value) => Generic<int>.Conditional<string>(value) + Generic<int>.Read<int>();")]
     [TestCase("int Target(int[] a) { int first = Generic<int>.Read<string>(); return a[0] + Generic<int>.Read<int>() + first; }")]
     [TestCase("int Target(bool flag) => (flag ? Generic<int>.Read<int>() : Generic<int>.Read<string>()) + Generic<int>.Read<object>();", 3)]
     [TestCase("int Target(int n) => StaticHelpers.Sum<int>(n) + StaticHelpers.ReadsField<string>();")]
@@ -644,6 +655,10 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target() => Generic<int>.Read<int>() + Generic<string>.Read<int>();", false)]
     [TestCase("int Target(bool flag) => (flag ? Generic<int>.Read<int>() : Generic<string>.Read<int>()) + Generic<int>.Read<int>();", false)]
     [TestCase("int Target(bool flag) => Generic<int>.MaybeRead<int>(flag) + Generic<int>.Read<string>();", false)]
+    [TestCase("int Target(int value) => Generic<int>.EarlyReturn<string>(value) + Generic<int>.Read<int>();", false)]
+    [TestCase("int Target() => Generic<int>.ObservingGuard<string>() + Generic<int>.Read<int>();", false)]
+    [TestCase("int Target(int value) => Generic<int>.ObservingThrow<string>(value) + Generic<int>.Read<int>();", false)]
+    [TestCase("int Target(int value) => Generic<int>.Checked<string>(value) + Generic<string>.Read<int>();", false)]
     [TestCase("int Target() => Generic<int>.ReadOther<string>() + Generic<int>.Read<string>();", false)]
     [TestCase("int Target() => StaticHelpers.ObserveFirst<int>() + StaticHelpers.ReadsField<string>();", false)]
     [TestCase("int Target(int[] a) => a[0] + Generic<int>.Read<string>();", false)]
