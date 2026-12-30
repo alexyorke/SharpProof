@@ -39,7 +39,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     (TupleTargetField(target) is not { } field ||
                         !CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field), _context.Target.ContainingAssembly, simpleAssignment: true))))
             { return null; }
-            if (CSharpOperationSemantics.FrameworkTupleLiteral(operation.Value) is { } literal)
+            if (CSharpOperationSemantics.TupleLiteral(operation.Value) is { } literal)
             { return LowerTupleLiteral(literal, block, depth + 1, targets, discardResult: true); }
             var source = LowerBodyValue(operation.Value, block, depth + 1);
             if (source.Classification.IsExact)
@@ -55,7 +55,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { return null; }
             return ArrayDeconstruction(operation, targets, block, depth);
         }
-        if (hasParameters && CSharpOperationSemantics.FrameworkTupleLiteral(operation.Value) is { } tuple)
+        if (hasParameters && CSharpOperationSemantics.TupleLiteral(operation.Value) is { } tuple)
         { return LowerTupleLiteral(tuple, block, depth + 1, targets, operation.Parent is IExpressionStatementOperation); }
         var lowered = LowerBodyValue(operation.Value, block, depth + 1);
         if (!lowered.Classification.IsExact)
@@ -77,7 +77,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { return Approximate(operation, location.Continuation, location.Classification.Abstention); }
             block = location.Continuation;
         }
-        if (CSharpOperationSemantics.FrameworkTupleLiteral(operation.Value) is { } tuple)
+        if (CSharpOperationSemantics.TupleLiteral(operation.Value) is { } tuple)
         { return LowerTupleLiteral(tuple, block, depth + 1, targets, discardResult: true); }
 
         var result = LowerBodyValue(operation.Value, block, depth + 1);
