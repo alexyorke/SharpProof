@@ -570,7 +570,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private void LowerCore(ControlFlowGraph graph, Func<IrBlockId, SourceCallFrame>? createFrame = null)
     {
         _cancellationToken.ThrowIfCancellationRequested();
-        if (CSharpOperationSemantics.HasSynchronizedEntry(_context.Target) &&
+        if (_context.Target.MethodKind is MethodKind.LocalFunction or MethodKind.AnonymousFunction &&
+            CSharpOperationSemantics.HasSynchronizedEntry(_context.Target) &&
             !_context.Target.IsStatic && _context.Target.ContainingType.IsValueType)
         { throw new RegionIncompleteException(); }
         if (TotalLoweringContext.IsIteratorGraph(graph))

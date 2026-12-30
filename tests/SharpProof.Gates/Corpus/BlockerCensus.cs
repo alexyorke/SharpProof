@@ -452,6 +452,10 @@ internal static class BlockerCensus
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(context);
+        if (CSharpOperationSemantics.HasSynchronizedValueTypeMember(method.ContainingType))
+        {
+            return "synchronized member on a value type";
+        }
         if (method.IsAbstract || method.IsExtern || method.PartialImplementationPart != null ||
             method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.EventAdd or MethodKind.EventRemove &&
                 HasOnlyBodylessDeclarations(method))

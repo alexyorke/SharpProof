@@ -22,9 +22,6 @@ public sealed class SynchronizedAndGenericCatchVerificationTests
         "public sealed class C { private int _n; [AllowedCapabilities(SharpProofCapability.Synchronization)] [MethodImpl(MethodImplOptions.Synchronized)] public int M() => _n; }"
     )]
     [TestCase(
-        "public struct S { [AllowedCapabilities(SharpProofCapability.Synchronization)] [MethodImpl(MethodImplOptions.Synchronized)] public static int M(int x) => x; }"
-    )]
-    [TestCase(
         "public static class C { [AllowedCapabilities(SharpProofCapability.None)] [MethodImpl(MethodImplOptions.Synchronized)] public static int M(int x) { Contract.Requires(x > 0); Contract.Requires(x < 0); return x; } }"
     )]
     [TestCase(
@@ -43,6 +40,17 @@ public sealed class SynchronizedAndGenericCatchVerificationTests
         var result = await ResultAsync(Preamble + "\n" + body + "\n", TestContext.CurrentContext.CancellationToken);
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("[AllowedCapabilities(SharpProofCapability.Synchronization)] [MethodImpl(MethodImplOptions.Synchronized)] public static int M() => 1;")]
+    [TestCase("[EnforcePure] [MethodImpl(MethodImplOptions.Synchronized)] public int M() => 1;")]
+    [TestCase("[MethodImpl(MethodImplOptions.Synchronized)] public int Other() => 1; [EnforcePure] public static int M() => 1;")]
+    public async Task ClaimsOnUnloadableValueTypesAreUnknown(string members)
+    {
+        var result = await ResultAsync(Preamble + "\npublic struct S { " + members + " }", TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedCallable));
     }
 
     [TestCase(
