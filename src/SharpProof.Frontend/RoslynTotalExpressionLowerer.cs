@@ -28,6 +28,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     internal Func<INamedTypeSymbol, bool>? TypeInitializationFree { get; init; }
     internal Func<INamedTypeSymbol, IMethodSymbol?>? UnknownStaticInitializer { get; init; }
     internal IOperation? LeadingInitialization { get; set; }
+    internal ImmutableArray<IPropertyReferenceOperation> GuardedStaticReads { get; init; } = [];
+    internal bool IsLeadingStaticRead(IMemberReferenceOperation operation)
+    {
+        return operation == LeadingInitialization ||
+            operation is IPropertyReferenceOperation property && GuardedStaticReads.Contains(property);
+    }
     internal IFieldSymbol? UnorderedInitializerReceiver { get; set; }
     private INamedTypeSymbol? _initializedAtEntry;
     internal INamedTypeSymbol? InitializedAtEntry => _initializedAtEntry;
@@ -2907,10 +2913,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             return FieldRead(operation, field, null, block, depth);
         }
         var initializer = operation is IFieldReferenceOperation ? UnknownStaticInitializer?.Invoke(owner) : null;
-        if (initializer == null && operation == LeadingInitialization)
+        if (initializer == null && IsLeadingStaticRead(operation))
         {
             initializer = Calls?.TryTakeLeadingInitializer(owner);
-            if (initializer != null)
+            if (initializer != null && operation == LeadingInitialization)
             { _initializedAtEntry = owner; }
         }
         if (initializer == null)
@@ -4211,7 +4217,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             IsCharacterListTest(binary.LeftPattern, depth + 1) && IsCharacterListTest(binary.RightPattern, depth + 1));
     }
 
-    private static bool? NullPatternPolarity(IPatternOperation pattern)
+    internal static bool? NullPatternPolarity(IPatternOperation pattern)
     {
         return pattern switch
         {
