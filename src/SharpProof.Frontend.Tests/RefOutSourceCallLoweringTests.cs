@@ -524,6 +524,68 @@ public sealed class RefOutSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
+    [TestCase("System.ReadOnlySpan<byte>", "var destination = writer.GetSpan();", "destination", true)]
+    [TestCase("scoped System.ReadOnlySpan<byte>", "var destination = writer.GetSpan();", "destination", false)]
+    [TestCase("System.ReadOnlySpan<byte>", "var destination = writer.GetSpan(); destination = default;", "destination", false)]
+    [TestCase("System.ReadOnlySpan<byte>", "var destination = writer.GetSpan(); var copy = destination;", "copy", false)]
+    public async Task StaticGenericWriterCallsRequireCallerLifetimeSpans(
+        string sourceType, string setup, string destination, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(sourceType);
+        ArgumentNullException.ThrowIfNull(setup);
+        ArgumentNullException.ThrowIfNull(destination);
+
+        var source = $$"""
+            public struct S
+            {
+                public static void Run<T>(ref T writer, {{sourceType}} value) where T : System.Buffers.IBufferWriter<byte>
+                {
+                    {{setup}}
+                    if (value.Length <= {{destination}}.Length)
+                    {
+                        value.CopyTo({{destination}});
+                        writer.Advance(value.Length);
+                    }
+                    else
+                    {
+                        WriteMultiSegment(ref writer, value, {{destination}});
+                    }
+                }
+
+                static void WriteMultiSegment<T>(ref T writer, in System.ReadOnlySpan<byte> source, System.Span<byte> target)
+                    where T : System.Buffers.IBufferWriter<byte>
+                {
+                    writer.Advance(source.Length);
+                }
+            }
+            """;
+
+        var lowered = await LowerDeclaredMemberAsync(source, "S", "Run", TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public async Task StaticGenericWriterCallsCanForwardAnInputSpanByReadonlyReference()
+    {
+        const string source = """
+            public struct S
+            {
+                public static void Run<T>(ref T writer, System.ReadOnlySpan<byte> value, System.Span<byte> target)
+                    where T : System.Buffers.IBufferWriter<byte>
+                    => Write(ref writer, value, target);
+
+                static void Write<T>(ref T writer, in System.ReadOnlySpan<byte> value, System.Span<byte> target)
+                    where T : System.Buffers.IBufferWriter<byte>
+                    => writer.Advance(value.Length);
+            }
+            """;
+
+        var lowered = await LowerDeclaredMemberAsync(source, "S", "Run", TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
     private static async Task<FrontendProgramLoweringResult> LowerDeclaredMemberAsync(
         string source,
         string typeName,

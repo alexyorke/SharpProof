@@ -475,9 +475,38 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             (CSharpOperationSemantics.IsBoundFrameworkType(implicitSlice.ContainingType, "System.ReadOnlySpan`1", _compilation) ||
                 CSharpOperationSemantics.IsBoundFrameworkType(implicitSlice.ContainingType, "System.Span`1", _compilation)))
         { value = implicitSource; }
+        if (kind == RefKind.None && value is ILocalReferenceOperation local && IsBufferWriterSpan(local.Local))
+        { return true; }
         return value is IParameterReferenceOperation { Parameter.ScopedKind: ScopedKind.None } input &&
             SymbolEqualityComparer.Default.Equals(input.Parameter.ContainingSymbol, Root) &&
-            (kind == RefKind.None || kind == RefKind.Ref && input.Parameter.RefKind == RefKind.Ref);
+            (kind == RefKind.None || kind == RefKind.Ref && input.Parameter.RefKind == RefKind.Ref ||
+                kind == RefKind.In && input.Parameter.RefKind == RefKind.None &&
+                    CSharpOperationSemantics.IsBoundFrameworkType(input.Type, "System.ReadOnlySpan`1", _compilation));
+    }
+
+    private bool IsBufferWriterSpan(ILocalSymbol local)
+    {
+        // The span borrows storage from the caller's writer. Reassignment could replace
+        // it with a span backed by the current frame, so check the entire local lifetime.
+        if (local is not { RefKind: RefKind.None, ScopedKind: ScopedKind.None, DeclaringSyntaxReferences.Length: 1 } ||
+            !SymbolEqualityComparer.Default.Equals(local.ContainingSymbol, Root) ||
+            !CSharpOperationSemantics.IsBoundFrameworkType(local.Type, "System.Span`1", _compilation) ||
+            local.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not VariableDeclaratorSyntax
+            {
+                Initializer.Value: InvocationExpressionSyntax invocation,
+                Parent: VariableDeclarationSyntax { Variables.Count: 1, Parent: LocalDeclarationStatementSyntax statement }
+            })
+        { return false; }
+
+        var model = CompilationModelProvider.GetSemanticModel(_compilation, statement.SyntaxTree);
+        return model.GetOperation(invocation, cancellationToken) is IInvocationOperation
+        {
+            TargetMethod: { Name: "GetSpan", IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false } getter,
+            Instance: IParameterReferenceOperation { Parameter: { RefKind: RefKind.Ref, ScopedKind: ScopedKind.None } writer }
+        } && SymbolEqualityComparer.Default.Equals(writer.ContainingSymbol, Root) &&
+            CSharpOperationSemantics.IsBoundFrameworkType(getter.ContainingType, "System.Buffers.IBufferWriter`1", _compilation) &&
+            RegionDataFlow.Analyze(model, statement) is { Succeeded: true } flow &&
+            !flow.WrittenOutside.Contains(local, SymbolEqualityComparer.Default);
     }
 
     internal static TotalSourceCallSession CreatePrepared(Compilation compilation,
