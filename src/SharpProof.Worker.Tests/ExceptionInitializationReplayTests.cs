@@ -1,6 +1,8 @@
 using System.Globalization;
 using NUnit.Framework;
 using SharpProof.Ir;
+using SharpProof.Smt;
+using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
@@ -168,6 +170,89 @@ internal sealed class ExceptionInitializationReplayTests
     }
 
     [Test]
+    public async Task MachineLanguageDoesNotHideACounterexample()
+    {
+        using var project = await WorkerTests.TestProject.CreateAsync(
+            """
+            using System;
+            using SharpProof.Attributes;
+            public static class Subject {
+                [DoesNotThrow]
+                public static void Throw() => throw new InvalidOperationException();
+            }
+            """
+        );
+        var request = await project.CreateRequestAsync(cacheEnabled: false);
+        using var worker = new SharpProofWorker(new UnsatisfiableBackend());
+        var english = CultureInfo.GetCultureInfo("en-US");
+        var previousUi = CultureInfo.CurrentUICulture;
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = english;
+            CultureInfo.CurrentCulture = english;
+            var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(response.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+                Assert.That(CultureInfo.CurrentUICulture, Is.SameAs(english));
+                Assert.That(CultureInfo.CurrentCulture, Is.SameAs(english));
+            }
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previousUi;
+            CultureInfo.CurrentCulture = previous;
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void InvariantObservationRestoresTheMachineLanguage(bool fails)
+    {
+        var previousUi = CultureInfo.CurrentUICulture;
+        var previous = CultureInfo.CurrentCulture;
+        var culture = new ThrowingCulture();
+        var observed = "";
+        CultureInfo? restoredUi;
+        CultureInfo? restored;
+        try
+        {
+            CultureInfo.CurrentUICulture = culture;
+            CultureInfo.CurrentCulture = culture;
+            culture.Armed = true;
+            try
+            {
+                _ = PassiveCallableVcPlan.InInvariantCulture(() =>
+                {
+                    observed = CultureInfo.CurrentUICulture.Name + CultureInfo.CurrentCulture.Name + "observed";
+                    return fails ? throw new InvalidOperationException("probe") : true;
+                });
+            }
+            catch (InvalidOperationException) when (fails)
+            {
+            }
+            restoredUi = CultureInfo.CurrentUICulture;
+            restored = CultureInfo.CurrentCulture;
+        }
+        finally
+        {
+            culture.Armed = false;
+            CultureInfo.CurrentUICulture = previousUi;
+            CultureInfo.CurrentCulture = previous;
+        }
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(observed, Is.EqualTo("observed"));
+            Assert.That(restoredUi, Is.SameAs(culture));
+            Assert.That(restored, Is.SameAs(culture));
+            Assert.That(culture.Reads, Is.Zero);
+        }
+        Assert.Throws<ArgumentNullException>(() => PassiveCallableVcPlan.InInvariantCulture<bool>(null!));
+    }
+
+    [Test]
     public void ExceptionObservationArgumentsAreValidated()
     {
         var (factory, request) = Request("ArgumentNull", IrHavocOrigin.Approximation, false);
@@ -201,6 +286,14 @@ internal sealed class ExceptionInitializationReplayTests
         var site = factory.CreateOperation(description ?? IrOpaqueCallSite.ExceptionInitialization(kind));
         var instruction = builder.Havoc(block, site, IrHavocKind.Variables, origin, variable);
         return (factory, new IrHavocRequest(instruction.Id, site, variable, 0, origin));
+    }
+
+    private sealed class UnsatisfiableBackend : ISmtBackend
+    {
+        public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(BackendCheckResult.Unsatisfiable([]));
+        }
     }
 
     private sealed class ThrowingCulture() : CultureInfo("en-US")
