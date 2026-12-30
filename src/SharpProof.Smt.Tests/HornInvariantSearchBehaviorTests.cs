@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Microsoft.Z3;
 using IrMemberId = SharpProof.Ir.ScopedIrId<SharpProof.Ir.IrMemberTag>;
 using IrVarId = SharpProof.Ir.ScopedIrId<SharpProof.Ir.IrVariableTag>;
 
@@ -45,6 +46,27 @@ public sealed class HornInvariantSearchBehaviorTests
         );
 
         Assert.That(proposals, Is.Empty);
+    }
+
+    [Test]
+    public void ProjectionOfNestedArraySelectsTerminates()
+    {
+        var (factory, _, _, states, clauses) = CounterSystem();
+        _ = HornInvariantSearch.Propose(factory, clauses, states, 1_000_000, TestContext.CurrentContext.CancellationToken);
+
+        using var context = new Context();
+        context.UpdateParamValue("rlimit", "1000000");
+        using var solver = context.MkSolver("HORN");
+        solver.FromString(
+            """
+            (declare-fun Q ((Array Int Int Int)) Bool)
+            (assert (forall ((a (Array Int Int Int)))
+              (=> (= (select a (select a 0 0) 0) 0) (Q (store a 0 0 1)))))
+            (assert (forall ((b (Array Int Int Int))) (not (Q b))))
+            """
+        );
+
+        Assert.That(solver.Check(), Is.EqualTo(Status.UNSATISFIABLE));
     }
 
     private static (

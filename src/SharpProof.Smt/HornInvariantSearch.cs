@@ -2,6 +2,11 @@ namespace SharpProof.Smt;
 
 internal static class HornInvariantSearch
 {
+    // Z3 5.4.2 and 5.5.0 can recurse without end in Spacer's e-graph projection and
+    // overflow the stack: https://github.com/Z3Prover/z3/issues/12237.
+    // Z3 reads this setting only globally; the classic projection is unaffected.
+    static HornInvariantSearch() => Global.SetParameter("smt.qsat_use_qel", "false");
+
     public static ImmutableDictionary<IrMemberId, IrTerm> Propose(IrFactory factory, ImmutableArray<VerificationQuery> clauses,
         ImmutableDictionary<IrMemberId, ImmutableArray<IrTerm>> states, uint rlimit, CancellationToken cancellationToken)
     {
