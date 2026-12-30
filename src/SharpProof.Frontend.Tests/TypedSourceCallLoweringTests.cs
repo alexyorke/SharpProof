@@ -3283,12 +3283,12 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("Read(1, null)", "int[][]? grid = null", true)]
     [TestCase("Read(1, grid: null)", "int[][]? grid = null", true)]
     [TestCase("Read(1, new int[0][])", "int[][]? grid = null", true)]
-    [TestCase("Read(1, null)", "double[][,]? grid = null", false)]
+    [TestCase("Read(1, null)", "double[][,]? grid = null", true)]
     [TestCase("Read(1, new int[0, 0])", "int[,]? grid = null", true)]
     [TestCase("Read(1, new int[0, 0, 0])", "int[,,]? grid = null", true)]
     [TestCase("Read(1, new System.Guid[0, 0, 0])", "System.Guid[,,]? grid = null", false)]
     [TestCase("Read(1, default)", "int[][]? grid = null", true)]
-    [TestCase("Read(1, default)", "double[][,]? grid = null", false)]
+    [TestCase("Read(1, default)", "double[][,]? grid = null", true)]
     [TestCase("Read(1, count: 2)", "int[][]? grid = null, int count = 0", true)]
     [TestCase("Read(1, null)", "int[][]? grid", true)]
     [TestCase("Read(1)", "int[]? grid = null", true)]
@@ -3308,7 +3308,7 @@ public sealed class TypedSourceCallLoweringTests
     {
         using var subject = TypedProgramSubject.Create(
             "int Target(int[] a) { a[0] = 1; var r = Read(a[0]); return r + a[0]; } "
-                + "static int Read(int n, double[][,]? grid = null) { return n; }"
+                + "static int Read(int n, double" + string.Concat(Enumerable.Repeat("[]", IrTypeInfo.MaximumDepth)) + "? grid = null) { return n; }"
         );
         var lowered = LowerClaim(subject);
 
