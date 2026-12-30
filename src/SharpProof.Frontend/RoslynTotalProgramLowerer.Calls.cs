@@ -112,7 +112,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (!_expressions.AllowOpaqueCalls || _calls == null || !method.DeclaringSyntaxReferences.IsEmpty ||
             method.MethodKind != MethodKind.Ordinary ||
             !allowReferenceReturn && (method.ReturnsByRef || method.ReturnsByRefReadonly) ||
-            method.IsVararg || IsPotentiallyRefLike(method.ReturnType) ||
+            method.IsVararg || TotalSourceCallSession.MayBeRefLike(method.ReturnType) ||
             !method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
             (invocation.Instance == null) != method.IsStatic)
         { return null; }
@@ -121,7 +121,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true })
         {
             if (!SymbolEqualityComparer.Default.Equals(receiver.Type, method.ContainingType) ||
-                IsPotentiallyRefLike(method.ContainingType) && !(method.IsReadOnly &&
+                TotalSourceCallSession.MayBeRefLike(method.ContainingType) && !(method.IsReadOnly &&
                     CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.SequenceReader`1", _context.Compilation)))
             { return null; }
             if (!method.IsReadOnly)
@@ -158,14 +158,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                 mutatedReceiver == null ? references : CombineExposedOutputs(references, null, mutatedReceiver), block, depth, allowReferenceReturn) : null;
     }
 
-    private static bool IsPotentiallyRefLike(ITypeSymbol type)
-    {
-        return type.IsRefLikeType || type is ITypeParameterSymbol { AllowsRefLikeType: true };
-    }
-
     private bool IsOrdinaryOutputOrInput(IParameterSymbol parameter)
     {
-        return !IsPotentiallyRefLike(parameter.Type) ||
+        return !TotalSourceCallSession.MayBeRefLike(parameter.Type) ||
             parameter.RefKind == RefKind.None &&
             (CSharpOperationSemantics.IsBoundFrameworkType(parameter.Type, "System.Span`1", _context.Compilation) ||
                 CSharpOperationSemantics.IsBoundFrameworkType(parameter.Type, "System.ReadOnlySpan`1", _context.Compilation));
@@ -175,10 +170,10 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         if (!method.IsStatic || invocation.IsVirtual)
         { return false; }
-        if (method.Parameters.All(static parameter => !IsPotentiallyRefLike(parameter.Type) &&
+        if (method.Parameters.All(static parameter => !TotalSourceCallSession.MayBeRefLike(parameter.Type) &&
             (parameter.RefKind == RefKind.None || parameter.ScopedKind == ScopedKind.ScopedRef)))
         { return true; }
-        if (method.Parameters.Any(static parameter => IsPotentiallyRefLike(parameter.Type)))
+        if (method.Parameters.Any(static parameter => TotalSourceCallSession.MayBeRefLike(parameter.Type)))
         { return IsReaderCall(method) || IsMemoryWrite(method); }
 
         return immutable ||
@@ -195,7 +190,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         if (method.Parameters[0] is not { RefKind: RefKind.Ref, Type.IsRefLikeType: true } reader ||
             !method.Parameters.Skip(1).All(static parameter => parameter.RefKind is RefKind.None or RefKind.Out &&
-                !IsPotentiallyRefLike(parameter.Type)))
+                !TotalSourceCallSession.MayBeRefLike(parameter.Type)))
         { return false; }
 
         return CSharpOperationSemantics.IsBoundFrameworkType(reader.Type, "System.Buffers.SequenceReader`1", _context.Compilation) &&
