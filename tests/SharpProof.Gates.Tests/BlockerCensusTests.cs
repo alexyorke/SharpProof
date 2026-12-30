@@ -2884,6 +2884,38 @@ public sealed partial class BlockerCensusTests
         );
     }
 
+    [TestCase("public static int M() { Helper.Touch(); return D.Seed; }")]
+    [TestCase("public static int M(Box box) { box.Touch(); return D.Seed; }")]
+    [TestCase("public static int M() { D.Touch(); return D.Seed; }")]
+    [TestCase("public static int M() { return Helper.Get() + D.Seed; }")]
+    [TestCase("public static int M(int[] a) { System.Console.WriteLine(a[0]); return D.Seed; }")]
+    public void FieldReadAfterACallLowersExactly(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        const string prefix = """
+            public static class D
+            {
+                public static int Seed = System.Environment.ProcessorCount;
+                public static void Touch() { System.Console.WriteLine(); }
+            }
+            public static class Helper
+            {
+                public static void Touch() { System.Console.WriteLine(); }
+                public static int Get() { System.Console.WriteLine(); return 1; }
+            }
+            public sealed class Box { public void Touch() { System.Console.WriteLine(); } }
+            """;
+        var (compilation, declaration) = Compile(
+            prefix + " public class C { " + member + " }",
+            LanguageVersion.Preview
+        );
+
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
     [TestCase("object", true)]
     [TestCase("Parent", false)]
     public void ConstructorCanReadStaticDefaultsBeforeItsFirstPropertyStore(string parent, bool admitted)
