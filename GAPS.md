@@ -2,7 +2,7 @@
 
 SharpProof lowered **2,632,195 of 3,285,399 declarations (80.12%)** exactly in the last audit baseline across [500 pinned repositories](tests/oss-corpus/sources.json). Exact lowering covers the whole body. Purity requires a separate verdict.
 
-The [reason inventory](#all-reported-reasons) retains **3,686** baseline labels after review through [`8e5bf4b18`](https://github.com/alexyorke/SharpProof/commit/8e5bf4b185da3e9fde4328641a402c63fc480341). The [four-library census](#four-library-census) and [selected methods](#selected-methods) give current results for their smaller samples.
+The [reason inventory](#all-reported-reasons) retains **3,684** baseline labels after review through [`8e5bf4b18`](https://github.com/alexyorke/SharpProof/commit/8e5bf4b185da3e9fde4328641a402c63fc480341). The [four-library census](#four-library-census) and [selected methods](#selected-methods) give current results for their smaller samples.
 
 ## Scope and changes reviewed
 
@@ -21,7 +21,7 @@ A follow-up audit ran the first 100 repositories in manifest order on [`eb5bdfff
 | Pruned at `0f4fef50f` | — | — | 3,690 |
 | Pruned at `f3dcf3234` | — | — | 3,689 |
 | Pruned at `4599ce2fb` | — | — | 3,688 |
-| Pruned at `8e5bf4b18` | — | — | 3,686 |
+| Pruned at `8e5bf4b18` | — | — | 3,684 |
 
 ### Inventory pruning at `0f30c7e90` and `0f4fef50f`
 
@@ -51,6 +51,8 @@ The review at `4599ce2fb` removed `ContractBinding: UnsupportedTarget: In parame
 The review through `8e5bf4b18` retired two signature labels. The `RefReadOnlyParameter parameter of struct` reports covered two Orleans methods on two target frameworks each and four Garnet constructors. The [overload check](https://github.com/dotnet/orleans/blob/4e887e9c914a2f2647fb3c81de963511521dd9cb/src/Orleans.Core/Messaging/OverloadDetectionLogic.cs#L12) and [placement score](https://github.com/dotnet/orleans/blob/4e887e9c914a2f2647fb3c81de963511521dd9cb/src/Orleans.Runtime/Placement/ResourceOptimizedPlacementDirector.cs#L185) lowered exactly in focused probes. The [range index](https://github.com/microsoft/garnet/blob/ff769f86e0ca316e7308d14682ac4e648c1de05c/libs/server/Resp/RangeIndex/RangeIndexManager.Locking.cs#L43) and [vector](https://github.com/microsoft/garnet/blob/ff769f86e0ca316e7308d14682ac4e648c1de05c/libs/server/Resp/Vector/VectorManager.Locking.cs#L32) constructors passed signature checks and reached reference field assignments or constructor forwarding.
 
 All three `async result of array` reports used jagged arrays. The [Pororoca resolver](https://github.com/alexandrehtrb/Pororoca/blob/3c3404d4484be47f3162b34b13e67ed6cd95b9aa/src/Pororoca.Domain/Features/RequestRepeater/HttpRepetitionValidator.cs#L75) lowered exactly in a focused probe. Both Element-Blazor `ScanFilesAsync` methods reached `Await of dynamic` and `DynamicInvocation of dynamic` after their `Task<string[][]>` signatures bound. The probes used the pinned method bodies with local definitions for dependencies.
+
+Two `Out parameter of array` reports and one `Ref parameter of array` report also involved jagged arrays. The [DiscImageStudio Jacobian](https://github.com/JiaFeiMiao-K-Cat/DiscImageStudio/blob/37c7ec82490344f4d71046b94a861814bb03ef1a/src/DiscImageStudio.Core/Calibration/CalibrationCubicFitter.cs#L199) and the [ModernUO condition parser](https://github.com/modernuo/ModernUO/blob/61fb517b0c004dd69f2bd2f5a164354640c985e1/Projects/UOContent/Engines/Advanced%20Search/AdvancedSearchConditions.cs#L123) lowered exactly in the focused checks. The [Celeste64 spectrum method](https://github.com/EXOK/Celeste64/blob/6edfe1ebd2a21a6134d7675a28e357891025407e/Source/Audio/FMOD/fmod_dsp.cs#L297) reached `call source struct instance ref/out [same-type]` at the call passing `ref buffer[i]`.
 
 Since the previous full inventory (`386a7458e`), 37,587 declarations gained exact coverage and none lost it. The comparison matched all declarations by repository, project and framework, file, line, method name and kind. It preserved duplicate entries and normalized the NuGet cache directory.
 
@@ -204,8 +206,6 @@ To reproduce a case, use the [manifest](tests/oss-corpus/sources.json) to identi
   Methods      Sole     Other  Reason
       489       489       282  ContractBinding: ContractApiUnavailable
         5         5       111  ContractBinding: UnsupportedTarget: In parameter of struct
-        2         2         0  ContractBinding: UnsupportedTarget: Out parameter of array
-        1         1         0  ContractBinding: UnsupportedTarget: Ref parameter of array
         7         7         0  ContractBinding: UnsupportedTarget: async method builder
       368       368        18  ContractBinding: UnsupportedTarget: async return of class
         2         2         0  ContractBinding: UnsupportedTarget: async return of struct
