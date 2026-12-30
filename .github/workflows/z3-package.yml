@@ -97,7 +97,9 @@ jobs:
           cp -R eng/z3-package/try "$RUNNER_TEMP/try"
           mkdir "$RUNNER_TEMP/try/feed" "$RUNNER_TEMP/try/native"
           mv package/*.nupkg "$RUNNER_TEMP/try/feed/"
-          unzip -j package/z3-libraries-*.zip "${{ matrix.rid }}/*" -d "$RUNNER_TEMP/try/native"
+          # Windows machines have no unzip.
+          "$(command -v python3 || command -v python)" -m zipfile -e package/z3-libraries-*.zip libraries
+          mv libraries/${{ matrix.rid }}/libz3.* "$RUNNER_TEMP/try/native/"
           cd "$RUNNER_TEMP/try"
           set -o pipefail
           if [[ "${{ matrix.rid }}" = *musl* ]]; then
