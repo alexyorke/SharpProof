@@ -12,6 +12,7 @@ public sealed class PropertyMutationLoweringTests
         + "public int Plain { get { calls++; return v; } set { calls += 10; v = value; } } "
         + "public byte Small { get { return sm; } set { sm = value; } } "
         + "public bool Flag { get { return flag; } set { flag = value; } } "
+        + "public int this[int i] { get { calls++; return v + i; } set { calls += 10; v = value * 10 + i; } } "
         + "public int? Count { get { calls++; return v == 0 ? null : v; } set { if (value.HasValue) { calls += 10; v = value.Value; } else { calls++; v = 0; } } } "
         + "public int Calls => calls; "
         + "public int Bump() { Plain += 2; Plain++; return Plain; } "
@@ -57,6 +58,11 @@ public sealed class PropertyMutationLoweringTests
     [TestCase("var a = new Acc(); a.Flag |= true; return a.Flag ? 1 : 0;")]
     [TestCase("var a = new Acc(); a.Flag = true; a.Flag &= false; return a.Flag ? 1 : 0;")]
     [TestCase("var a = new Acc(); var h = new Hold { Inner = a }; h.Inner.Plain += 3; return a.Plain;")]
+    [TestCase("var a = new Acc(); int i = 1; int r = a[i++] += i++; return r * 10000 + a.Calls * 100 + a.Plain + i;")]
+    [TestCase("var a = new Acc(); var b = new Acc(); var p = a; int i = 1; p[i++] += (p = b) != null && i++ > 0 ? 7 : 8; return a.Plain * 1000 + b.Plain * 10 + i;")]
+    [TestCase("var a = new Acc(); int i = 1; a[i++] += i == 2 ? (a.Plain = 20) : 0; return a.Plain * 100 + a.Calls;")]
+    [TestCase("Acc? a = null; int i = 0; try { a![i++] += i++ == 0 ? 1 : 2; } catch (System.NullReferenceException) { } return i;")]
+    [TestCase("var a = new Acc(); int i = 0; try { checked { a[1] += i++ == 0 ? int.MaxValue : 1; } } catch (System.OverflowException) { } return a.Calls * 10 + i;")]
     public void AMutatedPropertyRunsLikeTheCompiledCode(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -121,7 +127,10 @@ public sealed class PropertyMutationLoweringTests
     [TestCase("void Target(Other o) { o.Explicit += Util.First(new Other[][] { new Other[1] }[0]).Auto; }", false)]
     [TestCase("void Target(Other o) { o.State += 1; }", false)]
     [TestCase("void Target() { Other.S += 1; }", false)]
-    [TestCase("void Target(Other o) { o[0] += 1; }", false)]
+    [TestCase("void Target(Other o) { o[0] += 1; }", true)]
+    [TestCase("void Target(System.Collections.Generic.Dictionary<int, int> d, int key) { d[key] += 1; }", true)]
+    [TestCase("void Target(System.Collections.Generic.Dictionary<int, long> d, int key) { d[key] += 1; }", true)]
+    [TestCase("""void Target(System.Collections.Generic.List<string> parts, bool x, bool y) { parts[parts.Count - 1] += (x ? "" : "en") + (y ? "te" : "de"); }""", true)]
     [TestCase("void Target(Sv s) { s.P += 1; }", false)]
     public void APropertyIsMutatedOnlyThroughAReferenceReceiver(string member, bool admitted)
     {
