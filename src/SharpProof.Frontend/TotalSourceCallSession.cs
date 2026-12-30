@@ -143,6 +143,23 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 property.GetAttributes().Any(static a => a.AttributeClass?.Name == "UnscopedRefAttribute"));
     }
 
+    // The receiver of a direct construction has no caller slot to update.
+    // Keep the opaque call within the temporary's lifetime and exclude any
+    // parameter or return that could expose its storage.
+    internal static bool IsTemporaryStructReceiver(IMethodSymbol method, IOperation? instance)
+    {
+        return method is { MethodKind: MethodKind.Ordinary, IsStatic: false, IsAsync: false, RefKind: RefKind.None,
+                ContainingType.TypeKind: TypeKind.Struct, DeclaringSyntaxReferences.Length: 1 } &&
+            instance is IObjectCreationOperation { Initializer: null, Constructor: { IsImplicitlyDeclared: false } constructor } creation &&
+            SymbolEqualityComparer.Default.Equals(constructor.ContainingType, method.ContainingType) &&
+            CSharpOperationSemantics.IsByValueSourceConstructor(constructor, creation.Arguments) &&
+            constructor.Parameters.All(static parameter => IsOrdinaryValue(parameter.Type)) &&
+            method.Parameters.All(static parameter => parameter.RefKind == RefKind.None && IsOrdinaryValue(parameter.Type)) &&
+            IsOrdinaryValue(method.ReturnType);
+
+        static bool IsOrdinaryValue(ITypeSymbol type) => !MayBeRefLike(type) && !CSharpOperationSemantics.IsPointerType(type);
+    }
+
     private bool HasConstructedLocalReceiver(IMethodSymbol method, IOperation? instance, TotalLoweringContext caller)
     {
         static bool HasByValueInputs(IMethodSymbol symbol)
@@ -198,7 +215,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
 
     private bool CanUseOpaqueStructReceiver(IMethodSymbol method, IOperation? instance, TotalLoweringContext caller)
     {
-        if (!method.ContainingType.IsRefLikeType || HasCallerLifetimeReceiver(instance, caller))
+        if (!method.ContainingType.IsRefLikeType || HasCallerLifetimeReceiver(instance, caller) ||
+            IsRoot(caller.Target) && IsTemporaryStructReceiver(method, instance))
         { return true; }
 
         if (method.MethodKind == MethodKind.Ordinary)
