@@ -194,8 +194,17 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     {
         if (leading == null || _context.Target.IsAsync ||
             _context.Target.MethodKind is not (MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation) ||
-            graph.Blocks[0].FallThroughSuccessor?.Destination is not { } first ||
-            !IsEntryGuard(first, leading) && leading is not IInvocationOperation { Parent: IExpressionStatementOperation })
+            graph.Blocks[0].FallThroughSuccessor?.Destination is not { } first)
+        { return []; }
+
+        // A conditional access captures its receiver before testing it for null.
+        // Only this capture can stand in for an entry value on the call path.
+        CaptureId? receiver = leading is IFlowCaptureOperation { Value.Type.IsReferenceType: true } capture &&
+            first.Operations.Length == 1 && first.ConditionKind != ControlFlowConditionKind.None &&
+            first.BranchValue is IIsNullOperation { Operand: IFlowCaptureReferenceOperation test } &&
+            test.Id.Equals(capture.Id) && IsEntryInput(capture.Value) ? capture.Id : null;
+        if (receiver == null && !IsEntryGuard(first, leading) &&
+            leading is not IInvocationOperation { Parent: IExpressionStatementOperation })
         { return []; }
 
         var prefix = new HashSet<BasicBlock> { graph.Blocks[0] };
@@ -208,9 +217,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             { continue; }
 
             var operation = FirstObservation(block, skipNullGuards: true);
-            if (operation == null || IsEntryGuard(block, operation))
+            if (operation == null || IsEntryGuard(block, operation) || block == first && receiver != null)
             { prefix.Add(block); }
-            else if (operation != leading && LeadingInitialization(operation) is { } candidate)
+            else if (operation != leading && LeadingInitialization(operation, capturedReceiver: receiver) is { } candidate)
             {
                 if (candidate is IPropertyReferenceOperation { Property.IsStatic: true } property &&
                     _calls?.CanTakeLeadingInitializer(property.Property.ContainingType) == true)
@@ -319,7 +328,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         return true;
     }
 
-    private static IOperation? LeadingInitialization(IOperation? current, bool includeReferenceCalls = false)
+    private static IOperation? LeadingInitialization(IOperation? current, bool includeReferenceCalls = false, CaptureId? capturedReceiver = null)
     {
         while (current != null)
         {
@@ -337,7 +346,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             {
                 if (includeReferenceCalls && invocation.TargetMethod.Parameters.Any(static parameter => parameter.RefKind != RefKind.None))
                 { return invocation; }
-                if (FirstObservedInput(invocation) is { } observed)
+                if (FirstObservedInput(invocation, capturedReceiver) is { } observed)
                 { current = observed; continue; }
                 return invocation;
             }
@@ -373,10 +382,12 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
     // A value argument already held by the caller needs no heap read.
     // In particular, a cache may be the second argument of a call.
-    private static IOperation? FirstObservedInput(IOperation operation)
+    private static IOperation? FirstObservedInput(IOperation operation, CaptureId? receiver = null)
     {
         foreach (var input in operation.ChildOperations)
         {
+            if (receiver is { } id && input is IFlowCaptureReferenceOperation capture && capture.Id.Equals(id))
+            { continue; }
             if (input is IArgumentOperation argument)
             {
                 if (argument.Parameter is not { RefKind: RefKind.None })
