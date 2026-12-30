@@ -1,4 +1,6 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
+using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
@@ -59,6 +61,11 @@ public sealed class MethodGroupRefusalRegressionTests
     [TestCase("System.Action Target(string s) { var local = s; return local.Bump; }")]
     [TestCase("System.Action Target(string s) { return (s ?? string.Empty).Bump; }")]
     [TestCase("System.Action Target(string s) { return new System.Action((s ?? string.Empty).Bump); }")]
+    [TestCase("System.Action Target(bool pick, string a, string b) => (pick ? a : b).Bump;")]
+    [TestCase("System.Action Target(bool pick, string a, string b) => new System.Action((pick ? a : b).Bump);")]
+    [TestCase("System.Action Target(bool pick, string a, string b) => (pick ? a ?? b : b).Bump;")]
+    [TestCase("System.Action Target(string s) { return Next(s ?? string.Empty).Bump; } static string Next(string s) => s;")]
+    [TestCase("System.Action Target(string s, string other) => Next(s ?? other).Bump; static string Next(string s) => s;")]
     public void ClosedExtensionGroupsCaptureTheirReceiver(string members)
     {
         using var subject = TypedProgramSubject.Create(members, "public static class Ext { public static void Bump(this string s) { } }");
@@ -72,6 +79,67 @@ public sealed class MethodGroupRefusalRegressionTests
             .Where(store => store.Field is { } field && SharpProof.Ir.IrDelegateCaptureSite.IsTargetField(subject.Factory, field));
 
         Assert.That(captures.Count(), Is.EqualTo(1));
+    }
+
+    [TestCase(true, "left", "right")]
+    [TestCase(false, "left", "right")]
+    [TestCase(true, null, "right")]
+    [TestCase(false, "left", null)]
+    public void CapturedExtensionReceiverMatchesTheSelectedRuntimeValue(bool pick, string? left, string? right)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "System.Action Target(bool pick, string a, string b) => (pick ? a ?? b : b).Bump;",
+            "public static class Ext { public static void Bump(this string s) { } }");
+        var action = (System.Action)subject.Invoke([pick, left!, right!])!;
+        Assert.That(action.Target, Is.SameAs(pick ? left ?? right : right));
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        var factory = subject.Factory;
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty
+            .Add(subject.Context.Parameters[0].Entry, factory.CreateBooleanValue(pick))
+            .Add(subject.Context.Parameters[1].Entry, Text(left))
+            .Add(subject.Context.Parameters[2].Entry, Text(right));
+        var captured = new List<IrValue>();
+        var replay = new IrProgramInterpreter(factory).Execute(
+            lowered.Program, inputs, 1000,
+            new IrProgramReplayOptions(static _ => null)
+            {
+                CompletedInstructionObserver = (instruction, value, _) =>
+                {
+                    if (instruction is IrWriteInstruction { Field: { } field } && IrDelegateCaptureSite.IsTargetField(factory, field))
+                    { captured.Add(value!); }
+                }
+            },
+            TestContext.CurrentContext.CancellationToken);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(captured.Single().Payload, Is.SameAs(action.Target));
+
+        IrValue Text(string? value) => value == null
+            ? factory.CreateNullValue(factory.StringType) : factory.CreateStringValue(value);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void OnlyTheSelectedExtensionReceiverRunsAndItRunsOnce(bool pick)
+    {
+        using var subject = TypedProgramSubject.Create(
+            """
+            int Target(bool pick)
+            {
+                int count = 0;
+                System.Action unused = (pick ? Next(++count) : Next(++count)).Bump;
+                return count;
+            }
+            static string Next(int n) => "value";
+            """,
+            "public static class Ext { public static void Bump(this string s) { } }");
+        Assert.That(subject.Invoke([pick]), Is.EqualTo(1));
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowered, [pick]);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(1));
     }
 
     [TestCase("System.Action<int> Target(string s) { return s.Bump; }")]
@@ -114,14 +182,6 @@ public sealed class MethodGroupRefusalRegressionTests
 
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         Assert.That(lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<SharpProof.Ir.IrWriteInstruction>(), Is.Empty);
-    }
-
-    [TestCase("System.Action Target(string s) { return Next(s ?? string.Empty).Bump; } static string Next(string s) => s;")]
-    public void ClosedExtensionGroupsWithBranchingReceiversStillStop(string members)
-    {
-        using var subject = TypedProgramSubject.Create(members, "public static class Ext { public static void Bump(this string s) { } }");
-
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
     [TestCase("System.Action Target(string s) { return s.Bump; }")]
