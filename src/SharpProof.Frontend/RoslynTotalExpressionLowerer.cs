@@ -1068,6 +1068,19 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             IsMutableField(compoundedBacking, compoundedProperty.Instance,
                 allowUnknownInitializer: HasNoPropertyAttributes(compoundedProperty.Property), access: compoundedProperty))
         { return FieldMutation(operation, compoundedProperty, compoundedBacking, compoundedProperty.Instance, block, depth); }
+        if (depth < 256 && operation is ICompoundAssignmentOperation
+            { OperatorMethod: { } fieldOperator, Target: IFieldReferenceOperation { Field.Type.TypeKind: TypeKind.Struct } target } fieldCompound &&
+            IsImplicitThis(target.Instance) && CSharpOperationSemantics.IsSupportedFieldRead(target.Field) &&
+            CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(target.Field), _context.Target.ContainingAssembly, simpleAssignment: true) &&
+            UserCompound(fieldCompound, fieldOperator, block, depth) is { } computed)
+        {
+            if (computed.Classification.IsExact)
+            {
+                Store(computed.Continuation, ReceiverWriteSite(operation, target.Instance), IrWriteRegion.Field,
+                    target.Field, ImplicitReceiver(target.Instance), computed.Value);
+            }
+            return computed;
+        }
         if (depth < 256 && operation is ICompoundAssignmentOperation compoundedField &&
             (compoundedField.Target as IFieldReferenceOperation ?? _context.CapturedField(compoundedField.Target)) is { } compoundTarget &&
             IsMutableField(compoundTarget, allowUnknownInitializer: true))
@@ -3740,8 +3753,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return StringAppend(operation, target, block, depth, capturedTarget); }
         if (operation.OperatorMethod is { } userOperator)
         {
-            return UserCompound(operation, userOperator, target, block, depth) ??
+            var called = UserCompound(operation, userOperator, block, depth) ??
                 Approximate(operation, block, FrontendAbstention.UnsupportedMutation);
+            if (called.Classification.IsExact)
+            { StoreLocal(operation, operation.Target, target, called); }
+            return called;
         }
         var oldSource = capturedTarget == null ? target : _context.Capture(capturedTarget.Id, capturedTarget.Type);
         var old = Capture(operation, new(_factory.Variable(oldSource), block, FrontendSubsetClassification.Exact));
@@ -3760,8 +3776,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return result;
     }
 
-    private TotalBodyValue? UserCompound(ICompoundAssignmentOperation operation, IMethodSymbol method, IrVarId target,
-        IrBlockId block, int depth)
+    private TotalBodyValue? UserCompound(ICompoundAssignmentOperation operation, IMethodSymbol method, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (operation.IsLifted ||
@@ -3774,14 +3789,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             !SymbolEqualityComparer.Default.Equals(method.Parameters[1].Type, operation.Value.Type) ||
             !SymbolEqualityComparer.Default.Equals(method.ReturnType, operation.Target.Type))
         { return null; }
-        var called = method.DeclaringSyntaxReferences.IsEmpty
+        return method.DeclaringSyntaxReferences.IsEmpty
             ? MetadataCallee?.Invoke(method) == null
                 ? MetadataOperatorCall(operation, method, operation.Target, operation.Value, null, block, depth)
                 : null
             : SourceOperator?.Invoke(operation, method, [operation.Target, operation.Value], block, depth);
-        if (called is { Classification.IsExact: true } result)
-        { StoreLocal(operation, operation.Target, target, result); }
-        return called;
     }
 
     private bool IsDelegateUpdate(ICompoundAssignmentOperation operation)
