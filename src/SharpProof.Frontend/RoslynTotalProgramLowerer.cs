@@ -1156,6 +1156,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 return block;
             case IFlowCaptureOperation { Value: IFieldReferenceOperation field } fieldCapture
                 when ((CSharpOperationSemantics.IsSupportedFieldRead(field.Field) ||
+                        _expressions.AllowOpaqueCalls && !_expressions.ShadowCallSkeleton &&
+                            RoslynTotalExpressionLowerer.IsDynamicInstanceField(field.Field) ||
                         _context.IsStoreTargetCapture(fieldCapture.Id) && _expressions.CanLowerVolatileFieldWrite(field.Field)) &&
                     _expressions.IsImplicitThis(field.Instance) ||
                     _context.IsStoreTargetCapture(fieldCapture.Id) && CSharpOperationSemantics.IsOpenStructConstructor(_context.Target) &&
