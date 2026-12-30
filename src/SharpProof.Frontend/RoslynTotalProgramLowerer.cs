@@ -494,14 +494,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
             var operation = FirstObservation(block, skipEntryGuards: true);
             if (operation == null || IsEntryGuard(block, operation) || block == first && capturedEntry != null)
-            {
-                prefix.Add(block);
-                pending.Remove(block);
-                if (block.FallThroughSuccessor?.Destination is { } next)
-                { pending.Add(next); }
-                if (block.ConditionalSuccessor?.Destination is { } branch)
-                { pending.Add(branch); }
-            }
+            { ExtendPrefix(block); }
             else if (operation != leading && LeadingInitialization(operation, includeInstanceGetter: true, capturedReceiver: capturedEntry) is { } candidate)
             {
                 if (candidate is IFieldReferenceOperation fieldRead &&
@@ -543,14 +536,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 {
                     guarded.Add(call);
                     if (call.TargetMethod.IsStatic && pending.Count > 1)
-                    {
-                        prefix.Add(block);
-                        pending.Remove(block);
-                        if (block.FallThroughSuccessor?.Destination is { } next)
-                        { pending.Add(next); }
-                        if (block.ConditionalSuccessor?.Destination is { } branch)
-                        { pending.Add(branch); }
-                    }
+                    { ExtendPrefix(block); }
                 }
             }
             else if (operation == block.BranchValue &&
@@ -563,15 +549,20 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 // A dispatch branch whose comparison observes nothing beyond
                 // entry inputs (and the captured entry, skipped above) is
                 // still on the guarded prefix.
-                prefix.Add(block);
-                pending.Remove(block);
-                if (block.FallThroughSuccessor?.Destination is { } next)
-                { pending.Add(next); }
-                if (block.ConditionalSuccessor?.Destination is { } branch)
-                { pending.Add(branch); }
+                ExtendPrefix(block);
             }
         }
         return guarded.ToImmutable();
+
+        void ExtendPrefix(BasicBlock block)
+        {
+            prefix.Add(block);
+            pending.Remove(block);
+            if (block.FallThroughSuccessor?.Destination is { } next)
+            { pending.Add(next); }
+            if (block.ConditionalSuccessor?.Destination is { } branch)
+            { pending.Add(branch); }
+        }
 
         bool IsEntryGuard(BasicBlock block, IOperation operation)
         {
@@ -614,9 +605,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         // keeps the call unguarded.
         bool TryCoverBranchCalls(BasicBlock first, INamedTypeSymbol owner)
         {
-            if (_calls == null || first.BranchValue == null || !IsEntryGuard(first, first.BranchValue) ||
-                SymbolEqualityComparer.Default.Equals(owner, _context.Target.ContainingType) ||
-                !_calls.CanTakeLeadingInitializer(owner) || _calls.HasNoTypeInitialization(owner))
+            if (first.BranchValue == null || !IsEntryGuard(first, first.BranchValue) ||
+                !CanCoverInitializerOwner(owner))
             { return false; }
             var visited = new HashSet<BasicBlock>();
             var pendingBlocks = new Stack<BasicBlock>();
@@ -641,7 +631,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                                 ContainingType.TypeKind: TypeKind.Class }
                         } covering && SymbolEqualityComparer.Default.Equals(covering.TargetMethod.ContainingType, owner) &&
                         _emission?.IsElided(covering) == false &&
-                        _calls.MayRunLeadingCallInitializer(owner) &&
+                        _calls?.MayRunLeadingCallInitializer(owner) == true &&
                         covering.Arguments.All(static argument => argument.Parameter?.RefKind == RefKind.None &&
                             argument.InConversion.IsIdentity))
                     { continue; }
@@ -691,7 +681,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             guard is not IPropertyReferenceOperation { Instance: IParameterReferenceOperation input } ||
             first.BranchValue != guard || !block.Operations.IsEmpty ||
             block.FallThroughSuccessor?.Semantics != ControlFlowBranchSemantics.Return ||
-            block.BranchValue is not IInvocationOperation || _calls is not { } calls)
+            block.BranchValue is not IInvocationOperation || _calls == null)
         { return false; }
 
         var whenTrue = first.ConditionKind == ControlFlowConditionKind.WhenTrue;
@@ -714,11 +704,19 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { return false; }
 
         var owner = call.TargetMethod.ContainingType;
-        if (SymbolEqualityComparer.Default.Equals(owner, _context.Target.ContainingType) ||
-            !calls.CanTakeLeadingInitializer(owner) || calls.HasNoTypeInitialization(owner))
+        if (!CanCoverInitializerOwner(owner))
         { return false; }
         _nullableInitializer = (guard, owner);
         return true;
+    }
+
+    // An eager initializer outside the caller's own type can be taken when
+    // the type has an implicit initializer with effects to model.
+    private bool CanCoverInitializerOwner(INamedTypeSymbol owner)
+    {
+        return _calls != null &&
+            !SymbolEqualityComparer.Default.Equals(owner, _context.Target.ContainingType) &&
+            _calls.CanTakeLeadingInitializer(owner) && !_calls.HasNoTypeInitialization(owner);
     }
 
     // A string's length and characters are immutable. Keep the original
