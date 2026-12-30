@@ -42,7 +42,45 @@ internal static partial class AnonymousFunctionCreation
     {
         // An unmanaged modeled struct is copied by value. Forgetting its cell
         // at a callback covers changes to its fields without invalidating copies.
-        return type.IsUnmanagedType && CSharpOperationSemantics.IsModeledStruct(type);
+        // The same holds for a managed modeled struct whose fields are all
+        // copied by value (scalars, strings, and nested value-copy structs):
+        // writes through the closure cell cannot reach pre-exposure copies,
+        // because no field shares mutable storage with a copy.
+        return type.IsUnmanagedType && CSharpOperationSemantics.IsModeledStruct(type) ||
+            IsValueCopyStruct(type, 0);
+    }
+
+    private static bool IsValueCopyStruct(ITypeSymbol type, int depth)
+    {
+        if (depth > 8 || type.IsUnmanagedType || type is not INamedTypeSymbol named ||
+            !CSharpOperationSemantics.IsModeledStruct(named))
+        { return false; }
+        foreach (var member in named.GetMembers())
+        {
+            if (member is IFieldSymbol { IsStatic: false, IsConst: false, IsVolatile: false, IsFixedSizeBuffer: false } field &&
+                !IsValueCopyField(field.Type, depth + 1))
+            { return false; }
+        }
+        return true;
+    }
+
+    private static bool IsValueCopyField(ITypeSymbol type, int depth)
+    {
+        if (type.SpecialType == SpecialType.System_String || CSharpOperationSemantics.IsScalar(type))
+        { return true; }
+        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments.Length: 1 } nullable)
+        { return IsValueCopyField(nullable.TypeArguments[0], depth); }
+        if (depth > 8 || type is not INamedTypeSymbol { IsValueType: true, IsRefLikeType: false } named)
+        { return false; }
+        if (named.IsUnmanagedType)
+        { return true; }
+        foreach (var member in named.GetMembers())
+        {
+            if (member is IFieldSymbol { IsStatic: false, IsConst: false, IsVolatile: false, IsFixedSizeBuffer: false } field &&
+                !IsValueCopyField(field.Type, depth + 1))
+            { return false; }
+        }
+        return true;
     }
 
     private static IOperation StructStorageUse(IOperation use)
