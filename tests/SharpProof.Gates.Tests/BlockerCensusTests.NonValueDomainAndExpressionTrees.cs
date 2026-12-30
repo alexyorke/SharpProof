@@ -95,6 +95,27 @@ public sealed partial class BlockerCensusTests
         Assert.That(labels.SequenceEqual(ExactRow), Is.EqualTo(exact), string.Join(", ", labels));
     }
 
+    [TestCase("public int this[int i] => Values[i];", true)]
+    [TestCase("public int this[int i] { get => Values[i]; }", true)]
+    [TestCase("public int this[int i] { get { if (i < 0) return 0; return Values[i]; } }", true)]
+    [TestCase("public int this[int i] => Values[i]++;", false)]
+    [TestCase("public virtual int this[int i] => Values[i];", false)]
+    [TestCase("public int this[int i] => this[i];", false)]
+    public void QuotedSourceIndexerReadsRequireSupportedGetterBodies(string member, bool exact)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var (compilation, declaration) = Compile(
+            "using System; using System.Linq.Expressions; public static class C { " +
+            "public class Row { public int[] Values; " + member + " } " +
+            "public static Expression<Func<Row, int, int>> M(int offset) => (row, i) => row[i + offset]; }"
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var lambda = declaration.DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, token);
+        Assert.That(labels.SequenceEqual(ExactRow), Is.EqualTo(exact), string.Join(", ", labels));
+    }
+
     [TestCase("public static Expression<Func<Row, bool>> M() => row => row.NullableCount == null;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<Row, bool>> M(int? n) => row => row.NullableCount == n;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<Row, bool>> M() => row => row.Kind == Kind.Active;", "(lowers exactly)")]
