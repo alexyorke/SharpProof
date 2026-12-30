@@ -141,19 +141,49 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 property.GetAttributes().Any(static a => a.AttributeClass?.Name == "UnscopedRefAttribute"));
     }
 
+    private bool CanUseOpaqueStructReceiver(IMethodSymbol method, IOperation? instance, TotalLoweringContext caller)
+    {
+        if (!method.ContainingType.IsRefLikeType || HasCallerLifetimeReceiver(instance, caller))
+        { return true; }
+
+        // A readonly receiver with only scalars and managed references cannot carry an alias to a caller slot.
+        // A getter returning one of those values cannot extend the receiver's lifetime either.
+        static bool HasIndependentLifetime(ITypeSymbol type)
+        { return CSharpOperationSemantics.IsScalar(type) || CSharpOperationSemantics.IsReferenceDomain(type); }
+
+        if (method is not
+            {
+                MethodKind: MethodKind.PropertyGet, IsStatic: false, IsReadOnly: true, Parameters.IsEmpty: true,
+                ReturnsByRef: false, ReturnsByRefReadonly: false, ContainingType.IsReadOnly: true
+            } || !HasIndependentLifetime(method.ReturnType) ||
+            !SymbolEqualityComparer.Default.Equals(caller.Target, Root))
+        { return false; }
+        ISymbol? storage = instance switch
+        {
+            ILocalReferenceOperation { Local.RefKind: RefKind.None } local => local.Local,
+            IParameterReferenceOperation { Parameter: { ScopedKind: ScopedKind.ScopedValue, RefKind: RefKind.None } } input => input.Parameter,
+            _ => null
+        };
+        if (instance is not (IDefaultValueOperation or IObjectCreationOperation) &&
+            (storage == null || !SymbolEqualityComparer.Default.Equals(storage.ContainingSymbol, caller.Target)))
+        { return false; }
+        var members = method.ContainingType.GetMembers();
+        return Spend(members.Length) && members.OfType<IFieldSymbol>().All(static field =>
+            field.IsStatic || field.RefKind == RefKind.None && HasIndependentLifetime(field.Type));
+    }
+
     private bool CanOmitStructReceiver(IMethodSymbol method, IOperation? instance, TotalLoweringContext caller)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         var lambdaAllowed = Root?.MethodKind == MethodKind.AnonymousFunction && !method.ContainingType.IsRefLikeType;
         return (UnknownInitializerCalls || lambdaAllowed) && method.ContainingType.TypeKind == TypeKind.Struct &&
-            (method.MethodKind == MethodKind.Ordinary
-                ? !method.ContainingType.IsRefLikeType || HasCallerLifetimeReceiver(instance, caller)
-                : method.MethodKind == MethodKind.PropertyGet &&
-                    (!method.ContainingType.IsRefLikeType || HasCallerLifetimeReceiver(instance, caller)) &&
-                    !CSharpOperationSemantics.IsComputingFieldGetter(method) &&
-                    method.Parameters.All(static p => p.RefKind == RefKind.None &&
-                        p.Type is not ITypeParameterSymbol { AllowsRefLikeType: true }));
+            CanUseOpaqueStructReceiver(method, instance, caller) &&
+            (method.MethodKind == MethodKind.Ordinary ||
+                method.MethodKind == MethodKind.PropertyGet &&
+                !CSharpOperationSemantics.IsComputingFieldGetter(method) &&
+                method.Parameters.All(static p => p.RefKind == RefKind.None &&
+                    p.Type is not ITypeParameterSymbol { AllowsRefLikeType: true }));
     }
 
     private static bool CanBindOpaqueAsync(IMethodSymbol method)
@@ -255,7 +285,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             method.MethodKind == MethodKind.Ordinary;
         var effectiveMethod = method.PartialImplementationPart ?? method;
         if (!OpaqueCalls || effectiveMethod.IsAsync && !CanBindOpaqueAsync(effectiveMethod) && !(opaqueTask && CanBindOpaqueTask(effectiveMethod)) ||
-            method.ContainingType.IsRefLikeType && !structStatic && !(structInstance && HasCallerLifetimeReceiver(instance, caller)) ||
+            method.ContainingType.IsRefLikeType && !structStatic && !(structInstance && CanUseOpaqueStructReceiver(method, instance, caller)) ||
             MayBeRefLike(method.ReturnType) && !ReturnsCallerSpan(method, instance) &&
                 ((method.MethodKind != MethodKind.Ordinary || method.ContainingType.TypeKind != TypeKind.Class) &&
                 !structStatic && !(structInstance && HasNonLocalReturnReceiver(method, instance, caller)) ||
