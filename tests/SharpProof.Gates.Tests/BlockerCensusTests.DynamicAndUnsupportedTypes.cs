@@ -19,6 +19,7 @@ public sealed partial class BlockerCensusTests
 
             public class BaseItem { }
             public sealed class DerivedItem : BaseItem { }
+            public readonly struct Box { public static implicit operator Box(int x) => default; }
 
             public sealed class DynamicAndArraySubject
             {
@@ -67,6 +68,7 @@ public sealed partial class BlockerCensusTests
 
                 public (long, object?) ConvertTupleLiteral(int a, string? s) => (a, s);
                 public (double, int?) ConvertTupleValue((int, int) pair) => pair;
+                public (Box, int) ConvertUserTuple((int, int) pair) => pair;
                 public (object, int) BoxTupleLiteral(int a, int b) => (a, b);
                 public ValueTuple<long, object?> ConvertValueTuple(int a, string? s) => (a, s);
                 public (long, object?)? ConvertNullableTuple(int a, string? s) => (a, s);
@@ -121,7 +123,7 @@ public sealed partial class BlockerCensusTests
     }
 
     [TestCase("public sealed class C { public volatile dynamic V; public void M(object o) { V = o; } }")]
-    [TestCase("public readonly struct Box { public static implicit operator Box(int x) => default; } public static class C { public static (Box, int) M((int, int) p) => p; }")]
+    [TestCase("public readonly struct Box { static Box() { System.Console.WriteLine(1); } public static implicit operator Box(int x) => default; } public static class C { public static (Box, int) M((int, int) p) => p; }")]
     public void UnsupportedDynamicAndUserTupleControlsRemainRefused(string source)
     {
         ArgumentNullException.ThrowIfNull(source);

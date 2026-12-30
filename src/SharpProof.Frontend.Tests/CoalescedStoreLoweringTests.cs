@@ -12,6 +12,85 @@ public sealed class CoalescedStoreLoweringTests
         + "public struct Sv { public K? Next { get; set; } } "
         + "public static class H { public static K Pick(K a, K b, int i) { return i == 0 ? a : b; } }";
 
+    [TestCase(
+        "System.Random Target() => threadRandom ??= new System.Random(System.Threading.Interlocked.Increment(ref seed)); "
+            + "static int seed = System.Environment.TickCount; [System.ThreadStatic] static System.Random threadRandom;",
+        "", 0
+    )]
+    [TestCase(
+        "string Target(string value) => (slot) ??= value; [System.ThreadStatic] static string slot; "
+            + "static Subject() { System.Console.WriteLine(); }",
+        "", 0
+    )]
+    [TestCase(
+        "object Target(object value) => Slots.Value ??= value;",
+        "public static class Slots { [System.ThreadStatic] public static object Value = new object(); }",
+        1
+    )]
+    [TestCase(
+        "string Target(string value) => Slots.Value ??= value;",
+        "public static class Slots { [System.ThreadStatic] public static string Value; static Slots() { System.Console.WriteLine(); } }",
+        1
+    )]
+    [TestCase(
+        "int[] Target(int[] value) => Slots.Value ??= value;",
+        "public static class Slots { [System.ThreadStatic] public static int[] Value = new int[1]; }",
+        1
+    )]
+    [TestCase(
+        "int Target(int value) => slot ??= value; [System.ThreadStatic] static int? slot; static int seed = System.Environment.TickCount;",
+        "", 0, true
+    )]
+    [TestCase(
+        "dynamic Target(dynamic value) => slot ??= value; [System.ThreadStatic] static dynamic slot; static int seed = System.Environment.TickCount;",
+        "", 0
+    )]
+    [TestCase(
+        "string Target(string value) => Slots<int>.Value ??= value;",
+        "public static class Slots<T> { [System.ThreadStatic] public static string Value = System.Console.ReadLine(); }",
+        1
+    )]
+    public void ThreadStaticCoalescingReadsOnceAndConditionallyWrites(
+        string member, string declarations, int initializers, bool nullable = false
+    )
+    {
+        using var subject = TypedProgramSubject.Create(member, declarations, admitsUnknownCalls: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var read = instructions.OfType<IrHavocInstruction>()
+            .Single(havoc => IrOperationSites.ReadsStaticField(subject.Factory, havoc.Operation));
+        var write = instructions.OfType<IrWriteInstruction>().Single(static instruction => instruction.Region == IrWriteRegion.Static);
+        var conditional = instructions.OfType<IrBranchInstruction>().First(branch => branch.Id.Value > read.Id.Value);
+        var initializerCalls = instructions.OfType<IrCallInstruction>().Where(call => call.Id.Value < read.Id.Value).ToArray();
+
+        // Reference coalescing tests for null, whereas nullable coalescing tests HasValue.
+        var populated = nullable ? conditional.WhenTrue : conditional.WhenFalse;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(initializerCalls, Has.Length.EqualTo(initializers));
+            if (initializers != 0)
+            { Assert.That(instructions.OfType<IrCallInstruction>().Count(), Is.EqualTo(initializers)); }
+            Assert.That(initializerCalls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+            Assert.That(write.Id.Value, Is.GreaterThan(conditional.Id.Value));
+            Assert.That(lowering.Program.Blocks[populated.Value].Instructions, Does.Not.Contain(write));
+            Assert.That(lowering.SourceInitializationEffectsComplete, Is.EqualTo(initializers == 0));
+        }
+    }
+
+    [TestCase("string Target(bool flag, string value) => flag ? Slots.Value ??= value : value;")]
+    [TestCase("string Target(string value) { System.Console.WriteLine(); return Slots.Value ??= value; }")]
+    [TestCase("string Target(string value) { try { return Slots.Value ??= value; } catch { return value; } }")]
+    [TestCase("string Target(string value) => Slots.Value = value;")]
+    public void ThreadStaticCoalescingRespectsInitializerBoundaries(string member)
+    {
+        const string slots = "public static class Slots { [System.ThreadStatic] public static string Value = System.Console.ReadLine(); }";
+        using var subject = TypedProgramSubject.Create(member, slots, admitsUnknownCalls: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.False);
+    }
+
     [TestCase("string Target(string[] a, int i, string x) => a[i] ??= x;")]
     [TestCase("string Target(string[] a, int i, string x) => a[i++] ??= x;")]
     [TestCase("string Target(string[] a, string x) => a[0] ??= x.Split('/', '\\\\')[0];")]

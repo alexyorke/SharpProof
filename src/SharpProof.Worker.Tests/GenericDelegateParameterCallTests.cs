@@ -52,17 +52,60 @@ public sealed class GenericDelegateParameterCallTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    [TestCase("public static int M(Func<int, bool> f) { Contract.Ensures(Contract.Result<int>() == 1); return H.Either(f, f); }")]
-    [TestCase(
-        "public static int M(Func<int, bool> f, Func<int, bool> g) { Contract.Ensures(Contract.Result<int>() == 1); return H.Either(f, g); }"
-    )]
-    public async Task DelegateValueEqualityStaysUnknown(string member)
+    [Test]
+    public async Task GenericDelegateEqualityIsReflexive()
     {
-        ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(
+            "public static int M(Func<int, bool> f) { Contract.Ensures(Contract.Result<int>() == 1); return H.Either(f, f); }"
+        );
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
 
-        var result = await ResultAsync(member);
+    [Test]
+    public async Task GenericDelegateEqualityHasAReplayableNullCounterexample()
+    {
+        var result = await ResultAsync(
+            "public static int M(Func<int, bool> f, Func<int, bool> g) { Contract.Ensures(Contract.Result<int>() == 1); return H.Either(f, g); }"
+        );
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
+        Assert.That(result.Model.Select(value => value.Kind), Is.EquivalentTo(new[] { "Reference", "Null" }));
+        Func<int, bool> callback = static value => value > 0;
+        var first = result.Model.Single(value => value.Variable == "parameter:0").Kind == "Null" ? null : callback;
+        var second = result.Model.Single(value => value.Variable == "parameter:1").Kind == "Null" ? null : callback;
+        Assert.That(ReplayEquality(first, second), Is.EqualTo(0));
+    }
 
+    [Test]
+    public async Task DistinctNonNullDelegatesMayHaveMatchingInvocationLists()
+    {
+        var result = await ResultAsync(
+            "public static int M(Func<int, bool> f, Func<int, bool> g) { "
+                + "Contract.Requires(f != null && g != null && !object.ReferenceEquals(f, g)); "
+                + "Contract.Ensures(Contract.Result<int>() == 1); return H.Either(f, g); }"
+        );
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+
+        Func<int, bool> positive = static value => value > 0;
+        Func<int, bool> even = static value => value % 2 == 0;
+        var first = positive + even;
+        var second = positive + even;
+        Assert.That(ReferenceEquals(first, second), Is.False);
+        Assert.That(ReplayEquality(first, second), Is.EqualTo(1));
+        Assert.That(ReplayEquality(first, even + positive), Is.EqualTo(0));
+    }
+
+    private static int ReplayEquality(Func<int, bool>? first, Func<int, bool>? second)
+    {
+        var compilation = TestCompilation.CreateExact("DelegateEquality", [("Helpers.cs", Types + Helpers)]);
+        using var image = new MemoryStream();
+        Assert.That(compilation.Emit(image).Success, Is.True);
+        var result = -1;
+        RuntimeAssemblyTestHost.WithRuntimeAssembly("DelegateEquality", image, assembly =>
+        {
+            var method = assembly.GetType("H")!.GetMethod("Either")!.MakeGenericMethod(typeof(int));
+            result = (int)method.Invoke(null, [first, second])!;
+        });
+        return result;
     }
 
     [TestCase("[DoesNotThrow] public static int M(Func<int, int> f) { Contract.Requires(f != null); return H.Call(f, 1); }")]

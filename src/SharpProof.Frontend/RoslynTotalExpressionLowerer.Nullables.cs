@@ -759,7 +759,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var getter = targetNullable == null
             ? conversion.Operand.Type!.GetMembers("Value").OfType<IPropertySymbol>().FirstOrDefault()?.GetMethod
             : null;
-        TupleConversionEffects tupleEffects = default;
+        ImmutableArray<TupleConversionEffect> tupleEffects = default;
         var tupleConversion = !sameBase && TryClassifyTupleConversion(conversion, sourceBase, targetBase, out tupleEffects);
         var checkedContext = sameBase || tupleConversion ? false : ConversionChecked(conversion);
         if (!sameBase && !tupleConversion && (!IsNumericOrEnum(sourceBase) || !IsNumericOrEnum(targetBase) || checkedContext == null) ||
@@ -781,7 +781,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
             current = held;
         }
         if (tupleConversion)
-        { current = ApplyTupleConversionEffects(conversion, tupleEffects, current); }
+        {
+            current = sourceNullable != null && targetNullable != null
+                ? ApplyOptionalTupleConversion(conversion, tupleEffects, current)
+                : ApplyTupleConversionEffects(conversion, tupleEffects, current);
+        }
         else if (!sameBase && CSharpOperationSemantics.ConversionMayOverflow(sourceBase, targetBase, isChecked))
         {
             current = ApplyRule(conversion, new TotalScalarRule(_factory.Boolean(true),

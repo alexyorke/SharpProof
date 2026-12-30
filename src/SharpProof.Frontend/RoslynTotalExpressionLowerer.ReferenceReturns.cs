@@ -49,6 +49,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             case IPropertyReferenceOperation property:
                 if (IsAdmittedSpanElement(property))
                 { return LowerSpanElement(property, block, depth); }
+                if (IsAdmittedSpanEnumeratorCurrent(property))
+                { return LowerSpanEnumeratorCurrent(property, block, depth); }
                 if (property.Property.GetMethod is { } getter && (getter.ReturnsByRef || getter.ReturnsByRefReadonly))
                 {
                     if (SourceReferenceReturn?.Invoke(property, getter, property.Instance, property.Arguments, block, depth) is { } source)

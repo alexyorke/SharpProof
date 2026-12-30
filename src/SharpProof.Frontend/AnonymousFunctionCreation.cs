@@ -352,9 +352,13 @@ internal static partial class AnonymousFunctionCreation
         // Static constructors have no receiver or parameters. Only reuse the
         // delegate creation path when their lambdas need no closure storage.
         var requireNoClosure = nestedDelegate || owner?.MethodKind == MethodKind.StaticConstructor;
-        if (!initializer && (owner == null || owner.DeclaringSyntaxReferences.Length != 1 || !requireNoClosure && !IsAdmittedOwner(owner)))
-        { return null; }
         var model = CompilationModelProvider.GetSemanticModel(compilation, expression.SyntaxTree);
+        var nestedQuote = delegateType == null && owner is { MethodKind: MethodKind.AnonymousFunction, DeclaringSyntaxReferences.Length: 1 } &&
+            owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is AnonymousFunctionExpressionSyntax enclosing &&
+            enclosing.SyntaxTree == expression.SyntaxTree && QuotedLambdaBody.Conversion(model, enclosing, cancellationToken) != null;
+        if (!initializer && (owner == null || owner.DeclaringSyntaxReferences.Length != 1 ||
+            !requireNoClosure && !nestedQuote && !IsAdmittedOwner(owner)))
+        { return null; }
         var remaining = MaximumWork;
         var usesThis = false;
         var isQuery = expression is QueryExpressionSyntax;
@@ -434,7 +438,11 @@ internal static partial class AnonymousFunctionCreation
                 usesThis = true;
                 continue;
             }
-            if (capture is not (ILocalSymbol or IParameterSymbol) || !SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, owner))
+            if (capture is not (ILocalSymbol or IParameterSymbol))
+            { return null; }
+            if (!SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, owner) &&
+                (!nestedQuote || capture.ContainingSymbol is not IMethodSymbol enclosingOwner ||
+                    !SourceBodyGraphs.StableCapture(capture, enclosingOwner, model, cancellationToken)))
             { return null; }
             captured.Add(capture);
         }

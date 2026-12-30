@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using SharpProof.Frontend.Host;
 using SharpProof.Ir;
 
 namespace SharpProof.Frontend;
@@ -10,8 +11,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? UnknownCollection(ICollectionExpressionOperation collection, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (AdmittedUnknownCollection(collection) is not { } shape)
+        if (AdmittedUnknownCollection(collection) is not { } plan)
         { return null; }
+        var (shape, prefixLength) = plan;
         var type = _context.Type(collection.Type);
         var target = _context.Temporary(type);
         var result = _factory.Variable(target);
@@ -21,6 +23,22 @@ internal sealed partial class RoslynTotalExpressionLowerer
             return new(result, block, FrontendSubsetClassification.Exact);
         }
         var values = ImmutableArray.CreateBuilder<IrTerm>(collection.Elements.Length);
+        // Known-length lowering saves each operand through the last spread before reading
+        // lengths, allocating the destination or iterating any spread.
+        for (var index = 0; index < prefixLength; index++)
+        {
+            var element = collection.Elements[index];
+            var lowered = LowerCollectionOperand(element, block, depth);
+            if (!lowered.Classification.IsExact)
+            { return Approximate(collection, lowered.Continuation, lowered.Classification.Abstention); }
+            block = lowered.Continuation;
+            values.Add(Capture(element, lowered).Value);
+        }
+        for (var index = 0; index < prefixLength; index++)
+        {
+            if (collection.Elements[index] is ISpreadOperation { Operand.Type.IsReferenceType: true } spread)
+            { block = CheckReceiver(spread.Operand, values[index], block); }
+        }
         if (shape is UnknownCollectionShape.Compiler or UnknownCollectionShape.Class)
         { _builder!.Allocate(block, _context.Site(collection), type, target, CompilerCollectionLength(collection, block)); }
         if (shape == UnknownCollectionShape.Class)
@@ -28,30 +46,31 @@ internal sealed partial class RoslynTotalExpressionLowerer
         else if (shape == UnknownCollectionShape.Struct && collection.ConstructMethod is { IsImplicitlyDeclared: false })
         { block = CollectionStep(collection, "construct", [], IrOpaqueCallEffects.All, block); }
         var hasSpread = false;
-        foreach (var element in collection.Elements)
+        for (var index = 0; index < collection.Elements.Length; index++)
         {
-            var spread = element as ISpreadOperation;
-            var operand = spread?.Operand ?? element;
-            var lowered = operand is IConversionOperation boxing && CSharpOperationSemantics.IsImplicitOpaqueBoxing(boxing, _context.Compilation)
-                ? LowerOpaqueBoxing(operand, boxing, block, depth)
-                : LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(operand), block, depth + 1);
-            if (!lowered.Classification.IsExact)
-            { return Approximate(collection, lowered.Continuation, lowered.Classification.Abstention); }
-            block = lowered.Continuation;
-            values.Add(lowered.Value);
-            if (spread == null && operand.Type is { } stored && StoreAsksObject(stored, operand, exactArray: true))
-            { block = AskObject(operand, lowered.Value, block); }
-            if (spread != null)
+            var element = collection.Elements[index];
+            if (index >= prefixLength)
+            {
+                var lowered = LowerCollectionOperand(element, block, depth);
+                if (!lowered.Classification.IsExact)
+                { return Approximate(collection, lowered.Continuation, lowered.Classification.Abstention); }
+                block = lowered.Continuation;
+                values.Add(lowered.Value);
+            }
+            var value = values[index];
+            if (element is ISpreadOperation)
             {
                 hasSpread = true;
-                block = CollectionStep(collection, "spread", [lowered.Value], IrOpaqueCallEffects.All, block);
+                block = CollectionStep(collection, "spread", [value], IrOpaqueCallEffects.All, block);
             }
+            else if (element.Type is { } stored && StoreAsksObject(stored, element, exactArray: true))
+            { block = AskObject(element, value, block); }
             if (shape == UnknownCollectionShape.Class)
-            { block = CollectionStep(collection, "add", [result, lowered.Value], IrOpaqueCallEffects.All, block); }
+            { block = CollectionStep(collection, "add", [result, value], IrOpaqueCallEffects.All, block); }
             else if (shape == UnknownCollectionShape.Struct)
-            { block = CollectionStep(collection, "add", [lowered.Value], IrOpaqueCallEffects.All, block); }
+            { block = CollectionStep(collection, "add", [value], IrOpaqueCallEffects.All, block); }
             else if (shape == UnknownCollectionShape.Compiler)
-            { block = CollectionStep(collection, "store", [result, lowered.Value], IrOpaqueCallEffects.Writes, block); }
+            { block = CollectionStep(collection, "store", [result, value], IrOpaqueCallEffects.Writes, block); }
         }
         if (shape == UnknownCollectionShape.Builder)
         {
@@ -85,6 +104,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(result, block, FrontendSubsetClassification.Exact);
     }
 
+    private TotalBodyValue LowerCollectionOperand(IOperation element, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var operand = element is ISpreadOperation spread ? spread.Operand : element;
+        return operand is IConversionOperation boxing && CSharpOperationSemantics.IsImplicitOpaqueBoxing(boxing, _context.Compilation)
+            ? LowerOpaqueBoxing(operand, boxing, block, depth)
+            : LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(operand), block, depth + 1);
+    }
+
     private bool AdmittedValueArray(IArrayCreationOperation creation)
     {
         return AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
@@ -113,9 +141,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(result, block, FrontendSubsetClassification.Exact);
     }
 
-    private UnknownCollectionShape? AdmittedUnknownCollection(ICollectionExpressionOperation collection)
+    private (UnknownCollectionShape Shape, int PrefixLength)? AdmittedUnknownCollection(ICollectionExpressionOperation collection)
     {
-        return AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true ? CollectionShape(collection) : null;
+        if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
+            CollectionShape(collection) is not { } shape || SpreadPrefixLength(collection, shape) is not { } prefixLength)
+        { return null; }
+        return (shape, prefixLength);
     }
 
     private IrTerm? CompilerCollectionLength(ICollectionExpressionOperation collection, IrBlockId block)
@@ -160,7 +191,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private UnknownCollectionShape? CollectionShape(ICollectionExpressionOperation collection)
     {
-        if (collection.Type is not { } type || !CSharpOperationSemantics.IsValueDomain(type) || !ElementsKeepOrder(collection) ||
+        if (collection.Type is not { } type || !CSharpOperationSemantics.IsValueDomain(type) ||
             CSharpOperationSemantics.EmptyCollectionElement(collection) != null)
         { return null; }
         if (type is IArrayTypeSymbol array)
@@ -324,22 +355,74 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return true;
     }
 
-    private bool ElementsKeepOrder(ICollectionExpressionOperation collection)
+    private int? SpreadPrefixLength(ICollectionExpressionOperation collection, UnknownCollectionShape shape)
     {
-        var spread = false;
-        foreach (var element in collection.Elements)
+        // Roslyn uses an intermediate list for unknown lengths and limits the
+        // known-length translation to three saved operands through the last spread.
+        const int maximumSavedOperands = 3;
+        var eager = shape == UnknownCollectionShape.Struct ||
+            shape == UnknownCollectionShape.Class && !CSharpOperationSemantics.IsBoundFrameworkType(
+                collection.Type, "System.Collections.Generic.List`1", _context.Compilation);
+        var lastSpread = -1;
+        var uncertainLength = false;
+        var effectAfterSpread = false;
+        var effectBeforeLastSpread = false;
+        for (var index = 0; index < collection.Elements.Length; index++)
         {
-            var operand = element is ISpreadOperation unrolled ? unrolled.Operand : element;
-            if (spread && !IsPlainRead(operand))
-            { return false; }
-            if (element is ISpreadOperation current)
-            {
-                spread = true;
-                if (current.ElementConversion.IsUserDefined || !IsFrameworkSequence(current.Operand.Type))
-                { return false; }
-            }
+            var element = collection.Elements[index];
+            var operand = element is ISpreadOperation spreadElement ? spreadElement.Operand : element;
+            if (lastSpread >= 0 && !IsPlainRead(operand))
+            { effectAfterSpread = true; }
+            if (element is not ISpreadOperation spread)
+            { continue; }
+            effectBeforeLastSpread = effectAfterSpread;
+            var type = spread.Operand.Type;
+            if (spread.ElementConversion.IsUserDefined || !IsFrameworkSequence(type))
+            { return null; }
+            lastSpread = index;
+            if (type?.OriginalDefinition.SpecialType is SpecialType.System_Collections_Generic_IEnumerable_T or
+                SpecialType.System_Collections_IEnumerable)
+            { eager = true; }
+            else if (!IsCountableSpread(type))
+            { uncertainLength = true; }
         }
-        return true;
+        if (effectAfterSpread && shape == UnknownCollectionShape.Span && MayElideReadOnlySpan(collection))
+        { return null; }
+        if (eager || lastSpread >= maximumSavedOperands)
+        { return 0; }
+        if (!uncertainLength)
+        { return lastSpread + 1; }
+        // An unknown count property can affect the order only before a later spread.
+        return effectBeforeLastSpread ? null : 0;
+    }
+
+    private bool MayElideReadOnlySpan(ICollectionExpressionOperation collection)
+    {
+        // Release Roslyn can omit an unused read-only span initializer, including its operands.
+        if (_context.Compilation is not { Options.OptimizationLevel: OptimizationLevel.Release } compilation ||
+            !CSharpOperationSemantics.IsBoundFrameworkType(collection.Type, "System.ReadOnlySpan`1", compilation))
+        { return false; }
+        var parent = collection.Parent is IConversionOperation conversion ? conversion.Parent : collection.Parent;
+        if (parent is ISimpleAssignmentOperation { Target: IDiscardOperation })
+        { return true; }
+        if (parent is not ISimpleAssignmentOperation { Target: ILocalReferenceOperation local })
+        { return false; }
+        if (collection.Syntax.FirstAncestorOrSelf<StatementSyntax>() is not { } statement)
+        { return true; }
+        var model = CompilationModelProvider.GetSemanticModel(compilation, statement.SyntaxTree);
+        return RegionDataFlow.Analyze(model, statement) is not { Succeeded: true } flow ||
+            !flow.ReadOutside.Contains(local.Local, SymbolEqualityComparer.Default) &&
+            !flow.ReadInside.Contains(local.Local, SymbolEqualityComparer.Default);
+    }
+
+    private bool IsCountableSpread(ITypeSymbol? type)
+    {
+        return type is IArrayTypeSymbol { IsSZArray: true } ||
+            type is INamedTypeSymbol named && (named.OriginalDefinition.SpecialType is
+                SpecialType.System_String or SpecialType.System_Collections_Generic_ICollection_T or
+                SpecialType.System_Collections_Generic_IList_T or SpecialType.System_Collections_Generic_IReadOnlyCollection_T or
+                SpecialType.System_Collections_Generic_IReadOnlyList_T ||
+                IsFrameworkSpan(named) || CSharpOperationSemantics.IsFrameworkSequenceType(named));
     }
 
     private static bool IsPlainRead(IOperation operation)

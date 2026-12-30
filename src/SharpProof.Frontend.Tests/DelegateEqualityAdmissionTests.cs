@@ -46,7 +46,7 @@ public sealed class DelegateEqualityAdmissionTests
 
         Assert.That(clause.Classification.IsExact, Is.EqualTo(exact), "clause: " + clause.Classification.Abstention);
         Assert.That(body.IsExact, Is.EqualTo(exact), "body: " + body.Classification.Abstention);
-        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.EqualTo(exact), "opaque-call body");
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.True, "opaque-call body");
     }
 
     [TestCase("System.Delegate")]
@@ -70,7 +70,7 @@ public sealed class DelegateEqualityAdmissionTests
 
         Assert.That(clause.Classification.IsExact, Is.False);
         Assert.That(subject.Lower().IsExact, Is.False);
-        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.True);
     }
 
     [Test]

@@ -31,13 +31,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private TotalBodyValue? LowerDynamicConstruction(IDynamicObjectCreationOperation creation, IrBlockId block, int depth)
     {
-        if (creation is not { Initializer: null, Type: INamedTypeSymbol { TypeKind: TypeKind.Class, IsComImport: false, IsAbstract: false } owner } ||
-            creation.Syntax is not Microsoft.CodeAnalysis.CSharp.Syntax.BaseObjectCreationExpressionSyntax { ArgumentList: { } arguments, Initializer: null } ||
+        if (creation is not { Type: INamedTypeSymbol { TypeKind: TypeKind.Class, IsComImport: false, IsAbstract: false } owner } ||
+            creation.Syntax is not Microsoft.CodeAnalysis.CSharp.Syntax.BaseObjectCreationExpressionSyntax { ArgumentList: { } arguments } ||
+            creation.Initializer != null && InRootConstructionInitializer?.Invoke() != true ||
             arguments.Arguments.Count != creation.Arguments.Length ||
             arguments.Arguments.Any(static argument => argument.RefKindKeyword.RawKind != 0) ||
             owner.InstanceConstructors.IsEmpty || owner.InstanceConstructors.Any(constructor => !CanBindDynamically(constructor)))
         { return null; }
-        return DynamicBinding(creation, null, creation.Arguments, null, block, depth, "dynamic-construction");
+        var constructed = DynamicBinding(creation, null, creation.Arguments, null, block, depth, "dynamic-construction");
+        // The CFG emits initializer operations separately after capturing the
+        // result. Direct member initializers retain them on the creation.
+        return creation.Initializer is { } initializer && constructed is { Classification.IsExact: true } value
+            ? LowerObjectInitializer(initializer, value.Value, value.Continuation, depth)
+            : constructed;
     }
 
     private TotalBodyValue? DynamicAccess(IOperation operation, IrBlockId block, int depth)

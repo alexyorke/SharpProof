@@ -12,6 +12,7 @@ public sealed class CapturedDelegateParameterTests
     [TestCase("public bool Has() { return source != null; }", "bool", "Contract.Result<bool>()", "NotProven")]
     [TestCase("public bool Has() { return source != null; }", "bool", "!Contract.Result<bool>()", "NotProven")]
     [TestCase("public bool Same() { return (object)source == (object)source; }", "bool", "Contract.Result<bool>()", "NotProven")]
+    [TestCase("public bool Same() { return source == source; }", "bool", "Contract.Result<bool>()", "NotProven")]
     [TestCase("public int Call() { return source(); }", "int", "Contract.Result<int>() == 5", "NotProven")]
     [TestCase("public int Twice() { return source() + source(); }", "int", "Contract.Result<int>() % 2 == 0", "NotProven")]
     [TestCase("public int Run() { Count = 1; action(); return Count; }", "int", "Contract.Result<int>() == 1", "NotProven")]
@@ -42,7 +43,7 @@ public sealed class CapturedDelegateParameterTests
         }
     }
 
-    [TestCase("public bool Run() { return source == source; }", "bool")]
+    [TestCase("public bool Run() { return (source + source) == null; }", "bool")]
     public async Task AMemberThatDoesNotLowerFailsItsControl(string member, string returns)
     {
         ArgumentNullException.ThrowIfNull(returns);

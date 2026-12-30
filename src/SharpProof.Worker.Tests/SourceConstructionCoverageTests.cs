@@ -133,6 +133,30 @@ public sealed class SourceConstructionCoverageTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("x", "Proven")]
+    [TestCase("x + 1", "Unknown")]
+    public async Task DynamicConstructionKeepsInitializerValuesAndUnknownEffects(string expression, string expected)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        var results = await ResultsAsync(
+            "[EnforcePure, DoesNotThrow, ZeroAllocations] public static int M(dynamic d, int x) { "
+                + "Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x); "
+                + "return new Box<int>(d) { N = " + expression + " }.N; }"
+        );
+        var effects = results.Where(static item => item.Kind == WorkerClaimKind.Effect).ToArray();
+        Assert.That(effects, Has.Length.EqualTo(3));
+        foreach (var effect in effects)
+        {
+            Assert.That(effect.Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), effect.Result.Reason.ToString());
+        }
+        var postcondition = results.Single(static item => item.Kind == WorkerClaimKind.Postcondition).Result;
+        Assert.That(postcondition.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(expected)), postcondition.Reason.ToString());
+        if (postcondition.Outcome == WorkerClaimOutcome.Unknown)
+        {
+            Assert.That(postcondition.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
+        }
+    }
+
     [TestCase("m.Line")]
     [TestCase("p.Value")]
     public async Task DirectConstructionPreservesTheReadonlyArgumentAndInitializesItsField(string read)

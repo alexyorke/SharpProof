@@ -206,17 +206,81 @@ public sealed class DynamicParamsAndUnsupportedTypesLoweringTests
         Assert.That(throws.Any(static t => t.ExceptionKind == IrExceptionKind.Overflow), Is.True);
     }
 
+    private const string TupleOperators =
+        "public readonly struct First { public static implicit operator First(int value) => default; " +
+        "public static implicit operator string(First value) => \"first\"; } " +
+        "public readonly struct Second { public static explicit operator Second(int value) => default; " +
+        "public static explicit operator checked Second(int value) => default; }";
+
+    [TestCase("(First, int) Target((int, int) pair) => pair;", "op_Implicit")]
+    [TestCase("(int, Second) Target((int, int) pair) => ((int, Second))pair;", "op_Explicit")]
+    [TestCase("(int, Second) Target((int, int) pair) => checked(((int, Second))pair);", "op_CheckedExplicit")]
+    [TestCase("(First?, int) Target((int?, int) pair) => pair;", "op_Implicit")]
+    [TestCase("(First, int)? Target((int, int)? pair) => pair;", "op_Implicit")]
+    [TestCase("(System.Numerics.BigInteger, int) Target((int, int) pair) => pair;", "op_Implicit")]
+    public void UserDefinedTupleElementConversionsPreserveCallEffects(string member, string operatorName)
+    {
+        using var subject = TypedProgramSubject.Create(member, TupleOperators, admitsUnknownCalls: true);
+        var lowered = Lower(subject);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name), Does.Contain(operatorName));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(instructions.OfType<IrThrowInstruction>().Select(static item => item.ExceptionKind), Does.Contain(IrExceptionKind.Unknown));
+    }
+
     [Test]
-    public void UserDefinedElementConversionInsideTupleConversionRemainsDeclined()
+    public void UserDefinedTupleConversionsPreserveEvaluationAndFaultOrder()
     {
         using var subject = TypedProgramSubject.Create(
-            "(TargetBox, int) Target((int, int) pair) => pair;",
-            "public readonly struct TargetBox { public static implicit operator TargetBox(int value) => default; }",
+            "(First, (byte, Second)) Target((int, (int, int)) pair) => checked(((First, (byte, Second)))Source(pair)); " +
+            "static (int, (int, int)) Source((int, (int, int)) pair) { System.Console.WriteLine(1); return pair; }",
+            TupleOperators,
             admitsUnknownCalls: true
         );
         var lowered = Lower(subject);
 
-        Assert.That(lowered.IsExact, Is.False);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var order = IrBlockOrder.TryCreateAcyclicOrder(lowered.Program, static _ => true, out var failure);
+        Assert.That(failure, Is.EqualTo(IrAcyclicOrderFailure.None));
+        var instructions = order.SelectMany(id => lowered.Program.GetBlock(id).Instructions).ToArray();
+        var calls = instructions.OfType<IrCallInstruction>().ToArray();
+        var names = calls.Select(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name)).ToArray();
+        Assert.That(names, Has.Length.EqualTo(3));
+        Assert.That(names[0], Does.Contain("WriteLine"));
+        Assert.That(names[1], Does.Contain("op_Implicit"));
+        Assert.That(names[2], Does.Contain("op_CheckedExplicit"));
+        var overflow = instructions.OfType<IrBranchInstruction>().Single(branch =>
+            lowered.Program.GetBlock(branch.WhenTrue).Terminator is IrThrowInstruction { ExceptionKind: IrExceptionKind.Overflow });
+        Assert.That(Array.IndexOf(instructions, overflow), Is.GreaterThan(Array.IndexOf(instructions, calls[1])));
+        Assert.That(Array.IndexOf(instructions, overflow), Is.LessThan(Array.IndexOf(instructions, calls[2])));
+    }
+
+    [TestCase("(First?, int) Target((int?, int) pair) => pair;")]
+    [TestCase("(string?, int) Target((First?, int) pair) => pair;")]
+    [TestCase("(First, int)? Target((int, int)? pair) => pair;")]
+    public void LiftedTupleOperatorsHaveAPathThatSkipsTheCall(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member, TupleOperators, admitsUnknownCalls: true);
+        var lowered = Lower(subject);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        var branches = instructions.OfType<IrBranchInstruction>().ToArray();
+        Assert.That(branches, Has.Length.EqualTo(2));
+        var present = lowered.Program.GetBlock(branches[0].WhenTrue);
+        Assert.That(present.Instructions, Does.Contain(call));
+        Assert.That(lowered.Program.GetBlock(branches[0].WhenFalse).Instructions, Does.Not.Contain(call));
+    }
+
+    [Test]
+    public void UserDefinedTupleElementConversionRequiresOpaqueCalls()
+    {
+        using var subject = TypedProgramSubject.Create("(First, int) Target((int, int) pair) => pair;", TupleOperators);
+        Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
     }
 
     [TestCase("object[] Target(string[] items) => items;")]
