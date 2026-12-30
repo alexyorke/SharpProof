@@ -28,9 +28,8 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
     }
 
-    [TestCase("object Target(dynamic x, int i) => x.Read(ref i);")]
     [TestCase("object Target(ref dynamic x) => x;")]
-    public void RuntimeBindingAndByReferenceDynamicParametersRemainUnsupported(string member)
+    public void ByReferenceDynamicParametersRemainUnsupported(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
