@@ -1,6 +1,8 @@
 # OSS audit coverage gaps
 
-In the last 500-repository audit baseline, SharpProof lowered **2,632,195 of 3,285,399 declarations (80.12%)** exactly across [500 pinned repositories](tests/oss-corpus/sources.json). The [inventory](#all-reported-reasons) below has since been pruned against `origin/master` ([`0f30c7e90`](https://github.com/alexyorke/SharpProof/commit/0f30c7e90078ddbfe6a976df7aa11c06be15ea59)) to remove **73** blocker reasons completely resolved by merged `gap/*` and `codex/gap-*` PRs, leaving **3,711** remaining reasons (including **1,024** seen just once in the baseline). Exact lowering accounts for the whole body. Purity requires a separate verdict.
+SharpProof lowered **2,632,195 of 3,285,399 declarations (80.12%)** exactly in the last audit baseline across [500 pinned repositories](tests/oss-corpus/sources.json). Exact lowering covers the whole body. Purity requires a separate verdict.
+
+The [reason inventory](#all-reported-reasons) retains **3,690** baseline labels after review against [`0f4fef50f`](https://github.com/alexyorke/SharpProof/commit/0f4fef50fc83b8cc81112084b70b645d6da8aa33). The [four-library census](#four-library-census) and [selected methods](#selected-methods) give current results for their smaller samples.
 
 ## Scope and changes reviewed
 
@@ -15,11 +17,12 @@ A follow-up audit ran the first 100 repositories in manifest order on [`eb5bdfff
 | [Previous full inventory](https://github.com/alexyorke/SharpProof/blob/386a7458e/GAPS.md) | 2,594,608 | 690,791 | 3,794 |
 | All 500 at `c11da3a97` | 2,629,867 | 655,532 | 3,789 |
 | After 96 matching replays (`eb5bdfff7`) | 2,632,195 | 653,204 | 3,784 |
-| Pruned against `origin/master` (`0f30c7e90`) | — *(replay pending)* | — *(replay pending)* | 3,711 |
+| Pruned at `0f30c7e90` | — | — | 3,711 |
+| Pruned at `0f4fef50f` | — | — | 3,690 |
 
-### Inventory pruning at `0f30c7e90`
+### Inventory pruning at `0f30c7e90` and `0f4fef50f`
 
-Between `c11da3a97` and `0f30c7e90`, merged `gap/*` and `codex/gap-*` PRs completely eliminated **73** distinct blocker labels (accounting for 20,821 method occurrences, 3,537 sole-method occurrences, and 10,190 non-method occurrences in the baseline), which have been removed from `#all-reported-reasons`:
+The review at [`0f30c7e90`](https://github.com/alexyorke/SharpProof/commit/0f30c7e90078ddbfe6a976df7aa11c06be15ea59) removed **73** of the 3,784 baseline labels. They accounted for 20,821 method occurrences, 3,537 sole-method occurrences and 10,190 non-method occurrences.
 
 - **`ContractBinding` (14 removed):** pointer and function-pointer parameters, returns, and `ref`/`out` pointer parameters (#1439); by-value `dynamic` parameters and returns (#1325, #1373) and `out dynamic` parameters (#1335); `ref`/`out` struct and nullable parameters (#1334, #1337); and `async` struct members (#1414).
 - **`UnsupportedType` (41 removed):** 34 pointer and function-pointer expression, assignment, conversion, and mutation labels now admitted into the value domain (#1439); 5 `dynamic` local, parameter, field, and auto-property store labels (#1325, #1373, #1412); and 2 `System_IntPtr` local and struct-field labels (#1343, #1371, #1427).
@@ -28,9 +31,15 @@ Between `c11da3a97` and `0f30c7e90`, merged `gap/*` and `codex/gap-*` PRs comple
 - **`UnsupportedControlFlow` (3 removed):** `dynamic`, pointer, and function-pointer local variables (#1373, #1439).
 - **`UnsupportedOperationKind` (2 removed):** `InstanceReference` of `System.ValueType` (`base.ToString`/`GetHashCode`/`Equals` on structs) and `InstanceReference` of `class` in class constructors (#1430).
 
-Many additional high-frequency blocker families were **partially resolved** across `gap/*` and `codex/gap-*` PRs—including calls targeting types with static initializers (#1455), static fields and properties (#1411), method groups, capturing lambdas, and stable captures (#1442), derived and record constructors (#1324, #1410, #1427), root field initializers and source struct members (#1443), volatile/struct/type-parameter field stores (#1412), `ref` returns and `in`/`ref readonly` parameters (#1434), `ref`/`out` source calls (#1461), source class construction and instance calls (#1459), `Span<T>.Enumerator.Current` and iterators (#1471), pointer/fixed-buffer reads and lowering work budget (#1463), and native/nullable conversions and user-defined operators (#1462). Because edge cases for those exact labels still trigger on `0f30c7e90`, their rows are retained in `#all-reported-reasons` with their historical 500-repository counts until a full 500-repository replay is run.
+The same review narrowed other blockers, including calls and static member access on types with initializers (#1455, #1411), method groups and captures (#1442), derived and record constructors (#1324, #1410, #1427), root field initializers and struct members (#1443), volatile and generic field stores (#1412), by-reference arguments and returns (#1434, #1461), class construction and instance calls (#1459), span enumerators and iterators (#1471), pointer and fixed-buffer reads (#1463), and native and nullable conversions (#1462).
 
-On the pinned four-library `blocker-census` (`aalhour-c-sharp-algorithms`, `morelinq`, `nodatime`, `humanizer`) at `0f30c7e90`, **2,884 of 3,048 methods (94.62%)** and **2,600 of 2,761 non-method entries (94.17%)** lower exactly.
+The review of code and regression tests through `0f4fef50f` removed **21** more labels. These represented 146 method occurrences, 9 sole-method occurrences and 7 other occurrences in the baseline. Of the remaining labels, **1,016** appeared once. A full replay is still pending, so the exact and incomplete totals above remain historical.
+
+| Change | Labels removed | Methods | Sole | Other |
+| --- | ---: | ---: | ---: | ---: |
+| [#1486](https://github.com/alexyorke/SharpProof/pull/1486) covers [null patterns on pointers and function pointers](tests/SharpProof.Gates.Tests/BlockerCensusTests.RefPointerArrayDynamicLocals.cs) | 3 | 12 | 2 | 0 |
+| [#1395](https://github.com/alexyorke/SharpProof/pull/1395) covers `UnsupportedType` for [unary](src/SharpProof.Frontend.Tests/DynamicUnaryLoweringTests.cs) and [eager binary](src/SharpProof.Frontend.Tests/DynamicBinaryLoweringTests.cs) operations on `dynamic` | 17 | 133 | 7 | 7 |
+| [#1494](https://github.com/alexyorke/SharpProof/pull/1494) covers [assigning a dynamic value to a discard](src/SharpProof.Frontend.Tests/DynamicParamsAndUnsupportedTypesLoweringTests.cs) | 1 | 1 | 0 | 0 |
 
 Since the previous full inventory (`386a7458e`), 37,587 declarations gained exact coverage and none lost it. The comparison matched all declarations by repository, project and framework, file, line, method name and kind. It preserved duplicate entries and normalized the NuGet cache directory.
 
@@ -56,9 +65,9 @@ The 96-repository follow-up compared 1,919,963 declarations. It found 2,328 more
 
 ## Remaining frontend work
 
-These remain the highest-volume unresolved sole reasons from the 500-repository baseline on methods with bodies. All six labels still trigger on `0f30c7e90` in reduced form (for example, non-leading accesses and calls on types with effectful static initializers, non-forgettable lambda captures, and remaining object-initializer or chained construction shapes), so their historical counts are preserved pending a full replay. A method can still encounter another blocker after the first one clears.
+These six reasons had the most sole occurrences among methods with bodies in the 500-repository baseline. A method can encounter another blocker after the first one clears. The [four-library census](#four-library-census) gives current counts for a smaller sample.
 
-| Sole reason | Baseline methods | Repositories | Remaining shape on `0f30c7e90` |
+| Sole reason | Baseline methods | Repositories | Remaining shape on `0f4fef50f` |
 | --- | ---: | ---: | --- |
 | `UnsupportedOperationKind: call source class static [type-initializer]` | 13,710 | 247 | Non-leading calls to effectful `beforefieldinit` types and static-accessing explicit `.cctor` callees (#1455 lowered leading and static-free cases). |
 | `UnsupportedOperationKind: field source class static` | 7,598 | 230 | Non-leading reads of static fields on types with effectful initializers, `[ThreadStatic]`, and unmodeled types (#1411 lowered leading and struct cases). |
@@ -69,36 +78,60 @@ These remain the highest-volume unresolved sole reasons from the 500-repository 
 
 Of the 653,204 incomplete declarations in the baseline, 173,809 have no body. These comprise 124,485 methods and 49,324 other declarations.
 
-For bodies outside ordinary methods, the largest remaining categories are captured state or nested functions (baseline 153,744, reduced by #1326/#1442), derived and record constructors with finalizers or deep chains (baseline 85,885 + 1,109, largely covered by #1324/#1410/#1427/#1459), and expression trees (baseline 33,734, reduced by #1345/#1389). Base finalizers, static constructors, unmodeled struct constructors, and secondary primary constructors are now resolved.
+Outside ordinary methods, the largest baseline categories were captured state or nested functions (153,744), derived and record constructors (85,885 and 1,109), and expression trees (33,734). Remaining cases include mutable captures, constructors with finalizers or deep chains, and quoted lambdas whose enclosing expression tree cannot be lowered.
 
-Beyond the leading reasons, the inventory still includes jagged-array and custom async return signatures, non-value-domain `ref` returns, compound and mutating writes through fields, properties, indexers, and structs, unsafe pointer writes and pointer arithmetic, `Span<T>.Enumerator.Current` reference-keeping uses, and aliased or unmodeled by-reference calls. Pointer, function-pointer, and by-value/`out` `dynamic` signatures and local storage are now resolved. For initialization failures, check whether the type initializer runs before a static call and which field initializer the constructor reaches. For array failures, check the element type, dimension index type, and whether the failure occurs during construction or a later write.
+### Changes since `0f30c7e90`
+
+- **References and storage.** #1486 covers single-binding `ref` locals over array and span elements, fields and selected calls, along with mixed, async jagged and dynamic array locals. Reassigning a `ref` local can still fail. #1487 models supported `Interlocked` and `Unsafe` calls with opaque effects. Thread-static fields and effectful type initializers still block those calls.
+- **Arrays and collections.** #1413 admits jagged, mixed, dynamic and by-reference array signatures within depth and storage limits. #1488 covers selected empty source collections, builders, span literals, wider dimensions, rectangular initializers and floating-point stores using `System.Index`. Side effects after a spread can still block lowering.
+- **Dynamic values.** #1395 preserves effects of eager operators, member and indexer reads and writes, and supported construction through opaque calls. Some `ref`/`out` arguments, static receivers and initializers still fail. #1494 adds nonvolatile dynamic and jagged fields, array upcasts and standard tuple conversions. User-defined conversions of tuple elements remain unsupported.
+- **Source calls and expression trees.** #1464 admits more calls with jagged or dynamic arguments and quoted projections such as `row => row.Count`. Nested quotes and explicit source calls inside projections can still fail.
+- **Control flow.** #1497 covers synchronized static and class instance methods and generic catches and filters with exception constraints. Synchronized value-type instances and unresolved handler shapes remain gaps.
+- **Async.** #1490 handles completed `ValueTask` awaits, partial implementations and more awaits yielding class values or `void`. Preconditions and static initialization can still block a call. Custom async builders and some `async void` declarations remain separate signature gaps.
+- **Strings.** #1498 handles the span parameter collections of `string.Concat`, `Format` and `Join` with expanded arguments or spread-free collection expressions. More branching interpolations lower, though a preceding expression can still block a branch, as in `(a + b) + $"middle {b} {(f ? a : b)} end {a}"`.
+
+Other gaps include non-value-domain `ref` returns, compound writes through fields, properties and indexers, unsafe pointer writes and arithmetic, retaining a reference to `Span<T>.Enumerator.Current`, and unresolved aliases in by-reference calls.
 
 ## Selected methods
 
-The separate [500-method gate](tests/SharpProof.Gates/Corpus/oss-methods.json) samples four libraries (`aalhour-c-sharp-algorithms`, `morelinq`, `nodatime`, `humanizer`). The current [canonical snapshot](tests/SharpProof.Gates/Corpus/expected.canonical.snapshot) at `0f30c7e90` records **53 proven, 53 refuted and 394 unknown** methods (compared with 52 proven, 53 refuted and 395 unknown at `2e73eb9a9`: `OSS0479` moved from `SP0047 TypeInitializer` to proven, and `OSS0018`, `OSS0035`, and `OSS0091` moved from `SP0047 UnsupportedOperationKind` to `SP0002`). The table counts only unknowns.
+The [500-method gate](tests/SharpProof.Gates/Corpus/oss-methods.json) samples four libraries (`aalhour-c-sharp-algorithms`, `morelinq`, `nodatime`, `humanizer`). The [canonical snapshot](tests/SharpProof.Gates/Corpus/expected.canonical.snapshot) at `0f4fef50f` records **53 proven, 53 refuted and 394 unknown** methods. MoreLINQ's `Fold` (`OSS0234`) moved from `SP0047 UnsupportedOperationKind` to `SP0002` in [#1488](https://github.com/alexyorke/SharpProof/pull/1488). The analyzer now reports uncertainty about its effects. The table counts only unknowns.
 
 | Diagnostic | Methods | Examples to investigate |
 | --- | ---: | --- |
-| `SP0002` | 320 | Observable effects and whether fresh state escapes (`OSS0308`, `OSS0229`, `OSS0326`). |
-| `SP0047 UnsupportedOperationKind` | 64 | Locate the first unsupported operation in the method body (`OSS0019`, `OSS0040`, `OSS0203`, `OSS0475`). |
+| `SP0002` | 321 | Observable effects and whether fresh state escapes (`OSS0234`, `OSS0308`, `OSS0229`, `OSS0326`). |
+| `SP0047 UnsupportedOperationKind` | 63 | Locate the first unsupported operation in the method body (`OSS0019`, `OSS0040`, `OSS0203`, `OSS0475`). |
 | `SP0047 UnsupportedTarget` | 9 | By-reference parameters and overrides (`OSS0008`, `OSS0009`, `OSS0012`, `OSS0095`, `OSS0096`, `OSS0104`, `OSS0212`, `OSS0470`, `OSS0471`). |
 | `SP0047 UnsupportedControlFlow` | 1 | Nested enumeration and early returns in `BellmanFordShortestPaths._checkOptimalityConditions` (`OSS0171`). |
 
-Across all methods in those four libraries, `SharpProof.Gates blocker-census` at `0f30c7e90` lowers **2,884 of 3,048 methods (94.62%)** and **2,600 of 2,761 non-method entries (94.17%)** exactly.
-
-The following selected methods still report `SP0047 UnsupportedOperationKind` in `expected.canonical.snapshot`. Each example identifies a construct to inspect in the affected body.
+The following selected methods still report `SP0047 UnsupportedOperationKind`.
 
 - Check tree comparisons and null tests (`OSS0019`).
 - Trace construction into array slots and calls with `out` arguments (`OSS0082`, `OSS0163`, `OSS0083`, `OSS0164`).
 - Inspect pattern matching in switches and nullable equality (`OSS0203`, `OSS0283`, `OSS0226`).
-- Trace captured variables, method groups and callbacks (`OSS0234`, `OSS0235`, `OSS0237`, `OSS0272`, `OSS0293`, `OSS0405`, `OSS0422`).
+- Trace captured variables, method groups and callbacks (`OSS0235`, `OSS0237`, `OSS0272`, `OSS0293`, `OSS0405`, `OSS0422`).
 - Check interface dispatch, static caches and struct calls (`OSS0301`, `OSS0313`, `OSS0328`, `OSS0358`, `OSS0392`, `OSS0406`, `OSS0420`, `OSS0434`).
 - Check culture-sensitive formatting, interpolation and `StringBuilder` calls (`OSS0385`, `OSS0403`, `OSS0447`, `OSS0449`, `OSS0455`).
 - Trace floating-point casts, struct iteration and concatenation in loops (`OSS0426`, `OSS0461`, `OSS0466`, `OSS0499`).
 
+Between `2e73eb9a9` and `0f30c7e90`, `OSS0479` moved from `SP0047 TypeInitializer` to proven, bringing the total from 52 to 53 proven. `OSS0018`, `OSS0035` and `OSS0091` moved from `SP0047 UnsupportedOperationKind` to `SP0002`.
+
+## Four-library census
+
+Running `dotnet run --project tests/SharpProof.Gates -- blocker-census` at `0f4fef50f` across the same four libraries found **2,891 of 3,048 methods (94.85%)** and **2,604 of 2,761 other entries (94.31%)** lowering exactly. That adds 7 methods and 4 other entries since `0f30c7e90`.
+
+| Sole blocker | Methods | Other entries |
+| --- | ---: | ---: |
+| Static property on a class with static member initializers | 44 | 21 |
+| String array element reference | 41 | 1 |
+| Static call on a class with a type initializer | 24 | 4 |
+| Captured state or nested function | 0 | 67 |
+| Declaration without a body | 0 | 41 |
+
+All 41 methods blocked solely by string array element references come from Humanizer. Of 31 methods blocked solely by source calls, 28 reach a callee type initializer.
+
 ## Repository audit
 
-The audit classified 6,183 project targets and skipped 47,421 generated files. It recorded no failed builds, missing references, missing inputs, compile errors or analyzer exceptions.
+The 500-repository baseline classified 6,183 project targets and skipped 47,421 generated files. It recorded no failed builds, missing references, missing inputs, compile errors or analyzer exceptions.
 
 | Declaration | Total | Exact | Incomplete |
 | --- | ---: | ---: |
@@ -137,9 +170,9 @@ wtrace / wtrace.cmd [net48]: not a C# project (.fsproj)
 
 ## All reported reasons
 
-`Methods` counts methods with the reason. `Sole` counts the subset with no other reported reason. `Other` counts all other declaration kinds with the reason. A declaration can have several reasons, so the columns do not sum to the number of incomplete declarations.
+The counts below come from the 500-repository baseline. `Methods` counts methods reporting the reason. `Sole` counts the subset with no other reported reason. `Other` counts all other declaration kinds reporting it. A declaration can report several reasons, so the columns do not sum to the number of incomplete declarations.
 
-To reproduce a case, use the [audit instructions](docs/analyzer-audit.md#run-it) with the repository ID and revision above. Search for the label in `methods.jsonl` or `non-methods.jsonl`. The row gives the project, target framework, source file and line. The hosted artifacts record the first pass, so cases affected by the follow-up need a local replay.
+To reproduce a case, use the [manifest](tests/oss-corpus/sources.json) to identify the repository and revision. With the extracted build inputs under `artifacts/oss-audit/<id>/`, including `build-status.txt` and `projects/*.txt`, run `dotnet run --project tests/SharpProof.Gates -- oss-audit <id>`. The [audit](tests/SharpProof.Gates/Audit/OssAudit.cs) writes `methods.jsonl` and `non-methods.jsonl` under `artifacts/oss-audit-report/`. Search for the label to find the project, target framework, source file and line. The hosted artifacts cover the first pass. Reproducing a follow-up result requires the matching replay inputs.
 
 ### `(lowering work budget exhausted)`
 
@@ -1045,7 +1078,6 @@ To reproduce a case, use the [audit instructions](docs/analyzer-audit.md#run-it)
         9         5         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [or,property,recursive,type]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on dynamic [declaration,not]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on enum [and,constant,declaration,not]
-        1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on function pointer [null]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on interface [and,constant,declaration,not,property,recursive]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on interface [and,constant,declaration,property,recursive]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on interface [and,constant,not,null,property,recursive]
@@ -1144,8 +1176,6 @@ To reproduce a case, use the [audit instructions](docs/analyzer-audit.md#run-it)
         5         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [property,recursive]
         3         3         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [recursive]
        40        28         5  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [relational]
-        4         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on pointer [not,null]
-        7         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on pointer [null]
         2         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [and,constant,declaration,not,null,property,recursive]
         0         0         1  UnsupportedOperationKind: IsPattern of System_Boolean on struct [and,constant,list,not,or,relational,slice]
         2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [and,constant,list,not,slice]
@@ -3648,7 +3678,6 @@ To reproduce a case, use the [audit instructions](docs/analyzer-audit.md#run-it)
         0         0         3  UnsupportedType: SimpleAssignment of array to static field
         4         0         0  UnsupportedType: SimpleAssignment of class to field of this struct
         4         0         0  UnsupportedType: SimpleAssignment of class to property source struct auto init
-        1         0         0  UnsupportedType: SimpleAssignment of dynamic to Discard
        10         5         0  UnsupportedType: SimpleAssignment of dynamic to DynamicIndexerAccess
       157       112         4  UnsupportedType: SimpleAssignment of dynamic to DynamicMemberReference
        13         1         0  UnsupportedType: SimpleAssignment of dynamic to indexer
@@ -3669,7 +3698,6 @@ To reproduce a case, use the [audit instructions](docs/analyzer-audit.md#run-it)
         0         0         8  UnsupportedType: Unary of System_Int32
         3         1         0  UnsupportedType: Unary of System_IntPtr
         3         2         0  UnsupportedType: Unary of class
-       18         1         0  UnsupportedType: Unary of dynamic
       319       216        52  UnsupportedType: Unary of struct
         6         4         0  UnsupportedType: Unary of type parameter
         1         0         1  UnsupportedType: as dynamic
@@ -3679,42 +3707,26 @@ To reproduce a case, use the [audit instructions](docs/analyzer-audit.md#run-it)
         3         0         0  UnsupportedType: binary Add on System_Int32
         0         0         1  UnsupportedType: binary Add on System_String
         1         0         0  UnsupportedType: binary Add on System_UInt32
-       17         0         0  UnsupportedType: binary Add on dynamic
       365        33         6  UnsupportedType: binary Add on pointer
-        1         0         0  UnsupportedType: binary And on dynamic
        14         1         0  UnsupportedType: binary ConditionalAnd on System_Boolean
         1         0         0  UnsupportedType: binary ConditionalOr on System_Boolean
         1         0         0  UnsupportedType: binary Divide on System_Decimal
         0         0         4  UnsupportedType: binary Divide on System_Double
         0         0         1  UnsupportedType: binary Divide on System_Int64 (PhpNumber: source struct static [type-initializer])
-        4         0         0  UnsupportedType: binary Divide on dynamic
         1         0         0  UnsupportedType: binary Equals on System_DateTime
         0         0         2  UnsupportedType: binary Equals on System_Double
         0         0         2  UnsupportedType: binary Equals on System_Int32
-       26         4         6  UnsupportedType: binary Equals on dynamic
-        1         0         0  UnsupportedType: binary ExclusiveOr on dynamic
         0         0         2  UnsupportedType: binary GreaterThan on System_Int32
-        6         0         0  UnsupportedType: binary GreaterThan on dynamic
         0         0         2  UnsupportedType: binary GreaterThanOrEqual on System_Int32
-        2         0         0  UnsupportedType: binary GreaterThanOrEqual on dynamic
-        1         0         0  UnsupportedType: binary LeftShift on dynamic
         4         0         2  UnsupportedType: binary LessThan on System_Int32
-        4         0         0  UnsupportedType: binary LessThan on dynamic
         0         0         2  UnsupportedType: binary LessThanOrEqual on System_Int32
-        2         0         0  UnsupportedType: binary LessThanOrEqual on dynamic
         0         0         2  UnsupportedType: binary Multiply on System_Double
        16         3         2  UnsupportedType: binary Multiply on System_Int32
         0         0         1  UnsupportedType: binary Multiply on System_Int32 (WVec: source struct static ref/out)
-        5         0         0  UnsupportedType: binary Multiply on dynamic
         0         0         2  UnsupportedType: binary NotEquals on System_Double
         0         0         2  UnsupportedType: binary NotEquals on System_Int32
-       39         2         1  UnsupportedType: binary NotEquals on dynamic
-        1         0         0  UnsupportedType: binary Or on dynamic
-        1         0         0  UnsupportedType: binary Remainder on dynamic
-        1         0         0  UnsupportedType: binary RightShift on dynamic
         0         0         2  UnsupportedType: binary Subtract on System_Double
         1         0         0  UnsupportedType: binary Subtract on System_Int32
-        4         0         0  UnsupportedType: binary Subtract on dynamic
         6         0         0  UnsupportedType: binary Subtract on pointer
         3         3         0  UnsupportedType: call Anno.Loader.IocLoader static
         0         0         3  UnsupportedType: call Dapper.SqlMapper static
