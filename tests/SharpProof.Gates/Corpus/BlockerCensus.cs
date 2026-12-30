@@ -473,21 +473,26 @@ internal static class BlockerCensus
         foreach (var parameter in method.Parameters)
         {
             if (parameter.RefKind != RefKind.None && !CSharpOperationSemantics.IsScalar(parameter.Type) &&
-                !CSharpOperationSemantics.IsReferenceDomain(parameter.Type) && parameter.Type is not ITypeParameterSymbol &&
+                !CSharpOperationSemantics.IsReferenceDomain(parameter.Type) && !CSharpOperationSemantics.IsAdmittedArray(parameter.Type) &&
+                parameter.Type is not ITypeParameterSymbol &&
                 !context.IsCallerStorageReference(parameter))
             {
                 return parameter.RefKind + " parameter of " + Kind(parameter.Type);
             }
-            if (!CSharpOperationSemantics.IsValueDomain(parameter.Type))
+            if (!CSharpOperationSemantics.IsValueDomain(parameter.Type) && !context.IsAdmittedArrayParameter(parameter) &&
+                !(parameter.RefKind == RefKind.None && parameter.Type.TypeKind == TypeKind.Dynamic) &&
+                !context.IsDynamicOutput(parameter))
             {
                 return "parameter of " + Kind(parameter.Type);
             }
         }
-        if (!method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomain(method.ReturnType))
+        if (!method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
+            !CSharpOperationSemantics.HasJaggedReturn(method) && !context.ReturnsDynamicReference)
         {
             return "return of " + Kind(method.ReturnType);
         }
-        if (method.IsAsync && TotalLoweringContext.ReturnedType(method) is { } result && !CSharpOperationSemantics.IsValueDomain(result))
+        if (method.IsAsync && TotalLoweringContext.ReturnedType(method) is { } result &&
+            !CSharpOperationSemantics.IsValueDomain(result) && !context.IsAsyncJaggedResult(result) && !context.ReturnsDynamicReference)
         {
             return "async result of " + Kind(result);
         }

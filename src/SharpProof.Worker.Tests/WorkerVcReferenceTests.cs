@@ -391,7 +391,6 @@ public sealed class WorkerVcReferenceTests
 
     [TestCase("int Target(int[] x, long index) { Contract.Ensures(true); return x[index]; }")]
     [TestCase("int Target(int[] x, ulong index) { Contract.Ensures(true); return x[index]; }")]
-    [TestCase("int[][][,] Target() { Contract.Ensures(true); return new int[1][][,]; }")]
     [TestCase("int[] Target(int[] x) { Contract.Ensures(true); return [..x, x.Length]; }")]
     [TestCase("System.Collections.Generic.List<int> Target(int[] x) { Contract.Ensures(true); return [..x, x.Length]; }")]
     public void UnsupportedReferenceOperationsRemainUnenrolled(string member)
@@ -495,6 +494,52 @@ public sealed class WorkerVcReferenceTests
             callable.Entry.CallableId.Contains("Subject.Target", StringComparison.Ordinal)
         );
         var candidate = PassiveCallableArtifactAdapter.Enroll(target);
+        Assert.That(candidate, Is.Not.Null);
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate!, out var plan, out var reason, token), Is.True, reason.ToString());
+        using var solver = new PassiveCallableSolver(plan!);
+        var proof = await solver.VerifyEnsuresAsync(0, cancellationToken: token);
+        var refutation = await solver.VerifyEnsuresAsync(1, cancellationToken: token);
+        Assert.That(proof.Outcome, Is.TypeOf<ProvenOutcome>(), proof.Reason.ToString());
+        Assert.That(refutation.Outcome, Is.TypeOf<RefutedOutcome>(), refutation.Reason.ToString());
+    }
+
+    [TestCase("int[][][]", "int[][][] cube, int[][] slice, bool flag", "return cube;", "result == cube")]
+    [TestCase("int[][][]", "int[][][] cube, int[][] slice, bool flag", "return new int[2][][];", "result != cube && result.Length == 2")]
+    [TestCase("int[][][]", "int[][][] cube, int[][] slice, bool flag", "return [slice];", "result != null && result.Length == 1")]
+    [TestCase("int[][][]", "int[][][] cube, int[][] slice, bool flag", "return [];", "result != null && result.Length == 0")]
+    [TestCase("int[][,]", "int[][,] grids, int[,] grid, bool flag", "return grids;", "result == grids")]
+    [TestCase("int[][,]", "int[][,] grids, int[,] grid, bool flag", "return new int[3][,];", "result != grids && result.Length == 3")]
+    [TestCase("int[,][]", "int[,][] grid, bool flag", "return flag ? grid : null;", "(result == grid) || !flag")]
+    [TestCase("dynamic[]", "dynamic[] values, bool flag", "return values;", "result == values")]
+    [TestCase("dynamic[]", "dynamic[] values, bool flag", "return new dynamic[2];", "result != values && result.Length == 2")]
+    [TestCase("dynamic[]", "dynamic[] values, bool flag", "return [];", "result != null && result.Length == 0")]
+    public async Task ExtendedArrayResultsVerifyIdentityAndLengthThroughTheArtifact(
+        string returnType,
+        string parameters,
+        string body,
+        string predicate
+    )
+    {
+        ArgumentNullException.ThrowIfNull(returnType);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(predicate);
+
+        var claim = predicate.Replace("result", $"Contract.Result<{returnType}>()", StringComparison.Ordinal);
+        using var project = await ShadowTestProject.CreateAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public static class Subject {
+                public static {{returnType}} Target({{parameters}}) {
+                    Contract.Ensures({{claim}});
+                    Contract.Ensures(!({{claim}}));
+                    {{body}}
+                }
+            }
+            """
+        );
+        var candidate = PassiveCallableArtifactAdapter.Enroll(project.Snapshot.Callables.Single());
         Assert.That(candidate, Is.Not.Null);
         var token = TestContext.CurrentContext.CancellationToken;
         Assert.That(PassiveCallableVcBuilder.TryBuild(candidate!, out var plan, out var reason, token), Is.True, reason.ToString());

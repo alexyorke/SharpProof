@@ -16,11 +16,15 @@ public sealed class ArrayReceiverModelOwnershipTests
     [TestCase("int Target(object[][] rows) => rows.Length;", true)]
     [TestCase("int Target(ref int[][] rows) => rows.Length;", false)]
     [TestCase("int Target(int[][][] rows) => rows.Length;", true)]
+    [TestCase("int Target(int[,][] rows) => rows.Length;", true)]
+    [TestCase("int Target(int[][,] rows) => rows.Length;", true)]
+    [TestCase("int Target(dynamic[] rows) => rows.Length;", true)]
+    [TestCase("int Target(dynamic[,] rows) => rows.Length;", true)]
+    [TestCase("int Target(dynamic[][] rows) => rows.Length;", true)]
     [TestCase("int Target(double[][][] outputs, int i) => outputs[i].Length;", true)]
     [TestCase("int Target(int[][][][] rows) => rows[0][1].Length;", true)]
-    [TestCase("int Target(int[][][,] rows) => rows.Length;", false)]
+    [TestCase("int Target(int[][][,] rows) => rows.Length;", true)]
     [TestCase("int Target(ref int[][][] rows) => rows.Length;", false)]
-    [TestCase("int Target(int[,][] rows) => rows.Length;", false)]
     [TestCase("int[][] Target(int[][] rows) => rows;", true)]
     public void JaggedArrayAdmissionIsLimitedToByValueVectors(string members, bool expected)
     {
@@ -87,6 +91,22 @@ public sealed class ArrayReceiverModelOwnershipTests
     [TestCase("int[][] Target() => [];", true)]
     [TestCase("int[][] Target(bool use, int[][] rows) => use ? rows : new int[1][];", true)]
     [TestCase("int[][][] Target() => new int[1][][];", true)]
+    [TestCase("int[][][] Target(int[][][] cube) => cube;", true)]
+    [TestCase("int[][][] Target(int[][] slice) => new int[][][] { slice };", true)]
+    [TestCase("int[][][] Target(int[][] slice) => [slice, slice];", true)]
+    [TestCase("int[][][] Target() => [];", true)]
+    [TestCase("int[][][] Target() => null;", true)]
+    [TestCase("int[,][] Target(int rows, int cols) => new int[rows, cols][];", true)]
+    [TestCase("int[,][] Target(int[,][] grid) => grid;", true)]
+    [TestCase("int[][,] Target(int n) => new int[n][,];", true)]
+    [TestCase("int[][,] Target(int[,] matrix) => new int[][,] { matrix };", true)]
+    [TestCase("int[][,] Target() => [];", true)]
+    [TestCase("dynamic[] Target(int n) => new dynamic[n];", true)]
+    [TestCase("dynamic[] Target() => [];", true)]
+    [TestCase("dynamic[] Target(object[] values) => values;", true)]
+    [TestCase("object[] Target(dynamic[] values) => values;", true)]
+    [TestCase("dynamic[,] Target(int rows, int cols) => new dynamic[rows, cols];", true)]
+    [TestCase("dynamic[][] Target(int n) => new dynamic[n][];", true)]
     [TestCase("int[][][] Target(int[][] rows) => new[] { rows, rows };", true)]
     [TestCase("int[][][] Target(int x, int y, int z) { var rows = new int[x][][]; for (int i = 0; i < x; i++) { rows[i] = new int[y][]; for (int j = 0; j < y; j++) rows[i][j] = new int[z]; } return rows; }", true)]
     [TestCase("T[][][] Target<T>(int x, int y) { var rows = new T[x][][]; for (int i = 0; i < rows.Length; i++) { T[][] row = new T[y][]; rows[i] = row; } return rows; }", true)]
@@ -102,6 +122,71 @@ public sealed class ArrayReceiverModelOwnershipTests
         Assert.That(subject.Context.HasScalarSignature, Is.EqualTo(expected));
         var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.EqualTo(expected), lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("void Target(out int[][] rows) { rows = null; }", true)]
+    [TestCase("void Target(out int[][] rows, int n) { rows = new int[n][]; }", true)]
+    [TestCase("void Target(out int[][] rows, int[] row) { rows = [row]; }", true)]
+    [TestCase("void Target(out int[][] rows) { rows = []; }", true)]
+    [TestCase("void Target(out int[][] rows, int[][] input) { var copy = input; rows = copy; }", true)]
+    [TestCase("void Target(ref int[][] rows, int[][] other) { if (rows == null) rows = other; }", true)]
+    [TestCase("int Target(ref int[][] rows) => rows.Length;", false)]
+    [TestCase("int Target(in int[][] rows) => rows.Length;", false)]
+    [TestCase("int Target(ref readonly int[][] rows) => rows.Length;", false)]
+    [TestCase("void Target(out int[][][] cube, int n) { cube = new int[n][][]; }", true)]
+    [TestCase("void Target(ref int[][][] cube, int[][][] other) { cube = other; }", true)]
+    [TestCase("void Target(out int[,][] grid, int n, int m) { grid = new int[n, m][]; }", true)]
+    [TestCase("void Target(out int[][,] grid, int n) { grid = new int[n][,]; }", true)]
+    [TestCase("void Target(out dynamic[] values, int n) { values = new dynamic[n]; }", true)]
+    [TestCase("void Target(ref dynamic[] values, dynamic[] other) { values = other; }", true)]
+    [TestCase("int[][] Target(ref int x) { x++; return new int[x][]; }", true)]
+    [TestCase("int[][] Target(out int count, int[][] rows) { count = rows.Length; return rows; }", true)]
+    [TestCase("int[][] Target(in int n) => new int[n][];", false)]
+    [TestCase("int[][][] Target(ref int x) { x++; return new int[x][][]; }", true)]
+    [TestCase("int[][] Target(out int[][] alias) { alias = new int[1][]; return alias; }", true)]
+    public void ArrayReferenceParametersAndCombinedArrayReturnsLowerAtRoot(string member, bool writesParameter)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member);
+        subject.Context.AdmitsReferenceParameters = true;
+
+        Assert.That(subject.Context.HasScalarSignature, Is.True);
+        var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var parameterWrites = lowered
+            .Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrWriteInstruction>()
+            .Count(static write => write.Region == IrWriteRegion.Parameter);
+        Assert.That(parameterWrites > 0, Is.EqualTo(writesParameter));
+    }
+
+    [Test]
+    public void PointerArraysAreAdmittedInSignatures()
+    {
+        var tree = CSharpSyntaxTree.ParseText(
+            "public static unsafe class Subject { public static int*[] ReturnPtr() => null; public static void ParamPtr(int*[] values) { } public static void OutPtr(out int*[] values) { values = null; } public static void RefPtr(ref int*[] values) { } }"
+        );
+        var compilation = CSharpCompilation.Create(
+            "PointerArrays",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToArray();
+        Assert.That(methods, Has.Length.EqualTo(4));
+        foreach (var syntax in methods)
+        {
+            var symbol = model.GetDeclaredSymbol(syntax)!;
+            var context = new TotalLoweringContext(new IrFactory(), symbol)
+            {
+                Compilation = compilation,
+                AdmitsReferenceParameters = true,
+            };
+            Assert.That(context.HasScalarSignature, Is.True, symbol.Name);
+        }
     }
 
     [TestCase("int Target(Storage box) => box.Rows.Length;")]
@@ -131,18 +216,6 @@ public sealed class ArrayReceiverModelOwnershipTests
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ReturnValue!.Elements, Has.Length.EqualTo(expected));
         Assert.That(replay.ConsumedApproximation, Is.False);
-    }
-
-    [TestCase("int[][] Target(out int[][] alias) { alias = new int[1][]; return alias; }")]
-    [TestCase("int[][] Target(ref int x) => new int[x][];")]
-    [TestCase("int[][] Target(out int x, out int y) { x = 1; y = 2; return new int[x][]; }")]
-    public void JaggedArrayReturnsDoNotIntroduceCompetingWritableAliases(string method)
-    {
-        ArgumentNullException.ThrowIfNull(method);
-        using var subject = TypedProgramSubject.Create(method);
-        subject.Context.AdmitsReferenceParameters = true;
-        subject.Context.AdmitsOutParameters = true;
-        Assert.That(subject.Context.HasScalarSignature, Is.False);
     }
 
     [TestCase("int[][] Target(int[][] rows) => Forward(rows); static int[][] Forward(int[][] value) => value;")]
