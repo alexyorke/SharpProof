@@ -89,21 +89,21 @@ jobs:
                     src/SharpProof.DeveloperExperience.Tests \
                     src/SharpProof.Tool.Tests \
                     tests/SharpProof.Testing.Tests; do
-                    dotnet test "$proj" -c Release --no-build
+                    dotnet test "$proj" -c Release --no-build -- RunConfiguration.TreatNoTestsAsError=true
                   done
                   ;;
                 worker-tests)
                   dotnet build src/SharpProof.Worker.Tests -c Release
-                  dotnet test src/SharpProof.Worker.Tests -c Release --no-build
+                  dotnet test src/SharpProof.Worker.Tests -c Release --no-build -- RunConfiguration.TreatNoTestsAsError=true
                   ;;
                 gates-tests)
                   dotnet build src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release -f netstandard2.0
                   dotnet build tests/SharpProof.Gates.Tests -c Release
-                  dotnet test tests/SharpProof.Gates.Tests -c Release --no-build
+                  dotnet test tests/SharpProof.Gates.Tests -c Release --no-build -- RunConfiguration.TreatNoTestsAsError=true
                   ;;
                 fuzz-tests)
                   dotnet build tests/SharpProof.Fuzz.Tests -c Release
-                  dotnet test tests/SharpProof.Fuzz.Tests -c Release --no-build --filter "FullyQualifiedName!~FuzzConsoleCancellationTests"
+                  dotnet test tests/SharpProof.Fuzz.Tests -c Release --no-build --filter "FullyQualifiedName!~FuzzConsoleCancellationTests" -- RunConfiguration.TreatNoTestsAsError=true
                   ;;
                 package-tests-*)
                   dotnet build src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release
@@ -160,7 +160,7 @@ jobs:
                   SHARPPROOF_CI_LINUX_ONLY_FEED=1 \
                     dotnet test src/SharpProof.Package.IntegrationTests -c Release --no-build \
                       --blame-hang-timeout 3m \
-                      --filter "$pkg_filter"
+                      --filter "$pkg_filter" -- RunConfiguration.TreatNoTestsAsError=true
                   ;;
               esac
             '
@@ -178,7 +178,7 @@ jobs:
             -v "${{ runner.temp }}/nuget-cache:/home/sharpproof/.nuget/packages" \
             -e SHARPPROOF_FUZZ_CONSOLE_ISOLATED=1 \
             sharpproof-ci \
-            dotnet test tests/SharpProof.Fuzz.Tests -c Release --no-build --filter "FullyQualifiedName~FuzzConsoleCancellationTests"
+            dotnet test tests/SharpProof.Fuzz.Tests -c Release --no-build --filter "FullyQualifiedName~FuzzConsoleCancellationTests" -- RunConfiguration.TreatNoTestsAsError=true
 
   build-and-test:
     needs: [test]

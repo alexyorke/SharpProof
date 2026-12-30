@@ -46,12 +46,6 @@ public sealed partial class PackageLayoutSmokeTests
         ArgumentNullException.ThrowIfNull(fileName);
         ArgumentNullException.ThrowIfNull(workingDirectory);
         var startInfo = ProcessRunner.CreateStartInfo(workingDirectory, fileName, arguments);
-        if (string.Equals(fileName, "dotnet", StringComparison.Ordinal))
-        {
-            startInfo.Environment["MSBUILDDISABLENODEREUSE"] = "1";
-            startInfo.Environment["DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER"] = "1";
-        }
-
         var result = await ProcessRunner.RunCapturedAsync(startInfo, TestContext.CurrentContext.CancellationToken);
         return new ProcessResult(result.ExitCode, result.Output + Environment.NewLine + result.Error);
     }

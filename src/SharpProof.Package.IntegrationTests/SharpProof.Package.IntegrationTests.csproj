@@ -5,14 +5,22 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Build.Framework" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.Build.Utilities.Core" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Build.Framework" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.Build.Utilities.Core" PrivateAssets="all" ExcludeAssets="runtime" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="NUnit" />
     <PackageReference Include="NUnit3TestAdapter" />
     <PackageDownload Include="Microsoft.NETFramework.ReferenceAssemblies" Version="[1.0.3]" />
     <PackageDownload Include="Microsoft.NETFramework.ReferenceAssemblies.net472" Version="[1.0.3]" />
+  </ItemGroup>
+
+  <!-- The MSBuild packages ship no .NET 10 runtime files, so run against the MSBuild of the SDK that builds this project. -->
+  <ItemGroup>
+    <None Include="$(MSBuildToolsPath)\Microsoft.Build.Framework.dll" Link="Microsoft.Build.Framework.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(MSBuildToolsPath)\Microsoft.Build.Utilities.Core.dll" Link="Microsoft.Build.Utilities.Core.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(MSBuildToolsPath)\Microsoft.NET.StringTools.dll" Link="Microsoft.NET.StringTools.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(MSBuildToolsPath)\System.Configuration.ConfigurationManager.dll" Link="System.Configuration.ConfigurationManager.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
 
   <ItemGroup>
