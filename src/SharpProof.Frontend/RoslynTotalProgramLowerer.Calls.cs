@@ -567,7 +567,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (hasReadOnly)
         {
             if (!OutsideProtectedRegions() ||
-                ReadOnlyArguments(creation.Arguments, hasOutputs ? references : null, []) is not { } admitted)
+                ReadOnlyArguments(creation.Arguments, hasOutputs ? references : null, [],
+                    allowOpaqueReceiverField: CSharpOperationSemantics.IsUnmodeledStruct(type)) is not { } admitted)
             { return null; }
             references = hasOutputs ? CombineExposedOutputs(references, admitted, null) : admitted;
         }
@@ -2425,15 +2426,15 @@ internal sealed partial class RoslynTotalProgramLowerer
     }
 
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReadOnlyArguments(ImmutableArray<IArgumentOperation> arguments,
-        ImmutableArray<(int Ordinal, IrVarId? Local)>? references, HashSet<int> shared)
+        ImmutableArray<(int Ordinal, IrVarId? Local)>? references, HashSet<int> shared, bool allowOpaqueReceiverField = false)
     {
         List<IrVarId>? mutatedStorage = null;
-        return ReadOnlyArguments(arguments, references, shared, allowOpaqueStorage: false, ref mutatedStorage, out _);
+        return ReadOnlyArguments(arguments, references, shared, allowOpaqueStorage: false, ref mutatedStorage, out _, allowOpaqueReceiverField);
     }
 
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReadOnlyArguments(ImmutableArray<IArgumentOperation> arguments,
         ImmutableArray<(int Ordinal, IrVarId? Local)>? references, HashSet<int> shared, bool allowOpaqueStorage,
-        ref List<IrVarId>? mutatedStorage, out bool requiresUnexpanded)
+        ref List<IrVarId>? mutatedStorage, out bool requiresUnexpanded, bool allowOpaqueReceiverField = false)
     {
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         requiresUnexpanded = false;
@@ -2486,6 +2487,13 @@ internal sealed partial class RoslynTotalProgramLowerer
                         (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                     }
                     break;
+                // A readonly field of this unmodeled receiver has no tracked storage to invalidate.
+                // Only an opaque constructor can use the sampled value without binding a field alias.
+                case IFieldReferenceOperation { Field: { IsReadOnly: true, IsStatic: false, RefKind: RefKind.None }, Instance: { } fieldOwner }
+                    when allowOpaqueReceiverField &&
+                        _context.Target is { MethodKind: MethodKind.Ordinary, IsReadOnly: true,
+                            ContainingType: { IsReadOnly: true, IsRefLikeType: false } } &&
+                        _expressions.IsUnmodeledStructThis(fieldOwner):
                 case var value when IsUnchangingPlace(value):
                     (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                     break;
