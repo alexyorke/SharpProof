@@ -245,7 +245,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     var ownerType = staticField.ContainingType;
                     if (TypeInitializationFree?.Invoke(ownerType) == true || IsInitializedOwnType(ownerType))
                     { return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact); }
-                    if (UnknownStaticInitializer?.Invoke(ownerType) is { } initializer)
+                    if (TakeUnknownOrLeadingInitializer(ownerType, null, includeGuarded: false) is { } initializer)
                     {
                         var initialized = EmitOpaqueCall(staticRef, initializer, [], block, null, IrOpaqueCallEffects.All);
                         return new(_factory.Boolean(false), initialized.Continuation, FrontendSubsetClassification.Exact);
