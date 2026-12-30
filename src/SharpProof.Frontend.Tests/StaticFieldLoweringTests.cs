@@ -535,6 +535,94 @@ public sealed class StaticFieldLoweringTests
         Assert.That(lowered.SourceInitializationEffectsComplete, Is.True);
     }
 
+    [Test]
+    public void NestedFieldReadAfterAnObservationDoesNotScheduleAnOpaqueInitializer()
+    {
+        const string source = """
+            static class Outer
+            {
+                static Outer() { System.Console.WriteLine(); }
+                public static class Inner
+                {
+                    public static readonly object Value = new object();
+                }
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(
+            "object Target(int[] items) { int n = items[0]; return Outer.Inner.Value; }",
+            source, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(lowered.SourceInitializationAllocates, Is.True);
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.True);
+            Assert.That(lowered.HasUncheckedStaticInitializer, Is.False);
+            Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+        }
+    }
+
+    [TestCase("", true)]
+    [TestCase("private static readonly int Dependency = Outer.Counter;", false)]
+    [TestCase("private static readonly int Dependency = System.Console.Read();", false)]
+    public void NestedSentinelReadChecksItsOwnInitializationAndAnyOuterDependencies(string initializer, bool admitted)
+    {
+        var types = $$"""
+            static class State { public static int Initializations; }
+            static class Outer
+            {
+                static Outer() { Counter = ++State.Initializations; }
+                public static readonly int Counter;
+                public sealed class Row
+                {
+                    private readonly object[] items = new object[1];
+                    private sealed class Sentinel
+                    {
+                        public static readonly Sentinel Empty = new Sentinel();
+                        private Sentinel() { }
+                        {{initializer}}
+                    }
+                    public bool Remove(int index)
+                    {
+                        if (index < 0 || index >= items.Length || items[index] is Sentinel) return false;
+                        items[index] = Sentinel.Empty;
+                        return true;
+                    }
+                }
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(
+            "int Target() { new Outer.Row().Remove(0); return State.Initializations; }", types);
+        if (admitted)
+        { Assert.That(subject.Invoke([]), Is.EqualTo(0)); }
+
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(static declaration => declaration.Identifier.ValueText == "Remove");
+        var context = new TotalLoweringContext(subject.Factory, model.GetDeclaredSymbol(method)!)
+            { AdmitsUnknownInitializerCalls = true };
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            ControlFlowGraph.Create(method, model)!, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
+        if (!admitted)
+        { return; }
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(lowering.SourceInitializationAllocates, Is.True);
+            Assert.That(lowering.SourceInitializationEffectsComplete, Is.True);
+            Assert.That(lowering.HasUncheckedStaticInitializer, Is.False);
+            var initializerCalls = instructions.OfType<IrCallInstruction>()
+                .Where(call => subject.Factory.GetOperationInfo(call.Operation).SourceSpan is { } span &&
+                    subject.Source.Substring(span.Start, span.Length) == "Sentinel.Empty");
+            Assert.That(initializerCalls, Is.Empty);
+            Assert.That(instructions.OfType<IrHavocInstruction>()
+                .Count(read => IrOperationSites.ReadsStaticField(subject.Factory, read.Operation)), Is.EqualTo(1));
+        }
+    }
+
     [TestCase("int Target() { return ExplicitInit.Value; }")]
     [TestCase("int Target() { try { return ExplicitInit.Value; } catch { return -1; } }")]
     public void CrossTypeExplicitStaticConstructorFieldReadEmitsAllEffectsOpaqueCallAndMarksIncomplete(string members)

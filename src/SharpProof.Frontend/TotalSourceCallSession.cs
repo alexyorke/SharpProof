@@ -1612,6 +1612,20 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         }
     }
 
+    // A nested field triggers initialization of its declaring type. The enclosing type
+    // matters only if the declaring type's own initializer actually accesses it.
+    internal bool HasNoNestedFieldInitialization(INamedTypeSymbol type)
+    {
+        if (type is not { TypeKind: TypeKind.Class, ContainingType: not null } ||
+            type.StaticConstructors.Length != 1 || !type.StaticConstructors[0].IsImplicitlyDeclared ||
+            _compilation is not CSharpCompilation compilation || !Spend())
+        { return false; }
+        var effect = TypeInitialization.Classify(compilation, type, cancellationToken, includeContainingTypes: false);
+        if (effect == InitializationEffect.FreshValues)
+        { SourceInitializationAllocates = true; }
+        return effect != InitializationEffect.Effectful;
+    }
+
     internal bool HasNoTypeInitialization(INamedTypeSymbol type)
     {
         if (_typeInitialization.TryGetValue(type, out var eligible))
