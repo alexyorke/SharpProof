@@ -73,6 +73,9 @@ public sealed class InitializedStaticPropertyReadTests
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var ignored = Eager.Count; return 3; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); return Eager.Constant; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var ignored = Eager.Computed; return 3; }")]
+    [TestCase(
+        "public static int M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 3); int before = b.Value; var _ = EagerStruct.Auto; return 3; }"
+    )]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var ignored = EagerStruct.Count; return 3; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var ignored = EagerStruct.Computed; return 3; }")]
     [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return H.Tag(OptionsCache.Default, x); }")]
@@ -122,6 +125,12 @@ public sealed class InitializedStaticPropertyReadTests
     [TestCase("[DoesNotThrow] public static void M(int x) { Eager.Custom = x; }")]
     [TestCase("[EnforcePure] public static void M(int x) { Eager.Custom = x; }")]
     [TestCase("[ZeroAllocations] public static void M(int x) { Eager.Custom = x; }")]
+    [TestCase(
+        "public static int M(Box b) { Contract.Requires(b != null && b.Value == 1); Contract.Ensures(Contract.Result<int>() == 1); int before = b.Value; var _ = EagerStruct.Auto; return before; }"
+    )]
+    [TestCase("[DoesNotThrow] public static int M(int[] a) => a[0] + EagerStruct.Auto;")]
+    [TestCase("[EnforcePure] public static int M(Box b) => b.Value + EagerStruct.Auto;")]
+    [TestCase("[ZeroAllocations] public static int M(Box b) => b.Value + EagerStruct.Auto;")]
     [TestCase("[DoesNotThrow] public static int M() => EagerStruct.Count;")]
     [TestCase("[EnforcePure] public static int M() => EagerStruct.Count;")]
     [TestCase("[ZeroAllocations] public static int M() => EagerStruct.Count;")]

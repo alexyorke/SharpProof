@@ -58,6 +58,15 @@ public sealed class StaticFieldLoweringTests
               public static int AutoProp { get; set; }
               public static readonly int Seed;
           }
+          public struct StructCache<T>
+          {
+              private static int seed = System.Environment.TickCount;
+              public static int Value { get; } = System.Environment.ProcessorCount;
+              public static int Mutable { get; set; }
+              public static int Seed => seed;
+              public static int Computed { get { System.Console.WriteLine(); return seed; } }
+              [System.Obsolete] public static int Attributed { get; set; }
+          }
           public struct BeforeInitStaticStruct
           {
               public static int Seed = System.Environment.ProcessorCount;
@@ -835,6 +844,11 @@ public sealed class StaticFieldLoweringTests
     [TestCase("int Target(int n) { System.Console.WriteLine(n); return Cache<int>.Direct + Cache<int>.Direct; }")]
     [TestCase("int Target(int[] a) { int first = a[0]; int second = a[0]; return first + second + BeforeFieldInit.Value; }", 2)]
     [TestCase("int Target() { System.Console.WriteLine(); return System.Environment.ProcessorCount + BeforeFieldInit.Value; }", 2)]
+    [TestCase("int Target(int[] a) => a[0] + StructCache<int>.Value;")]
+    [TestCase("int Target() { System.Console.WriteLine(); return StructCache<int>.Mutable; }")]
+    [TestCase("int Target(int[] a) { int n = a[0]; return n + StructCache<int>.Seed; }")]
+    [TestCase("int Target(int[] a) { int first = a[0]; int second = a[1]; return first + second + StructCache<int>.Value; }", 2)]
+    [TestCase("int Target() => System.Environment.ProcessorCount + StructCache<int>.Seed + StructCache<int>.Mutable;")]
     public void AReadAfterAnObservationCanInitializeBeforeOrAfterIt(string members, int observations = 1)
     {
         using var subject = TypedProgramSubject.Create(members, ExtraTypes, admitsUnknownCalls: true);
@@ -845,7 +859,8 @@ public sealed class StaticFieldLoweringTests
         var calls = instructions.OfType<IrCallInstruction>()
             .Where(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All)
             .Where(call => subject.Factory.GetOperationInfo(call.Operation).SourceSpan is { } span &&
-                subject.Source.Substring(span.Start, span.Length) is "BeforeFieldInit.Value" or "Cache<int>.Direct")
+                subject.Source.Substring(span.Start, span.Length) is "BeforeFieldInit.Value" or "Cache<int>.Direct"
+                    or "StructCache<int>.Value" or "StructCache<int>.Seed" or "StructCache<int>.Mutable")
             .ToArray();
         var reads = instructions.OfType<IrHavocInstruction>()
             .Where(read => IrOperationSites.ReadsStaticField(subject.Factory, read.Operation)).ToArray();
@@ -972,6 +987,12 @@ public sealed class StaticFieldLoweringTests
     [TestCase("int Target() { System.Console.WriteLine(); return Cache<int>.Computed; }", true)]
     [TestCase("int Target() { System.Console.WriteLine(); return Cache<int>.Attributed; }", true)]
     [TestCase("int Target() { try { return Cache<int>.Computed; } catch { return -1; } }", true)]
+    [TestCase("int Target(bool flag) { System.Console.WriteLine(); return flag ? StructCache<int>.Value : 0; }", true)]
+    [TestCase("int Target() { try { System.Console.WriteLine(); return StructCache<int>.Value; } catch { return 0; } }", true)]
+    [TestCase("int Target() { System.Console.WriteLine(); return StructCache<int>.Computed; }", true)]
+    [TestCase("int Target() { System.Console.WriteLine(); return StructCache<int>.Attributed; }", true)]
+    [TestCase("int Target() { System.Console.WriteLine(); return StructCache<int>.Value + StructCache<string>.Value; }", true, false)]
+    [TestCase("int Target() { System.Console.WriteLine(); return StructCache<int>.Mutable++; }", true)]
     [TestCase("int Target() { System.Console.WriteLine(); return BeforeInitStaticStruct.Seed; }", true)]
     [TestCase("int Target(bool flag) => flag ? BeforeInitStaticStruct.Seed : 0;", true)]
     [TestCase("int Target() { try { return BeforeInitStaticStruct.Seed; } catch { return -1; } }", true)]

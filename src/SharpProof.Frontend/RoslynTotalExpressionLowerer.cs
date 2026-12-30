@@ -861,9 +861,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return immutableStatic; }
         if (depth < 256 && !ShadowCallSkeleton &&
             operation is IPropertyReferenceOperation { Property.IsStatic: true, Arguments.Length: 0 } initializedProperty &&
-            BodyGetterField(initializedProperty) == null &&
-            CSharpOperationSemantics.GetterField(initializedProperty.Property,
-                admits: CSharpOperationSemantics.IsStaticFieldReadAfterInitialization) is { } initializedBacking &&
+            InitializedGetterField(initializedProperty) is { } initializedBacking &&
             TryReadInitializedField(initializedProperty, initializedBacking, block, depth) is { } propertyValue)
         { return propertyValue; }
         if (depth < 256 && operation is IPropertyReferenceOperation { Instance: IUtf8StringOperation literal } literalRead &&
@@ -2875,12 +2873,22 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return ApplyRule(operation, CSharpOperationSemantics.FieldRead(_factory, _factory.Variable(value), receiver), block);
     }
 
-    private (IFieldReferenceOperation Read, IMethodSymbol Initializer, IrVarId Ready, HashSet<IOperation> Observations)? _deferredField;
+    private (IMemberReferenceOperation Read, IMethodSymbol Initializer, IrVarId Ready, HashSet<IOperation> Observations)? _deferredField;
 
-    internal void PlanFieldInitialization(IFieldReferenceOperation read, HashSet<IOperation> observations, IrBlockId entry)
+    internal void PlanFieldInitialization(IMemberReferenceOperation read, HashSet<IOperation> observations, IrBlockId entry)
     {
-        var owner = read.Field.ContainingType;
-        if (!IsValueUse(read) || IsInitializedOwnType(owner) || TypeInitializationFree?.Invoke(owner) == true ||
+        var field = read switch
+        {
+            IFieldReferenceOperation { Field.ContainingType.TypeKind: TypeKind.Class } direct
+                when CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(direct.Field) => direct.Field,
+            IPropertyReferenceOperation { Property.ContainingType.TypeKind: TypeKind.Struct, Arguments.IsEmpty: true } property
+                when CanReadInitializedProperty(property.Property) => InitializedGetterField(property),
+            _ => null
+        };
+        if (field == null || !IsValueUse(read))
+        { return; }
+        var owner = field.ContainingType;
+        if (IsInitializedOwnType(owner) || TypeInitializationFree?.Invoke(owner) == true ||
             Calls?.TryTakeLeadingInitializer(owner) is not { } initializer)
         { return; }
         var ready = _context.Temporary(_factory.BooleanType);
@@ -2909,6 +2917,19 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return done;
     }
 
+    private IFieldSymbol? InitializedGetterField(IPropertyReferenceOperation property)
+    {
+        return BodyGetterField(property) == null
+            ? CSharpOperationSemantics.GetterField(property.Property, admits: CSharpOperationSemantics.IsStaticFieldReadAfterInitialization)
+            : null;
+    }
+
+    private static bool CanReadInitializedProperty(IPropertySymbol property)
+    {
+        return property.RefKind == RefKind.None && !property.IsExtern && property.GetAttributes().IsEmpty &&
+            property.GetMethod is { } getter && getter.GetAttributes().IsEmpty;
+    }
+
     // A getter known to return just its field shares the field's initialization
     // boundary. Leave explicit type constructors to the source getter path,
     // which also handles the getter's own contracts.
@@ -2918,9 +2939,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var owner = field.ContainingType;
         if (TypeInitializationFree?.Invoke(owner) == true || IsInitializedOwnType(owner))
         { return FieldRead(operation, field, null, block, depth); }
-        if (operation is IPropertyReferenceOperation { Property: var property } &&
-            (property.RefKind != RefKind.None || property.IsExtern || !property.GetAttributes().IsEmpty ||
-                property.GetMethod is not { } getter || !getter.GetAttributes().IsEmpty))
+        if (operation is IPropertyReferenceOperation { Property: var property } && !CanReadInitializedProperty(property))
         { return null; }
         if (SymbolEqualityComparer.Default.Equals(owner, _initializedAtEntry))
         { return FieldRead(operation, field, null, block, depth); }
