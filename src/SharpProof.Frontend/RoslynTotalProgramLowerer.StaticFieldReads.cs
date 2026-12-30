@@ -140,6 +140,10 @@ internal sealed partial class RoslynTotalProgramLowerer
                     _context.Compilation is { } compilation && ReadsStaticStorage(structCall, compilation))
                 { _expressions.PlanDeferredInitialization(structCall, owner, observations, entry); }
                 else if (read is IInvocationOperation { TargetMethod: { } targetMethod } establishingCall &&
+                    // A beforefieldinit initializer may run before a heap-field
+                    // observation, so only array-element observations of entry
+                    // inputs may precede the deferred initializer here.
+                    observations.All(static observation => observation is IArrayElementReferenceOperation) &&
                     establishingCall.Parent is ISimpleAssignmentOperation { IsRef: false, Target: IDiscardOperation } &&
                     (establishingCall.Instance == null ||
                         establishingCall.Instance is IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
