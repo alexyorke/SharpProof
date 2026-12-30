@@ -24,6 +24,14 @@ public sealed class SetupInitializerConfigurationCoverageTests
         await AssertRejectedAsync<InvalidOperationException>(fixture, "Multiple NuGet configuration files");
     }
 
+    [TestCase(true, "/repo/NuGet.Config", "/repo/app.csproj")]
+    [TestCase(true, "/repo/nuget.config")]
+    [TestCase(false, "/repo/NuGet.Config", "/repo/nuget.config")]
+    public void OneFileUnderSeveralSpellingsIsNotAmbiguous(bool expected, params string[] entries)
+    {
+        Assert.That(SetupInitializerConfiguration.IsOneFile(entries), Is.EqualTo(expected));
+    }
+
     [Test]
     public async Task ExplicitlyDisabledPreviewSourceIsNotSilentlyEnabled()
     {
