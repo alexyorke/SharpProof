@@ -77,7 +77,7 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
         var source = "public static class Subject { public static string[] Target(string s, char a, char b) => " + expression + "; }";
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp13), "string-split.cs");
         var directory = Directory
-            .GetDirectories("/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref", "10.*")
+            .GetDirectories(DotnetRoot.Path + "/packs/Microsoft.NETCore.App.Ref", "10.*")
             .Order(StringComparer.Ordinal)
             .Last();
         var references = Directory
