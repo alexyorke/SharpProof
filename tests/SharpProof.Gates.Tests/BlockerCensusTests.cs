@@ -3545,6 +3545,14 @@ public sealed partial class BlockerCensusTests
         "public static class Cache<T> { static readonly int Seed = System.Console.Read(); public static int Read<U>() => Seed; } public class C { private int _result; public void M(C other) { other._result = Cache<int>.Read<string>(); } }",
         "UnsupportedOperationKind: call source class static generic [type-initializer]"
     )]
+    [TestCase(
+        "public static class Lookup { static readonly int Seed = System.Console.Read(); public static int Read(string key, string culture) => Seed; } public class C { private readonly string culture = \"x\"; protected virtual string Key(string key) => key; public int M(string key) { var value = Lookup.Read(Key(key), culture); return value; } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class Lookup { static readonly int Seed = System.Console.Read(); public static int Read(string key, string culture) => Seed; } public class C { private readonly string culture = \"x\"; protected virtual string Key(string key) => key; public int M(string key, int[] data) { _ = data[0]; return Lookup.Read(Key(key), culture); } }",
+        "UnsupportedOperationKind: call source class static [type-initializer]"
+    )]
     public void TypeInitializerCallsFollowLeadingConstructorAndAdmissionRules(string source, string expected)
     {
         ArgumentNullException.ThrowIfNull(source);

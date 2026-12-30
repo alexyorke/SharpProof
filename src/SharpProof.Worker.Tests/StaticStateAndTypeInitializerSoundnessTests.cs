@@ -141,14 +141,43 @@ public sealed class StaticStateAndTypeInitializerSoundnessTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    private static async Task<WorkerClaimResult> VerifyAsync(string member)
+    [TestCase("public int M(string text) { Contract.Ensures(Contract.Result<int>() == 1); _ = Lookup.Read(Key(text), culture); return 1; }", true)]
+    [TestCase("[EnforcePure] public int M(string text) => Lookup.Read(Key(text), culture);", false)]
+    [TestCase("[DoesNotThrow] public int M(string text) => Lookup.Read(Key(text), culture);", false)]
+    public async Task VirtualArgumentAndStaticLookupRetainTheirEffects(string member, bool proven)
     {
-        using var project = await ShadowTestProject.CreateAsync(
+        ArgumentNullException.ThrowIfNull(member);
+        var result = await VerifySourceAsync($$"""
+            using SharpProof.Attributes;
+            public static class Lookup
+            {
+                private static readonly int seed = System.Console.Read();
+                public static int Read(string text, string culture) => seed;
+            }
+            public class Subject
+            {
+                private readonly string culture = "default";
+                protected virtual string Key(string text) => text;
+                {{member}}
+            }
+            """);
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
+    private static Task<WorkerClaimResult> VerifyAsync(string member)
+    {
+        return VerifySourceAsync(
             SharedTypes
                 + "\npublic static class Subject { public static int Positive(int x) { Contract.Requires(x > 0); return x; } "
                 + member
                 + " }\n"
         );
+    }
+
+    private static async Task<WorkerClaimResult> VerifySourceAsync(string source)
+    {
+        using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));

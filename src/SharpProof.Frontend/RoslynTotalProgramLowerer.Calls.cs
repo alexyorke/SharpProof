@@ -1661,6 +1661,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             method.MethodKind == MethodKind.Ordinary &&
             (awaited ? ReferenceEquals(invocation, _leadingAwaitedCall)
                 : !detached && (_expressions.IsLeadingInitialization(invocation) ||
+                    ReferenceEquals(invocation, _leadingVirtualArgumentCall) ||
                     unexpanded && OutsideProtectedRegions() && ReferenceEquals(invocation, _leadingRefCall))) &&
             !IsWithinCallerTypeInitialization(method.ContainingType) &&
             _calls?.MayRunLeadingCallInitializer(method.ContainingType) == true;
