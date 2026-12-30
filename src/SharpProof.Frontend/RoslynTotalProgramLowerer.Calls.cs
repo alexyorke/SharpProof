@@ -2790,6 +2790,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         while (root is IFieldReferenceOperation { Field: { IsStatic: false, RefKind: RefKind.None }, Instance: { } owner } &&
             owner.Type?.TypeKind == TypeKind.Struct)
         { root = owner; }
+        if (_context.CapturedRefStructReceiver(root) is { } parameter)
+        { return _context.Variable(parameter); }
         if (_expressions.TryStructStorage(root, out var storage))
         { return storage; }
         if (root is IParameterReferenceOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } &&
