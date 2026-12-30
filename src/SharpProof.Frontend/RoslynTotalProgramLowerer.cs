@@ -87,7 +87,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     }
 
     private IInvocationOperation? _leadingAwaitedCall;
-    private IInvocationOperation? _leadingRefCall;
+    private IOperation? _leadingRefCall;
 
     private static bool IsUnprotectedRegion(ControlFlowRegion? region)
     {
@@ -274,12 +274,17 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
     // A leading static ref/out/in call can include a beforefieldinit type's
     // initializer when nothing observable precedes it and it is outside try/catch.
-    private IInvocationOperation? LeadingBeforeFieldInitRefCall(IOperation? leading)
+    private IOperation? LeadingBeforeFieldInitRefCall(IOperation? leading)
     {
         if (_context.Target.IsAsync || _context.Target.MethodKind is MethodKind.StaticConstructor or MethodKind.Constructor)
         { return null; }
-        return LeadingInitialization(leading, includeReferenceCalls: true) is IInvocationOperation invocation &&
-            IsLeadingBeforeFieldInitRefCall(invocation) ? invocation : null;
+        var candidate = LeadingInitialization(leading, includeReferenceCalls: true);
+        return candidate switch
+        {
+            IInvocationOperation invocation when IsLeadingBeforeFieldInitRefCall(invocation) => invocation,
+            IBinaryOperation or IUnaryOperation or IConversionOperation => candidate,
+            _ => null
+        };
     }
 
     private static bool IsLeadingBeforeFieldInitRefCall(IInvocationOperation invocation)
@@ -319,11 +324,40 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         return true;
     }
 
+    private static bool IsLeadingBeforeFieldInitRefOperator(IOperation operation)
+    {
+        var method = operation switch
+        {
+            IBinaryOperation { IsLifted: false, OperatorKind: not (BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr) } binary
+                => binary.OperatorMethod,
+            IUnaryOperation { IsLifted: false } unary => unary.OperatorMethod,
+            IConversionOperation conversion => conversion.OperatorMethod,
+            _ => null
+        };
+        if (method is not { IsStatic: true, ContainingType.TypeKind: TypeKind.Struct } ||
+            method.Parameters.Length != operation.ChildOperations.Count ||
+            !method.Parameters.Any(static parameter => parameter.RefKind.IsReadOnlyParameter()))
+        { return false; }
+        var ordinal = 0;
+        foreach (var operand in operation.ChildOperations)
+        {
+            var parameter = method.Parameters[ordinal++];
+            // Forwarding a managed address does not yet read the value stored there.
+            if (parameter.RefKind.IsReadOnlyParameter() && operand is IParameterReferenceOperation &&
+                SymbolEqualityComparer.Default.Equals(parameter.Type, operand.Type))
+            { continue; }
+            if (!IsEntryInput(operand))
+            { return false; }
+        }
+        return true;
+    }
+
     private static IOperation? LeadingInitialization(IOperation? current, bool includeReferenceCalls = false)
     {
         while (current != null)
         {
-            if (current is IMemberReferenceOperation { Member.IsStatic: true })
+            if (current is IMemberReferenceOperation { Member.IsStatic: true } ||
+                includeReferenceCalls && IsLeadingBeforeFieldInitRefOperator(current))
             { return current; }
             // The arguments run before the constructor or call. Anything they read
             // could already see the initializer's effects.
