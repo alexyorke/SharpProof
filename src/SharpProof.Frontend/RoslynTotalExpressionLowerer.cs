@@ -889,7 +889,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             TryReadInitializedField(initializedProperty, initializedBacking, block, depth) is { } propertyValue)
         { return propertyValue; }
         if (depth < 256 && !ShadowCallSkeleton &&
-            operation is IPropertyReferenceOperation { Property.IsStatic: true, Arguments.Length: 0 } volatileProperty &&
+            operation is IPropertyReferenceOperation { Arguments.Length: 0 } volatileProperty &&
             VolatileGetterField(volatileProperty) is { } volatileBacking &&
             VolatileFieldRead(volatileProperty, volatileBacking, block, depth) is { } volatileValue)
         { return volatileValue; }
@@ -3016,13 +3016,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             : null;
     }
 
-    // A static property whose getter returns only a volatile field shares
-    // the volatile field read path, including its synchronization snapshot.
+    // A property whose getter returns only a volatile field shares the
+    // volatile field read path, including its synchronization snapshot.
+    // GetterField requires the returned field's static-ness to match the
+    // property's, and an auto-property backing field is never volatile.
     private IFieldSymbol? VolatileGetterField(IPropertyReferenceOperation property)
     {
         return BodyGetterField(property) == null
             ? CSharpOperationSemantics.GetterField(property.Property,
-                admits: static field => field.IsStatic && field.IsVolatile)
+                admits: static field => field.IsVolatile)
             : null;
     }
 
