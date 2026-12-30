@@ -18,8 +18,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 !TotalLoweringContext.IsTaskType(task))
             { return LowerDynamicDispatchAwait(operation, block, depth) ?? LowerDynamicCommandAwait(operation, block, depth); }
         }
-        else if (operation.Type.SpecialType != SpecialType.System_Void && !CSharpOperationSemantics.IsValueDomain(operation.Type) &&
-            !_context.IsAsyncJaggedResult(operation.Type))
+        else if (operation.Type.SpecialType != SpecialType.System_Void && !CSharpOperationSemantics.IsAdmittedReferenceReturnType(operation.Type))
         { return null; }
         if (RoslynVersionCompatibility.CheckDispatch(operation.Operation, _context.Compilation) == CompilerSupport.Unsupported)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
