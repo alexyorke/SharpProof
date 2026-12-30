@@ -721,6 +721,69 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         }
     }
 
+    [TestCase("var result = Lookup.Read(Key(text), culture); return result;", true)]
+    [TestCase("var result = Lookup.Read(Key(text), culture); if (result == 0) throw new System.ArgumentException(text); return result;", true)]
+    [TestCase("return Lookup.Read(Key(text), culture);", true)]
+    [TestCase("return Lookup.Read(Key(text, count), culture);", true)]
+    [TestCase("return Lookup.Read(other.Key(text), culture);", false)]
+    [TestCase("return Lookup.Read(Key(text), mutable);", false)]
+    [TestCase("return Lookup.Read(Key(text), other.culture);", false)]
+    [TestCase("return Lookup.Read(Key(text), input[0]);", false)]
+    [TestCase("return Lookup.Read(Key(input[0]), culture);", false)]
+    [TestCase("return Lookup.Read(Plain(text), culture);", false)]
+    [TestCase("_ = input[0]; return Lookup.Read(Key(text), culture);", false)]
+    [TestCase("try { return Lookup.Read(Key(text), culture); } catch { return 0; }", false)]
+    [TestCase("if (count == 0) return 0; return Lookup.Read(Key(text), culture);", false)]
+    public async Task StaticLookupAfterVirtualDispatchPreservesInitializerAndCallOrder(string body, bool admitted)
+    {
+        var source = $$"""
+            public static class Lookup
+            {
+                private static readonly int seed = System.Console.Read();
+                public static int Read(string key, string culture) => seed + key.Length;
+            }
+            public class Reader
+            {
+                private readonly string culture = "default";
+                private string mutable = "current";
+                protected virtual string Key(string text) => text;
+                protected virtual string Key(string text, int count) => text;
+                private string Plain(string text) => text;
+                public int Target(string text, int count, string[] input, Reader other) { {{body}} }
+            }
+            """;
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
+        var compilation = CSharpCompilation.Create("VirtualArgument", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = (await tree.GetRootAsync(token)).DescendantNodes()
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
+            .Single(static method => method.Identifier.ValueText == "Target");
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax, token)!)
+        {
+            AdmitsUnknownInitializerCalls = true,
+        };
+        context.ModelReceiver();
+        var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(syntax, model, token)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+            var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+            var names = calls.Select(call => context.Factory.GetString(context.Factory.GetMemberInfo(call.Member).Name)).ToArray();
+            Assert.That(names, Has.Length.EqualTo(3));
+            Assert.That(names[0], Does.Contain("Lookup"));
+            Assert.That(names[1], Does.Contain("Key"));
+            Assert.That(names[2], Does.Contain("Read"));
+            Assert.That(calls.All(call => IrOpaqueCallSite.Effects(context.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+        }
+    }
+
     [TestCase("if (string.IsNullOrEmpty(text)) text = fallback; return Lookup.Resolve(text);", true)]
     [TestCase("if (text is null) text = fallback; return Lookup.Resolve(text);", true)]
     [TestCase("if (text is null) return 0; return Lookup.Resolve(text);", false)]

@@ -3581,6 +3581,14 @@ public sealed partial class BlockerCensusTests
         "UnsupportedOperationKind: call source class static generic [type-initializer]"
     )]
     [TestCase(
+        "public static class Lookup { static readonly int Seed = System.Console.Read(); public static int Read(string key, string culture) => Seed; } public class C { private readonly string culture = \"x\"; protected virtual string Key(string key) => key; public int M(string key) { var value = Lookup.Read(Key(key), culture); return value; } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class Lookup { static readonly int Seed = System.Console.Read(); public static int Read(string key, string culture) => Seed; } public class C { private readonly string culture = \"x\"; protected virtual string Key(string key) => key; public int M(string key, int[] data) { _ = data[0]; return Lookup.Read(Key(key), culture); } }",
+        "UnsupportedOperationKind: call source class static [type-initializer]"
+    )]
+    [TestCase(
         "public class Outer { static readonly int Seed = System.Console.Read(); static int Header(int n) => Seed + n; public class Segment { public static int M(int n) => Header(n); } }",
         "(lowers exactly)"
     )]
