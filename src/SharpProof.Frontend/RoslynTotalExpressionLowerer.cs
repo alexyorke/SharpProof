@@ -910,7 +910,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             }
             return read;
         }
-        if (depth < 256 && AllowOpaqueCalls && CSharpOperationSemantics.FrameworkTupleLiteral(operation) is { } tuple)
+        if (depth < 256 && AllowOpaqueCalls && CSharpOperationSemantics.TupleLiteral(operation) is { } tuple)
         { return LowerTupleLiteral(tuple, block, depth); }
         if (depth < 256 && AllowOpaqueCalls && operation is IDeconstructionAssignmentOperation deconstruction && Deconstruction(deconstruction, block, depth) is { } deconstructed)
         { return deconstructed; }

@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace SharpProof.Frontend;
 
@@ -431,7 +432,7 @@ internal static partial class CSharpOperationSemantics
         };
     }
 
-    internal static ITupleOperation? FrameworkTupleLiteral(IOperation operation)
+    internal static ITupleOperation? TupleLiteral(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         if (operation is IConversionOperation
@@ -442,17 +443,67 @@ internal static partial class CSharpOperationSemantics
             } && SymbolEqualityComparer.Default.Equals(source.TupleUnderlyingType ?? source, target.TupleUnderlyingType ?? target))
         { operation = literal; }
         return operation is ITupleOperation { Elements.Length: >= 2, Type: INamedTypeSymbol { IsTupleType: true } type } tuple &&
-            IsFrameworkTupleConstruction(type) && IsUnmodeledStruct(type) ? tuple : null;
+            HasTupleConstruction(type, allowSource: true) && IsUnmodeledStruct(type) ? tuple : null;
     }
 
     internal static bool IsFrameworkTupleConstruction(INamedTypeSymbol type)
     {
-        for (var level = type; IsFrameworkSymbol(level.OriginalDefinition); level = (INamedTypeSymbol)level.TypeArguments[7])
+        return HasTupleConstruction(type, allowSource: false);
+    }
+
+    private static bool HasTupleConstruction(INamedTypeSymbol type, bool allowSource)
+    {
+        var level = type;
+        while (IsFrameworkSymbol(level.OriginalDefinition) ||
+            allowSource && IsSourceTupleCopy((level.TupleUnderlyingType ?? level).OriginalDefinition))
         {
             if (level.Arity < 8)
             { return true; }
+            if (level.TypeArguments[7] is not INamedTypeSymbol rest)
+            { return false; }
+            level = rest;
         }
         return false;
+    }
+
+    // Some older targets supply ValueTuple in source. Only elide a primary constructor
+    // that copies each parameter directly into its corresponding field.
+    private static bool IsSourceTupleCopy(INamedTypeSymbol type)
+    {
+        if (type is not
+            {
+                Name: "ValueTuple", TypeKind: TypeKind.Struct, IsRecord: false, IsRefLikeType: false,
+                ContainingType: null, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true },
+                DeclaringSyntaxReferences.Length: 1, StaticConstructors.IsEmpty: true
+            } || HasSynchronizedValueTypeMember(type))
+        { return false; }
+
+        var constructors = type.InstanceConstructors.Where(static ctor => !ctor.IsImplicitlyDeclared).ToArray();
+        if (constructors.Length != 1)
+        { return false; }
+        var constructor = constructors[0];
+        if (constructor.Parameters.Length != type.Arity || constructor.IsExtern ||
+            constructor.MethodImplementationFlags != MethodImplAttributes.IL || !IsPrimaryConstructor(constructor, default))
+        { return false; }
+
+        var fields = type.GetMembers().OfType<IFieldSymbol>().ToArray();
+        if (fields.Length != type.Arity)
+        { return false; }
+        for (var i = 0; i < fields.Length; i++)
+        {
+            var field = fields[i];
+            var parameter = constructor.Parameters[i];
+            if (parameter.RefKind != RefKind.None || !SymbolEqualityComparer.Default.Equals(parameter.Type, type.TypeParameters[i]) ||
+                field is not { IsStatic: false, DeclaredAccessibility: Accessibility.Public, DeclaringSyntaxReferences.Length: 1 } ||
+                field.Name != (i == 7 ? "Rest" : "Item" + (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)) ||
+                !SymbolEqualityComparer.Default.Equals(field.Type, parameter.Type) ||
+                field.DeclaringSyntaxReferences[0].GetSyntax() is not VariableDeclaratorSyntax
+                {
+                    Initializer.Value: IdentifierNameSyntax initializer
+                } || initializer.Identifier.ValueText != parameter.Name)
+            { return false; }
+        }
+        return true;
     }
 
     internal static bool TryGetFrameworkTupleElementTypes(ITypeSymbol? type, out ImmutableArray<ITypeSymbol> elementTypes)
