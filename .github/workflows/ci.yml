@@ -35,25 +35,29 @@ jobs:
         with:
           path: ${{ runner.temp }}/docker-image.tar
           key: sharpproof-ci-image-${{ hashFiles('Dockerfile', 'eng/z3-package/fetch.sh', 'eng/z3-package/package.json', 'src/SharpProof.Host/toolchain.json', 'tests/Shared/container-contract.json') }}
+          restore-keys: |
+            sharpproof-ci-image-
       - name: Load or build test container image
         run: |
           if [ -f "${{ runner.temp }}/docker-image.tar" ]; then
             docker load -i "${{ runner.temp }}/docker-image.tar"
             rm -f "${{ runner.temp }}/docker-image.tar"
-          else
+          fi
+          # A restore-keys hit is a prior image: load it to warm the layers, then
+          # rebuild so the hashed Dockerfile/toolchain inputs are actually applied.
+          if [ "${{ steps.docker-cache.outputs.cache-hit }}" != "true" ]; then
             docker build -t sharpproof-ci .
-            if [ "${{ matrix.lane }}" = "core-tests" ]; then
-              docker save sharpproof-ci -o "${{ runner.temp }}/docker-image.tar"
-            fi
+            docker save sharpproof-ci -o "${{ runner.temp }}/docker-image.tar"
           fi
       - name: Save test container image cache
-        if: ${{ steps.docker-cache.outputs.cache-hit != 'true' && matrix.lane == 'core-tests' }}
+        if: ${{ steps.docker-cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/docker-image.tar
           key: sharpproof-ci-image-${{ hashFiles('Dockerfile', 'eng/z3-package/fetch.sh', 'eng/z3-package/package.json', 'src/SharpProof.Host/toolchain.json', 'tests/Shared/container-contract.json') }}
       - name: Clean up saved test container archive
-        if: ${{ steps.docker-cache.outputs.cache-hit != 'true' && matrix.lane == 'core-tests' }}
+        if: ${{ steps.docker-cache.outputs.cache-hit != 'true' }}
         run: rm -f "${{ runner.temp }}/docker-image.tar"
       - name: Restore NuGet packages cache
         id: nuget-cache
@@ -192,7 +196,8 @@ jobs:
               esac
             '
       - name: Save NuGet packages cache
-        if: ${{ steps.nuget-cache.outputs.cache-hit != 'true' && matrix.lane == 'core-tests' && !cancelled() }}
+        if: ${{ steps.nuget-cache.outputs.cache-hit != 'true' && !cancelled() }}
+        continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/nuget-cache
