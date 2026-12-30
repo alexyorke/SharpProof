@@ -1661,6 +1661,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             method.MethodKind == MethodKind.Ordinary &&
             (awaited ? ReferenceEquals(invocation, _leadingAwaitedCall)
                 : !detached && (_expressions.IsLeadingInitialization(invocation) ||
+                    ReferenceEquals(invocation, _leadingReceiverCall?.Call) ||
                     unexpanded && OutsideProtectedRegions() && ReferenceEquals(invocation, _leadingRefCall))) &&
             !IsWithinCallerTypeInitialization(method.ContainingType) &&
             _calls?.MayRunLeadingCallInitializer(method.ContainingType) == true;
@@ -1820,7 +1821,14 @@ internal sealed partial class RoslynTotalProgramLowerer
             !(opaqueStructReceiver && (instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } ||
                 _expressions.IsUnmodeledStructThis(instance))))
         {
+            // The initializer may have changed a mutable receiver on either
+            // side of the read. Forget just this read when the call is opaque.
+            var previous = _expressions.UnorderedInitializerReceiver;
+            if (usedUnknownInitializer && _leadingReceiverCall is { } leading &&
+                ReferenceEquals(invocation, leading.Call) && !leading.Field.IsReadOnly)
+            { _expressions.UnorderedInitializerReceiver = leading.Field.OriginalDefinition; }
             var lowered = _expressions.LowerBodyValue(instance, block, depth + 1);
+            _expressions.UnorderedInitializerReceiver = previous;
             if (!lowered.Classification.IsExact)
             { return new(marker, lowered.Continuation, lowered.Classification); }
             receiver = lowered.Value;

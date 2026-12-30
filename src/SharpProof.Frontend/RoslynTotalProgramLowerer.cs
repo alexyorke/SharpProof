@@ -128,7 +128,38 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 }
             } assignment)
         { current = assignment.Value; }
+        if (_context.Target is { MethodKind: MethodKind.Ordinary, IsStatic: false, IsAsync: false } &&
+            current is IInvocationOperation
+            {
+                IsVirtual: false,
+                TargetMethod: { MethodKind: MethodKind.Ordinary, IsStatic: false, IsAsync: false, ContainingType.TypeKind: TypeKind.Class }
+            } call && EntryReceiverStorage(call.Instance) is { } field &&
+            call.Arguments.All(static argument => argument.Parameter?.RefKind == RefKind.None &&
+                argument.InConversion.IsIdentity && IsEntryInput(argument.Value)) &&
+            _emission?.IsElided(call) == false)
+        { _leadingReceiverCall = (call, field); }
         return current;
+    }
+
+    private (IInvocationOperation Call, IFieldSymbol Field)? _leadingReceiverCall;
+
+    private static IFieldSymbol? EntryReceiverStorage(IOperation? receiver)
+    {
+        if (receiver is not IMemberReferenceOperation
+            {
+                Type.IsReferenceType: true,
+                Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true }
+            } member)
+        { return null; }
+        var field = member switch
+        {
+            IFieldReferenceOperation direct => direct.Field,
+            IPropertyReferenceOperation { Arguments.IsEmpty: true, Property.RefKind: RefKind.None } property =>
+                CSharpOperationSemantics.GetterField(property.Property),
+            _ => null
+        };
+        return field is { IsStatic: false, IsVolatile: false, RefKind: RefKind.None, Type.IsReferenceType: true }
+            ? field : null;
     }
 
     private IOperation? FirstObservation(BasicBlock block, bool skipNullGuards = false)
@@ -508,11 +539,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             if (receiver == null || receiver is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true } ||
                 receiver is IParameterReferenceOperation { Parameter.RefKind: RefKind.None, Type.IsReferenceType: true })
             { return true; }
-            if (receiver is not IFieldReferenceOperation
-                {
-                    Field: { IsStatic: false, IsVolatile: false, RefKind: RefKind.None, Type.IsReferenceType: true } field,
-                    Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true }
-                })
+            if (EntryReceiverStorage(receiver) is not { } field)
             { return false; }
             // Reading this field has no effects, but a mutable receiver may
             // have been read on either side of the implicit initializer.
