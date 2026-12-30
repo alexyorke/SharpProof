@@ -9,6 +9,8 @@ import sys
 import xml.etree.ElementTree as ElementTree
 
 NS = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
+# Windows cannot print every character of a failure message otherwise.
+sys.stdout.reconfigure(encoding="utf-8")
 work, rid = pathlib.Path(sys.argv[1]), sys.argv[2]
 
 known = {}
