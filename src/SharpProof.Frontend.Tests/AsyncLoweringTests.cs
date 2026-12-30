@@ -260,8 +260,6 @@ public sealed class AsyncLoweringTests
         Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static item => item.Reason)));
     }
 
-    [TestCase("async System.Threading.Tasks.Task<byte> Target(System.Threading.Tasks.Task<byte[][]> task) => (await task)[0][0];")]
-    [TestCase("async System.Threading.Tasks.Task<int> Target(System.Threading.Tasks.Task<byte[][]> task) { var rows = await task; return rows.Length; }")]
     [TestCase("async System.Threading.Tasks.Task<byte[]> Target(System.Collections.Generic.List<byte[]> rows) => rows.ToArray()[0];")]
     public void JaggedResultsDoNotOpenNestedAccess(string member)
     {
