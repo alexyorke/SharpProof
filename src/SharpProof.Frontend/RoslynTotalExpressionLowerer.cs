@@ -3435,7 +3435,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var region = field.IsStatic ? IrWriteRegion.Static :
             instance is IParameterReferenceOperation ? IrWriteRegion.Parameter : IrWriteRegion.Field;
         Store(result.Continuation, ReceiverWriteSite(assignment, instance), region, field,
-            receiver ?? (captured ? null : ImplicitReceiver(instance)), right.Value);
+            receiver ?? ImplicitReceiver(instance), right.Value);
         return result;
     }
 
