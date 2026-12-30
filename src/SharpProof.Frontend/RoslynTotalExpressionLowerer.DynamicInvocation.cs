@@ -6,8 +6,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         if (invocation.Type?.TypeKind != TypeKind.Dynamic ||
             invocation.Syntax is not Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax syntax ||
-            syntax.ArgumentList.Arguments.Count != invocation.Arguments.Length ||
-            syntax.ArgumentList.Arguments.Any(static argument => argument.RefKindKeyword.RawKind != 0))
+            syntax.ArgumentList.Arguments.Count != invocation.Arguments.Length)
         { return null; }
 
         IOperation? receiver;
@@ -76,9 +75,21 @@ internal sealed partial class RoslynTotalExpressionLowerer
             block = instance.Continuation;
             inputs.Add(Pin(receiver, instance.Value, block));
         }
+        List<IrVarId>? outputs = null;
         for (var index = 0; index < arguments.Length + (assigned == null ? 0 : 1); index++)
         {
             var argument = index < arguments.Length ? arguments[index] : assigned!;
+            if (operation is IDynamicInvocationOperation invocation && invocation.GetArgumentRefKind(index) is { } kind && kind != RefKind.None)
+            {
+                if (kind is not (RefKind.Ref or RefKind.Out) ||
+                    LowerDynamicReferenceArgument(argument, kind, block, depth + 1, outputs ??= []) is not { } reference)
+                { return null; }
+                if (!reference.Classification.IsExact)
+                { return Approximate(operation, reference.Continuation, reference.Classification.Abstention); }
+                block = reference.Continuation;
+                inputs.Add(reference.Value);
+                continue;
+            }
             var value = LowerBodyValue(argument, block, depth + 1);
             if (!value.Classification.IsExact)
             { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
@@ -86,7 +97,74 @@ internal sealed partial class RoslynTotalExpressionLowerer
             inputs.Add(Pin(argument, value.Value, block));
         }
         var resultType = operation is IDynamicObjectCreationOperation ? operation.Type : compilation.ObjectType;
-        return EmitUnknownRuntimeCall(operation, inputs.MoveToImmutable(), resultType, block, boundary);
+        return EmitUnknownRuntimeCall(operation, inputs.MoveToImmutable(), resultType, block, boundary,
+            outputs == null ? default : ToExposedOutputs(outputs));
+    }
+
+    private TotalBodyValue? LowerDynamicReferenceArgument(IOperation argument, RefKind kind, IrBlockId block, int depth,
+        List<IrVarId> outputs)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var operand = UnwrapFrameworkRefArgument(argument);
+        if (!IsAdmittedCallType(operand.Type) || operand.Type!.IsRefLikeType || RootBody?.Invoke() != true)
+        { return null; }
+        var type = _context.Type(operand.Type);
+        var placeholder = CSharpOperationSemantics.DefaultValue(_factory, type);
+        if (operand is IDiscardOperation)
+        { return kind == RefKind.Out ? new(placeholder, block, FrontendSubsetClassification.Exact) : null; }
+
+        var address = operand is IFlowCaptureReferenceOperation capture && _context.IsDynamicReferenceCapture(capture.Id) &&
+            (_context.CapturedArrayElement(operand) != null || _context.CapturedField(operand) != null)
+            ? new TotalBodyValue(placeholder, block, FrontendSubsetClassification.Exact)
+            : LowerDynamicHeapAddress(operand, block, depth);
+        if (address is { } heap)
+        {
+            if (!heap.Classification.IsExact)
+            { return heap; }
+            block = heap.Continuation;
+            // The opaque call invalidates heap storage. The address is evaluated now,
+            // but a later argument can change the value held at that address.
+            if (kind == RefKind.Out)
+            { return new(placeholder, block, FrontendSubsetClassification.Exact); }
+            var input = _context.Temporary(type);
+            _builder!.Havoc(block, _context.Site(operand), IrHavocKind.Variables, IrHavocOrigin.Approximation, input);
+            return new(_factory.Variable(input), block, FrontendSubsetClassification.Exact);
+        }
+
+        var symbol = operand switch
+        {
+            ILocalReferenceOperation local => (ISymbol)local.Local,
+            IParameterReferenceOperation parameter => parameter.Parameter,
+            IFlowCaptureReferenceOperation storageCapture when _context.IsDynamicReferenceCapture(storageCapture.Id) =>
+                _context.StorageCaptureSymbol(storageCapture.Id),
+            _ => null
+        };
+        if (symbol is not (ILocalSymbol { RefKind: RefKind.None } or IParameterSymbol) ||
+            symbol is IParameterSymbol { RefKind: not RefKind.None } caller && !_context.IsWritableRootReference(caller) ||
+            !CanUseSymbolStorage(symbol) || !SymbolEqualityComparer.Default.Equals(symbol.ContainingSymbol, _context.Target))
+        { return null; }
+        var captured = _context.OwnerCapturedStorage(Spend, Calls);
+        if (captured.IsDefault || captured.Contains(symbol, SymbolEqualityComparer.Default) || _context.HasForgottenCell(symbol))
+        { return null; }
+        var storage = _context.Variable(symbol);
+        if (!outputs.Contains(storage))
+        { outputs.Add(storage); }
+        // A ref argument supplies a location, so its current value is read by the
+        // call after later arguments have run. An out argument never reads it.
+        return new(kind == RefKind.Out ? placeholder : _factory.Variable(storage), block, FrontendSubsetClassification.Exact);
+    }
+
+    internal TotalBodyValue? LowerDynamicHeapAddress(IOperation operand, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (operand is IArrayElementReferenceOperation element && CSharpOperationSemantics.IsModeledElementAccess(element) ||
+            operand is IFieldReferenceOperation { Field: { IsVolatile: false, RefKind: RefKind.None, ContainingType.IsReferenceType: true } } field &&
+                CanLowerFrameworkFieldRef(field, RefKind.Ref, _context.Compilation, isRoot: true, nesting: 0))
+        {
+            return HeapArgumentAddress(operand, block, depth) ??
+                new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact);
+        }
+        return null;
     }
 
     private bool CanBindDynamically(IMethodSymbol method) =>
