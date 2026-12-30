@@ -1,3 +1,4 @@
+using Microsoft.CodeAnalysis.FlowAnalysis;
 using NUnit.Framework;
 using SharpProof.Ir;
 
@@ -83,12 +84,22 @@ public sealed class InterpolatedStringLoweringTests
     }
 
     [Test]
-    public void ASplicedInterpolationCannotReuseStandalonePrefixChecks()
+    public void APrecedingExpressionIsOutsideTheHandlerLengthChecks()
     {
-        using var subject = TypedProgramSubject.Create("""string Target(string a, string b, bool f) => a + $"{a}:{(f ? a : b)}:{b}";""");
-        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        using var subject = TypedProgramSubject.Create(
+            """string Target(string prefix, string a, string b, bool f) => prefix + $"{a}:{(f ? a : b)}:{b}";"""
+        );
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: false);
 
-        Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedControlFlow));
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var prefix = subject.Graph.Blocks.SelectMany(block => block.Operations).OfType<IFlowCaptureOperation>()
+            .Single(capture => capture.Value.Syntax.ToString() == "prefix");
+        var prefixVariable = subject.Context.Capture(prefix.Id, prefix.Value.Type);
+        var blocks = lowered.Program.Blocks;
+        var checks = blocks.SelectMany(block => block.Instructions).OfType<IrBranchInstruction>()
+            .Where(branch => blocks.Single(block => block.Id == branch.WhenTrue).Name is { } name &&
+                subject.Factory.GetString(name) == "interpolation:prefix");
+        Assert.That(IrTermAnalysis.CollectVariables(checks.Single().Condition), Does.Not.Contain(prefixVariable));
     }
 
     [Test]

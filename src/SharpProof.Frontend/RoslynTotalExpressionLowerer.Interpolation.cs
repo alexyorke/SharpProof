@@ -254,7 +254,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 !CSharpOperationSemantics.IsEmittedConcatenation(join) || reads[first.Id] != 1 ||
                 definitions[first.Id].Count() != 1 || definitions[first.Id].Single().Value is not { } prefix ||
                 prefix.Syntax.Parent != join.Syntax || second.Syntax.Parent != join.Syntax ||
-                !CSharpOperationSemantics.IsLeftmostConcatenationOperand(join.Syntax) ||
+                !(CSharpOperationSemantics.IsLeftmostConcatenationOperand(join.Syntax) || IsGroupedHandler(join)) ||
                 !IsHandler(second) || LastHoistedPart(second) < 0)
             { continue; }
             var prefixParts = JoinedInterpolationParts(prefix);
@@ -293,6 +293,36 @@ internal sealed partial class RoslynTotalExpressionLowerer
             _joinedHandlers?.TryGetValue(first.Id, out var joined) == true && joined == operation ? first : null;
     }
 
+    // A non-interpolated left operand ends Roslyn's handler chain. The handler
+    // on the right has its own length checks and finishes before the outer Concat.
+    private bool IsIndependentHandler(IOperation operation)
+    {
+        if (operation is IBinaryOperation { RightOperand: IInterpolatedStringOperation joined } group)
+        { return JoinedPrefix(joined) != null && IsGroupedHandler(group); }
+        return operation is IInterpolatedStringOperation { Parts.Length: > 4 } interpolation &&
+            operation.Parent is IBinaryOperation { LeftOperand: IFlowCaptureReferenceOperation first } binary &&
+            binary.RightOperand == operation && CSharpOperationSemantics.IsStringConcatenation(binary) &&
+            !IsInterpolationChain(first.Syntax) && !LacksInterpolationHandler(interpolation) &&
+            CSharpOperationSemantics.StringOnlyInterpolationOperands(interpolation) is { IsDefault: false };
+    }
+
+    private static bool IsGroupedHandler(IBinaryOperation group)
+    {
+        return group.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax &&
+            group.Parent is IBinaryOperation outer && outer.RightOperand == group &&
+            CSharpOperationSemantics.IsStringConcatenation(outer) && !IsInterpolationChain(outer.LeftOperand.Syntax);
+    }
+
+    private static bool IsInterpolationChain(SyntaxNode syntax, int depth = 0)
+    {
+        while (syntax is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax parenthesized)
+        { syntax = parenthesized.Expression; }
+        return depth >= 256 || syntax is Microsoft.CodeAnalysis.CSharp.Syntax.InterpolatedStringExpressionSyntax ||
+            syntax is Microsoft.CodeAnalysis.CSharp.Syntax.BinaryExpressionSyntax binary &&
+            binary.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.AddExpression) &&
+            IsInterpolationChain(binary.Left, depth + 1) && IsInterpolationChain(binary.Right, depth + 1);
+    }
+
     private static int LastHoistedPart(IInterpolatedStringOperation operation)
     {
         var last = -1;
@@ -329,7 +359,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         // its part count alone would normally select a short concatenation.
         var first = operation.Parent is IFlowCaptureOperation capture && _joinedHandlers?.ContainsKey(capture.Id) == true;
         return (JoinedPrefix(operation) != null || operation.Parts.Length > 4 && lastHoisted >= 2 &&
-                (first || CSharpOperationSemantics.IsLeftmostConcatenationOperand(operation.Syntax))) &&
+                (first || IsIndependentHandler(operation) || CSharpOperationSemantics.IsLeftmostConcatenationOperand(operation.Syntax))) &&
             operation.Parts.Take(lastHoisted).OfType<IInterpolationOperation>()
                 .All(static hole => hole.Expression is IFlowCaptureReferenceOperation);
     }
