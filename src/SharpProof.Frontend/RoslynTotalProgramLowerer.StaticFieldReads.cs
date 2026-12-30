@@ -3,7 +3,7 @@ namespace SharpProof.Frontend;
 internal sealed partial class RoslynTotalProgramLowerer
 {
     // A beforefieldinit constructor may run before any earlier observation.
-    // Only consider a straight-line prefix ending at a mandatory field read.
+    // Only consider a straight-line prefix ending at a mandatory static read.
     private void PlanFieldInitialization(ControlFlowGraph graph, IrBlockId entry)
     {
         if (_calls?.UnknownInitializerCalls != true || !_expressions.AllowOpaqueCalls || !IsRootBody() ||
@@ -52,9 +52,19 @@ internal sealed partial class RoslynTotalProgramLowerer
                 { break; }
                 operation = binary.LeftOperand;
             }
-            if (observations != null && LeadingInitialization(operation) is IMemberReferenceOperation read &&
-                read != _expressions.LeadingInitialization)
-            { _expressions.PlanFieldInitialization(read, observations, entry); }
+            if (observations != null && LeadingInitialization(operation) is { } read && read != _expressions.LeadingInitialization)
+            {
+                if (read is IMemberReferenceOperation member)
+                { _expressions.PlanFieldInitialization(member, observations, entry); }
+                else if (read is IInvocationOperation
+                    {
+                        TargetMethod: { IsStatic: false, ContainingType: { TypeKind: TypeKind.Struct, IsRefLikeType: false } owner },
+                        Instance: IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
+                            ILocalReferenceOperation { Local.RefKind: RefKind.None }
+                    } call && _emission?.IsInvocationElided(call) == false &&
+                    _context.Compilation is { } compilation && ReadsStaticStorage(call, compilation))
+                { _expressions.PlanDeferredInitialization(call, owner, observations, entry); }
+            }
             break;
         }
     }

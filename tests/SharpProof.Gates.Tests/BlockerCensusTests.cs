@@ -3529,7 +3529,7 @@ public sealed partial class BlockerCensusTests
     )]
     [TestCase(
         "public readonly struct Token { static readonly int Seed = System.Environment.ProcessorCount; public int Value { get; } public Token(int v) { Value = v; } public int Read() => Value + Seed; } public static class C { public static int M(int[] a, Token t) { int n = a[0]; return n + t.Read(); } }",
-        "UnsupportedOperationKind: call source struct instance [type-initializer]"
+        "(lowers exactly)"
     )]
     [TestCase(
         "public static class Cache<T> { static readonly int Seed = System.Console.Read(); public static int Read<U>() => Seed; } public class C { private int _result; public void M() { _result = Cache<int>.Read<string>(); } }",

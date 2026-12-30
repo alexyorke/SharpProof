@@ -78,6 +78,7 @@ public sealed class StaticFieldLoweringTests
               public int InstanceValue;
               public static int operator -(BeforeInitStaticStruct left, BeforeInitStaticStruct right) => left.InstanceValue - right.InstanceValue;
               public int SubtractSeed() => InstanceValue - Seed;
+              public int ReadSeed() => Seed;
           }
           public sealed class BoxArg
           {
@@ -849,6 +850,8 @@ public sealed class StaticFieldLoweringTests
     [TestCase("int Target(int[] a) { int n = a[0]; return n + StructCache<int>.Seed; }")]
     [TestCase("int Target(int[] a) { int first = a[0]; int second = a[1]; return first + second + StructCache<int>.Value; }", 2)]
     [TestCase("int Target() => System.Environment.ProcessorCount + StructCache<int>.Seed + StructCache<int>.Mutable;")]
+    [TestCase("int Target(BeforeInitStaticStruct s, int[] a) => a[0] + s.ReadSeed();")]
+    [TestCase("int Target(BeforeInitStaticStruct s, int[] a) { int n = a[0]; int m = a[1]; return n + m + s.ReadSeed(); }", 2)]
     public void AReadAfterAnObservationCanInitializeBeforeOrAfterIt(string members, int observations = 1)
     {
         using var subject = TypedProgramSubject.Create(members, ExtraTypes, admitsUnknownCalls: true);
@@ -860,7 +863,7 @@ public sealed class StaticFieldLoweringTests
             .Where(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All)
             .Where(call => subject.Factory.GetOperationInfo(call.Operation).SourceSpan is { } span &&
                 subject.Source.Substring(span.Start, span.Length) is "BeforeFieldInit.Value" or "Cache<int>.Direct"
-                    or "StructCache<int>.Value" or "StructCache<int>.Seed" or "StructCache<int>.Mutable")
+                    or "StructCache<int>.Value" or "StructCache<int>.Seed" or "StructCache<int>.Mutable" or "s.ReadSeed()")
             .ToArray();
         var reads = instructions.OfType<IrHavocInstruction>()
             .Where(read => IrOperationSites.ReadsStaticField(subject.Factory, read.Operation)).ToArray();

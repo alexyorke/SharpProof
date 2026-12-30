@@ -360,8 +360,19 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return new(_factory.Variable(condition), block, FrontendSubsetClassification.Exact); }
         if (RoslynVersionCompatibility.CheckDispatch(operation, _context.Compilation) == CompilerSupport.Unsupported)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
-        if (_deferredField is { } deferred && deferred.Observations.Remove(operation))
-        { block = InitializeDeferredField(block, optional: true); }
+        if (_deferredRead is { } deferred)
+        {
+            if (deferred.Observations.Remove(operation))
+            { block = InitializeDeferredRead(block, optional: true); }
+            else if (deferred.Read == operation)
+            {
+                if (deferred.Observations.Count != 0)
+                { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+                block = InitializeDeferredRead(block, optional: false);
+                _deferredRead = null;
+                _initializedAtEntry = deferred.Initializer.ContainingType;
+            }
+        }
 
         // Receivers are evaluated before arguments. Walk a chain of calls on reference
         // values in that order without keeping a lowering frame for every call.
@@ -2888,7 +2899,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return ApplyRule(operation, CSharpOperationSemantics.FieldRead(_factory, _factory.Variable(value), receiver), block);
     }
 
-    private (IMemberReferenceOperation Read, IMethodSymbol Initializer, IrVarId Ready, HashSet<IOperation> Observations)? _deferredField;
+    private (IOperation Read, IMethodSymbol Initializer, IrVarId Ready, HashSet<IOperation> Observations)? _deferredRead;
 
     internal void PlanFieldInitialization(IMemberReferenceOperation read, HashSet<IOperation> observations, IrBlockId entry)
     {
@@ -2900,20 +2911,23 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 when CanReadInitializedProperty(property.Property) => InitializedGetterField(property),
             _ => null
         };
-        if (field == null || !IsValueUse(read))
-        { return; }
-        var owner = field.ContainingType;
-        if (IsInitializedOwnType(owner) || TypeInitializationFree?.Invoke(owner) == true ||
+        if (field != null)
+        { PlanDeferredInitialization(read, field.ContainingType, observations, entry); }
+    }
+
+    internal void PlanDeferredInitialization(IOperation read, INamedTypeSymbol owner, HashSet<IOperation> observations, IrBlockId entry)
+    {
+        if (!IsValueUse(read) || IsInitializedOwnType(owner) || TypeInitializationFree?.Invoke(owner) == true ||
             Calls?.TryTakeLeadingInitializer(owner) is not { } initializer)
         { return; }
         var ready = _context.Temporary(_factory.BooleanType);
         _builder!.Assign(entry, _context.Site(read), ready, _factory.Boolean(false));
-        _deferredField = (read, initializer, ready, observations);
+        _deferredRead = (read, initializer, ready, observations);
     }
 
-    private IrBlockId InitializeDeferredField(IrBlockId block, bool optional)
+    private IrBlockId InitializeDeferredRead(IrBlockId block, bool optional)
     {
-        var (read, initializer, ready, _) = _deferredField!.Value;
+        var (read, initializer, ready, _) = _deferredRead!.Value;
         var site = _context.Site(read);
         var condition = _factory.Unary(IrUnaryOperator.Not, _factory.Variable(ready));
         if (optional)
@@ -2958,15 +2972,6 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return null; }
         if (SymbolEqualityComparer.Default.Equals(owner, _initializedAtEntry))
         { return FieldRead(operation, field, null, block, depth); }
-        if (_deferredField is { } deferred && deferred.Read == operation)
-        {
-            if (deferred.Observations.Count != 0)
-            { return null; }
-            block = InitializeDeferredField(block, optional: false);
-            _deferredField = null;
-            _initializedAtEntry = owner;
-            return FieldRead(operation, field, null, block, depth);
-        }
         var initializer = operation is IFieldReferenceOperation ? UnknownStaticInitializer?.Invoke(owner) : null;
         if (initializer == null && IsLeadingInitialization(operation))
         {
