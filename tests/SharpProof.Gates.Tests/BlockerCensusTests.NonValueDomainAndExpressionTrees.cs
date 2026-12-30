@@ -157,6 +157,27 @@ public sealed partial class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(", ", labels));
     }
 
+    [TestCase("public Child Item = new Child();", "Item = { Count = x + offset }", true)]
+    [TestCase("public Child Item { get; } = new Child();", "Item = { Count = x + offset }", true)]
+    [TestCase("public Child Item = new Child();", "Item = { Count = x + offset, Another = x }", true)]
+    [TestCase("public Child Item { get { calls++; return new Child(); } } int calls;", "Item = { Count = x + offset }", false)]
+    public void QuotedNestedMemberInitializersRequireAnAdmittedReceiver(string member, string initializer, bool exact)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(initializer);
+        var (compilation, declaration) = Compile(
+            "using System; using System.Linq.Expressions; public static class C { " +
+            "public sealed class Child { public int Count; public int Another; } " +
+            "public sealed class Parent { " + member + " } " +
+            "public static Expression<Func<int, Parent>> M(int offset) => x => new Parent { " + initializer + " }; }"
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var lambda = declaration.DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, token);
+        Assert.That(labels.SequenceEqual(ExactRow), Is.EqualTo(exact), string.Join(", ", labels));
+    }
+
     [TestCase("static int Read(dynamic value) => value is string s ? s.Length : -1; public static int M(object x) => Read(x);")]
     [TestCase("static int Read(dynamic value) => value is int n ? n : 0; public static int M(int x) => Read(x);")]
     [TestCase("static int Read(dynamic value) => value is System.Guid ? 1 : 0; public static int M(System.Guid g) => Read(g);")]
