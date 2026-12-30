@@ -501,6 +501,70 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         }
     }
 
+    [TestCase("int Target(object source, bool choose) { Guard.Check(source); var pattern = Pattern.Shared; if (choose) pattern = pattern.WithTemplate(1); return pattern.Read(); }", true)]
+    [TestCase("int Target(object source, bool choose) { Guard.Check(source); var pattern = Pattern.Shared; if (choose) pattern = pattern.WithTemplate(Pattern.Default); return pattern.Read(); }", true)]
+    [TestCase("int Target(bool choose) { var pattern = Pattern.Shared; if (choose) pattern = pattern.WithTemplate(1); return pattern.Read(); }", true)]
+    [TestCase("int Target(Pattern pattern, bool choose) { if (choose) _ = Pattern.Shared; return pattern.WithTemplate(1).Read(); }", false)]
+    [TestCase("int Target(object source, Pattern pattern) { Guard.Check(source); _ = Pattern.Independent; return pattern.WithTemplate(1).Read(); }", false)]
+    [TestCase("int Target(object source, Pattern pattern) { Guard.Check(source); _ = Pattern.Optional; return pattern.WithTemplate(1).Read(); }", false)]
+    [TestCase("int Target(object source, Pattern pattern) { Guard.Check(source); _ = Pattern.Mutable; return pattern.WithTemplate(1).Read(); }", false)]
+    [TestCase("int Target(Pattern pattern, int[] data) { int x = data[0]; _ = Pattern.Shared; return pattern.WithTemplate(x).Read(); }", false)]
+    [TestCase("int Target(Pattern pattern) { try { _ = Pattern.Shared; } catch { } return pattern.WithTemplate(1).Read(); }", false)]
+    public void CachedPatternCanEstablishTheOuterTypeInitializer(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        const string declarations = """
+            public static class Guard
+            {
+                public static T Check<T>(T value) where T : class
+                {
+                    if (value is null) throw new System.ArgumentNullException(nameof(value));
+                    return value;
+                }
+            }
+            public sealed class Pattern
+            {
+                public static int Default { get; } = System.Console.Read();
+                public static Pattern Shared => Cache.Shared;
+                public static Pattern Independent => IndependentCache.Value;
+                public static Pattern Optional => OptionalCache.Value;
+                public static Pattern Mutable => MutableCache.Value;
+                private static class Cache
+                {
+                    public static Pattern Shared { get; } = Make("shared");
+                }
+                private static class IndependentCache
+                {
+                    public static Pattern Value { get; } = new Pattern(1);
+                }
+                private static class OptionalCache
+                {
+                    public static Pattern Value { get; } = Maybe("optional");
+                }
+                private static class MutableCache
+                {
+                    public static Pattern Value { get; set; } = Make("mutable");
+                }
+                private static Pattern Make(string text) => Create(text, Default);
+                private static Pattern Maybe(string text) => System.Console.Read() == 0 ? new Pattern(1) : Create(text, Default);
+                private static Pattern Create(string text, int value) => new Pattern(value == Default ? 1 : value);
+                private readonly int _value;
+                private Pattern(int value) { _value = value; }
+                public Pattern WithTemplate(int value) => Create("other", value);
+                public int Read() => _value;
+            }
+            """;
+
+        using var subject = TypedProgramSubject.Create(member, declarations, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+        }
+    }
+
     private const string StaticDeclarations = """
         public static class Side { public static int Hits; public static int Touch() { Hits++; return 1; } }
 

@@ -187,6 +187,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             _calls?.HasNoPreconditions(_context, method) == true;
     }
 
+    private IPropertyReferenceOperation? _guardedEntryProperty;
+
     // A branch on entry values cannot observe an implicit initializer. Keep
     // the effects on the path that reaches the first read or call. A guarded
     // operation cannot establish initialization on another path or at a join.
@@ -214,7 +216,16 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             {
                 if (candidate is IPropertyReferenceOperation { Property.IsStatic: true } property &&
                     _calls?.CanTakeLeadingInitializer(property.Property.ContainingType) == true)
-                { guarded.Add(property); }
+                {
+                    guarded.Add(property);
+                    // A read immediately after entry guards dominates all subsequent
+                    // statements. Reads found on individual branches do not.
+                    if (block == first && operation is ISimpleAssignmentOperation
+                        {
+                            IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None }, Value: var value
+                        } && ReferenceEquals(value, property))
+                    { _guardedEntryProperty = property; }
+                }
                 else if (candidate is IInvocationOperation
                     {
                         IsVirtual: false,

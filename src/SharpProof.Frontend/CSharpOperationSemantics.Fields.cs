@@ -575,7 +575,7 @@ internal static partial class CSharpOperationSemantics
             BackingField(property) != null;
     }
 
-    private static Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax? ReturnedExpression(SyntaxNode getter)
+    internal static Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax? ReturnedExpression(SyntaxNode getter)
     {
         var expression = getter switch
         {
