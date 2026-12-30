@@ -16,32 +16,62 @@ internal static partial class CSharpOperationSemantics
                 .Value.ConstantValue is { HasValue: true, Value: char character } && !char.IsSurrogate(character);
     }
 
+    internal static bool IsSupportedArrayDimensionType(ITypeSymbol? type)
+    {
+        return type?.SpecialType is SpecialType.System_Int32 or SpecialType.System_UInt32 or
+            SpecialType.System_Int64 or SpecialType.System_UInt64;
+    }
+
     internal static bool IsSupportedArrayCreation(IArrayCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         return creation is { Type: IArrayTypeSymbol { IsSZArray: true }, DimensionSizes.Length: 1 } &&
-            creation.DimensionSizes[0].Type?.SpecialType == SpecialType.System_Int32 && IsReferenceDomain(creation.Type) &&
-            (creation.Initializer == null ||
-                creation.DimensionSizes[0].ConstantValue is { HasValue: true, Value: int length } &&
-                length == creation.Initializer.ElementValues.Length &&
-                creation.Initializer.ElementValues.All(IsConstantArrayElement));
+            IsReferenceDomain(creation.Type) &&
+            (creation.Initializer == null
+                ? IsSupportedArrayDimensionType(creation.DimensionSizes[0].Type)
+                : creation.DimensionSizes[0].Type?.SpecialType == SpecialType.System_Int32 &&
+                    creation.DimensionSizes[0].ConstantValue is { HasValue: true, Value: int length } &&
+                    length == creation.Initializer.ElementValues.Length &&
+                    creation.Initializer.ElementValues.All(IsConstantArrayElement));
     }
 
-    internal static bool IsSupportedRectangularArrayInitializer(IArrayCreationOperation creation)
+    internal static bool IsSupportedRectangularArrayInitializer(IArrayCreationOperation creation, bool allowOpaque = false)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        if (creation is not { Type: IArrayTypeSymbol { Rank: 2 } array, DimensionSizes.Length: 2, Initializer: { } initializer } ||
-            !IsReferenceDomain(array) ||
-            creation.DimensionSizes[0].ConstantValue is not { HasValue: true, Value: int rows } ||
-            creation.DimensionSizes[1].ConstantValue is not { HasValue: true, Value: int columns } ||
-            rows != initializer.ElementValues.Length || columns < 0 ||
-            (long)rows * columns > 0x7FEFFFFF / (array.ElementType.SpecialType == SpecialType.System_Decimal ? 16 : 8))
+        if (creation is not { Type: IArrayTypeSymbol { Rank: >= 2 } array, Initializer: { } initializer } ||
+            creation.DimensionSizes.Length != array.Rank || !IsReferenceDomain(array))
         { return false; }
+        var bytesPerElement = TryGetRectangularArrayElementWidth(array.ElementType, out var width) ? width : 8;
+        var limit = 0x7FEFFFFFL / bytesPerElement;
+        var dimensions = new int[array.Rank];
+        long total = 1;
+        for (var i = 0; i < array.Rank; i++)
+        {
+            if (creation.DimensionSizes[i].ConstantValue is not { HasValue: true, Value: int length } || length < 0)
+            { return false; }
+            dimensions[i] = length;
+            if (length != 0 && total > limit / length)
+            { return false; }
+            total *= length;
+        }
         var numeric = IsScalar(array.ElementType) || IsFloatingPoint(array.ElementType);
-        return initializer.ElementValues.All(row =>
-            row is IArrayInitializerOperation values && values.ElementValues.Length == columns &&
-            values.ElementValues.All(element => SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType) &&
-                (numeric || IsConstantArrayElement(element))));
+        var admittedOpaque = allowOpaque && IsValueDomain(array.ElementType);
+        return MatchesDimension(initializer, 0);
+
+        bool MatchesDimension(IArrayInitializerOperation current, int depth)
+        {
+            if (current.ElementValues.Length != dimensions[depth])
+            { return false; }
+            if (depth == array.Rank - 1)
+            {
+                return current.ElementValues.All(element =>
+                    (SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType) ||
+                        element.Type == null && element.ConstantValue is { HasValue: true, Value: null }) &&
+                    (numeric || admittedOpaque || IsConstantArrayElement(element)));
+            }
+            return current.ElementValues.All(nested =>
+                nested is IArrayInitializerOperation nestedInitializer && MatchesDimension(nestedInitializer, depth + 1));
+        }
     }
 
     internal static bool IsSupportedElementwiseArrayInitializer(IArrayCreationOperation creation)
@@ -70,7 +100,7 @@ internal static partial class CSharpOperationSemantics
             creation.DimensionSizes[0].ConstantValue is { HasValue: true, Value: int length } &&
             length == initializer.ElementValues.Length && IsReferenceDomain(array) &&
             (array.ElementType is ITypeParameterSymbol { IsReferenceType: false } ||
-                array.ElementType.TypeKind == TypeKind.Struct && array.ElementType.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T);
+                array.ElementType.TypeKind == TypeKind.Struct);
     }
 
     internal static bool IsSupportedReferenceArrayCollection(ICollectionExpressionOperation collection)
@@ -84,7 +114,8 @@ internal static partial class CSharpOperationSemantics
     {
         return IsVectorValue(array) && (IsReferenceDomain(array.ElementType) || array.ElementType is IArrayTypeSymbol) &&
             elements.All(element => element is not ISpreadOperation &&
-                SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType));
+                (SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType) ||
+                    element.Type == null && element.ConstantValue is { HasValue: true, Value: null }));
     }
 
     internal static bool IsSupportedElementwiseArrayCollection(ICollectionExpressionOperation collection)
@@ -111,7 +142,7 @@ internal static partial class CSharpOperationSemantics
         element = RepositoryParameterGuard.NotNull(element, nameof(element));
         var underlying = GetNullableUnderlyingType(element);
         var value = underlying ?? element;
-        if (!value.IsReferenceType && !IsScalar(value) && !IsFloatingPoint(value))
+        if (!value.IsReferenceType && !IsScalar(value) && !IsFloatingPoint(value) && !IsPointerType(value))
         {
             bytes = 0;
             return false;

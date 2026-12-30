@@ -175,6 +175,10 @@ public sealed class AsyncLoweringTests
         "async System.Threading.Tasks.Task<byte[][]> Target() => await Read(); static async System.Threading.Tasks.Task<byte[][]> Read() => null;",
         true
     )]
+    [TestCase(
+        "async System.Threading.Tasks.Task<byte[][]> Target(System.Threading.Tasks.Task<byte[][]> task) { var rows = await task; rows[0][0] = 1; return rows; }",
+        true
+    )]
     public void AsyncJaggedResultsCarryTheOuterReference(string member, bool awaitsUnknown)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -209,9 +213,6 @@ public sealed class AsyncLoweringTests
         }
     }
 
-    [TestCase(
-        "async System.Threading.Tasks.Task<byte[][]> Target(System.Threading.Tasks.Task<byte[][]> task) { var rows = await task; rows[0][0] = 1; return rows; }"
-    )]
     [TestCase("async System.Threading.Tasks.Task<byte> Target(System.Threading.Tasks.Task<byte[][]> task) => (await task)[0][0];")]
     [TestCase("async System.Threading.Tasks.Task<int> Target(System.Threading.Tasks.Task<byte[][]> task) { var rows = await task; return rows.Length; }")]
     [TestCase("async System.Threading.Tasks.Task<byte[][][]> Target() => null;")]
@@ -911,7 +912,7 @@ public sealed class AsyncLoweringTests
     [TestCase("(Derived Item, bool Enabled)", "(Derived Data, bool Active)", true)]
     [TestCase("(Converted Item, bool Enabled)", "(Base Data, bool Active)", false)]
     [TestCase("Converted", "Base", false)]
-    [TestCase("int", "object", false)]
+    [TestCase("int", "object", true)]
     public void TupleElementConversionsPreserveAwaitAndRequireBuiltInWidening(string input, string output, bool admitted)
     {
         using var subject = TypedProgramSubject.Create(
@@ -933,7 +934,12 @@ public sealed class AsyncLoweringTests
         Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
         if (admitted)
         {
-            Assert.That(OpaqueMembers(subject, lowering).Count(static name => name == "await"), Is.EqualTo(1));
+            var members = OpaqueMembers(subject, lowering);
+            Assert.That(members.Count(static name => name == "await"), Is.EqualTo(1));
+            if (input == "int")
+            {
+                Assert.That(members, Does.Contain("boxing"));
+            }
         }
     }
 

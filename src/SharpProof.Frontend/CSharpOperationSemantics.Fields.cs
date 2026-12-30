@@ -77,7 +77,7 @@ internal static partial class CSharpOperationSemantics
             (field.IsStatic ? field.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct : field.ContainingType.IsReferenceType) &&
             !field.IsVolatile && (!field.IsReadOnly || initializing) && !field.IsConst &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsFloatingPoint(field.Type) ||
-                simpleAssignment && !field.IsStatic && field.Type.TypeKind == TypeKind.Dynamic ||
+                simpleAssignment && (field.Type.TypeKind == TypeKind.Dynamic || IsNestedVector(field.Type)) ||
                 simpleAssignment && (IsPointerType(field.Type) || IsStructFieldType(field.Type) || field.Type is ITypeParameterSymbol { AllowsRefLikeType: false })) &&
             (!field.IsStatic || field.ContainingType.StaticConstructors.Length == 0);
     }
@@ -87,7 +87,8 @@ internal static partial class CSharpOperationSemantics
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
         sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
         return field is { IsStatic: false, IsVolatile: false, IsConst: false, ContainingType.IsReferenceType: true } &&
-            (!field.IsReadOnly || readOnlyStore) && (field.Type is ITypeParameterSymbol or IDynamicTypeSymbol || IsModeledStruct(field.Type)) &&
+            (!field.IsReadOnly || readOnlyStore) &&
+            (field.Type is ITypeParameterSymbol or IDynamicTypeSymbol || IsModeledStruct(field.Type) || IsNestedVector(field.Type)) &&
             HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly);
     }
 
@@ -163,7 +164,7 @@ internal static partial class CSharpOperationSemantics
             instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
             HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsModeledStruct(field.Type) ||
-                (field.Type.TypeKind == TypeKind.Dynamic || IsStructFieldType(field.Type) || IsPointerType(field.Type) ||
+                (field.Type.TypeKind == TypeKind.Dynamic || IsNestedVector(field.Type) || IsStructFieldType(field.Type) || IsPointerType(field.Type) ||
                     field.Type is ITypeParameterSymbol { AllowsRefLikeType: false }) && field.ContainingType.IsReferenceType ||
                 field.Type is ITypeParameterSymbol { AllowsRefLikeType: false } && IsOpenStructConstructor(target)) &&
             (field.ContainingType.IsReferenceType || IsModeledStruct(field.ContainingType) || IsOpenStructConstructor(target));
@@ -242,7 +243,7 @@ internal static partial class CSharpOperationSemantics
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
         return HasIndependentFieldStorage(field) && !field.IsVolatile && !field.HasConstantValue &&
-            (IsValueDomain(field.Type) || IsNestedVectorField(field)) &&
+            (IsValueDomain(field.Type) || IsNestedVectorField(field) || field.IsStatic && IsNestedVector(field.Type)) &&
             (field.IsStatic ? field.ContainingType.StaticConstructors.Length == 0
                 : field.ContainingType.IsReferenceType || IsModeledStruct(field.ContainingType));
     }
@@ -256,7 +257,19 @@ internal static partial class CSharpOperationSemantics
                 Name: "ThreadStaticAttribute",
                 ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
             }) &&
-            IsValueDomain(field.Type);
+            (IsValueDomain(field.Type) || IsNestedVector(field.Type));
+    }
+
+    internal static bool IsStaticDynamicFieldReadAfterInitialization(IFieldSymbol field)
+    {
+        field = RepositoryParameterGuard.NotNull(field, nameof(field));
+        return field.IsStatic && HasIndependentFieldStorage(field) && !field.IsVolatile && !field.HasConstantValue &&
+            field.Type.TypeKind == TypeKind.Dynamic &&
+            !field.GetAttributes().Any(static attribute => attribute.AttributeClass is
+            {
+                Name: "ThreadStaticAttribute",
+                ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
+            });
     }
 
     internal static bool IsStaticFieldWriteAfterInitialization(IFieldSymbol field, IAssemblySymbol sourceAssembly, bool simpleAssignment = false)
@@ -266,7 +279,8 @@ internal static partial class CSharpOperationSemantics
         return field is { IsStatic: true, IsVolatile: false, IsReadOnly: false, IsConst: false } &&
             SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsFloatingPoint(field.Type) ||
-                simpleAssignment && (IsStructFieldType(field.Type) || IsPointerType(field.Type) || field.Type is ITypeParameterSymbol { AllowsRefLikeType: false })) &&
+                simpleAssignment && (field.Type.TypeKind == TypeKind.Dynamic || IsNestedVector(field.Type) ||
+                    IsStructFieldType(field.Type) || IsPointerType(field.Type) || field.Type is ITypeParameterSymbol { AllowsRefLikeType: false })) &&
             field.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct &&
             !field.GetAttributes().Any(static attribute => attribute.AttributeClass is
             {
@@ -416,6 +430,42 @@ internal static partial class CSharpOperationSemantics
         return false;
     }
 
+    internal static bool TryGetFrameworkTupleElementTypes(ITypeSymbol? type, out ImmutableArray<ITypeSymbol> elementTypes)
+    {
+        elementTypes = default;
+        if (type is not INamedTypeSymbol named || !IsUnmodeledStruct(named))
+        { return false; }
+        if (named.IsTupleType)
+        {
+            if (named.TupleElements.Length < 2 || !IsFrameworkTupleConstruction(named))
+            { return false; }
+            elementTypes = [.. named.TupleElements.Select(static element => element.Type)];
+            return true;
+        }
+        if (named.Name != "ValueTuple" || named.Arity < 2 || !IsFrameworkTupleConstruction(named))
+        { return false; }
+        var builder = ImmutableArray.CreateBuilder<ITypeSymbol>();
+        var current = named;
+        var depth = 0;
+        while (true)
+        {
+            if (++depth > 32)
+            { return false; }
+            if (current.Arity < 8)
+            {
+                for (var i = 0; i < current.TypeArguments.Length; i++)
+                { builder.Add(current.TypeArguments[i]); }
+                elementTypes = builder.ToImmutable();
+                return elementTypes.Length >= 2;
+            }
+            for (var i = 0; i < 7; i++)
+            { builder.Add(current.TypeArguments[i]); }
+            if (current.TypeArguments[7] is not INamedTypeSymbol { Name: "ValueTuple" } rest)
+            { return false; }
+            current = rest;
+        }
+    }
+
     internal static ImmutableArray<IOperation> FrameworkDeconstruction(IDeconstructionAssignmentOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
@@ -473,7 +523,8 @@ internal static partial class CSharpOperationSemantics
     private static bool IsUnmodeledStructField(IFieldSymbol field)
     {
         return field is { IsStatic: false, IsConst: false, IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None } &&
-            HasUnmodeledContents(field.ContainingType) && IsValueDomain(field.Type);
+            HasUnmodeledContents(field.ContainingType) &&
+            (IsValueDomain(field.Type) || field.Type.TypeKind == TypeKind.Dynamic || IsNestedVector(field.Type));
     }
 
     internal static bool HasUnmodeledContents(ITypeSymbol type)
