@@ -117,7 +117,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         var current = FirstObservation(first);
         // Evaluating this as a simple store target cannot observe state. A
         // setter runs after the RHS. Ref getters and index arguments do not.
-        if (_context.Target.MethodKind == MethodKind.Constructor && current is ISimpleAssignmentOperation
+        if (current is ISimpleAssignmentOperation
             {
                 IsRef: false,
                 Target: IMemberReferenceOperation
@@ -126,7 +126,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     Member: IFieldSymbol { RefKind: RefKind.None } or
                         IPropertySymbol { IsIndexer: false, ReturnsByRef: false, ReturnsByRefReadonly: false }
                 }
-            } assignment)
+            } assignment && (_context.Target.MethodKind == MethodKind.Constructor ||
+                assignment.Target is IFieldReferenceOperation { Instance.Type.IsReferenceType: true }))
         { current = assignment.Value; }
         return current;
     }
@@ -524,9 +525,10 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         bool SelectsStorage(IInvocationOperation call)
         {
             var method = call.TargetMethod;
-            if (method is not { MethodKind: MethodKind.Ordinary, IsGenericMethod: false, IsAsync: false, RefKind: RefKind.None } ||
+            if (method is not { MethodKind: MethodKind.Ordinary, IsAsync: false, RefKind: RefKind.None } ||
                 method.ReturnsVoid || call.IsVirtual || method.IsVirtual || method.IsOverride || method.IsAbstract || method.IsExtern ||
-                method.ContainingType.IsGenericType || method.PartialDefinitionPart != null || method.PartialImplementationPart != null ||
+                !method.IsStatic && (method.IsGenericMethod || method.ContainingType.IsGenericType) ||
+                method.PartialDefinitionPart != null || method.PartialImplementationPart != null ||
                 method.DeclaringSyntaxReferences.Length != 1 || CSharpOperationSemantics.HasSynchronizedEntry(method) ||
                 !method.GetAttributes().IsEmpty || call.Arguments.Any(static argument =>
                     argument.Parameter?.RefKind != RefKind.None || !argument.InConversion.IsIdentity || !EntryInput(argument.Value)))
@@ -544,14 +546,20 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             var model = Host.CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree);
             var value = SingleExpression(model.GetOperation(syntax, _cancellationToken));
             return ReadsOwnStorage(value) ||
-                !method.IsStatic && ReadsOwnStorage(LeadingInitialization(value)) ||
                 value is IConditionalOperation conditional && EntryInput(conditional.Condition) &&
                     ReadsOwnStorage(conditional.WhenTrue) && ReadsOwnStorage(conditional.WhenFalse);
 
-            bool ReadsOwnStorage(IOperation? field) =>
-                field is IFieldReferenceOperation { Field: { IsStatic: true, IsConst: false } storage } &&
-                SymbolEqualityComparer.Default.Equals(storage.ContainingType, method.ContainingType) &&
-                CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(storage);
+            // The semantic model gives the declaration's type parameters here.
+            // The caller tracks initialization for the constructed owner.
+            bool ReadsOwnStorage(IOperation? expression)
+            {
+                var first = !method.IsStatic || method.IsGenericMethod || method.ContainingType.IsGenericType
+                    ? LeadingInitialization(expression)
+                    : expression;
+                return first is IFieldReferenceOperation { Field: { IsStatic: true, IsConst: false } storage } &&
+                    SymbolEqualityComparer.Default.Equals(storage.ContainingType, method.OriginalDefinition.ContainingType) &&
+                    CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(storage);
+            }
         }
 
         static IOperation? SingleExpression(IOperation? body)
