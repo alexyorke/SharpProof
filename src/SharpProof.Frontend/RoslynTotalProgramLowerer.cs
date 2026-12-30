@@ -570,7 +570,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private void LowerCore(ControlFlowGraph graph, Func<IrBlockId, SourceCallFrame>? createFrame = null)
     {
         _cancellationToken.ThrowIfCancellationRequested();
-        if (CSharpOperationSemantics.HasSynchronizedEntry(_context.Target) &&
+        if (_context.Target.MethodKind is MethodKind.LocalFunction or MethodKind.AnonymousFunction &&
+            CSharpOperationSemantics.HasSynchronizedEntry(_context.Target) &&
             !_context.Target.IsStatic && _context.Target.ContainingType.IsValueType)
         { throw new RegionIncompleteException(); }
         if (TotalLoweringContext.IsIteratorGraph(graph))
@@ -764,6 +765,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         {
             var continuation = LowerRootConstructionInitializers(entry, graph.OriginalOperation);
             continuation = InitializeLeadingCall(graph.OriginalOperation, continuation);
+            PlanFieldInitialization(graph, continuation);
             _builder.Goto(continuation, structural, _blocks[graph.Blocks[0]]);
         }
         EmitAsyncEntry(_blocks[graph.Blocks[0]], graph.OriginalOperation);
@@ -1093,7 +1095,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             case IFlowCaptureOperation { Value: ILocalReferenceOperation { Local.RefKind: not RefKind.None } refLocal } refCapture
                 when _context.IsStoreTargetCapture(refCapture.Id) && _mergedCaptures?.Contains(refCapture.Id) != true &&
                     _expressions.ElementAliasLocals.ContainsKey(refLocal.Local):
-                _context.RecordRefLocalCapture(refCapture.Id, refLocal.Local);
+                _context.RecordRefLocalCapture(refCapture.Id, refLocal);
                 return block;
             case IFlowCaptureOperation { Value: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } thisCapture
                 when (_expressions.IsImplicitThis(thisCapture.Value) || _expressions.IsUnmodeledStructThis(thisCapture.Value)) &&
@@ -1275,11 +1277,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         };
     }
 
-    private ImmutableDictionary<ILocalSymbol, IOperation> ElementAliasLocals(ControlFlowGraph graph)
+    private ImmutableDictionary<ILocalSymbol, RoslynTotalExpressionLowerer.RefLocalBinding> ElementAliasLocals(ControlFlowGraph graph)
     {
         return _preserveSourceCall == null && _calls?.OpaqueCalls == true
             ? RoslynTotalExpressionLowerer.ElementAliasesOf(graph, _context, SpendRegion)
-            : ImmutableDictionary<ILocalSymbol, IOperation>.Empty.WithComparers(SymbolEqualityComparer.Default);
+            : ImmutableDictionary<ILocalSymbol, RoslynTotalExpressionLowerer.RefLocalBinding>.Empty.WithComparers(SymbolEqualityComparer.Default);
     }
 
     private bool HasUnsupportedRegion(ControlFlowRegion region)

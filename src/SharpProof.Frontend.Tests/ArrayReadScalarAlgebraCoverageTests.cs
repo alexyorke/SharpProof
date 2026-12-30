@@ -145,6 +145,68 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
         Assert.That(new IrInterpreter(subject.Factory).Evaluate(rule.Value).Value!.Boolean, Is.False);
     }
 
+    [TestCase("string Target(string[] words, long number) => words[number];")]
+    [TestCase("string Target(string[] words, long number) => words[number / 10];")]
+    [TestCase("string Target(string[] words, long number) => words[number % 10] + words[number / 10];")]
+    [TestCase("string Target(long number) => Words[number]; static readonly string[] Words = { \"one\", \"two\" };")]
+    public void LongStringArrayReadsLowerInOpaqueBodies(string source)
+    {
+        using var subject = TypedProgramSubject.Create(source);
+
+        var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
+    [TestCase(0L, false, null)]
+    [TestCase(-1L, false, IrExceptionKind.IndexOutOfRange)]
+    [TestCase(1L, false, IrExceptionKind.IndexOutOfRange)]
+    [TestCase(0L, true, IrExceptionKind.NullReference)]
+    [TestCase(-1L, true, IrExceptionKind.NullReference)]
+    [TestCase(4294967296L, false, IrExceptionKind.IndexOutOfRange)]
+    [TestCase(long.MinValue, false, IrExceptionKind.IndexOutOfRange)]
+    [TestCase(long.MaxValue, true, IrExceptionKind.NullReference)]
+    public void LongStringArrayReadsCheckBoundsBeforeNarrowing(long index, bool nullArray, IrExceptionKind? expected)
+    {
+        using var subject = TypedProgramSubject.Create("string Target(string[] words, long number) => words[number];");
+        var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var array = subject.Context.Parameters[0].Entry;
+        var position = subject.Context.Parameters[1].Entry;
+        var arrayType = subject.Factory.GetVariableInfo(array).Type;
+        var words = nullArray ? subject.Factory.CreateNullValue(arrayType)
+            : subject.Factory.CreateSequenceValue(arrayType, [subject.Factory.CreateStringValue("one")]);
+        var arguments = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty
+            .Add(array, words).Add(position, subject.Value(position, index));
+        foreach (var is32 in new[] { true, false })
+        {
+            var options = new IrProgramReplayOptions(request =>
+                subject.Factory.GetVariableInfo(request.Variable).Type == subject.Factory.BooleanType
+                    ? subject.Factory.CreateBooleanValue(is32)
+                    : subject.Factory.CreateStringValue("one"));
+            var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program, arguments, 1000, options);
+            var tooWide = index is < int.MinValue or > int.MaxValue;
+            var fault = is32 && tooWide ? IrExceptionKind.Overflow : expected;
+
+            Assert.That(replay.ConsumedApproximation, Is.EqualTo(tooWide || fault == null));
+            Assert.That(replay.Status, Is.EqualTo(fault == null ? IrProgramExecutionStatus.Returned : IrProgramExecutionStatus.Exception));
+            Assert.That(replay.Exception?.Kind, Is.EqualTo(fault));
+        }
+    }
+
+    [TestCase("void Target(string[] words, long index) { words[index] = \"x\"; }")]
+    [TestCase("void Target(string[] words, long index) { words[index] += \"x\"; }")]
+    [TestCase("void Target(string[] words, long index, bool choose) { words[index] = choose ? \"x\" : \"y\"; }")]
+    [TestCase("ref string Target(string[] words, long index) => ref words[index];")]
+    [TestCase("void Target(string[] words, long index) { Use(ref words[index]); } static void Use(ref string s) { }")]
+    public void LongStringArrayWritesAndAddressesRemainUnsupported(string source)
+    {
+        using var subject = TypedProgramSubject.Create(source);
+
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     [TestCase(0U, 1)]
     [TestCase(uint.MaxValue, 3)]
     [TestCase(uint.MaxValue, -2)]
