@@ -181,7 +181,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             CanUseOpaqueStructReceiver(method, instance, caller) &&
             (method.MethodKind == MethodKind.Ordinary ||
                 method.MethodKind == MethodKind.PropertyGet &&
-                !CSharpOperationSemantics.IsComputingFieldGetter(method) &&
+                (!method.ContainingType.IsRefLikeType || !CSharpOperationSemantics.IsComputingFieldGetter(method)) &&
                 method.Parameters.All(static p => p.RefKind == RefKind.None &&
                     p.Type is not ITypeParameterSymbol { AllowsRefLikeType: true }));
     }
