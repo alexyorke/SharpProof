@@ -164,20 +164,28 @@ jobs:
                   done
                   commit="$(git rev-parse HEAD)"
                   version="0.0.0-ci"
+                  # Pack concurrently: --no-build packs write distinct packages to $pkg_dir and only
+                  # read their own build outputs, unlike the builds above, whose project graphs overlap.
                   dotnet pack src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release --no-build \
                     -p:Version="$version" \
                     -p:RepositoryCommit="$commit" \
-                    -o "$pkg_dir"
+                    -o "$pkg_dir" &
+                  pack_attributes=$!
                   dotnet pack src/SharpProof.Verifier/SharpProof.Verifier.csproj -c Release --no-build \
                     -p:SharpProofPackageVersion="$version" \
                     -p:RepositoryCommit="$commit" \
                     -p:SharpProofNativeRoot="$native_root" \
                     -p:SharpProofNativeBrRoot="$br_root" \
-                    -o "$pkg_dir"
+                    -o "$pkg_dir" &
+                  pack_verifier=$!
                   dotnet pack src/SharpProof.Package/SharpProof.Package.csproj -c Release --no-build \
                     -p:SharpProofPackageVersion="$version" \
                     -p:RepositoryCommit="$commit" \
-                    -o "$pkg_dir"
+                    -o "$pkg_dir" &
+                  pack_package=$!
+                  wait "$pack_attributes"
+                  wait "$pack_verifier"
+                  wait "$pack_package"
                   # Keep the resource contract checks and publishing tests together in package-tests-other.
                   case "$LANE" in
                     package-tests-msbuild)
