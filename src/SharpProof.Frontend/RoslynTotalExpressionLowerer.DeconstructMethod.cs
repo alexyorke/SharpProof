@@ -30,14 +30,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var targets = ImmutableArray.CreateBuilder<IOperation>(tuple.Elements.Length);
         for (var index = 0; index < tuple.Elements.Length; index++)
         {
-            var element = tuple.Elements[index] is IDeclarationExpressionOperation declared ? declared.Expression : tuple.Elements[index];
             if (method.Parameters[index + first] is not { RefKind: RefKind.Out, Type: var type } ||
-                !CSharpOperationSemantics.IsValueDomain(type) ||
-                element is not IDiscardOperation &&
-                    !(element is ILocalReferenceOperation { Local: { RefKind: RefKind.None, IsFixed: false, HasConstantValue: false } } local &&
-                        SymbolEqualityComparer.Default.Equals(local.Type, type) && TryStorage(local, out _)))
+                !TryCollectLocalTupleTargets(tuple.Elements[index], type, targets, depth + 1))
             { return null; }
-            targets.Add(element);
         }
         var declaredHere = !method.DeclaringSyntaxReferences.IsEmpty;
         if (declaredHere
@@ -58,7 +53,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var dispatched = method.IsVirtual || method.IsAbstract || method.IsOverride || method.ContainingType.TypeKind == TypeKind.Interface;
         var call = EmitOpaqueCall(operation, method, values.MoveToImmutable(), block, null,
             (dispatched || declaredHere ? null : OpaqueEffects?.Invoke(method)) ?? IrOpaqueCallEffects.All);
-        StoreUnknownElements(targets.MoveToImmutable(), call.Continuation, byCall: true);
+        StoreUnknownElements(targets.ToImmutable(), call.Continuation, byCall: true);
         var result = _context.Temporary(_context.Type(operation.Type));
         _builder!.Havoc(call.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, result);
         return new(_factory.Variable(result), call.Continuation, FrontendSubsetClassification.Exact);
