@@ -549,15 +549,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return LowerBodyValue(conversion.Operand, block, depth + 1);
     }
 
-    private readonly struct TupleConversionEffects(bool allocates, bool mayOverflow, bool mayThrowInvalidCast,
-        bool mayThrowNullReference, bool mayThrowUnknown)
-    {
-        internal bool Allocates { get; } = allocates;
-        internal bool MayOverflow { get; } = mayOverflow;
-        internal bool MayThrowInvalidCast { get; } = mayThrowInvalidCast;
-        internal bool MayThrowNullReference { get; } = mayThrowNullReference;
-        internal bool MayThrowUnknown { get; } = mayThrowUnknown;
-    }
+    private readonly record struct TupleConversionEffect(IMethodSymbol? Operator = null, IrExceptionKind? Fault = null,
+        bool Allocates = false, ImmutableArray<TupleConversionEffect> IfPresent = default);
 
     private TotalBodyValue? LowerTupleConversion(IConversionOperation conversion, IrBlockId block, int depth)
     {
@@ -577,30 +570,42 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return UnknownStructValue(conversion, current);
     }
 
-    private IrBlockId ApplyTupleConversionEffects(IOperation operation, TupleConversionEffects effects, IrBlockId block)
+    private IrBlockId ApplyTupleConversionEffects(IOperation operation, ImmutableArray<TupleConversionEffect> effects, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (effects.Allocates)
-        { AllocationMayHappen(operation, block, "boxing"); }
-        if (effects.MayOverflow || effects.MayThrowInvalidCast || effects.MayThrowNullReference || effects.MayThrowUnknown)
+        foreach (var effect in effects)
         {
-            var faults = ImmutableArray.CreateBuilder<TotalThrow>();
-            if (effects.MayOverflow)
-            { faults.Add(new(IrExceptionKind.Overflow, Unknown(operation, block))); }
-            if (effects.MayThrowNullReference)
-            { faults.Add(new(IrExceptionKind.NullReference, Unknown(operation, block))); }
-            if (effects.MayThrowInvalidCast)
-            { faults.Add(new(IrExceptionKind.InvalidCast, Unknown(operation, block))); }
-            if (effects.MayThrowUnknown)
-            { faults.Add(new(IrExceptionKind.Unknown, Unknown(operation, block))); }
-            block = ApplyRule(operation, new TotalScalarRule(_factory.Boolean(true), faults.ToImmutable(),
-                FrontendSubsetClassification.Exact), block).Continuation;
+            if (effect.Operator is { } method)
+            {
+                // The tuple value is opaque. Use a fresh argument for the element while retaining the actual call.
+                var argument = Unknown(operation, block, _context.Type(method.Parameters[0].Type));
+                block = EmitOpaqueCall(operation, method, [argument], block, null, IrOpaqueCallEffects.All).Continuation;
+            }
+            else if (effect.Fault is { } fault)
+            { block = ApplyFaults(operation, [new(fault, Unknown(operation, block))], block); }
+            else if (effect.Allocates)
+            { AllocationMayHappen(operation, block, "boxing"); }
+            else
+            { block = ApplyOptionalTupleConversion(operation, effect.IfPresent, block); }
         }
         return block;
     }
 
+    private IrBlockId ApplyOptionalTupleConversion(IOperation operation, ImmutableArray<TupleConversionEffect> effects, IrBlockId block)
+    {
+        if (effects.IsEmpty)
+        { return block; }
+        var site = _context.Site(operation);
+        var present = _builder!.CreateBlock("tuple:present");
+        var join = _builder.CreateBlock("tuple:join");
+        _builder.Branch(block, site, Unknown(operation, block), present, join);
+        var converted = ApplyTupleConversionEffects(operation, effects, present);
+        _builder.Goto(converted, site, join);
+        return join;
+    }
+
     private bool TryClassifyTupleConversion(IConversionOperation conversion, ITypeSymbol source, ITypeSymbol target,
-        out TupleConversionEffects effects)
+        out ImmutableArray<TupleConversionEffect> effects)
     {
         effects = default;
         if (_context.Compilation is not Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation ||
@@ -609,12 +614,64 @@ internal sealed partial class RoslynTotalExpressionLowerer
             sourceElements.Length != targetElements.Length)
         { return false; }
 
-        var allocates = false;
-        var mayOverflow = false;
-        var mayThrowInvalidCast = false;
-        var mayThrowNullReference = false;
-        var mayThrowUnknown = false;
+        var steps = ImmutableArray.CreateBuilder<TupleConversionEffect>();
         bool? checkedContext = null;
+
+        void SkipWhenNull(int start)
+        {
+            if (start == steps.Count)
+            { return; }
+            var present = steps.Skip(start).ToImmutableArray();
+            steps.Count = start;
+            steps.Add(new(IfPresent: present));
+        }
+
+        bool CheckOperator(ITypeSymbol from, ITypeSymbol to, IMethodSymbol? method, int depth)
+        {
+            if (ShadowCallSkeleton || method is not
+                {
+                    MethodKind: MethodKind.Conversion, IsStatic: true, IsVirtual: false, IsAbstract: false,
+                    ReturnsByRef: false, ReturnsByRefReadonly: false, Parameters.Length: 1
+                } || method.Parameters[0].RefKind != RefKind.None || IsSharpProofApi(method.ContainingNamespace))
+            { return false; }
+            checkedContext ??= ConversionChecked(conversion);
+            if (checkedContext == null)
+            { return false; }
+            if (checkedContext == true && method.MetadataName == "op_Explicit")
+            {
+                var checkedOperators = method.ContainingType.GetMembers("op_CheckedExplicit").OfType<IMethodSymbol>();
+                method = checkedOperators.FirstOrDefault(candidate => candidate.Parameters.Length == 1 &&
+                    SymbolEqualityComparer.Default.Equals(candidate.Parameters[0].Type, method.Parameters[0].Type) &&
+                    SymbolEqualityComparer.Default.Equals(candidate.ReturnType, method.ReturnType)) ?? method;
+            }
+            if (!CanCallOpaqueUserOperator(method))
+            { return false; }
+            var parameter = method.Parameters[0].Type;
+            var result = method.ReturnType;
+            if (parameter.IsRefLikeType || result.IsRefLikeType || !CSharpOperationSemantics.IsValueDomain(parameter) ||
+                !CSharpOperationSemantics.IsValueDomain(result))
+            { return false; }
+
+            var start = steps.Count;
+            var underlying = CompilerIdentityBridge.GetNullableUnderlyingType(from);
+            var lifted = underlying != null && CompilerIdentityBridge.GetNullableUnderlyingType(parameter) == null;
+            var optional = lifted && (to.IsReferenceType || CompilerIdentityBridge.GetNullableUnderlyingType(to) != null);
+            if (lifted)
+            {
+                from = underlying!;
+                if (!optional)
+                { steps.Add(new(Fault: IrExceptionKind.Unknown)); }
+            }
+            if (!CanStandardConvert(compilation, from, parameter) || !CanStandardConvert(compilation, result, to) ||
+                !CheckElement(from, parameter, depth + 1))
+            { return false; }
+            steps.Add(new(Operator: method));
+            if (!CheckElement(result, to, depth + 1))
+            { return false; }
+            if (optional)
+            { SkipWhenNull(start); }
+            return true;
+        }
 
         bool CheckPairs(ImmutableArray<ITypeSymbol> fromElements, ImmutableArray<ITypeSymbol> toElements, int depth)
         {
@@ -631,6 +688,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
         bool CheckElement(ITypeSymbol from, ITypeSymbol to, int depth)
         {
+            if (depth > 32)
+            { return false; }
             if (SymbolEqualityComparer.Default.Equals(from, to))
             { return true; }
             if (CSharpOperationSemantics.TryGetFrameworkTupleElementTypes(from, out var nestedFrom) &&
@@ -645,7 +704,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 { return true; }
                 if (!from.IsRefLikeType && CSharpOperationSemantics.IsValueDomain(from))
                 {
-                    allocates = true;
+                    steps.Add(new(Allocates: true));
                     return true;
                 }
                 return false;
@@ -653,8 +712,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (from.TypeKind == TypeKind.Dynamic)
             { return false; }
             var standard = compilation.ClassifyConversion(from, to);
-            if (!standard.Exists || standard.IsUserDefined || standard.IsDynamic)
+            if (!standard.Exists || standard.IsDynamic)
             { return false; }
+            if (standard.IsUserDefined)
+            { return CheckOperator(from, to, standard.MethodSymbol, depth); }
             if (standard.IsIdentity)
             { return true; }
             if (standard.IsReference)
@@ -663,23 +724,23 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 { return true; }
                 if (AsksObject(null, from, to))
                 { return false; }
-                mayThrowInvalidCast = true;
+                steps.Add(new(Fault: IrExceptionKind.InvalidCast));
                 return true;
             }
             if (standard.IsBoxing)
             {
                 if (from.IsRefLikeType || !CSharpOperationSemantics.IsValueDomain(from))
                 { return false; }
-                allocates = true;
+                steps.Add(new(Allocates: true));
                 return true;
             }
             if (standard.IsUnboxing)
             {
                 if (to.IsRefLikeType || !CSharpOperationSemantics.IsValueDomain(to))
                 { return false; }
-                mayThrowInvalidCast = true;
                 if (CompilerIdentityBridge.GetNullableUnderlyingType(to) == null)
-                { mayThrowNullReference = true; }
+                { steps.Add(new(Fault: IrExceptionKind.NullReference)); }
+                steps.Add(new(Fault: IrExceptionKind.InvalidCast));
                 return true;
             }
             if (standard.IsNullable)
@@ -688,13 +749,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 var toUnderlying = CompilerIdentityBridge.GetNullableUnderlyingType(to);
                 if (fromUnderlying != null && toUnderlying == null)
                 {
-                    mayThrowUnknown = true;
+                    steps.Add(new(Fault: IrExceptionKind.Unknown));
                     return CheckElement(fromUnderlying, to, depth + 1);
                 }
                 if (fromUnderlying == null && toUnderlying != null)
                 { return CheckElement(from, toUnderlying, depth + 1); }
                 if (fromUnderlying != null && toUnderlying != null)
-                { return CheckElement(fromUnderlying, toUnderlying, depth + 1); }
+                {
+                    var start = steps.Count;
+                    if (!CheckElement(fromUnderlying, toUnderlying, depth + 1))
+                    { return false; }
+                    SkipWhenNull(start);
+                    return true;
+                }
                 return false;
             }
             if (standard.IsNumeric || standard.IsEnumeration)
@@ -705,7 +772,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 if (checkedContext is not { } isChecked)
                 { return false; }
                 if (CSharpOperationSemantics.ConversionMayOverflow(from, to, isChecked))
-                { mayOverflow = true; }
+                { steps.Add(new(Fault: IrExceptionKind.Overflow)); }
                 return true;
             }
             return false;
@@ -713,7 +780,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
         if (!CheckPairs(sourceElements, targetElements, 0))
         { return false; }
-        effects = new(allocates, mayOverflow, mayThrowInvalidCast, mayThrowNullReference, mayThrowUnknown);
+        effects = steps.ToImmutable();
         return true;
     }
 
