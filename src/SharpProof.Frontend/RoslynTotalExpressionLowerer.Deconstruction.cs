@@ -8,8 +8,21 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var targets = CSharpOperationSemantics.FrameworkDeconstruction(operation);
-        if (targets.IsDefault || targets.Any(target => target is not (IDiscardOperation or IArrayElementReferenceOperation or IFieldReferenceOperation or IPropertyReferenceOperation) && !TryStorage(target, out _)))
-        { return targets.IsDefault ? DeconstructCall(operation, block, depth) : null; }
+        if (targets.IsDefault)
+        {
+            if (operation.Value.Type is not { IsTupleType: true } tupleType)
+            { return DeconstructCall(operation, block, depth); }
+            // A foreach deconstruction declares fresh locals. General assignments can
+            // have aliasing, conversion and write-order effects that need separate handling.
+            if (operation.Syntax.Parent is not Microsoft.CodeAnalysis.CSharp.Syntax.ForEachVariableStatementSyntax)
+            { return null; }
+            var locals = ImmutableArray.CreateBuilder<IOperation>();
+            if (!TryCollectLocalTupleTargets(operation.Target, tupleType, locals, depth))
+            { return null; }
+            targets = locals.ToImmutable();
+        }
+        if (targets.Any(target => target is not (IDiscardOperation or IArrayElementReferenceOperation or IFieldReferenceOperation or IPropertyReferenceOperation) && !TryStorage(target, out _)))
+        { return null; }
         var hasParameters = targets.Any(static target => target is IParameterReferenceOperation);
         if (hasParameters)
         {
@@ -140,6 +153,33 @@ internal sealed partial class RoslynTotalExpressionLowerer
             IPropertyReferenceOperation property => property.Instance,
             _ => null
         };
+    }
+
+    private bool TryCollectLocalTupleTargets(IOperation target, ITypeSymbol type, ImmutableArray<IOperation>.Builder targets, int depth)
+    {
+        if (depth >= 256 || !CSharpOperationSemantics.IsValueDomain(type))
+        { return false; }
+        Spend?.Invoke();
+        if (target is IDeclarationExpressionOperation declaration)
+        { target = declaration.Expression; }
+        if (target is IDiscardOperation discard)
+        { return discard.Type == null || SymbolEqualityComparer.Default.Equals(discard.Type, type); }
+        if (target is ILocalReferenceOperation { Local: { RefKind: RefKind.None, IsFixed: false, HasConstantValue: false } } local &&
+            SymbolEqualityComparer.Default.Equals(local.Type, type) && TryStorage(local, out _))
+        {
+            targets.Add(local);
+            return true;
+        }
+        if (target is not ITupleOperation tuple ||
+            type is not INamedTypeSymbol { IsTupleType: true, TupleElements: { Length: >= 2 and <= 7 } elements } ||
+            !CSharpOperationSemantics.IsFrameworkTupleType(type) || tuple.Elements.Length != elements.Length)
+        { return false; }
+        for (var i = 0; i < elements.Length; i++)
+        {
+            if (!TryCollectLocalTupleTargets(tuple.Elements[i], elements[i].Type, targets, depth + 1))
+            { return false; }
+        }
+        return true;
     }
 
     private void StoreUnknownElements(ImmutableArray<IOperation> targets, IrBlockId block, bool byCall)
