@@ -871,7 +871,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             PlanFieldInitialization(graph, continuation);
             _builder.Goto(continuation, structural, _blocks[graph.Blocks[0]]);
         }
-        EmitAsyncEntry(_blocks[graph.Blocks[0]], graph.OriginalOperation);
+        _blocks[graph.Blocks[0]] = EmitAsyncEntry(_blocks[graph.Blocks[0]], graph.OriginalOperation);
         foreach (var source in selected)
         {
             var block = _blocks[source];
@@ -1060,6 +1060,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             }
             if (!unreachable && _asyncVoidCompletion is { } completion)
             { EmitAsyncCall(block, completion, AsyncVoidCompleteMember); }
+            if (!unreachable && _taskLikeCompletion is { } builderCompletion)
+            {
+                EmitTaskLikeExit(block, site, builderCompletion, "async-builder-result");
+                return;
+            }
             _builder.Return(block, site, value);
         }
         else
