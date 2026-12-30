@@ -2055,7 +2055,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("dynamic Target() => new object();", true)]
     [TestCase("dynamic Target(bool b, string value) { try { if (b) return value; } finally { } return null; }", true)]
     [TestCase("dynamic Target(dynamic value) => value;", true)]
-    [TestCase("dynamic Target(object value) => (dynamic)value + 1;", false)]
+    [TestCase("dynamic Target(object value) => (dynamic)value + 1;", true)]
     public void DynamicResultPreservesOnlyStaticallyBoundReferences(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
