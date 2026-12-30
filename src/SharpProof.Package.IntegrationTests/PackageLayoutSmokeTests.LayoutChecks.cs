@@ -454,7 +454,7 @@ public sealed partial class PackageLayoutSmokeTests
     [TestCase("SharpProof.Attributes/1.0.0-preview.2", true)]
     [TestCase("SharpProof.Compiler.Semantics/1.0.0-preview.2", true)]
     [TestCase("SharpProof.Frontend/1.0.0-preview.2", true)]
-    [TestCase("Microsoft.Z3/4.12.2", false)]
+    [TestCase("SharpProof.Z3/5.4.2", false)]
     [TestCase("SharpProof.CompilerArtifact/1.0.0-preview.2", false)]
     public void WorkerDependencyGuardChecksVersionedLibraryAndTargetKeys(string dependency, bool forbidden)
     {
