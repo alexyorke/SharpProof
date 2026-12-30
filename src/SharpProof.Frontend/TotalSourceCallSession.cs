@@ -921,6 +921,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 (!awaited || opaqueTask) && effectiveMethod.MethodKind == MethodKind.LocalFunction && IsAdmittedLocalAsync(effectiveMethod, allowPooling: awaited && opaqueTask) ||
                 unknownInitializer && TotalLoweringContext.IsAdmittedAsync(effectiveMethod.OriginalDefinition));
         var opaqueAwait = opaqueAsync && awaited;
+        var asyncLocalIterator = !contractOnly && !awaited && !detached && TotalLoweringContext.IsStaticLocalAsyncIterator(method);
         var asynchronous = (awaited || detached) && method.IsAsync && !contractOnly && TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition);
         detached = asynchronous && !awaited;
         awaited = asynchronous && awaited;
@@ -1049,7 +1050,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                      contractOnly && (unexpanded || unknownInitializer && method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet) &&
                          CanOmitStructReceiver(method, instance, caller))) ||
             !exactTarget && (method.IsVirtual || method.IsOverride) || method.IsAbstract ||
-            method.IsAsync && !asynchronous && !unknownInitializer && !opaqueAsync ||
+            method.IsAsync && !asynchronous && !unknownInitializer && !opaqueAsync && !asyncLocalIterator ||
             method.IsExtern && !nativeImport ||
             method.ReducedFrom != null || !(referenceCopy || projectedReferenceReturn) && (method.ReturnsByRef || method.ReturnsByRefReadonly) ||
             method.PartialDefinitionPart != null || method.PartialImplementationPart is { } implementation &&
@@ -1260,7 +1261,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         }
         else if (!TryCheckOwnBodyIterator(method, declaration, out iterator))
         { return false; }
-        if (opaqueAsync && method.ReturnType.TypeKind == TypeKind.Interface && !iterator ||
+        if ((asyncLocalIterator || opaqueAsync && method.ReturnType.TypeKind == TypeKind.Interface) && !iterator ||
             contractOnly && !unknownInitializer && !unexpanded && !IsActive(method) && !iterator &&
                 method.MethodKind != MethodKind.Constructor)
         { return false; }
