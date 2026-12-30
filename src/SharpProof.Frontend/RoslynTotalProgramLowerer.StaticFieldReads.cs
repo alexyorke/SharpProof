@@ -82,6 +82,10 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (IsEntryInput(operation))
             { continue; }
 
+            // A following argument can trigger initialization before the first
+            // property read. Keep argument evaluation in source order.
+            if (observations == null && operation is IInvocationOperation { Instance: null, TargetMethod.IsStatic: true } call)
+            { PlanPropertyArguments(call, entry); }
             if (SingleObservation(operation))
             { (observations ??= []).Add(operation); continue; }
             // In a left-associative chain, the first observation and the read
@@ -107,6 +111,54 @@ internal sealed partial class RoslynTotalProgramLowerer
             { _expressions.PlanFieldInitialization(read, observations, entry); }
             break;
         }
+    }
+
+    private void PlanPropertyArguments(IInvocationOperation call, IrBlockId entry)
+    {
+        IPropertyReferenceOperation? first = null;
+        foreach (var argument in call.Arguments)
+        {
+            if (argument.Parameter?.RefKind != RefKind.None || !argument.InConversion.IsIdentity)
+            { return; }
+            if (IsEntryInput(argument.Value))
+            { continue; }
+            if (argument.Value is not IPropertyReferenceOperation
+                {
+                    Property: { IsStatic: true, ContainingType.TypeKind: TypeKind.Class, RefKind: RefKind.None },
+                    Arguments.IsEmpty: true
+                } property)
+            { return; }
+            if (first == null)
+            {
+                if (property != _expressions.LeadingInitialization || !IsSinglePropertyObservation(property))
+                { return; }
+                first = property;
+                continue;
+            }
+            if (!SymbolEqualityComparer.Default.Equals(first.Property.ContainingType, property.Property.ContainingType))
+            { _expressions.PlanFieldInitialization(property, [first], entry); }
+            return;
+        }
+    }
+
+    private bool IsSinglePropertyObservation(IPropertyReferenceOperation property)
+    {
+        var owner = property.Property.ContainingType;
+        if (_calls == null || !_calls.CanTakeLeadingInitializer(owner) ||
+            SymbolEqualityComparer.Default.Equals(owner, _context.Target.ContainingType) ||
+            property.Property.GetMethod is not { DeclaringSyntaxReferences.Length: 1 } getter ||
+            !property.Property.GetAttributes().IsEmpty || !getter.GetAttributes().IsEmpty)
+        { return false; }
+        if (CSharpOperationSemantics.GetterField(property.Property,
+            admits: CSharpOperationSemantics.IsStaticFieldReadAfterInitialization) != null)
+        { return true; }
+
+        // A getter that can reach static storage on an unchecked owner must
+        // use the opaque call boundary. An inline body may observe the other
+        // initializer between its own reads.
+        return !_calls.HasNoTypeInitialization(owner) &&
+            !_calls.HasNoBeforeFieldInitStaticAccess(getter, getter.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken)) &&
+            _calls.HasNoPreconditions(_context, getter);
     }
 
     private bool SingleObservation(IOperation operation)

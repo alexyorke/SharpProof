@@ -116,6 +116,8 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); if (s.Length > 0) { return 1; } else { return 0; }", "s")]
     [TestCase("var s = n.ToString(); for (var i = 0; i < 2; i++) { if (s.Length > 0) { sink(() => s.Length); } } return 0;", "s")]
     [TestCase("var a = new int[1]; System.Func<int> f = () => { a = null; return 0; }; sink(f); return a.Length;", "a")]
+    [TestCase("ulong? start = null; sink(() => { start ??= 7UL; return 0; }); return start.HasValue ? 1 : 0;", "start")]
+    [TestCase("object result = null; sink(() => { result ??= new object(); return 0; }); return result == null ? 0 : 1;", "result")]
     [TestCase("object o = n; int One() => 1; System.Func<int> f = () => o.GetHashCode(); sink(f); return o.GetHashCode() + One();", "o")]
     [TestCase("object o = n; int Local(int y) => o == null ? y : 0; System.Func<int, int> f = Local; sink(() => f(1)); return o.GetHashCode();", "o,f")]
     public async Task AnEscapedDelegateForgetsCapturedReferences(string body, string expected)
@@ -277,6 +279,32 @@ public sealed class CapturedStorageLoweringTests
         Assert.That((await LowerAsync(body)).Lowered, Is.False);
     }
 
+    [TestCase("ulong?", "start")]
+    [TestCase("double?", "start / (double)timescale")]
+    public void AStoredCallbackCanInitializeACapturedNullableWhenParsing(string resultType, string result)
+    {
+        using var subject = TypedProgramSubject.Create(
+            resultType + " Target(byte[] data, uint timescale) { if (timescale == 0) return null; ulong? start = null; "
+                + "new Parser().FullBox(value => { start ??= value; }).Parse(data); return " + result + "; }",
+            "public sealed class Parser { System.Action<ulong> callback; "
+                + "public Parser FullBox(System.Action<ulong> action) { callback = action; return this; } "
+                + "public void Parse(byte[] data) => callback(data[0]); }"
+        );
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var start = subject.Context.Variables.Single(static binding => binding.Symbol.Name == "start").Variable;
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var writes = instructions.OfType<IrAssignInstruction>().Where(assign =>
+            assign.Target == start && assign.Value is IrVariableTerm source &&
+            subject.Factory.GetString(subject.Factory.GetVariableInfo(source.Variable).Name)
+                .StartsWith("reference-alias:", StringComparison.Ordinal));
+        var calls = instructions.OfType<IrCallInstruction>().Where(call =>
+            (IrOpaqueCallSite.Effects(subject.Factory, call.Operation) & IrOpaqueCallEffects.Writes) != 0);
+        Assert.That(calls, Is.Not.Empty);
+        Assert.That(writes.Select(static write => write.Operation), Is.SupersetOf(calls.Select(static call => call.Operation)));
+    }
+
     [TestCase(
         "var i = keys.FindIndex(other => value.CompareTo(other) == 0); if (i >= 0) return i; "
             + "i = keys.FindLastIndex(other => value.CompareTo(other) > 0); return keys.IndexOf(value, i + 1);"
@@ -302,6 +330,51 @@ public sealed class CapturedStorageLoweringTests
                     .StartsWith("reference-alias:", StringComparison.Ordinal));
         Assert.That(calls, Is.Not.Empty);
         Assert.That(writes.Select(static assign => assign.Operation), Is.SupersetOf(calls.Select(static call => call.Operation)));
+    }
+
+    [TestCase("source.Process(1); return last == null ? 0 : 1;")]
+    [TestCase("try { source.Process(1); } catch { return last == null ? 0 : 1; } return 0;")]
+    public void AStoredCallbackCanPassDistinctCapturedCellsByReference(string body)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(Source source) { System.Collections.Generic.Dictionary<ulong, long> last = null; ulong key = 0; "
+                + "source.Register(value => { if (value != key) Update(value, ref last, ref key); }); "
+                + body + " } "
+                + "static void Update(ulong value, ref System.Collections.Generic.Dictionary<ulong, long> cache, ref ulong previous) "
+                + "{ cache = new System.Collections.Generic.Dictionary<ulong, long>(); previous = value; }",
+            "public sealed class Source { System.Action<ulong> callback; "
+                + "public void Register(System.Action<ulong> f) => callback = f; public void Process(ulong value) => callback(value); }"
+        );
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Where(call => (IrOpaqueCallSite.Effects(subject.Factory, call.Operation) & IrOpaqueCallEffects.Writes) != 0).ToArray();
+        Assert.That(calls, Is.Not.Empty);
+        var targets = subject.Context.Variables.Where(binding => binding.Symbol.Name is "last" or "key")
+            .Select(static binding => binding.Variable).ToArray();
+        Assert.That(targets, Has.Length.EqualTo(2));
+        var invalidations = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrAssignInstruction>()
+            .Where(assign => assign.Value is IrVariableTerm source &&
+                subject.Factory.GetString(subject.Factory.GetVariableInfo(source.Variable).Name)
+                    .StartsWith("reference-alias:", StringComparison.Ordinal)).ToArray();
+        foreach (var call in calls)
+        {
+            Assert.That(invalidations.Where(assign => assign.Operation == call.Operation).Select(static assign => assign.Target),
+                Is.SupersetOf(targets));
+        }
+    }
+
+    [TestCase("Update(ref first, ref first)")]
+    [TestCase("Update(ref first, ref values[0])")]
+    public void ACallbackCannotPassAmbiguousReferencesToASourceHelper(string invocation)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(System.Action<System.Action> register, object[] values) { object first = null; "
+                + "register(() => " + invocation + "); return first == null ? 0 : 1; } "
+                + "static void Update(ref object left, ref object right) { left = right; }"
+        );
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
     }
 
     [Test]

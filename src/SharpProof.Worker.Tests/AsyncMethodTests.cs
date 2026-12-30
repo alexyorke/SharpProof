@@ -46,6 +46,12 @@ public sealed class AsyncMethodTests
         """;
 
     [TestCase("[EnforcePure] public static async Task<int> M(int x) { return x + 1; }")]
+    [TestCase(
+        "[EnforcePure, System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncTaskMethodBuilder<>))] public static async Task<int> M(int x) => await Inner.Next(x);"
+    )]
+    [TestCase(
+        "[EnforcePure] public static async Task<int> M(int x) { return await Read(x); [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncValueTaskMethodBuilder<>))] static async ValueTask<int> Read(int n) => n + 1; }"
+    )]
     [TestCase("[EnforcePure] public static async Task M() { }")]
     [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) { await Task.CompletedTask; return value; }")]
     [TestCase("[EnforcePure] public static async Task<dynamic> M(dynamic value) { await Task.CompletedTask; return value; }")]
@@ -98,6 +104,9 @@ public sealed class AsyncMethodTests
 
     [TestCase("[EnforcePure] public static async Task M() { Inner.S = 2; }")]
     [TestCase(
+        "[EnforcePure, System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncValueTaskMethodBuilder))] public static async ValueTask M() { Inner.S = 2; }"
+    )]
+    [TestCase(
         "[EnforcePure, System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder))] public static async ValueTask M() { Inner.S = 2; }"
     )]
     [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) { Inner.S = 2; return value; }")]
@@ -126,6 +135,8 @@ public sealed class AsyncMethodTests
     [TestCase(
         "[EnforcePure] public static async Task<dynamic> M(string text) { var json = System.Text.Json.JsonSerializer.Deserialize<dynamic>(text, options: null); return json; }"
     )]
+    [TestCase("[EnforcePure] public static async Task<dynamic> M(ValueTask<dynamic> t) => await t;")]
+    [TestCase("[DoesNotThrow] public static async Task<dynamic> M(Task<dynamic> t) => await t.ConfigureAwait(false);")]
     [TestCase("[EnforcePure] public static async Task<byte[][]> M(Task<byte[][]> t) => await t;")]
     [TestCase(
         "[EnforcePure] public static async Task<int> M(Task<byte[][]> t) { var local = await t; return local.Length; }"
@@ -447,6 +458,15 @@ public sealed class AsyncMethodTests
         );
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [TestCase("[EnforcePure] public static async Fixtures.Completion M() { }")]
+    [TestCase("[DoesNotThrow] public static async Fixtures.Completion M() { throw new System.Exception(); }")]
+    public async Task CompletionStructBuilderCallbacksKeepUnknownEffects(string member)
+    {
+        var types = "namespace Fixtures { " + TaskLikeCompletionStructFixture.Source + " }";
+        var result = await ResultAsync(member, requireTotal: true, additionalTypes: types);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [TestCase("[EnforcePure] public static async Work<int> M(int value) => value;")]

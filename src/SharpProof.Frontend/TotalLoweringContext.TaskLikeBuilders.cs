@@ -68,10 +68,15 @@ internal sealed partial class TotalLoweringContext
         } && receiver.Identifier.ValueText == parameter.Name;
     }
 
-    internal static bool IsCustomTaskLikeClass(IMethodSymbol method)
+    internal static bool IsCustomTaskLike(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return method.ReturnType.TypeKind == TypeKind.Class && TryGetTaskLikeCompletion(method, out _, out _);
+        // An empty completion token has no instance data to publish as a result.
+        return method.ReturnType is INamedTypeSymbol task &&
+            (task.TypeKind == TypeKind.Class ||
+                task is { TypeKind: TypeKind.Struct, Arity: 0, IsRefLikeType: false, DeclaringSyntaxReferences.IsEmpty: false } &&
+                !task.GetMembers().OfType<IFieldSymbol>().Any(static field => !field.IsStatic)) &&
+            TryGetTaskLikeCompletion(method, out _, out _);
     }
 
     internal static bool TryGetTaskLikeCompletion(IMethodSymbol method, out IPropertySymbol? taskProperty, out IMethodSymbol? result)

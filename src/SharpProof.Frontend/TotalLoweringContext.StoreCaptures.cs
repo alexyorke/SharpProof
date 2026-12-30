@@ -167,12 +167,25 @@ internal sealed partial class TotalLoweringContext
         }
     }
 
+    internal static RefKind? DynamicArgumentRefKind(IOperation operation, int index)
+    {
+        return operation switch
+        {
+            IDynamicInvocationOperation invocation => invocation.GetArgumentRefKind(index),
+            IDynamicObjectCreationOperation creation => creation.GetArgumentRefKind(index),
+            _ => null
+        };
+    }
+
     private static bool IsDynamicReferenceArgument(IOperation operation)
     {
-        if (operation.Parent is not IDynamicInvocationOperation invocation)
-        { return false; }
-        var index = invocation.Arguments.IndexOf(operation);
-        return index >= 0 && invocation.GetArgumentRefKind(index) is RefKind.Ref or RefKind.Out;
+        var index = operation.Parent switch
+        {
+            IDynamicInvocationOperation invocation => invocation.Arguments.IndexOf(operation),
+            IDynamicObjectCreationOperation creation => creation.Arguments.IndexOf(operation),
+            _ => -1
+        };
+        return index >= 0 && DynamicArgumentRefKind(operation.Parent!, index) is RefKind.Ref or RefKind.Out;
     }
 
     private static bool FollowsCapture(BasicBlock block, IFlowCaptureOperation copy, CaptureId id)

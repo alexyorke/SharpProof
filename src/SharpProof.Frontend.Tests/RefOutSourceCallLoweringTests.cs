@@ -172,6 +172,25 @@ public sealed class RefOutSourceCallLoweringTests
             }
         }
 
+        public class BeforeFieldInitReader
+        {
+            private static readonly int s_seed = System.Environment.ProcessorCount;
+            public bool TryRead(string text, out int value)
+            {
+                if (text == null) throw new System.ArgumentNullException(nameof(text));
+                value = s_seed;
+                return true;
+            }
+            public int Add(ref int value, int delta)
+            {
+                if (delta < 0) throw new System.ArgumentOutOfRangeException(nameof(delta));
+                value += s_seed + delta;
+                return value;
+            }
+            public int ReadIn(in int value) => value < 0 ? throw new System.ArgumentOutOfRangeException() : value + s_seed;
+            public virtual bool VirtualRead(string text, out int value) => TryRead(text, out value);
+        }
+
         public struct BeforeFieldInitStructParser
         {
             private static readonly int s_seed = System.Environment.ProcessorCount;
@@ -306,6 +325,41 @@ public sealed class RefOutSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.False);
     }
 
+    [TestCase("int n = x; return Copy(n, out n);")]
+    [TestCase("return this.Copy(in x, out x);")]
+    [TestCase("return other.Copy(output: out x, input: x);")]
+    [TestCase("return other.Copy(in x, out x, other = this);")]
+    public async Task InstanceReadOnlyAndWritableArgumentsMayShareStorage(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        var source = "public class Receiver { public int Parse(int x, Receiver other) { " + body + " } "
+            + "private int Copy(in int input, out int output, Receiver next = null) { output = 42; return input; } }";
+        var lowered = await LowerDeclaredMemberAsync(source, "Receiver", "Parse", TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(lowered.Program.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        var start = lowered.Program.Factory.GetOperationInfo(call.Operation).SourceSpan!.Start;
+        var writes = instructions.OfType<IrWriteInstruction>().Where(write =>
+            write.Region == IrWriteRegion.Local && lowered.Program.Factory.GetOperationInfo(write.Operation).SourceSpan?.Start == start);
+        Assert.That(writes, Has.Exactly(1).Items);
+    }
+
+    [TestCase("public int Parse(int x) => Copy(ref x, out x); private int Copy(ref int a, out int b) { b = a; return b; }")]
+    [TestCase("public int Parse(ref int x) => Copy(in x, out x); private int Copy(in int a, out int b) { b = 1; return a; }")]
+    [TestCase("public int Parse(int x) => Copy(in x, out x); protected virtual int Copy(in int a, out int b) { b = 1; return a; }")]
+    public async Task InstanceAliasingStillRequiresOneWritableLocalAndAnExactTarget(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var source = "public class Receiver { " + member + " }";
+        var lowered = await LowerDeclaredMemberAsync(source, "Receiver", "Parse", TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
     [TestCase("ModeledReadOnly", "Plus")]
     [TestCase("ModeledReadOnly", "SelfCombine")]
     [TestCase("ModeledMutable", "Reset")]
@@ -422,7 +476,17 @@ public sealed class RefOutSourceCallLoweringTests
     [TestCase("int Target(string s) { try { return BeforeFieldInitParser.TryParse(s, out var x) ? x : -1; } catch { return 0; } }", false)]
     [TestCase("bool Target(string s, out int x) => ExplicitEnclosing.Nested.TryParse(s, out x);", false)]
     [TestCase("bool Target(string s, out int x) => BeforeFieldInitParser.Guarded(s, out x);", false)]
-    public void LeadingBeforeFieldInitStaticRefOutCallsFollowSoundnessRules(string member, bool admitted)
+    [TestCase("bool Target(BeforeFieldInitReader r, string s, out int x) => r.TryRead(s, out x);", true)]
+    [TestCase("int Target(BeforeFieldInitReader r, string s) => r.TryRead(s, out var x) ? x : -1;", true)]
+    [TestCase("int Target(BeforeFieldInitReader r, int x) => r.Add(ref x, 1);", true)]
+    [TestCase("int Target(BeforeFieldInitReader r, int x) => r.ReadIn(in x);", true)]
+    [TestCase("int Target(BeforeFieldInitReader[] readers, int x) => readers[0].Add(ref x, 1);", false)]
+    [TestCase("int Target(BeforeFieldInitReader r, int[] values) => r.Add(ref values[0], 1);", false)]
+    [TestCase("int Target(BeforeFieldInitReader r, int x) => r.Add(ref x, System.Console.Read());", false)]
+    [TestCase("int Target(BeforeFieldInitReader r, int x) { try { return r.Add(ref x, 1); } catch { return 0; } }", false)]
+    [TestCase("int Target(BeforeFieldInitReader r, int x) { _ = System.Console.Read(); return r.Add(ref x, 1); }", false)]
+    [TestCase("bool Target(BeforeFieldInitReader r, string s, out int x) => r.VirtualRead(s, out x);", false)]
+    public void LeadingBeforeFieldInitRefOutCallsFollowSoundnessRules(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
 

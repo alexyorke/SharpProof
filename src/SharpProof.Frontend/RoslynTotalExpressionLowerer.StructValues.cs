@@ -274,11 +274,32 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
     }
 
-    private TotalBodyValue? UnmodeledStructFieldStore(IOperation operation, IrBlockId block, int depth)
+    private TotalBodyValue? StructFieldStore(IOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (operation is not ISimpleAssignmentOperation { IsRef: false, Target: IFieldReferenceOperation target } assignment ||
-            !IsFieldOfUnmodeledStruct(target, allowStructTupleElement: true) || Reject(operation, depth) != FrontendAbstention.None)
+        if (operation is not ISimpleAssignmentOperation { IsRef: false } assignment ||
+            (assignment.Target as IFieldReferenceOperation ?? _context.CapturedField(assignment.Target)) is not { } target ||
+            (!IsWritableStructField(target) && (assignment.Target != target || !IsFieldOfUnmodeledStruct(target, allowStructTupleElement: true))) ||
+            Reject(operation, depth) != FrontendAbstention.None)
+        { return null; }
+        if (AllowOpaqueCalls && _context.Target is { MethodKind: MethodKind.Ordinary, IsAsync: false, IsReadOnly: false } &&
+            target.Field.ContainingType is { IsGenericType: false, IsRefLikeType: false } &&
+            target.Field.Type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false, IsGenericType: false } &&
+            SymbolEqualityComparer.Default.Equals(target.Field.ContainingType, _context.Target.ContainingType) &&
+            (IsUnmodeledStructThis(target.Instance) || IsImplicitThis(target.Instance) && _context.Receiver != null && !_context.CopiesReceiver) &&
+            RootBody?.Invoke() == true && CSharpOperationSemantics.HasIndependentFieldStorage(target.Field))
+        {
+            // The caller owns this location. A modeled receiver is a value snapshot, so mutating
+            // its slots would also change copies. Record the write after evaluating the value.
+            var value = LowerBodyValue(assignment.Value, block, depth + 1);
+            if (!value.Classification.IsExact)
+            { return value; }
+            if (assignment.Parent is not IExpressionStatementOperation)
+            { value = Pin(assignment.Value, value); }
+            WriteFieldEffect(value.Continuation, _context.Site(operation), ImplicitReceiver(target.Instance));
+            return value;
+        }
+        if (assignment.Target != target || !CSharpOperationSemantics.IsUnmodeledStruct(target.Field.ContainingType))
         { return null; }
         var holder = target.Instance;
         while (holder is IFieldReferenceOperation nested && IsFieldOfUnmodeledStruct(nested))
@@ -323,18 +344,21 @@ internal sealed partial class RoslynTotalExpressionLowerer
     }
 
     private static bool IsFieldOfUnmodeledStruct(IFieldReferenceOperation reference, bool allowStructTupleElement = false)
+    { return IsWritableStructField(reference, allowStructTupleElement) && CSharpOperationSemantics.IsUnmodeledStruct(reference.Field.ContainingType); }
+
+    private static bool IsWritableStructField(IFieldReferenceOperation reference, bool allowStructTupleElement = false)
     {
         return reference is
         {
             Instance: not null,
             Field:
             {
-                IsStatic: false, IsReadOnly: false, IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None
+                IsStatic: false, IsReadOnly: false, IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None,
+                ContainingType.TypeKind: TypeKind.Struct
             }
-        } && CSharpOperationSemantics.IsUnmodeledStruct(reference.Field.ContainingType) &&
-            (!reference.Field.ContainingType.IsTupleType ||
-                allowStructTupleElement && CSharpOperationSemantics.IsFrameworkTupleType(reference.Field.ContainingType) &&
-                reference.Field.Type.TypeKind == TypeKind.Struct && CSharpOperationSemantics.IsOpaqueDomain(reference.Field.Type));
+        } && (!reference.Field.ContainingType.IsTupleType ||
+            allowStructTupleElement && CSharpOperationSemantics.IsFrameworkTupleType(reference.Field.ContainingType) &&
+            reference.Field.Type.TypeKind == TypeKind.Struct && CSharpOperationSemantics.IsOpaqueDomain(reference.Field.Type));
     }
 
     private bool CanReplaceStructField(INamedTypeSymbol type)

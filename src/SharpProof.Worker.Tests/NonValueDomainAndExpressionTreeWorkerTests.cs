@@ -32,6 +32,16 @@ public sealed class NonValueDomainAndExpressionTreeWorkerTests
         "Proven"
     )]
     [TestCase(
+        "static T[][] Copy<T>(T[][] rows) => new T[][] { rows[0] }; " +
+        "[DoesNotThrow] public static int M() => Copy(new int[0][]).Length;",
+        "Refuted"
+    )]
+    [TestCase(
+        "static T[][] Copy<T>(T[][] rows) => new T[][] { rows[0] }; " +
+        "[DoesNotThrow] public static int M(int[][] rows) { Contract.Requires(rows != null && rows.Length > 0); return Copy(rows).Length; }",
+        "Proven"
+    )]
+    [TestCase(
         "static int Count(int[][] rows = null) => rows == null ? 0 : rows.Length; " +
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); return Count(); }",
         "Proven"
