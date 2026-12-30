@@ -132,7 +132,7 @@ public sealed class CapturedStoreReceiverLoweringTests
         "void Target(System.Collections.Generic.Dictionary<K, K> d, K j, bool x) { d[BeforeFieldInitHeld.I] = x ? j : null; }",
         false
     )]
-    [TestCase("void Target(K k, bool x) { k.Q += x ? 1 : 2; }", false)]
+    [TestCase("void Target(K k, bool x) { k.Q += x ? 1 : 2; }", true)]
     public void AReceiverOfABranchingStoreLowersOnlyWhenItHoldsAReference(
         string member, bool admitted, bool leadingInitialization = false)
     {
