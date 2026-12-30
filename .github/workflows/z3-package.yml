@@ -1,0 +1,105 @@
+name: Z3 package
+
+# Builds SharpProof.Z3 from eng/z3-package/package.json. Start it by hand after
+# changing the Z3 version there; nothing is published.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  library:
+    name: Build ${{ matrix.rid }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      matrix:
+        rid: [linux-arm64, linux-musl-x64, linux-musl-arm64, win-x64, win-arm64, win-x86, freebsd-x64, freebsd-arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the library
+        run: >
+          docker run --rm -v "$PWD:/workspace:ro" -v "$RUNNER_TEMP/output:/output"
+          mcr.microsoft.com/dotnet/sdk:10.0.405-noble@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd
+          bash /workspace/eng/z3-package/build.sh ${{ matrix.rid }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: z3-${{ matrix.rid }}
+          path: |
+            ${{ runner.temp }}/output/licenses/
+            ${{ runner.temp }}/output/${{ matrix.rid }}/libz3.*
+          if-no-files-found: error
+
+  pack:
+    needs: library
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: z3-*
+          path: input
+          merge-multiple: true
+      - name: Add Z3's own libraries and pack
+        run: |
+          python3 eng/z3-package/official.py input
+          python3 eng/z3-package/pack.py "$(jq -r .version eng/z3-package/package.json)" input package | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SharpProof.Z3
+          path: package/*.nupkg
+          if-no-files-found: error
+
+  # FreeBSD has no GitHub runner.
+  try:
+    name: Try ${{ matrix.rid }}
+    needs: pack
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-x64, os: ubuntu-latest }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm }
+          - { rid: linux-musl-x64, os: ubuntu-latest }
+          - { rid: linux-musl-arm64, os: ubuntu-24.04-arm }
+          - { rid: win-x64, os: windows-latest }
+          - { rid: win-arm64, os: windows-11-arm }
+          - { rid: win-x86, os: windows-latest, arch: x86 }
+          - { rid: osx-arm64, os: macos-26 }
+          - { rid: osx-x64, os: macos-26-intel }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: ${{ !contains(matrix.rid, 'musl') }}
+        with:
+          architecture: ${{ matrix.arch }}
+          dotnet-version: 10.0.405
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: SharpProof.Z3
+          path: feed
+      - name: Prove one fact and find one counterexample
+        run: |
+          # Outside the repository, so its build settings don't apply.
+          cp -R eng/z3-package/try "$RUNNER_TEMP/try"
+          mv feed "$RUNNER_TEMP/try/feed"
+          cd "$RUNNER_TEMP/try"
+          set -o pipefail
+          if [[ "${{ matrix.rid }}" = *musl* ]]; then
+            docker run --rm -v "$PWD:/try" -w /try mcr.microsoft.com/dotnet/sdk:10.0.405-alpine3.24 dotnet run -c Release | tee result.txt
+          else
+            dotnet run -c Release | tee result.txt
+          fi
+          grep -F "${{ matrix.rid }} | Z3 " result.txt

@@ -1,0 +1,20 @@
+{
+  "version": "5.4.2",
+  "url": "https://github.com/alexyorke/SharpProof/releases/download/z3-5.4.2/SharpProof.Z3.5.4.2.nupkg",
+  "sha256": "",
+  "sources": {
+    "code": {
+      "url": "https://github.com/Z3Prover/z3/archive/z3-5.4.2.tar.gz",
+      "sha256": "3b9192890bf758a46744061bb05222112b21d61c97c7966f31451d6c4c4c7c71",
+      "commit": "5ee7c01cfb9cf7d8e9015f68ea8f2562741c14e7"
+    },
+    "linuxX64": {
+      "url": "https://files.pythonhosted.org/packages/cd/7d/3fbe47f7422416afafb489ac2473f75c1acf9bcfc48376a446345255caeb/z3_solver-5.4.2.0-py3-none-manylinux_2_27_x86_64.whl",
+      "sha256": "67f73676d9989378e7375a6e27229a57da17d6da3bf950cd7844c79224c185a7"
+    },
+    "managedAndMacOS": {
+      "url": "https://github.com/Z3Prover/z3/releases/download/z3-5.4.2/Microsoft.Z3.5.4.2.nupkg",
+      "sha256": "44c38398e22be0d554b865e71442651a9b9daeff3928a36363a08dc91dec63cd"
+    }
+  }
+}
