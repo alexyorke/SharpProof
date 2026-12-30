@@ -9,12 +9,15 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class QuotedLambdaBodyTests
 {
-    [Test]
-    public async Task NestedQuotesBindEachEnclosingInputAtTheRightInvocation()
+    [TestCase("x * 100 + y * 10 + offset / y")]
+    [TestCase("Evaluate(x, offset, y)")]
+    public async Task NestedQuotesBindEachEnclosingInputAtTheRightInvocation(string projection)
     {
+        ArgumentNullException.ThrowIfNull(projection);
         using var subject = TypedProgramSubject.Create(
             "System.Linq.Expressions.Expression<System.Func<int, System.Linq.Expressions.Expression<System.Func<int, int>>>> " +
-            "Target(int offset) => x => y => x * 100 + y * 10 + offset / y;"
+            "Target(int offset) => x => y => " + projection + "; " +
+            "static int Evaluate(int x, int offset, int y) => x * 100 + y * 10 + offset / y;"
         );
         var token = TestContext.CurrentContext.CancellationToken;
         var tree = subject.Compilation.SyntaxTrees.Single();
@@ -22,6 +25,8 @@ public sealed class QuotedLambdaBodyTests
         var lambdas = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().ToArray();
         var owner = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
         Assert.That(owner.IsExact, Is.True, owner.Classification.Abstention.ToString());
+        Assert.That(owner.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrThrowInstruction>()
+            .Any(fault => fault.ExceptionKind == IrExceptionKind.DivideByZero), Is.False);
         var outer = Lower(lambdas[0], out var outerContext);
         Assert.That(outerContext.CaptureInputs.Length, Is.EqualTo(1));
         var construction = outer.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>()
@@ -324,11 +329,16 @@ public sealed class QuotedLambdaBodyTests
     [TestCase("row => row.Change")]
     [TestCase("row => row.Number + captured")]
     [TestCase("row => row.Refresh()")]
+    [TestCase("row => row.WrappedRefresh()")]
+    [TestCase("row => row.VirtualRead()")]
+    [TestCase("row => row.RecursiveRead()")]
     public async Task EffectfulOrCapturedSelectorsStayUnavailable(string selector)
     {
         using var subject = TypedProgramSubject.Create(
             "System.Linq.Expressions.Expression<System.Func<Row, int>> Target(int captured) => " + selector + ";",
-            "public class Row { public int Number; public int Change => Number++; public int Refresh() => Number++; }"
+            "public class Row { public int Number; public int Change => Number++; public int Refresh() => Number++; " +
+            "public int WrappedRefresh() => Refresh(); public virtual int VirtualRead() => Number; " +
+            "public int RecursiveRead() => RecursiveRead(); }"
         );
         var token = TestContext.CurrentContext.CancellationToken;
         var tree = subject.Compilation.SyntaxTrees.Single();
