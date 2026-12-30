@@ -3539,6 +3539,30 @@ public sealed partial class BlockerCensusTests
         "public static class Cache<T> { static readonly int Seed = System.Console.Read(); public static int Read<U>() => Seed; } public class C { private int _result; public void M(C other) { other._result = Cache<int>.Read<string>(); } }",
         "UnsupportedOperationKind: call source class static generic [type-initializer]"
     )]
+    [TestCase(
+        "public class Outer { static readonly int Seed = System.Console.Read(); static int Header(int n) => Seed + n; public class Segment { public static int M(int n) => Header(n); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public class Outer { static readonly int Seed = System.Console.Read(); static int Header(int n) => n + Seed; public class Segment { public static int M(int n) => Header(n) + Header(n); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public class Outer { static readonly int Seed = System.Console.Read(); static int Header(int n) => Seed + n; public class Segment { public static int M(int[] data) => data[0] + Header(1); } }",
+        "UnsupportedOperationKind: call source class static [type-initializer] [same-type]"
+    )]
+    [TestCase(
+        "public class Outer { static readonly int Seed = System.Console.Read(); static int Header(int n) => n == 0 ? 0 : Header(n - 1); public class Segment { public static int M(int n) => Header(n); } }",
+        "UnsupportedOperationKind: call source class static [type-initializer] [same-type]"
+    )]
+    [TestCase(
+        "public static class Outer { static readonly int Seed = System.Console.Read(); static int Header(int n) => Seed + n; extension(int value) { public int M() => Header(value); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class Outer { static readonly int Seed = System.Console.Read(); extension(int value) { public int Header(int n) => Seed + n; public int M() => Header(value, 1); } }",
+        "(lowers exactly)"
+    )]
     public void TypeInitializerCallsFollowLeadingConstructorAndAdmissionRules(string source, string expected)
     {
         ArgumentNullException.ThrowIfNull(source);
