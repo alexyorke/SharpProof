@@ -284,6 +284,53 @@ public sealed class TypedReferenceProgramLoweringTests
         );
     }
 
+    public static IEnumerable<TestCaseData> RefReassignmentCases()
+    {
+        yield return Case(
+            "int Target(int[] a, int[] b, int i) { ref int r = ref a[0]; r++; r = ref b[i++]; b = a; r += 2; return a[0] * 100 + r * 10 + i; }",
+            [new[] { 1 }, new[] { 4, 5 }, 1],
+            272
+        );
+        yield return Case(
+            "int Target(int[] a) { ref int r = ref a[0]; r = ref a[r]; r = 7; return a[0] * 10 + a[1]; }",
+            [new[] { 1, 5 }],
+            17
+        );
+        const string branch = "int Target(int[] a, bool flag) { ref int r = ref a[0]; if (flag) { r = ref a[1]; return r; } return r; }";
+        yield return Case(branch, [new[] { 2, 5 }, false], 2);
+        yield return Case(branch, [new[] { 2, 5 }, true], 5);
+        yield return Case(
+            "int Target(int[] a, int n) { ref int r = ref a[0]; while (n-- > 0) { r = ref a[1]; r++; } return a[1]; }",
+            [new[] { 1, 3 }, 2],
+            5
+        );
+        yield return Case(
+            "int Target(int x, int y) { ref int r = ref x; r++; r = ref y; r = 7; return x * 10 + y; }",
+            [2, 4],
+            37
+        );
+        yield return Case(
+            "int Target(int x, Box box) { ref int r = ref x; r = ref box.Count; return 0; } public class Box { public int Count; }",
+            [2, null!],
+            typeof(NullReferenceException)
+        );
+        yield return Case(
+            "int Target(int[] a, bool flag) { ref int r = ref a[0]; r = ref a[1]; r = flag ? 4 : 6; return a[0] * 10 + a[1]; }",
+            [new[] { 1, 2 }, true],
+            14
+        );
+        const string unused = "int Target(int[] a, int[] b) { ref int r = ref a[0]; r = ref b[1]; return 0; }";
+        yield return Case(unused, [Array.Empty<int>(), null!], typeof(IndexOutOfRangeException));
+        yield return Case(unused, [new[] { 1 }, null!], typeof(NullReferenceException));
+        yield return Case(unused, [new[] { 1 }, new[] { 2 }], typeof(IndexOutOfRangeException));
+    }
+
+    [TestCaseSource(nameof(RefReassignmentCases))]
+    public void RefReassignmentMatchesCompiledExecution(string members, ImmutableArray<object> arguments, object expected)
+    {
+        AssertArrayExecution(members, arguments, expected, opaqueCalls: true);
+    }
+
     public static IEnumerable<TestCaseData> ArrayReadCases()
     {
         var sampleArray = new[] { 42 };
@@ -385,12 +432,6 @@ public sealed class TypedReferenceProgramLoweringTests
         ArgumentNullException.ThrowIfNull(expected);
         ArgumentNullException.ThrowIfNull(members);
         using var subject = TypedProgramSubject.Create(members);
-        var actual = subject.Invoke(arguments);
-        Assert.That(
-            expected is Type exceptionType ? actual?.GetType() == exceptionType : Equals(actual, expected),
-            Is.True,
-            "Compiled result type: " + actual?.GetType().FullName
-        );
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: opaqueCalls);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         var aliases = ImmutableDictionary.CreateBuilder<IrTypeId, ImmutableDictionary<object, IrValue>.Builder>();
@@ -399,6 +440,13 @@ public sealed class TypedReferenceProgramLoweringTests
             binding => binding.Entry,
             binding =>
                 Value(subject.Factory, subject.Factory.GetVariableInfo(binding.Entry).Type, arguments[binding.Parameter.Ordinal], aliases)
+        );
+        // Snapshot the inputs before the compiled method can mutate an array.
+        var actual = subject.Invoke(arguments);
+        Assert.That(
+            expected is Type exceptionType ? actual?.GetType() == exceptionType : Equals(actual, expected),
+            Is.True,
+            "Compiled result type: " + actual?.GetType().FullName
         );
         var replay = new IrProgramInterpreter(subject.Factory).Execute(lowered.Program, inputs);
         Assert.That(replay.ConsumedApproximation, Is.False);
