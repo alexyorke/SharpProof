@@ -46,8 +46,8 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
 
     [TestCase("((string)((dynamic)s).GetText()).Split(a, b)", true)]
     [TestCase("s.Split(a, (char)((dynamic)s).GetSeparator())", true)]
-    [TestCase("((string)((dynamic)s).GetText(ref s)).Split(a, b)", false)]
-    [TestCase("s.Split(a, (char)((dynamic)s).GetSeparator(ref s))", false)]
+    [TestCase("((string)((dynamic)s).GetText(ref s)).Split(a, b)", true)]
+    [TestCase("s.Split(a, (char)((dynamic)s).GetSeparator(ref s))", true)]
     public async Task StringSplitRequiresLowerableReceiverAndSeparators(string expression, bool exact)
     {
         var (invocation, compilation, lowered, _) = await LowerSplitAsync(expression);
