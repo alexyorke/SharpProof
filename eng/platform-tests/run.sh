@@ -77,13 +77,15 @@ for folder in src/*/bin tests/*/bin; do
   [[ -d "$folder/Release" ]] || continue
   rm -rf "$folder/tools"
   cp -R "$folder/Release" "$folder/tools"
-  # Child processes load Z3 as well, so give them the package layout too. Not on
-  # Windows, where SharpProof rejects links.
-  if [[ -f "$folder/tools/net10.0/SharpProof.Worker.dll" && -z "$(command -v cygpath)" ]]; then
-    mv "$folder/tools/net10.0" "$folder/tools/net10"
-    ln -s net10 "$folder/tools/net10.0"
+  # Child processes load Z3 as well, so give them the package layout too.
+  if [[ -f "$folder/tools/net10.0/SharpProof.Worker.dll" ]]; then
+    # Windows accepts the folder name as it is, and SharpProof rejects links there.
+    if [[ -z "$(command -v cygpath)" ]]; then
+      mv "$folder/tools/net10.0" "$folder/tools/net10"
+      ln -s net10 "$folder/tools/net10.0"
+    fi
     cp -R "$work/package/tools/native" "$work/package/tools/shared" "$folder/tools/"
-    cp "$folder/tools/shared/worker/Microsoft.Z3.dll" "$folder/tools/net10/"
+    cp "$folder/tools/shared/worker/Microsoft.Z3.dll" "$folder/tools/net10.0/"
   fi
 done
 run_from_package_layout tests/SharpProof.Gates.Tests
