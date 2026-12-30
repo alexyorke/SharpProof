@@ -70,6 +70,14 @@ public sealed class DictionaryStateOracleTests
         Compare("var data = new System.Collections.Generic.Dictionary<" + key + ", decimal>(3); return data.Count;", true);
     }
 
+    [TestCase("var data = new System.Collections.Generic.Dictionary<int, int>(); data[1] = 7; int i = 1; int r = data[i++] += i++ == 2 ? (data[1] = 10) : 1; return r * 1000 + data[1] * 10 + i;")]
+    [TestCase("var data = new System.Collections.Generic.Dictionary<int, long>(); data[1] = 4294967296L; data[1] += 1; return data[1] == 4294967297L && data.Count == 1 ? 1 : 0;")]
+    public void CompoundIndexerStoresAgreeWithCompiledClr(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        Compare(body);
+    }
+
     [Test]
     public void CapacityArgumentSideEffectPrecedesFreshState()
     {
