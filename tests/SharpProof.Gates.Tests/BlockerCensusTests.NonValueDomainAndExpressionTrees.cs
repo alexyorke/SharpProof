@@ -141,6 +141,23 @@ public sealed partial class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { expected }), string.Join(", ", labels));
     }
 
+    [TestCase("value ?? this")]
+    [TestCase("value != null ? value : this")]
+    [TestCase("value ?? (value != null ? value : this)")]
+    public void QuotedSourceCallsBindTheEnclosingInstanceAsAReceiverAlternative(string receiver)
+    {
+        ArgumentNullException.ThrowIfNull(receiver);
+        var (compilation, declaration) = Compile(
+            "using System; using System.Linq.Expressions; public class C { int count; int Read(int x) => x + count; " +
+            "public Expression<Func<C, int>> M() => value => (" + receiver + ").Read(3); }"
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var lambda = declaration.DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, token);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(", ", labels));
+    }
+
     [TestCase("x => Read(x)")]
     [TestCase("x => this.Read(x)")]
     public void QuotedSourceCallsCaptureTheEnclosingReceiver(string projection)
