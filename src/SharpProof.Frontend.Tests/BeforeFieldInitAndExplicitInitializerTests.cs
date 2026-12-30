@@ -477,6 +477,58 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         }
     }
 
+    [TestCase("int Target(int? value) { if (value.HasValue) return Local(value.Value); return Lookup.Read(); }", true)]
+    [TestCase("int Target(System.DateTime? input) { if (input.HasValue) return Local(input.Value); return Lookup.Get().Read(); }", true)]
+    [TestCase("int Target(int? value) => value.HasValue ? value.Value : Lookup.Read();", false)]
+    [TestCase("int Target(int? value) => value.HasValue ? Lookup.Read() : 0;", false)]
+    [TestCase("int Target(int? value, int[] data) { _ = data[0]; if (value.HasValue) return Local(value.Value); return Lookup.Read(); }", false)]
+    [TestCase("int Target(int? value, int[] data) { if (value.HasValue) return Local(data[0]); return Lookup.Read(); }", false)]
+    [TestCase("int Target(int?[] values) { if (values[0].HasValue) return Local(values[0].Value); return Lookup.Read(); }", false)]
+    [TestCase("int Target(Box box) { if (box.Value.HasValue) return Local(box.Value.Value); return Lookup.Read(); }", false)]
+    [TestCase("int Target(Fake value) { if (value.HasValue) return Local(1); return Lookup.Read(); }", false)]
+    [TestCase("int Target(int? value) { if (value.HasValue) _ = Lookup.Read(); return Lookup.Read(); }", false)]
+    [TestCase("int Target(int? value) { try { return value.HasValue ? 0 : Lookup.Read(); } catch { return 0; } }", false)]
+    [TestCase("int Target(int? value, int[] data) => value.HasValue ? 0 : Lookup.With(data[0]);", false)]
+    public void StaticCallsAfterNullableGuardsRetainInitializerEffects(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        const string declarations = """
+            public class Box { public int? Value; }
+            public class Fake { public bool HasValue => System.Console.Read() > 0; }
+            public interface IReader { int Read(); }
+            public class Reader : IReader { public int Read() => 0; }
+            public static class Lookup
+            {
+                private static readonly int Seed = System.Console.Read();
+                public static int Read() => Seed;
+                public static int With(int x) => Seed + x;
+                public static IReader Get() => Seed == 0 ? null : new Reader();
+            }
+            """;
+
+        using var subject = TypedProgramSubject.Create(
+            member + " static int Local(int x) => x; static int Local(System.DateTime x) => 1;",
+            declarations, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+            var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+            var initializer = calls.Single(instruction =>
+                subject.Factory.GetString(subject.Factory.GetMemberInfo(instruction.Member).Name).Contains("Lookup", StringComparison.Ordinal) &&
+                subject.Factory.GetOperationInfo(instruction.Operation).SourceSpan is { } span &&
+                subject.Source.Substring(span.Start, span.Length).EndsWith(".HasValue", StringComparison.Ordinal));
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, initializer.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            var selectedCalls = calls.Where(instruction => subject.Factory.GetOperationInfo(instruction.Operation).SourceSpan is { } span &&
+                subject.Source.Substring(span.Start, span.Length) is "Lookup.Read()" or "Lookup.Get()").ToArray();
+            Assert.That(selectedCalls, Is.Not.Empty);
+            Assert.That(selectedCalls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+        }
+    }
+
     [TestCase("int Target(Parser p) { System.ArgumentNullException.ThrowIfNull(p); return p.Value; }", true)]
     [TestCase("int Target(Parser p) { System.ArgumentNullException.ThrowIfNull(p); return p.Cached.GetHashCode(); }", true)]
     [TestCase("int Target(Parser p, string text) { System.ArgumentNullException.ThrowIfNull(text); System.ArgumentNullException.ThrowIfNull(p); return p.Cached.GetHashCode(); }", true)]
