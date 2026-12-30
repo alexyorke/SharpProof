@@ -830,6 +830,9 @@ internal static partial class CSharpOperationSemantics
             IConversionOperation { ConstantValue: { HasValue: true, Value: null } } => true,
             IConversionOperation { OperatorMethod: null, IsTryCast: false } conversion =>
                 IsAdmittedExtensionReceiver(conversion.Operand, depth + 1),
+            IConditionalOperation { IsRef: false, WhenFalse: { } whenFalse } conditional =>
+                IsAdmittedExtensionReceiver(conditional.WhenTrue, depth + 1) &&
+                IsAdmittedExtensionReceiver(whenFalse, depth + 1),
             ICoalesceOperation coalesce => IsReferenceDomain(coalesce.Value.Type) &&
                 IsReferenceDomain(coalesce.WhenNull.Type) &&
                 IsAdmittedExtensionReceiver(coalesce.Value, depth + 1) &&
