@@ -1677,7 +1677,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                     copyResult: copyResult, projectReferenceReturn: projectReferenceReturn,
                     sharedReferences: opaqueConstructor && !unknownConstructorReads ? default : sharedArguments, awaited: awaited,
                     detached: detached, opaqueTask: opaqueTask, chainedConstructor: constructedReceiver != null && invocation is IInvocationOperation,
-                    initializedOwner: _initializedCallOwner,
+                    initializedOwner: _initializedCallOwner ?? _expressions.InitializedAtEntry,
                     staticFreeConstruction: invocation is IObjectCreationOperation allocation &&
                         allocation.Arguments.All(static argument => argument.Parameter?.RefKind == RefKind.None && IsEntryInput(argument.Value))) &&
                 !(_expressions.AllowOpaqueCalls && writeBack == null && (
