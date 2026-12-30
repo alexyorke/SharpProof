@@ -176,6 +176,51 @@ public sealed class StaticFieldLoweringTests
         Assert.That(effects.OfType<IrWriteInstruction>().Select(static write => write.Region), Is.All.EqualTo(IrWriteRegion.Static));
     }
 
+    [Test]
+    public void CallbackBeforeReadingFactoryAllocatedStaticFieldKeepsInitializationComplete()
+    {
+        const string member = """
+            System.IDisposable Target(System.IObserver<int> observer, bool completed)
+            {
+                if (completed)
+                {
+                    observer.OnCompleted();
+                    return Holder.Empty;
+                }
+                return null!;
+            }
+            """;
+        const string types = """
+            static class Holder
+            {
+                public static readonly System.IDisposable Empty = Factory.Wrap(delegate { });
+            }
+            static class Factory
+            {
+                public static System.IDisposable Wrap(System.Action callback) => new Wrapper(callback);
+                sealed class Wrapper(System.Action callback) : System.IDisposable
+                {
+                    private System.Action? action = callback ?? throw new System.ArgumentNullException(nameof(callback));
+                    public void Dispose() => action?.Invoke();
+                }
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(member, types, admitsUnknownCalls: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(lowering.SourceInitializationAllocates, Is.True);
+            Assert.That(lowering.SourceInitializationEffectsComplete, Is.True);
+            Assert.That(lowering.HasUncheckedStaticInitializer, Is.False);
+            Assert.That(instructions.OfType<IrCallInstruction>(), Has.Exactly(1).Items);
+            Assert.That(instructions.OfType<IrHavocInstruction>()
+                .Count(read => IrOperationSites.ReadsStaticField(subject.Factory, read.Operation)), Is.EqualTo(1));
+        }
+    }
+
     [TestCase("int Target() => Slots.Value + Slots.Value;", "[System.ThreadStatic] public static int Value = 1;", 2, 0, false)]
     [TestCase("int Target() => Slots.Value;", "[System.ThreadStatic] public static readonly int Value = 1;", 1, 0, false)]
     [TestCase("int Target() => Slots.Value;", "[System.ThreadStatic] public static int Value = System.Console.Read();", 1, 1, true)]
