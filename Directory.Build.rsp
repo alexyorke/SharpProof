@@ -1,3 +1,5 @@
-# Stop MSBuild and the C# compiler server from staying in memory after a build.
+# Stop MSBuild nodes from staying in memory after a build. Shared compilation
+# stays on: a solution build launches csc 169 times, and paying compiler
+# process startup for each one roughly doubles clean-build wall time.
 -nodeReuse:false
--p:UseSharedCompilation=false
+-p:UseSharedCompilation=true
