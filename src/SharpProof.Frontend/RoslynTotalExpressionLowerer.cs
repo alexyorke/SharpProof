@@ -116,7 +116,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private bool AdmitReferenceArray(IOperation array)
     {
-        if (RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
+        var sourceResult = _context.Target.IsStatic && _context.Target.MethodKind == MethodKind.Ordinary &&
+            _context.IsJaggedResult(array.Type);
+        if (RootBody?.Invoke() == false && !sourceResult || InConstructionInitializer?.Invoke() == true ||
             CSharpOperationSemantics.IsAdmittedArray(array.Type) && !_context.SupportsArray(array))
         { return false; }
         var parent = array.Parent;
