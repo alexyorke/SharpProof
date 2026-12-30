@@ -80,7 +80,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             [new(IrExceptionKind.Unknown, _factory.Variable(fails))], FrontendSubsetClassification.Exact), initialized).Continuation;
     }
 
-    private TotalBodyValue? DictionaryBody(IOperation operation, IrBlockId block, int depth)
+    private TotalBodyValue? DictionaryBody(IOperation operation, IrBlockId block, int depth, IPropertyReferenceOperation? compoundTarget = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (ShadowCallSkeleton)
@@ -116,8 +116,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 DictionaryField("default-comparer", _factory.BooleanType), _factory.Boolean(true));
             return allocated;
         }
-        var assigned = (operation as ISimpleAssignmentOperation)?.Value;
-        var access = operation is ISimpleAssignmentOperation assignment ? assignment.Target : operation;
+        var assigned = compoundTarget != null ? operation : (operation as ISimpleAssignmentOperation)?.Value;
+        var access = compoundTarget ?? (operation is ISimpleAssignmentOperation assignment ? assignment.Target : operation);
         var invocation = access as IInvocationOperation;
         var property = access as IPropertyReferenceOperation;
         var method = invocation?.TargetMethod ?? (assigned == null ? property?.Property.GetMethod : property?.Property.SetMethod);

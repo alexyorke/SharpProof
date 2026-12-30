@@ -94,6 +94,9 @@ public sealed class ListStateOracleTests
         "var data = new System.Collections.Generic.List<int>(); data.Add(17); data.Add(29); int index = 0; data[index++] = (index = 0) + 31; return data[0] * 100 + data[1];"
     )]
     [TestCase("var data = new System.Collections.Generic.List<int>() { 2, 3 }; return data.Count * 100 + data[0] + data[1];")]
+    [TestCase("var data = new System.Collections.Generic.List<int>() { 2, 3 }; int i = 0; int r = data[i++] += i++ == 1 ? 4 : 5; return r * 1000 + data[0] * 100 + data[1] * 10 + i;")]
+    [TestCase("""var data = new System.Collections.Generic.List<string>() { "a" }; int i = 0; data[data.Count - 1] += (i++ == 0 ? "" : "en") + (i++ == 1 ? "te" : "de"); return data[0] == "ate" ? i : -1;""")]
+    [TestCase("var data = new System.Collections.Generic.List<int>() { 2, 3 }; var alias = data; data[0] += (data = new System.Collections.Generic.List<int>()).Count; return alias[0];")]
     [TestCase("var data = new System.Collections.Generic.List<int>() { 2, 3 }; return data[^1]++ * 100 + data[0] * 10 + data[1];")]
     [TestCase("var data = new System.Collections.Generic.List<int>() { 2, 3 }; return --data[^1] * 100 + data[0] * 10 + data[1];")]
     [TestCase("var data = new System.Collections.Generic.List<int>() { int.MaxValue }; return unchecked(++data[^1]);")]
