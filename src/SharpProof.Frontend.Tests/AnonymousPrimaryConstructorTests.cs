@@ -26,6 +26,9 @@ public sealed class AnonymousPrimaryConstructorTests
     [TestCase(
         "public class C(int value) { public object Target() { object local = null; System.Action a = () => { value++; local = null; }; a(); return local; } }"
     )]
+    [TestCase(
+        "public class C(int value) { public object Target() { object local = null; System.Func<System.Threading.Tasks.Task> a = async () => { await System.Threading.Tasks.Task.Yield(); value++; local = null; }; System.GC.KeepAlive(a); return local; } }"
+    )]
     [TestCase("public record C(int value) { public System.Func<int> Target() => () => value; }")]
     public async Task PrimaryConstructorStorageIsAReceiverCapture(string source)
     {
@@ -107,9 +110,6 @@ public sealed class AnonymousPrimaryConstructorTests
 
     [TestCase(
         "public class C(int value) { public string Target() { string local = \"a\"; System.Action a = () => { value++; local = \"b\"; }; a(); return local; } }"
-    )]
-    [TestCase(
-        "public class C(int value) { public object Target() { object local = null; System.Func<System.Threading.Tasks.Task> a = async () => { await System.Threading.Tasks.Task.Yield(); value++; local = null; }; System.GC.KeepAlive(a); return local; } }"
     )]
     public async Task OwnedMutableCapturesAndAForeignCaptureOfAPrimaryParameterRemainUnsupported(string source)
     {

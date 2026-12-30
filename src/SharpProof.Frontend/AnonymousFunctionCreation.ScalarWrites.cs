@@ -120,6 +120,9 @@ internal static partial class AnonymousFunctionCreation
         return IsDirectWrite(use) && IsSynchronousLambdaUse(use, body);
     }
 
+    // A direct write anywhere in a lambda body (async continuations included)
+    // changes the captured cell when the delegate runs; the owner forgets the
+    // cell at the same escape/call boundaries as for a synchronous lambda.
     private static bool IsSynchronousLambdaUse(IOperation use, IOperation body)
     {
         if (use.Syntax.Parent is RefExpressionSyntax)
@@ -127,7 +130,7 @@ internal static partial class AnonymousFunctionCreation
         for (var parent = use.Parent; parent != null && !ReferenceEquals(parent, body); parent = parent.Parent)
         {
             if (parent is ILocalFunctionOperation ||
-                parent is IAnonymousFunctionOperation { Symbol: var function } && (function.IsAsync || function.RefKind != RefKind.None))
+                parent is IAnonymousFunctionOperation { Symbol: var function } && function.RefKind != RefKind.None)
             { return false; }
         }
         return true;
