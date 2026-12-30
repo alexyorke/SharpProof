@@ -445,7 +445,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                 !_calls.HasNoTypeInitialization(constructor.ContainingType) &&
                     !(_context.UncheckedTypeInitialization && _calls.IsStaticFreeConstruction(_context.Target, constructor)) &&
                     !(_calls.CanConstructWithoutStaticAccess(constructor) &&
-                        _calls.MarkUncheckedBeforeFieldInit(constructor.ContainingType)))
+                        _calls.MarkUncheckedBeforeFieldInit(constructor.ContainingType)) &&
+                    !SymbolEqualityComparer.Default.Equals(_initializedCallOwner ?? _expressions.InitializedAtEntry, constructor.ContainingType))
             { return null; }
             if (constructor.ContainingType.BaseType?.SpecialType == SpecialType.System_Object)
             {
@@ -1073,6 +1074,46 @@ internal sealed partial class RoslynTotalProgramLowerer
             TryConstructionInitializers(constructor, out initializers, allowMetadataBase: allowMetadataBase);
     }
 
+    // An argument that reads static storage is still static-free for the
+    // allocation when the read (or call) is the leading (or deferred)
+    // initialization: its initializer is emitted in the caller in source
+    // order, before the constructor. Argument reads without a takeable
+    // initializer (for example framework statics) keep the allocation refused.
+    private bool HasLeadingStaticArgument(IOperation value)
+    {
+        foreach (var operation in value.DescendantsAndSelf())
+        {
+            SpendRegion();
+            if (!_expressions.IsLeadingInitialization(operation) && !_expressions.IsDeferredInitialization(operation))
+            { continue; }
+            if (operation is IFieldReferenceOperation { Field.IsStatic: true } field &&
+                (_calls?.CanTakeLeadingInitializer(field.Field.ContainingType) == true ||
+                 _calls?.MayRunUnknownInitializer(field.Field.ContainingType) == true) ||
+                operation is IPropertyReferenceOperation { Property.IsStatic: true } property &&
+                _calls?.CanTakeLeadingInitializer(property.Property.ContainingType) == true ||
+                operation is IInvocationOperation { TargetMethod.IsStatic: true } call &&
+                _calls?.MayRunLeadingCallInitializer(call.TargetMethod.ContainingType) == true)
+            { return true; }
+        }
+        return false;
+    }
+
+    private bool HasLeadingStaticReadOf(IOperation value, INamedTypeSymbol owner)
+    {
+        foreach (var operation in value.DescendantsAndSelf())
+        {
+            SpendRegion();
+            if (!_expressions.IsLeadingInitialization(operation))
+            { continue; }
+            if (operation is IFieldReferenceOperation { Field.IsStatic: true } field &&
+                SymbolEqualityComparer.Default.Equals(field.Field.ContainingType, owner) ||
+                operation is IPropertyReferenceOperation { Property.IsStatic: true } property &&
+                SymbolEqualityComparer.Default.Equals(property.Property.ContainingType, owner))
+            { return true; }
+        }
+        return false;
+    }
+
     private bool CanLowerConstructionInitializers(ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers,
         ITypeSymbol receiverType, int depth)
     {
@@ -1092,6 +1133,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             StopAtFirstAbstention = true
         };
+        trial._initializedCallOwner = _initializedCallOwner ?? _expressions.InitializedAtEntry;
         bool ok;
         using (calls.ChargeCallee())
         { ok = trial.TryStoreConstructionInitializers(initializers, receiverType, depth, _expressions.HasNoPreconditions); }
@@ -1138,7 +1180,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                 ReceiverAfterArguments = ReceiverAfterArguments,
                 ApproximateElementReads = calls.ApproximateElementReads,
                 PinElementReads = calls.PinElementReads,
-                DelegateBinding = calls.CanBindDelegate
+                DelegateBinding = calls.CanBindDelegate,
+                InitializedAtEntry = _initializedCallOwner
             };
             var receiver = _context.Factory.Variable(_context.Temporary(_context.Type(receiverType)));
             _ = StoreConstructionInitializers(initializers, receiver, entry, depth, fresh: true);
@@ -1742,6 +1785,15 @@ internal sealed partial class RoslynTotalProgramLowerer
                 SymbolEqualityComparer.Default.Equals(method.ContainingType, _context.Target.ContainingType.ContainingType) &&
                 _calls.CanTakeLeadingInitializer(method.ContainingType) && _calls.ReadsOwnStaticStorageWithoutRecursion(method));
         var initializedOwner = _initializedCallOwner ?? _expressions.InitializedAtEntry;
+        // Allocation arguments are lowered after admission is decided, so a
+        // leading static read of the allocated type in an argument has not
+        // marked its owner initialized yet. The read takes the leading
+        // initializer when the argument is evaluated, before the constructor.
+        if (initializedOwner == null && invocation is IObjectCreationOperation leadingAllocation &&
+            method.MethodKind == MethodKind.Constructor &&
+            _calls?.CanTakeLeadingInitializer(method.ContainingType) == true &&
+            leadingAllocation.Arguments.Any(argument => HasLeadingStaticReadOf(argument.Value, method.ContainingType)))
+        { initializedOwner = method.ContainingType; }
         // A nested struct without a constructor can be reached through the
         // caller's initialized type. Its getter still has to lower normally.
         if (method is
@@ -1765,7 +1817,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                     detached: detached, opaqueTask: opaqueTask, chainedConstructor: constructedReceiver != null && invocation is IInvocationOperation,
                     initializedOwner: initializedOwner,
                     staticFreeConstruction: invocation is IObjectCreationOperation allocation &&
-                        allocation.Arguments.All(static argument => argument.Parameter?.RefKind == RefKind.None && IsEntryInput(argument.Value))) &&
+                        allocation.Arguments.All(argument => argument.Parameter?.RefKind == RefKind.None &&
+                            (IsEntryInput(argument.Value) || HasLeadingStaticArgument(argument.Value)))) &&
                 !(_expressions.AllowOpaqueCalls && writeBack == null && (
                     !opaqueConstructor && !awaited && references == null &&
                     _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null, contractOnly: true,
