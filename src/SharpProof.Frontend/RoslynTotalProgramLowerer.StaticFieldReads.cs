@@ -104,7 +104,9 @@ internal sealed partial class RoslynTotalProgramLowerer
             // property read. Keep argument evaluation in source order.
             if (observations == null && operation is IInvocationOperation { Instance: null, TargetMethod.IsStatic: true } call)
             { PlanPropertyArguments(call, entry); }
-            if (SingleObservation(operation))
+            if (i < first.Operations.Length && operation is IObjectCreationOperation allocCreation && FirstObservedInput(allocCreation) == null)
+            { (observations ??= []).Add(operation); continue; }
+            if (i < first.Operations.Length && SingleObservation(operation))
             { (observations ??= []).Add(operation); continue; }
             // In a left-associative chain, the first observation and the read
             // can both occur in the innermost binary expression.
@@ -292,6 +294,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                 field.Instance == null || IsEntryInput(field.Instance),
             IPropertyReferenceOperation { Property.IsStatic: true, Property.GetMethod: { } getter, Arguments.IsEmpty: true } =>
                 getter.DeclaringSyntaxReferences.IsEmpty && getter.RefKind == RefKind.None,
+            IPropertyReferenceOperation { Property.IsStatic: false, Property.RefKind: RefKind.None, Property.GetMethod: not null } property =>
+                property.Instance != null && IsEntryInput(property.Instance) &&
+                property.Arguments.All(static argument => argument.Parameter?.RefKind == RefKind.None && IsEntryInput(argument.Value)),
             IInvocationOperation invocation => IsObservationInvocation(invocation),
             _ => false
         };

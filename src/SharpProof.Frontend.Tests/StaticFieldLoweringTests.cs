@@ -1296,20 +1296,20 @@ public sealed class StaticFieldLoweringTests
     [TestCase("int Target(bool flag) => flag ? Cache<int>.Value : 0;", false)]
     [TestCase("int Target(bool flag) => flag ? Cache<int>.Computed : 0;", false)]
     [TestCase("int Target(bool flag) { if (flag) System.Console.WriteLine(); return Cache<int>.Value; }", true)]
-    [TestCase("int Target(bool flag) { if (flag) return Cache<int>.Value; System.Console.WriteLine(); return Cache<int>.Repeated; }", true, false)]
-    [TestCase("int Target(bool flag) { if (flag) return Selector.Property; return Selector.Get(); }", true, false)]
-    [TestCase("int Target(bool flag) { if (flag) _ = Selector.Property; return Selector.Get(); }", true, false)]
+    [TestCase("int Target(bool flag) { if (flag) return Cache<int>.Value; System.Console.WriteLine(); return Cache<int>.Repeated; }", true, false, false)]
+    [TestCase("int Target(bool flag) { if (flag) return Selector.Property; return Selector.Get(); }", true, false, false)]
+    [TestCase("int Target(bool flag) { if (flag) _ = Selector.Property; return Selector.Get(); }", true, false, false)]
     [TestCase("int Target() => System.Environment.UserInteractive ? Cache<int>.Value : 0;", true)]
     [TestCase("int Target(string text) => text[System.Environment.TickCount] switch { 'a' => Cache<int>.Value, _ => 0 };", true)]
     [TestCase("int Target(string[] text) => text[0].Length == 1 ? Cache<int>.Value : 0;", true)]
     [TestCase("int Target(char[] text) => text[0] switch { 'a' => Cache<int>.Value, _ => 0 };", true)]
-    [TestCase("int Target(string text) { if (text.Length == 1) _ = Cache<int>.Value; return Cache<int>.Repeated; }", true, false)]
+    [TestCase("int Target(string text) { if (text.Length == 1) _ = Cache<int>.Value; return Cache<int>.Repeated; }", true, false, false)]
     [TestCase("int Target(string text) { try { return text[0] == 'a' ? Cache<int>.Value : 0; } catch { return 0; } }", true)]
     [TestCase("int Target(bool flag) { try { return flag ? Cache<int>.Value : 0; } catch { return 0; } }", true)]
     [TestCase("int Target(bool flag) { while (flag) { flag = Cache<int>.Value == 0; } return 1; }", true)]
     [TestCase("int Target() { System.Console.WriteLine(); return BeforeFieldInit.Value; }", false)]
-    [TestCase("int Target() { int n = Selector.Get(); return n + Selector.Last; }", true, false)]
-    [TestCase("int Target() { int n = Consume.Id(Selector.Get()); return n + Selector.Last; }", true, false)]
+    [TestCase("int Target() { int n = Selector.Get(); return n + Selector.Last; }", true, false, false)]
+    [TestCase("int Target() { int n = Consume.Id(Selector.Get()); return n + Selector.Last; }", true, false, false)]
     [TestCase("int Target() { return BeforeFieldInit.Value; }", false)]
     [TestCase("int Target() => System.Math.Max(System.Environment.TickCount, Selector.Get());", true)]
     [TestCase("void Target() { System.Console.WriteLine(); System.Console.WriteLine(Selector.Get()); }", true)]
@@ -1320,31 +1320,31 @@ public sealed class StaticFieldLoweringTests
     [TestCase("bool flag; public static int Target() => Selector.Choose(flag);", true)]
     [TestCase("int Target() => Selector.Choose(System.Environment.UserInteractive);", true)]
     [TestCase("int Target(bool flag) => flag ? Selector.Get() : 0;", true)]
-    [TestCase("int Target() => Cache<int>.Value + Cache<bool>.Repeated;", true, false)]
+    [TestCase("int Target() => Cache<int>.Value + Cache<bool>.Repeated;", true, false, false)]
     [TestCase("int Target() => Consume.Combine(0, Consume.Observed, Cache<bool>.Value);", true)]
-    [TestCase("int Target() => Consume.Combine(0, Cache<int>.Value, Cache<bool>.Computed);", true, false)]
-    [TestCase("int Target() => Consume.Combine(0, Cache<int>.Value, Cache<bool>.Attributed);", true, false)]
+    [TestCase("int Target() => Consume.Combine(0, Cache<int>.Value, Cache<bool>.Computed);", true, true, false)]
+    [TestCase("int Target() => Consume.Combine(0, Cache<int>.Value, Cache<bool>.Attributed);", true, false, false)]
     [TestCase("int Target() => Consume.Combine(System.Environment.TickCount, Cache<int>.Value, Cache<bool>.Value);", true)]
     [TestCase("int Target() { try { return Consume.Combine(0, Cache<int>.Value, Cache<bool>.Value); } catch { return 0; } }", true)]
-    [TestCase("int Target() => Cache<int>.Value + Cache<int>.Attributed;", true, false)]
-    [TestCase("int Target() { System.Console.WriteLine(); return Cache<int>.Computed; }", true)]
+    [TestCase("int Target() => Cache<int>.Value + Cache<int>.Attributed;", true, false, false)]
+    [TestCase("int Target() { System.Console.WriteLine(); return Cache<int>.Computed; }", true, true, false)]
     [TestCase("int Target() { System.Console.WriteLine(); return Cache<int>.Attributed; }", true)]
     [TestCase("int Target() { try { return Cache<int>.Computed; } catch { return -1; } }", true)]
     [TestCase("int Target(bool flag) { System.Console.WriteLine(); return flag ? StructCache<int>.Value : 0; }", true)]
     [TestCase("int Target() { try { System.Console.WriteLine(); return StructCache<int>.Value; } catch { return 0; } }", true)]
-    [TestCase("int Target() { System.Console.WriteLine(); return StructCache<int>.Computed; }", true)]
+    [TestCase("int Target() { System.Console.WriteLine(); return StructCache<int>.Computed; }", true, true, false)]
     [TestCase("int Target() { System.Console.WriteLine(); return StructCache<int>.Attributed; }", true)]
-    [TestCase("int Target() { System.Console.WriteLine(); return StructCache<int>.Value + StructCache<string>.Value; }", true, false)]
+    [TestCase("int Target() { System.Console.WriteLine(); return StructCache<int>.Value + StructCache<string>.Value; }", true, false, false)]
     [TestCase("int Target() { System.Console.WriteLine(); return StructCache<int>.Mutable++; }", true)]
     [TestCase("int Target() { System.Console.WriteLine(); return BeforeInitStaticStruct.Seed; }", true)]
     [TestCase("int Target() { try { return BeforeInitStaticStruct.Seed; } catch { return -1; } }", true)]
     [TestCase("void Target() { Cache<int>.Direct = System.Environment.ProcessorCount; }", true)]
     [TestCase("void Target() { Cache<int>.Custom = System.Environment.ProcessorCount; }", true)]
     [TestCase("BoxArg Target() => new BoxArg { Number = BeforeFieldInit.Value };", true)]
-    [TestCase("int Target() => System.Environment.TickCount + Cache<int>.Value;", true)]
+    [TestCase("int Target() => System.Environment.TickCount + Cache<int>.Value;", true, true, false)]
     [TestCase("int Target() { return ExplicitInit.Value; }", false)]
     [TestCase("int Target() { try { return BeforeFieldInit.Value; } catch { return -1; } }", true)]
-    public void BeforeFieldInitAndDisallowedUnknownInitializerCrossTypeReadsStayRefused(string members, bool admitUnknownInitializers, bool effectsComplete = true)
+    public void BeforeFieldInitAndDisallowedUnknownInitializerCrossTypeReadsStayRefused(string members, bool admitUnknownInitializers, bool admitted = false, bool effectsComplete = true)
     {
         ArgumentNullException.ThrowIfNull(members);
 
@@ -1362,7 +1362,7 @@ public sealed class StaticFieldLoweringTests
             opaqueCalls: true
         );
 
-        Assert.That(lowering.IsExact, Is.False);
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
         Assert.That(lowering.SourceInitializationEffectsComplete, Is.EqualTo(effectsComplete));
     }
 

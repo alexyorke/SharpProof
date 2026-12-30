@@ -33,6 +33,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         return operation == LeadingInitialization || GuardedInitializations.Contains(operation);
     }
+
     internal IFieldSymbol? UnorderedInitializerReceiver { get; set; }
     private INamedTypeSymbol? _initializedAtEntry;
     internal INamedTypeSymbol? InitializedAtEntry
@@ -2945,13 +2946,21 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 when CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(direct.Field) => direct.Field,
             IPropertyReferenceOperation { Arguments.IsEmpty: true } property
                 when CanReadInitializedProperty(property.Property) &&
-                    (property.Property.ContainingType.TypeKind == TypeKind.Struct ||
-                        property is { Property.ContainingType.TypeKind: TypeKind.Class, Parent: IArgumentOperation })
+                    property.Property.ContainingType.TypeKind is TypeKind.Struct or TypeKind.Class
                 => InitializedGetterField(property),
             _ => null
         };
         if (field != null)
         { PlanDeferredInitialization(read, field.ContainingType, observations, entry, valuePrefixHelper); }
+        else if (read is IPropertyReferenceOperation { Arguments.IsEmpty: true, Property.IsStatic: true } computed &&
+            CanReadInitializedProperty(computed.Property) &&
+            computed.Property.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct)
+        { PlanDeferredInitialization(read, computed.Property.ContainingType, observations, entry, valuePrefixHelper); }
+    }
+
+    internal bool IsConsumedDeferredInitialization(IOperation operation)
+    {
+        return _deferredRead is { } deferred && deferred.Read == operation && deferred.Observations.Count == 0 && _pendingConstructor == null;
     }
 
     internal void PlanDeferredInitialization(IOperation read, INamedTypeSymbol owner, HashSet<IOperation> observations, IrBlockId entry,
