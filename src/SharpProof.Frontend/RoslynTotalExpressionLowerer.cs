@@ -367,7 +367,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (RoslynVersionCompatibility.CheckDispatch(operation, _context.Compilation) == CompilerSupport.Unsupported)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
         if (_deferredField is { } deferred && deferred.Observations.Remove(operation))
-        { block = InitializeDeferredField(block, optional: true); }
+        {
+            block = InitializeDeferredField(block, optional: true);
+            if (operation is IObjectCreationOperation constructor)
+            { _pendingConstructor = constructor; }
+        }
 
         // Receivers are evaluated before arguments. Walk a chain of calls on reference
         // values in that order without keeping a lowering frame for every call.
@@ -622,7 +626,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             {
                 IsTryCast: false, OperatorMethod: null, Operand.Type.TypeKind: TypeKind.Dynamic,
                 Type: { IsRefLikeType: false } target
-            } conversion && CSharpOperationSemantics.IsValueDomain(target) &&
+            } conversion && (CSharpOperationSemantics.IsValueDomain(target) || _context.IsAsyncJaggedResult(target)) &&
             Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(conversion).IsDynamic)
         {
             // The runtime binder may invoke user code, even for a cast to a primitive.
@@ -842,8 +846,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return structMutated; }
         if (depth < 256 && UnmodeledStructConstructorStore(operation, block, depth) is { } unmodeledConstructed)
         { return unmodeledConstructed; }
-        if (depth < 256 && (UnmodeledStructFieldStore(operation, block, depth) ?? FixedBufferStore(operation, block, depth)) is { } unmodeledStored)
-        { return unmodeledStored; }
+        if (depth < 256 && (StructFieldStore(operation, block, depth) ?? FixedBufferStore(operation, block, depth)) is { } structStored)
+        { return structStored; }
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } setter && StoredProperty(setter) is { } setterProperty &&
             SourceSetter?.Invoke(setter, setterProperty, setter.Value, block, depth) is { } set)
         { return set; }
@@ -2896,15 +2900,35 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     }
 
     private (IMemberReferenceOperation Read, IMethodSymbol Initializer, IrVarId Ready, HashSet<IOperation> Observations)? _deferredField;
+    private IObjectCreationOperation? _pendingConstructor;
+    private IInvocationOperation? _valuePrefixHelper;
 
-    internal void PlanFieldInitialization(IMemberReferenceOperation read, HashSet<IOperation> observations, IrBlockId entry)
+    internal void ConfirmConstructorObservation(IOperation operation, IrProgram program)
+    {
+        if (operation != _pendingConstructor || _valuePrefixHelper is not { } helper)
+        { return; }
+        var identity = CompilerIdentityBridge.InternSymbol(_factory, helper.TargetMethod);
+        var expected = _factory.GetOperationInfo(_context.Site(helper)).SourceSpan;
+        if (expected != null && program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().Any(call =>
+            _factory.GetMemberInfo(call.Member).Identity == identity &&
+            IrOpaqueCallSite.Effects(_factory, call.Operation) == IrOpaqueCallEffects.All &&
+            _factory.GetOperationInfo(call.Operation).SourceSpan is { } actual &&
+            actual.Document == expected.Document && actual.Start == expected.Start && actual.Length == expected.Length))
+        { _pendingConstructor = null; }
+    }
+
+    internal void PlanFieldInitialization(IMemberReferenceOperation read, HashSet<IOperation> observations, IrBlockId entry,
+        IInvocationOperation? valuePrefixHelper = null)
     {
         var field = read switch
         {
             IFieldReferenceOperation { Field.ContainingType.TypeKind: TypeKind.Class } direct
                 when CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(direct.Field) => direct.Field,
-            IPropertyReferenceOperation { Property.ContainingType.TypeKind: TypeKind.Struct, Arguments.IsEmpty: true } property
-                when CanReadInitializedProperty(property.Property) => InitializedGetterField(property),
+            IPropertyReferenceOperation { Arguments.IsEmpty: true } property
+                when CanReadInitializedProperty(property.Property) &&
+                    (property.Property.ContainingType.TypeKind == TypeKind.Struct ||
+                        property is { Property.ContainingType.TypeKind: TypeKind.Class, Parent: IArgumentOperation })
+                => InitializedGetterField(property),
             _ => null
         };
         if (field == null || !IsValueUse(read))
@@ -2916,6 +2940,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var ready = _context.Temporary(_factory.BooleanType);
         _builder!.Assign(entry, _context.Site(read), ready, _factory.Boolean(false));
         _deferredField = (read, initializer, ready, observations);
+        _valuePrefixHelper = valuePrefixHelper;
     }
 
     private IrBlockId InitializeDeferredField(IrBlockId block, bool optional)
@@ -2967,7 +2992,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return FieldRead(operation, field, null, block, depth); }
         if (_deferredField is { } deferred && deferred.Read == operation)
         {
-            if (deferred.Observations.Count != 0)
+            if (deferred.Observations.Count != 0 || _pendingConstructor != null)
             { return null; }
             block = InitializeDeferredField(block, optional: false);
             _deferredField = null;
@@ -3432,7 +3457,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var region = field.IsStatic ? IrWriteRegion.Static :
             instance is IParameterReferenceOperation ? IrWriteRegion.Parameter : IrWriteRegion.Field;
         Store(result.Continuation, ReceiverWriteSite(assignment, instance), region, field,
-            receiver ?? (captured ? null : ImplicitReceiver(instance)), right.Value);
+            receiver ?? ImplicitReceiver(instance), right.Value);
         return result;
     }
 
@@ -3964,7 +3989,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 _factory.Null(_context.Type(operation.Type)),
             IConversionOperation when IsDefaultLiteral(operation) &&
                 (AllowOpaqueCalls && operation.Type?.TypeKind == TypeKind.Dynamic ||
-                    _context.SupportsNestedVector(operation)) =>
+                    _context.SupportsNestedVector(operation) || _context.SpecializesToNullDefault(operation.Type)) =>
                 _factory.Null(_context.Type(operation.Type)),
             IDefaultValueOperation when !CSharpOperationSemantics.IsOpaqueDomain(operation.Type) =>
                 CSharpOperationSemantics.Literal(_factory, operation.Type!, null),

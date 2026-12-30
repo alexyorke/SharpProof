@@ -77,7 +77,8 @@ internal static partial class AnonymousFunctionCreation
     {
         if (use.Parent is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } or IIncrementOrDecrementOperation ||
             use.Parent is ISimpleAssignmentOperation { IsRef: false } simple && ReferenceEquals(simple.Target, use) ||
-            use.Parent is ICompoundAssignmentOperation compound && ReferenceEquals(compound.Target, use))
+            use.Parent is ICompoundAssignmentOperation compound && ReferenceEquals(compound.Target, use) ||
+            use.Parent is ICoalesceAssignmentOperation coalesce && ReferenceEquals(coalesce.Target, use))
         { return true; }
         var target = use;
         while (target.Parent is ITupleOperation tuple)

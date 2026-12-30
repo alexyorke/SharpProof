@@ -103,7 +103,7 @@ internal sealed class NativeEffectOracleGateTests
         Assert.That(report.UniverseSha256, Has.Length.EqualTo(64));
         Assert.That(
             report.Rows.Select(row => row.MethodId),
-            Is.EquivalentTo(loaded.Methods.Select(method => method.Id))
+            Is.EqualTo(loaded.Methods.Select(method => method.Id))
         );
         Assert.That(report.RuntimeContradictions, Is.Zero);
         Assert.That(report.Passed, Is.True);

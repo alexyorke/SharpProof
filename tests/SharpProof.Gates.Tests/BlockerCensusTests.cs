@@ -163,6 +163,17 @@ public sealed partial class BlockerCensusTests
         "(lowers exactly)"
     )]
     [TestCase(
+        "public interface ISerializer { System.Collections.Generic.Dictionary<string, dynamic> Dictify(dynamic data, object writer); } " +
+        "public static dynamic M(ISerializer serializer, dynamic data, object writer) => serializer.Dictify(data, writer);",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public interface IReader { object Read(object value); } " +
+        "[SharpProof.Attributes.ContractFor(typeof(IReader))] public static class ReaderContracts { public static object Read(IReader receiver, object value) { SharpProof.Attributes.Contract.Requires(value != null); return value; } } " +
+        "public static object M(IReader reader, dynamic value) => reader.Read(value);",
+        "UnsupportedOperationKind: DynamicInvocation of dynamic"
+    )]
+    [TestCase(
         "public sealed class Handler { private async System.Threading.Tasks.Task When(string item) { } public async System.Threading.Tasks.Task M(object item) { await When((dynamic)item); } }",
         "(lowers exactly)"
     )]
@@ -488,6 +499,9 @@ public sealed partial class BlockerCensusTests
     [TestCase("public static int M(dynamic d) { d.Read(out int n); return n; }", "(lowers exactly)")]
     [TestCase("public static int M(dynamic d, int n) { d.Change(ref n, ref n); return n; }", "(lowers exactly)")]
     [TestCase("public static int M(dynamic d, int[] a, bool flag) { d.Change(ref a[0], flag ? 1 : 2); return a[0]; }", "(lowers exactly)")]
+    [TestCase("public class Box { public Box(object d, ref int n) { } } public static Box M(dynamic d, int n) => new Box(d, ref n);", "(lowers exactly)")]
+    [TestCase("public class Box { public Box(object d, out int n) { n = 1; } } public static int M(dynamic d) { new Box(d, out int n); return n; }", "(lowers exactly)")]
+    [TestCase("public class Box { public int Value; public Box(object d, ref int n) { } } public static Box M(dynamic d, int n) => new Box(d, ref n) { Value = n };", "(lowers exactly)")]
     [TestCase("public static dynamic M(dynamic value) => !value;", "(lowers exactly)")]
     [TestCase("public static dynamic M(dynamic value) => checked(-value);", "(lowers exactly)")]
     [TestCase("public static void M(dynamic value) { }", "(lowers exactly)")]
@@ -1471,7 +1485,7 @@ public sealed partial class BlockerCensusTests
     )]
     [TestCase(
         "public struct S { [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncTaskMethodBuilder))] public async System.Threading.Tasks.Task Run() { } }",
-        "ContractBinding: UnsupportedTarget: async method builder"
+        "(lowers exactly)"
     )]
     [TestCase(
         """
@@ -3551,6 +3565,12 @@ public sealed partial class BlockerCensusTests
     [TestCase(
         "public readonly struct Token { static readonly int Seed = System.Environment.ProcessorCount; public int Value { get; } public Token(int v) { Value = v; } public int Read() => Value + Seed; } public static class C { public static int M(int[] a, Token t) { int n = a[0]; return n + t.Read(); } }",
         "UnsupportedOperationKind: call source struct instance [type-initializer]"
+    )]
+    [TestCase(
+        "public readonly record struct Pair(System.Type First, System.Type Second) { public bool ContainsGenericParameters => First.ContainsGenericParameters || Second.ContainsGenericParameters; } "
+            + "public ref struct Plan(object configuration, Map owner) { static readonly object Info = System.Console.Out; public object Build() => Info; } "
+            + "public sealed class Map { public Pair Types; public object M(object config) => Types.ContainsGenericParameters ? null : new Plan(config, this).Build(); }",
+        "(lowers exactly)"
     )]
     [TestCase(
         "public static class Cache<T> { static readonly int Seed = System.Console.Read(); public static int Read<U>() => Seed; } public class C { private int _result; public void M() { _result = Cache<int>.Read<string>(); } }",
