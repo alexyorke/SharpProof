@@ -482,6 +482,12 @@ public sealed partial class BlockerCensusTests
         "public struct Buffer { public System.DateTime Created; public int[] Data; public readonly System.ReadOnlySpan<int> View => Data; } static void Read(System.ReadOnlySpan<int> data, ref int n) { n = data[0]; } public static void M(Buffer b, ref int n) => Read(b.View, ref n);",
         "(lowers exactly)"
     )]
+    [TestCase("public static int M(dynamic d, ref int n, ref int m) { d.Change(ref n); return m; }", "(lowers exactly)")]
+    [TestCase("public static int M(dynamic d, out int n) { d.Read(out n); return n; }", "(lowers exactly)")]
+    [TestCase("public static int M(dynamic d, int n) { d.Change(ref n); return n; }", "(lowers exactly)")]
+    [TestCase("public static int M(dynamic d) { d.Read(out int n); return n; }", "(lowers exactly)")]
+    [TestCase("public static int M(dynamic d, int n) { d.Change(ref n, ref n); return n; }", "(lowers exactly)")]
+    [TestCase("public static int M(dynamic d, int[] a, bool flag) { d.Change(ref a[0], flag ? 1 : 2); return a[0]; }", "(lowers exactly)")]
     [TestCase("public static dynamic M(dynamic value) => !value;", "(lowers exactly)")]
     [TestCase("public static dynamic M(dynamic value) => checked(-value);", "(lowers exactly)")]
     [TestCase("public static void M(dynamic value) { }", "(lowers exactly)")]

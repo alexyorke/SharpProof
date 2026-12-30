@@ -41,6 +41,42 @@ public sealed class WorkerDynamicReferenceSoundnessTests
         Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Refuted), claim.Reason.ToString());
     }
 
+    [TestCase("d.Change(ref x); return x;", false)]
+    [TestCase("d.Change(out x); return x;", false)]
+    [TestCase("d.Change(ref x, ref x); return x;", false)]
+    [TestCase("try { d.Change(ref x); } catch (System.Exception) { return x; } return n;", false)]
+    [TestCase("try { d.Change(out x); } catch (System.Exception) { return x; } return n;", false)]
+    [TestCase("d.Change(ref x); return n;", true)]
+    public async Task DynamicCallsInvalidateOnlyTheExposedLocalOnBothExits(string body, bool proven)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var project = await ShadowTestProject.CreateAsync(
+            "using SharpProof.Attributes; public static class Subject { public static int Target(dynamic d, int n) { " +
+            "Contract.Ensures(Contract.Result<int>() == n); int x = n; " + body + " } }", cacheEnabled: false);
+        Assert.That(project.Snapshot.Callables.Single().Total?.IsBodyAbstraction, Is.False);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        var claim = response.ClaimResults.Single();
+        Assert.That(claim.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), claim.Reason.ToString());
+    }
+
+    [TestCase("d.Change(ref x);")]
+    [TestCase("d.Change(out x);")]
+    public async Task AWriteThroughOneReferenceCanChangeAnother(string call)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        using var project = await ShadowTestProject.CreateAsync(
+            "using SharpProof.Attributes; public static class Subject { public static bool Target(dynamic d, ref int x, ref int y) { " +
+            "Contract.Ensures(Contract.Result<bool>()); int before = y; " + call + " return y == before; } }", cacheEnabled: false);
+        Assert.That(project.Snapshot.Callables.Single().Total?.IsBodyAbstraction, Is.False);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        var claim = response.ClaimResults.Single();
+        Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
+    }
+
     private static void AssertRuntimeResult(string source, string valueType)
     {
         ArgumentNullException.ThrowIfNull(source);
