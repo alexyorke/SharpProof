@@ -202,11 +202,14 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
         // A readonly field of the current class instance is stable across an
         // initializer. Another receiver could be null, and a struct can change.
+        // Reading an element of an entry array cannot trigger another type's
+        // initializer either; the copied local is then an entry value.
         return IsEntryInput(assignment.Value) || guarded && assignment.Value is IFieldReferenceOperation
         {
             Field: { IsStatic: false, IsReadOnly: true, RefKind: RefKind.None },
             Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true }
-        };
+        } || guarded && assignment.Value is IArrayElementReferenceOperation element &&
+            IsEntryInput(element.ArrayReference) && element.Indices.All(static index => IsEntryInput(index));
     }
 
     // On the successful path a null guard only inspects arguments. The
@@ -326,7 +329,12 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             first.Operations.Length == 1 && first.ConditionKind != ControlFlowConditionKind.None &&
             first.BranchValue is IIsNullOperation { Operand: IFlowCaptureReferenceOperation test } &&
             test.Id.Equals(capture.Id) && IsEntryInput(capture.Value) ? capture.Id : null;
-        if (receiver == null && !IsGuardOperation(leading) && !IsEntryStringCapture(leading) &&
+        // An instance method can first copy an element of an entry array or a
+        // readonly field of this into a local. Neither read can trigger the
+        // callee type's initializer, so a later this/base call can still take it.
+        var benignStore = !_context.Target.IsStatic && leading is ISimpleAssignmentOperation benign &&
+            IsEntryStore(benign, guarded: true);
+        if (receiver == null && !benignStore && !IsGuardOperation(leading) && !IsEntryStringCapture(leading) &&
             !IsEntrySelectorCapture(leading) && leading is not IInvocationOperation { Parent: IExpressionStatementOperation })
         { return []; }
 
@@ -369,6 +377,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                         TargetMethod: { IsAsync: false, MethodKind: MethodKind.Ordinary,
                             ContainingType.TypeKind: TypeKind.Class }
                     } call && _emission?.IsElided(call) == false &&
+                    // After benign stores only a this/base receiver establishes the
+                    // boundary; a parameter receiver keeps the earlier refusal.
+                    (!benignStore || call.Instance is IInstanceReferenceOperation) &&
                     // Only the implementation selected by the receiver can establish
                     // an initialization boundary for the declaring type.
                     (!call.IsVirtual || SymbolEqualityComparer.Default.Equals(call.TargetMethod,
@@ -715,9 +726,61 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     Field: { IsStatic: false, IsVolatile: false, IsReadOnly: false, RefKind: RefKind.None, IsFixedSizeBuffer: false }
                 })
             { continue; }
+            // The address of a field chain rooted in an own struct value (a
+            // local, parameter or this storage) likewise reads no contents
+            // and cannot fault: every step past the root is a struct field.
+            if (IsOwnStructFieldAddress(value, parameter.RefKind))
+            { continue; }
             return false;
         }
         return true;
+    }
+
+    private static bool IsOwnStructFieldAddress(IOperation value, RefKind refKind)
+    {
+        while (value is IParenthesizedOperation parenthesized)
+        { value = parenthesized.Operand; }
+        if (value is not IFieldReferenceOperation fieldReference)
+        { return false; }
+        var outermost = true;
+        while (fieldReference is IFieldReferenceOperation reference)
+        {
+            var field = reference.Field;
+            var instance = reference.Instance;
+            if (field.IsStatic || field.RefKind != RefKind.None || field.IsFixedSizeBuffer || field.IsVolatile ||
+                instance == null)
+            { return false; }
+            var isInnermost = instance is not IFieldReferenceOperation;
+            if (isInnermost
+                ? field.ContainingType.TypeKind != TypeKind.Struct &&
+                    instance is not IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
+                : field.ContainingType.TypeKind != TypeKind.Struct)
+            { return false; }
+            if (outermost && refKind is RefKind.Ref or RefKind.Out && field.IsReadOnly)
+            { return false; }
+            outermost = false;
+            if (instance is not IFieldReferenceOperation next)
+            {
+                // The root holds the struct value itself, or is this storage
+                // whose innermost field was just checked above.
+                return instance switch
+                {
+                    ILocalReferenceOperation { Local.RefKind: RefKind.None } => instance.Type?.IsValueType == true,
+                    IParameterReferenceOperation => instance.Type?.IsValueType == true,
+                    IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } => true,
+                    _ => false
+                };
+            }
+            fieldReference = next;
+        }
+        return false;
+    }
+
+    private static bool IsThisRootedFieldChain(IOperation value)
+    {
+        while (value is IFieldReferenceOperation { Instance: { } instance })
+        { value = instance; }
+        return value is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance };
     }
 
     private static bool IsLeadingBeforeFieldInitRefOperator(IOperation operation)

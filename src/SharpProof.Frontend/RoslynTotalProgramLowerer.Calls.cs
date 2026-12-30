@@ -2458,6 +2458,19 @@ internal sealed partial class RoslynTotalProgramLowerer
                 (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                 continue;
             }
+            // A struct field reached through this storage aliases the same
+            // receiver storage as a direct field of this.
+            if (allowOpaqueStorage && parameter.RefKind is RefKind.Ref or RefKind.Out &&
+                value is IFieldReferenceOperation chain && IsOwnStructFieldAddress(chain, parameter.RefKind) &&
+                IsThisRootedFieldChain(chain) &&
+                _context.Target.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet &&
+                !_context.Target.IsStatic && !_context.Target.IsInitOnly &&
+                SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
+                (variables ??= EmptySymbolSet.Default.ToBuilder()).Add(chain.Field))
+            {
+                (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
+                continue;
+            }
             if (allowStaticStorage &&
                 value is IFieldReferenceOperation { Instance: null, Field: { IsStatic: true } stored } &&
                 SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
