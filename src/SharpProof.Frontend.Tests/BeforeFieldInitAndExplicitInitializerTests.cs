@@ -585,6 +585,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     }
 
     [TestCase("var result = Lookup.Read(Key(text), culture); return result;", true)]
+    [TestCase("var result = Lookup.Read(Key(text), culture); if (result == 0) throw new System.ArgumentException(text); return result;", true)]
     [TestCase("return Lookup.Read(Key(text), culture);", true)]
     [TestCase("return Lookup.Read(Key(text, count), culture);", true)]
     [TestCase("return Lookup.Read(other.Key(text), culture);", false)]

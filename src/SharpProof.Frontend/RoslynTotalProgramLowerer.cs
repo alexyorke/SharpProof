@@ -613,6 +613,17 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         return outer;
     }
 
+    private IrBlockId? InitializeVirtualArgumentCall(IrBlockId entry)
+    {
+        if (!_expressions.AllowOpaqueCalls || _context.Target.MethodKind != MethodKind.Ordinary ||
+            LeadingVirtualArgumentCall() is not { } dispatchCall ||
+            _calls?.TryTakeLeadingInitializer(dispatchCall.TargetMethod.ContainingType) is not { } eagerInitializer)
+        { return null; }
+
+        _leadingVirtualArgumentCall = dispatchCall;
+        return _expressions.EmitOpaqueCall(dispatchCall, eagerInitializer, [], entry, null, IrOpaqueCallEffects.All).Continuation;
+    }
+
     // An expression that always selects storage on the same type has a single
     // initialization boundary. Never move it across an observable effect.
     // Keep the call itself in the ordinary source lowering path.
@@ -623,12 +634,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             _context.Target.MethodKind != MethodKind.Ordinary || _context.Target.IsAsync ||
             _context.Compilation is not { } compilation)
         { return entry; }
-        if (LeadingVirtualArgumentCall() is { } dispatchCall &&
-            _calls.TryTakeLeadingInitializer(dispatchCall.TargetMethod.ContainingType) is { } eagerInitializer)
-        {
-            _leadingVirtualArgumentCall = dispatchCall;
-            return _expressions.EmitOpaqueCall(dispatchCall, eagerInitializer, [], entry, null, IrOpaqueCallEffects.All).Continuation;
-        }
+        if (InitializeVirtualArgumentCall(entry) is { } initialized)
+        { return initialized; }
         var returned = SingleExpression(operation);
         IInvocationOperation? leading = returned as IInvocationOperation;
         IInvocationOperation? alternate = null;
