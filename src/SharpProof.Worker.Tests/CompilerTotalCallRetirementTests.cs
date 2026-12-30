@@ -143,6 +143,46 @@ public sealed class CompilerTotalCallRetirementTests
         Assert.That(results.All(result => result.Outcome != WorkerClaimOutcome.Proven), Is.True);
     }
 
+    // Windows and Alpine give compiler threads 1.5 MB of stack, and running out ends the process.
+    [TestCase("=> Dependency{0}(value);")]
+    [TestCase("{{ var kept = value; if (value < 0) {{ kept = -1; }} return System.Math.Max(kept, Dependency{0}(kept)); }}")]
+    public void DeepSourceExpansionFitsTheStackOfACompilerThread(string body)
+    {
+        const int depth = 200;
+        var methods = string.Join(
+            Environment.NewLine,
+            Enumerable
+                .Range(0, depth)
+                .Select(index =>
+                    $"private static int Dependency{index}(int value) "
+                    + string.Format(System.Globalization.CultureInfo.InvariantCulture, body, index + 1)
+                )
+        );
+        var compilation = CreateCompilation(
+            $$"""
+            using SharpProof.Attributes;
+            internal static class Subject {
+                {{methods}}
+                private static int Dependency{{depth}}(int value) => value;
+                internal static int Verify(int value) {
+                    Contract.Ensures(Contract.Result<int>() == value);
+                    return Dependency0(value);
+                }
+            }
+            """
+        );
+        var target = new ClaimManifestBuilder(compilation).Build().Targets.Values.Single();
+        var cancellationToken = TestContext.CurrentContext.CancellationToken;
+        CompilerCallablePreparation? preparation = null;
+        var thread = new Thread(
+            () => preparation = new CompilerCallableLowerer(compilation).Prepare(target, cancellationToken: cancellationToken),
+            maxStackSize: 1536 * 1024
+        );
+        thread.Start();
+        thread.Join();
+        Assert.That(preparation, Is.Not.Null);
+    }
+
     private static async Task AssertProvesAsync(
         CompilerCallablePreparation preparation,
         WorkerClaimOutcome expected = WorkerClaimOutcome.Proven
