@@ -41,7 +41,7 @@
     <PackageVersion Update="Microsoft.Build.Utilities.Core" Version="17.14.28" />
     <PackageVersion Include="Microsoft.CodeAnalysis.VisualBasic.Workspaces" Version="$(RoslynVersion)" />
     <PackageVersion Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" Version="$(RoslynVersion)" />
-    <PackageVersion Include="Microsoft.NET.StringTools" Version="17.14.28" />
+    <PackageVersion Include="Microsoft.NET.StringTools" Version="18.13.1" />
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="9.0.21" />
     <PackageVersion Include="System.Security.Cryptography.Xml" Version="9.0.21" />
   </ItemGroup>
