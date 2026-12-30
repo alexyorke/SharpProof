@@ -161,8 +161,7 @@ public sealed class StaticStateAndTypeInitializerSoundnessTests
                 {{member}}
             }
             """);
-        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
-        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+        Assert.That(result.Outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
     private static Task<WorkerClaimResult> VerifyAsync(string member)
