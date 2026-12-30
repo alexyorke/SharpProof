@@ -14,7 +14,7 @@ public sealed class PropertyMutationLoweringTests
         + "public bool Flag { get { return flag; } set { flag = value; } } "
         + "public int this[int i] { get { calls++; return v + i; } set { calls += 10; v = value * 10 + i; } } "
         + "public int? Count { get { calls++; return v == 0 ? null : v; } set { if (value.HasValue) { calls += 10; v = value.Value; } else { calls++; v = 0; } } } "
-        + "public int Calls => calls; "
+        + "public int Calls => calls; public int Auto { get; set; } "
         + "public int Bump() { Plain += 2; Plain++; return Plain; } "
         + "public int Down() { Plain -= 1; --Plain; return Plain; } } "
         + "public sealed class Hold { public Acc Inner { get; set; } = null!; } "
@@ -81,6 +81,125 @@ public sealed class PropertyMutationLoweringTests
             execution.ReturnValue!.IntegerNumericValue,
             Is.EqualTo(new BigInteger(System.Convert.ToInt32(expected, System.Globalization.CultureInfo.InvariantCulture)))
         );
+    }
+
+    private const string OperatorTypes = """
+        public readonly struct Balance
+        {
+            public readonly int Amount;
+            public Balance(int value) { Amount = value; }
+            public static Balance operator +(Balance a, Balance b) => new Balance(a.Amount * 10 + b.Amount);
+            public static Balance operator -(Balance a, int b) => new Balance(checked(a.Amount - b));
+        }
+        public sealed class Meter
+        {
+            public int Value;
+            public static Meter operator +(Meter left, int delta)
+            {
+                var result = new Meter();
+                result.Value = left.Value + delta;
+                return result;
+            }
+        }
+        public sealed class Wallet
+        {
+            public Meter Counter { get; set; }
+            int calls;
+            Balance stored;
+            public int Calls => calls;
+            public Balance Auto { get; set; }
+            public Balance Explicit
+            {
+                get { calls++; return stored; }
+                set { calls += 10; stored = value; }
+            }
+        }
+        """;
+
+    [TestCase("var w = new Wallet(); w.Counter = new Meter(); return (w.Counter += x).Value * 10 + w.Counter.Value;")]
+    [TestCase("var w = new Wallet(); w.Auto = new Balance(2); w.Auto += new Balance(x); return w.Auto.Amount;")]
+    [TestCase("var w = new Wallet(); w.Auto = new Balance(2); return (w.Auto += (w.Auto = new Balance(x))).Amount;")]
+    [TestCase("var w = new Wallet(); w.Explicit = new Balance(2); w.Explicit += new Balance(x); return w.Explicit.Amount * 100 + w.Calls;")]
+    [TestCase("var w = new Wallet(); w.Explicit = new Balance(2); return (w.Explicit += (w.Explicit = new Balance(x))).Amount * 100 + w.Calls;")]
+    [TestCase("var w = new Wallet(); w.Auto = new Balance(2); w.Auto += x == 0 ? new Balance(3) : new Balance(4); return w.Auto.Amount;")]
+    [TestCase("var w = new Wallet(); w.Explicit = new Balance(2); w.Explicit += x == 0 ? (w.Explicit = new Balance(4)) : new Balance(7); return w.Explicit.Amount * 100 + w.Calls;")]
+    [TestCase("var w = new Wallet(); w.Explicit = new Balance(2); try { w.Explicit -= int.MinValue; } catch (System.OverflowException) { return w.Calls; } return -1;")]
+    public void AUserOperatorReadsThePropertyOnceAndWritesOnlyOnSuccess(string body)
+    {
+        using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " }", OperatorTypes);
+        var lowering = subject.LowerSourceCalls();
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        foreach (var value in new[] { -2, 0, 3 })
+        {
+            var replay = subject.Execute(lowering, [value]);
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+            Assert.That(replay.ConsumedApproximation, Is.False);
+            Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger((int)subject.Invoke([value])!)));
+        }
+    }
+
+    [TestCase("var a = new Acc(); a.Auto = 2; a.Auto += x > 0 ? (a.Auto = 7) : 9; return a.Auto;")]
+    [TestCase("var a = new Acc(); var b = new Acc(); var p = a; p.Auto += (p = b) != null && x > 0 ? 7 : 8; return a.Auto * 10 + b.Auto;")]
+    [TestCase("var a = new Acc(); a.Plain = 2; a.Plain += x > 0 ? (a.Plain = 7) : 9; return a.Plain * 100 + a.Calls;")]
+    [TestCase("var a = new Acc(); var b = new Acc(); var p = a; p.Plain += (p = b) != null && x > 0 ? 7 : 8; return a.Plain * 1000 + b.Plain * 10 + a.Calls;")]
+    [TestCase("Acc? a = null; int i = 0; try { a!.Plain += i++ > x ? 3 : 4; } catch (System.NullReferenceException) { } return i;")]
+    [TestCase("var a = new Acc(); int i = 0; try { checked { a.Plain += i++ == x ? int.MaxValue : 1; } } catch (System.OverflowException) { } return a.Calls * 10 + i;")]
+    public void ABranchingOperandKeepsTheOriginalReceiverAndGetter(string body)
+    {
+        using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " }", Types);
+        var lowering = subject.LowerSourceCalls();
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        foreach (var value in new[] { -1, 0, 1 })
+        {
+            var replay = subject.Execute(lowering, [value]);
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+            Assert.That(replay.ConsumedApproximation, Is.False);
+            Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger((int)subject.Invoke([value])!)));
+        }
+    }
+
+    [TestCase("holder.Auto += callback;", "delegate-combine")]
+    [TestCase("holder.Auto -= callback;", "delegate-remove")]
+    [TestCase("holder.Explicit -= callback;", "delegate-remove")]
+    [TestCase("holder.Auto += select ? callback : null;", "delegate-combine")]
+    public void DelegatePropertiesKeepTheCombinationAndReceiverWrite(string body, string operation)
+    {
+        const string types = """
+            public sealed class Callbacks
+            {
+                System.Action? stored;
+                public System.Action? Auto { get; set; }
+                public System.Action? Explicit { get => stored; set => stored = value; }
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(
+            "void Target(Callbacks holder, System.Action callback, bool select) { " + body + " }", types);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single(item =>
+            subject.Factory.GetString(subject.Factory.GetMemberInfo(item.Member).Name).Contains(operation, StringComparison.Ordinal));
+        var store = instructions.OfType<IrWriteInstruction>().Single(static write => write.Region == IrWriteRegion.Field);
+        Assert.That(store.Id.Value, Is.GreaterThan(call.Id.Value));
+    }
+
+    [TestCase("holder.Date += interval;")]
+    [TestCase("holder.Date += choose ? interval : System.TimeSpan.Zero;")]
+    public void AMetadataOperatorOnAnAutoPropertyRequiresOpaqueCalls(string body)
+    {
+        const string types = "public sealed class Holder { public System.DateTime Date { get; set; } }";
+        var member = "void Target(Holder holder, System.TimeSpan interval, bool choose) { " + body + " }";
+        using var strict = TypedProgramSubject.Create(member, types);
+        Assert.That(strict.LowerSourceCalls().IsExact, Is.False);
+        using var subject = TypedProgramSubject.Create(member, types);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single(item =>
+            subject.Factory.GetString(subject.Factory.GetMemberInfo(item.Member).Name).Contains("op_Addition", StringComparison.Ordinal));
+        var store = instructions.OfType<IrWriteInstruction>().Single(static write => write.Region == IrWriteRegion.Field);
+        Assert.That(store.Id.Value, Is.GreaterThan(call.Id.Value));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
     [TestCase("var a = new Acc(); return a.Bump();")]

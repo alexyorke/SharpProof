@@ -1064,7 +1064,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 allowUnknownInitializer: HasNoPropertyAttributes(incrementedProperty.Property),
                 liftedIncrement: IsLiftedIncrement(propertyIncrement), access: incrementedProperty))
         { return FieldMutation(operation, incrementedProperty, incrementedBacking, incrementedProperty.Instance, block, depth); }
-        if (depth < 256 && operation is ICompoundAssignmentOperation { Target: IPropertyReferenceOperation { Arguments.Length: 0 } compoundedProperty } &&
+        if (depth < 256 && operation is ICompoundAssignmentOperation
+            { OperatorMethod: null, Target: IPropertyReferenceOperation { Arguments.Length: 0 } compoundedProperty } propertyCompound &&
+            !IsDelegateUpdate(propertyCompound) &&
             CSharpOperationSemantics.SetterField(compoundedProperty.Property, readsValue: true) is { } compoundedBacking &&
             IsMutableField(compoundedBacking, compoundedProperty.Instance,
                 allowUnknownInitializer: HasNoPropertyAttributes(compoundedProperty.Property), access: compoundedProperty))
