@@ -2,7 +2,7 @@
 
 SharpProof lowered **2,632,195 of 3,285,399 declarations (80.12%)** exactly in the last audit baseline across [500 pinned repositories](tests/oss-corpus/sources.json). Exact lowering covers the whole body. Purity requires a separate verdict.
 
-The [reason inventory](#all-reported-reasons) retains **3,690** baseline labels after review against [`0f4fef50f`](https://github.com/alexyorke/SharpProof/commit/0f4fef50fc83b8cc81112084b70b645d6da8aa33). The [four-library census](#four-library-census) and [selected methods](#selected-methods) give current results for their smaller samples.
+The [reason inventory](#all-reported-reasons) retains **3,689** baseline labels after review through [`f3dcf3234`](https://github.com/alexyorke/SharpProof/commit/f3dcf3234abfd6dcb7ab6741bf73bf462a64f77b). The [four-library census](#four-library-census) and [selected methods](#selected-methods) give current results for their smaller samples.
 
 ## Scope and changes reviewed
 
@@ -19,6 +19,7 @@ A follow-up audit ran the first 100 repositories in manifest order on [`eb5bdfff
 | After 96 matching replays (`eb5bdfff7`) | 2,632,195 | 653,204 | 3,784 |
 | Pruned at `0f30c7e90` | — | — | 3,711 |
 | Pruned at `0f4fef50f` | — | — | 3,690 |
+| Pruned at `f3dcf3234` | — | — | 3,689 |
 
 ### Inventory pruning at `0f30c7e90` and `0f4fef50f`
 
@@ -40,6 +41,8 @@ The review of code and regression tests through `0f4fef50f` removed **21** more 
 | [#1486](https://github.com/alexyorke/SharpProof/pull/1486) covers [null patterns on pointers and function pointers](tests/SharpProof.Gates.Tests/BlockerCensusTests.RefPointerArrayDynamicLocals.cs) | 3 | 12 | 2 | 0 |
 | [#1395](https://github.com/alexyorke/SharpProof/pull/1395) covers `UnsupportedType` for [unary](src/SharpProof.Frontend.Tests/DynamicUnaryLoweringTests.cs) and [eager binary](src/SharpProof.Frontend.Tests/DynamicBinaryLoweringTests.cs) operations on `dynamic` | 17 | 133 | 7 | 7 |
 | [#1494](https://github.com/alexyorke/SharpProof/pull/1494) covers [assigning a dynamic value to a discard](src/SharpProof.Frontend.Tests/DynamicParamsAndUnsupportedTypesLoweringTests.cs) | 1 | 1 | 0 | 0 |
+
+The review through `f3dcf3234` removed the remaining `ExpressionDepthLimit` label for instance calls on `System.String`. Both baseline occurrences came from [Piranha's `GenerateSlug`](https://github.com/PiranhaCMS/piranha.core/blob/90f9636b10f9e80b2bfaf7c45daa61d01d012f5a/core/Piranha/Utils.cs#L58). The [44-target replay in #1328](https://github.com/alexyorke/SharpProof/pull/1328) confirmed exact lowering for both `net8.0` and `net9.0`, raising the exact count from 7,182 to 7,184 of 9,682 declarations.
 
 Since the previous full inventory (`386a7458e`), 37,587 declarations gained exact coverage and none lost it. The comparison matched all declarations by repository, project and framework, file, line, method name and kind. It preserved duplicate entries and normalized the NuGet cache directory.
 
@@ -69,7 +72,7 @@ These six reasons had the most sole occurrences among methods with bodies in the
 
 | Sole reason | Baseline methods | Repositories | Remaining shape on `0f4fef50f` |
 | --- | ---: | ---: | --- |
-| `UnsupportedOperationKind: call source class static [type-initializer]` | 13,710 | 247 | Non-leading calls to effectful `beforefieldinit` types and static-accessing explicit `.cctor` callees (#1455 lowered leading and static-free cases). |
+| `UnsupportedOperationKind: call source class static [type-initializer]` | 13,710 | 247 | Calls after earlier observations on types with effectful `beforefieldinit` initializers and callees that access static storage on types with explicit `.cctor` methods. #1513 covered later calls after a guaranteed storage read. |
 | `UnsupportedOperationKind: field source class static` | 7,598 | 230 | Non-leading reads of static fields on types with effectful initializers, `[ThreadStatic]`, and unmodeled types (#1411 lowered leading and struct cases). |
 | `UnsupportedOperationKind: AnonymousFunction` | 5,418 | 309 | Lambdas with non-forgettable mutable captures or unsupported closure shapes (#1442 lowered forgettable reference writes and expanded captures). |
 | `UnsupportedOperationKind: call source class instance [type-initializer]` | 4,302 | 149 | Non-leading instance calls on types with effectful static initializers (#1455 lowered leading and static-free cases). |
@@ -117,17 +120,17 @@ Between `2e73eb9a9` and `0f30c7e90`, `OSS0479` moved from `SP0047 TypeInitialize
 
 ## Four-library census
 
-Running `dotnet run --project tests/SharpProof.Gates -- blocker-census` at `0f4fef50f` across the same four libraries found **2,891 of 3,048 methods (94.85%)** and **2,604 of 2,761 other entries (94.31%)** lowering exactly. That adds 7 methods and 4 other entries since `0f30c7e90`.
+Running `dotnet run --project tests/SharpProof.Gates -- blocker-census` at `f3dcf3234` across the same four libraries found **2,893 of 3,048 methods (94.91%)** and **2,604 of 2,761 other entries (94.31%)** lowering exactly. [#1513](https://github.com/alexyorke/SharpProof/pull/1513) added two Humanizer methods since `0f4fef50f`. Both `ByteSize.GetLargestWholeNumberSymbol` and `GetLargestWholeNumberFullWord` pass a reference conversion using `as` to the formatter.
 
 | Sole blocker | Methods | Other entries |
 | --- | ---: | ---: |
 | Static property on a class with static member initializers | 44 | 21 |
 | String array element reference | 41 | 1 |
-| Static call on a class with a type initializer | 24 | 4 |
+| Static call on a class with a type initializer | 22 | 4 |
 | Captured state or nested function | 0 | 67 |
 | Declaration without a body | 0 | 41 |
 
-All 41 methods blocked solely by string array element references come from Humanizer. Of 31 methods blocked solely by source calls, 28 reach a callee type initializer.
+All 41 methods blocked solely by string array element references come from Humanizer. Of 29 methods blocked solely by source calls, 26 reach a callee type initializer.
 
 ## Repository audit
 
@@ -227,13 +230,6 @@ To reproduce a case, use the [manifest](tests/oss-corpus/sources.json) to identi
       115        28         5  ConversionMayChangeValue: conversion to System_UInt64
         2         0         0  ConversionMayChangeValue: conversion to enum
         7         0         0  ConversionMayChangeValue: field source struct
-```
-
-### `ExpressionDepthLimit`
-
-```text
-  Methods      Sole     Other  Reason
-        2         2         0  ExpressionDepthLimit: call System.String instance
 ```
 
 ### `InvalidOperation`
