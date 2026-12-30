@@ -1689,6 +1689,24 @@ public sealed class UnexpandedSourceCalleeTests
         );
     }
 
+    [TestCase("int n = x; Copy(n, out n); return n == x;", "Unknown")]
+    [TestCase("int n = x; return Copy(in n, out n) == x;", "Unknown")]
+    [TestCase("int n = x; int before = x; Copy(n, out n); return x == before;", "Proven")]
+    public async Task AliasedReadOnlyAndWritableArgumentsForgetOnlyTheExposedLocal(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+
+        var claim = await VerifyAsync(Subject(
+            "int x",
+            "static int Copy(in int a, out int b) { b = 42; return a; }",
+            body
+        ));
+
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+        Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
+    }
+
     [TestCase("S<int> s", "int i = 0; s.Change(i++); return i == 1;", "Proven")]
     [TestCase("S<int> s", "N = 0; s.Change(1); return N == 0;", "Unknown")]
     [TestCase("S<int> s", "int x = 1; s.Bump(ref x, out var y); return x == 1;", "Unknown")]

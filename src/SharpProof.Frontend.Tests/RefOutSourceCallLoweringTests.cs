@@ -201,6 +201,65 @@ public sealed class RefOutSourceCallLoweringTests
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, calls[0].Operation), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
+    [TestCase("int Target(int x) { int n = x; return Copy(n, out n); }")]
+    [TestCase("int Target(int x) => Copy(in x, out x);")]
+    [TestCase("int Target(int x) => Copy(output: out x, input: x);")]
+    public void StaticReadOnlyAndWritableArgumentsMayShareOneLocalOnOpaqueCalls(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(
+            member + " static int Copy(in int input, out int output) { output = 42; return input; }",
+            admitsUnknownCalls: true);
+
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        var callStart = subject.Factory.GetOperationInfo(call.Operation).SourceSpan!.Start;
+        var writes = instructions.OfType<IrWriteInstruction>().Where(write =>
+            write.Region == IrWriteRegion.Local && subject.Factory.GetOperationInfo(write.Operation).SourceSpan?.Start == callStart);
+        Assert.That(writes, Has.Exactly(1).Items);
+    }
+
+    [TestCase("int Target(int x) => Copy(ref x, out x); static int Copy(ref int a, out int b) { b = a; return b; }")]
+    [TestCase("int Target(ref int x) => Copy(in x, out x); static int Copy(in int a, out int b) { b = 42; return a; }")]
+    public void StaticWritableAliasesAndSharedCallerStorageRemainUnsupported(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member, admitsUnknownCalls: true);
+        subject.Context.AdmitsReferenceParameters = true;
+
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [Test]
+    public void AliasedInputsCannotUseOpaqueFallbackWithACalleePrecondition()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int x) => Copy(in x, out x); static int Copy(in int a, out int b) { b = 42; return a; }",
+            admitsUnknownCalls: true);
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            subject.Context,
+            static callee =>
+            {
+                callee.SourceCallPreconditions =
+                [
+                    new(callee.Factory.Boolean(true), callee.Factory.Boolean(true), callee.Factory.CreateOperation("requires")),
+                ];
+                return true;
+            },
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
     [TestCase("ModeledReadOnly", "Plus")]
     [TestCase("ModeledReadOnly", "SelfCombine")]
     [TestCase("ModeledMutable", "Reset")]
