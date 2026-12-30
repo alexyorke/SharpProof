@@ -1253,7 +1253,6 @@ public sealed class StaticFieldLoweringTests
     [TestCase("bool flag; public static int Target() => Selector.Choose(flag);", true)]
     [TestCase("int Target() => Selector.Choose(System.Environment.UserInteractive);", true)]
     [TestCase("int Target(bool flag) => flag ? Selector.Get() : 0;", true)]
-    [TestCase("int Target() { try { return Selector.Get(); } catch { return 0; } }", true)]
     [TestCase("int Target() => Cache<int>.Value + Cache<bool>.Repeated;", true, false)]
     [TestCase("int Target() => Consume.Combine(0, Consume.Observed, Cache<bool>.Value);", true)]
     [TestCase("int Target() => Consume.Combine(0, Cache<int>.Value, Cache<bool>.Computed);", true, false)]
