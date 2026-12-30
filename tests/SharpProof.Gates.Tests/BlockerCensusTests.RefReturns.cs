@@ -8,6 +8,29 @@ namespace SharpProof.Gates.Test;
 
 public sealed partial class BlockerCensusTests
 {
+    [TestCase("public ref K M(long page, long offset) => ref rows[page][offset].Key;")]
+    [TestCase("public ref V M(long page, long offset) => ref rows[page][offset].Value;")]
+    [TestCase("public ref Info M(long page, long offset) => ref rows[page][offset].Header;")]
+    [TestCase("public ref Record<K, V>[] M(long page) => ref rows[page];")]
+    public void LongIndexedStructFieldAndRowAddressesLowerExactly(string member)
+    {
+        const string types = """
+            using System.Runtime.InteropServices;
+            [StructLayout(LayoutKind.Explicit, Size = 8)]
+            public struct Info { [FieldOffset(0)] private long word; }
+            [StructLayout(LayoutKind.Sequential, Pack = 1)]
+            public struct Record<K, V> { public Info Header; public K Key; public V Value; }
+            public sealed class Frame<K, V>
+            {
+                private readonly Record<K, V>[][] rows;
+                private static readonly int size = System.Runtime.CompilerServices.Unsafe.SizeOf<Record<K, V>>();
+            """;
+        var (compilation, declaration) = Compile(types + member + "}");
+        CompilationAssert.NoErrors(compilation);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
     [TestCase("public sealed class C { int[] _items = new int[1]; public ref int this[int i] => ref _items[i]; }")]
     [TestCase("public sealed class C { int[] _items = new int[1]; public ref readonly int this[int i] => ref _items[i]; }")]
     [TestCase("public sealed class C { int _value; public ref int Value => ref _value; }")]
