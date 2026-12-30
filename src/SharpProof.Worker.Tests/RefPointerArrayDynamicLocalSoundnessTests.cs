@@ -32,6 +32,8 @@ public sealed class RefPointerArrayDynamicLocalSoundnessTests
 
     [TestCase("int x = 1; ref int r = ref x; r = 5; return x == 5;")]
     [TestCase("int x = 1; ref int r = ref x; r += 4; r++; return x == 6;")]
+    [TestCase("int x = 1, y = 2; ref int r = ref x; r = ref y; r = 5; return x == 1 && y == 5;")]
+    [TestCase("var a = new int[2]; int i = 1; ref int r = ref a[0]; r = ref a[i]; i = 0; r++; return a[0] == 0 && a[1] == 1;")]
     [TestCase("Point p = new Point(1, 2); ref Point r = ref p; r.X = 7; return p.X == 7 && p.Y == 2;")]
     [TestCase("var a = new int[2]; ref int r = ref a[0]; r = flag ? 1 : 2; return r == a[0];")]
     [TestCase("var box = new Box(); ref int r = ref box.Value; r = 9; return box.Value == 9;")]
@@ -54,6 +56,7 @@ public sealed class RefPointerArrayDynamicLocalSoundnessTests
 
     [TestCase("ref int r = ref a.Value; int before = r; b.Value = before + 1; return r == before;")]
     [TestCase("ref int r = ref arr[0]; r = flag ? 1 : 2; return arr[0] == 1;")]
+    [TestCase("ref int r = ref arr[0]; r = ref arr[1]; r = 5; return arr[0] == 5;")]
     [TestCase("ref Point p = ref pts[0]; p.X = 5; return otherPts[0].X == 0;")]
     [TestCase("ref int r = ref span[0]; int before = r; span[0] = before + 1; return r == before;")]
     [TestCase("ref int r = ref CollectionsMarshal.GetValueRefOrNullRef(map, key); r = 5; return r == 5;")]
@@ -73,6 +76,7 @@ public sealed class RefPointerArrayDynamicLocalSoundnessTests
     [TestCase("ref string r = ref names[0]; r = \"x\";")]
     [TestCase("ref string r = ref names[0]; r ??= \"x\";")]
     [TestCase("ref int r = ref arr[0]; r = flag ? 1 : 2;")]
+    [TestCase("int x = 0; ref int r = ref x; r = ref arr[0]; r = 1;")]
     [TestCase("ref Point p = ref pts[0]; p.X = 1;")]
     [TestCase("ref int r = ref box.Value; r = 1;")]
     [TestCase("ref Point p = ref box.Location; p.X = 1;")]
