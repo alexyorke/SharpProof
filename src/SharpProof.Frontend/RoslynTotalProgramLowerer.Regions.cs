@@ -156,6 +156,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
             UnknownStaticInitializer = type => _calls?.TryTakeUnknownInitializer(type),
             LeadingInitialization = _context.Target.IsAsync ? null : LeadingInitialization(leading),
+            GuardedStaticReads = GuardedStaticReads(graph, leading),
             AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
             RootBody = IsRootBody,
             InConstructionInitializer = InConstructionInitializer,
