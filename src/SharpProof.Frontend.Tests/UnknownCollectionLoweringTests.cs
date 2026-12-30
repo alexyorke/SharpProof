@@ -24,6 +24,12 @@ public sealed class UnknownCollectionLoweringTests
     [TestCase("System.Collections.Generic.LinkedList<int> x = []; return x.Count;")]
     [TestCase("System.Text.StringBuilder[] b = null; System.Collections.Generic.LinkedList<int> x = []; return a;")]
     [TestCase("int[] s = new int[2]; System.Collections.Generic.List<int> x = [.. s, a]; return x.Count;")]
+    [TestCase("int[] s = new int[2]; System.Collections.Generic.List<int> x = [.. s, a++]; return x.Count;")]
+    [TestCase("int[] s = new int[2]; int[] x = [.. s, a++, a++]; return a;")]
+    [TestCase("int[] s = new int[2]; System.ReadOnlySpan<int> x = [..s, a++]; return a + x.Length;")]
+    [TestCase("int[] s = new int[2]; System.Collections.Immutable.ImmutableArray<int> x = [..s, a++]; return a;")]
+    [TestCase("int[] s = new int[2]; System.Collections.Generic.IReadOnlyList<int> x = [..s, a++]; return a;")]
+    [TestCase("string[] x = [.. new string[1], Name(a++)]; return a;")]
     [TestCase("int[] s = new int[2]; int[] x = [.. s]; return x.Length;")]
     [TestCase("string s = Name(a); System.Collections.Generic.IEnumerable<char> x = [.. s, 'c']; return a;")]
     [TestCase("return Count([Name(a)]); } static int Count(string[] values) { return values.Length;")]
@@ -137,7 +143,6 @@ public sealed class UnknownCollectionLoweringTests
     }
 
     [TestCase("Bag x = [a]; return x.Count;")]
-    [TestCase("int[] s = new int[2]; System.Collections.Generic.List<int> x = [.. s, a++]; return x.Count;")]
     [TestCase("System.Collections.Generic.List<int> x = [.. new Bag(), Name(a).Length]; return x.Count;")]
     [TestCase("System.Collections.Generic.List<int> x = [__refvalue(__makeref(a), int)]; return x.Count;")]
     public void OtherShapesKeepTheirRefusal(string body)
@@ -146,6 +151,63 @@ public sealed class UnknownCollectionLoweringTests
 
         using var subject = TypedProgramSubject.Create("int Target(int a) { " + body + " } " + Members, Types);
 
+        Assert.That(Lower(subject).IsExact, Is.False);
+    }
+
+    [TestCase("int[]", "int[]", "..first, n++", 0)]
+    [TestCase("int[]", "int[]", "..first, n++, ..second", 1)]
+    [TestCase("int[]", "int[]", "..first, n++, 1, ..second", 0)]
+    [TestCase("int[]", "System.Collections.Generic.IEnumerable<int>", "..first, n++, ..second", 0)]
+    [TestCase("System.Collections.Generic.List<int>", "int[]", "..first, n++, ..second", 1)]
+    [TestCase("System.Collections.Generic.HashSet<int>", "int[]", "..first, n++, ..second", 0)]
+    [TestCase("System.Span<int>", "int[]", "..first, n++, ..second", 1)]
+    [TestCase("System.Collections.Immutable.ImmutableArray<int>", "int[]", "..first, n++, ..second", 1)]
+    [TestCase("System.Collections.Generic.IReadOnlyList<int>", "int[]", "..first, n++, ..second", 1)]
+    public void SpreadAndFollowingMutationMatchTheEmittedOrder(string targetType, string inputType, string elements, int writesBeforeSpread)
+    {
+        using var subject = TypedProgramSubject.Create(
+            $"int Target({inputType} first, int[] second, int n) {{ try {{ {targetType} x = [{elements}]; }} catch (System.Exception) {{ }} return n; }}"
+        );
+        Assert.That(subject.Invoke([null!, new int[1], 0]), Is.EqualTo(writesBeforeSpread));
+        Assert.That(subject.Invoke([new int[1], new int[1], 0]), Is.EqualTo(1));
+
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var spread = Array.FindIndex(instructions, instruction => instruction is IrCallInstruction call &&
+            subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name).StartsWith("collection-expression:spread:", StringComparison.Ordinal));
+        Assert.That(spread, Is.GreaterThanOrEqualTo(0));
+        var mutationStart = subject.Source.IndexOf("n++", StringComparison.Ordinal);
+        var write = instructions.OfType<IrWriteInstruction>().Single(item =>
+            subject.Factory.GetOperationInfo(item.Operation).SourceSpan?.Start == mutationStart);
+        Assert.That(instructions.Take(spread).Contains(write), Is.EqualTo(writesBeforeSpread == 1));
+    }
+
+    [Test]
+    public void LaterSpreadAssignmentDoesNotReplaceTheFirstOperand()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int[] first, int[] second) { int[] x = [..first, ..(first = second)]; return x.Length; }"
+        );
+        Assert.That(subject.Invoke([new int[2], new int[3]]), Is.EqualTo(5));
+
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var calls = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Where(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name)
+                .StartsWith("collection-expression:spread:", StringComparison.Ordinal))
+            .ToArray();
+        Assert.That(calls, Has.Length.EqualTo(2));
+        Assert.That(calls[0].Arguments.Single(), Is.Not.EqualTo(calls[1].Arguments.Single()));
+    }
+
+    [Test]
+    public void UnusedReadOnlySpanSpreadCanBeElidedByTheCompiler()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int n) { int[] first = new int[1]; System.ReadOnlySpan<int> x = [..first, n++]; return n; }"
+        );
+        Assert.That(subject.Invoke([0]), Is.Zero);
         Assert.That(Lower(subject).IsExact, Is.False);
     }
 
