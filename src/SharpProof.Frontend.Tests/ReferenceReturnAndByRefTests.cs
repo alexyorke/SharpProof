@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
 using SharpProof.Ir;
 
@@ -41,6 +42,11 @@ public sealed class ReferenceReturnAndByRefTests
     [TestCase("ref int Target(int[] a) => ref a[^1];")]
     [TestCase("ref int Target(int[,] a, int i, int j) => ref a[i, j];")]
     [TestCase("ref int Target(MutableCell[] a, int i) => ref a[i].Number;")]
+    [TestCase("ref MutableCell Target(MutableCell[] a, long i) => ref a[i];")]
+    [TestCase("ref readonly int Target(MutableCell[][] a, long i, long j) => ref a[i][j].Number;")]
+    [TestCase("ref int Target(MutableCell[][] a, int i, long j) => ref a[i][j].Number;")]
+    [TestCase("ref int Target(MutableCell[][] a, long i, int j) => ref a[i][j].Number;")]
+    [TestCase("ref MutableCell[] Target(MutableCell[][] a, long i) => ref a[i];")]
     [TestCase("ref object Target(object[] a, int i) => ref a[i];")]
     [TestCase("ref readonly object Target(object[] a, int i) => ref a[i];")]
     [TestCase("ref int Target(ref int x) => ref x;")]
@@ -114,6 +120,35 @@ public sealed class ReferenceReturnAndByRefTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         var returns = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrReturnInstruction>();
         Assert.That(returns.All(static instruction => instruction.Value == null), Is.True);
+    }
+
+    [Test]
+    public void LongStructRowAddressesCheckTheFullIndexBeforeAccess()
+    {
+        using var subject = TypedProgramSubject.Create("ref MutableCell[] Target(MutableCell[][] rows, long index) => ref rows[index];", HelperTypes);
+        subject.Context.ProjectReferenceReturn();
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var factory = subject.Factory;
+        var rows = subject.Context.Parameters[0].Entry;
+        var index = subject.Context.Parameters[1].Entry;
+        var arrayType = factory.GetVariableInfo(rows).Type;
+        var row = factory.CreateSequenceValue(factory.GetTypeInfo(arrayType).ElementType!.Value, []);
+        var input = factory.CreateSequenceValue(arrayType, [row]);
+        foreach (var position in new[] { 0L, 1L, -1L, 4294967296L, long.MinValue, long.MaxValue })
+        {
+            foreach (var is32Bit in new[] { true, false })
+            {
+                var arguments = ImmutableDictionary<IrVarId, IrValue>.Empty.Add(rows, input).Add(index, subject.Value(index, position));
+                var options = new IrProgramReplayOptions(_ => factory.CreateBooleanValue(is32Bit));
+                var replay = new IrProgramInterpreter(factory).Execute(lowering.Program, arguments, 1000, options);
+                var overflow = is32Bit && position is < int.MinValue or > int.MaxValue;
+                var expected = overflow ? IrExceptionKind.Overflow : position == 0 ? (IrExceptionKind?)null : IrExceptionKind.IndexOutOfRange;
+                Assert.That(replay.Status, Is.EqualTo(expected == null ? IrProgramExecutionStatus.Returned : IrProgramExecutionStatus.Exception));
+                Assert.That(replay.Exception?.Kind, Is.EqualTo(expected));
+            }
+        }
     }
 
     [Test]
