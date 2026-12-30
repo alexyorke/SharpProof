@@ -542,6 +542,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var frame = caller.CreateFrame(method.OriginalDefinition);
         frame.AwaitsAsync = method.IsAsync;
         frame.BindsEventAccessorContract = method.MethodKind is MethodKind.EventAdd or MethodKind.EventRemove;
+        frame.BindsInterfaceDeclarationContract = method is
+        {
+            IsStatic: false, IsAbstract: true, MethodKind: MethodKind.Ordinary, ContainingType.TypeKind: TypeKind.Interface
+        };
         frame.WritesBackReferences = true;
         frame.ForgetsReferenceOutputs = true;
         return prepareCallee != null && Spend(method.Parameters.Length + 1) && prepareCallee(frame) &&
