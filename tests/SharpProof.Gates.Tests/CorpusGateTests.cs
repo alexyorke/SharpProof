@@ -1095,7 +1095,7 @@ public sealed class CorpusGateTests
                 );
             }
             Assert.That(document.Methods, Has.Length.EqualTo(gateSources.Sum(static source => source.MethodQuota)));
-            Assert.That(document.Methods.Count(static method => method.Support == CorpusSupport.Supported), Is.EqualTo(106));
+            Assert.That(document.Methods.Count(static method => method.Support == CorpusSupport.Supported), Is.EqualTo(107));
             Assert.That(document.Methods.Select(static method => method.Support), Has.None.EqualTo(CorpusSupport.Unspecified));
             Assert.That(
                 document.Methods.Select(static method => method.DeclarationSha256).Distinct(StringComparer.Ordinal).Count(),
