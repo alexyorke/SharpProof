@@ -686,7 +686,7 @@ internal static class SourceBodyGraphs
         {
             if (!captured.Contains(variable))
             { continue; }
-            if (method.IsAsync || method.RefKind != RefKind.None || !IsScalarCapture(variable))
+            if (method.IsAsync || method.RefKind != RefKind.None || !IsSharedWritableCapture(variable))
             { return default; }
         }
         return [.. captured.OrderBy(static variable => variable.Locations.FirstOrDefault()?.SourceSpan.Start)];
@@ -697,6 +697,16 @@ internal static class SourceBodyGraphs
         variable = RepositoryParameterGuard.NotNull(variable, nameof(variable));
         return variable is ILocalSymbol local && CSharpOperationSemantics.IsScalar(local.Type) ||
             variable is IParameterSymbol parameter && CSharpOperationSemantics.IsScalar(parameter.Type);
+    }
+
+    // A synchronous local function sharing owner storage may write a captured
+    // integer/bool scalar cell, or a captured IEEE float/double local. Decimal,
+    // floating parameters, and reference-domain cells keep their separate rules.
+    internal static bool IsSharedWritableCapture(ISymbol variable)
+    {
+        variable = RepositoryParameterGuard.NotNull(variable, nameof(variable));
+        return IsScalarCapture(variable) ||
+            variable is ILocalSymbol local && CSharpOperationSemantics.IsIeeeFloatingPoint(local.Type);
     }
 
     private static bool LocalFunctionCaptures(IOperation body, IMethodSymbol target, ImmutableHashSet<IMethodSymbol>.Builder visited,
