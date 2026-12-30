@@ -452,8 +452,9 @@ internal static class BlockerCensus
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(context);
-        if (method.IsAbstract || method.IsExtern ||
-            method.MethodKind == MethodKind.Ordinary && HasOnlyBodylessDeclarations(method))
+        if (method.IsAbstract || method.IsExtern || method.PartialImplementationPart != null ||
+            method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.EventAdd or MethodKind.EventRemove &&
+                HasOnlyBodylessDeclarations(method))
         {
             return "declaration has no body";
         }

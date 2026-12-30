@@ -450,6 +450,8 @@ internal static class SourceBodyGraphs
 
         static bool IsInputType(ITypeSymbol type)
         {
+            if (CompilerIdentityBridge.GetNullableUnderlyingType(type) is { } underlying)
+            { return IsInputType(underlying); }
             return CSharpOperationSemantics.IsScalar(type) || CSharpOperationSemantics.IsReferenceDomain(type) ||
                 CSharpOperationSemantics.IsFloatingPoint(type) ||
                 type is ITypeParameterSymbol { AllowsRefLikeType: false } ||

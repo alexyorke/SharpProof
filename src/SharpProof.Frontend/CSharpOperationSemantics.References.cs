@@ -28,7 +28,7 @@ internal static partial class CSharpOperationSemantics
         return type?.SpecialType is SpecialType.System_Object or SpecialType.System_String ||
             type?.TypeKind is TypeKind.Class or TypeKind.Interface or TypeKind.Delegate ||
             type is IArrayTypeSymbol array && array.ElementType is not IArrayTypeSymbol &&
-                (IsValueDomain(array.ElementType) || array.IsSZArray && array.ElementType.TypeKind == TypeKind.Dynamic);
+                (IsValueDomain(array.ElementType) || array.ElementType.TypeKind == TypeKind.Dynamic);
     }
 
     internal static IConversionOperation? ReferenceUpcast(IOperation operation)
@@ -39,9 +39,11 @@ internal static partial class CSharpOperationSemantics
             IsTryCast: false, OperatorMethod: null,
             Conversion: { IsReference: true, IsImplicit: true },
             Type: { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not (SpecialType.System_String or SpecialType.System_Object) },
-            Operand.Type: { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Delegate, SpecialType: not SpecialType.System_String }
-                or IArrayTypeSymbol { IsSZArray: true, ElementType: not IArrayTypeSymbol }
-        } conversion ? conversion : null;
+            Operand.Type: { } operandType
+        } conversion &&
+            (operandType is { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Delegate, SpecialType: not SpecialType.System_String } ||
+                operandType is IArrayTypeSymbol && (IsReferenceDomain(operandType) || IsNestedVector(operandType)))
+            ? conversion : null;
     }
 
     internal static IConversionOperation? ReferenceDowncast(IOperation operation)
@@ -97,12 +99,13 @@ internal static partial class CSharpOperationSemantics
             {
                 IsImplicit: true, IsTryCast: false, OperatorMethod: null,
                 Conversion: { Exists: true, IsIdentity: false, IsImplicit: true, IsReference: false, IsUserDefined: false },
-                Type: { IsReferenceType: true, TypeKind: TypeKind.Class or TypeKind.Interface } target,
+                Type: { IsReferenceType: true, TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Dynamic } target,
                 Operand.Type: { IsReferenceType: false } source
             } || !IsOpaqueDomain(source) ||
             compilation is not Microsoft.CodeAnalysis.CSharp.CSharpCompilation csharp)
         { return false; }
-        return csharp.ClassifyConversion(source, target).IsBoxing;
+        var classifiedTarget = target.TypeKind == TypeKind.Dynamic ? csharp.ObjectType : target;
+        return csharp.ClassifyConversion(source, classifiedTarget).IsBoxing;
     }
 
     internal static bool IsValueDomain(ITypeSymbol? type)

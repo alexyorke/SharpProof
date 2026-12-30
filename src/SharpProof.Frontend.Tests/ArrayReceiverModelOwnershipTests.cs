@@ -297,6 +297,7 @@ public sealed class ArrayReceiverModelOwnershipTests
     [TestCase("int Target(int a) { var x = new object[][] { new object[1] }; return x.Length; }")]
     [TestCase("int Target() { try { int[][] rows = null; return rows == null ? 0 : 1; } catch { return 2; } }")]
     [TestCase("int Target(int[] row) { int[][] local = [row, row]; return local.Length; }")]
+    [TestCase("int Target(int n) { var local = new int[n][,]; return local.Length; }")]
     public void NestedVectorLocalsAreIndependentOfReturnType(string method)
     {
         ArgumentNullException.ThrowIfNull(method);
@@ -307,7 +308,6 @@ public sealed class ArrayReceiverModelOwnershipTests
     }
 
     [TestCase("int Target(int[][] rows) { ref var copy = ref rows; return copy.Length; }")]
-    [TestCase("int Target(int n) { var local = new int[n][,]; return local.Length; }")]
     [TestCase("int Target(object values) { var rows = (int[][])values; return rows.Length; }")]
     public void NestedVectorLocalsRequireSupportedByValueStorage(string method)
     {

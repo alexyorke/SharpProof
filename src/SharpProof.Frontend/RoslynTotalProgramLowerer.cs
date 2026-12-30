@@ -60,7 +60,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private static bool IsCoalescingArrayElement(ITypeSymbol? type)
     {
         var underlying = CompilerIdentityBridge.GetNullableUnderlyingType(type);
-        return type is { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not SpecialType.System_Object } ||
+        return type?.TypeKind == TypeKind.Dynamic ||
+            type is { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not SpecialType.System_Object } ||
             type is ITypeParameterSymbol { IsReferenceType: true, AllowsRefLikeType: false } ||
             CSharpOperationSemantics.IsScalar(underlying) || underlying?.SpecialType == SpecialType.System_Double;
     }
@@ -69,12 +70,15 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     {
         element = RepositoryParameterGuard.NotNull(element, nameof(element));
         var vector = element.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true };
-        if (element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression)
+        var parent = element.Syntax.Parent;
+        while (parent is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax)
+        { parent = parent.Parent; }
+        if (parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression)
         { return vector && IsCoalescingArrayElement(element.Type); }
-        var valueType = CompilerIdentityBridge.GetNullableUnderlyingType(element.Type) ?? (vector ? element.Type : null);
-        return element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression &&
-            (CSharpOperationSemantics.IsReferenceDomain(valueType) || CSharpOperationSemantics.IsNestedVector(valueType) ||
-                CSharpOperationSemantics.IsScalar(valueType) || CSharpOperationSemantics.IsFloatingPoint(valueType));
+        return parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression &&
+            element.Type is { } valueType &&
+            (CSharpOperationSemantics.IsValueDomain(valueType) || CSharpOperationSemantics.IsNestedVector(valueType) ||
+                vector && (CSharpOperationSemantics.IsMixedArrayType(valueType) || valueType.TypeKind == TypeKind.Dynamic));
     }
 
     private bool IsRootBody()
@@ -101,6 +105,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private IOperation? LeadingOperation(ControlFlowGraph graph)
     {
         if (_calls?.UnknownInitializerCalls != true || !IsRootBody() ||
+            CSharpOperationSemantics.HasSynchronizedEntry(_context.Target) ||
             _context.Target.MethodKind == MethodKind.StaticConstructor ||
             _context.Target.MethodKind == MethodKind.Constructor &&
                 !CSharpOperationSemantics.ChainsToThis(_context.Target, _cancellationToken) &&
@@ -163,6 +168,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private IInvocationOperation? LeadingBeforeFieldInitRefCall(ControlFlowGraph graph)
     {
         if (_calls?.UnknownInitializerCalls != true || !IsRootBody() || _context.Target.IsAsync ||
+            CSharpOperationSemantics.HasSynchronizedEntry(_context.Target) ||
             _context.Target.MethodKind is MethodKind.StaticConstructor or MethodKind.Constructor ||
             graph.Blocks[0].FallThroughSuccessor?.Destination is not { Predecessors.Length: 1 } first)
         { return null; }
@@ -365,6 +371,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             IConditionalOperation conditional =>
                 IsEntryInput(conditional.Condition, depth + 1) &&
                 IsEntryInput(conditional.WhenTrue, depth + 1) &&
+                conditional.WhenFalse is not null &&
                 IsEntryInput(conditional.WhenFalse, depth + 1),
             _ => false
         };
@@ -378,6 +385,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private IrBlockId InitializeLeadingCall(IOperation operation, IrBlockId entry)
     {
         if (_calls?.UnknownInitializerCalls != true || !_expressions.AllowOpaqueCalls || !IsRootBody() ||
+            CSharpOperationSemantics.HasSynchronizedEntry(_context.Target) ||
             _context.Target.MethodKind != MethodKind.Ordinary || _context.Target.IsAsync ||
             _context.Compilation is not { } compilation || SingleExpression(operation) is not { } returned)
         { return entry; }
@@ -532,7 +540,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private void LowerCore(ControlFlowGraph graph, Func<IrBlockId, SourceCallFrame>? createFrame = null)
     {
         _cancellationToken.ThrowIfCancellationRequested();
-        if (CSharpOperationSemantics.HasSynchronizedEntry(_context.Target))
+        if (CSharpOperationSemantics.HasSynchronizedEntry(_context.Target) &&
+            !_context.Target.IsStatic && _context.Target.ContainingType.IsValueType)
         { throw new RegionIncompleteException(); }
         if (TotalLoweringContext.IsIteratorGraph(graph))
         { LowerIteratorCall(graph.OriginalOperation, createFrame); return; }
@@ -609,7 +618,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { PrepareBaseFinalizer(graph.OriginalOperation); }
         if (_context.HasScalarSignature && _context.OwnsBody(graph.OriginalOperation) &&
             (HasUnsupportedRegion(graph.Root) || graph.Blocks.Any(block =>
-                block.FallThroughSuccessor?.Semantics is ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow)))
+                block.FallThroughSuccessor?.Semantics is ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow ||
+                block.ConditionalSuccessor?.Semantics is ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow)))
         { _regionStructural = structural; LowerRegions(graph, entry, structural, freshReceiver); return; }
         if (!_context.HasScalarSignature || !_context.OwnsBody(graph.OriginalOperation) ||
             HasUnsupportedRegion(graph.Root) || !TrySelect(graph, out var selected))
@@ -624,6 +634,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             _builder.Assign(entry, structural, binding.PreState, _context.Factory.Variable(binding.Entry));
         }
         EmitEntrySpecificationAssumptions(entry);
+        EmitSynchronizedEntry(entry, graph.OriginalOperation);
         _builder.EnsureBlockCapacity(selected.Length + 2);
         _blocks = new Dictionary<BasicBlock, IrBlockId>(selected.Length);
         foreach (var block in selected)
@@ -699,6 +710,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             ImmutableStatic = HoldsImmutableStatic,
             SourceConstruction = InlineSourceConstruction,
             SourceCollectionConstruction = AdmitsSourceCollectionConstruction,
+            SourceCollectionBuilder = AdmitsSourceCollectionBuilder,
             SourceSetter = InlineSourceSetter,
             FreshReceiver = freshReceiver,
             AllowObjectWidening = _calls?.MetadataRequiresEnabled == true,
@@ -866,9 +878,22 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             _builder.Assign(entry, structural, binding.Current, _context.Factory.Variable(binding.Entry));
             _builder.Assign(entry, structural, binding.PreState, _context.Factory.Variable(binding.Entry));
         }
+        EmitSynchronizedEntry(entry, root);
         var site = _context.Site(root);
         _builder.Allocate(entry, site, _context.Factory.GetVariableInfo(result).Type, result);
         Return(entry, site, _context.Factory.Variable(result));
+    }
+
+    private void EmitSynchronizedEntry(IrBlockId entry, IOperation body)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(entry.IsDefault, nameof(entry));
+        body = RepositoryParameterGuard.NotNull(body, nameof(body));
+        if (!CSharpOperationSemantics.HasSynchronizedEntry(_context.Target))
+        { return; }
+        IrTerm receiver = !_context.Target.IsStatic && _context.Receiver is { } instance
+            ? _context.Factory.Variable(instance.Current)
+            : _context.Factory.Null(_context.Factory.ObjectType);
+        _builder.Lock(entry, _context.Site(body), receiver);
     }
 
     private void Return(IrBlockId block, OperationId site, IrTerm? value = null, bool unreachable = false)
@@ -1035,6 +1060,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     merged.Value is IArrayElementReferenceOperation arrayElement && IsCoalescingArrayElement(arrayElement.Type)):
                 Abstain(new(_context.Site(merged.Value), FrontendAbstention.UnsupportedControlFlow));
                 return block;
+            case IFlowCaptureOperation { Value: ILocalReferenceOperation { Local.RefKind: not RefKind.None } refLocal } refCapture
+                when _context.IsStoreTargetCapture(refCapture.Id) && _mergedCaptures?.Contains(refCapture.Id) != true &&
+                    _expressions.ElementAliasLocals.ContainsKey(refLocal.Local):
+                _context.RecordRefLocalCapture(refCapture.Id, refLocal.Local);
+                return block;
             case IFlowCaptureOperation { Value: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } thisCapture
                 when (_expressions.IsImplicitThis(thisCapture.Value) || _expressions.IsUnmodeledStructThis(thisCapture.Value)) &&
                     _mergedCaptures?.Contains(thisCapture.Id) != true:
@@ -1046,7 +1076,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     element.Type?.SpecialType == SpecialType.System_Byte &&
                     element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.OrAssignmentExpression ||
                     _context.IsStoreTargetCapture(arrayCapture.Id) && IsBranchingArrayStore(element)) &&
-                CSharpOperationSemantics.IsModeledElementAccess(element):
+                (CSharpOperationSemantics.IsModeledElementAccess(element) || _expressions.IsAdmittedArrayIndexAccess(element)):
                 {
                     var location = _expressions.PinArrayElementTarget(element, block,
                         readOriginal: element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.OrAssignmentExpression);
@@ -1126,6 +1156,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 return block;
             case IFlowCaptureOperation { Value: IFieldReferenceOperation field } fieldCapture
                 when ((CSharpOperationSemantics.IsSupportedFieldRead(field.Field) ||
+                        _expressions.AllowOpaqueCalls && !_expressions.ShadowCallSkeleton &&
+                            RoslynTotalExpressionLowerer.IsDynamicInstanceField(field.Field) ||
                         _context.IsStoreTargetCapture(fieldCapture.Id) && _expressions.CanLowerVolatileFieldWrite(field.Field)) &&
                     _expressions.IsImplicitThis(field.Instance) ||
                     _context.IsStoreTargetCapture(fieldCapture.Id) && CSharpOperationSemantics.IsOpenStructConstructor(_context.Target) &&
@@ -1213,11 +1245,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         };
     }
 
-    private ImmutableHashSet<ILocalSymbol> ElementAliasLocals(ControlFlowGraph graph)
+    private ImmutableDictionary<ILocalSymbol, IOperation> ElementAliasLocals(ControlFlowGraph graph)
     {
         return _preserveSourceCall == null && _calls?.OpaqueCalls == true
-            ? RoslynTotalExpressionLowerer.ElementAliasesOf(graph, _context.Target, SpendRegion)
-            : ImmutableHashSet<ILocalSymbol>.Empty.WithComparer(SymbolEqualityComparer.Default);
+            ? RoslynTotalExpressionLowerer.ElementAliasesOf(graph, _context, SpendRegion)
+            : ImmutableDictionary<ILocalSymbol, IOperation>.Empty.WithComparers(SymbolEqualityComparer.Default);
     }
 
     private bool HasUnsupportedRegion(ControlFlowRegion region)

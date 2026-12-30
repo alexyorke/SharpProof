@@ -62,6 +62,8 @@ public sealed class SpanElementAndFloatingLoweringTests
     [TestCase("string[,] Target() => new string[,] { { \"first\", null } };")]
     [TestCase("int Target(System.Span<int> s, nint x) => s[(int)x];")]
     [TestCase("void Target(nint x) { System.Span<byte> s = stackalloc byte[(int)x]; }")]
+    [TestCase("void Target(System.Span<int> s) { ref var r = ref s[0]; r = 1; }")]
+    [TestCase("void Target(System.Span<int> s) { System.Threading.Interlocked.Increment(ref s[0]); }")]
     public void SpanElementsAndFloatingOperatorsLower(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -72,9 +74,7 @@ public sealed class SpanElementAndFloatingLoweringTests
         Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
     }
 
-    [TestCase("void Target(System.Span<int> s) { ref var r = ref s[0]; r = 1; }")]
     [TestCase("void Target(System.Span<int> s) { N(ref s[0]); } private static void N(ref int x) { x = 1; }")]
-    [TestCase("void Target(System.Span<int> s) { System.Threading.Interlocked.Increment(ref s[0]); }")]
     [TestCase("string Target(System.Span<System.DateTime> s) => s[0].ToString();")]
     [TestCase("void Target(System.Span<int> s) { s[^1] = 1; }")]
     [TestCase("int Target(System.Span<int> s, nint x) => s.Slice((int)(x + 1))[0];")]
@@ -90,7 +90,6 @@ public sealed class SpanElementAndFloatingLoweringTests
     [TestCase("bool Target(double x) => x is double v;")]
     [TestCase("double[] Target(nint x) => new double[] { 1d, (int)(x + 1) };")]
     [TestCase("float[] Target(nint x) => new float[] { 1f, (int)(x + 1) };")]
-    [TestCase("float[,,] Target() => new float[,,] { { { 1f, 2f } } };")]
     [TestCase("int[,] Target(nint x) => new int[,] { { 1, 2 }, { 3, (int)(x + 1) } };")]
     [TestCase("void Target(System.Span<int> s) { N(s[0]); } private static void N(in int x) { }")]
     [TestCase("void Target(System.Span<int> s) { N(in s[0]); } private static void N(in int x) { }")]

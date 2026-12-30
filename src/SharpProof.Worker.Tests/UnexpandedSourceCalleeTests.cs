@@ -1445,7 +1445,7 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("", "int n = 0; Run(n++); return n == 1;", "Proven")]
     [TestCase("", "return Run(1) == 1;", "Unknown")]
     [TestCase("", "N = 0; Run(1); return N == 0;", "Unknown")]
-    [TestCase("Contract.Requires(n > 0);", "Run(0); return true;", "Unknown")]
+    [TestCase("Contract.Requires((bool)(state != null));", "Run(1); return true;", "Unknown")]
     public async Task OmittingAnOptionalDynamicArgumentPreservesAllEffects(string contract, string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(contract);
@@ -1453,18 +1453,18 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(outcome);
 
         var claim = await VerifyAsync(
-            Subject("", "static int N; static int Run(int n, dynamic state = null) { " + contract + " N++; return n; }", body)
+            Subject("", "static int N; static int Run(int n, dynamic state = null) { " + contract + " N++; _ return n; }", body)
         );
 
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
-    [TestCase("int[][]? grid = null", "", "int n = 0; Run(n++); return n == 1;", "Proven")]
-    [TestCase("int[][]? grid = null", "", "return Run(1) == 1;", "Unknown")]
-    [TestCase("int[][]? grid = null", "", "N = 0; Run(1); return N == 0;", "Unknown")]
-    [TestCase("int[][]? grid = null", "Contract.Requires(n > 0);", "Run(0); return true;", "Unknown")]
+    [TestCase("double[][,]? grid = null", "", "int n = 0; Run(n++); return n == 1;", "Proven")]
+    [TestCase("double[][,]? grid = null", "", "return Run(1) == 1;", "Unknown")]
+    [TestCase("double[][,]? grid = null", "", "N = 0; Run(1); return N == 0;", "Unknown")]
+    [TestCase("double[][,]? grid = null", "Contract.Requires(n > 0);", "Run(0); return true;", "Unknown")]
     [TestCase("int[,]? grid = null", "", "N = 0; Run(1); return N == 0;", "Unknown")]
-    [TestCase("int[][]? grid = null", "Contract.Requires(grid == null);", "Run(1); return true;", "Unknown")]
+    [TestCase("double[][,]? grid = null", "Contract.Requires(grid == null);", "Run(1); return true;", "Unknown")]
     public async Task OmittingAnOptionalArrayOutsideTheValueDomainPreservesAllEffects(
         string optional,
         string contract,
@@ -1643,6 +1643,8 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("CheckGeneric<int>(0, out _)", "Refuted")]
     [TestCase("default(S<int>).Read(1)", "Proven")]
     [TestCase("default(S<int>).Read(0)", "Refuted")]
+    [TestCase("CheckedDynamic(1)", "Proven")]
+    [TestCase("CheckedDynamic(0)", "Refuted")]
     public async Task ItsPreconditionsAreChecked(string call, string outcome)
     {
         ArgumentNullException.ThrowIfNull(call);
@@ -1656,6 +1658,9 @@ public sealed class UnexpandedSourceCalleeTests
                 + "public static partial class Native { [System.Runtime.InteropServices.DllImport(\"unused\")] public static extern partial int Declared(int x); "
                 + "[System.Runtime.InteropServices.DllImport(\"unused\")] public static extern partial int Implemented([Positive] int x); } "
                 + "public static int Checked(int x) { Contract.Requires(x > 0); "
+                + Opaque
+                + "return x; } "
+                + "public static int CheckedDynamic(int x, dynamic state = null) { Contract.Requires(x > 0); "
                 + Opaque
                 + "return x; } "
                 + "public static int CheckOutput(int x, out int y) { Contract.Requires(x > 0); "

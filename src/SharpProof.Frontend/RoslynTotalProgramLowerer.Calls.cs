@@ -585,11 +585,140 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private bool AdmitsSourceCollectionConstruction(IMethodSymbol constructor)
     {
-        return _preserveSourceCall == null && _calls != null && !constructor.IsImplicitlyDeclared &&
-            SymbolEqualityComparer.Default.Equals(constructor.ContainingAssembly, _context.Target.ContainingAssembly) &&
-            constructor.DeclaringSyntaxReferences.Length == 1 &&
-            HasAdmittedConstructionTypeInitialization(constructor.ContainingType) &&
-            _calls.HasNoPreconditions(_context, constructor);
+        if (_preserveSourceCall != null || _calls == null ||
+            !SymbolEqualityComparer.Default.Equals(constructor.ContainingAssembly, _context.Target.ContainingAssembly) ||
+            !HasAdmittedConstructionTypeInitialization(constructor.ContainingType))
+        { return false; }
+        if (!constructor.IsImplicitlyDeclared)
+        {
+            return constructor.DeclaringSyntaxReferences.Length == 1 &&
+                _calls.HasNoPreconditions(_context, constructor);
+        }
+        return constructor.Parameters.IsEmpty &&
+            constructor.ContainingType is { TypeKind: TypeKind.Class } type &&
+            AdmitsImplicitSourceCollectionClass(type);
+    }
+
+    private bool AdmitsImplicitSourceCollectionClass(INamedTypeSymbol type)
+    {
+        var current = type;
+        for (var depth = 0; depth < 16; depth++)
+        {
+            SpendRegion();
+            if (current.SpecialType == SpecialType.System_Object)
+            { return true; }
+            if (current.DeclaringSyntaxReferences.IsEmpty)
+            {
+                var baseCtor = FindNoWrittenArgBaseConstructor(current);
+                return baseCtor != null &&
+                    !IsSharpProofApiNamespace(baseCtor.ContainingNamespace) &&
+                    _expressions.MetadataCallee?.Invoke(baseCtor) == null;
+            }
+            if (!SymbolEqualityComparer.Default.Equals(current.ContainingAssembly, _context.Target.ContainingAssembly))
+            { return false; }
+            if (HasNonConstantInstanceInitializers(current))
+            { return false; }
+            if (current.BaseType is not { } baseType)
+            { return false; }
+            if (baseType.SpecialType == SpecialType.System_Object || baseType.DeclaringSyntaxReferences.IsEmpty)
+            {
+                current = baseType;
+                continue;
+            }
+            var sourceBaseCtor = FindNoWrittenArgBaseConstructor(baseType);
+            if (sourceBaseCtor == null)
+            { return false; }
+            if (!sourceBaseCtor.IsImplicitlyDeclared)
+            { return AdmitsSourceCollectionConstruction(sourceBaseCtor); }
+            current = baseType;
+        }
+        return false;
+    }
+
+    private static IMethodSymbol? FindNoWrittenArgBaseConstructor(INamedTypeSymbol type)
+    {
+        IMethodSymbol? found = null;
+        foreach (var candidate in type.InstanceConstructors)
+        {
+            if (candidate.DeclaredAccessibility == Accessibility.Private)
+            { continue; }
+            if (candidate.Parameters.IsEmpty)
+            {
+                if (found != null && found.Parameters.IsEmpty)
+                { return null; }
+                found = candidate;
+            }
+            else if (candidate.Parameters.All(static p => p.RefKind == RefKind.None && (p.IsOptional || p.IsParams)))
+            {
+                if (found != null && !found.Parameters.IsEmpty)
+                { return null; }
+                found ??= candidate;
+            }
+        }
+        return found;
+    }
+
+    private bool HasNonConstantInstanceInitializers(INamedTypeSymbol type)
+    {
+        var compilation = _context.Compilation;
+        foreach (var reference in type.DeclaringSyntaxReferences)
+        {
+            if (reference.GetSyntax(_cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration)
+            { return true; }
+            foreach (var member in declaration.Members)
+            {
+                switch (member)
+                {
+                    case Microsoft.CodeAnalysis.CSharp.Syntax.FieldDeclarationSyntax field
+                        when !field.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword):
+                        foreach (var variable in field.Declaration.Variables)
+                        {
+                            if (variable.Initializer != null && !IsConstantInitializer(variable.Initializer.Value, compilation))
+                            { return true; }
+                        }
+                        break;
+                    case Microsoft.CodeAnalysis.CSharp.Syntax.PropertyDeclarationSyntax property
+                        when !property.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword) && property.Initializer != null:
+                        if (!IsConstantInitializer(property.Initializer.Value, compilation))
+                        { return true; }
+                        break;
+                    case Microsoft.CodeAnalysis.CSharp.Syntax.EventFieldDeclarationSyntax eventField
+                        when !eventField.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword):
+                        foreach (var variable in eventField.Declaration.Variables)
+                        {
+                            if (variable.Initializer != null)
+                            { return true; }
+                        }
+                        break;
+                }
+            }
+        }
+        return false;
+    }
+
+    private bool IsConstantInitializer(Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax expression, Compilation? compilation)
+    {
+        if (compilation == null || !compilation.ContainsSyntaxTree(expression.SyntaxTree))
+        { return false; }
+        var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, expression.SyntaxTree);
+        return model.GetConstantValue(expression, _cancellationToken).HasValue;
+    }
+
+    private static bool IsSharpProofApiNamespace(INamespaceSymbol? space)
+    {
+        while (space is { IsGlobalNamespace: false, ContainingNamespace.IsGlobalNamespace: false })
+        { space = space.ContainingNamespace; }
+        return space is { IsGlobalNamespace: false, Name: "SharpProof" };
+    }
+
+    private bool AdmitsSourceCollectionBuilder(IMethodSymbol builder, INamedTypeSymbol targetType)
+    {
+        return _preserveSourceCall == null && _calls != null && !builder.IsImplicitlyDeclared &&
+            SymbolEqualityComparer.Default.Equals(builder.ContainingAssembly, _context.Target.ContainingAssembly) &&
+            builder.DeclaringSyntaxReferences.Length == 1 &&
+            HasAdmittedConstructionTypeInitialization(builder.ContainingType) &&
+            HasAdmittedConstructionTypeInitialization(targetType) &&
+            _calls.HasNoPreconditions(_context, builder);
     }
 
     private bool HasAdmittedConstructionTypeInitialization(INamedTypeSymbol type)
@@ -1750,9 +1879,16 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (parameter.RefKind is RefKind.Ref or RefKind.Out && references != null ||
                 parameter.RefKind.IsReadOnlyParameter() && HasLocalReference(readOnly, parameter.Ordinal))
             { continue; }
-            if (callee.UsesCallSiteArguments && (parameter.Type.TypeKind == TypeKind.Dynamic || TotalSourceCallSession.IsOmittedNullArray(parameter, argument)))
+            if (TotalSourceCallSession.IsOmittedNullDynamic(parameter, argument))
             {
                 argumentBuffer[parameter.Ordinal] = _context.Factory.Null(_context.Factory.ObjectType);
+                continue;
+            }
+            if (TotalSourceCallSession.IsOmittedNullArray(parameter, argument))
+            {
+                argumentBuffer[parameter.Ordinal] = _context.Factory.Null(callee.UsesCallSiteArguments
+                    ? _context.Factory.ObjectType
+                    : _context.Factory.GetVariableInfo(callee.Parameters[parameter.Ordinal].Entry).Type);
                 continue;
             }
             if (TotalSourceCallSession.IsEmptyParamsArray(argument))
@@ -1777,24 +1913,14 @@ internal sealed partial class RoslynTotalProgramLowerer
                 opaqueParams = true;
                 continue;
             }
-            var explicitStringArray = method.MethodKind is MethodKind.Ordinary or MethodKind.Constructor &&
-                parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_String } &&
+            var explicitReferenceArray = method.MethodKind is MethodKind.Ordinary or MethodKind.Constructor &&
+                parameter.Type is IArrayTypeSymbol { IsSZArray: true } &&
+                argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation or ICollectionExpressionOperation };
+            var explicitNestedVectorArray = graph != null && CSharpOperationSemantics.IsJaggedArrayInput(parameter) &&
                 argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation };
-            var explicitObjectArray = method.MethodKind == MethodKind.Ordinary && parameter.IsParams &&
-                parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_Object } &&
-                argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation { Initializer: { } initializer } } &&
-                initializer.ElementValues.All(static element => element is not IConversionOperation || element.ConstantValue is { HasValue: true, Value: null });
-            var explicitDisposableArray = method.MethodKind == MethodKind.Constructor && !parameter.IsParams &&
-                parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_IDisposable } &&
-                argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation };
-            var boxedScalarArray = method.MethodKind == MethodKind.Constructor && !parameter.IsParams &&
-                parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_Object } &&
-                argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation { Initializer: { } values } } &&
-                !values.ElementValues.IsEmpty && values.ElementValues.All(static value =>
-                    value is IConversionOperation { IsImplicit: true } boxing && CSharpOperationSemantics.IsScalarBoxing(boxing));
             var value = (callee.SourceCallPreconditions.IsEmpty &&
-                (graph == null && !parameter.IsParams || explicitStringArray || explicitObjectArray || explicitDisposableArray || boxedScalarArray)
-                ? _expressions.TryLowerReferenceArrayArgument(argument, block, depth + 1)
+                (graph == null && (!parameter.IsParams || argument.ArgumentKind == ArgumentKind.Explicit) || explicitReferenceArray || explicitNestedVectorArray)
+                ? _expressions.TryLowerReferenceArrayArgument(argument, block, depth + 1, allowNestedVector: explicitNestedVectorArray)
                 : null) ?? _expressions.LowerReceiverValue(argument.Value, block, depth + 1);
             block = value.Continuation;
             if (!value.Classification.IsExact)

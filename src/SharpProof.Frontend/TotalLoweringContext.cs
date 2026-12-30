@@ -188,7 +188,8 @@ internal sealed partial class TotalLoweringContext
             method.MethodKind is MethodKind.LocalFunction or MethodKind.AnonymousFunction &&
                 method.ContainingType.TypeKind == TypeKind.Struct ||
             (allowRootBuilders
-                ? method.MethodKind is MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation &&
+                ? method.MethodKind is MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation or
+                    MethodKind.AnonymousFunction or MethodKind.LocalFunction &&
                     method.ContainingType is { TypeKind: TypeKind.Struct, IsRefLikeType: false }
                 : method.MethodKind == MethodKind.Ordinary && CSharpOperationSemantics.IsModeledStruct(method.ContainingType));
         if (!supportedReceiver)
@@ -348,7 +349,7 @@ internal sealed partial class TotalLoweringContext
     internal static IParameterSymbol? ExtensionReceiver(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return method is { IsStatic: false, MethodKind: MethodKind.Ordinary, ContainingType: { } owner } &&
+        return method is { IsStatic: false, MethodKind: MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet, ContainingType: { } owner } &&
             owner.IsExtension &&
             owner.ExtensionParameter is { RefKind: RefKind.None, Type.IsRefLikeType: false } receiver
             ? receiver : null;
@@ -359,7 +360,7 @@ internal sealed partial class TotalLoweringContext
         if (ExtensionReceiver(Target) is not { } receiver || OwnsParameter(receiver))
         { return; }
         var ordinal = Parameters.Length;
-        var type = _types.GetTypeId(receiver.Type);
+        var type = Type(receiver.Type);
         Parameters = Parameters.Add(new TotalParameterBinding(receiver, Factory.CreateVariable(EntryName(ordinal), type),
             Factory.CreateVariable(CurrentName(ordinal), type), Factory.CreateVariable(OldName(ordinal), type)));
     }
@@ -487,9 +488,7 @@ internal sealed partial class TotalLoweringContext
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         var type = operation.Type;
-        if (Target.IsAsync && CSharpOperationSemantics.IsNestedVector(ReturnedType()))
-        { return IsAsyncJaggedResult(type); }
-        if (!CSharpOperationSemantics.IsNestedVector(type))
+        if (!CSharpOperationSemantics.IsNestedVector(type) && !CSharpOperationSemantics.IsMixedArrayType(type))
         { return false; }
         // Locals and branch temporaries copy a reference independently of the
         // enclosing result type. A direct argument is checked by the callee.
@@ -498,8 +497,25 @@ internal sealed partial class TotalLoweringContext
         { parent = parent.Parent; }
         if (operation is IFlowCaptureReferenceOperation || parent is IFlowCaptureOperation ||
             parent is ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation target } &&
-                CSharpOperationSemantics.IsNestedVectorLocal(target.Local))
+                (CSharpOperationSemantics.IsNestedVectorLocal(target.Local) || CSharpOperationSemantics.IsMixedArrayLocal(target.Local)) ||
+            parent is ISimpleAssignmentOperation { IsRef: false, Target: IFieldReferenceOperation targetField } &&
+                CSharpOperationSemantics.IsNestedVector(targetField.Type) ||
+            parent is ISimpleAssignmentOperation { IsRef: false, Target: IPropertyReferenceOperation targetProperty } &&
+                CSharpOperationSemantics.IsNestedVector(targetProperty.Type) ||
+            parent is ISimpleAssignmentOperation { IsRef: false, Target: IArrayElementReferenceOperation targetElement } &&
+                CSharpOperationSemantics.IsNestedVector(targetElement.Type) ||
+            parent is ISimpleAssignmentOperation { IsRef: false, Target: IParameterReferenceOperation targetParameter } &&
+                CSharpOperationSemantics.IsJaggedArrayInput(targetParameter.Parameter) ||
+            parent is IArgumentOperation { Parameter.RefKind: RefKind.None } ||
+            parent is IPropertyReferenceOperation { Property.MetadataName: "Length" } ||
+            parent is IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } ||
+            parent is IIsNullOperation ||
+            parent is IConditionalOperation { IsRef: false } ||
+            parent is ICoalesceOperation { ValueConversion.MethodSymbol: null } ||
+            parent is IExpressionStatementOperation)
         { return true; }
+        if (Target.IsAsync && CSharpOperationSemantics.IsNestedVector(ReturnedType()))
+        { return IsAsyncJaggedResult(type); }
         if (!CSharpOperationSemantics.HasJaggedReturn(Target))
         { return false; }
         for (var current = Target.ReturnType; current is IArrayTypeSymbol array; current = array.ElementType)
@@ -765,7 +781,7 @@ internal sealed partial class TotalLoweringContext
 
     internal bool HasAnyForgottenCells =>
         !CaptureInputs.IsEmpty || _hasCapturedString || _capturedScalarStorage is { Count: > 0 } ||
-        _forgottenReferences is { Count: > 0 } ||
+        _forgottenReferences is { Count: > 0 } || HasEscapedAddresses ||
         CaptureOwner?.HasAnyForgottenCells == true;
 
     internal bool OwnsParameter(IParameterSymbol parameter)
