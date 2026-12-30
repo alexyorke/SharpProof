@@ -445,6 +445,67 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         }
     }
 
+    [TestCase("int Target<T>(Allocator<T> source, long address) => source == null ? 0 : source.GetRecordSize(address).Item2;")]
+    [TestCase("int Target<T>(Allocator<T> source, long address) { if (source == null) return 0; return source.GetRecordSize(address).Item2; }")]
+    public void GuardedVirtualRecordSizeRetainsInitializerEffects(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        const string declarations = """
+            public struct Record<T> { public T Value; }
+            public abstract class BaseAllocator<T> { public abstract (int, int) GetRecordSize(long address); }
+            public sealed class Allocator<T> : BaseAllocator<T>
+            {
+                private static readonly int recordSize = System.Runtime.CompilerServices.Unsafe.SizeOf<Record<T>>();
+                public override (int, int) GetRecordSize(long address) => (recordSize, recordSize);
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(member, declarations, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+        Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+    }
+
+    [TestCase("int Target(Reader source, int index) { if (source == null) return 0; return source.Read(index); }", true)]
+    [TestCase("int Target(Reader source, int index) => source == null ? 0 : source.Read(index);", true)]
+    [TestCase("int Target(SealedReader source, int index) => source == null ? 0 : source.Read(index);", true)]
+    [TestCase("int Target(OpenReader source, int index) => source == null ? 0 : source.Read(index);", false)]
+    [TestCase("int Target(Reader source, int[] data) => source == null ? 0 : source.Read(data[0]);", false)]
+    [TestCase("int Target(Reader source, int index) { System.Console.WriteLine(index); return source == null ? 0 : source.Read(index); }", false)]
+    [TestCase("int Target(Reader source, int index) { try { return source == null ? 0 : source.Read(index); } catch { return 0; } }", false)]
+    public void GuardedVirtualCallsRequireAnExactReceiver(string member, bool guarded)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        const string declarations = """
+            public abstract class BaseReader { public abstract int Read(int index); }
+            public sealed class Reader : BaseReader
+            {
+                private static readonly int Seed = System.Console.Read();
+                public override int Read(int index) { System.Console.WriteLine(index); return Seed + index; }
+            }
+            public class SealedReader : BaseReader
+            {
+                private static readonly int Seed = System.Console.Read();
+                public sealed override int Read(int index) { System.Console.WriteLine(index); return Seed + index; }
+            }
+            public class OpenReader : BaseReader
+            {
+                private static readonly int Seed = System.Console.Read();
+                public override int Read(int index) { System.Console.WriteLine(index); return Seed + index; }
+            }
+            """;
+
+        using var subject = TypedProgramSubject.Create(member, declarations, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.HasUncheckedStaticInitializer, Is.EqualTo(guarded));
+        Assert.That(lowered.SourceInitializationEffectsComplete, Is.EqualTo(!guarded));
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Single(instruction => subject.Factory.GetOperationInfo(instruction.Operation).SourceSpan is { } span &&
+                subject.Source.Substring(span.Start, span.Length).StartsWith("source.Read(", StringComparison.Ordinal));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
     [TestCase("int Target(Zone zone, int value) { Guard.Check(zone, nameof(zone)); return zone.Strict(value); }", true)]
     [TestCase("int Target(Zone zone, int value) { Guard.Check(zone, nameof(zone)); return zone.Lenient(value); }", true)]
     [TestCase("int Target(Zone zone, int value) { System.ArgumentNullException.ThrowIfNull(zone); return zone.Strict(value); }", true)]
