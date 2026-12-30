@@ -3380,6 +3380,13 @@ public sealed partial class BlockerCensusTests
         "UnsupportedCallable: expression tree"
     )]
     [TestCase("public static Expression<Func<int, bool>> M() => (Expression<Func<int, bool>>)(x => x > 0);", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<int, int>> M(Func<int, int> map) => x => map(x);", "(lowers exactly)")]
+    [TestCase("public static Expression<Func<int, int>> M(Func<int, int> map) => x => map.Invoke(x);", "(lowers exactly)")]
+    [TestCase("public static Expression<Action<int>> M(Action<int> action) => x => action(x);", "(lowers exactly)")]
+    [TestCase(
+        "public static Expression<Func<int, int>> M(Func<int, int> map) { map = null!; return x => map(x); }",
+        "UnsupportedCallable: captures state or nests a function"
+    )]
     public void ExpressionTreeEntryRequiresItsOwnConversionInTheOwner(string member, string expected)
     {
         var (compilation, declaration) = Compile(
