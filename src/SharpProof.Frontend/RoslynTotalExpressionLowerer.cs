@@ -1029,13 +1029,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 TypeInitializationFree?.Invoke(owner) == true || IsInitializedOwnType(owner) ||
                 IsInitializedAtEntry(owner))
             { return FieldRead(operation, capturedRead.Field, capturedRead.Instance, block, depth, captured: true); }
-            var initializer = UnknownStaticInitializer?.Invoke(owner);
-            if (initializer == null && capturedRead == LeadingInitialization)
-            {
-                initializer = Calls?.TryTakeLeadingInitializer(owner);
-                if (initializer != null)
-                { _initializedAtEntry = owner; }
-            }
+            var initializer = TakeUnknownOrLeadingInitializer(owner, capturedRead, includeGuarded: false);
             if (initializer != null)
             {
                 var initialized = EmitOpaqueCall(operation, initializer, [], block, null, IrOpaqueCallEffects.All);
@@ -3003,7 +2997,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return FieldRead(operation, field, null, block, depth); }
         if (operation is IPropertyReferenceOperation { Property: var property } && !CanReadInitializedProperty(property))
         { return null; }
-        if (SymbolEqualityComparer.Default.Equals(owner, _initializedAtEntry))
+        if (IsInitializedAtEntry(owner))
         { return FieldRead(operation, field, null, block, depth); }
         if (_deferredRead is { } deferred && deferred.Read == operation)
         {
@@ -3014,13 +3008,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             _initializedAtEntry = owner;
             return FieldRead(operation, field, null, block, depth);
         }
-        var initializer = operation is IFieldReferenceOperation ? UnknownStaticInitializer?.Invoke(owner) : null;
-        if (initializer == null && IsLeadingInitialization(operation))
-        {
-            initializer = Calls?.TryTakeLeadingInitializer(owner);
-            if (initializer != null && operation == LeadingInitialization)
-            { _initializedAtEntry = owner; }
-        }
+        var initializer = TakeUnknownOrLeadingInitializer(owner, operation, includeGuarded: true,
+            consultUnknown: operation is IFieldReferenceOperation);
         if (initializer == null)
         { return null; }
         var initialized = EmitOpaqueCall(operation, initializer, [], block, null, IrOpaqueCallEffects.All);
@@ -3250,6 +3239,25 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     private bool IsInitializedAtEntry(INamedTypeSymbol owner)
     { return SymbolEqualityComparer.Default.Equals(owner, _initializedAtEntry); }
 
+    // Unknown (explicit .cctor) initializers may run at the access; otherwise a
+    // beforefieldinit initializer may be taken only when this access is the
+    // planned leading (or, optionally, guarded) initialization, which then
+    // marks the owner initialized at entry. Shared by field/property reads,
+    // writes, mutations, volatile reads, and reference-return address checks.
+    private IMethodSymbol? TakeUnknownOrLeadingInitializer(INamedTypeSymbol owner, IOperation? access,
+        bool includeGuarded, bool consultUnknown = true)
+    {
+        var initializer = consultUnknown ? UnknownStaticInitializer?.Invoke(owner) : null;
+        if (initializer == null && access != null &&
+            (includeGuarded ? IsLeadingInitialization(access) : access == LeadingInitialization))
+        {
+            initializer = Calls?.TryTakeLeadingInitializer(owner);
+            if (initializer != null && access == LeadingInitialization)
+            { _initializedAtEntry = owner; }
+        }
+        return initializer;
+    }
+
     private static bool HasNoPropertyAttributes(IPropertySymbol property)
     {
         return property.GetAttributes().IsEmpty &&
@@ -3355,13 +3363,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             TypeInitializationFree?.Invoke(field.ContainingType) != true && !IsInitializedOwnType(field.ContainingType) &&
             !IsInitializedAtEntry(field.ContainingType))
         {
-            var initializer = UnknownStaticInitializer?.Invoke(field.ContainingType);
-            if (initializer == null && access == LeadingInitialization)
-            {
-                initializer = Calls?.TryTakeLeadingInitializer(field.ContainingType);
-                if (initializer != null)
-                { _initializedAtEntry = field.ContainingType; }
-            }
+            var initializer = TakeUnknownOrLeadingInitializer(field.ContainingType, access, includeGuarded: false);
             if (initializer == null)
             { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
             block = EmitOpaqueCall(operation, initializer, [], block, null, IrOpaqueCallEffects.All).Continuation;
@@ -3456,13 +3458,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             !CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field), _context.Target.ContainingAssembly, simpleAssignment: true) &&
             !IsInitializedStaticWrite(field, simpleAssignment: true))
         {
-            var initializer = UnknownStaticInitializer?.Invoke(field.ContainingType);
-            if (initializer == null && (targetAccess ?? assignment.Target) == LeadingInitialization)
-            {
-                initializer = Calls?.TryTakeLeadingInitializer(field.ContainingType);
-                if (initializer != null)
-                { _initializedAtEntry = field.ContainingType; }
-            }
+            var initializer = TakeUnknownOrLeadingInitializer(field.ContainingType,
+                targetAccess ?? assignment.Target, includeGuarded: false);
             if (initializer == null)
             { return Approximate(assignment, storeBlock, FrontendAbstention.UnsupportedOperationKind); }
             storeBlock = EmitOpaqueCall(assignment, initializer, [], storeBlock, null, IrOpaqueCallEffects.All).Continuation;
