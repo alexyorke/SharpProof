@@ -19,6 +19,7 @@ jobs:
       matrix:
         lane:
           - core-tests
+          - core-rest-tests
           - worker-tests
           - gates-tests
           - fuzz-and-gates-tests
@@ -102,6 +103,10 @@ jobs:
 
               case "$LANE" in
                 core-tests)
+                  dotnet build src/SharpProof.Frontend.Tests -c Release $build_flags
+                  run_tests src/SharpProof.Frontend.Tests
+                  ;;
+                core-rest-tests)
                   dotnet build SharpProof.slnx -c Release $build_flags
                   # One of these tests waits 30 seconds for a timeout, so run them alongside the rest.
                   run_tests src/SharpProof.Tool.Tests &
@@ -114,7 +119,6 @@ jobs:
                     src/SharpProof.Ir.Tests \
                     src/SharpProof.Specs.Tests \
                     src/SharpProof.Analyzer.Tests \
-                    src/SharpProof.Frontend.Tests \
                     src/SharpProof.Smt.Tests \
                     src/SharpProof.DeveloperExperience.Tests \
                     tests/SharpProof.Testing.Tests; do
