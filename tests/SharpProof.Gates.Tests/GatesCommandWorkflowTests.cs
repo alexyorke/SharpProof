@@ -24,9 +24,18 @@ public sealed class GatesCommandWorkflowTests : IDisposable
         var temp = new TempDirectory("SharpProof-gates-command-");
         try
         {
-            runtimeDir = Path.Combine(temp.FullName, "runtime");
+            // Outside the CI container, SharpProof only loads Z3 from its package layout.
+            runtimeDir = Path.Combine(temp.FullName, "tools", "net10");
             var builtDirectory = Path.GetDirectoryName(typeof(CorpusGate).Assembly.Location)!;
             CopyDirectory(builtDirectory, runtimeDir);
+            foreach (var folder in (string[])["native", "shared"])
+            {
+                var source = Path.Combine(Path.GetDirectoryName(builtDirectory)!, folder);
+                if (Directory.Exists(source))
+                {
+                    CopyDirectory(source, Path.Combine(temp.FullName, "tools", folder));
+                }
+            }
             var root = RepositoryLayout.FindRoot();
             CopyDirectory(
                 Path.Combine(root, "tests/SharpProof.Gates", "Corpus"),

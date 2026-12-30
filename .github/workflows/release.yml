@@ -5,6 +5,7 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -31,49 +32,45 @@ jobs:
             9.0.321
             10.0.x
 
-      - name: Install native cross-compilation prerequisites
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build python3 xz-utils jq unzip curl
-          sudo install -Dm644 tests/Shared/container-contract.json /etc/sharpproof/container-contract.json
+      - name: Install the container contract
+        run: sudo install -Dm644 tests/Shared/container-contract.json /etc/sharpproof/container-contract.json
 
-      - name: Prepare Linux and macOS pinned Z3 payloads
+      - name: Restore cross-compiled Z3 payloads
+        id: z3-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/payloads
+          key: z3-payloads-${{ hashFiles('src/SharpProof.Host/toolchain.json', 'src/SharpProof.Host/licenses/**', 'eng/container/**') }}
+
+      # The pinned checksums only match when the build runs in this exact image.
+      - name: Cross-compile Windows, Alpine/musl, and FreeBSD Z3 payloads
+        if: ${{ steps.z3-cache.outputs.cache-hit != 'true' }}
         run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/payloads"
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/workspace:ro" \
+            -v "$RUNNER_TEMP/payloads:/payloads" \
+            mcr.microsoft.com/dotnet/sdk:10.0.405-noble@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd \
+            bash /workspace/eng/container/build-cross-payloads.sh
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/payloads"
+
+      - name: Save cross-compiled Z3 payloads
+        if: ${{ steps.z3-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/payloads
+          key: ${{ steps.z3-cache.outputs.cache-primary-key }}
+
+      - name: Verify and collect all pinned Z3 payloads
+        run: |
+          set -euo pipefail
           sudo mkdir -p /opt/sharpproof/native
-          sudo chown -R "$(id -u):$(id -g)" /opt/sharpproof/native
+          sudo chown -R "$(id -u):$(id -g)" /opt/sharpproof
+          cp -r "$RUNNER_TEMP/payloads/." /opt/sharpproof/
           pwsh -NoLogo -NoProfile -File eng/container/Prepare-NativePayload.ps1 \
             -CatalogPath src/SharpProof.Host/toolchain.json \
             -DestinationRoot /opt/sharpproof/native
-
-      - name: Cross-compile Windows, Alpine/musl, and FreeBSD Z3 payloads
-        run: |
-          set -euo pipefail
-          pins=src/SharpProof.Host/toolchain.json
-          sudo mkdir -p /archives /output /opt/sharpproof-windows-cross /opt/sharpproof-musl-cross /opt/sharpproof-freebsd-cross
-          sudo chown -R "$(id -u):$(id -g)" /archives /output /opt/sharpproof-windows-cross /opt/sharpproof-musl-cross /opt/sharpproof-freebsd-cross
-
-          curl -fsSL --retry 3 "$(jq -r .z3.windowsCrossBuild.sourceUrl "$pins")" -o /archives/z3-4.12.2.tar.gz
-          curl -fsSL --retry 3 "$(jq -r .z3.windowsCrossBuild.compilerUrl "$pins")" -o /archives/llvm-mingw-20261006-ucrt-ubuntu-22.04-x86_64.tar.xz
-          curl -fsSL --retry 3 "$(jq -r .z3.muslCrossBuild.compilerUrl "$pins")" -o /archives/zig-linux-x86_64-0.13.0.tar.xz
-          curl -fsSL --retry 3 "$(jq -r .z3.freebsdCrossBuild.amd64SysrootUrl "$pins")" -o /archives/freebsd-14.4-amd64-base.txz
-          curl -fsSL --retry 3 "$(jq -r .z3.freebsdCrossBuild.arm64SysrootUrl "$pins")" -o /archives/freebsd-14.4-arm64-base.txz
-
-          bash eng/container/windows-native/build.sh
-          for rid in win-x64 win-arm64 win-x86; do
-            install -Dm644 "/output/$rid/libz3.dll" "/opt/sharpproof/native/z3/4.12.2/$rid/libz3.dll"
-          done
-          rm -rf /output/*
-
-          bash eng/container/musl-native/build.sh
-          for rid in linux-musl-x64 linux-musl-arm64; do
-            install -Dm644 "/output/$rid/libz3.so" "/opt/sharpproof/native/z3/4.12.2/$rid/libz3.so"
-          done
-          rm -rf /output/*
-
-          bash eng/container/freebsd-native/build.sh
-          for rid in freebsd-x64 freebsd-arm64; do
-            install -Dm644 "/output/$rid/libz3.so" "/opt/sharpproof/native/z3/4.12.2/$rid/libz3.so"
-          done
 
       - name: Build solution with portable embedded PDBs and SourceLink
         run: |

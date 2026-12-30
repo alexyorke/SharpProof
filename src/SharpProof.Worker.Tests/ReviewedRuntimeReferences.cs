@@ -6,7 +6,7 @@ namespace SharpProof.Worker.Test;
 
 internal static class ReviewedRuntimeReferences
 {
-    private const string PackDirectory = "/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref/8.0.34/ref/net8.0";
+    private static readonly string PackDirectory = DotnetRoot.Path + "/packs/Microsoft.NETCore.App.Ref/8.0.34/ref/net8.0";
 
     private static readonly Lazy<ImmutableArray<MetadataReference>> s_net8 = new(static () =>
         [

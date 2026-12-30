@@ -15,3 +15,9 @@ internal static class RepositoryRoot
         return directory?.FullName;
     }
 }
+
+internal static class DotnetRoot
+{
+    /// <summary>The .NET installation running the tests; GitHub's runners and other platforms set DOTNET_ROOT.</summary>
+    internal static string Path { get; } = System.Environment.GetEnvironmentVariable("DOTNET_ROOT") is { Length: > 0 } root ? root : "/usr/share/dotnet";
+}
