@@ -493,6 +493,37 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         };
     }
 
+    private INamedTypeSymbol? _guardedTemporaryStructOwner;
+
+    // A beforefieldinit initializer may run before an observed condition,
+    // even when the branch constructing the receiver is skipped. On the
+    // selected path the opaque constructor and member cover later execution.
+    private IrBlockId InitializeGuardedTemporaryStruct(IConditionalOperation conditional, IrBlockId entry)
+    {
+        var call = conditional.WhenTrue as IInvocationOperation ?? conditional.WhenFalse as IInvocationOperation;
+        var other = call == conditional.WhenTrue ? conditional.WhenFalse : conditional.WhenTrue;
+        if (call?.Instance is not IObjectCreationOperation creation || other == null || !IsEntryInput(other) ||
+            FirstObservedInput(creation) != null || !TotalSourceCallSession.IsTemporaryStructReceiver(call.TargetMethod, creation))
+        { return entry; }
+        var owner = call.TargetMethod.ContainingType;
+        if (IsWithinCallerTypeInitialization(owner) || !_calls!.MayRunLeadingCallInitializer(owner) ||
+            _calls.HasNoTypeInitialization(owner) || _calls.TryTakeLeadingInitializer(owner) is not { } initializer)
+        { return entry; }
+        _guardedTemporaryStructOwner = owner;
+        if (IsEntryInput(conditional.Condition))
+        { return entry; }
+
+        var site = _context.Site(creation);
+        var choice = _context.Temporary(_context.Factory.BooleanType);
+        _builder.Havoc(entry, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, choice);
+        var run = _builder.CreateBlock("receiver:initialize");
+        var done = _builder.CreateBlock("receiver:ready");
+        _builder.Branch(entry, site, _context.Factory.Variable(choice), run, done);
+        var initialized = _expressions.EmitOpaqueCall(creation, initializer, [], run, null, IrOpaqueCallEffects.All);
+        _builder.Goto(initialized.Continuation, site, done);
+        return done;
+    }
+
     private INamedTypeSymbol? _initializedCallOwner;
 
     // An expression that always selects storage on the same type has a single
@@ -506,6 +537,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             _context.Compilation is not { } compilation)
         { return entry; }
         var returned = SingleExpression(operation);
+        if (returned is IConditionalOperation conditional)
+        { entry = InitializeGuardedTemporaryStruct(conditional, entry); }
         IInvocationOperation? leading = returned as IInvocationOperation;
         IInvocationOperation? alternate = null;
         IFieldSymbol? unorderedReceiver = null;

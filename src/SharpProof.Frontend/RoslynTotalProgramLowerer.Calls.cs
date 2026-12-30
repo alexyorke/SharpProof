@@ -504,8 +504,19 @@ internal sealed partial class RoslynTotalProgramLowerer
             _calls != null && (creation.Initializer?.Initializers ?? []).IsEmpty &&
             (type.TypeKind == TypeKind.Struct || type.TypeKind == TypeKind.Class && HasNoUncheckedBeforeFieldInitBase(type)) &&
             !_calls.HasNoTypeInitialization(type) &&
-            _calls.MayRunUnknownInitializer(type,
-                leadingConstruction: creation == _expressions.LeadingInitialization && !IsWithinCallerTypeInitialization(type));
+            (_calls.MayRunUnknownInitializer(type,
+                leadingConstruction: creation == _expressions.LeadingInitialization && !IsWithinCallerTypeInitialization(type)) ||
+             CanInitializeTemporaryStruct(creation));
+    }
+
+    private bool CanInitializeTemporaryStruct(IObjectCreationOperation creation)
+    {
+        return creation.Parent is IInvocationOperation call &&
+            TotalSourceCallSession.IsTemporaryStructReceiver(call.TargetMethod, creation) &&
+            (creation == _expressions.LeadingInitialization ||
+                SymbolEqualityComparer.Default.Equals(_guardedTemporaryStructOwner, call.TargetMethod.ContainingType)) &&
+            !IsWithinCallerTypeInitialization(call.TargetMethod.ContainingType) &&
+            _calls?.MayRunLeadingCallInitializer(call.TargetMethod.ContainingType) == true;
     }
 
     private TotalBodyValue? LowerOpaqueConstructionFallback(IObjectCreationOperation creation, IMethodSymbol constructor,
@@ -1661,6 +1672,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             method.MethodKind == MethodKind.Ordinary &&
             (awaited ? ReferenceEquals(invocation, _leadingAwaitedCall)
                 : !detached && (_expressions.IsLeadingInitialization(invocation) ||
+                    instance is IObjectCreationOperation temporary && CanInitializeTemporaryStruct(temporary) ||
                     unexpanded && OutsideProtectedRegions() && ReferenceEquals(invocation, _leadingRefCall))) &&
             !IsWithinCallerTypeInitialization(method.ContainingType) &&
             _calls?.MayRunLeadingCallInitializer(method.ContainingType) == true;

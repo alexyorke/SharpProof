@@ -3523,6 +3523,12 @@ public sealed partial class BlockerCensusTests
         "public readonly struct Token { static readonly int Seed = System.Environment.ProcessorCount; public int Value { get; } public Token(int v) { Value = v; } public int Read() => Value + Seed; } public static class C { public static int M(int[] a, Token t) { int n = a[0]; return n + t.Read(); } }",
         "UnsupportedOperationKind: call source struct instance [type-initializer]"
     )]
+    [TestCase(
+        "public readonly record struct Pair(System.Type First, System.Type Second) { public bool ContainsGenericParameters => First.ContainsGenericParameters || Second.ContainsGenericParameters; } "
+            + "public ref struct Plan(object configuration, Map owner) { static readonly object Info = System.Console.Out; public object Build() => Info; } "
+            + "public sealed class Map { public Pair Types; public object M(object config) => Types.ContainsGenericParameters ? null : new Plan(config, this).Build(); }",
+        "(lowers exactly)"
+    )]
     public void TypeInitializerCallsFollowLeadingConstructorAndAdmissionRules(string source, string expected)
     {
         ArgumentNullException.ThrowIfNull(source);

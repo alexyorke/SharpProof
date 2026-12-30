@@ -141,6 +141,29 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 property.GetAttributes().Any(static a => a.AttributeClass?.Name == "UnscopedRefAttribute"));
     }
 
+    // The receiver of a direct construction has no caller slot to update.
+    // Keep the opaque call within the temporary's lifetime and exclude any
+    // parameter or return that could expose its storage.
+    internal static bool IsTemporaryStructReceiver(IMethodSymbol method, IOperation? instance)
+    {
+        return method is { MethodKind: MethodKind.Ordinary, IsStatic: false, IsAsync: false, RefKind: RefKind.None,
+                ContainingType.TypeKind: TypeKind.Struct, DeclaringSyntaxReferences.Length: 1 } &&
+            instance is IObjectCreationOperation { Initializer: null, Constructor: { IsImplicitlyDeclared: false } constructor } creation &&
+            SymbolEqualityComparer.Default.Equals(constructor.ContainingType, method.ContainingType) &&
+            CSharpOperationSemantics.IsByValueSourceConstructor(constructor, creation.Arguments) &&
+            constructor.Parameters.All(static parameter => IsOrdinaryValue(parameter.Type)) &&
+            method.Parameters.All(static parameter => parameter.RefKind == RefKind.None && IsOrdinaryValue(parameter.Type)) &&
+            IsOrdinaryValue(method.ReturnType);
+
+        static bool IsOrdinaryValue(ITypeSymbol type) => !MayBeRefLike(type) && !CSharpOperationSemantics.IsPointerType(type);
+    }
+
+    private bool CanUseRefStructReceiver(IMethodSymbol method, IOperation? instance, TotalLoweringContext caller)
+    {
+        return HasCallerLifetimeReceiver(instance, caller) ||
+            IsRoot(caller.Target) && IsTemporaryStructReceiver(method, instance);
+    }
+
     private bool CanOmitStructReceiver(IMethodSymbol method, IOperation? instance, TotalLoweringContext caller)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -148,7 +171,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var lambdaAllowed = Root?.MethodKind == MethodKind.AnonymousFunction && !method.ContainingType.IsRefLikeType;
         return (UnknownInitializerCalls || lambdaAllowed) && method.ContainingType.TypeKind == TypeKind.Struct &&
             (method.MethodKind == MethodKind.Ordinary
-                ? !method.ContainingType.IsRefLikeType || HasCallerLifetimeReceiver(instance, caller)
+                ? !method.ContainingType.IsRefLikeType || CanUseRefStructReceiver(method, instance, caller)
                 : method.MethodKind == MethodKind.PropertyGet &&
                     (!method.ContainingType.IsRefLikeType || HasCallerLifetimeReceiver(instance, caller)) &&
                     !CSharpOperationSemantics.IsComputingFieldGetter(method) &&
@@ -255,7 +278,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             method.MethodKind == MethodKind.Ordinary;
         var effectiveMethod = method.PartialImplementationPart ?? method;
         if (!OpaqueCalls || effectiveMethod.IsAsync && !CanBindOpaqueAsync(effectiveMethod) && !(opaqueTask && CanBindOpaqueTask(effectiveMethod)) ||
-            method.ContainingType.IsRefLikeType && !structStatic && !(structInstance && HasCallerLifetimeReceiver(instance, caller)) ||
+            method.ContainingType.IsRefLikeType && !structStatic && !(structInstance && CanUseRefStructReceiver(method, instance, caller)) ||
             MayBeRefLike(method.ReturnType) && !ReturnsCallerSpan(method, instance) &&
                 ((method.MethodKind != MethodKind.Ordinary || method.ContainingType.TypeKind != TypeKind.Class) &&
                 !structStatic && !(structInstance && HasNonLocalReturnReceiver(method, instance, caller)) ||
