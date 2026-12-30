@@ -172,6 +172,25 @@ public sealed class RefOutSourceCallLoweringTests
             }
         }
 
+        public class BeforeFieldInitReader
+        {
+            private static readonly int s_seed = System.Environment.ProcessorCount;
+            public bool TryRead(string text, out int value)
+            {
+                if (text == null) throw new System.ArgumentNullException(nameof(text));
+                value = s_seed;
+                return true;
+            }
+            public int Add(ref int value, int delta)
+            {
+                if (delta < 0) throw new System.ArgumentOutOfRangeException(nameof(delta));
+                value += s_seed + delta;
+                return value;
+            }
+            public int ReadIn(in int value) => value < 0 ? throw new System.ArgumentOutOfRangeException() : value + s_seed;
+            public virtual bool VirtualRead(string text, out int value) => TryRead(text, out value);
+        }
+
         public struct BeforeFieldInitStructParser
         {
             private static readonly int s_seed = System.Environment.ProcessorCount;
@@ -322,7 +341,17 @@ public sealed class RefOutSourceCallLoweringTests
     [TestCase("int Target(string s) { try { return BeforeFieldInitParser.TryParse(s, out var x) ? x : -1; } catch { return 0; } }", false)]
     [TestCase("bool Target(string s, out int x) => ExplicitEnclosing.Nested.TryParse(s, out x);", false)]
     [TestCase("bool Target(string s, out int x) => BeforeFieldInitParser.Guarded(s, out x);", false)]
-    public void LeadingBeforeFieldInitStaticRefOutCallsFollowSoundnessRules(string member, bool admitted)
+    [TestCase("bool Target(BeforeFieldInitReader r, string s, out int x) => r.TryRead(s, out x);", true)]
+    [TestCase("int Target(BeforeFieldInitReader r, string s) => r.TryRead(s, out var x) ? x : -1;", true)]
+    [TestCase("int Target(BeforeFieldInitReader r, int x) => r.Add(ref x, 1);", true)]
+    [TestCase("int Target(BeforeFieldInitReader r, int x) => r.ReadIn(in x);", true)]
+    [TestCase("int Target(BeforeFieldInitReader[] readers, int x) => readers[0].Add(ref x, 1);", false)]
+    [TestCase("int Target(BeforeFieldInitReader r, int[] values) => r.Add(ref values[0], 1);", false)]
+    [TestCase("int Target(BeforeFieldInitReader r, int x) => r.Add(ref x, System.Console.Read());", false)]
+    [TestCase("int Target(BeforeFieldInitReader r, int x) { try { return r.Add(ref x, 1); } catch { return 0; } }", false)]
+    [TestCase("int Target(BeforeFieldInitReader r, int x) { _ = System.Console.Read(); return r.Add(ref x, 1); }", false)]
+    [TestCase("bool Target(BeforeFieldInitReader r, string s, out int x) => r.VirtualRead(s, out x);", false)]
+    public void LeadingBeforeFieldInitRefOutCallsFollowSoundnessRules(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
 
