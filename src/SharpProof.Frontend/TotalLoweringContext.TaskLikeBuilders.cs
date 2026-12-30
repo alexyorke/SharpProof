@@ -1,3 +1,5 @@
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
 namespace SharpProof.Frontend;
 
 internal sealed partial class TotalLoweringContext
@@ -29,5 +31,56 @@ internal sealed partial class TotalLoweringContext
 
         builder = task.Arity == 0 ? definition : definition.ConstructedFrom.Construct(task.TypeArguments[0]);
         return true;
+    }
+
+    internal static bool HasDirectTaskLikeStart(INamedTypeSymbol builder)
+    {
+        builder = RepositoryParameterGuard.NotNull(builder, nameof(builder));
+        // An arbitrary Start can drop, replace or run the state machine more than once.
+        var starts = builder.GetMembers("Start");
+        if (starts.Length != 1 || starts[0] is not IMethodSymbol
+            {
+                IsStatic: false, IsExtern: false, ReturnsVoid: true, Arity: 1, Parameters.Length: 1,
+                DeclaringSyntaxReferences.Length: 1, PartialDefinitionPart: null, PartialImplementationPart: null
+            } start ||
+            start.Parameters[0] is not { RefKind: RefKind.Ref } parameter ||
+            start.TypeParameters[0] is not { ConstraintTypes.Length: 1 } state ||
+            state.ConstraintTypes[0] is not INamedTypeSymbol { ContainingAssembly: { } core } constraint ||
+            !SymbolEqualityComparer.Default.Equals(parameter.Type, state) ||
+            !SymbolEqualityComparer.Default.Equals(core, core.GetTypeByMetadataName("System.Object")?.ContainingAssembly) ||
+            !SymbolEqualityComparer.Default.Equals(constraint, core.GetTypeByMetadataName("System.Runtime.CompilerServices.IAsyncStateMachine")) ||
+            start.GetAttributes().Any(static attribute => attribute.AttributeClass?.Name == "ConditionalAttribute") ||
+            start.DeclaringSyntaxReferences[0].GetSyntax() is not MethodDeclarationSyntax syntax)
+        { return false; }
+
+        var expression = syntax.ExpressionBody?.Expression;
+        if (syntax.Body is { Statements.Count: 1 } body && body.Statements[0] is ExpressionStatementSyntax statement)
+        { expression = statement.Expression; }
+        return expression is InvocationExpressionSyntax
+        {
+            ArgumentList.Arguments.Count: 0,
+            Expression: MemberAccessExpressionSyntax
+            {
+                Expression: IdentifierNameSyntax receiver,
+                Name: IdentifierNameSyntax { Identifier.ValueText: "MoveNext" }
+            }
+        } && receiver.Identifier.ValueText == parameter.Name;
+    }
+
+    internal static bool IsCustomTaskLikeClass(IMethodSymbol method)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        if (method.ReturnType is not INamedTypeSymbol { TypeKind: TypeKind.Class } task ||
+            IsTaskType(task) || !TryGetTaskLikeBuilder(method, out var builder) || builder == null ||
+            !HasDirectTaskLikeStart(builder))
+        { return false; }
+        var properties = builder.GetMembers("Task");
+        var completions = builder.GetMembers("SetResult");
+        return properties.Length == 1 && properties[0] is IPropertySymbol { IsStatic: false, GetMethod: not null } property &&
+            SymbolEqualityComparer.Default.Equals(property.Type, task) &&
+            completions.Length == 1 && completions[0] is IMethodSymbol { IsStatic: false, ReturnsVoid: true, Arity: 0 } result &&
+            result.Parameters.Length == task.Arity &&
+            (task.Arity == 0 || result.Parameters[0].RefKind == RefKind.None &&
+                SymbolEqualityComparer.Default.Equals(result.Parameters[0].Type, task.TypeArguments[0]));
     }
 }
