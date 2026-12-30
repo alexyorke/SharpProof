@@ -9,6 +9,44 @@ namespace SharpProof.Gates.Test;
 
 public sealed partial class BlockerCensusTests
 {
+    [TestCase("public static Expression<Func<int, Expression<Func<int, bool>>>> M() => x => y => y > x;")]
+    [TestCase("public static Expression<Func<int, Expression<Func<int, int>>>> M(int bias) => x => y => x + y + bias;")]
+    [TestCase("public static Expression<Func<int, Expression<Func<int, int>>>> M(int bias) => x => y => y + bias;")]
+    [TestCase("public static Expression<Func<IQueryable<int>, int, bool>> M() => (rows, n) => rows.Any(value => value > n);")]
+    [TestCase("public static Expression<Func<IQueryable<int>, int, bool>> M(int bias) => (rows, n) => rows.Any(value => value > n + bias);")]
+    public void NestedQuotedLambdasRequireTheirEnclosingTreeConstruction(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var (compilation, declaration) = Compile("using System; using System.Linq; using System.Linq.Expressions; public static class C { " + member + " }");
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var lambdas = declaration.DescendantNodes().OfType<LambdaExpressionSyntax>().ToArray();
+        Assert.That(lambdas, Has.Length.EqualTo(2));
+        foreach (var lambda in lambdas)
+        {
+            var labels = BlockerCensus.Blockers(compilation, lambda, token);
+            Assert.That(labels, Is.EqualTo(ExactRow), lambda + " " + string.Join(", ", labels));
+        }
+    }
+
+    [TestCase("public static Expression<Func<int, Expression<Func<int, int>>>> M(int n) { n++; return x => y => y + n; }")]
+    [TestCase("public static Expression<Func<int, Expression<Func<int, int>>>> M() => x => y => Probe(x + y);")]
+    [TestCase("public static Expression<Func<int, Expression<Func<int, int>>>> M() => x => Probe(x) > 0 ? (y => y) : (y => x);")]
+    public void NestedQuotesRequireStableStorageAndASupportedProjection(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var (compilation, declaration) = Compile(
+            "using System; using System.Linq.Expressions; public static class C { static int Probe(int x) => x; " + member + " }"
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        foreach (var lambda in declaration.DescendantNodes().OfType<LambdaExpressionSyntax>())
+        {
+            var labels = BlockerCensus.Blockers(compilation, lambda, token);
+            Assert.That(labels, Is.Not.EqualTo(ExactRow), lambda.ToString());
+        }
+    }
+
     [TestCase("public static Expression<Func<Row, bool>> M() => row => row.NullableCount == null;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<Row, bool>> M(int? n) => row => row.NullableCount == n;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<Row, bool>> M() => row => row.Kind == Kind.Active;", "(lowers exactly)")]

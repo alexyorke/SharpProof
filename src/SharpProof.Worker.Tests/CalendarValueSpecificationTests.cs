@@ -14,6 +14,8 @@ public sealed class CalendarValueSpecificationTests
     [TestCase("[EnforcePure] public static bool Target(DateTime a, DateTime b) => a == b || a <= b;")]
     [TestCase("[EnforcePure] public static bool Target(DateOnly a, DateOnly b) => a > b;")]
     [TestCase("[EnforcePure] public static bool Target(TimeOnly a, TimeOnly b) => a >= b;")]
+    [TestCase("[EnforcePure] public static int Target(TimeOnly time) => time switch { { Hour: 0, Minute: 0 } => 1, { Hour: 12, Minute: 0 } => 2, _ => 0 };")]
+    [TestCase("[EnforcePure] public static int Target(TimeOnly time) { switch (time) { case { Hour: 0, Minute: 0 }: return 1; case { Hour: 12, Minute: 0 }: return 2; default: return 0; } }")]
     [TestCase("[EnforcePure] public static bool Target(TimeSpan a, TimeSpan b) => a != b;")]
     [TestCase("[EnforcePure] public static int Target(DateOnly date) => date.Day + date.Month;")]
     [TestCase("[EnforcePure] public static long Target(DateTime date) => date.Ticks + date.Year;")]

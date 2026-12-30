@@ -10,6 +10,56 @@ namespace SharpProof.Frontend.Test;
 public sealed class QuotedLambdaBodyTests
 {
     [Test]
+    public async Task NestedQuotesBindEachEnclosingInputAtTheRightInvocation()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "System.Linq.Expressions.Expression<System.Func<int, System.Linq.Expressions.Expression<System.Func<int, int>>>> " +
+            "Target(int offset) => x => y => x * 100 + y * 10 + offset / y;"
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var lambdas = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().ToArray();
+        var owner = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(owner.IsExact, Is.True, owner.Classification.Abstention.ToString());
+        var outer = Lower(lambdas[0], out var outerContext);
+        Assert.That(outerContext.CaptureInputs.Length, Is.EqualTo(1));
+        var construction = outer.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>()
+            .Single(call => IrOperationSites.Describe(subject.Factory, call.Operation) ==
+                IrOpaqueCallSite.Describe(IrOpaqueCallEffects.All, "expression-tree"));
+        Assert.That(subject.Factory.GetOperationInfo(construction.Operation).SourceSpan!.Start, Is.EqualTo(lambdas[1].SpanStart));
+        var outerFaults = outer.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrThrowInstruction>();
+        Assert.That(outerFaults.Any(fault => fault.ExceptionKind == IrExceptionKind.DivideByZero), Is.False);
+
+        var inner = Lower(lambdas[1], out var innerContext);
+        Assert.That(innerContext.CaptureInputs.Length, Is.EqualTo(2));
+        // The invocation parameter precedes captures in declaration order.
+        var interpreter = new IrProgramInterpreter(subject.Factory);
+        var result = interpreter.Execute(inner.Program, Inputs(3));
+        var compiled = ((Expression<Func<int, Expression<Func<int, int>>>>)subject.Invoke([7])!).Compile()(2).Compile();
+        Assert.That(result.ConsumedApproximation, Is.False);
+        Assert.That(result.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(compiled(3))));
+        Assert.That(interpreter.Execute(inner.Program, Inputs(0)).Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
+        Assert.Throws<DivideByZeroException>(() => compiled(0));
+
+        System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue> Inputs(int y) =>
+            ImmutableDictionaryCapture.Create(innerContext.Inputs, binding => binding.Entry,
+                binding => subject.Value(binding.Entry, binding == innerContext.Inputs[0] ? y : binding == innerContext.Inputs[1] ? 7 : 2));
+
+        FrontendProgramLoweringResult Lower(LambdaExpressionSyntax lambda, out TotalLoweringContext context)
+        {
+            var method = SourceBodyGraphs.BodySymbol(lambda, model, token)!;
+            context = new TotalLoweringContext(subject.Factory, method) { Compilation = subject.Compilation, AdmitsAnonymousFunction = true };
+            Assert.That(SourceBodyGraphs.CreateGraph(lambda, method, model, token, standaloneContext: context), Is.Null);
+            var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, checkExpressionTree: false, standaloneContext: context);
+            Assert.That(graph, Is.Not.Null);
+            var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+            Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+            return lowered;
+        }
+    }
+
+    [Test]
     public async Task AQuotedProjectionReceivesItsEnclosingInputWhenInvoked()
     {
         using var subject = TypedProgramSubject.Create(

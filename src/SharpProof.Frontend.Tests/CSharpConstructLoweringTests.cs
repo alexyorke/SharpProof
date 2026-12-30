@@ -92,6 +92,9 @@ public sealed class CSharpConstructLoweringTests
     [TestCase("int Target(object o) => o switch { System.DateTime dt => dt.Year, System.DateTimeOffset dto => dto.Year, _ => 0 };")]
     [TestCase("int Target(object o) => o switch { System.DateTime { Year: > 2000 } dt => dt.Year, _ => 0 };")]
     [TestCase("int Target(System.DateTime dt) => dt is { Year: > 2000 } d ? d.Year : 0;")]
+    [TestCase("int Target(System.TimeOnly time) { switch (time) { case { Hour: 0, Minute: 0 }: return 1; case { Hour: 12, Minute: 0 }: return 2; default: return 0; } }")]
+    [TestCase("int Target(System.TimeOnly time) => time switch { { Hour: 0, Minute: 0 } => 1, { Hour: 12, Minute: 0 } => 2, _ => 0 };")]
+    [TestCase("int Target<T>(System.Collections.Generic.IEnumerable<T> source) => source switch { System.Collections.Generic.ICollection<T> { Count: 0 } => 0, System.Collections.Generic.IReadOnlyCollection<T> { Count: 0 } => 1, _ => 2 };")]
     [TestCase(
         "int Target(Choice<int, string> c) => c switch { Choice<int, string>.Right(var s) => s.Length, Choice<int, string>.Left(var n) => n, _ => 0 };"
     )]
@@ -134,6 +137,9 @@ public sealed class CSharpConstructLoweringTests
         Assert.That(lowered.IsExact, Is.True, string.Join(", ", lowered.Abstentions.Select(static abstention => abstention.Reason)));
     }
 
+    [TestCase("int Target(IHasValue input) => input switch { { X: 0 } => 1, { X: 1 } => 2, _ => 0 };")]
+    [TestCase("int Target<T>(System.Collections.Generic.IEnumerable<T> source) => source switch { System.Collections.Generic.ICollection<T> { Count: 0 } => 0, System.Collections.Generic.IList<T> { Count: 1 } => 1, _ => 2 };")]
+    [TestCase("int Target(TimeOnly clock) => clock switch { { Hour: 0 } => 1, { Hour: 12 } => 2, _ => 0 }; public readonly struct TimeOnly { public int Hour { get { System.Console.WriteLine(); return 0; } } }")]
     [TestCase("int Target(object o) => o is int[] { Length: 1 } ? 1 : 0;")]
     [TestCase("bool Target(OpaqueImpl s) => s is IHasValue { X: 1 };")]
     [TestCase("bool Target(ObjHolder h) => h is { Value: int[] { Length: 1 } };")]
