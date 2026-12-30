@@ -61,6 +61,46 @@ public sealed class NonValueDomainAndExpressionTreeWorkerTests
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 3); return Count(new int[3][]); }",
         "Proven"
     )]
+    [TestCase(
+        "static int Count(in int[][] rows) => rows.Length; " +
+        "public static int M(int[][] rows) { Contract.Requires(rows != null); Contract.Ensures(Contract.Result<int>() == rows.Length); return Count(in rows); }",
+        "Proven"
+    )]
+    [TestCase(
+        "static int Count(in int[][] rows) => rows.Length; " +
+        "[DoesNotThrow] public static int M() => Count(null);",
+        "Refuted"
+    )]
+    [TestCase(
+        "static void Reset(ref int[][] rows) => rows = new int[2][]; " +
+        "public static int M(int[][] rows) { Contract.Ensures(Contract.Result<int>() == 2); Reset(ref rows); return rows.Length; }",
+        "Proven"
+    )]
+    [TestCase(
+        "static void Reset(ref int[][] rows) => rows = null; " +
+        "[DoesNotThrow] public static int M(int[][] rows) { Contract.Requires(rows != null); Reset(ref rows); return rows.Length; }",
+        "Refuted"
+    )]
+    [TestCase(
+        "static void Copy(int[][] source, out int[][] rows) => rows = source; " +
+        "public static bool M(int[][] source) { Contract.Ensures(Contract.Result<bool>()); Copy(source, out var rows); return rows == source; }",
+        "Proven"
+    )]
+    [TestCase(
+        "static int Count(in int[][] rows = null) => rows == null ? 0 : rows.Length; " +
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); return Count(); }",
+        "Proven"
+    )]
+    [TestCase(
+        "static int Count(in int[][] rows, int[][] next) => rows.Length; " +
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var rows = new int[1][]; return Count(in rows, rows = new int[3][]); }",
+        "Proven"
+    )]
+    [TestCase(
+        "static int Count(int[][] original, ref int[][] rows, int[][] next) => original.Length; " +
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var rows = new int[1][]; return Count(rows, ref rows, rows = new int[3][]); }",
+        "Proven"
+    )]
     public async Task NonValueDomainStaticCallsVerifySoundly(string members, string outcome)
     {
         ArgumentNullException.ThrowIfNull(members);

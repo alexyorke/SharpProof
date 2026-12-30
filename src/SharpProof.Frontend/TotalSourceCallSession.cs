@@ -194,20 +194,52 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return true;
     }
 
+    private bool CanUseOpaqueStructReceiver(IMethodSymbol method, IOperation? instance, TotalLoweringContext caller)
+    {
+        if (!method.ContainingType.IsRefLikeType || HasCallerLifetimeReceiver(instance, caller))
+        { return true; }
+
+        if (method.MethodKind == MethodKind.Ordinary)
+        { return HasConstructedLocalReceiver(method, instance, caller); }
+
+        // A readonly receiver with only scalars and managed references cannot carry an alias to a caller slot.
+        // A getter returning one of those values cannot extend the receiver's lifetime either.
+        static bool HasIndependentLifetime(ITypeSymbol type)
+        { return CSharpOperationSemantics.IsScalar(type) || CSharpOperationSemantics.IsReferenceDomain(type); }
+
+        if (method is not
+            {
+                MethodKind: MethodKind.PropertyGet, IsStatic: false, IsReadOnly: true, Parameters.IsEmpty: true,
+                ReturnsByRef: false, ReturnsByRefReadonly: false, ContainingType.IsReadOnly: true
+            } || !HasIndependentLifetime(method.ReturnType) ||
+            !SymbolEqualityComparer.Default.Equals(caller.Target, Root))
+        { return false; }
+        ISymbol? storage = instance switch
+        {
+            ILocalReferenceOperation { Local.RefKind: RefKind.None } local => local.Local,
+            IParameterReferenceOperation { Parameter: { ScopedKind: ScopedKind.ScopedValue, RefKind: RefKind.None } } input => input.Parameter,
+            _ => null
+        };
+        if (instance is not (IDefaultValueOperation or IObjectCreationOperation) &&
+            (storage == null || !SymbolEqualityComparer.Default.Equals(storage.ContainingSymbol, caller.Target)))
+        { return false; }
+        var members = method.ContainingType.GetMembers();
+        return Spend(members.Length) && members.OfType<IFieldSymbol>().All(static field =>
+            field.IsStatic || field.RefKind == RefKind.None && HasIndependentLifetime(field.Type));
+    }
+
     private bool CanOmitStructReceiver(IMethodSymbol method, IOperation? instance, TotalLoweringContext caller)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         var lambdaAllowed = Root?.MethodKind == MethodKind.AnonymousFunction && !method.ContainingType.IsRefLikeType;
         return (UnknownInitializerCalls || lambdaAllowed) && method.ContainingType.TypeKind == TypeKind.Struct &&
-            (method.MethodKind == MethodKind.Ordinary
-                ? !method.ContainingType.IsRefLikeType || HasCallerLifetimeReceiver(instance, caller) ||
-                    HasConstructedLocalReceiver(method, instance, caller)
-                : method.MethodKind == MethodKind.PropertyGet &&
-                    (!method.ContainingType.IsRefLikeType || HasCallerLifetimeReceiver(instance, caller)) &&
-                    !CSharpOperationSemantics.IsComputingFieldGetter(method) &&
-                    method.Parameters.All(static p => p.RefKind == RefKind.None &&
-                        p.Type is not ITypeParameterSymbol { AllowsRefLikeType: true }));
+            CanUseOpaqueStructReceiver(method, instance, caller) &&
+            (method.MethodKind == MethodKind.Ordinary ||
+                method.MethodKind == MethodKind.PropertyGet &&
+                !CSharpOperationSemantics.IsComputingFieldGetter(method) &&
+                method.Parameters.All(static p => p.RefKind == RefKind.None &&
+                    p.Type is not ITypeParameterSymbol { AllowsRefLikeType: true }));
     }
 
     private static bool CanBindOpaqueAsync(IMethodSymbol method)
@@ -310,8 +342,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             method.MethodKind == MethodKind.Ordinary;
         var effectiveMethod = method.PartialImplementationPart ?? method;
         if (!OpaqueCalls || effectiveMethod.IsAsync && !CanBindOpaqueAsync(effectiveMethod) && !(opaqueTask && CanBindOpaqueTask(effectiveMethod)) ||
-            method.ContainingType.IsRefLikeType && !structStatic && !(structInstance &&
-                (HasCallerLifetimeReceiver(instance, caller) || HasConstructedLocalReceiver(method, instance, caller))) ||
+            method.ContainingType.IsRefLikeType && !structStatic && !(structInstance && CanUseOpaqueStructReceiver(method, instance, caller)) ||
             MayBeRefLike(method.ReturnType) && !ReturnsCallerSpan(method, instance) &&
                 ((method.MethodKind != MethodKind.Ordinary || method.ContainingType.TypeKind != TypeKind.Class) &&
                 !structStatic && !(structInstance && HasNonLocalReturnReceiver(method, instance, caller)) ||
@@ -441,7 +472,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     internal static bool IsOmittedNullArray(IParameterSymbol parameter, IArgumentOperation? argument)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        return parameter is { RefKind: RefKind.None, Type: IArrayTypeSymbol, HasExplicitDefaultValue: true, ExplicitDefaultValue: null } &&
+        return parameter is { Type: IArrayTypeSymbol, HasExplicitDefaultValue: true, ExplicitDefaultValue: null } &&
+            (parameter.RefKind == RefKind.None ||
+                parameter.RefKind.IsReadOnlyParameter() && CSharpOperationSemantics.IsAdmittedArray(parameter.Type)) &&
             !CSharpOperationSemantics.IsValueDomain(parameter.Type) &&
             argument is { ArgumentKind: ArgumentKind.DefaultValue, IsImplicit: true, Value.ConstantValue: { HasValue: true, Value: null } };
     }
@@ -933,6 +966,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                         SymbolEqualityComparer.Default.Equals(parameter.Type, method.ReturnType) &&
                         !sharedReferences.IsDefaultOrEmpty && sharedReferences.Any(reference => reference.Ordinal == parameter.Ordinal)) &&
                     !((vectorCall || opaqueAsync) && CSharpOperationSemantics.IsJaggedArrayInput(parameter)) &&
+                    !(vectorCall && method.IsStatic && method.MethodKind == MethodKind.Ordinary &&
+                        parameter.RefKind != RefKind.None && CSharpOperationSemantics.IsAdmittedArray(parameter.Type)) &&
                     !(dynamicCallable && parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic }) &&
                     !(opaqueCallable &&
                         (IsOmittedNullDynamic(parameter, arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == parameter.Ordinal)) ||
@@ -1000,9 +1035,12 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             }
             if (!CSharpOperationSemantics.IsValueDomain(parameter.Type) && parameter.Type is IArrayTypeSymbol)
             {
-                if (IsOmittedNullArray(parameter, argument) && (opaqueCallable || OpaqueCalls && CSharpOperationSemantics.IsJaggedArrayInput(parameter)))
+                if (parameter.RefKind is RefKind.Ref or RefKind.Out && argument.Value is not
+                    (ILocalReferenceOperation or IParameterReferenceOperation or IDeclarationExpressionOperation or IDiscardOperation))
+                { return false; }
+                if (IsOmittedNullArray(parameter, argument) && (opaqueCallable || OpaqueCalls && CSharpOperationSemantics.IsAdmittedArray(parameter.Type)))
                 {
-                    if (opaqueCallable && !CSharpOperationSemantics.IsJaggedArrayInput(parameter))
+                    if (opaqueCallable && !CSharpOperationSemantics.IsAdmittedArray(parameter.Type))
                     { useCallSiteArguments = true; }
                 }
                 else if (OpaqueCalls && IsEmptyParamsArray(argument) && CSharpOperationSemantics.IsJaggedArrayInput(parameter))

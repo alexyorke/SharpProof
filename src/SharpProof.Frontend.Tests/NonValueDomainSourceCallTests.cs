@@ -75,12 +75,27 @@ public sealed class NonValueDomainSourceCallTests
     [TestCase("bool Target(int n) => Build(n) == null; static int[][] Build(int n) => new int[n][];")]
     [TestCase("void Target(int n) { Build(n); } static int[][] Build(int n) => new int[n][];")]
     [TestCase("void Target(Holder h) { h.Data = new int[2][]; } public sealed class Holder { public int[][] Data; }")]
+    [TestCase("int Target(int[][] rows) => Count(in rows); static int Count(in int[][] x) => x.Length;")]
+    [TestCase("int Target() => Count(new int[4][]); static int Count(in int[][] x) => x.Length;")]
+    [TestCase("int Target(int[] row) => Count(new[] { row }); static int Count(in int[][] x) => x.Length;")]
+    [TestCase("int Target(int[][] rows) { Reset(ref rows); return rows.Length; } static void Reset(ref int[][] x) => x = new int[5][];")]
+    [TestCase("int Target() { Create(out var rows); return rows.Length; } static void Create(out int[][] x) => x = new int[5][];")]
     public void JaggedArraySourceCallsAndPropertyAccessesLowerExactly(string members)
     {
         ArgumentNullException.ThrowIfNull(members);
         using var subject = TypedProgramSubject.Create(members, admitsUnknownCalls: true);
         var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("void Target(int[][] rows) => Update(ref rows, ref rows); static void Update(ref int[][] first, ref int[][] second) => first = second;")]
+    [TestCase("void Target(int[][] rows) => Update(ref rows, in rows); static void Update(ref int[][] first, in int[][] second) => first = second;")]
+    public void JaggedArraySourceCallsRequireDistinctWritableSlots(string members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        using var subject = TypedProgramSubject.Create(members, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.False);
     }
 
     [Test]
