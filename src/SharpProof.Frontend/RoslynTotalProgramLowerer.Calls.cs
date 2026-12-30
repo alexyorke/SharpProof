@@ -825,6 +825,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             if (_preserveSourceCall != null || !IsRootBody() || !_expressions.AllowOpaqueCalls || baseChain)
             { return null; }
+            if (TryRefFieldConstructorChain(invocation, block, depth) is { } forwarded)
+            { return forwarded; }
             return InlineSourceMember(invocation, constructor, null, invocation.Arguments, block, depth,
                 constructedReceiver: () => receiver, opaqueConstructor: true);
         }
