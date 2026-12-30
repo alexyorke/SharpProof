@@ -35,6 +35,9 @@ public sealed class InterpolationAndStringStaticWorkerTests
     [TestCase(
         "[DoesNotThrow] public static string M(string a, string b, bool f) { Contract.Requires(a == null || a.Length < 100); Contract.Requires(b == null || b.Length < 100); return $\"prefix {a} \" + $\"middle {b} {(f ? a : b)} end {a}\"; }"
     )]
+    [TestCase(
+        "[DoesNotThrow] public static string M(string a, string b, bool f) { Contract.Requires(a == null || a.Length < 100); Contract.Requires(b == null || b.Length < 100); return (a + b) + $\"middle {b} {(f ? a : b)} end {a}\"; }"
+    )]
     public async Task EvaluationOrderAndSafeBoundsAreProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
