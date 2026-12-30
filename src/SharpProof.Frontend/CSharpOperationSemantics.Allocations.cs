@@ -426,7 +426,8 @@ internal static partial class CSharpOperationSemantics
             switch (member)
             {
                 case Microsoft.CodeAnalysis.CSharp.Syntax.FieldDeclarationSyntax field
-                    when !field.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword):
+                    when !field.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword) &&
+                        !field.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.ConstKeyword):
                     foreach (var variable in field.Declaration.Variables)
                     {
                         if (variable.Initializer != null)

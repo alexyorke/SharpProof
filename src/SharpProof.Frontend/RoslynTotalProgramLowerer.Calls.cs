@@ -2127,6 +2127,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             _constructionLimitExceeded = true;
             throw new RegionIncompleteException();
         }
+        _expressions.ConfirmConstructorObservation(invocation, program);
         ImportExplicitThrowTypes(expanded, copy);
         var continuation = _builder.CreateCallContinuedBlock();
         var blocks = new IrBlockId[program.Blocks.Length];

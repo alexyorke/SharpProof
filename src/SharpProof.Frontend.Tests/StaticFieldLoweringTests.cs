@@ -837,6 +837,63 @@ public sealed class StaticFieldLoweringTests
         Assert.That(lowered.SourceInitializationEffectsComplete, Is.EqualTo(!admitted));
     }
 
+    [TestCase("Result Target(int n) => new Result(new Pair(new Part(n), new Part(n)), Cache<int>.Value);", true)]
+    [TestCase("Result Target(int n) { var pair = new Pair(new Part(n), new Part(n)); return new Result(pair, Cache<int>.Value); }", true)]
+    [TestCase("Result Target(Part part) => new Result(new Pair(part, new Part(part.Value)), Cache<int>.Value);", true)]
+    [TestCase("Result Target(int n) => new Result(new Pair(new Part(n), new Computed(n).Part), Cache<int>.Value);", false)]
+    [TestCase("Result Target(int n) => new Result(new Pair(new Part(n), new Part(n, true)), Cache<int>.Value);", false)]
+    [TestCase("Result Target(int n) => new Result(new Pair(new Part(n), new Part(n, 1)), Cache<int>.Value);", true, true)]
+    [TestCase("Result Target(int n) => new Result(new Pair(new Part(n), new Part(n, 1, 2)), Cache<int>.Value);", false)]
+    [TestCase("Result Target(int n) { try { return new Result(new Pair(new Part(n), new Part(n)), Cache<int>.Value); } catch { return default; } }", false)]
+    public void ReadonlyValueConstructionsBeforeAnInitializedPropertyArgument(string member, bool admitted, bool expectOpaqueHelper = false)
+    {
+        const string types = """
+            public readonly struct Part
+            {
+                private const int Marker = 1;
+                private readonly int value;
+                public int Value => value;
+                public Part(int value) { this.value = value; }
+                public Part(int value, bool observe) { System.Console.WriteLine(value); this.value = value; }
+                public Part(int value, int extra) { this.value = FromValues(value, extra); }
+                public Part(int value, int a, int b) { this.value = FromValues(value, a) + FromValues(value, b); }
+                private static int FromValues(int a, int b) => a + b;
+            }
+            public readonly struct Computed
+            {
+                public Part Part { get; }
+                public Computed(int n) { Part = new Part(n); }
+            }
+            public readonly struct Pair
+            {
+                private readonly Part first;
+                private readonly Part second;
+                public Pair(Part first, Part second) { this.first = first; this.second = second; }
+            }
+            public readonly struct Result
+            {
+                private readonly Pair pair;
+                private readonly int count;
+                public Result(Pair pair, int count) { this.pair = pair; this.count = count; }
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(member, ExtraTypes + types, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+            var calls = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>()
+                .Where(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All)
+                .ToArray();
+            Assert.That(calls.Any(call => subject.Factory.GetOperationInfo(call.Operation).SourceSpan is { } span &&
+                subject.Source.Substring(span.Start, span.Length) == "Cache<int>.Value"), Is.True);
+            Assert.That(calls.Any(call => subject.Factory.GetOperationInfo(call.Operation).SourceSpan is { } span &&
+                subject.Source.Substring(span.Start, span.Length) == "FromValues(value, extra)"), Is.EqualTo(expectOpaqueHelper));
+        }
+    }
+
     [TestCase("int Target() { System.Console.WriteLine(); return BeforeFieldInit.Value; }")]
     [TestCase("int Target() => System.Environment.ProcessorCount + BeforeFieldInit.Value;")]
     [TestCase("int Target(int[] a) { int n = a[0]; return n + BeforeFieldInit.Value; }")]
