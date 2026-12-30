@@ -1006,7 +1006,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             if (!method.IsStatic)
             {
                 if (caller.OwnerCapturedStorage(() => Spend(), this) is not { IsDefault: false } captures ||
-                    !opaqueAsync && !captures.All(caller.HasCapturedScalarStorage))
+                    !opaqueAsync && !caller.TryTrackOpaqueLocalCaptures(captures))
                 { return false; }
                 if (opaqueTask && !captures.IsEmpty)
                 {
