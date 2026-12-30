@@ -553,7 +553,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             var method = call.TargetMethod;
             if (method is not { MethodKind: MethodKind.Ordinary, IsAsync: false, RefKind: RefKind.None } ||
                 method.ReturnsVoid || call.IsVirtual || method.IsVirtual || method.IsOverride || method.IsAbstract || method.IsExtern ||
-                !method.IsStatic && (method.IsGenericMethod || method.ContainingType.IsGenericType) ||
                 method.PartialDefinitionPart != null || method.PartialImplementationPart != null ||
                 method.DeclaringSyntaxReferences.Length != 1 || CSharpOperationSemantics.HasSynchronizedEntry(method) ||
                 !method.GetAttributes().IsEmpty || call.Arguments.Any(static argument =>
