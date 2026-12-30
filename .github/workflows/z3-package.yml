@@ -1,6 +1,6 @@
 name: Z3 package
 
-# Builds SharpProof.Z3 from eng/z3-package/package.json. Start it by hand after
+# Builds both Z3 files from eng/z3-package/package.json. Start it by hand after
 # changing the Z3 version there; nothing is published.
 on:
   workflow_dispatch:
@@ -42,17 +42,18 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: z3-*
+          pattern: z3-*-*
           path: input
           merge-multiple: true
       - name: Add Z3's own libraries and pack
         run: |
           python3 eng/z3-package/official.py input
+          set -o pipefail
           python3 eng/z3-package/pack.py "$(jq -r .version eng/z3-package/package.json)" input package | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: SharpProof.Z3
-          path: package/*.nupkg
+          name: z3-package
+          path: package/
           if-no-files-found: error
 
   # FreeBSD has no GitHub runner.
@@ -88,13 +89,15 @@ jobs:
           dotnet-version: 10.0.405
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: SharpProof.Z3
-          path: feed
+          name: z3-package
+          path: package
       - name: Prove one fact and find one counterexample
         run: |
           # Outside the repository, so its build settings don't apply.
           cp -R eng/z3-package/try "$RUNNER_TEMP/try"
-          mv feed "$RUNNER_TEMP/try/feed"
+          mkdir "$RUNNER_TEMP/try/feed" "$RUNNER_TEMP/try/native"
+          mv package/*.nupkg "$RUNNER_TEMP/try/feed/"
+          unzip -j package/z3-libraries-*.zip "${{ matrix.rid }}/*" -d "$RUNNER_TEMP/try/native"
           cd "$RUNNER_TEMP/try"
           set -o pipefail
           if [[ "${{ matrix.rid }}" = *musl* ]]; then

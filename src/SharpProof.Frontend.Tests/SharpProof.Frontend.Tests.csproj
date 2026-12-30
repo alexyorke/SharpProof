@@ -8,9 +8,10 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="Microsoft.CodeAnalysis.VisualBasic" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
-    <PackageReference Include="SharpProof.Z3" PrivateAssets="all" ExcludeAssets="all" GeneratePathProperty="true" />
     <PackageReference Include="NUnit" />
     <PackageReference Include="NUnit3TestAdapter" />
+    <!-- Only a sample native DLL; its version does not matter. -->
+    <PackageDownload Include="Microsoft.Z3" Version="[4.12.2]" />
     <PackageDownload Include="Microsoft.Windows.SDK.Contracts" Version="[10.0.22621.755]" />
   </ItemGroup>
 
@@ -35,7 +36,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="$(PkgMicrosoft_Z3)\runtimes\win-x64\native\libz3.dll" Link="Fixtures\libz3.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(NuGetPackageRoot)\microsoft.z3\4.12.2\runtimes\win-x64\native\libz3.dll" Link="Fixtures\libz3.dll" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(NuGetPackageRoot)\microsoft.windows.sdk.contracts\10.0.22621.755\ref\netstandard2.0\Windows.Media.Capture.CameraCaptureUIContract.winmd" Link="Fixtures\Windows.Media.Capture.CameraCaptureUIContract.winmd" CopyToOutputDirectory="PreserveNewest" Pack="false" />
   </ItemGroup>
 

@@ -34,7 +34,7 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/docker-image.tar
-          key: sharpproof-ci-image-${{ hashFiles('Dockerfile', 'src/SharpProof.Host/toolchain.json', 'tests/Shared/container-contract.json') }}
+          key: sharpproof-ci-image-${{ hashFiles('Dockerfile', 'eng/z3-package/fetch.sh', 'eng/z3-package/package.json', 'src/SharpProof.Host/toolchain.json', 'tests/Shared/container-contract.json') }}
       - name: Load or build test container image
         run: |
           if [ -f "${{ runner.temp }}/docker-image.tar" ]; then
@@ -51,7 +51,7 @@ jobs:
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/docker-image.tar
-          key: sharpproof-ci-image-${{ hashFiles('Dockerfile', 'src/SharpProof.Host/toolchain.json', 'tests/Shared/container-contract.json') }}
+          key: sharpproof-ci-image-${{ hashFiles('Dockerfile', 'eng/z3-package/fetch.sh', 'eng/z3-package/package.json', 'src/SharpProof.Host/toolchain.json', 'tests/Shared/container-contract.json') }}
       - name: Clean up saved test container archive
         if: ${{ steps.docker-cache.outputs.cache-hit != 'true' && matrix.lane == 'core-tests' }}
         run: rm -f "${{ runner.temp }}/docker-image.tar"
@@ -130,7 +130,7 @@ jobs:
                   br_root="/tmp/native-br"
                   pkg_dir="/tmp/packages"
                   mkdir -p "$br_root/linux-x64" "$pkg_dir"
-                  brotli -4 -c "$native_root/z3/4.12.2/linux-x64/libz3.so" > "$br_root/linux-x64/libz3.so.br"
+                  brotli -4 -c "$native_root/z3/5.4.2/linux-x64/libz3.so" > "$br_root/linux-x64/libz3.so.br"
                   for entry in \
                     linux-arm64/libz3.so.br \
                     linux-musl-x64/libz3.so.br \

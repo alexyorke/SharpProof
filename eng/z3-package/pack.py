@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Packs SharpProof.Z3: one managed assembly and a native Z3 library per platform.
+"""Packs Z3 for SharpProof into two files.
 
 Usage: pack.py <version> <input folder> <output folder>
 The input folder holds Microsoft.Z3.dll, <runtime identifier>/libz3.* and licenses/.
-The same input always gives the same bytes, so the package can be pinned by checksum.
+
+SharpProof.Z3.<version>.nupkg holds only the managed assembly. It is committed to
+feed/, so restoring needs no download. It is stored uncompressed, which gives the same
+bytes on every machine.
+z3-libraries-<version>.zip holds the native libraries and belongs on a GitHub release.
 """
 import hashlib
 import pathlib
@@ -30,7 +34,7 @@ NUSPEC = """<?xml version="1.0" encoding="utf-8"?>
     <id>SharpProof.Z3</id>
     <version>{version}</version>
     <authors>SharpProof</authors>
-    <description>Z3 {version} for building and testing SharpProof. Not published to nuget.org.</description>
+    <description>The managed part of Z3 {version}, for building SharpProof. Not published to nuget.org.</description>
     <license type="expression">MIT</license>
     <readme>README.md</readme>
     <dependencies>
@@ -53,9 +57,33 @@ def machine(data, kind):
     return None
 
 
+def write(target, files, compression):
+    with zipfile.ZipFile(target, "w", compression, compresslevel=9) as archive:
+        for name, data in files.items():
+            entry = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+            entry.create_system = 3
+            entry.compress_type = compression
+            entry.external_attr = 0o644 << 16
+            archive.writestr(entry, data)
+    print(f"{target} | {target.stat().st_size:,} bytes | sha256 {hashlib.sha256(target.read_bytes()).hexdigest()}")
+
+
+def readme(title, files):
+    rows = "".join(f"| `{name}` | {len(data):,} | `{hashlib.sha256(data).hexdigest()}` |\n" for name, data in files.items())
+    return f"# {title}\n\n| File | Bytes | SHA-256 |\n| --- | ---: | --- |\n{rows}".encode()
+
+
 def main():
     version, source, output = sys.argv[1], pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
-    files = {"lib/netstandard2.0/Microsoft.Z3.dll": (source / "Microsoft.Z3.dll").read_bytes()}
+    output.mkdir(parents=True, exist_ok=True)
+    managed = (source / "Microsoft.Z3.dll").read_bytes()
+    licenses = {
+        f"licenses/{path.relative_to(source / 'licenses').as_posix()}": path.read_bytes()
+        for path in sorted((source / "licenses").rglob("*"))
+        if path.is_file()
+    }
+
+    libraries = {"Microsoft.Z3.dll": managed}
     for rid, (name, kind, expected) in LIBRARIES.items():
         path = source / rid / name
         if not path.is_file():
@@ -63,54 +91,27 @@ def main():
         data = path.read_bytes()
         if machine(data, kind) != expected:
             sys.exit(f"{rid}: {name} was built for another platform")
-        files[f"runtimes/{rid}/native/{name}"] = data
-    licenses = sorted(path for path in (source / "licenses").rglob("*") if path.is_file())
-    if not licenses:
-        sys.exit("The licenses are missing")
-    for path in licenses:
-        files[f"licenses/{path.relative_to(source / 'licenses').as_posix()}"] = path.read_bytes()
+        libraries[f"{rid}/{name}"] = data
+    title = f"Z3 {version} libraries for SharpProof"
+    write(output / f"z3-libraries-{version}.zip", {**libraries, **licenses, "README.md": readme(title, libraries)}, zipfile.ZIP_DEFLATED)
 
-    rows = "".join(
-        f"| `{name}` | {len(data):,} | `{hashlib.sha256(data).hexdigest()}` |\n"
-        for name, data in files.items()
-        if not name.startswith("licenses/")
-    )
-    files["README.md"] = (
-        f"# SharpProof.Z3 {version}\n\nZ3 {version} for building and testing SharpProof.\n\n"
-        f"| File | Bytes | SHA-256 |\n| --- | ---: | --- |\n{rows}"
-    ).encode()
-    extensions = sorted({pathlib.PurePosixPath(name).suffix[1:] for name in files} - {""} | {"nuspec", "rels"})
-    overrides = "".join(
-        f'<Override PartName="/{name}" ContentType="application/octet" />'
-        for name in files
-        if not pathlib.PurePosixPath(name).suffix
+    assembly = {"lib/netstandard2.0/Microsoft.Z3.dll": managed}
+    types = {"rels": "application/vnd.openxmlformats-package.relationships+xml"}
+    defaults = "".join(
+        f'<Default Extension="{extension}" ContentType="{types.get(extension, "application/octet")}" />'
+        for extension in ("dll", "md", "nuspec", "rels", "txt")
     )
     package = {
         "_rels/.rels": b'<?xml version="1.0" encoding="utf-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
         b'<Relationship Type="http://schemas.microsoft.com/packaging/2010/07/manifest" Target="/SharpProof.Z3.nuspec" Id="R1" /></Relationships>',
         "SharpProof.Z3.nuspec": NUSPEC.format(version=version).encode(),
-        "[Content_Types].xml": (
-            '<?xml version="1.0" encoding="utf-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-            + "".join(
-                f'<Default Extension="{extension}" ContentType="'
-                + ("application/vnd.openxmlformats-package.relationships+xml" if extension == "rels" else "application/octet")
-                + '" />'
-                for extension in extensions
-            )
-            + overrides
-            + "</Types>"
-        ).encode(),
-        **files,
+        "[Content_Types].xml": '<?xml version="1.0" encoding="utf-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        f"{defaults}</Types>".encode(),
+        **assembly,
+        "licenses/Z3-LICENSE.txt": licenses["licenses/Z3-LICENSE.txt"],
+        "README.md": readme(f"SharpProof.Z3 {version}", assembly),
     }
-    output.mkdir(parents=True, exist_ok=True)
-    target = output / f"SharpProof.Z3.{version}.nupkg"
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-        for name, data in package.items():
-            entry = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
-            entry.compress_type = zipfile.ZIP_DEFLATED
-            entry.external_attr = 0o644 << 16
-            archive.writestr(entry, data)
-    print(f"{target} | {target.stat().st_size:,} bytes | sha256 {hashlib.sha256(target.read_bytes()).hexdigest()}")
+    write(output / f"SharpProof.Z3.{version}.nupkg", package, zipfile.ZIP_STORED)
 
 
 main()

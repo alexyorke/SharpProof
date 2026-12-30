@@ -1,3 +1,5 @@
 **
 !src/SharpProof.Host/toolchain.json
 !tests/Shared/container-contract.json
+!eng/z3-package/fetch.sh
+!eng/z3-package/package.json

@@ -111,7 +111,7 @@
     <file src="..\SharpProof.BuildTasks\bin\$configuration$\net472\tr\SharpProof.BuildTasks.resources.dll" target="tools\net472\tr" />
     <file src="..\SharpProof.BuildTasks\bin\$configuration$\net472\zh-Hans\SharpProof.BuildTasks.resources.dll" target="tools\net472\zh-Hans" />
     <file src="..\SharpProof.BuildTasks\bin\$configuration$\net472\zh-Hant\SharpProof.BuildTasks.resources.dll" target="tools\net472\zh-Hant" />
-    <file src="$nativeroot$/z3/5.4.2/linux-x64/Microsoft.Z3.dll" target="tools\shared\worker" />
+    <file src="$nativeroot$/z3/5.4.2/Microsoft.Z3.dll" target="tools\shared\worker" />
     <file src="..\SharpProof.Smt\bin\$configuration$\netstandard2.0\SharpProof.Smt.dll" target="tools\shared\worker" />
     <file src="..\SharpProof.Smt\bin\$configuration$\netstandard2.0\SharpProof.Smt.pdb" target="tools\shared\worker" />
     <file src="..\SharpProof.Host\bin\$configuration$\net6.0\SharpProof.Host.dll" target="tools\net6" />

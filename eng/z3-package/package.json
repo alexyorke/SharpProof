@@ -1,7 +1,9 @@
 {
   "version": "5.4.2",
-  "url": "https://github.com/alexyorke/SharpProof/releases/download/z3-5.4.2/SharpProof.Z3.5.4.2.nupkg",
-  "sha256": "",
+  "libraries": {
+    "url": "https://github.com/alexyorke/SharpProof/releases/download/z3-5.4.2/z3-libraries-5.4.2.zip",
+    "sha256": ""
+  },
   "sources": {
     "code": {
       "url": "https://github.com/Z3Prover/z3/archive/z3-5.4.2.tar.gz",

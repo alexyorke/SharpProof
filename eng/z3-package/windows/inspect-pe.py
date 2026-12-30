@@ -55,7 +55,7 @@ receipt = {
     "sourceModified": False,
     "templateCompatibility": {
         "flag": "-fdelayed-template-parsing",
-        "reason": "Documented MSVC-style deferred parsing for Z3 4.12.2 dependent template bodies; no source patches",
+        "reason": "Documented MSVC-style deferred parsing for Z3 dependent template bodies; no source patches",
         "documentation": "https://clang.llvm.org/docs/MSVCCompatibility.html",
     },
     "headerCompatibility": {

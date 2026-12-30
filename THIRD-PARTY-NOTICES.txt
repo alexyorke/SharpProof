@@ -36,22 +36,23 @@ Copyright (c) .NET Foundation and Contributors.
 
 Microsoft Z3
 
-Package: Microsoft.Z3 4.12.2
-Source: https://github.com/Z3Prover/z3/tree/z3-4.12.2
-Linux x64 and ARM64 glibc native libraries: z3-solver 4.12.2.0, z3/lib/libz3.so
-from the official manylinux2014_x86_64 and manylinux2014_aarch64 wheels. The
-archives and extracted libraries are independently pinned by SHA-256 in
-src/SharpProof.Host/toolchain.json.
-Alpine/musl Linux native libraries (x64 and ARM64) are built from unmodified Z3
-4.12.2 source with Zig 0.13.0 (LLVM 18.1.6) and statically include LLVM libc++,
-libc++abi, libunwind and compiler-rt (Apache-2.0 WITH LLVM-exception). They
-depend only on the host musl libc.so. Pins: src/SharpProof.Host/toolchain.json.
-FreeBSD native libraries (x64 and ARM64) are built from unmodified Z3 4.12.2
+Package: Z3 5.4.2
+Source: https://github.com/Z3Prover/z3/tree/z3-5.4.2
+Managed assembly and macOS native libraries (x64 and ARM64): the official
+Microsoft.Z3.5.4.2.nupkg from the Z3 GitHub release.
+Linux x64 glibc native library: z3/lib/libz3.so from the official z3-solver
+5.4.2.0 manylinux_2_27_x86_64 wheel.
+Linux ARM64 glibc and Alpine/musl native libraries (x64 and ARM64) are built from
+unmodified Z3 5.4.2 source with Zig 0.13.0 (LLVM 18.1.6) and statically include
+LLVM libc++, libc++abi, libunwind and compiler-rt (Apache-2.0 WITH
+LLVM-exception).
+FreeBSD native libraries (x64 and ARM64) are built from unmodified Z3 5.4.2
 source with pinned LLVM 23.1.3 against official FreeBSD 14.4-RELEASE base
-sysroots and depend only on FreeBSD base system libraries. Pins:
+sysroots and depend only on FreeBSD base system libraries.
+Sources and build scripts: eng/z3-package. Every library is pinned by SHA-256 in
 src/SharpProof.Host/toolchain.json.
-Distribution: https://pypi.org/project/z3-solver/4.12.2.0/
-Distribution metadata: https://pypi.org/pypi/z3-solver/4.12.2.0/json
+Distribution: https://pypi.org/project/z3-solver/5.4.2.0/
+Distribution metadata: https://pypi.org/pypi/z3-solver/5.4.2.0/json
 License: MIT
 Copyright (c) Microsoft Corporation
 
@@ -77,12 +78,13 @@ SOFTWARE.
 
 Windows Z3 static runtime components
 
-The Windows x64, ARM64, and x86 Z3 DLLs are built from unmodified Z3 4.12.2 source
+The Windows x64, ARM64, and x86 Z3 DLLs are built from unmodified Z3 5.4.2 source
 using LLVM-MinGW 20261006 (LLVM 23.1.3; MinGW-w64 15.0.0, commit
 a3d93999ef0521681d45e445c39964a7af0f593f). They statically incorporate LLVM
 libc++, libc++abi, libunwind, compiler-rt builtins and MinGW-w64 runtime code.
-They depend on the Windows OS UCRT and KERNEL32, without a separate VC runtime.
-Build source, compiler, flags and SHA-256 pins: src/SharpProof.Host/toolchain.json.
+They depend on Windows system libraries only, without a separate VC runtime.
+Sources and build scripts: eng/z3-package. SHA-256 pins:
+src/SharpProof.Host/toolchain.json.
 LLVM source: https://github.com/llvm/llvm-project/tree/llvmorg-23.1.3
 Compiler: https://github.com/mstorsjo/llvm-mingw/releases/tag/20261006
 The following complete component licenses preserve historical notices as well

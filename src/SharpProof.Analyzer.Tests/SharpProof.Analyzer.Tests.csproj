@@ -9,6 +9,7 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="NUnit" />
     <PackageReference Include="NUnit3TestAdapter" />
+    <!-- Only a sample native DLL; its version does not matter. -->
     <PackageDownload Include="Microsoft.Z3" Version="[4.12.2]" />
   </ItemGroup>
 
