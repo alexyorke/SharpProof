@@ -78,9 +78,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (field.IsStatic && owner.StaticConstructors.Length != 0 &&
             (ShadowCallSkeleton || TypeInitializationFree?.Invoke(owner) != true && !IsInitializedOwnType(owner)))
         {
-            if (ShadowCallSkeleton || UnknownStaticInitializer?.Invoke(owner) is not { } staticInitializer)
+            if (ShadowCallSkeleton)
             { return null; }
-            initializer = staticInitializer;
+            initializer = TakeUnknownOrLeadingInitializer(owner, null, includeGuarded: false);
+            if (initializer == null)
+            { return null; }
         }
         var implicitThis = IsImplicitThis(target.Instance);
         if (!field.IsStatic && !implicitThis && target.Instance == null)
