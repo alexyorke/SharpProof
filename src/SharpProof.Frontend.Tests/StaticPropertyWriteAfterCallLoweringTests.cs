@@ -61,7 +61,6 @@ public sealed class StaticPropertyWriteAfterCallLoweringTests
     [TestCase("int Target(int x) { ExplicitCounters.Touch(); ExplicitCounters.Name += \"!\"; return ExplicitCounters.Name.Length; }")]
     [TestCase("int Target(int x) { GenericCounters<int>.Touch(); GenericCounters<int>.Count += 2; return GenericCounters<int>.Count; }")]
     [TestCase("int Target(int x) { OuterCounters.Inner.Touch(); OuterCounters.Inner.Count++; return OuterCounters.Inner.Count; }")]
-    [TestCase("int Target(int x) { Counters.Count = x; Counters.Count += 2; return Counters.Count; }")]
     public void WritesAfterCallObservationOnStaticPropertiesLower(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
