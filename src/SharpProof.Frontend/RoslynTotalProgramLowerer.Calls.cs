@@ -1578,6 +1578,30 @@ internal sealed partial class RoslynTotalProgramLowerer
             : InlineSourceMember(operation, method, instance, arguments, block, depth, projectReferenceReturn: true);
     }
 
+    // The receiver or an argument can be the first access to the callee type's
+    // static storage. Evaluating it runs that initializer before the call, so
+    // the call may take the leading initializer like a leading call itself.
+    private bool HasLeadingStaticReceiverOrArgument(IOperation invocation, IMethodSymbol method)
+    {
+        if (invocation is not IInvocationOperation { IsVirtual: false } call ||
+            method is not { IsStatic: false, ContainingType: { TypeKind: TypeKind.Class } owner } ||
+            _calls?.MayRunLeadingCallInitializer(owner) != true)
+        { return false; }
+        var observed = FirstObservedInput(call);
+        if (observed == null || LeadingInitialization(observed) is not { } candidate ||
+            !_expressions.IsLeadingInitialization(candidate))
+        { return false; }
+        var accessOwner = candidate switch
+        {
+            IFieldReferenceOperation { Field: { IsStatic: true } field } => field.ContainingType,
+            IPropertyReferenceOperation { Property: { IsStatic: true } property } => property.ContainingType,
+            IInvocationOperation { Instance: null, TargetMethod: { IsStatic: true } target } => target.ContainingType,
+            _ => null
+        };
+        return accessOwner != null &&
+            SymbolEqualityComparer.Default.Equals(accessOwner.OriginalDefinition, owner.OriginalDefinition);
+    }
+
     private TotalBodyValue? BindSourceMember(IOperation invocation, IMethodSymbol method, IOperation? instance,
         ImmutableArray<IArgumentOperation> callArguments, IrBlockId block, int depth, IOperation? assigned,
         Func<IrBlockId, IrBlockId>? prelude, Func<IrTerm?>? constructedReceiver, OperatorOperands operatorOperands,
@@ -1705,6 +1729,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             (method.MethodKind == MethodKind.Ordinary && (awaited ? ReferenceEquals(invocation, _leadingAwaitedCall)
                 : !detached && (_expressions.IsLeadingInitialization(invocation) ||
                     ReferenceEquals(invocation, _leadingVirtualArgumentCall) || ReferenceEquals(invocation, _leadingReceiverCall?.Call) ||
+                    HasLeadingStaticReceiverOrArgument(invocation, method) ||
                     instance is IObjectCreationOperation temporary && CanInitializeTemporaryStruct(temporary))) ||
                 unexpanded && ReferenceEquals(invocation, _leadingRefCall) && OutsideProtectedRegions()) &&
             _calls?.MayRunLeadingCallInitializer(method.ContainingType) == true &&
