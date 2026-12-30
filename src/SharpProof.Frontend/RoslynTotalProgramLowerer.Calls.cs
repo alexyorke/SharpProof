@@ -1659,10 +1659,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                 invocation.Syntax.Parent is not Microsoft.CodeAnalysis.CSharp.Syntax.RefExpressionSyntax &&
                 !_context.Target.ReturnsByRef && !_context.Target.ReturnsByRefReadonly);
         var leadingBeforeFieldInitCall = constructedReceiver == null &&
-            method.MethodKind == MethodKind.Ordinary &&
-            (awaited ? ReferenceEquals(invocation, _leadingAwaitedCall)
-                : !detached && (_expressions.IsLeadingInitialization(invocation) ||
-                    unexpanded && OutsideProtectedRegions() && ReferenceEquals(invocation, _leadingRefCall))) &&
+            (method.MethodKind == MethodKind.Ordinary && (awaited ? ReferenceEquals(invocation, _leadingAwaitedCall)
+                : !detached && _expressions.IsLeadingInitialization(invocation)) ||
+                unexpanded && ReferenceEquals(invocation, _leadingRefCall) && OutsideProtectedRegions()) &&
             !IsWithinCallerTypeInitialization(method.ContainingType) &&
             _calls?.MayRunLeadingCallInitializer(method.ContainingType) == true;
         var usedUnknownInitializer = false;

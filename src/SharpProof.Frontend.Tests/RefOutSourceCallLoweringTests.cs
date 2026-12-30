@@ -182,6 +182,29 @@ public sealed class RefOutSourceCallLoweringTests
             }
         }
 
+        public readonly struct Offset
+        {
+            public readonly int X;
+            public Offset(int x) { X = x; }
+            public static readonly Offset Seed = new Offset(System.Environment.TickCount);
+            public static Offset operator +(in Offset a, in Offset b) => new Offset(a.X + b.X);
+            public static Offset operator -(in Offset a) => new Offset(-a.X);
+            public static explicit operator int(in Offset a) => a.X;
+            public static bool operator ==(in Offset a, in Offset b) => a.X == b.X;
+            public static bool operator !=(in Offset a, in Offset b) => a.X != b.X;
+            public static Offset operator *(in Offset a, int factor) => new Offset(a.X * factor);
+            public static Offset operator /(Offset a, int divisor) => new Offset(a.X / divisor);
+        }
+
+        public readonly struct ScriptValue
+        {
+            public readonly double Number;
+            public ScriptValue(double number) { Number = number; }
+            private static readonly ScriptValue s_default = new ScriptValue(System.Environment.TickCount);
+            public static ScriptValue operator +(in ScriptValue a, in ScriptValue b)
+                => a.Number == 0 ? s_default : b;
+        }
+
         public class ExplicitEnclosing
         {
             static ExplicitEnclosing() { System.Console.WriteLine(); }
@@ -375,6 +398,24 @@ public sealed class RefOutSourceCallLoweringTests
     [TestCase("int Target(string s) { if (!BeforeFieldInitParser.TryParse(s, out var x)) throw new System.FormatException(); return x; }", true)]
     [TestCase("int Target() { int x = 0; BeforeFieldInitParser.Step(ref x); return x; }", true)]
     [TestCase("int Target(int x) => BeforeFieldInitParser.ReadIn(in x);", true)]
+    [TestCase("Offset Target(Offset a, Offset b) => a + b;", true)]
+    [TestCase("Offset Target(in Offset a, in Offset b) => a + b;", true)]
+    [TestCase("Offset Target(Offset a, in int b) => a * b;", false)]
+    [TestCase("Offset Target(in Offset a, int b) => a * b;", true)]
+    [TestCase("Offset Target(Offset a) => -a;", true)]
+    [TestCase("int Target(Offset a) => (int)a;", true)]
+    [TestCase("bool Target(Offset a, Offset b) => a == b;", true)]
+    [TestCase("Offset Target(Offset a, int b) => a * b;", true)]
+    [TestCase("Offset Target(Offset a, int b) => a * (b + 1);", true)]
+    [TestCase("Offset Target(Offset a, int b) => a * (12 / b);", false)]
+    [TestCase("ScriptValue Target(ScriptValue x, ScriptValue y) => x + y;", true)]
+    [TestCase("Offset Target(Offset a, Offset b, Box box) { int count = box.Count; return a + b; }", false)]
+    [TestCase("Offset Target(Offset a, Offset[] b) => a + b[0];", false)]
+    [TestCase("Offset Target(Offset a, Offset b) { try { return a + b; } catch { return default; } }", false)]
+    [TestCase("Offset Target(Offset a, int b) => a / b;", false)]
+    [TestCase("Offset Target(Offset a, Offset b) => a + Get(b); static Offset Get(Offset b) => b;", false)]
+    [TestCase("Offset Target(Offset a, Offset b) => Get(a) + b; static Offset Get(Offset a) => a;", false)]
+    [TestCase("Offset? Target(Offset? a, Offset? b) => a + b;", false)]
     [TestCase("bool Target(string s, out int x) => BeforeFieldInitStructParser.TryParse(s, out x);", true)]
     [TestCase("int Target(Box b, string s) { int before = b.Count; return BeforeFieldInitParser.TryParse(s, out var x) ? before + x : before; }", false)]
     [TestCase("bool Target(Box b, out int x) => BeforeFieldInitParser.TryParse(b.Name!, out x);", false)]

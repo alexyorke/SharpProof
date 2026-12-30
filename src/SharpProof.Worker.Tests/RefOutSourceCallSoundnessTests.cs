@@ -133,8 +133,23 @@ public sealed class RefOutSourceCallSoundnessTests
                 public static void Step(ref int value) { value += s_seed; }
                 public static int ReadIn(in int value) => value + s_seed;
             }
+            public readonly struct Offset
+            {
+                public readonly int X;
+                public Offset(int x) { X = x; }
+                public static readonly Offset Seed = new Offset(System.Environment.TickCount);
+                public static Offset operator +(in Offset a, in Offset b) => new Offset(a.X + b.X + Seed.X);
+            }
             public static class C
             {
+                public static int LeadingOperator(Offset a, Offset b)
+                {
+                    Contract.Ensures(Contract.Result<int>() == 1);
+                    _ = a + b;
+                    return 1;
+                }
+                [EnforcePure] public static Offset OperatorPure(Offset a, Offset b) => a + b;
+                [DoesNotThrow] public static Offset OperatorSafe(Offset a, Offset b) => a + b;
                 public static int LeadingProven(string s)
                 {
                     Contract.Ensures(Contract.Result<int>() == 1);
@@ -188,7 +203,7 @@ public sealed class RefOutSourceCallSoundnessTests
             Is.EqualTo(WorkerClaimOutcome.Proven)
         );
 
-        foreach (var name in new[] { "LeadingComputed", "LeadingWrapped" })
+        foreach (var name in new[] { "LeadingComputed", "LeadingWrapped", "LeadingOperator" })
         {
             var claim = response.Manifest.Claims.Single(item =>
                 item.CallableId.Contains("C." + name, StringComparison.Ordinal) && item.Kind == WorkerClaimKind.Postcondition
@@ -204,7 +219,7 @@ public sealed class RefOutSourceCallSoundnessTests
         Assert.That(forgetsResult.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
         Assert.That(forgetsResult.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
 
-        foreach (var name in new[] { "LeadingPure", "LeadingSafe" })
+        foreach (var name in new[] { "LeadingPure", "LeadingSafe", "OperatorPure", "OperatorSafe" })
         {
             var claim = response.Manifest.Claims.Single(item =>
                 item.CallableId.Contains("C." + name, StringComparison.Ordinal) && item.Kind == WorkerClaimKind.Effect
