@@ -300,6 +300,9 @@ public sealed class RefStructArrayMiscLoweringTests
     [TestCase("System.DateTime?[] Target(System.DateTime? a, System.DateTime? b) => new[] { a, b };")]
     [TestCase("int?[] Target(int? a, int? b, int? c) => new[] { a, b, c };")]
     [TestCase("int Target<T>(T? item) where T : unmanaged => new[] { item }.Length;")]
+    [TestCase("int Target<T>(T? item) where T : struct => new[] { item }.Length;")]
+    [TestCase("int Target(Cell? item) => new[] { item }.Length; public struct Cell { public object Value; }")]
+    [TestCase("int Target(int? item) => new int?[,] { { item } }.Length;")]
     public void UnmodeledStructUnboxingAndForEachLower(string members)
     {
         using var subject = TypedProgramSubject.Create(members, admitsUnknownCalls: true);
@@ -308,10 +311,7 @@ public sealed class RefStructArrayMiscLoweringTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    [TestCase("int Target<T>(T? item) where T : struct => new[] { item }.Length;")]
-    [TestCase("int Target(Cell? item) => new[] { item }.Length; public struct Cell { public object Value; }")]
     [TestCase("int Target(int?[] items) { int?[] values = [.. items]; return values.Length; }", false)]
-    [TestCase("int Target(int? item) => new int?[,] { { item } }.Length;")]
     public void NullableArrayInitializersPreserveStorageBoundaries(string members, bool opaqueCalls = true)
     {
         ArgumentNullException.ThrowIfNull(members);

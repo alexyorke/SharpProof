@@ -70,13 +70,15 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     {
         element = RepositoryParameterGuard.NotNull(element, nameof(element));
         var vector = element.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true };
-        if (element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression)
+        var parent = element.Syntax.Parent;
+        while (parent is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax)
+        { parent = parent.Parent; }
+        if (parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression)
         { return vector && IsCoalescingArrayElement(element.Type); }
-        var valueType = CompilerIdentityBridge.GetNullableUnderlyingType(element.Type) ?? (vector ? element.Type : null);
-        return element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression &&
-            (CSharpOperationSemantics.IsReferenceDomain(valueType) || CSharpOperationSemantics.IsNestedVector(valueType) ||
-                CSharpOperationSemantics.IsMixedArrayType(valueType) || valueType?.TypeKind == TypeKind.Dynamic ||
-                CSharpOperationSemantics.IsScalar(valueType) || CSharpOperationSemantics.IsFloatingPoint(valueType));
+        return parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression &&
+            element.Type is { } valueType &&
+            (CSharpOperationSemantics.IsValueDomain(valueType) || CSharpOperationSemantics.IsNestedVector(valueType) ||
+                vector && (CSharpOperationSemantics.IsMixedArrayType(valueType) || valueType.TypeKind == TypeKind.Dynamic));
     }
 
     private bool IsRootBody()
@@ -725,6 +727,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             ImmutableStatic = HoldsImmutableStatic,
             SourceConstruction = InlineSourceConstruction,
             SourceCollectionConstruction = AdmitsSourceCollectionConstruction,
+            SourceCollectionBuilder = AdmitsSourceCollectionBuilder,
             SourceSetter = InlineSourceSetter,
             FreshReceiver = freshReceiver,
             AllowObjectWidening = _calls?.MetadataRequiresEnabled == true,
@@ -1090,7 +1093,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     element.Type?.SpecialType == SpecialType.System_Byte &&
                     element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.OrAssignmentExpression ||
                     _context.IsStoreTargetCapture(arrayCapture.Id) && IsBranchingArrayStore(element)) &&
-                CSharpOperationSemantics.IsModeledElementAccess(element):
+                (CSharpOperationSemantics.IsModeledElementAccess(element) || _expressions.IsAdmittedArrayIndexAccess(element)):
                 {
                     var location = _expressions.PinArrayElementTarget(element, block,
                         readOriginal: element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.OrAssignmentExpression);

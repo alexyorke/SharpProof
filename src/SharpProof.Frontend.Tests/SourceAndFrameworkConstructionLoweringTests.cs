@@ -681,7 +681,7 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
     [TestCase("object Target(int x) => new MetaRefOrder(ref x);", false, 0)]
     [TestCase("object Target(int x, int[][] bad) => new MetaInBadParam(in x, bad);", false, 0)]
     [TestCase("int Target(int x) { var r = new MetaRefStructWithIn(in x); return x; }", false, 0)]
-    [TestCase("object Target(int a, int b) => new MetaParamsCollection(a, b);", false, 0)]
+    [TestCase("object Target(int a, int b) => new MetaParamsCollection(a, b);", true, 2)]
     public async Task ReferencedMetadataConstructorsHandleInRefReadOnlyParamsAndRefStructs(
         string member,
         bool admitted,

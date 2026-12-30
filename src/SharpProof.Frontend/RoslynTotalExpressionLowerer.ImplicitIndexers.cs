@@ -86,6 +86,97 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return EmitOpaqueCall(store, setter, [receiver.Value, index, value.Value], value.Continuation, value.Value, IrOpaqueCallEffects.All);
     }
 
+    internal bool IsAdmittedArrayIndexAccess(IArrayElementReferenceOperation access)
+    {
+        access = RepositoryParameterGuard.NotNull(access, nameof(access));
+        var compilation = _context.Compilation ?? access.SemanticModel?.Compilation;
+        return AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
+            access.Indices.Length == 1 &&
+            access.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true } arrayType &&
+            CSharpOperationSemantics.IsValueDomain(arrayType.ElementType) &&
+            CSharpOperationSemantics.IsBoundFrameworkType(access.Indices[0].Type, "System.Index", compilation);
+    }
+
+    private TotalBodyValue? ArrayIndexStore(ISimpleAssignmentOperation store, IArrayElementReferenceOperation access,
+        IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (!IsAdmittedArrayIndexAccess(access))
+        { return null; }
+
+        var receiver = LowerBodyValue(access.ArrayReference, block, depth + 1);
+        if (!receiver.Classification.IsExact)
+        { return Approximate(store, receiver.Continuation, receiver.Classification.Abstention); }
+        receiver = Pin(access.ArrayReference, receiver);
+        block = receiver.Continuation;
+
+        IrTerm? index = null;
+        IrTerm? outside = null;
+        var argument = access.Indices[0];
+        if (_context.PinnedOperand(argument) != null)
+        {
+            outside = Unknown(access, block);
+        }
+        else if (SliceBound(argument) is { } bound)
+        {
+            var lowered = LowerBodyValue(bound.Value, block, depth + 1);
+            if (!lowered.Classification.IsExact)
+            { return Approximate(store, lowered.Continuation, lowered.Classification.Abstention); }
+            lowered = Pin(bound.Value, lowered);
+            block = lowered.Continuation;
+            if (bound.FromEnd)
+            { outside = Outside(lowered.Value, _factory.Integer(1), _factory.Length(receiver.Value)); }
+            else
+            { index = lowered.Value; }
+        }
+        else
+        {
+            var lowered = LowerBodyValue(argument, block, depth + 1);
+            if (!lowered.Classification.IsExact)
+            { return Approximate(store, lowered.Continuation, lowered.Classification.Abstention); }
+            block = lowered.Continuation;
+            outside = Unknown(access, block);
+        }
+
+        var stored = LowerBodyValue(store.Value, block, depth + 1);
+        if (!stored.Classification.IsExact)
+        { return Approximate(store, stored.Continuation, stored.Classification.Abstention); }
+        block = stored.Continuation;
+
+        var guard = CSharpOperationSemantics.ElementGuard(_factory, receiver.Value, index, outside);
+        var guarded = ApplyClassifiedRule(access, guard, block, store);
+        if (!guarded.Classification.IsExact)
+        { return guarded; }
+        block = guarded.Continuation;
+
+        var elementType = ((IArrayTypeSymbol)access.ArrayReference.Type!).ElementType;
+        if (StoreAsksObject(_context.ConcreteArray(access.ArrayReference)?.ElementType ?? elementType, store.Value,
+            exactArray: _context.ConcreteArray(access.ArrayReference) != null))
+        { block = AskObject(store, stored.Value, block); }
+        var site = _context.Site(store);
+        var writeSite = access.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.ElementAccessExpressionSyntax element &&
+            CSharpOperationSemantics.IsFreshReceiver(element.Expression, _context.Compilation)
+            ? _context.FreshWriteSite(store) : site;
+        if (CSharpOperationSemantics.ArrayStoreNeedsCompatibility(elementType))
+        {
+            var mismatch = _context.Temporary(_factory.BooleanType);
+            _builder!.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, mismatch);
+            block = ApplyRule(access, new TotalScalarRule(_factory.Boolean(true),
+                [new(IrExceptionKind.Unknown, _factory.Variable(mismatch))], FrontendSubsetClassification.Exact), block).Continuation;
+        }
+        if (outside == null && index != null &&
+            (CSharpOperationSemantics.IsScalar(elementType) || _context.KnownScalarType(elementType) != null) &&
+            stored.Value.Type == _context.Type(elementType) &&
+            _factory.GetTypeInfo(receiver.Value.Type).ElementType == stored.Value.Type)
+        {
+            var exactIndex = index.Type == _factory.IntegerType ? index : _factory.Cast(_factory.IntegerType, index);
+            _builder!.ElementStore(block, writeSite, receiver.Value, exactIndex, stored.Value);
+        }
+        else
+        { ElementWrite(block, writeSite, receiver.Value); }
+        return new(stored.Value, block, FrontendSubsetClassification.Exact);
+    }
+
     private TotalBodyValue? ArrayIndexRead(IArrayElementReferenceOperation access, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
