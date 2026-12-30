@@ -1105,6 +1105,64 @@ public sealed class TypedSourceCallLoweringTests
         );
     }
 
+    private const string WriterMemberTypes =
+        "public ref struct Writer<T> where T : System.Buffers.IBufferWriter<byte> { public T Output; "
+        + "public System.Span<byte> Current; public Session Session { get; } "
+        + "public void WriteFieldHeader(uint id, System.Type declared, System.Type actual, int wireType) { } "
+        + "public void WriteVarUInt32(uint id) { } } "
+        + "public sealed class Session { public Collection ReferencedObjects { get; } = new(); } "
+        + "public sealed class Collection { "
+        + "public bool GetOrAddReference(object value, out uint reference) { reference = 1; return value != null; } }";
+
+    [TestCase("value?.GetType()")]
+    [TestCase("value == null ? null : expectedType")]
+    public void CapturedRefStructReceiverWritesBackToTheOriginalParameter(string argument)
+    {
+        ArgumentNullException.ThrowIfNull(argument);
+
+        var header = "writer.WriteFieldHeader(fieldId, expectedType, " + argument + ", 1)";
+        using var subject = TypedProgramSubject.Create(
+            "bool Target<T>(ref Writer<T> writer, object value, uint fieldId, System.Type expectedType) "
+                + "where T : System.Buffers.IBufferWriter<byte> { "
+                + "if (!writer.Session.ReferencedObjects.GetOrAddReference(value, out var reference)) return false; "
+                + header + "; writer.WriteVarUInt32(reference); return true; }",
+            WriterMemberTypes,
+            admitsUnknownCalls: true
+        );
+        subject.Context.AdmitsReferenceParameters = true;
+
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var start = subject.Source.IndexOf(header, StringComparison.Ordinal);
+        var call = instructions.OfType<IrCallInstruction>()
+            .Single(item => subject.Factory.GetOperationInfo(item.Operation).SourceSpan?.Start == start);
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        var writer = subject.Context.Parameters[0].Current;
+        var writes = instructions.OfType<IrAssignInstruction>()
+            .Where(item => item.Target == writer && subject.Factory.GetOperationInfo(item.Operation).SourceSpan?.Start == start)
+            .ToArray();
+        Assert.That(writes.Any(item => item.Id.Value > call.Id.Value), Is.True);
+    }
+
+    [TestCase("scoped ref Writer<T> writer", "writer")]
+    [TestCase("ref Writer<T> writer, ref Writer<T> other", "(flag ? ref writer : ref other)")]
+    public void CapturedRefStructCallsRequireOneUnscopedReceiver(string parameters, string receiver)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(receiver);
+
+        using var subject = TypedProgramSubject.Create(
+            "void Target<T>(" + parameters + ", bool flag, System.Type type) where T : System.Buffers.IBufferWriter<byte> { "
+                + receiver + ".WriteFieldHeader(0, type, flag ? type : null, 1); }",
+            WriterMemberTypes,
+            languageVersion: LanguageVersion.CSharp13
+        );
+
+        Assert.That(LowerClaim(subject).IsExact, Is.False);
+    }
+
     private const string CursorSource =
         "public ref struct Cursor { int value; public Cursor(int n) => value = n; "
         + "public void Advance() => value++; public readonly int Read() => value; public bool MoveNext() => value-- > 0; }";
@@ -4217,6 +4275,53 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(instructions.OfType<IrHavocInstruction>().Any(read =>
             subject.Factory.GetOperationInfo(read.Operation).SourceSpan is { Length: 6 } span &&
             span.Start == receiver && read.Id.Value > initializer.Id.Value), Is.EqualTo(approximate));
+    }
+
+    [TestCase("private Reader reader { get; set; }", "reader.Reset();", true, true)]
+    [TestCase("private Reader reader { get; }", "reader.Reset();", true, false)]
+    [TestCase("private Reader reader;", "reader.Reset();", true, true)]
+    [TestCase("private readonly Reader reader;", "reader.Reset();", true, false)]
+    [TestCase("private Reader reader { get; set; }", "reader.Reset(n);", true, true)]
+    [TestCase("private Reader reader { get; set; }", "reader.Reset(values[0]);", false, false)]
+    [TestCase("private Reader reader { get; set; }", "_ = values[0]; reader.Reset();", false, false)]
+    [TestCase("private Reader reader { get; set; }", "try { reader.Reset(); } catch { }", false, false)]
+    [TestCase("private Reader reader { get; set; }", "if (n > 0) reader.Reset();", false, false)]
+    [TestCase("private Reader reader { get { System.Console.WriteLine(); return null; } }", "reader.Reset();", false, false)]
+    [TestCase("private volatile Reader reader;", "reader.Reset();", false, false)]
+    [TestCase("private Reader reader { get; set; }", "other.reader.Reset();", false, false)]
+    [TestCase("private Reader reader { get; set; }", "reader.Plain();", true, false)]
+    public async Task LeadingInstanceCallsPreserveReceiverOrder(string receiver, string statement, bool admitted, bool approximate)
+    {
+        ArgumentNullException.ThrowIfNull(receiver);
+        ArgumentNullException.ThrowIfNull(statement);
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            "public class Reader { static int value = System.Console.Read(); "
+                + "public void Reset(int n = 0) { System.Console.WriteLine(n); _ = value; } public void Plain() { } } "
+                + "public class B { " + receiver + " public int Run(B other, int n, int[] values) { " + statement + " return 1; } }"
+        );
+        var lowered = await LowerMemberAsync(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (!admitted)
+        {
+            return;
+        }
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var start = subject.Source.IndexOf(statement, StringComparison.Ordinal);
+        var unordered = instructions.OfType<IrHavocInstruction>().Where(read =>
+            subject.Factory.GetOperationInfo(read.Operation).SourceSpan is { Length: 6 } span && span.Start == start).ToArray();
+        Assert.That(unordered, Has.Length.EqualTo(approximate ? 1 : 0));
+        if (statement != "reader.Plain();")
+        {
+            Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+            var call = instructions.OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            if (approximate)
+            {
+                Assert.That(unordered[0].Id.Value, Is.LessThan(call.Id.Value));
+            }
+        }
     }
 
     private static async Task<FrontendProgramLoweringResult> LowerMemberAsync(

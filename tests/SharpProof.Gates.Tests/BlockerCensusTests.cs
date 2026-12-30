@@ -163,6 +163,17 @@ public sealed partial class BlockerCensusTests
         "(lowers exactly)"
     )]
     [TestCase(
+        "public interface ISerializer { System.Collections.Generic.Dictionary<string, dynamic> Dictify(dynamic data, object writer); } " +
+        "public static dynamic M(ISerializer serializer, dynamic data, object writer) => serializer.Dictify(data, writer);",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public interface IReader { object Read(object value); } " +
+        "[SharpProof.Attributes.ContractFor(typeof(IReader))] public static class ReaderContracts { public static object Read(IReader receiver, object value) { SharpProof.Attributes.Contract.Requires(value != null); return value; } } " +
+        "public static object M(IReader reader, dynamic value) => reader.Read(value);",
+        "UnsupportedOperationKind: DynamicInvocation of dynamic"
+    )]
+    [TestCase(
         "public sealed class Handler { private async System.Threading.Tasks.Task When(string item) { } public async System.Threading.Tasks.Task M(object item) { await When((dynamic)item); } }",
         "(lowers exactly)"
     )]
@@ -1474,7 +1485,7 @@ public sealed partial class BlockerCensusTests
     )]
     [TestCase(
         "public struct S { [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncTaskMethodBuilder))] public async System.Threading.Tasks.Task Run() { } }",
-        "ContractBinding: UnsupportedTarget: async method builder"
+        "(lowers exactly)"
     )]
     [TestCase(
         """

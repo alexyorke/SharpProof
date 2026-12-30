@@ -41,6 +41,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 { return ElementAccess(element, null, block, depth, addressOnly: true, readOnlyAddress: readOnly); }
                 if (IsBoundedWideIndexRead(element))
                 { return ElementAccess(element, null, block, depth, addressOnly: true, narrowIndex: true, readOnlyAddress: readOnly); }
+                if (LowerUnsignedStructElementAddress(element, block, depth) is { } unsigned)
+                { return unsigned; }
                 if (LowerArrayIndexAddress(element, block, readOnly, depth) is { } indexed)
                 { return indexed; }
                 return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
@@ -200,6 +202,33 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 [new(IrExceptionKind.Unknown, _factory.Variable(mismatch))], FrontendSubsetClassification.Exact), block).Continuation;
         }
         return new(_factory.Boolean(true), block, FrontendSubsetClassification.Exact);
+    }
+
+    private TotalBodyValue? LowerUnsignedStructElementAddress(IArrayElementReferenceOperation access, IrBlockId block, int depth)
+    {
+        if (!AllowOpaqueCalls || !_context.ProjectsReferenceAddress ||
+            access.ArrayReference.Type is not IArrayTypeSymbol { IsSZArray: true, ElementType.TypeKind: TypeKind.Struct } ||
+            access.Indices.Length != 1 || access.Indices[0].Type?.SpecialType != SpecialType.System_UInt64)
+        { return null; }
+
+        var receiver = LowerBodyValue(access.ArrayReference, block, depth + 1);
+        if (!receiver.Classification.IsExact)
+        { return Approximate(access, receiver.Continuation, receiver.Classification.Abstention); }
+        receiver = Pin(access.ArrayReference, receiver);
+        var index = LowerBodyValue(access.Indices[0], receiver.Continuation, depth + 1);
+        if (!index.Classification.IsExact)
+        { return Approximate(access, index.Continuation, index.Classification.Abstention); }
+
+        // The checked conversion to a signed native index runs before the
+        // array's null and bounds checks. Only the narrower limit depends on bitness.
+        var position = index.Value;
+        var exceeds64 = _factory.Binary(IrBinaryOperator.GreaterThan, position, _factory.Integer(position.Type, long.MaxValue));
+        var exceeds32 = _factory.Binary(IrBinaryOperator.GreaterThan, position, _factory.Integer(position.Type, int.MaxValue));
+        var overflow = Or(exceeds64, And(exceeds32, Unknown(access, index.Continuation)));
+        block = ApplyFaults(access, [new(IrExceptionKind.Overflow, overflow)], index.Continuation);
+        var length = _factory.Cast(position.Type, _factory.Length(receiver.Value));
+        var outside = _factory.Binary(IrBinaryOperator.GreaterThanOrEqual, position, length);
+        return ApplyRule(access, CSharpOperationSemantics.ElementGuard(_factory, receiver.Value, null, outside), block);
     }
 
     private TotalBodyValue LowerInlineArrayAddress(IInlineArrayAccessOperation access, IrBlockId block, bool readOnly, int depth)

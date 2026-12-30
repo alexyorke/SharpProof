@@ -141,6 +141,23 @@ public sealed partial class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { expected }), string.Join(", ", labels));
     }
 
+    [TestCase("value ?? this")]
+    [TestCase("value != null ? value : this")]
+    [TestCase("value ?? (value != null ? value : this)")]
+    public void QuotedSourceCallsBindTheEnclosingInstanceAsAReceiverAlternative(string receiver)
+    {
+        ArgumentNullException.ThrowIfNull(receiver);
+        var (compilation, declaration) = Compile(
+            "using System; using System.Linq.Expressions; public class C { int count; int Read(int x) => x + count; " +
+            "public Expression<Func<C, int>> M() => value => (" + receiver + ").Read(3); }"
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var lambda = declaration.DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, token);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(", ", labels));
+    }
+
     [TestCase("x => Read(x)")]
     [TestCase("x => this.Read(x)")]
     public void QuotedSourceCallsCaptureTheEnclosingReceiver(string projection)
@@ -181,6 +198,10 @@ public sealed partial class BlockerCensusTests
     [TestCase("static int Read(dynamic value) => value is string s ? s.Length : -1; public static int M(object x) => Read(x);")]
     [TestCase("static int Read(dynamic value) => value is int n ? n : 0; public static int M(int x) => Read(x);")]
     [TestCase("static int Read(dynamic value) => value is System.Guid ? 1 : 0; public static int M(System.Guid g) => Read(g);")]
+    [TestCase("static T Keep<T>(T value) => value; public static int[][,] M(int[][,] rows) => Keep(rows);")]
+    [TestCase("static T Keep<T>(T value) => value; public static int[,][] M(int[,][] rows) => Keep(rows);")]
+    [TestCase("static T[][,] Keep<T>(T[][,] value) => value; public static int[,] M(int[][,] rows) => Keep(rows)[0];")]
+    [TestCase("static T[,][] Keep<T>(T[,][] value) => value; public static int[] M(int[,][] rows) => Keep(rows)[0, 0];")]
     [TestCase("static dynamic Wrap(object x) => x; public static object M(object x) => Wrap(x);")]
     [TestCase("static T[][] Copy<T>(T[][] rows) => rows; public static int[][] M(int[][] rows) => Copy(rows);")]
     [TestCase("static T[] Copy<T>(T[] rows) => rows; public static int[][] M(int[][] rows) => Copy<int[]>(rows);")]
