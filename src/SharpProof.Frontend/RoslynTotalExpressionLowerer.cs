@@ -989,7 +989,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver } &&
             _implicitReceiver is { } activeImplicitReceiver)
         { return new(activeImplicitReceiver, block, FrontendSubsetClassification.Exact); }
-        if (depth < 256 && InRootConstructionInitializer?.Invoke() == true &&
+        if (depth < 256 && (_inClosedExtensionReceiver || InRootConstructionInitializer?.Invoke() == true) &&
             operation is ICoalesceOperation { ValueConversion.MethodSymbol: null } coalesce &&
             coalesce.Value.Type?.IsReferenceType == true && coalesce.WhenNull.Type?.IsReferenceType == true &&
             CSharpOperationSemantics.IsReferenceDomain(coalesce.Type))
