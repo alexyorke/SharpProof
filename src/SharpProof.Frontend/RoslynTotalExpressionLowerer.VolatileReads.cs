@@ -2,10 +2,9 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    private TotalBodyValue? VolatileFieldRead(IFieldReferenceOperation read, IrBlockId block, int depth)
+    private TotalBodyValue? VolatileFieldRead(IMemberReferenceOperation read, IFieldSymbol field, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var field = read.Field;
         var owner = field.ContainingType;
         if (!AllowOpaqueCalls || !IsValueUse(read) || !CSharpOperationSemantics.HasIndependentFieldStorage(field) ||
             !CSharpOperationSemantics.IsValueDomain(field.Type) ||

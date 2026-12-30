@@ -887,6 +887,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (InitializedGetterField(initializedProperty) ?? ThreadStaticGetterField(initializedProperty)) is { } initializedBacking &&
             TryReadInitializedField(initializedProperty, initializedBacking, block, depth) is { } propertyValue)
         { return propertyValue; }
+        if (depth < 256 && !ShadowCallSkeleton &&
+            operation is IPropertyReferenceOperation { Property.IsStatic: true, Arguments.Length: 0 } volatileProperty &&
+            VolatileGetterField(volatileProperty) is { } volatileBacking &&
+            VolatileFieldRead(volatileProperty, volatileBacking, block, depth) is { } volatileValue)
+        { return volatileValue; }
         if (depth < 256 && operation is IPropertyReferenceOperation { Instance: IUtf8StringOperation literal } literalRead &&
             Utf8LiteralRead(literalRead, literal, block, depth) is { } utf8)
         { return utf8; }
@@ -1122,7 +1127,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     CSharpOperationSemantics.IsStaticDynamicFieldReadAfterInitialization(fieldRead.Field))))
         { return FieldRead(operation, fieldRead.Field, fieldRead.Instance, block, depth); }
         if (depth < 256 && operation is IFieldReferenceOperation { Field.IsVolatile: true } volatileField &&
-            VolatileFieldRead(volatileField, block, depth) is { } acquired)
+            VolatileFieldRead(volatileField, volatileField.Field, block, depth) is { } acquired)
         { return acquired; }
         if (depth < 256 && !ShadowCallSkeleton && operation is IFieldReferenceOperation { Field.IsStatic: true, Instance: null } initializedRead &&
             (CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(initializedRead.Field) ||
@@ -2994,6 +2999,16 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             : null;
     }
 
+    // A static property whose getter returns only a volatile field shares
+    // the volatile field read path, including its synchronization snapshot.
+    private IFieldSymbol? VolatileGetterField(IPropertyReferenceOperation property)
+    {
+        return BodyGetterField(property) == null
+            ? CSharpOperationSemantics.GetterField(property.Property,
+                admits: static field => field.IsStatic && field.IsVolatile)
+            : null;
+    }
+
     private static bool CanReadInitializedProperty(IPropertySymbol property)
     {
         return property.RefKind == RefKind.None && !property.IsExtern && property.GetAttributes().IsEmpty &&
@@ -3032,8 +3047,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private bool FieldInitializationFree(IOperation operation, INamedTypeSymbol owner)
     {
+        // A nested member read triggers initialization of its declaring
+        // type. The enclosing type matters only if the declaring type's own
+        // initializer actually accesses it. Property operations reaching
+        // this predicate have already resolved to the field their getter
+        // returns, so they share the field boundary.
         return TypeInitializationFree?.Invoke(owner) == true ||
-            operation is IFieldReferenceOperation && Calls?.HasNoNestedFieldInitialization(owner) == true;
+            operation is IMemberReferenceOperation && Calls?.HasNoNestedFieldInitialization(owner) == true;
     }
 
     private TotalBodyValue? InitializedStaticRead(IOperation operation, IrBlockId block)
