@@ -1085,7 +1085,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return acquired; }
         if (depth < 256 && !ShadowCallSkeleton && operation is IFieldReferenceOperation { Field.IsStatic: true, Instance: null } initializedRead &&
             (CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(initializedRead.Field) ||
-                AllowOpaqueCalls && CSharpOperationSemantics.IsStaticDynamicFieldReadAfterInitialization(initializedRead.Field)) &&
+                AllowOpaqueCalls && (CSharpOperationSemantics.IsStaticDynamicFieldReadAfterInitialization(initializedRead.Field) ||
+                    IsValueUse(initializedRead) &&
+                    CSharpOperationSemantics.IsThreadStaticValueRead(initializedRead.Field, _context.Target.ContainingAssembly))) &&
             TryReadInitializedField(initializedRead, initializedRead.Field, block, depth) is { } read)
         { return read; }
         if (depth < 256 && operation is IPropertyReferenceOperation { Arguments.Length: 0 } propertyRead &&
