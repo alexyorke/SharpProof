@@ -562,6 +562,46 @@ public sealed class AsyncLoweringTests
         }
     }
 
+    [TestCase(
+        "async System.Threading.Tasks.Task<Reply> Target(System.Reflection.MethodInfo method, object handler, object[] args) => await (dynamic)method.Invoke(handler, args);"
+    )]
+    [TestCase(
+        "async System.Threading.Tasks.Task<Reply> Target(System.Reflection.MethodInfo method, object handler, object value) { Reply result = await (dynamic)method.Invoke(handler, new object[] { value }); return result; }"
+    )]
+    public void AwaitingAReflectionResultKeepsInvocationAndAwaitEffects(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, "public sealed class Reply { }", admitsAsync: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var calls = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        var invocation = calls.Single(call =>
+            subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name).Contains("MethodBase.Invoke", StringComparison.Ordinal));
+        var awaited = calls.Single(call =>
+            subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name) == "opaque-call:await");
+        Assert.That(awaited.Arguments.Single().Type, Is.EqualTo(subject.Factory.ObjectType));
+        Assert.That(subject.Factory.GetMemberInfo(awaited.Member).ReturnType, Is.EqualTo(subject.Factory.ObjectType));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, invocation.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, awaited.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(OpaqueMembers(subject, lowering), Does.Contain("dynamic-conversion").And.Contain("async-fault"));
+    }
+
+    [TestCase("async System.Threading.Tasks.Task<object> Target(dynamic value) => await value;", true)]
+    [TestCase("async System.Threading.Tasks.Task<object> Target(object value) => await (dynamic)value;", true)]
+    [TestCase("async System.Threading.Tasks.Task<object> Target(Fake method) => await (dynamic)method.Invoke(null, null);", true)]
+    [TestCase("async System.Threading.Tasks.Task<object> Target(System.Reflection.MethodInfo method) => await (dynamic)method.Invoke(null, null);", false)]
+    public void AReflectionAwaitRequiresTheFrameworkMethodAndOpaqueCalls(string member, bool opaque)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(
+            member,
+            "public sealed class Fake { public object Invoke(object receiver, object[] args) => null; }",
+            admitsAsync: true
+        );
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: opaque).IsExact, Is.False);
+    }
+
     [TestCase("await When((dynamic)input);", true, true)]
     [TestCase("await When((dynamic)input);", false, false)]
     [TestCase("await When((dynamic)input).ConfigureAwait(false);", true, false)]
