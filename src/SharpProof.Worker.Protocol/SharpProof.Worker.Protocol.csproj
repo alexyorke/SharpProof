@@ -1,13 +1,25 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>netstandard2.0</TargetFramework>
+    <TargetFrameworks>netstandard2.0;net8.0;net10.0</TargetFrameworks>
     <DefineConstants>$(DefineConstants);SHARPPROOF_WORKER_PROTOCOL</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="System.Collections.Immutable" />
+  </ItemGroup>
+
+  <!-- System.Text.Json 11.0.1 has no net8.0 (or net6.0) asset and its
+       netstandard2.0 asset breaks the net8.0 VSTest host, so only the
+       net10.0 leg takes the central 11.0.1; the netstandard2.0 and net8.0
+       legs stay on 10.0.16, whose net8.0/netstandard2.0 assets are
+       compatible with net6.0/net8.0 consumers. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
     <PackageReference Include="System.Text.Json" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' != 'net10.0'">
+    <PackageReference Include="System.Text.Json" VersionOverride="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>
@@ -16,7 +28,7 @@
     <Compile Include="..\Shared\ParameterGuard.cs" />
     <Compile Include="..\Shared\Polyfills\EmbeddedAttribute.cs" Link="Polyfills\EmbeddedAttribute.cs" />
     <Compile Include="..\Shared\Polyfills\IsExternalInit.cs" Link="Polyfills\IsExternalInit.cs" />
-    <Compile Include="..\Shared\Polyfills\NotNullAttribute.cs" Link="Polyfills\NotNullAttribute.cs" />
+    <Compile Include="..\Shared\Polyfills\NotNullAttribute.cs" Link="Polyfills\NotNullAttribute.cs" Condition="'$(TargetFramework)' == 'netstandard2.0'" />
     <Compile Include="..\Shared\SolverDefaults.cs" Link="Configuration\SolverDefaults.cs" />
   </ItemGroup>
 
