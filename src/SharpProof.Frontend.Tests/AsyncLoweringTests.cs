@@ -134,6 +134,35 @@ public sealed class AsyncLoweringTests
         }
     }
 
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(System.Threading.Tasks.Task<dynamic> value) => await value;")]
+    [TestCase(
+        "async System.Threading.Tasks.Task<dynamic> Target(System.Threading.Tasks.ValueTask<dynamic> value) => await value.ConfigureAwait(false);"
+    )]
+    [TestCase(
+        "async System.Threading.Tasks.Task<object> Target(IRuntime runtime, object element) { var files = await runtime.InvokeAsync<dynamic>(\"scanFiles\", element); return files; }"
+    )]
+    public void TypedAwaitWithADynamicResultRetainsObjectStorageAndEffects(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(
+            member,
+            "public interface IRuntime { System.Threading.Tasks.ValueTask<T> InvokeAsync<T>(string name, params object[] args); }",
+            admitsAsync: true
+        );
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var awaitCall = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrCallInstruction>()
+            .Single(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name) == "opaque-call:await");
+        Assert.That(subject.Factory.GetMemberInfo(awaitCall.Member).ReturnType, Is.EqualTo(subject.Factory.ObjectType));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, awaitCall.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(OpaqueMembers(subject, lowering), Does.Contain("async-task").And.Contain("async-fault"));
+    }
+
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => await value;")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => await value.Read();")]
     [TestCase(
         "async System.Threading.Tasks.Task<dynamic> Target(object value) { dynamic command = value; await Commands.Execute(command); return null; } static class Commands { public static System.Threading.Tasks.Task Execute(object input) => System.Threading.Tasks.Task.CompletedTask; }"
     )]
@@ -243,6 +272,12 @@ public sealed class AsyncLoweringTests
     [TestCase("int Target(int x) { return Inner.Next(x).Result; }")]
     [TestCase(
         "async System.Threading.Tasks.Task Target(int x) { await System.Threading.Tasks.Task.CompletedTask; await System.Threading.Tasks.Task.FromResult(x); }"
+    )]
+    [TestCase(
+        "async System.Threading.Tasks.Task<dynamic> Target(object value) => await System.Threading.Tasks.Task.FromResult<dynamic>(value);"
+    )]
+    [TestCase(
+        "async System.Threading.Tasks.Task<dynamic> Target(object value) => await new System.Threading.Tasks.ValueTask<dynamic>(value);"
     )]
     public void DetachedCallsAndCompletedTasksLowerExactly(string member)
     {
