@@ -82,7 +82,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
     }
 
-    private bool IsUnsafeNullRef(IMethodSymbol method)
+    internal bool IsUnsafeNullRef(IMethodSymbol method)
     {
         return method is { Name: "NullRef", IsStatic: true, Arity: 1, ReturnsByRef: true, Parameters.IsEmpty: true } &&
             CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType,
@@ -137,13 +137,23 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return LowerReferenceAddress(field.Instance, block, readOnly, depth + 1);
     }
 
+    private bool IsLongStructVectorAccess(IArrayElementReferenceOperation access)
+    {
+        return _context.ProjectsReferenceAddress && access.Indices.Length == 1 &&
+            access.Indices[0].Type?.SpecialType == SpecialType.System_Int64 &&
+            access.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true } vector &&
+            (vector.ElementType.TypeKind == TypeKind.Struct ||
+                vector.ElementType is IArrayTypeSymbol { IsSZArray: true, ElementType.TypeKind: TypeKind.Struct });
+    }
+
     private TotalBodyValue? LowerArrayIndexAddress(IArrayElementReferenceOperation access, IrBlockId block, bool readOnly, int depth)
     {
         var compilation = _context.Compilation ?? access.SemanticModel?.Compilation;
+        var longIndex = IsLongStructVectorAccess(access);
         if (!AllowOpaqueCalls || access.Indices.Length != 1 ||
             access.ArrayReference.Type is not IArrayTypeSymbol { IsSZArray: true } arrayType ||
             !CSharpOperationSemantics.IsAdmittedReferenceReturnType(arrayType.ElementType) ||
-            !CSharpOperationSemantics.IsBoundFrameworkType(access.Indices[0].Type, "System.Index", compilation))
+            !longIndex && !CSharpOperationSemantics.IsBoundFrameworkType(access.Indices[0].Type, "System.Index", compilation))
         { return null; }
         var receiver = LowerBodyValue(access.ArrayReference, block, depth + 1);
         if (!receiver.Classification.IsExact)
@@ -153,7 +163,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
         IrTerm? index = null;
         IrTerm? outside = null;
         var argument = access.Indices[0];
-        if (SliceBound(argument) is { } bound)
+        if (longIndex)
+        {
+            var lowered = LowerBodyValue(argument, block, depth + 1);
+            if (!lowered.Classification.IsExact)
+            { return Approximate(access, lowered.Continuation, lowered.Classification.Abstention); }
+            block = lowered.Continuation;
+            outside = LongIndexOutside(access, receiver.Value, lowered.Value, ref block);
+        }
+        else if (SliceBound(argument) is { } bound)
         {
             var lowered = LowerBodyValue(bound.Value, block, depth + 1);
             if (!lowered.Classification.IsExact)

@@ -21,25 +21,36 @@ internal static class SetupInitializerConfiguration
         await PlanManifestAsync(files, directory, version, cancellationToken).ConfigureAwait(false);
     }
 
+    private static string? FindNuGetFile(string directory, Func<string, bool> exists)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(directory);
+        ArgumentNullException.ThrowIfNull(exists);
+        var candidates = NuGetNames.Select(name =>
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            return Path.Combine(directory, name);
+        }).Where(exists).ToArray();
+        if (candidates.Length > 1 && !IsOneFile(Directory.EnumerateFileSystemEntries(directory)))
+        { throw new InvalidOperationException("Multiple NuGet configuration files make initialization ambiguous."); }
+        return candidates.FirstOrDefault();
+    }
+
+    // Windows and macOS usually ignore case, so one file there exists under every spelling.
+    internal static bool IsOneFile(IEnumerable<string> entries)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        return entries.Count(static entry => NuGetNames.Contains(Path.GetFileName(entry), StringComparer.OrdinalIgnoreCase)) == 1;
+    }
+
     private static async Task PlanFeedAsync(SetupInitializerFiles files, string directory, string? localFeedPath, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(directory);
         string? path = null;
         for (var current = new DirectoryInfo(directory); current != null; current = current.Parent)
         {
-            var candidates = NuGetNames.Select(name =>
-            {
-                ArgumentNullException.ThrowIfNull(name);
-                return Path.Combine(current.FullName, name);
-            }).Where(static candidate =>
-            {
-                ArgumentNullException.ThrowIfNull(candidate);
-                return File.Exists(candidate) || Directory.Exists(candidate);
-            }).Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).ToArray();
-            if (candidates.Length > 1)
-            { throw new InvalidOperationException("Multiple NuGet configuration files make initialization ambiguous."); }
-            if (candidates.Length == 1)
-            { path = candidates[0]; break; }
+            path = FindNuGetFile(current.FullName, static candidate => File.Exists(candidate) || Directory.Exists(candidate));
+            if (path != null)
+            { break; }
         }
         path ??= Path.Combine(directory, "NuGet.Config");
         var document = SetupInitializerFiles.Xml(await files.ReadAsync(path, cancellationToken).ConfigureAwait(false), "configuration");
@@ -143,15 +154,8 @@ internal static class SetupInitializerConfiguration
         var paths = new List<string>();
         for (var current = new DirectoryInfo(directory); current != null; current = current.Parent)
         {
-            var candidates = NuGetNames.Select(name =>
-            {
-                ArgumentNullException.ThrowIfNull(name);
-                return Path.Combine(current.FullName, name);
-            })
-                .Where(File.Exists).Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).ToArray();
-            if (candidates.Length > 1)
-            { throw new InvalidOperationException("Multiple NuGet configuration files make initialization ambiguous."); }
-            paths.AddRange(candidates);
+            if (FindNuGetFile(current.FullName, File.Exists) is { } path)
+            { paths.Add(path); }
         }
         var userFile = Path.Combine(userDirectory, NuGet.Configuration.Settings.DefaultSettingsFileName);
         if (File.Exists(userFile))

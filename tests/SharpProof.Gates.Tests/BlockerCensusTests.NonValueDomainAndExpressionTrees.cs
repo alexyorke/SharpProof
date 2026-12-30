@@ -73,6 +73,28 @@ public sealed partial class BlockerCensusTests
         }
     }
 
+    [TestCase("public static Expression<Func<(int Key, string Name), int>> M() => row => row.Key;", true)]
+    [TestCase("public static Expression<Func<Row<int>, int>> M() => row => row.Value;", true)]
+    [TestCase("public static Expression<Func<Row<int>, int>> M() => row => row.Count;", true)]
+    [TestCase("public static Expression<Func<Row<int>, int>> M() => row => row.Alias;", true)]
+    [TestCase("public static Expression<Func<Row<int>[], int>> M() => rows => rows[0].Value;", true)]
+    [TestCase("public static Expression<Func<Row<int>, int>> M() => row => row.Mutating;", false)]
+    [TestCase("public static Expression<Func<Row<int>, int>> M() => row => row.VolatileCount;", false)]
+    public void QuotedStructProjectionsRequireSupportedMemberReads(string member, bool exact)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var (compilation, declaration) = Compile(
+            "using System; using System.Linq.Expressions; public static class C { " +
+            "public struct Row<T> { public T Value; public int Count { get; } public T Alias => Value; " +
+            "public volatile int VolatileCount; public int Mutating => VolatileCount++; } " + member + " }"
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var lambda = declaration.DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, token);
+        Assert.That(labels.SequenceEqual(ExactRow), Is.EqualTo(exact), string.Join(", ", labels));
+    }
+
     [TestCase("public static Expression<Func<Row, bool>> M() => row => row.NullableCount == null;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<Row, bool>> M(int? n) => row => row.NullableCount == n;", "(lowers exactly)")]
     [TestCase("public static Expression<Func<Row, bool>> M() => row => row.Kind == Kind.Active;", "(lowers exactly)")]
@@ -135,10 +157,35 @@ public sealed partial class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(", ", labels));
     }
 
+    [TestCase("public Child Item = new Child();", "Item = { Count = x + offset }", true)]
+    [TestCase("public Child Item { get; } = new Child();", "Item = { Count = x + offset }", true)]
+    [TestCase("public Child Item = new Child();", "Item = { Count = x + offset, Another = x }", true)]
+    [TestCase("public Child Item { get { calls++; return new Child(); } } int calls;", "Item = { Count = x + offset }", false)]
+    public void QuotedNestedMemberInitializersRequireAnAdmittedReceiver(string member, string initializer, bool exact)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(initializer);
+        var (compilation, declaration) = Compile(
+            "using System; using System.Linq.Expressions; public static class C { " +
+            "public sealed class Child { public int Count; public int Another; } " +
+            "public sealed class Parent { " + member + " } " +
+            "public static Expression<Func<int, Parent>> M(int offset) => x => new Parent { " + initializer + " }; }"
+        );
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var lambda = declaration.DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, token);
+        Assert.That(labels.SequenceEqual(ExactRow), Is.EqualTo(exact), string.Join(", ", labels));
+    }
+
     [TestCase("static int Read(dynamic value) => value is string s ? s.Length : -1; public static int M(object x) => Read(x);")]
     [TestCase("static int Read(dynamic value) => value is int n ? n : 0; public static int M(int x) => Read(x);")]
     [TestCase("static int Read(dynamic value) => value is System.Guid ? 1 : 0; public static int M(System.Guid g) => Read(g);")]
     [TestCase("static dynamic Wrap(object x) => x; public static object M(object x) => Wrap(x);")]
+    [TestCase("static T[][] Copy<T>(T[][] rows) => rows; public static int[][] M(int[][] rows) => Copy(rows);")]
+    [TestCase("static T[] Copy<T>(T[] rows) => rows; public static int[][] M(int[][] rows) => Copy<int[]>(rows);")]
+    [TestCase("static T[][] Copy<T>(T[][] rows) => new T[][] { rows[0] }; public static int[] M(int[][] rows) => Copy(rows)[0];")]
+    [TestCase("static T[][] Copy<T>(T[][] rows) => rows; public static double?[] M(double?[][] rows) => Copy(rows)[0];")]
     [TestCase("static int Count(int[][] rows) => rows == null ? 0 : rows.Length; public static int M() => Count(null);")]
     [TestCase("static int Count(int[][] rows = null) => rows == null ? 0 : rows.Length; public static int M() => Count();")]
     [TestCase("static int Count(int[][] rows) => rows.Length; public static int M() => Count(new int[3][]);")]

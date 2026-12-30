@@ -44,7 +44,12 @@ internal static class QuotedLambdaBody
                     Parent: IInvocationOperation or IObjectCreationOperation or IPropertyReferenceOperation,
                     ArgumentKind: ArgumentKind.Explicit or ArgumentKind.DefaultValue or ArgumentKind.ParamArray,
                     Parameter.RefKind: RefKind.None
-                } or IArrayInitializerOperation { Parent: IArrayCreationOperation }) &&
+                } or IArrayInitializerOperation { Parent: IArrayCreationOperation } or IMemberInitializerOperation
+                {
+                    Parent: IObjectOrCollectionInitializerOperation,
+                    InitializedMember: IFieldReferenceOperation or IPropertyReferenceOperation,
+                    InitializedMember.Type.IsReferenceType: true
+                }) &&
                 !(scope.MethodKind == MethodKind.Ordinary && operation is
                     IBlockOperation or IReturnOperation { ReturnedValue: not null } or
                     IConditionalOperation { IsRef: false, Type: null } or
@@ -154,14 +159,16 @@ internal static class QuotedLambdaBody
                 Parent: IFieldReferenceOperation or IPropertyReferenceOperation
             } instance => instance.Syntax is not BaseExpressionSyntax,
             IFieldReferenceOperation { Instance: not null, Field.IsStatic: false } field =>
-                CSharpOperationSemantics.IsSupportedFieldRead(field.Field),
+                CSharpOperationSemantics.IsSupportedFieldRead(field.Field) ||
+                CSharpOperationSemantics.UnmodeledStructReadReceiver(field) != null,
             IFieldReferenceOperation { Instance: null, Field.IsStatic: true } staticField =>
                 staticField.Field.HasConstantValue ||
                 staticField.Field.Locations.Any(static location => location.IsInMetadata) &&
                     CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(staticField.Field),
             IPropertyReferenceOperation { Instance: not null, Property.IsStatic: false } property =>
                 property.Arguments.IsEmpty && (CSharpOperationSemantics.GetterField(property.Property) != null ||
-                    CSharpOperationSemantics.IsLength(property) || property.Property.ContainingType.IsAnonymousType) ||
+                    CSharpOperationSemantics.IsLength(property) || property.Property.ContainingType.IsAnonymousType ||
+                    CSharpOperationSemantics.UnmodeledStructReadReceiver(property) != null) ||
                 property.Property.GetMethod is { RefKind: RefKind.None } getter &&
                     getter.Locations.Any(static location => location.IsInMetadata),
             IPropertyReferenceOperation { Instance: null, Property.IsStatic: true, Arguments.IsEmpty: true } staticProperty =>
@@ -172,8 +179,13 @@ internal static class QuotedLambdaBody
                 constructor.IsImplicitlyDeclared || constructor.Locations.Any(static location => location.IsInMetadata),
             IInvocationOperation { TargetMethod: { MethodKind: MethodKind.Ordinary, RefKind: RefKind.None } method } =>
                 method.Locations.Any(static location => location.IsInMetadata) || includeSourceBody(method),
-            IObjectOrCollectionInitializerOperation { Parent: IObjectCreationOperation } => true,
+            IObjectOrCollectionInitializerOperation { Parent: IObjectCreationOperation or IMemberInitializerOperation } => true,
             ISimpleAssignmentOperation { IsRef: false, Parent: IAnonymousObjectCreationOperation or IObjectOrCollectionInitializerOperation } => true,
+            IInvocationOperation
+            {
+                Instance: not null,
+                TargetMethod: { MethodKind: MethodKind.DelegateInvoke, ContainingType.TypeKind: TypeKind.Delegate, RefKind: RefKind.None } invoke
+            } => invoke.Parameters.All(static parameter => parameter.RefKind == RefKind.None && SupportedType(parameter.Type)),
             IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver } => true,
             IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } instance =>
                 function.MethodKind == MethodKind.Ordinary && !function.IsStatic ||

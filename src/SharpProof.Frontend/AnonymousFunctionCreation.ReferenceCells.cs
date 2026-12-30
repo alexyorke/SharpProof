@@ -23,7 +23,7 @@ internal static partial class AnonymousFunctionCreation
             var type = symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type;
             if (CSharpOperationSemantics.IsScalar(type))
             { continue; }
-            if (specialize(type) is { } actual && IsForgettableCell(actual, symbol, owner, model, cancellationToken))
+            if (specialize(type) is { } actual && IsForgettableCell(actual, symbol, owner, model, original, cancellationToken))
             { references.Add(symbol); }
             else
             { unforgettables.Add(symbol); }
@@ -77,25 +77,97 @@ internal static partial class AnonymousFunctionCreation
             if (variable == null || !references.Contains(variable))
             { continue; }
             var use = operation.Type is { } type && IsForgettableStruct(type) ? StructStorageUse(operation) : operation;
-            if (use.Parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } ||
-                use.Syntax.Parent is ArgumentSyntax { RefKindKeyword.RawKind: not 0 })
+            if ((use.Parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } ||
+                use.Syntax.Parent is ArgumentSyntax { RefKindKeyword.RawKind: not 0 }) &&
+                (use != operation || !IsDirectCallbackRefCall(use, root, references, compilation, ref remaining)))
             { return null; }
         }
         return references;
     }
 
+    // A synchronous source helper can update the closure cells by ref. The
+    // callback boundary invalidates each cell on both normal and fault paths.
+    // Only admit distinct, directly named cells with no escaping references.
+    private static bool IsDirectCallbackRefCall(IOperation use, IOperation body, HashSet<ISymbol> references,
+        Compilation compilation, ref int remaining)
+    {
+        if (use.Parent is not IArgumentOperation
+            {
+                Parameter.RefKind: RefKind.Ref,
+                Parent: IInvocationOperation
+                {
+                    TargetMethod: { MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false, IsAsync: false,
+                        RefKind: RefKind.None, IsVararg: false, DeclaringSyntaxReferences.Length: 1 } method
+                } call
+            } argument || !ReferenceEquals(argument.Value, use) ||
+            !compilation.ContainsSyntaxTree(method.DeclaringSyntaxReferences[0].SyntaxTree) ||
+            method.ReturnType.IsRefLikeType || method.ReturnType is ITypeParameterSymbol { AllowsRefLikeType: true } ||
+            CSharpOperationSemantics.IsPointerType(method.ReturnType) ||
+            !WithinAnonymousFunction(use, body) || !IsSynchronousLambdaUse(use, body))
+        { return false; }
+
+        var cells = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        foreach (var input in call.Arguments)
+        {
+            if (--remaining < 0)
+            { return false; }
+            if (input.Parameter?.RefKind == RefKind.None)
+            { continue; }
+            if (input.Parameter?.RefKind != RefKind.Ref ||
+                input.Value is not (ILocalReferenceOperation { Local.RefKind: RefKind.None } or
+                    IParameterReferenceOperation { Parameter.RefKind: RefKind.None }) ||
+                ReferencedStorage(input.Value) is not { } cell || !cells.Add(cell) ||
+                !references.Contains(cell) && !CSharpOperationSemantics.IsScalar(input.Value.Type))
+            { return false; }
+        }
+        return true;
+    }
+
     private static bool IsForgettableCell(ITypeSymbol type, ISymbol symbol, IMethodSymbol owner, SemanticModel model,
-        CancellationToken cancellationToken)
+        ImmutableArray<IOperation> original, CancellationToken cancellationToken)
     {
         if (type.SpecialType == SpecialType.System_String)
         {
             // Restoring a string cell after a callback need not restore its contents.
             return owner.MethodKind == MethodKind.Ordinary &&
                 owner.Parameters.All(static parameter => parameter.RefKind == RefKind.None) &&
-                SourceBodyGraphs.StableCapture(symbol, owner, model, cancellationToken);
+                (SourceBodyGraphs.StableCapture(symbol, owner, model, cancellationToken) ||
+                    !owner.IsAsync && symbol is IParameterSymbol { Type.SpecialType: SpecialType.System_String } parameter &&
+                    HasSeparateCaptureAndAssignmentBranches(parameter, original, cancellationToken));
         }
         return type.IsReferenceType || type.TypeKind == TypeKind.TypeParameter || IsForgettableStruct(type) ||
             type is INamedTypeSymbol { IsValueType: true, IsRefLikeType: false, DeclaringSyntaxReferences.IsEmpty: true } named &&
                 (named.IsReadOnly || named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T);
+    }
+
+    // A top-level if/else can expose the cell on only one path. Keep every
+    // assignment in the other arm and reject jumps that could reach both.
+    private static bool HasSeparateCaptureAndAssignmentBranches(IParameterSymbol parameter, ImmutableArray<IOperation> original,
+        CancellationToken cancellationToken)
+    {
+        if (original.IsDefaultOrEmpty || original.Length > MaximumWork ||
+            original[0] is not IMethodBodyOperation { BlockBody: { } body })
+        { return false; }
+        var capture = original.OfType<IParameterReferenceOperation>().FirstOrDefault(use =>
+            SymbolEqualityComparer.Default.Equals(use.Parameter, parameter) && WithinFunction(use, body));
+        if (capture?.Syntax.Ancestors().OfType<IfStatementSyntax>().FirstOrDefault(statement => statement.Parent == body.Syntax)
+            is not { Else: { } other } branch)
+        { return false; }
+
+        var inThen = branch.Statement.Span.Contains(capture.Syntax.Span);
+        var captureBranch = inThen ? branch.Statement : other.Statement;
+        var assignmentBranch = inThen ? other.Statement : branch.Statement;
+        foreach (var operation in original)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (operation is IBranchOperation { BranchKind: BranchKind.GoTo })
+            { return false; }
+            if (operation is not IParameterReferenceOperation use || !SymbolEqualityComparer.Default.Equals(use.Parameter, parameter))
+            { continue; }
+            if (WithinFunction(use, body) && !captureBranch.Span.Contains(use.Syntax.Span) ||
+                MayChange(use, 0) && !assignmentBranch.Span.Contains(use.Syntax.Span))
+            { return false; }
+        }
+        return true;
     }
 }
