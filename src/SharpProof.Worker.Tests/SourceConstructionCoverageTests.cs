@@ -162,9 +162,6 @@ public sealed class SourceConstructionCoverageTests
     [TestCase("[DoesNotThrow] public static object M(int x) { return new Loud(x); }")]
     [TestCase("[ZeroAllocations] public static object M(int x) { return new Loud(x); }")]
     [TestCase(
-        "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var l = new FieldsOnlyLoud(x); return x + 1; }"
-    )]
-    [TestCase(
         "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var d = new DerivedFloatOverPrecondition(); return x + 1; }"
     )]
     public async Task TheConstructionStaysConservative(string member)
@@ -174,6 +171,26 @@ public sealed class SourceConstructionCoverageTests
         var result = await ResultAsync(member);
 
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("x + 1", "Proven")]
+    [TestCase("x + 2", "Refuted")]
+    public async Task StaticFreeConstructionPreservesScalarResultsButLeavesInitializerEffectsUnknown(string expression, string expected)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        var results = await ResultsAsync(
+            "[EnforcePure, DoesNotThrow, ZeroAllocations] public static int M(int x) { "
+                + "Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); "
+                + "var l = new FieldsOnlyLoud(x); return " + expression + "; }"
+        );
+        var effects = results.Where(static item => item.Kind == WorkerClaimKind.Effect).ToArray();
+        Assert.That(effects, Has.Length.EqualTo(3));
+        foreach (var effect in effects)
+        {
+            Assert.That(effect.Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), effect.Result.Reason.ToString());
+        }
+        var postcondition = results.Single(static item => item.Kind == WorkerClaimKind.Postcondition).Result;
+        Assert.That(postcondition.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(expected)), postcondition.Reason.ToString());
     }
 
     // The float has no field slot, but its initializer still runs and the
