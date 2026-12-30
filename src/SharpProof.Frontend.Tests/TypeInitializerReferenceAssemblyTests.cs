@@ -36,6 +36,9 @@ public sealed class TypeInitializerReferenceAssemblyTests
     [TestCase("private static readonly System.Threading.ThreadLocal<int> Local = new(() => 1);")]
     [TestCase("private static readonly byte[] Buffer = System.GC.AllocateUninitializedArray<byte>(16);")]
     [TestCase("private static readonly System.Collections.Generic.List<int> Items = [];")]
+    [TestCase(
+        "private static readonly System.Collections.ObjectModel.ReadOnlyCollection<int> Items = new(new System.Collections.Generic.List<int>());"
+    )]
     [TestCase("private static readonly System.Collections.Generic.Dictionary<string, int> Map = [];")]
     [TestCase(
         "private static readonly System.Collections.ObjectModel.ReadOnlyDictionary<int, int> Map = new(new System.Collections.Generic.Dictionary<int, int> { { 1, 2 } });"
