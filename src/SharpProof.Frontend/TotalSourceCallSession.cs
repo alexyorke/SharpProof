@@ -78,37 +78,49 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     internal IMethodSymbol? TryTakeUnknownInitializer(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        if (!MayRunUnknownInitializer(type))
-        { return null; }
-        SourceInitializationEffectsComplete = false;
-        return type.StaticConstructors.First(static constructor => !constructor.IsImplicitlyDeclared);
+        return TakeInitializer(type, storage: false);
     }
 
     internal IMethodSymbol? TryTakeStorageInitializer(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        if (!MayRunUnknownInitializer(type) && !MayRunStorageInitializer(type))
+        return TakeInitializer(type, storage: true);
+    }
+
+    // Both takes mark the session's initialization effects incomplete. The
+    // storage form additionally admits beforefieldinit (implicit-only) types
+    // and falls back to the implicit constructor; the unknown form requires
+    // an explicit constructor, as its guard guarantees.
+    private IMethodSymbol? TakeInitializer(INamedTypeSymbol type, bool storage)
+    {
+        if (storage ? !MayRunUnknownInitializer(type) && !MayRunStorageInitializer(type) :
+            !MayRunUnknownInitializer(type))
         { return null; }
         SourceInitializationEffectsComplete = false;
-        return type.StaticConstructors.FirstOrDefault(static constructor => !constructor.IsImplicitlyDeclared) ??
-            type.StaticConstructors.FirstOrDefault(static constructor => constructor.IsImplicitlyDeclared);
+        return storage
+            ? type.StaticConstructors.FirstOrDefault(static constructor => !constructor.IsImplicitlyDeclared) ??
+                type.StaticConstructors.FirstOrDefault(static constructor => constructor.IsImplicitlyDeclared)
+            : type.StaticConstructors.First(static constructor => !constructor.IsImplicitlyDeclared);
+    }
+
+    private bool HasLeadingInitializerShape(INamedTypeSymbol type)
+    {
+        return OpaqueCalls && UnknownInitializerCalls &&
+            type.TypeKind is TypeKind.Class or TypeKind.Struct &&
+            SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _compilation.Assembly);
     }
 
     internal bool CanTakeLeadingInitializer(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        return OpaqueCalls && UnknownInitializerCalls &&
-            type.TypeKind is TypeKind.Class or TypeKind.Struct &&
-            SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _compilation.Assembly) &&
+        return HasLeadingInitializerShape(type) &&
             type.StaticConstructors.Length == 1 && type.StaticConstructors[0].IsImplicitlyDeclared;
     }
 
     internal bool MayRunLeadingCallInitializer(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        return OpaqueCalls && UnknownInitializerCalls &&
-            type.TypeKind is TypeKind.Class or TypeKind.Struct &&
-            SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _compilation.Assembly) &&
+        return HasLeadingInitializerShape(type) &&
             HasNoExplicitStaticConstructor(type) &&
             HasImplicitStaticInitializer(type);
     }
