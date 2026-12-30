@@ -598,6 +598,50 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         }
     }
 
+    [TestCase("object Target(bool flag) => flag ? new Plain(7) : null;", 1)]
+    [TestCase("object Target(int x) { System.Console.WriteLine(); return new Plain(x); }", 1)]
+    [TestCase("object Target(int x) { var first = new Plain(x); return new Plain(x + 1); }", 1)]
+    [TestCase("object Target(bool flag) => flag ? new Plain(7) { Value = 8 } : null;", 2)]
+    [TestCase("object Target(bool flag) => flag ? new Implicit() : null;", 0)]
+    public void NonLeadingConstructionWithoutStaticReadsKeepsUnknownInitialization(string member, int expectedStores)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        const string declarations = """
+            public class Plain
+            {
+                static readonly int Seed = System.Console.Read();
+                public int Value;
+                public Plain(int value) { Value = value; }
+            }
+            public class Implicit
+            {
+                static readonly int Seed = System.Console.Read();
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(member, declarations, admitsUnknownCalls: true);
+        var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        Assert.That(result.SourceInitializationEffectsComplete, Is.False);
+        Assert.That(result.HasUncheckedStaticInitializer, Is.True);
+        var stores = result.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>();
+        Assert.That(stores.Count(static write => write.IsFieldStore), Is.EqualTo(expectedStores));
+
+        using var disabled = TypedProgramSubject.Create(member, declarations);
+        Assert.That(disabled.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [TestCase("public int Value = Seed;")]
+    [TestCase("public int Value; public Item() { Value = Seed; }")]
+    [TestCase("public int Value; public Item() { Value = GetSeed(); } static int GetSeed() => Seed;")]
+    [TestCase("public int Value; public Item() { Value = Read(); } public virtual int Read() => Seed;")]
+    public void NonLeadingConstructionCannotSkipStaticReads(string members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        var type = "public class Item { static readonly int Seed = System.Console.Read(); " + members + " }";
+        using var subject = TypedProgramSubject.Create("object Target(bool flag) => flag ? new Item() : null;", type, admitsUnknownCalls: true);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     [Test]
     public void StaticFactoryAllocatesAndInitializesWithoutAStaticRead()
     {
