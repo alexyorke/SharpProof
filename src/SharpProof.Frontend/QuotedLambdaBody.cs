@@ -10,13 +10,57 @@ internal static class QuotedLambdaBody
     internal static IConversionOperation? Conversion(SemanticModel model,
         AnonymousFunctionExpressionSyntax lambda, CancellationToken cancellationToken)
     {
-        if (lambda.Parent == null || SourceBodyGraphs.IsInExpressionTree(lambda.Parent, model, cancellationToken) ||
-            model.GetOperation(lambda, cancellationToken) is not IAnonymousFunctionOperation
+        if (lambda.Parent == null || model.GetOperation(lambda, cancellationToken) is not IAnonymousFunctionOperation function ||
+            function.Parent is not IConversionOperation conversion)
+        { return null; }
+        var expressionType = model.Compilation.GetTypeByMetadataName("System.Linq.Expressions.Expression`1");
+        if (expressionType == null || Body(function, expressionType) is not { } value)
+        { return null; }
+        // A nested lambda is independently analyzable only when it has its own
+        // expression conversion. The enclosing projection constructs that quote.
+        var pending = new Stack<(IOperation Operation, IMethodSymbol Scope)>();
+        pending.Push((value, function.Symbol));
+        while (pending.Count != 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var (operation, scope) = pending.Pop();
+            if (operation is IAnonymousFunctionOperation nested)
             {
-                Parent: IConversionOperation { Type: INamedTypeSymbol expression, OperatorMethod: null } conversion
-            } function ||
+                if (Body(nested, expressionType) is not { } nestedValue)
+                { return null; }
+                pending.Push((nestedValue, nested.Symbol));
+                continue;
+            }
+            if (operation is not (ILiteralOperation { Type: null, ConstantValue: { HasValue: true, Value: null } } or
+                IArgumentOperation
+                {
+                    Parent: IInvocationOperation or IObjectCreationOperation or IPropertyReferenceOperation,
+                    ArgumentKind: ArgumentKind.Explicit or ArgumentKind.DefaultValue or ArgumentKind.ParamArray,
+                    Parameter.RefKind: RefKind.None
+                } or IArrayInitializerOperation { Parent: IArrayCreationOperation }))
+            {
+                var rootVoid = scope.ReturnsVoid && operation.Parent is IExpressionStatementOperation &&
+                    operation.Type?.SpecialType == SpecialType.System_Void;
+                if (!rootVoid && !SupportedType(operation.Type) || !IsProjection(operation, scope))
+                { return null; }
+            }
+            if (operation is not INameOfOperation)
+            {
+                foreach (var child in operation.ChildOperations)
+                { pending.Push((child, scope)); }
+            }
+        }
+        return conversion;
+    }
+
+    private static IOperation? Body(IAnonymousFunctionOperation function, INamedTypeSymbol expressionType)
+    {
+        if (function.Parent is not IConversionOperation
+            {
+                Type: INamedTypeSymbol expression, OperatorMethod: null
+            } ||
             expression.Locations.Any(static location => location.IsInSource) ||
-            !SymbolEqualityComparer.Default.Equals(expression.OriginalDefinition, model.Compilation.GetTypeByMetadataName("System.Linq.Expressions.Expression`1")) ||
+            !SymbolEqualityComparer.Default.Equals(expression.OriginalDefinition, expressionType) ||
             expression.TypeArguments.Length != 1 || expression.TypeArguments[0] is not INamedTypeSymbol { DelegateInvokeMethod: { } invoke } ||
             invoke.RefKind != RefKind.None || invoke.ReturnsVoid != function.Symbol.ReturnsVoid ||
             !invoke.ReturnsVoid && (!SupportedType(invoke.ReturnType) ||
@@ -45,35 +89,7 @@ internal static class QuotedLambdaBody
                 !SymbolEqualityComparer.Default.Equals(parameter.Type, input.Type))
             { return null; }
         }
-        foreach (var operation in value.DescendantsAndSelf())
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (IsInsideNameOf(operation, value) ||
-                operation is ILiteralOperation { Type: null, ConstantValue: { HasValue: true, Value: null } } ||
-                operation is IArgumentOperation
-                {
-                    Parent: IInvocationOperation or IObjectCreationOperation or IPropertyReferenceOperation,
-                    ArgumentKind: ArgumentKind.Explicit or ArgumentKind.DefaultValue or ArgumentKind.ParamArray,
-                    Parameter.RefKind: RefKind.None
-                } ||
-                operation is IArrayInitializerOperation { Parent: IArrayCreationOperation })
-            { continue; }
-            var rootVoid = invoke.ReturnsVoid && ReferenceEquals(operation, value) &&
-                operation.Type?.SpecialType == SpecialType.System_Void;
-            if (!rootVoid && !SupportedType(operation.Type) || !IsProjection(operation, function.Symbol))
-            { return null; }
-        }
-        return conversion;
-
-        static bool IsInsideNameOf(IOperation current, IOperation root)
-        {
-            for (var parent = current.Parent; parent != null && !ReferenceEquals(parent, root); parent = parent.Parent)
-            {
-                if (parent is INameOfOperation)
-                { return true; }
-            }
-            return ReferenceEquals(current.Parent, root) && root is INameOfOperation;
-        }
+        return value;
     }
 
     private static bool SupportedType(ITypeSymbol? type)
@@ -88,11 +104,8 @@ internal static class QuotedLambdaBody
             ILiteralOperation { ConstantValue.HasValue: true } => true,
             // BindStableInputs checks storage in the enclosing method before
             // an independent body can read it. Quoting a value never reads it.
-            IParameterReferenceOperation { Parameter.RefKind: RefKind.None } reference =>
-                SymbolEqualityComparer.Default.Equals(reference.Parameter.ContainingSymbol, function) ||
-                SymbolEqualityComparer.Default.Equals(reference.Parameter.ContainingSymbol, function.ContainingSymbol),
-            ILocalReferenceOperation { Local.RefKind: RefKind.None } local =>
-                SymbolEqualityComparer.Default.Equals(local.Local.ContainingSymbol, function.ContainingSymbol),
+            IParameterReferenceOperation { Parameter.RefKind: RefKind.None } reference => InScope(reference.Parameter, function),
+            ILocalReferenceOperation { Local.RefKind: RefKind.None } local => InScope(local.Local, function),
             IFieldReferenceOperation { Instance: not null, Field.IsStatic: false } field =>
                 CSharpOperationSemantics.IsSupportedFieldRead(field.Field),
             IFieldReferenceOperation { Instance: null, Field.IsStatic: true } staticField =>
@@ -134,5 +147,17 @@ internal static class QuotedLambdaBody
                 CSharpOperationSemantics.TryGetUnary(unary.OperatorKind, out _),
             _ => false
         };
+    }
+
+    private static bool InScope(ISymbol variable, IMethodSymbol function)
+    {
+        for (var scope = function; scope != null; scope = scope.ContainingSymbol as IMethodSymbol)
+        {
+            if (SymbolEqualityComparer.Default.Equals(variable.ContainingSymbol, scope))
+            { return true; }
+            if (scope.MethodKind != MethodKind.AnonymousFunction)
+            { break; }
+        }
+        return false;
     }
 }
