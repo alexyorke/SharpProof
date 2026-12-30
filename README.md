@@ -66,7 +66,7 @@ docker run --rm -v "$(pwd):/workspace" sharpproof-ci bash -euo pipefail -c '
 - `src/` — Shipping packages, analyzers, MSBuild tasks, worker, host, SMT backend, CLI tool, and their NUnit test projects.
 - `tests/` — Shared test infrastructure (`tests/Shared/`), golden suites, corpus/gate tooling (`SharpProof.Gates`), and differential fuzzing (`SharpProof.Fuzz`).
 - `eng/` — Native Z3 cross-compilation container scripts (`eng/container/`) and NuGet payload compression/optimization scripts (`eng/scripts/`).
-- `.github/workflows/ci.yml` — 5-lane containerized CI (`core-tests`, `worker-tests`, `gates-tests`, `fuzz-tests`, `package-tests`).
+- `.github/workflows/ci.yml` — 7-lane containerized CI (`core-tests`, `worker-tests`, `gates-tests`, `fuzz-and-gates-tests`, `package-tests-msbuild`, `package-tests-layout`, `package-tests-other`).
 - `.github/workflows/release.yml` — 11-RID Z3 cross-compilation, full multi-architecture NuGet + `.snupkg` packing, and package integration verification.
 
 ## License
