@@ -535,7 +535,8 @@ internal static class BlockerCensus
             }
         }
         return callee.DeclaringSyntaxReferences.Length == 1 &&
-            callee.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is MethodDeclarationSyntax body &&
+            callee.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is SyntaxNode body &&
+            SourceBodyGraphs.IsBodyDeclaration(body) &&
             compilation.ContainsSyntaxTree(body.SyntaxTree)
             ? RootCause(compilation, body, memo, active, cancellationToken)
             : "(callee has no source body)";
@@ -549,7 +550,7 @@ internal static class BlockerCensus
     }
 
     private static string RootCause(
-        CSharpCompilation compilation, MethodDeclarationSyntax declaration, Dictionary<SyntaxNode, string> memo,
+        CSharpCompilation compilation, SyntaxNode declaration, Dictionary<SyntaxNode, string> memo,
         HashSet<SyntaxNode> active, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(memo);
