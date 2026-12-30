@@ -19,6 +19,7 @@ public sealed class StaticStateAndTypeInitializerSoundnessTests
             private readonly int _x;
             public BeforeInit(int x) { _x = x; }
             public int PureAdd(int y) => unchecked(_x + y);
+            public static int ReadToken() => s_token;
             public int OpaqueBody() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
             public int ReadsStatic() => s_token;
         }
@@ -84,6 +85,7 @@ public sealed class StaticStateAndTypeInitializerSoundnessTests
         "public static int M(BeforeInit c) { Contract.Requires(c != null); Contract.Ensures(Contract.Result<int>() == 1); _ = c.ReadsStatic(); return 1; }"
     )]
     [TestCase("public static int M(BeforeStruct s) { Contract.Ensures(Contract.Result<int>() == 1); _ = s.ReadsStatic(); return 1; }")]
+    [TestCase("public static int M(int? x) { Contract.Requires(x.HasValue); Contract.Ensures(Contract.Result<int>() == 1); if (x.HasValue) return Keep(x.Value); return BeforeInit.ReadToken(); } static int Keep(int n) => 1;")]
     [TestCase(
         "public static int M(BeforeStruct s, Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); int before = b.Value; _ = s.ReadValue(); return 1; }"
     )]
@@ -110,6 +112,8 @@ public sealed class StaticStateAndTypeInitializerSoundnessTests
     [TestCase(
         "public static int M(BeforeStruct s, Box b) { Contract.Requires(b != null && b.Value == 1); Contract.Ensures(Contract.Result<int>() == 1); _ = s.ReadsStatic(); return b.Value; }"
     )]
+    [TestCase("[EnforcePure] public static int M(int? x) { if (x.HasValue) return Keep(x.Value); return BeforeInit.ReadToken(); } static int Keep(int n) => n;")]
+    [TestCase("[DoesNotThrow] public static int M(int? x) { if (x.HasValue) return Keep(x.Value); return BeforeInit.ReadToken(); } static int Keep(int n) => n;")]
     [TestCase("[EnforcePure] public static int M(BeforeInit c) => c == null ? 0 : c.ReadsStatic();")]
     [TestCase("[DoesNotThrow] public static int M(BeforeInit c) => c == null ? 0 : c.ReadsStatic();")]
     [TestCase("[EnforcePure] public static int M(BeforeStruct s) => s.ReadsStatic();")]
