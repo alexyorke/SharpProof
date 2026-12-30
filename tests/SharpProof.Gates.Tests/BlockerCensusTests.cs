@@ -3567,6 +3567,12 @@ public sealed partial class BlockerCensusTests
         "UnsupportedOperationKind: call source struct instance [type-initializer]"
     )]
     [TestCase(
+        "public readonly record struct Pair(System.Type First, System.Type Second) { public bool ContainsGenericParameters => First.ContainsGenericParameters || Second.ContainsGenericParameters; } "
+            + "public ref struct Plan(object configuration, Map owner) { static readonly object Info = System.Console.Out; public object Build() => Info; } "
+            + "public sealed class Map { public Pair Types; public object M(object config) => Types.ContainsGenericParameters ? null : new Plan(config, this).Build(); }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
         "public static class Cache<T> { static readonly int Seed = System.Console.Read(); public static int Read<U>() => Seed; } public class C { private int _result; public void M() { _result = Cache<int>.Read<string>(); } }",
         "(lowers exactly)"
     )]
