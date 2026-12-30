@@ -185,8 +185,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
             access.Indices.Length != 1 ||
             access.ArrayReference.Type is not IArrayTypeSymbol { IsSZArray: true } arrayType ||
             !CSharpOperationSemantics.IsValueDomain(arrayType.ElementType) ||
-            !CSharpOperationSemantics.IsBoundFrameworkType(access.Indices[0].Type, "System.Index", compilation) ||
             !IsElementValueUse(access))
+        { return null; }
+
+        var argument = access.Indices[0];
+        var wideStringIndex = arrayType.ElementType.SpecialType == SpecialType.System_String &&
+            argument.Type?.SpecialType == SpecialType.System_Int64;
+        if (!wideStringIndex && !CSharpOperationSemantics.IsBoundFrameworkType(argument.Type, "System.Index", compilation))
         { return null; }
 
         var receiver = LowerBodyValue(access.ArrayReference, block, depth + 1);
@@ -197,8 +202,24 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
         IrTerm? index = null;
         IrTerm? outside = null;
-        var argument = access.Indices[0];
-        if (SliceBound(argument) is { } bound)
+        if (wideStringIndex)
+        {
+            var lowered = LowerBodyValue(argument, block, depth + 1);
+            if (!lowered.Classification.IsExact)
+            { return Approximate(access, lowered.Continuation, lowered.Classification.Abstention); }
+            block = lowered.Continuation;
+
+            // The CLR converts a long index to a native integer before checking the array.
+            // Only a 32-bit execution can overflow this conversion.
+            var position = lowered.Value;
+            var tooWide = Outside(position, _factory.Integer(position.Type, int.MinValue), _factory.Integer(position.Type, int.MaxValue));
+            block = ApplyFaults(access, [new(IrExceptionKind.Overflow, And(tooWide, Unknown(access, block)))], block);
+
+            var length = _factory.Cast(position.Type, _factory.Length(receiver.Value));
+            outside = Outside(position, _factory.Integer(position.Type, 0),
+                _factory.Binary(IrBinaryOperator.Subtract, length, _factory.Integer(position.Type, 1)));
+        }
+        else if (SliceBound(argument) is { } bound)
         {
             var lowered = LowerBodyValue(bound.Value, block, depth + 1);
             if (!lowered.Classification.IsExact)
