@@ -234,12 +234,23 @@ internal sealed class PassiveCallableVcPlan
     private IEnumerable<IrTerm> OpaqueCalls(Func<IrOpaqueCallEffects, bool> selected)
     { return _opaqueCalls.Where(call => selected(call.Effects)).Select(call => call.Reach); }
 
-    internal VerificationQuery AllocationQuery(bool proofOnly = false)
+    internal VerificationQuery AllocationQuery(bool proofOnly = false, bool smallInputs = false)
     {
-        return new(Factory, _entry.AddRange(_body), new Goal(Factory,
-            EffectGoalBuilder.NoReachableSites(Factory, _allocations.Select(allocation => allocation.Reach)
-                .Concat(_potentialExceptionAllocations).Concat(_locks.Select(synchronization => synchronization.Reach))
-                .Concat(OpaqueCalls(effects => (effects & IrOpaqueCallEffects.Allocates) != 0))),
+        var goal = EffectGoalBuilder.NoReachableSites(Factory, _allocations.Select(allocation => allocation.Reach)
+            .Concat(_potentialExceptionAllocations).Concat(_locks.Select(synchronization => synchronization.Reach))
+            .Concat(OpaqueCalls(effects => (effects & IrOpaqueCallEffects.Allocates) != 0)));
+        if (smallInputs)
+        {
+            // A counterexample must then violate the goal with every Int32 input between -64 and 64.
+            foreach (var input in _entryParameters.Where(input => Factory.GetVariableInfo(input).Type == Factory.IntegerType))
+            {
+                var value = Factory.Variable(input);
+                goal = Factory.Binary(IrBinaryOperator.OrElse, goal, Factory.Binary(IrBinaryOperator.OrElse,
+                    Factory.Binary(IrBinaryOperator.LessThan, value, Factory.Integer(-64)),
+                    Factory.Binary(IrBinaryOperator.LessThan, Factory.Integer(64), value)));
+            }
+        }
+        return new(Factory, _entry.AddRange(_body), new Goal(Factory, goal,
             ProofDiagnosticKind.EffectContract, new SourceLocationId(0)), _model)
         { RequireModel = !proofOnly };
     }

@@ -240,6 +240,17 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
         }
         if (!allocations)
         { return ReplayWriteSites(witness, null, true, cancellationToken); }
+        if (ReplayAllocation(witness, cancellationToken) is { } site)
+        { return witness with { AllocationWitness = site }; }
+        // Replay cannot follow an extreme input, such as a loop bound in the billions, so ask once for a small one.
+        var small = await VerifyAsync(encoding.AllocationQuery(smallInputs: true), null, cancellationToken, encoding).ConfigureAwait(false);
+        if (small.Outcome is RefutedOutcome && ReplayAllocation(small, cancellationToken) is { } smallSite)
+        { return small with { AllocationWitness = smallSite }; }
+        return new(null, WorkerClaimReason.CounterexampleNotReplayable, ImmutableDictionary<IrVarId, IrValue>.Empty, [], [], QueryCompleted: true);
+    }
+
+    private OperationId? ReplayAllocation(PassiveCallableCheckResult witness, CancellationToken cancellationToken)
+    {
         OperationId? site = null;
         _plan.ReplayEffects(witness.EntryModel, cancellationToken,
             allocationPrefixObserver: (allocation, approximation) =>
@@ -249,9 +260,7 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
                 { site ??= allocation.Operation; }
             });
         cancellationToken.ThrowIfCancellationRequested();
-        if (site != null)
-        { return witness with { AllocationWitness = site }; }
-        return new(null, WorkerClaimReason.CounterexampleNotReplayable, ImmutableDictionary<IrVarId, IrValue>.Empty, [], [], QueryCompleted: true);
+        return site;
     }
 
     internal async Task<PassiveCallableCheckResult> VerifyExceptionsAsync(ImmutableHashSet<IrExceptionKind> allowed,
