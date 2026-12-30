@@ -447,7 +447,9 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             if (!creation.Arguments.IsEmpty || _calls == null ||
                 !_calls.HasNoTypeInitialization(constructor.ContainingType) &&
-                    !(_context.UncheckedTypeInitialization && _calls.IsStaticFreeConstruction(_context.Target, constructor)))
+                    !(_context.UncheckedTypeInitialization && _calls.IsStaticFreeConstruction(_context.Target, constructor)) &&
+                    !(_calls.CanConstructWithoutStaticAccess(constructor) &&
+                        _calls.MarkUncheckedBeforeFieldInit(constructor.ContainingType)))
             { return null; }
             if (constructor.ContainingType.BaseType?.SpecialType == SpecialType.System_Object)
             {
@@ -1500,7 +1502,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (_preserveSourceCall != null || property.Property.GetMethod is not { } getter)
         { return null; }
-        var leading = property.Property.IsStatic && property == _expressions.LeadingInitialization;
+        var leading = property.Property.IsStatic && _expressions.IsLeadingStaticRead(property);
         return ExactVirtualTarget(getter, property.Instance, baseCall: property.Instance?.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.BaseExpressionSyntax) is { } exact
             ? InlineSourceMember(property, exact, property.Instance, property.Arguments, block, depth, exactTarget: true, leadingStatic: leading)
             : InlineSourceMember(property, getter, property.Instance, property.Arguments, block, depth, leadingStatic: leading);
@@ -1675,7 +1677,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                     copyResult: copyResult, projectReferenceReturn: projectReferenceReturn,
                     sharedReferences: opaqueConstructor && !unknownConstructorReads ? default : sharedArguments, awaited: awaited,
                     detached: detached, opaqueTask: opaqueTask, chainedConstructor: constructedReceiver != null && invocation is IInvocationOperation,
-                    initializedOwner: _initializedCallOwner) &&
+                    initializedOwner: _initializedCallOwner ?? _expressions.InitializedAtEntry,
+                    staticFreeConstruction: invocation is IObjectCreationOperation allocation &&
+                        allocation.Arguments.All(static argument => argument.Parameter?.RefKind == RefKind.None && IsEntryInput(argument.Value))) &&
                 !(_expressions.AllowOpaqueCalls && writeBack == null && (
                     !opaqueConstructor && !awaited && references == null &&
                     _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null, contractOnly: true,

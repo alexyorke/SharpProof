@@ -69,6 +69,20 @@ internal static partial class CSharpOperationSemantics
         return (method.MethodImplementationFlags & System.Reflection.MethodImplAttributes.Synchronized) != 0;
     }
 
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<INamedTypeSymbol, System.Runtime.CompilerServices.StrongBox<bool>>
+        s_synchronizedValueTypes = new();
+
+    internal static bool HasSynchronizedValueTypeMember(INamedTypeSymbol? type)
+    {
+        // CoreCLR rejects the entire value type if any emitted member has the Synchronized flag.
+        // A partial declaration without an implementation is erased before emission.
+        return type is { IsValueType: true } &&
+            s_synchronizedValueTypes.GetValue(type.OriginalDefinition, static definition => new(
+                definition.GetMembers().OfType<IMethodSymbol>().Any(static method =>
+                    (!method.IsPartialDefinition || method.PartialImplementationPart != null) &&
+                    HasSynchronizedEntry(method.PartialImplementationPart ?? method)))).Value;
+    }
+
     internal static bool IsSupportedFieldWrite(IFieldSymbol field, IAssemblySymbol sourceAssembly, bool simpleAssignment = false, bool initializing = false)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
@@ -251,25 +265,36 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsStaticFieldReadAfterInitialization(IFieldSymbol field)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
+        return IsStaticFieldValue(field) && !HasThreadStaticAttribute(field);
+    }
+
+    // Thread-local storage can supply an unknown value, but its initializer
+    // cannot establish a shared value or authorize a writable location.
+    internal static bool IsThreadStaticValueRead(IFieldSymbol field, IAssemblySymbol sourceAssembly)
+    {
+        field = RepositoryParameterGuard.NotNull(field, nameof(field));
+        sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
+        return field.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct &&
+            SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
+            (IsStaticFieldValue(field) || IsStaticDynamicFieldValue(field)) && HasThreadStaticAttribute(field);
+    }
+
+    private static bool IsStaticFieldValue(IFieldSymbol field)
+    {
         return field.IsStatic && HasIndependentFieldStorage(field) && !field.IsVolatile && !field.HasConstantValue &&
-            !field.GetAttributes().Any(static attribute => attribute.AttributeClass is
-            {
-                Name: "ThreadStaticAttribute",
-                ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
-            }) &&
             (IsValueDomain(field.Type) || IsNestedVector(field.Type));
     }
 
     internal static bool IsStaticDynamicFieldReadAfterInitialization(IFieldSymbol field)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
+        return IsStaticDynamicFieldValue(field) && !HasThreadStaticAttribute(field);
+    }
+
+    private static bool IsStaticDynamicFieldValue(IFieldSymbol field)
+    {
         return field.IsStatic && HasIndependentFieldStorage(field) && !field.IsVolatile && !field.HasConstantValue &&
-            field.Type.TypeKind == TypeKind.Dynamic &&
-            !field.GetAttributes().Any(static attribute => attribute.AttributeClass is
-            {
-                Name: "ThreadStaticAttribute",
-                ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
-            });
+            field.Type.TypeKind == TypeKind.Dynamic;
     }
 
     internal static bool IsStaticFieldWriteAfterInitialization(IFieldSymbol field, IAssemblySymbol sourceAssembly, bool simpleAssignment = false)

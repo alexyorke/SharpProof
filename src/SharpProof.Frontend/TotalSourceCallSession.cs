@@ -759,7 +759,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         bool referenceArguments = false, bool exactTarget = false, bool readOnlyArguments = false,
         ImmutableArray<(int Ordinal, IrVarId Storage)> sharedReferences = default, bool awaited = false, bool detached = false,
         bool unknownInitializer = false, bool unexpanded = false, bool copyResult = false, bool opaqueTask = false,
-        bool chainedConstructor = false, INamedTypeSymbol? initializedOwner = null, bool projectReferenceReturn = false)
+        bool chainedConstructor = false, INamedTypeSymbol? initializedOwner = null, bool projectReferenceReturn = false,
+        bool staticFreeConstruction = false)
     {
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -830,7 +831,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 !method.IsStatic && method.ContainingType.TypeKind == TypeKind.Struct) &&
             !method.ReturnType.IsRefLikeType;
         var projectedReferenceReturn = projectReferenceReturn && (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
-            !method.IsExtern && CSharpOperationSemantics.IsValueDomain(method.ReturnType);
+            !method.IsExtern && CSharpOperationSemantics.IsAdmittedReferenceReturnType(method.ReturnType);
         if (!contractOnly && IsActive(method))
         {
             SawActiveRecursion = true;
@@ -872,12 +873,15 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 parameter.IsParams && parameter.Type is not IArrayTypeSymbol { IsSZArray: true } &&
                     !(opaqueCallable && parameter.Type is INamedTypeSymbol) ||
                 !CSharpOperationSemantics.IsValueDomain(parameter.Type) &&
+                    !(projectedReferenceReturn && parameter.RefKind != RefKind.None &&
+                        SymbolEqualityComparer.Default.Equals(parameter.Type, method.ReturnType) &&
+                        !sharedReferences.IsDefaultOrEmpty && sharedReferences.Any(reference => reference.Ordinal == parameter.Ordinal)) &&
                     !((vectorCall || opaqueAsync) && CSharpOperationSemantics.IsJaggedArrayInput(parameter)) &&
                     !(dynamicCallable && parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic }) &&
                     !(opaqueCallable &&
                         (IsOmittedNullDynamic(parameter, arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == parameter.Ordinal)) ||
                          IsOmittedNullArray(parameter, arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == parameter.Ordinal))))) ||
-            !method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
+            !method.ReturnsVoid && !projectedReferenceReturn && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
                 !(vectorCall && CSharpOperationSemantics.HasJaggedReturn(method)) &&
                 !(method.ReturnType.TypeKind == TypeKind.Dynamic &&
                     (opaqueCallable || method.MethodKind is MethodKind.Ordinary or MethodKind.LocalFunction or MethodKind.PropertyGet)) ||
@@ -1049,7 +1053,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         { return false; }
         var sameType = !caller.UncheckedTypeInitialization &&
             (SymbolEqualityComparer.Default.Equals(caller.Target.ContainingType, method.ContainingType) ||
-                method.IsStatic && SymbolEqualityComparer.Default.Equals(initializedOwner, method.ContainingType));
+                (method.IsStatic || method.MethodKind == MethodKind.Ordinary && method.ContainingType.TypeKind == TypeKind.Class) &&
+                SymbolEqualityComparer.Default.Equals(initializedOwner, method.ContainingType));
         var mayInitialize = !sameType && !HasNoTypeInitialization(method.ContainingType);
         var coversInitializer = unexpanded && CSharpOperationSemantics.IsComputingFieldGetter(method);
         var beforeFieldInitInstance = mayInitialize && !unknownInitializer && !coversInitializer &&
@@ -1067,10 +1072,11 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     !CSharpOperationSemantics.ConstructorDispatchesOnThis(method, _compilation, cancellationToken) &&
                     HasNoBeforeFieldInitStaticAccess(method, declaration)));
         var beforeFieldInitStatic = mayInitialize && !unknownInitializer && !coversInitializer && UnknownInitializerCalls &&
-            method.IsStatic && method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet &&
-            (!method.IsAsync || opaqueAwait || detached) && (!contractOnly || unexpanded) &&
-            HasNoExplicitStaticConstructor(method.ContainingType) &&
-            (iterator || HasNoBeforeFieldInitStaticAccess(method, declaration));
+            (method.IsStatic && method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet &&
+                (!method.IsAsync || opaqueAwait || detached) && (!contractOnly || unexpanded) &&
+                HasNoExplicitStaticConstructor(method.ContainingType) &&
+                (iterator || HasNoBeforeFieldInitStaticAccess(method, declaration)) ||
+             staticFreeConstruction && !contractOnly && CanConstructWithoutStaticAccess(method));
         var beforeFieldInitChainedConstructor = mayInitialize && !unknownInitializer && !coversInitializer &&
             UnknownInitializerCalls && contractOnly && chainedConstructor && IsRoot(caller.Target) &&
             method.MethodKind == MethodKind.Constructor && method.ContainingType.TypeKind == TypeKind.Class &&
@@ -1255,6 +1261,20 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             { return false; }
         }
         return true;
+    }
+
+    // An allocation alone does not trigger a beforefieldinit initializer. A
+    // plain constructor can run in an unchecked frame if it never reads static
+    // state. Exclude instance initializers and base calls outside its body.
+    internal bool CanConstructWithoutStaticAccess(IMethodSymbol constructor)
+    {
+        var type = constructor.ContainingType;
+        return type is { TypeKind: TypeKind.Class, IsRecord: false, BaseType.SpecialType: SpecialType.System_Object } &&
+            CanTakeLeadingInitializer(type) && HasNoExplicitStaticConstructor(type) &&
+            CSharpOperationSemantics.IsPlainConstructor(constructor, cancellationToken) &&
+            (constructor.IsImplicitlyDeclared || constructor.DeclaringSyntaxReferences.Length == 1 &&
+                !CSharpOperationSemantics.ConstructorDispatchesOnThis(constructor, _compilation, cancellationToken) &&
+                HasNoBeforeFieldInitStaticAccess(constructor, constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken)));
     }
 
     // Allocating the factory's own type need not touch static state. Require
@@ -1671,13 +1691,14 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     if (value != null && (!CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree).GetConstantValue(value, cancellationToken).HasValue ||
                         !CSharpOperationSemantics.IsScalar(member is IFieldSymbol field ? field.Type : (member as IPropertySymbol)?.Type)))
                     { return true; }
-                    if (value != null && member is IFieldSymbol { IsReadOnly: false } or IPropertySymbol { SetMethod: not null })
-                    {
-                        if (member.GetAttributes().Any(static attribute => attribute.AttributeClass is { Name: "ThreadStaticAttribute" }))
-                        { SourceInitializationEffectsComplete = false; }
-                        else
-                        { _allocatingInitialization.Add(type); }
-                    }
+                    if (value == null)
+                    { continue; }
+                    if (member is IFieldSymbol perThread && CSharpOperationSemantics.HasThreadStaticAttribute(perThread) ||
+                        member is IPropertySymbol { SetMethod: not null } &&
+                            member.GetAttributes().Any(static attribute => attribute.AttributeClass is { Name: "ThreadStaticAttribute" }))
+                    { SourceInitializationEffectsComplete = false; }
+                    else if (member is IFieldSymbol { IsReadOnly: false } or IPropertySymbol { SetMethod: not null })
+                    { _allocatingInitialization.Add(type); }
                 }
             }
         }

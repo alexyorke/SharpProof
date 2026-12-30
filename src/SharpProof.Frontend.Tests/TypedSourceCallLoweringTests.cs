@@ -3882,6 +3882,29 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
+    [TestCase("", true)]
+    [TestCase("readonly", false)]
+    public async Task InstanceInitializerPreservesUnorderedReceiverRead(string modifier, bool approximate)
+    {
+        ArgumentNullException.ThrowIfNull(modifier);
+
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            "public class Reader { static int value = System.Console.Read(); public int Read() => value; } "
+                + "public class B { private " + modifier + " Reader reader; public int Run() => reader.Read(); }"
+        );
+        var result = await LowerMemberAsync(subject);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        Assert.That(result.HasUncheckedStaticInitializer, Is.True);
+        Assert.That(result.SourceInitializationEffectsComplete, Is.False);
+        var instructions = result.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var initializer = instructions.OfType<IrCallInstruction>().Single();
+        var receiver = subject.Source.IndexOf("reader.Read()", StringComparison.Ordinal);
+        Assert.That(instructions.OfType<IrHavocInstruction>().Any(read =>
+            subject.Factory.GetOperationInfo(read.Operation).SourceSpan is { Length: 6 } span &&
+            span.Start == receiver && read.Id.Value > initializer.Id.Value), Is.EqualTo(approximate));
+    }
+
     private static async Task<FrontendProgramLoweringResult> LowerMemberAsync(
         TypedProgramSubject subject,
         string name = "Run",

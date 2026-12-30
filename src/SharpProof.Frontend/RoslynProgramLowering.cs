@@ -26,7 +26,6 @@ internal static class RoslynProgramLowering
         ArgumentNullGuard.NotNull(context, nameof(context));
         ArgumentNullGuard.NotNull(declaration, nameof(declaration));
         if (declaration.Body != null || declaration.ExpressionBody != null || !context.HasScalarSignature ||
-            CSharpOperationSemantics.HasSynchronizedEntry(context.Target) && !context.Target.IsStatic && context.Target.ContainingType.IsValueType ||
             context.Target.AssociatedSymbol is not IPropertySymbol property ||
             !property.ContainingType.GetMembers().OfType<IFieldSymbol>().Any(field =>
                 SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property)))

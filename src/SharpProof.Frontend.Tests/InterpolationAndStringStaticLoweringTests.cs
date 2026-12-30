@@ -105,6 +105,10 @@ public sealed class InterpolationAndStringStaticLoweringTests
     [TestCase("""string Target(string a, string b, string c, bool f) => $"{a}:{b}:{(f ? a : b) + c}";""", 2)]
     [TestCase("""string Target(string a, string b, bool f) => $"{a}:{(f ? a : b)}:{(string)(a + b)}";""", 1)]
     [TestCase("""string Target(string a, string b, bool f) => $"prefix {a} " + $"middle {b} {(f ? a : b)} end {a}";""", 2)]
+    [TestCase("""string Target(string a, string b, bool f) => (a + b) + $"middle {b} {(f ? a : b)} end {a}";""", 1)]
+    [TestCase("""string Target(string a, string b, bool f) => a + ($"b {b} " + $"c {a} {(f ? a : b)} d {b}");""", 2)]
+    [TestCase("""string Target(string a, string b, bool f) => a + $"{a}:{(f ? a : b)}:{b}";""", 1)]
+    [TestCase("""string Target(string a, string b, bool f, bool g) => (a + b) + $"{b}:{(f ? a : b)}:{(g ? b : a)}";""", 3)]
     [TestCase("""string Target(string a, string b, bool f) => $"a {a} b " + $"c {b} d " + $"e {a} {(f ? a : b)} f {b}";""", 2)]
     [TestCase("""string Target(string a, string b, bool f) => $"a {a} b {b} c " + $"d {a} {(f ? a : b)} e " + $"f {b} g";""", 2)]
     [TestCase("""string Target(string a, string b, bool f) => $"prefix {a} {(f ? a : b)} mid {b} " + $"end {a}";""", 1)]
@@ -140,14 +144,12 @@ public sealed class InterpolationAndStringStaticLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    [TestCase("""string Target(string a, string b, bool f) => $"{$"{a}:{(f ? a : b)}:{b}"}:{b}";""")]
-    [TestCase("""string Target(string a, string b, bool f) => (a + b) + $"middle {b} {(f ? a : b)} end {a}";""")]
-    [TestCase("""string Target(string a, string b, bool f) => a + ($"b {b} " + $"c {a} {(f ? a : b)} d {b}");""")]
-    public void PrecededOrNestedBranchingInterpolationsKeepTheirRefusal(string member)
+    [Test]
+    public void NestedBranchingInterpolationKeepsItsRefusal()
     {
-        ArgumentNullException.ThrowIfNull(member);
-
-        using var subject = TypedProgramSubject.Create(member);
+        using var subject = TypedProgramSubject.Create(
+            """string Target(string a, string b, bool f) => $"{$"{a}:{(f ? a : b)}:{b}"}:{b}";"""
+        );
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
 
         Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedControlFlow));
