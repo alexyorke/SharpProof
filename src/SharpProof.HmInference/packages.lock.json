@@ -121,9 +121,9 @@
       },
       "Microsoft.NET.StringTools": {
         "type": "Direct",
-        "requested": "[17.14.28, )",
-        "resolved": "17.14.28",
-        "contentHash": "DMIeWDlxe0Wz0DIhJZ2FMoGQAN2yrGZOi5jjFhRYHWR5ONd0CS6IpAHlRnA7uA/5BF+BADvgsETxW2XrPiFc1A=="
+        "requested": "[18.13.1, )",
+        "resolved": "18.13.1",
+        "contentHash": "QzkNG8LuG8p2XF3ZLPIkx70EsPs6GDch3d8MP6AH05nITTfYl7+q+8vUTYcne3reqocVrGfJbG66Zj4Sm/FxeA=="
       },
       "Humanizer.Core": {
         "type": "Transitive",

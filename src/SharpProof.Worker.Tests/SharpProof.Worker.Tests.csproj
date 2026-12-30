@@ -31,6 +31,7 @@
     <Compile Include="..\..\tests\Shared\RepositoryRoot.cs" />
     <Compile Include="..\..\tests\Shared\RuntimeAssemblyTestHost.cs" />
     <Compile Include="..\..\tests\Shared\TaskLikeClassFixture.cs" />
+    <Compile Include="..\..\tests\Shared\TaskLikeCompletionStructFixture.cs" />
     <Compile Include="..\..\tests\Shared\TempDirectory.cs" />
     <Compile Include="..\..\tests\Shared\TestCompilation.cs" />
     <Compile Include="..\..\tests\Shared\TestMetadataReferences.cs" />

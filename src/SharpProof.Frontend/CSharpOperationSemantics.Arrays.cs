@@ -199,7 +199,7 @@ internal static partial class CSharpOperationSemantics
             Operand.Type.SpecialType: SpecialType.System_Object,
             OperatorMethod: null,
             Conversion: { IsReference: true, IsImplicit: false },
-            Parent: IPropertyReferenceOperation { Property.MetadataName: "Length" } or IIsNullOperation or IIsPatternOperation
+            Parent: IPropertyReferenceOperation { Property.MetadataName: "Length" or "LongLength" } or IIsNullOperation or IIsPatternOperation
         } && IsJaggedVector(conversion.Type);
     }
 

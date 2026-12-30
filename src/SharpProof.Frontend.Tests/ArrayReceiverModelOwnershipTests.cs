@@ -13,6 +13,9 @@ namespace SharpProof.Frontend.Test;
 public sealed class ArrayReceiverModelOwnershipTests
 {
     [TestCase("int Target(int[][] rows) => rows.Length;", true)]
+    [TestCase("long Target(object rows) => ((int[][])rows).LongLength;", true)]
+    [TestCase("long Target(int[][] rows) => rows.LongLength;", true)]
+    [TestCase("long Target(int[][][] rows) => rows[0].LongLength;", true)]
     [TestCase("int Target(object[][] rows) => rows.Length;", true)]
     [TestCase("int Target(ref int[][] rows) => rows.Length;", false)]
     [TestCase("int Target(int[][][] rows) => rows.Length;", true)]
@@ -220,9 +223,28 @@ public sealed class ArrayReceiverModelOwnershipTests
 
     [TestCase("int[][] Target(int[][] rows) => Forward(rows); static int[][] Forward(int[][] value) => value;")]
     [TestCase("int Target(int[][] rows) => Size(rows); static int Size(int[][] value) => value.Length;")]
+    [TestCase("int[][] Target(int[][] rows) => Forward(rows); static T[][] Forward<T>(T[][] input) => input;")]
+    [TestCase("int[][] Target(int[][] rows) => Forward<int[]>(rows); static T[] Forward<T>(T[] input) => input;")]
+    [TestCase("int[][] Target(int[][] rows) => Forward<int[][]>(rows); static T Forward<T>(T input) => input;")]
+    [TestCase("double?[] Target(double?[][] rows) => Forward(rows)[0]; static T[][] Forward<T>(T[][] input) => input;")]
+    [TestCase("int[][][] Target(int[][][] rows) => Forward(rows); static T[][][] Forward<T>(T[][][] input) => input;")]
+    [TestCase("int[][] Target(int n) => Allocate<int>(n); static T[][] Allocate<T>(int n) => new T[n][];")]
+    [TestCase("int[][] Target() => Missing<int[][]>(); static T Missing<T>() => default(T);")]
+    [TestCase("int[][] Target(int[][] rows) => Copy(rows); static T[][] Copy<T>(T[][] input) => new T[][] { input[0] };")]
     [TestCase("int[][] Target(int n) => Allocate(n); static int[][] Allocate(int n) => new int[n][];")]
     [TestCase("int[][] Target(int[][] rows) { static int[][] Keep(int[][] value) => value; return Keep(rows); }")]
     [TestCase("int Target(int[][] rows) => Size(ref rows); static int Size(ref int[][] value) => value.Length;")]
+    [TestCase("int[][,] Target(int[][,] rows) => Keep(rows); static T Keep<T>(T input) => input;")]
+    [TestCase("int[,][] Target(int[,][] rows) => Keep(rows); static T Keep<T>(T input) => input;")]
+    [TestCase("int[][,] Target(int[][,] rows) => Keep(rows); static T[][,] Keep<T>(T[][,] input) => input;")]
+    [TestCase("int[,][] Target(int[,][] rows) => Keep(rows); static T[,][] Keep<T>(T[,][] input) => input;")]
+    [TestCase("int[][,] Target(int[][,] rows) => Keep(rows); static T[] Keep<T>(T[] input) => input;")]
+    [TestCase("int[,][] Target(int[,][] rows) => Keep(rows); static T[,] Keep<T>(T[,] input) => input;")]
+    [TestCase("int[][,] Target(int n) => Create<int>(n); static T[][,] Create<T>(int n) => new T[n][,];")]
+    [TestCase("int[][,] Target() => Missing<int[][,]>(); static T Missing<T>() => default;")]
+    [TestCase("int[,][] Target() => Missing<int[,][]>(); static T Missing<T>() => default(T);")]
+    [TestCase("int[,] Target(int[][,] rows) => Keep(rows)[0]; static T Keep<T>(T input) => input;")]
+    [TestCase("int[] Target(int[,][] rows) => Keep(rows)[0, 0]; static T Keep<T>(T input) => input;")]
     public void SourceCallsCanPassAndReturnNestedVectors(string method)
     {
         ArgumentNullException.ThrowIfNull(method);
@@ -263,6 +285,7 @@ public sealed class ArrayReceiverModelOwnershipTests
 
     [TestCase("new int[][] { first, second, first }")]
     [TestCase("[first, second, first]")]
+    [TestCase("Build(first, second); static T[][] Build<T>(T[] first, T[] second) => new T[][] { first, second, first }")]
     public void JaggedInitializersStoreEachRowReferenceInOrder(string initializer)
     {
         using var subject = TypedProgramSubject.Create("int[][] Target(int[] first, int[] second) => " + initializer + ";");
@@ -315,6 +338,27 @@ public sealed class ArrayReceiverModelOwnershipTests
 
         using var subject = TypedProgramSubject.Create(method);
         Assert.That(subject.LowerSourceCalls(arrayModels: true, opaqueCalls: false).IsExact, Is.False);
+    }
+
+    [TestCase("int[][,] Target(int[][,] rows) => Keep(rows); static T Keep<T>(T input) => input;")]
+    [TestCase("int[,][] Target(int[,][] rows) => Keep(rows); static T Keep<T>(T input) => input;")]
+    public void GenericMixedRankResultsRetainTheOriginalReference(string method)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        using var subject = TypedProgramSubject.Create(method);
+        var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: false);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        var entry = subject.Context.Parameters.Single().Entry;
+        var type = subject.Factory.GetVariableInfo(entry).Type;
+        var rows = subject.Factory.GetTypeInfo(type).Kind == IrTypeKind.Sequence
+            ? subject.Factory.CreateSequenceValue(type, [])
+            : subject.Factory.CreateReferenceValue(type, new int[1, 1][]);
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, rows);
+        var replay = new IrProgramInterpreter(subject.Factory).Execute(lowered.Program, inputs);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue, Is.SameAs(rows));
     }
 
     [Test]

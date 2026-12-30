@@ -82,6 +82,41 @@ internal sealed class CalleeInitializationControlTests
         Assert.That(response.ClaimResults.Single(row => row.ClaimId != purity).Outcome, Is.EqualTo(ensures));
     }
 
+    [Test]
+    public async Task AGuardedTemporaryBuilderRetainsInitializerEffectsAndFaults()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            public ref struct Builder(Owner owner)
+            {
+                static readonly int Seed = System.Console.Read();
+                public int Build() => Seed;
+            }
+            public sealed class Owner
+            {
+                public bool Skip;
+                [EnforcePure, DoesNotThrow]
+                public int Target() => Skip ? 0 : new Builder(this).Build();
+            }
+            """;
+        var body = Prepare(source).Total;
+        Assert.That(body, Is.Not.Null);
+        Assert.That(body!.IsBodyAbstraction, Is.False);
+        Assert.That(body.EffectsCompleteAtEntry, Is.False);
+        Assert.That(body.ExceptionConstraints, Is.Empty);
+
+        using var project = await ShadowTestProject.CreateAsync(source);
+        using var worker = SharpProofWorker.Create(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(response.Errors, Is.Empty);
+        Assert.That(response.ClaimResults, Has.Length.EqualTo(2));
+        foreach (var claim in response.ClaimResults)
+        {
+            Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), claim.Reason.ToString());
+        }
+    }
+
     [TestCase("public Other(int value) { Value = value; }", "new Other(x)")]
     [TestCase("", "new Other { Value = x }")]
     public async Task NonLeadingAllocationsPreserveValuesAndLeaveInitializerEffectsUnknown(string constructor, string allocation)

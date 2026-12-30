@@ -10,14 +10,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (ShadowCallSkeleton || !_context.Target.IsAsync || operation.Type == null)
         { return null; }
+        var awaited = WithoutConfigureAwait(operation.Operation);
         if (operation.Type.TypeKind == TypeKind.Dynamic)
-        { return LowerDynamicDispatchAwait(operation, block, depth) ?? LowerDynamicCommandAwait(operation, block, depth); }
-        if (operation.Type.SpecialType != SpecialType.System_Void && !CSharpOperationSemantics.IsValueDomain(operation.Type) &&
+        {
+            // A typed task can return a dynamic value without requiring dynamic await dispatch.
+            if (awaited.Type is not INamedTypeSymbol { Arity: 1 } task || task.TypeArguments[0].TypeKind != TypeKind.Dynamic ||
+                !TotalLoweringContext.IsTaskType(task))
+            { return LowerDynamicDispatchAwait(operation, block, depth) ?? LowerDynamicCommandAwait(operation, block, depth); }
+        }
+        else if (operation.Type.SpecialType != SpecialType.System_Void && !CSharpOperationSemantics.IsValueDomain(operation.Type) &&
             !_context.IsAsyncJaggedResult(operation.Type))
         { return null; }
         if (RoslynVersionCompatibility.CheckDispatch(operation.Operation, _context.Compilation) == CompilerSupport.Unsupported)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
-        var awaited = WithoutConfigureAwait(operation.Operation);
         if (awaited != operation.Operation &&
             RoslynVersionCompatibility.CheckDispatch(awaited, _context.Compilation) == CompilerSupport.Unsupported)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
@@ -26,8 +31,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
         // A custom task's GetResult can differ from the type passed to its builder's
         // SetResult. Lower the invocation and await separately using the actual await type.
         if (awaited is IInvocationOperation call && (call.TargetMethod.PartialImplementationPart ?? call.TargetMethod) is { IsAsync: true } target &&
-            !target.DeclaringSyntaxReferences.IsEmpty && !TotalLoweringContext.IsCustomTaskLikeClass(target))
+            !target.DeclaringSyntaxReferences.IsEmpty && !TotalLoweringContext.IsCustomTaskLike(target))
         {
+            // Async source callees need separate result binding for a dynamic return.
+            if (operation.Type.TypeKind == TypeKind.Dynamic)
+            { return null; }
             var inlined = AwaitedSourceCall?.Invoke(call, block, depth);
             if (inlined != null || !(call.TargetMethod.IsVirtual || call.TargetMethod.IsOverride))
             { return inlined; }
@@ -43,6 +51,20 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private TotalBodyValue? LowerDynamicDispatchAwait(IAwaitOperation operation, IrBlockId block, int depth)
     {
+        // Reflection returns object. An explicit dynamic cast preserves that value,
+        // but the runtime binder can run arbitrary code while obtaining the awaiter.
+        if (AllowOpaqueCalls && operation.Operation is IConversionOperation
+            {
+                IsImplicit: false, IsTryCast: false, OperatorMethod: null, Conversion.IsIdentity: true,
+                Operand: IInvocationOperation { TargetMethod: { Name: "Invoke", IsStatic: false } reflectionMethod } invocation
+            } && CSharpOperationSemantics.IsBoundFrameworkType(reflectionMethod.ContainingType, "System.Reflection.MethodBase", _context.Compilation) &&
+            reflectionMethod.GetDocumentationCommentId() == "M:System.Reflection.MethodBase.Invoke(System.Object,System.Object[])")
+        {
+            var value = LowerBodyValue(invocation, block, depth + 1);
+            return value.Classification.IsExact
+                ? EmitUnknownAwait(operation, value.Value, operation.Type, value.Continuation)
+                : Approximate(operation, value.Continuation, value.Classification.Abstention);
+        }
         if (!AllowOpaqueCalls || _context.Target is not { MethodKind: MethodKind.Ordinary, IsStatic: false, ContainingType: { TypeKind: TypeKind.Class, IsGenericType: false } } ||
             _context.ThisValue() is not { } receiver || _context.Compilation is not { } compilation ||
             operation.Parent is not IExpressionStatementOperation ||
