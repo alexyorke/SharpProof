@@ -1784,6 +1784,13 @@ internal sealed partial class RoslynTotalProgramLowerer
                 method is { MethodKind: MethodKind.Ordinary, IsStatic: true, IsGenericMethod: true, ContainingType.TypeKind: TypeKind.Class } &&
                 SymbolEqualityComparer.Default.Equals(method.ContainingType, _context.Target.ContainingType.ContainingType) &&
                 _calls.CanTakeLeadingInitializer(method.ContainingType) && _calls.ReadsOwnStaticStorageWithoutRecursion(method));
+        var laterStraightlineBeforeFieldInitCall = constructedReceiver == null && !awaited && !detached &&
+            _regionGraph == null &&
+            method is { MethodKind: MethodKind.Ordinary, IsStatic: true } &&
+            _calls?.MayRunLeadingCallInitializer(method.ContainingType) == true &&
+            !IsWithinCallerTypeInitialization(method.ContainingType) &&
+            OutsideProtectedRegions() &&
+            IsStraightlineStaticCall(invocation);
         var initializedOwner = _initializedCallOwner ?? _expressions.InitializedAtEntry;
         // Allocation arguments are lowered after admission is decided, so a
         // leading static read of the allocated type in an argument has not
@@ -1831,7 +1838,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                         method is { IsStatic: true, IsAsync: false, IsExtern: false, MethodKind: MethodKind.Ordinary } && !awaited && !detached &&
                         _calls.MayRunStorageInitializer(method.ContainingType) ||
                         opaqueConstructor && invocation is IObjectCreationOperation creation && MayConstructWithUnknownInitializer(creation, method) ||
-                        leadingBeforeFieldInitCall) && (
+                        leadingBeforeFieldInitCall || laterStraightlineBeforeFieldInitCall) && (
                         constructedReceiver != null
                             ? opaqueConstructor && references == null && !awaited &&
                                 _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
