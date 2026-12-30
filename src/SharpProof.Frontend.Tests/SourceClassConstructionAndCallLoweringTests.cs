@@ -191,6 +191,81 @@ public sealed class SourceClassConstructionAndCallLoweringTests
         Assert.That(result.IsExact, Is.False);
     }
 
+    [TestCase("new Day(day.Year, day.Calendar.Days(day.Year), day.Calendar)", true)]
+    [TestCase("new Day(day.Year, day.Calendar.Days(day.Year), day.Calendar)", false, true)]
+    [TestCase("new Day(day.Year, day.Calendar.Guarded(day.Year), day.Calendar)", false)]
+    [TestCase("new Day(day.Year, Calendar.Read(day.Year), day.Calendar)", false)]
+    [TestCase("new Day(day.Year, day.Calendar.Days(day.Year), day.Calendar)", false, false, false)]
+    public void LambdaConstructorArgumentsCanUseExplicitlyInitializedReceivers(
+        string expression,
+        bool admitted,
+        bool implicitInitializer = false,
+        bool opaqueCalls = true)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var initializer = implicitInitializer
+            ? "private static readonly int Start = System.Console.Read();"
+            : "private static readonly int Start; static Calendar() { Start = System.Console.Read(); }";
+        var source = $$"""
+            public sealed class Calendar
+            {
+                {{initializer}}
+                public static Calendar Find(int year) => new Calendar();
+                public static int Read(int year) => Start + year;
+                public int Days(int year) => Start + year;
+                public int Guarded(int year) => Start + year;
+            }
+            public readonly struct Day
+            {
+                public int Year { get; }
+                public Calendar Calendar => Calendar.Find(Year);
+                public Day(int year, int days, Calendar calendar) { Year = year; }
+            }
+            public static class Host
+            {
+                public static System.Func<Day, Day> Adjust = day => {{expression}};
+            }
+            """;
+        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
+        var compilation = CSharpCompilation.Create(
+            "CalendarLambda",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var lambda = tree.GetRoot(token).DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();
+        var method = (IMethodSymbol)model.GetSymbolInfo(lambda, token).Symbol!;
+        var context = new TotalLoweringContext(new IrFactory(), method) { AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, standaloneContext: context)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            graph, context, static callee =>
+            {
+                if (callee.Target.Name == "Guarded")
+                {
+                    callee.SourceCallPreconditions =
+                    [
+                        new(callee.Factory.Boolean(true), callee.Factory.Boolean(true), callee.Factory.CreateOperation("requires")),
+                    ];
+                }
+                return true;
+            }, null, token, opaqueCalls: opaqueCalls
+        );
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions)
+                .OfType<IrCallInstruction>()
+                .Single(instruction => context.Factory.GetOperationInfo(instruction.Operation).SourceSpan is { } span &&
+                    source.Substring(span.Start, span.Length) == "day.Calendar.Days(day.Year)");
+            Assert.That(IrOpaqueCallSite.Effects(context.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(context.Factory, call.Operation), Is.False);
+        }
+    }
+
     [Test]
     public void LambdaUnexpandedSourceClassPropertyLowersExactly()
     {

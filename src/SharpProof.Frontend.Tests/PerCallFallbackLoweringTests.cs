@@ -117,13 +117,11 @@ public sealed class PerCallFallbackLoweringTests
             );
             return subject.LowerSourceCalls(false, opaqueCalls: true).IsExact;
         }
-        var most = 4000;
-        while (!Exact(most, string.Empty))
-        {
-            most -= 100;
-        }
-
-        Assert.That(Exact(most - 100, "a = Step(a); "), Is.True, most.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        // These adjacent samples bracket the instruction limit for this body.
+        const int most = 1000;
+        Assert.That(Exact(most + 100, string.Empty), Is.False);
+        Assert.That(Exact(most, string.Empty), Is.True);
+        Assert.That(Exact(most - 100, "a = Step(a); "), Is.True);
     }
 
     [TestCase(false)]

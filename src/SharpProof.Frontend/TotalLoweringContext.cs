@@ -519,7 +519,7 @@ internal sealed partial class TotalLoweringContext
             parent is ISimpleAssignmentOperation { IsRef: false, Target: IParameterReferenceOperation targetParameter } &&
                 CSharpOperationSemantics.IsJaggedArrayInput(targetParameter.Parameter) ||
             parent is IArgumentOperation { Parameter.RefKind: RefKind.None or RefKind.In or RefKind.RefReadOnlyParameter } ||
-            parent is IPropertyReferenceOperation { Property.MetadataName: "Length" } ||
+            parent is IPropertyReferenceOperation property && CSharpOperationSemantics.IsLength(property) ||
             parent is IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } ||
             parent is IIsNullOperation ||
             parent is IConditionalOperation { IsRef: false } ||

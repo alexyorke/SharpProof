@@ -9,7 +9,6 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-[NonParallelizable]
 public sealed class CallPreconditionLimitTests
 {
     private static string Groups(int groups)
@@ -32,17 +31,17 @@ public sealed class CallPreconditionLimitTests
         return text.ToString();
     }
 
-    private static CompilerManifestArtifact Artifact(string source, long callerSelectionBytes)
+    private static Func<long, CompilerManifestArtifact> CreateArtifactFactory(int groups)
     {
-        ArgumentNullException.ThrowIfNull(source);
-        var compilation = TestCompilation.CreateExact("CallerLimits", [("Subject.cs", source)]);
+        var compilation = TestCompilation.CreateExact("CallerLimits", [("Subject.cs", Groups(groups))]);
         CompilationAssert.NoErrors(compilation);
-        return CompilerManifestArtifactProducer.Create(
+        var discovery = new ClaimManifestBuilder(compilation).Build();
+        return callerSelectionBytes => CompilerManifestArtifactProducer.Create(
             compilation,
             "/project",
             "net9.0",
             WorkerFeatureSet.All,
-            new ClaimManifestBuilder(compilation).Build(),
+            discovery,
             WorkerBudgets.DefaultMaximumExpressionDepth,
             TestContext.CurrentContext.CancellationToken,
             callerSelectionBytes: callerSelectionBytes
@@ -59,9 +58,9 @@ public sealed class CallPreconditionLimitTests
     public void CallersPastTheCapAreCountedInsteadOfFailingTheBuild()
     {
         const int groups = 600;
-        var source = Groups(groups);
-        var uncapped = Artifact(source, long.MaxValue);
-        var artifact = Artifact(source, CompilerManifestArtifactFile.CallerSelectionBytes);
+        var createArtifact = CreateArtifactFactory(groups);
+        var uncapped = createArtifact(long.MaxValue);
+        var artifact = createArtifact(CompilerManifestArtifactFile.CallerSelectionBytes);
         var bytes = Encoding.UTF8.GetByteCount(
             CompilerManifestArtifactJson.SerializeProducerValidated(artifact, TestContext.CurrentContext.CancellationToken)
         );
@@ -85,7 +84,7 @@ public sealed class CallPreconditionLimitTests
     [Test]
     public void DeclaredClaimsAreNeverDroppedByTheCap()
     {
-        var artifact = Artifact(Groups(3), callerSelectionBytes: 1);
+        var artifact = CreateArtifactFactory(3)(1);
 
         using (Assert.EnterMultipleScope())
         {
@@ -117,6 +116,7 @@ public sealed class CallPreconditionLimitTests
     }
 
     [Test]
+    [NonParallelizable]
     public async Task TimedOutCallClaimsDoNotFailRequireProven()
     {
         const int groups = 2;
