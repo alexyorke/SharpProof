@@ -5,6 +5,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 
+rid="$2"
 python="$(command -v python3 || command -v python)"
 work="$PWD/artifacts/platform-tests"
 if command -v cygpath > /dev/null; then work="$(cygpath -m "$work")"; fi
@@ -19,7 +20,7 @@ export SHARPPROOF_REPO_ROOT="$PWD"
 # 1.5 MB and macOS 512 KB, so SharpProof itself can still crash there.
 export DOTNET_DefaultStackSize=600000
 # 32-bit processes need less stack and have little address space.
-if [[ "$2" = win-x86 ]]; then export DOTNET_DefaultStackSize=400000; fi
+if [[ "$rid" = win-x86 ]]; then export DOTNET_DefaultStackSize=400000; fi
 if [[ "$(uname)" = Darwin ]]; then
   # The default temporary folder is behind a link, which SharpProof rejects.
   TMPDIR="$(cd "${TMPDIR:-/tmp}" && pwd -P)"
@@ -37,10 +38,15 @@ build() {
 }
 
 run() {
-  local name="$1" target="$2"
+  local name="$1" target="$2" settings=(RunConfiguration.TreatNoTestsAsError=true)
   shift 2
+  # A 32-bit process has 2 GB for everything, and several of these tests at once need more.
+  case "$rid $name" in
+    "win-x86 SharpProof.Compiler.Semantics.Tests" | "win-x86 SharpProof.Worker.Tests" | "win-x86 SharpProof.Gates.Tests")
+      settings+=(NUnit.NumberOfTestWorkers=1) ;;
+  esac
   dotnet test "$target" --blame-hang-timeout 10m --results-directory "$work/results/$name" \
-    --logger "trx;LogFilePrefix=results" "$@" -- RunConfiguration.TreatNoTestsAsError=true \
+    --logger "trx;LogFilePrefix=results" "$@" -- "${settings[@]}" \
     > "$work/$name.log" 2>&1
   say "$name"
   grep -E '^(Passed|Failed)!' "$work/$name.log"
@@ -94,4 +100,4 @@ done
 run_from_package_layout tests/SharpProof.Gates.Tests
 run_from_package_layout src/SharpProof.Package.IntegrationTests
 
-"$python" eng/platform-tests/check-results.py "$work" "$2"
+"$python" eng/platform-tests/check-results.py "$work" "$rid"
