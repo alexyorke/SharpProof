@@ -1,0 +1,38 @@
+# Windows build lane for corpus repositories that cannot build in the Linux container.
+#
+# Each repository is built in a disposable Hyper-V VM. The VM has no shared folders and
+# uses only the default NAT switch, so build scripts from a third-party repository run
+# inside the guest. Results come back through `vagrant winrm` stdout.
+#
+# Run from an elevated shell on the host (Hyper-V requires administrator rights):
+#   vagrant box add gusztavvargadr/windows-11 --provider hyperv --box-version 2601.0.0
+#   vagrant up --provider hyperv
+#   vagrant winrm -s powershell -c "C:\oss\build-repo.ps1 -Name ... -Url ..."
+#   vagrant destroy -f
+
+Vagrant.configure("2") do |config|
+  config.vm.box = "gusztavvargadr/windows-11"
+  config.vm.box_version = "2601.0.0"
+  config.vm.communicator = "winrm"
+  config.vm.guest = :windows
+  config.vm.boot_timeout = 900
+
+  # No host folders inside the guest.
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+
+  # Name the switch explicitly. Vagrant otherwise prompts when more than one Hyper-V switch
+  # exists, and this host also has "WSL (Hyper-V firewall)". "Default Switch" is the NAT switch.
+  config.vm.network "public_network", bridge: "Default Switch"
+
+  config.vm.provider "hyperv" do |hv|
+    hv.vmname = "sharpproof-windows-pilot"
+    hv.memory = 8192
+    hv.cpus = 4
+    hv.linked_clone = true
+    hv.enable_virtualization_extensions = false
+  end
+
+  # Copies the build script into the guest. Run `vagrant provision --provision-with file` after editing it.
+  config.vm.provision "file", source: "build-repo.ps1", destination: "C:/oss/build-repo.ps1"
+  config.vm.provision "shell", path: "provision.ps1", privileged: true
+end
