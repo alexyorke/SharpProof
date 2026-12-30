@@ -347,6 +347,13 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     {
         if (depth > 8)
         { return false; }
+        // A reference "as" test only inspects the input's runtime type.
+        if (value is IConversionOperation
+            {
+                IsTryCast: true, OperatorMethod: null, Conversion.IsReference: true,
+                Type.IsReferenceType: true, Operand.Type.IsReferenceType: true
+            } test)
+        { return IsEntryInput(test.Operand, depth + 1); }
         while (value is IConversionOperation { OperatorMethod: null, IsTryCast: false, IsChecked: false } conversion &&
             conversion.Conversion is { IsUserDefined: false } &&
             (conversion.Conversion.IsImplicit && (conversion.Conversion.IsIdentity || conversion.Conversion.IsReference ||
@@ -407,7 +414,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             _context.Compilation is not { } compilation)
         { return entry; }
         var returned = SingleExpression(operation);
-        var leading = returned as IInvocationOperation;
+        IInvocationOperation? leading = returned as IInvocationOperation;
         IInvocationOperation? alternate = null;
         IFieldSymbol? unorderedReceiver = null;
         if (leading is { Arguments.IsEmpty: false } outer &&
@@ -422,10 +429,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         if (firstExpression is IConditionalOperation { WhenTrue: IInvocationOperation left, WhenFalse: IInvocationOperation right } choice &&
             EntryInput(choice.Condition) && SymbolEqualityComparer.Default.Equals(left.TargetMethod.ContainingType, right.TargetMethod.ContainingType))
         { leading = left; alternate = right; }
-        // In a longer body, the CFG identifies the first observable evaluation.
-        // Only that call can establish initialization for subsequent instance calls.
-        if (leading == null && _expressions.LeadingInitialization is IInvocationOperation { TargetMethod.IsStatic: false } instance)
-        { leading = instance; }
+        // A field-reading call at the first observable evaluation also covers
+        // later calls in a larger expression or subsequent statements.
+        if (leading == null && _expressions.LeadingInitialization is IInvocationOperation first &&
+            _emission?.IsElided(first) == false)
+        { leading = first; }
         if (leading?.TargetMethod.ContainingType is not { TypeKind: TypeKind.Class } owner ||
             owner.StaticConstructors.Length != 1 || !owner.StaticConstructors[0].IsImplicitlyDeclared ||
             SymbolEqualityComparer.Default.Equals(owner, _context.Target.ContainingType) ||
@@ -460,7 +468,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             var method = call.TargetMethod;
             if (method is not { MethodKind: MethodKind.Ordinary, IsGenericMethod: false, IsAsync: false, RefKind: RefKind.None } ||
                 method.ReturnsVoid || call.IsVirtual || method.IsVirtual || method.IsOverride || method.IsAbstract || method.IsExtern ||
-                !method.IsStatic && _emission?.IsElided(call) != false ||
                 method.ContainingType.IsGenericType || method.PartialDefinitionPart != null || method.PartialImplementationPart != null ||
                 method.DeclaringSyntaxReferences.Length != 1 || CSharpOperationSemantics.HasSynchronizedEntry(method) ||
                 !method.GetAttributes().IsEmpty || call.Arguments.Any(static argument =>
