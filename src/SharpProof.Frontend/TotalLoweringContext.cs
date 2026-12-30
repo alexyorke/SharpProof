@@ -473,6 +473,7 @@ internal sealed partial class TotalLoweringContext
                 WritesBackReferences && binding.Parameter.RefKind is RefKind.Ref or RefKind.Out &&
                     (ForgetsReferenceOutputs || CSharpOperationSemantics.IsScalar(binding.Parameter.Type) ||
                         CSharpOperationSemantics.IsReferenceDomain(binding.Parameter.Type) ||
+                        CSharpOperationSemantics.IsAdmittedArray(binding.Parameter.Type) ||
                         CSharpOperationSemantics.IsPointerType(binding.Parameter.Type)) ||
                 AdmitsOutParameters && binding.Parameter.RefKind == RefKind.Out && CSharpOperationSemantics.IsScalar(binding.Parameter.Type) &&
                     Parameters.Count(other => other.Parameter.RefKind != RefKind.None) == 1 ||
@@ -509,7 +510,7 @@ internal sealed partial class TotalLoweringContext
                 CSharpOperationSemantics.IsNestedVector(targetElement.Type) ||
             parent is ISimpleAssignmentOperation { IsRef: false, Target: IParameterReferenceOperation targetParameter } &&
                 CSharpOperationSemantics.IsJaggedArrayInput(targetParameter.Parameter) ||
-            parent is IArgumentOperation { Parameter.RefKind: RefKind.None } ||
+            parent is IArgumentOperation { Parameter.RefKind: RefKind.None or RefKind.In or RefKind.RefReadOnlyParameter } ||
             parent is IPropertyReferenceOperation { Property.MetadataName: "Length" } ||
             parent is IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } ||
             parent is IIsNullOperation ||
@@ -547,14 +548,17 @@ internal sealed partial class TotalLoweringContext
     internal bool IsWritableArrayReference(IParameterSymbol parameter)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        return CSharpOperationSemantics.IsAdmittedArray(parameter.Type) && IsWritableRootReference(parameter);
+        return CSharpOperationSemantics.IsAdmittedArray(parameter.Type) &&
+            (IsWritableRootReference(parameter) || WritesBackReferences && OwnsParameter(parameter) &&
+                parameter.RefKind is RefKind.Ref or RefKind.Out);
     }
 
     internal bool IsAdmittedArrayParameter(IParameterSymbol parameter)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
         return CSharpOperationSemantics.IsAdmittedArray(parameter.Type) &&
-            (parameter.RefKind == RefKind.None || IsCallerStorageReference(parameter) || IsReadOnlyReference(parameter));
+            (parameter.RefKind == RefKind.None || IsCallerStorageReference(parameter) || IsReadOnlyReference(parameter) ||
+                IsWritableArrayReference(parameter) || ForgetsReferenceOutputs && parameter.RefKind.IsReadOnlyParameter());
     }
 
     internal bool AcceptsAdmittedArray(ITypeSymbol? type)
