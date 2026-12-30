@@ -57,13 +57,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
     internal bool IsAdmittedSpanEnumeratorCurrent(IPropertyReferenceOperation element)
     {
         element = RepositoryParameterGuard.NotNull(element, nameof(element));
-        var compilation = _context.Compilation ?? element.SemanticModel?.Compilation;
-        return AllowOpaqueCalls && element is
+        return AllowOpaqueCalls && IsSpanEnumeratorCurrent(element, _context.Compilation ?? element.SemanticModel?.Compilation);
+    }
+
+    private static bool IsSpanEnumeratorCurrent(IPropertyReferenceOperation element, Compilation? compilation)
+    {
+        return element is
             {
                 Instance: not null, Arguments.IsEmpty: true,
                 Property: { IsIndexer: false, IsStatic: false, Name: "Current", Parameters.IsEmpty: true, GetMethod: { } getter }
             } && (getter.ReturnsByRef || getter.ReturnsByRefReadonly) &&
-            CSharpOperationSemantics.IsValueDomain(element.Type) &&
+            CSharpOperationSemantics.IsAdmittedReferenceReturnType(element.Type) &&
             element.Property.ContainingType is INamedTypeSymbol { Name: "Enumerator", Arity: 0, ContainingType: { } owner } &&
             (CSharpOperationSemantics.IsBoundFrameworkType(owner, "System.Span`1", compilation) ||
                 CSharpOperationSemantics.IsBoundFrameworkType(owner, "System.ReadOnlySpan`1", compilation));
@@ -179,14 +183,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
         };
     }
 
-    internal TotalBodyValue LowerSpanEnumeratorCurrent(IPropertyReferenceOperation element, IrBlockId block, int depth)
+    internal TotalBodyValue LowerSpanEnumeratorCurrent(IPropertyReferenceOperation element, IrBlockId block, int depth, bool retain = false)
     {
         element = RepositoryParameterGuard.NotNull(element, nameof(element));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var enumerator = LowerBodyValue(element.Instance!, block, depth + 1);
+        // A later MoveNext or assignment to the enumerator cannot retarget a ref local.
+        var enumerator = retain ? PinStoreReceiver(element.Instance!, block) : LowerBodyValue(element.Instance!, block, depth + 1);
         if (!enumerator.Classification.IsExact)
         { return Approximate(element, enumerator.Continuation, enumerator.Classification.Abstention); }
-        return EmitOpaqueCall(element, element.Property.GetMethod!, [], enumerator.Continuation, null,
+        return EmitOpaqueCall(element, element.Property.GetMethod!, retain ? [enumerator.Value] : [], enumerator.Continuation, null,
             IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.Throws);
     }
 
@@ -205,27 +210,27 @@ internal sealed partial class RoslynTotalExpressionLowerer
     }
 
     private TotalBodyValue SpanElementWrite(IOperation operation, IMethodSymbol getter, IOperation assigned,
-        IrBlockId block, int depth)
+        IrBlockId block, int depth, IrTerm? retained = null)
     {
         var value = LowerBodyValue(assigned, block, depth + 1);
         if (!value.Classification.IsExact)
         { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
-        return new(value.Value, WriteSpanElement(operation, getter, value.Value, value.Continuation),
+        return new(value.Value, WriteSpanElement(operation, getter, value.Value, value.Continuation, retained),
             FrontendSubsetClassification.Exact);
     }
 
-    private IrBlockId WriteSpanElement(IOperation operation, IMethodSymbol getter, IrTerm value, IrBlockId block)
+    private IrBlockId WriteSpanElement(IOperation operation, IMethodSymbol getter, IrTerm value, IrBlockId block, IrTerm? retained = null)
     {
-        return EmitOpaqueCall(operation, getter, [value], block, null, IrOpaqueCallEffects.Writes).Continuation;
+        return EmitOpaqueCall(operation, getter, retained == null ? [value] : [retained, value], block, null, IrOpaqueCallEffects.Writes).Continuation;
     }
 
-    private TotalBodyValue SpanElementUpdate(IOperation operation, IMethodSymbol getter, TotalBodyValue old, int depth)
+    private TotalBodyValue SpanElementUpdate(IOperation operation, IMethodSymbol getter, TotalBodyValue old, int depth, IrTerm? retained = null)
     {
         old = RepositoryParameterGuard.ValidateInitialized(old, old.Value is null || old.Continuation.IsDefault, nameof(old), "Value must be initialized.");
         if (!old.Classification.IsExact)
         { return Approximate(operation, old.Continuation, old.Classification.Abstention); }
         if (operation is ISimpleAssignmentOperation store)
-        { return SpanElementWrite(store, getter, store.Value, old.Continuation, depth); }
+        { return SpanElementWrite(store, getter, store.Value, old.Continuation, depth, retained); }
         TotalBodyValue next;
         if (operation is IIncrementOrDecrementOperation increment)
         { next = ApplyClassifiedRule(operation, IncrementRule(increment, old.Value, old.Continuation), old.Continuation); }
@@ -239,7 +244,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         if (!next.Classification.IsExact)
         { return next; }
-        var written = WriteSpanElement(operation, getter, next.Value, next.Continuation);
+        var written = WriteSpanElement(operation, getter, next.Value, next.Continuation, retained);
         return new(operation is IIncrementOrDecrementOperation { IsPostfix: true } ? old.Value : next.Value, written,
             FrontendSubsetClassification.Exact);
     }

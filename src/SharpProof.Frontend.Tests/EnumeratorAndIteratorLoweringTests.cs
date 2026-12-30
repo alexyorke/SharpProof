@@ -131,6 +131,18 @@ public sealed class EnumeratorAndIteratorLoweringTests
     [TestCase("public static class C { public static void M(Span<int> s) { foreach (ref var x in s) x++; } }")]
     [TestCase("public static class C { public static int M(ReadOnlySpan<int> s) { int sum = 0; foreach (ref readonly var x in s) sum += x; return sum; } }")]
     [TestCase("public static class C { public static void M(Span<int> s) { var e = s.GetEnumerator(); if (e.MoveNext()) { ref var r = ref e.Current; r = 1; } } }")]
+    [TestCase("public static class C { public static int M(Span<int> s) { var e = s.GetEnumerator(); if (!e.MoveNext()) return 0; ref int r = ref e.Current; e.MoveNext(); r += 1; return r; } }")]
+    [TestCase("public static class C { public static int M(ReadOnlySpan<int> s) { var e = s.GetEnumerator(); if (!e.MoveNext()) return 0; ref readonly int r = ref e.Current; e.MoveNext(); return r; } }")]
+    [TestCase("public static class C { public static void M(Span<int> s) { var e = s.GetEnumerator(); while (e.MoveNext()) { ref int r = ref e.Current; r++; } } }")]
+    [TestCase("public static class C { public static int M(Span<int> s, bool flag) { var e = s.GetEnumerator(); ref int r = ref e.Current; e.MoveNext(); r = flag ? 1 : 2; return r; } }")]
+    [TestCase("public static class C { public static int M(Span<int> s) { var e = s.GetEnumerator(); ref int r = ref e.Current; e.MoveNext(); r = ref e.Current; return r; } }")]
+    [TestCase("public static class C { public static int M(Span<int> a, Span<int> b) { var e = a.GetEnumerator(); ref int r = ref e.Current; e = b.GetEnumerator(); r = 1; return r; } }")]
+    [TestCase("public struct Point { public int X; } public static class C { public static int M(Span<Point> s) { var e = s.GetEnumerator(); ref Point p = ref e.Current; e.MoveNext(); p.X = 1; return p.X; } }")]
+    [TestCase("public static class C { public static int M(ReadOnlySpan<int> s) { var e = s.GetEnumerator(); try { ref readonly int r = ref e.Current; e.MoveNext(); return r; } catch { return 0; } } }")]
+    [TestCase("public static class C { public static int M(Span<int[][]> s) { var e = s.GetEnumerator(); ref int[][] r = ref e.Current; e.MoveNext(); return r.Length; } }")]
+    [TestCase("public static class C { public static int M(ReadOnlySpan<int[][]> s) { var e = s.GetEnumerator(); ref readonly int[][] r = ref e.Current; e.MoveNext(); return r.Length; } }")]
+    [TestCase("public static class C { public static object M(Span<dynamic> s) { var e = s.GetEnumerator(); ref dynamic r = ref e.Current; e.MoveNext(); return r; } }")]
+    [TestCase("public static class C { public static T M<T>(Span<T> s) { var e = s.GetEnumerator(); ref T r = ref e.Current; e.MoveNext(); return r; } }")]
     public void ByRefEnumeratorRefLocalsLowerExactly(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -138,6 +150,55 @@ public sealed class EnumeratorAndIteratorLoweringTests
         var result = Lower(source);
 
         Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+    }
+
+    [TestCase("Span<int>", "ref int", "r++;", true)]
+    [TestCase("ReadOnlySpan<int>", "ref readonly int", "", false)]
+    public void RetainingCurrentChecksTheAddressOnlyAtBinding(string span, string modifier, string update, bool writable)
+    {
+        ArgumentNullException.ThrowIfNull(span);
+        ArgumentNullException.ThrowIfNull(modifier);
+        ArgumentNullException.ThrowIfNull(update);
+        var lowering = Lower($"public static class C {{ public static int M({span} s) {{ var e = s.GetEnumerator(); " +
+            $"if (!e.MoveNext()) return 0; {modifier} r = ref e.Current; e.MoveNext(); {update} return r; }} }}");
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var factory = lowering.Program.Factory;
+        var calls = CurrentCalls(lowering);
+        var effects = calls.Select(call => IrOpaqueCallSite.Effects(factory, call.Operation)).ToArray();
+        var acquisition = IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.Throws;
+        var expected = writable
+            ? new[] { acquisition, IrOpaqueCallEffects.Reads, IrOpaqueCallEffects.Writes, IrOpaqueCallEffects.Reads }
+            : new[] { acquisition, IrOpaqueCallEffects.Reads };
+        Assert.That(effects, Is.EqualTo(expected));
+        Assert.That(calls[0].Arguments[0], Is.TypeOf<IrVariableTerm>());
+        var enumerator = lowering.Variables.Single(binding => binding.Symbol.Name == "e");
+        Assert.That(((IrVariableTerm)calls[0].Arguments[0]).Variable, Is.Not.EqualTo(enumerator.Variable));
+        Assert.That(calls.All(call => call.Arguments[0] == calls[0].Arguments[0]), Is.True);
+    }
+
+    [Test]
+    public void RebindingCurrentCapturesTheNewPosition()
+    {
+        var lowering = Lower(
+            "public static class C { public static int M(Span<int> s) { var e = s.GetEnumerator(); " +
+            "ref int r = ref e.Current; e.MoveNext(); r = ref e.Current; return r; } }"
+        );
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var calls = CurrentCalls(lowering);
+        Assert.That(calls, Has.Length.EqualTo(3));
+        Assert.That(calls[1].Arguments[0], Is.Not.EqualTo(calls[0].Arguments[0]));
+        Assert.That(calls[2].Arguments[0], Is.SameAs(calls[1].Arguments[0]));
+    }
+
+    private static IrCallInstruction[] CurrentCalls(FrontendProgramLoweringResult lowering)
+    {
+        ArgumentNullException.ThrowIfNull(lowering);
+        var factory = lowering.Program.Factory;
+        return lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrCallInstruction>()
+            .Where(call => factory.GetString(factory.GetMemberInfo(call.Member).Name).Contains("Current", StringComparison.Ordinal))
+            .OrderBy(static call => call.Id.Value).ToArray();
     }
 
     [TestCase("public static class C { static void Touch(ref int x) { x = 1; } public static void M(Span<int> s) { var e = s.GetEnumerator(); if (e.MoveNext()) Touch(ref e.Current); } }")]
