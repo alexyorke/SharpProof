@@ -70,17 +70,29 @@ internal sealed partial class TotalLoweringContext
     internal static bool IsCustomTaskLikeClass(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        if (method.ReturnType is not INamedTypeSymbol { TypeKind: TypeKind.Class } task ||
+        return method.ReturnType.TypeKind == TypeKind.Class && TryGetTaskLikeCompletion(method, out _, out _);
+    }
+
+    internal static bool TryGetTaskLikeCompletion(IMethodSymbol method, out IPropertySymbol? taskProperty, out IMethodSymbol? result)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        taskProperty = null;
+        result = null;
+        if (method.ReturnType is not INamedTypeSymbol task ||
             IsTaskType(task) || !TryGetTaskLikeBuilder(method, out var builder) || builder == null ||
             !HasDirectTaskLikeStart(builder))
         { return false; }
         var properties = builder.GetMembers("Task");
         var completions = builder.GetMembers("SetResult");
-        return properties.Length == 1 && properties[0] is IPropertySymbol { IsStatic: false, GetMethod: not null } property &&
-            SymbolEqualityComparer.Default.Equals(property.Type, task) &&
-            completions.Length == 1 && completions[0] is IMethodSymbol { IsStatic: false, ReturnsVoid: true, Arity: 0 } result &&
-            result.Parameters.Length == task.Arity &&
-            (task.Arity == 0 || result.Parameters[0].RefKind == RefKind.None &&
-                SymbolEqualityComparer.Default.Equals(result.Parameters[0].Type, task.TypeArguments[0]));
+        if (properties.Length != 1 || properties[0] is not IPropertySymbol { IsStatic: false, GetMethod: not null } property ||
+            !SymbolEqualityComparer.Default.Equals(property.Type, task) ||
+            completions.Length != 1 || completions[0] is not IMethodSymbol { IsStatic: false, ReturnsVoid: true, Arity: 0 } completion ||
+            completion.Parameters.Length != task.Arity ||
+            task.Arity == 1 && (completion.Parameters[0].RefKind != RefKind.None ||
+                !SymbolEqualityComparer.Default.Equals(completion.Parameters[0].Type, task.TypeArguments[0])))
+        { return false; }
+        taskProperty = property;
+        result = completion;
+        return true;
     }
 }
