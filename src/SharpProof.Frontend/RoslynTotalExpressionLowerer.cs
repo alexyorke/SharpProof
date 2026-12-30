@@ -2903,8 +2903,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             IFieldReferenceOperation { Field.ContainingType.TypeKind: TypeKind.Class } direct
                 when CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(direct.Field) => direct.Field,
-            IPropertyReferenceOperation { Property.ContainingType.TypeKind: TypeKind.Struct, Arguments.IsEmpty: true } property
-                when CanReadInitializedProperty(property.Property) => InitializedGetterField(property),
+            IPropertyReferenceOperation { Arguments.IsEmpty: true } property
+                when CanReadInitializedProperty(property.Property) &&
+                    (property.Property.ContainingType.TypeKind == TypeKind.Struct ||
+                        property is { Property.ContainingType.TypeKind: TypeKind.Class, Parent: IArgumentOperation })
+                => InitializedGetterField(property),
             _ => null
         };
         if (field == null || !IsValueUse(read))
