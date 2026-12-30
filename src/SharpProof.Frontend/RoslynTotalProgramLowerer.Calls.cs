@@ -1506,9 +1506,14 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (_preserveSourceCall != null || property.Property.GetMethod is not { } getter)
         { return null; }
         var leading = property.Property.IsStatic && _expressions.IsLeadingInitialization(property);
-        return ExactVirtualTarget(getter, property.Instance, baseCall: property.Instance?.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.BaseExpressionSyntax) is { } exact
+        var lowered = ExactVirtualTarget(getter, property.Instance, baseCall: property.Instance?.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.BaseExpressionSyntax) is { } exact
             ? InlineSourceMember(property, exact, property.Instance, property.Arguments, block, depth, exactTarget: true, leadingStatic: leading)
             : InlineSourceMember(property, getter, property.Instance, property.Arguments, block, depth, leadingStatic: leading);
+        if (lowered is { Classification.IsExact: true } && leading && _expressions.InitializedAtEntry == null &&
+            (property == _expressions.LeadingInitialization || property == _guardedEntryProperty) &&
+            ReadsOuterStorageThroughCache(property.Property))
+        { _expressions.InitializedAtEntry = property.Property.ContainingType; }
+        return lowered;
     }
 
     private TotalBodyValue? InlineSourceSetter(IOperation store, IPropertyReferenceOperation property, IOperation assigned, IrBlockId block, int depth)
