@@ -13,6 +13,9 @@ namespace SharpProof.Frontend.Test;
 public sealed class FrameworkTypeIdentityTests
 {
     [TestCase("[AsyncMethodBuilder(null)]")]
+    [TestCase("[AsyncMethodBuilder(typeof(AsyncTaskMethodBuilder))]")]
+    [TestCase("[AsyncMethodBuilder(typeof(AsyncValueTaskMethodBuilder<>))]")]
+    [TestCase("[AsyncMethodBuilder(typeof(AsyncValueTaskMethodBuilder<int>))]")]
     [TestCase("[AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder)), AsyncMethodBuilder(typeof(AsyncValueTaskMethodBuilder))]")]
     public void ADefectiveBuilderAttributeDoesNotAdmitAnAsyncRoot(string attributes)
     {
@@ -28,6 +31,70 @@ public sealed class FrameworkTypeIdentityTests
         );
         var method = compilation.GetTypeByMetadataName("C")!.GetMembers("M").OfType<IMethodSymbol>().Single();
 
+        Assert.That(TotalLoweringContext.IsAdmittedAsync(method, allowRootBuilders: true), Is.False);
+    }
+
+    [TestCase("Task", "AsyncTaskMethodBuilder", true)]
+    [TestCase("Task<int>", "AsyncTaskMethodBuilder<>", true)]
+    [TestCase("ValueTask", "AsyncValueTaskMethodBuilder", true)]
+    [TestCase("ValueTask<int>", "AsyncValueTaskMethodBuilder<>", true)]
+    [TestCase("ValueTask", "PoolingAsyncValueTaskMethodBuilder", false)]
+    [TestCase("ValueTask<int>", "PoolingAsyncValueTaskMethodBuilder<>", false)]
+    public void ReferencePackBuildersRespectTheInliningBoundary(string task, string builder, bool inline)
+    {
+        var source = "using System.Runtime.CompilerServices; using System.Threading.Tasks; public static class C { "
+            + "[AsyncMethodBuilder(typeof(" + builder + "))] public static async " + task + " M() "
+            + (task.Contains("<", StringComparison.Ordinal) ? "=> 1;" : "{ }") + " }";
+        var compilation = CSharpCompilation.Create(
+            "Builder",
+            [CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.CurrentContext.CancellationToken)],
+            TestMetadataReferences.ReferencePackWithSharpProof,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var method = compilation.GetTypeByMetadataName("C")!.GetMembers("M").OfType<IMethodSymbol>().Single();
+
+        Assert.That(TotalLoweringContext.IsAdmittedAsync(method, allowRootBuilders: true), Is.True);
+        Assert.That(TotalLoweringContext.IsAdmittedAsync(method), Is.EqualTo(inline));
+    }
+
+    [Test]
+    public void ASourceBuilderWithTheFrameworkNameCanStillChangeTheResult()
+    {
+        var compilation = Compile(
+            "Builder",
+            """
+            using System;
+            using System.Runtime.CompilerServices;
+            using System.Threading.Tasks;
+            namespace System.Runtime.CompilerServices
+            {
+                public struct AsyncTaskMethodBuilder<T>
+                {
+                    public static AsyncTaskMethodBuilder<T> Create() => default;
+                    public Task<T> Task => System.Threading.Tasks.Task.FromResult(default(T));
+                    public void Start<TMachine>(ref TMachine machine) where TMachine : IAsyncStateMachine => machine.MoveNext();
+                    public void SetStateMachine(IAsyncStateMachine machine) { }
+                    public void SetResult(T value) { }
+                    public void SetException(Exception error) { }
+                    public void AwaitOnCompleted<TAwaiter, TMachine>(ref TAwaiter awaiter, ref TMachine machine)
+                        where TAwaiter : INotifyCompletion where TMachine : IAsyncStateMachine { }
+                    public void AwaitUnsafeOnCompleted<TAwaiter, TMachine>(ref TAwaiter awaiter, ref TMachine machine)
+                        where TAwaiter : ICriticalNotifyCompletion where TMachine : IAsyncStateMachine { }
+                }
+            }
+            public static class C
+            {
+                [AsyncMethodBuilder(typeof(AsyncTaskMethodBuilder<>))]
+                public static async Task<int> M() => 1;
+            }
+            """,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var method = compilation.GetTypeByMetadataName("C")!.GetMembers("M").OfType<IMethodSymbol>().Single();
+
+        Assert.That(TotalLoweringContext.IsAdmittedAsync(method), Is.False);
         Assert.That(TotalLoweringContext.IsAdmittedAsync(method, allowRootBuilders: true), Is.False);
     }
 

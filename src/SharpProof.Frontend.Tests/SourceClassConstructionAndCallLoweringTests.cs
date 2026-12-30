@@ -109,6 +109,37 @@ public sealed class SourceClassConstructionAndCallLoweringTests
         Assert.That(result.IsExact, Is.EqualTo(expected), result.Classification.Abstention.ToString());
     }
 
+    [Test]
+    public void NonLeadingConstructorReadsAReadOnlyListCacheBeforeItsObjectInitializer()
+    {
+        const string types = """
+            public sealed class Extension
+            {
+                private static readonly System.Collections.ObjectModel.ReadOnlyCollection<Extension> Empty =
+                    new(new System.Collections.Generic.List<Extension>());
+                public System.Collections.Generic.IReadOnlyList<Extension> Options { get; }
+                public int Id { get; set; }
+                public Extension(int id)
+                {
+                    if (id < 0) throw new System.ArgumentOutOfRangeException();
+                    Options = Empty;
+                    Id = id;
+                }
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int n) { var id = n + 1; return new Extension(id) { Id = 2 }.Id; }",
+            types,
+            admitsUnknownCalls: true
+        );
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.SourceInitializationEffectsComplete, Is.True);
+        Assert.That(lowered.SourceInitializationAllocates, Is.True);
+        Assert.That(lowered.HasUncheckedStaticInitializer, Is.False);
+    }
+
     [TestCase("public sealed class GenericThis<T> { private readonly System.Collections.Generic.List<T> _items = new(); public GenericThis() : this(default!) { } public GenericThis(T value) { _items.Add(value); } }")]
     [TestCase("public sealed class DerivedFromVirtual : BaseWithVirtual { public DerivedFromVirtual() : base() { } }")]
     [TestCase("public sealed class DerivedFromGenericInit : GenericBaseWithInit<string> { public DerivedFromGenericInit() : base(\"a\") { } }")]
@@ -189,6 +220,158 @@ public sealed class SourceClassConstructionAndCallLoweringTests
         );
 
         Assert.That(result.IsExact, Is.False);
+    }
+
+    [TestCase("new Day(day.Year, day.Calendar.Days(day.Year), day.Calendar)", true)]
+    [TestCase("new Day(day.Year, day.Calendar.Days(day.Year), day.Calendar)", false, true)]
+    [TestCase("new Day(day.Year, day.Calendar.Guarded(day.Year), day.Calendar)", false)]
+    [TestCase("new Day(day.Year, Calendar.Read(day.Year), day.Calendar)", false)]
+    [TestCase("new Day(day.Year, day.Calendar.Days(day.Year), day.Calendar)", false, false, false)]
+    public void LambdaConstructorArgumentsCanUseExplicitlyInitializedReceivers(
+        string expression,
+        bool admitted,
+        bool implicitInitializer = false,
+        bool opaqueCalls = true)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var initializer = implicitInitializer
+            ? "private static readonly int Start = System.Console.Read();"
+            : "private static readonly int Start; static Calendar() { Start = System.Console.Read(); }";
+        var source = $$"""
+            public sealed class Calendar
+            {
+                {{initializer}}
+                public static Calendar Find(int year) => new Calendar();
+                public static int Read(int year) => Start + year;
+                public int Days(int year) => Start + year;
+                public int Guarded(int year) => Start + year;
+            }
+            public readonly struct Day
+            {
+                public int Year { get; }
+                public Calendar Calendar => Calendar.Find(Year);
+                public Day(int year, int days, Calendar calendar) { Year = year; }
+            }
+            public static class Host
+            {
+                public static System.Func<Day, Day> Adjust = day => {{expression}};
+            }
+            """;
+        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
+        var compilation = CSharpCompilation.Create(
+            "CalendarLambda",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var lambda = tree.GetRoot(token).DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();
+        var method = (IMethodSymbol)model.GetSymbolInfo(lambda, token).Symbol!;
+        var context = new TotalLoweringContext(new IrFactory(), method) { AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, standaloneContext: context)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            graph, context, static callee =>
+            {
+                if (callee.Target.Name == "Guarded")
+                {
+                    callee.SourceCallPreconditions =
+                    [
+                        new(callee.Factory.Boolean(true), callee.Factory.Boolean(true), callee.Factory.CreateOperation("requires")),
+                    ];
+                }
+                return true;
+            }, null, token, opaqueCalls: opaqueCalls
+        );
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions)
+                .OfType<IrCallInstruction>()
+                .Single(instruction => context.Factory.GetOperationInfo(instruction.Operation).SourceSpan is { } span &&
+                    source.Substring(span.Start, span.Length) == "day.Calendar.Days(day.Year)");
+            Assert.That(IrOpaqueCallSite.Effects(context.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(context.Factory, call.Operation), Is.False);
+        }
+    }
+
+    [TestCase("Calendar.Ids", "Calendar.ForId(id)", true)]
+    [TestCase("Calendar.Ids", "Calendar.ForId(id)", false, true)]
+    [TestCase("Calendar.Ids", "Other.ForId(id)", false)]
+    [TestCase("Calendar.Ids", "Calendar.Guarded(id)", false)]
+    [TestCase("values", "Calendar.ForId(id)", false)]
+    public void LambdaForeachKeepsExplicitInitializationOnTheCollectionAndItsCalls(
+        string collection, string lookup, bool admitted, bool implicitInitializer = false)
+    {
+        var initializer = implicitInitializer
+            ? "private static readonly int Seed = System.Console.Read();"
+            : "private static readonly int Seed; static Calendar() { Seed = System.Console.Read(); }";
+        var source = $$"""
+            public sealed class Calendar
+            {
+                {{initializer}}
+                public static System.Collections.Generic.IEnumerable<string> Ids => new[] { "one" };
+                public static int ForId(string id)
+                {
+                    if (id == null) throw new System.ArgumentNullException(nameof(id));
+                    return Seed;
+                }
+                public static int Guarded(string id) => Seed;
+            }
+            public static class Other
+            {
+                static Other() { System.Console.WriteLine(); }
+                public static int ForId(string id) => 1;
+            }
+            public static class Host
+            {
+                public static System.Func<System.Collections.Generic.IEnumerable<string>, int> Lookup = values =>
+                {
+                    foreach (var id in {{collection}})
+                    {
+                        if (id != null) return {{lookup}};
+                    }
+                    return 0;
+                };
+            }
+            """;
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
+        var compilation = CSharpCompilation.Create("CalendarLoop", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var lambda = tree.GetRoot(token).DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();
+        var method = (IMethodSymbol)model.GetSymbolInfo(lambda, token).Symbol!;
+        var context = new TotalLoweringContext(new IrFactory(), method) { AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, standaloneContext: context)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static callee =>
+        {
+            if (callee.Target.Name == "Guarded")
+            {
+                callee.SourceCallPreconditions =
+                [
+                    new(callee.Factory.Boolean(true), callee.Factory.Boolean(true), callee.Factory.CreateOperation("requires")),
+                ];
+            }
+            return true;
+        }, null, token, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+            var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>();
+            foreach (var expression in new[] { collection, lookup })
+            {
+                var call = calls.Single(instruction => context.Factory.GetOperationInfo(instruction.Operation).SourceSpan is { } span &&
+                    source.Substring(span.Start, span.Length) == expression &&
+                    context.Factory.GetString(context.Factory.GetMemberInfo(instruction.Member).Name).Contains("Calendar.", StringComparison.Ordinal));
+                Assert.That(IrOpaqueCallSite.Effects(context.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            }
+        }
     }
 
     [Test]

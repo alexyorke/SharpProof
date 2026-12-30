@@ -48,6 +48,10 @@ public sealed class AsyncLoweringTests
             public static async System.Threading.Tasks.ValueTask Override() { }
             [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncTaskMethodBuilder))]
             public static async System.Threading.Tasks.Task OverrideTask() { }
+            [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncTaskMethodBuilder<>))]
+            public static async System.Threading.Tasks.Task<int> OverrideTaskResult() => 1;
+            [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncValueTaskMethodBuilder<>))]
+            public static async System.Threading.Tasks.ValueTask<int> OverrideValueTaskResult() => 2;
         }
         """;
 
@@ -134,6 +138,35 @@ public sealed class AsyncLoweringTests
         }
     }
 
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(System.Threading.Tasks.Task<dynamic> value) => await value;")]
+    [TestCase(
+        "async System.Threading.Tasks.Task<dynamic> Target(System.Threading.Tasks.ValueTask<dynamic> value) => await value.ConfigureAwait(false);"
+    )]
+    [TestCase(
+        "async System.Threading.Tasks.Task<object> Target(IRuntime runtime, object element) { var files = await runtime.InvokeAsync<dynamic>(\"scanFiles\", element); return files; }"
+    )]
+    public void TypedAwaitWithADynamicResultRetainsObjectStorageAndEffects(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(
+            member,
+            "public interface IRuntime { System.Threading.Tasks.ValueTask<T> InvokeAsync<T>(string name, params object[] args); }",
+            admitsAsync: true
+        );
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var awaitCall = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrCallInstruction>()
+            .Single(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name) == "opaque-call:await");
+        Assert.That(subject.Factory.GetMemberInfo(awaitCall.Member).ReturnType, Is.EqualTo(subject.Factory.ObjectType));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, awaitCall.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(OpaqueMembers(subject, lowering), Does.Contain("async-task").And.Contain("async-fault"));
+    }
+
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => await value;")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => await value.Read();")]
     [TestCase(
         "async System.Threading.Tasks.Task<dynamic> Target(object value) { dynamic command = value; await Commands.Execute(command); return null; } static class Commands { public static System.Threading.Tasks.Task Execute(object input) => System.Threading.Tasks.Task.CompletedTask; }"
     )]
@@ -243,6 +276,12 @@ public sealed class AsyncLoweringTests
     [TestCase("int Target(int x) { return Inner.Next(x).Result; }")]
     [TestCase(
         "async System.Threading.Tasks.Task Target(int x) { await System.Threading.Tasks.Task.CompletedTask; await System.Threading.Tasks.Task.FromResult(x); }"
+    )]
+    [TestCase(
+        "async System.Threading.Tasks.Task<dynamic> Target(object value) => await System.Threading.Tasks.Task.FromResult<dynamic>(value);"
+    )]
+    [TestCase(
+        "async System.Threading.Tasks.Task<dynamic> Target(object value) => await new System.Threading.Tasks.ValueTask<dynamic>(value);"
     )]
     public void DetachedCallsAndCompletedTasksLowerExactly(string member)
     {
@@ -527,6 +566,46 @@ public sealed class AsyncLoweringTests
         }
     }
 
+    [TestCase(
+        "async System.Threading.Tasks.Task<Reply> Target(System.Reflection.MethodInfo method, object handler, object[] args) => await (dynamic)method.Invoke(handler, args);"
+    )]
+    [TestCase(
+        "async System.Threading.Tasks.Task<Reply> Target(System.Reflection.MethodInfo method, object handler, object value) { Reply result = await (dynamic)method.Invoke(handler, new object[] { value }); return result; }"
+    )]
+    public void AwaitingAReflectionResultKeepsInvocationAndAwaitEffects(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, "public sealed class Reply { }", admitsAsync: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var calls = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        var invocation = calls.Single(call =>
+            subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name).Contains("MethodBase.Invoke", StringComparison.Ordinal));
+        var awaited = calls.Single(call =>
+            subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name) == "opaque-call:await");
+        Assert.That(awaited.Arguments.Single().Type, Is.EqualTo(subject.Factory.ObjectType));
+        Assert.That(subject.Factory.GetMemberInfo(awaited.Member).ReturnType, Is.EqualTo(subject.Factory.ObjectType));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, invocation.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, awaited.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(OpaqueMembers(subject, lowering), Does.Contain("dynamic-conversion").And.Contain("async-fault"));
+    }
+
+    [TestCase("async System.Threading.Tasks.Task<object> Target(dynamic value) => await value;", true)]
+    [TestCase("async System.Threading.Tasks.Task<object> Target(object value) => await (dynamic)value;", true)]
+    [TestCase("async System.Threading.Tasks.Task<object> Target(Fake method) => await (dynamic)method.Invoke(null, null);", true)]
+    [TestCase("async System.Threading.Tasks.Task<object> Target(System.Reflection.MethodInfo method) => await (dynamic)method.Invoke(null, null);", false)]
+    public void AReflectionAwaitRequiresTheFrameworkMethodAndOpaqueCalls(string member, bool opaque)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(
+            member,
+            "public sealed class Fake { public object Invoke(object receiver, object[] args) => null; }",
+            admitsAsync: true
+        );
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: opaque).IsExact, Is.False);
+    }
+
     [TestCase("await When((dynamic)input);", true, true)]
     [TestCase("await When((dynamic)input);", false, false)]
     [TestCase("await When((dynamic)input).ConfigureAwait(false);", true, false)]
@@ -705,7 +784,9 @@ public sealed class AsyncLoweringTests
 
     [TestCase("Pooled", "Override")]
     [TestCase("Pooled", "OverrideTask")]
-    public void AsyncMembersWithAnotherBuilderAreNotAdmitted(string type, string name)
+    [TestCase("Pooled", "OverrideTaskResult")]
+    [TestCase("Pooled", "OverrideValueTaskResult")]
+    public void AsyncMembersWithExplicitDefaultBuildersAreAdmitted(string type, string name)
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(name);
@@ -713,8 +794,8 @@ public sealed class AsyncLoweringTests
         using var subject = TypedProgramSubject.Create("int Target() { return 0; }", Helpers);
         var method = subject.Compilation.GetTypeByMetadataName(type)!.GetMembers(name).OfType<IMethodSymbol>().Single();
 
-        Assert.That(TotalLoweringContext.IsAdmittedAsync(method), Is.False);
-        Assert.That(new TotalLoweringContext(new IrFactory(), method) { AdmitsAsync = true }.HasScalarSignature, Is.False);
+        Assert.That(TotalLoweringContext.IsAdmittedAsync(method), Is.True);
+        Assert.That(new TotalLoweringContext(new IrFactory(), method) { AdmitsAsync = true }.HasScalarSignature, Is.True);
     }
 
     [TestCase("return await item.Read();", "Read")]
@@ -750,7 +831,7 @@ public sealed class AsyncLoweringTests
     }
 
     [Test]
-    public void AnUnmodeledReceiverCannotBypassTheCustomBuilderRestriction()
+    public void AnUnmodeledReceiverWithAnExplicitDefaultBuilderRetainsTheCallAndAwait()
     {
         using var subject = TypedProgramSubject.Create(
             "async System.Threading.Tasks.Task<int> Target(Cursor<int> item) => await item.Read();",
@@ -764,7 +845,11 @@ public sealed class AsyncLoweringTests
             admitsAsync: true,
             admitsUnknownCalls: true
         );
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var calls = OpaqueMembers(subject, lowering);
+        Assert.That(calls.Count(static name => name.Contains(".Read", StringComparison.Ordinal)), Is.EqualTo(1));
+        Assert.That(calls.Count(static name => name == "await"), Is.EqualTo(1));
     }
 
     [TestCase("return await Read();")]

@@ -169,6 +169,7 @@ internal sealed partial class TotalLoweringContext
     internal bool AdmitsAnonymousFunction { get; init; }
     internal bool AdmitsDestructor { get; init; }
     internal bool BindsEventAccessorContract { get; set; }
+    internal bool BindsInterfaceDeclarationContract { get; set; }
     internal bool AwaitsAsync { get; set; }
     internal bool DetachesAsync { get; set; }
 
@@ -197,19 +198,15 @@ internal sealed partial class TotalLoweringContext
         // C# always selects AsyncVoidMethodBuilder for async void, even with a method-level override.
         if (method.ReturnsVoid)
         { return allowRootBuilders && HasDefaultAsyncVoidBuilder(method); }
-        if (allowRootBuilders && IsCustomTaskLikeClass(method))
+        if (allowRootBuilders && IsCustomTaskLike(method))
         { return true; }
         return AsyncResultKind(method.ReturnType) != AsyncReturnKind.None &&
-            (!HasMethodBuilder(method) || allowRootBuilders && HasPoolingValueTaskBuilder(method));
+            HasSupportedTaskBuilder(method, allowPooling: allowRootBuilders);
     }
 
-    internal static bool HasPoolingValueTaskBuilder(IMethodSymbol method)
+    internal static bool HasSupportedTaskBuilder(IMethodSymbol method, bool allowPooling = false)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        if (method.MethodKind is not (MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation or MethodKind.LocalFunction or MethodKind.AnonymousFunction) ||
-            method.ReturnType is not INamedTypeSymbol { Name: "ValueTask", TypeKind: TypeKind.Struct, ContainingAssembly: { } core } task ||
-            !SymbolEqualityComparer.Default.Equals(core, core.GetTypeByMetadataName("System.Object")?.ContainingAssembly))
-        { return false; }
         AttributeData? selected = null;
         foreach (var candidate in method.GetAttributes())
         {
@@ -219,14 +216,25 @@ internal sealed partial class TotalLoweringContext
             { return false; }
             selected = candidate;
         }
-        if (selected is not { AttributeClass: { } attribute, ConstructorArguments.Length: 1 } ||
-            selected.ConstructorArguments[0].Value is not INamedTypeSymbol builder)
+        if (selected == null)
+        { return true; }
+        if (method.MethodKind is not (MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation or MethodKind.LocalFunction or MethodKind.AnonymousFunction) ||
+            method.ReturnType is not INamedTypeSymbol { ContainingAssembly: { } core } task ||
+            !IsTaskType(task) || !SymbolEqualityComparer.Default.Equals(core, core.GetTypeByMetadataName("System.Object")?.ContainingAssembly) ||
+            selected is not { AttributeClass: { } attribute, ConstructorArguments.Length: 1 } ||
+            selected.ConstructorArguments[0].Value is not INamedTypeSymbol builder ||
+            !CSharpOperationSemantics.IsFrameworkSymbol(builder.OriginalDefinition) ||
+            task.Arity == 1 && !builder.IsUnboundGenericType)
         { return false; }
+
         const string prefix = "System.Runtime.CompilerServices.";
-        var builderName = prefix + "PoolingAsyncValueTaskMethodBuilder" + (task.Arity == 1 ? "`1" : "");
-        return SymbolEqualityComparer.Default.Equals(attribute, core.GetTypeByMetadataName(prefix + "AsyncMethodBuilderAttribute")) &&
-            SymbolEqualityComparer.Default.Equals(builder.OriginalDefinition, core.GetTypeByMetadataName(builderName)) &&
-            (task.Arity == 0 || builder.IsUnboundGenericType);
+        if (!SymbolEqualityComparer.Default.Equals(attribute, core.GetTypeByMetadataName(prefix + "AsyncMethodBuilderAttribute")))
+        { return false; }
+        var suffix = task.Arity == 1 ? "`1" : "";
+        var defaultName = prefix + "Async" + task.Name + "MethodBuilder" + suffix;
+        return SymbolEqualityComparer.Default.Equals(builder.OriginalDefinition, core.GetTypeByMetadataName(defaultName)) ||
+            allowPooling && task.Name == "ValueTask" &&
+            SymbolEqualityComparer.Default.Equals(builder.OriginalDefinition, core.GetTypeByMetadataName(prefix + "PoolingAsyncValueTaskMethodBuilder" + suffix));
     }
 
     private static bool HasDefaultAsyncVoidBuilder(IMethodSymbol method)
@@ -251,6 +259,11 @@ internal sealed partial class TotalLoweringContext
         return coreBuilder != null &&
             !method.ContainingModule.ReferencedAssemblySymbols.Any(assembly =>
                 assembly.GetTypeByMetadataName(builderName) is { } builder && !SymbolEqualityComparer.Default.Equals(builder, coreBuilder));
+    }
+
+    internal static bool IsStaticLocalAsyncIterator(IMethodSymbol method)
+    {
+        return method is { MethodKind: MethodKind.LocalFunction, IsStatic: true } && IsAsyncIterator(method);
     }
 
     internal static bool IsAsyncIterator(IMethodSymbol method)
@@ -302,7 +315,7 @@ internal sealed partial class TotalLoweringContext
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         if (method.IsAsync && AsyncResultKind(method.ReturnType) is var kind && kind != AsyncReturnKind.None)
         { return kind == AsyncReturnKind.Value ? ((INamedTypeSymbol)method.ReturnType).TypeArguments[0] : null; }
-        if (method.IsAsync && IsCustomTaskLikeClass(method) && method.ReturnType is INamedTypeSymbol task)
+        if (method.IsAsync && IsCustomTaskLike(method) && method.ReturnType is INamedTypeSymbol task)
         { return task.Arity == 0 ? null : task.TypeArguments[0]; }
         return method.ReturnsVoid ? null : method.ReturnType;
     }
@@ -465,6 +478,7 @@ internal sealed partial class TotalLoweringContext
         (Target.IsStatic || AdmitsAnonymousFunction && Target.MethodKind == MethodKind.AnonymousFunction ||
         AdmitsDestructor && Target.MethodKind == MethodKind.Destructor ||
         BindsEventAccessorContract && Target.MethodKind is MethodKind.EventAdd or MethodKind.EventRemove ||
+        BindsInterfaceDeclarationContract ||
         Target.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or
         MethodKind.PropertySet or MethodKind.Constructor or MethodKind.LocalFunction or MethodKind.ExplicitInterfaceImplementation &&
         !Target.IsAbstract) &&
@@ -517,7 +531,7 @@ internal sealed partial class TotalLoweringContext
             parent is ISimpleAssignmentOperation { IsRef: false, Target: IParameterReferenceOperation targetParameter } &&
                 CSharpOperationSemantics.IsJaggedArrayInput(targetParameter.Parameter) ||
             parent is IArgumentOperation { Parameter.RefKind: RefKind.None or RefKind.In or RefKind.RefReadOnlyParameter } ||
-            parent is IPropertyReferenceOperation { Property.MetadataName: "Length" } ||
+            parent is IPropertyReferenceOperation property && CSharpOperationSemantics.IsLength(property) ||
             parent is IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } ||
             parent is IIsNullOperation ||
             parent is IConditionalOperation { IsRef: false } ||
@@ -891,6 +905,27 @@ internal sealed partial class TotalLoweringContext
 
     internal ISymbol? StorageCaptureSymbol(CaptureId capture)
     { return _storageCaptures != null && _storageCaptures.TryGetValue(capture, out var variable) ? variable : null; }
+
+    internal IParameterSymbol? CapturedRefStructReceiver(IOperation? instance)
+    {
+        // A later argument can branch after Roslyn has captured the receiver's address.
+        // Only a single, unscoped root ref slot can be recovered from that capture.
+        if (instance is not IFlowCaptureReferenceOperation { IsInitialization: false, Parent: IInvocationOperation call } capture ||
+            !ReferenceEquals(call.Instance, capture) ||
+            call.TargetMethod is not
+            {
+                MethodKind: MethodKind.Ordinary, IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false
+            } method ||
+            !method.ReturnsVoid && !CSharpOperationSemantics.IsScalar(method.ReturnType) &&
+                !CSharpOperationSemantics.IsReferenceDomain(method.ReturnType) ||
+            method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type.IsRefLikeType ||
+                CSharpOperationSemantics.IsPointerType(p.Type) || p.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
+            StorageCaptureSymbol(capture.Id) is not IParameterSymbol
+                { RefKind: RefKind.Ref, ScopedKind: ScopedKind.None, Type.IsRefLikeType: true } parameter ||
+            !SymbolEqualityComparer.Default.Equals(parameter.Type, method.ContainingType) || !IsWritableRootReference(parameter))
+        { return null; }
+        return parameter;
+    }
 
     private Dictionary<CaptureId, (IOperation Value, bool FromEnd)>? _stringSliceCaptures;
 

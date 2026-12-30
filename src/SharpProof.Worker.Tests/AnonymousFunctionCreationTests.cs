@@ -167,6 +167,23 @@ public sealed class AnonymousFunctionCreationTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
+    [TestCase("start.HasValue ? 1 : 0", false)]
+    [TestCase("n", true)]
+    public async Task AStoredCallbackCanUpdateACapturedNullable(string resultExpression, bool proven)
+    {
+        var result = await ResultAsync(
+            "public sealed class Parser { System.Action<ulong> callback; "
+                + "public Parser FullBox(System.Action<ulong> action) { callback = action; return this; } "
+                + "public void Parse(byte[] data) => callback(data[0]); } "
+                + "public static class C { public static int M(byte[] data, int n) { "
+                + "Contract.Requires(n == 0); Contract.Ensures(Contract.Result<int>() == n); ulong? start = null; "
+                + "new Parser().FullBox(value => { start ??= value; }).Parse(data); "
+                + "return " + resultExpression + "; } }"
+        );
+        Assert.That(result.Outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown), result.Reason.ToString());
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
+    }
+
     [Test]
     public async Task AConstrainedReceiverCallbackPreservesIndependentScalarInputs()
     {
@@ -188,6 +205,26 @@ public sealed class AnonymousFunctionCreationTests
                 + "hook(() => c.Value++); return before; } }"
         );
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("source.Process(2); return cache == null && key == 0 ? 0 : 1;", false)]
+    [TestCase("try { source.Process(1); } catch { return cache == null && key == 0 ? 0 : 1; } return 0;", false)]
+    [TestCase("source.Process(2); return n;", true)]
+    public async Task ADelayedRefCallbackCanChangeTheCapturedCache(string resultExpression, bool proven)
+    {
+        var result = await ResultAsync(
+            "public sealed class Source { System.Action<ulong> callback; "
+                + "public void Register(System.Action<ulong> action) => callback = action; "
+                + "public void Process(ulong value) => callback(value); } "
+                + "public static class C { public static int M(Source source, int n) { "
+                + "Contract.Requires(n == 0); Contract.Ensures(Contract.Result<int>() == n); "
+                + "object cache = null; ulong key = 0; source.Register(value => Update(value, ref cache, ref key)); "
+                + resultExpression + " } "
+                + "static void Update(ulong value, ref object last, ref ulong previous) { "
+                + "last = new object(); previous = value; if (value == 1) throw new System.Exception(); } }"
+        );
+        Assert.That(result.Outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown), result.Reason.ToString());
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
     [Test]

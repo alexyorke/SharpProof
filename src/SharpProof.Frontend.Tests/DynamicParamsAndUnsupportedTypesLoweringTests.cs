@@ -93,6 +93,9 @@ public sealed class DynamicParamsAndUnsupportedTypesLoweringTests
     [TestCase("void Target(JaggedBox b, int[][] rows) { b.AutoRows = rows; }")]
     [TestCase("void Target(JaggedBox b, int n) { b.AutoRows = new int[n][]; }")]
     [TestCase("int[][] Target() => JaggedBox.StaticRows;")]
+    [TestCase("int Target() => JaggedBox.StaticRows.Length;")]
+    [TestCase("long Target() => JaggedBox.StaticRows.LongLength;")]
+    [TestCase("long Target(JaggedBox b) => b.Rows.LongLength;")]
     [TestCase("void Target(int[][] rows) { JaggedBox.StaticRows = rows; }")]
     [TestCase("void Target(int[][] rows, int[][] other) { rows = other; }")]
     [TestCase("void Target(int[][][] cube, int[][] rows) { cube[0] = rows; }")]
@@ -113,6 +116,24 @@ public sealed class DynamicParamsAndUnsupportedTypesLoweringTests
             }
             """;
         using var subject = TypedProgramSubject.Create(member, extra, admitsUnknownCalls: true);
+        var lowered = Lower(subject);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void StaticJaggedTableLengthLowersAfterAnEarlierCall()
+    {
+        const string source = """
+            int Target(System.Collections.Generic.ICollection<string> parts, bool negative)
+            {
+                if (negative) parts.Add("minus");
+                int power = Powers.Length - 1;
+                return power;
+            }
+            static readonly string[][] Powers = { new[] { "one" }, new[] { "two", "three" } };
+            """;
+        using var subject = TypedProgramSubject.Create(source, admitsUnknownCalls: true);
         var lowered = Lower(subject);
 
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());

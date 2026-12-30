@@ -30,6 +30,11 @@ public sealed class InitializedStaticPropertyReadTests
             public static int Custom { get => _custom + Count; set => _custom = value + Count; }
             private static int Touch() { System.Console.WriteLine(); return 1; }
         }
+        public sealed class EagerReader
+        {
+            private static readonly int Token = System.Console.Read();
+            public int Value => Token;
+        }
         public struct EagerStruct
         {
             public static int Count = Touch();
@@ -70,11 +75,27 @@ public sealed class InitializedStaticPropertyReadTests
     [TestCase(
         "public static int M(bool read, int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); if (read) _ = Eager.Count; return x + 1; }"
     )]
+    [TestCase("public static int M(EagerReader reader, bool read) { Contract.Ensures(Contract.Result<int>() == 1); if (read) _ = reader.Value; return 1; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var ignored = Eager.Count; return 3; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); return Eager.Constant; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var ignored = Eager.Computed; return 3; }")]
     [TestCase(
         "public static int M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 3); int before = b.Value; var _ = EagerStruct.Auto; return 3; }"
+    )]
+    [TestCase(
+        """
+        static C() { System.Console.WriteLine(); }
+        public readonly struct Token
+        {
+            public static System.Collections.Generic.IList<Token> None => System.Array.Empty<Token>();
+        }
+        public static int M(string sql)
+        {
+            Contract.Ensures(Contract.Result<int>() == 3);
+            if (string.IsNullOrEmpty(sql)) _ = Token.None;
+            return 3;
+        }
+        """
     )]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var ignored = EagerStruct.Count; return 3; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var ignored = EagerStruct.Computed; return 3; }")]
@@ -108,6 +129,10 @@ public sealed class InitializedStaticPropertyReadTests
     [TestCase("[DoesNotThrow] public static int M(bool read) => read ? Eager.Count : 0;")]
     [TestCase("[EnforcePure] public static int M(bool read) => read ? Eager.Count : 0;")]
     [TestCase("[ZeroAllocations] public static int M(bool read) => read ? Eager.Count : 0;")]
+    [TestCase("public static int M(EagerReader reader, bool read) { Contract.Ensures(Contract.Result<int>() == 1); return read ? reader.Value : 1; }")]
+    [TestCase("[DoesNotThrow] public static int M(EagerReader reader, bool read) => read ? reader.Value : 0;")]
+    [TestCase("[EnforcePure] public static int M(EagerReader reader, bool read) => read ? reader.Value : 0;")]
+    [TestCase("[ZeroAllocations] public static int M(EagerReader reader, bool read) => read ? reader.Value : 0;")]
     [TestCase("[DoesNotThrow] public static int M() => Eager.Count;")]
     [TestCase("[DoesNotThrow] public static int M() => Eager.Constant;")]
     [TestCase("[EnforcePure] public static int M() => Eager.Constant;")]
@@ -131,6 +156,19 @@ public sealed class InitializedStaticPropertyReadTests
     [TestCase("[DoesNotThrow] public static int M(int[] a) => a[0] + EagerStruct.Auto;")]
     [TestCase("[EnforcePure] public static int M(Box b) => b.Value + EagerStruct.Auto;")]
     [TestCase("[ZeroAllocations] public static int M(Box b) => b.Value + EagerStruct.Auto;")]
+    [TestCase(
+        """
+        static C() { System.Console.WriteLine(); }
+        public readonly struct Token
+        {
+            public static System.Collections.Generic.IList<Token> None
+            {
+                get { System.Console.WriteLine(); return System.Array.Empty<Token>(); }
+            }
+        }
+        [EnforcePure] public static object M() => Token.None;
+        """
+    )]
     [TestCase("[DoesNotThrow] public static int M() => EagerStruct.Count;")]
     [TestCase("[EnforcePure] public static int M() => EagerStruct.Count;")]
     [TestCase("[ZeroAllocations] public static int M() => EagerStruct.Count;")]

@@ -52,15 +52,9 @@ internal static class NativeEffectOracleGate
         var document = await OpenSourceCorpusCatalog.LoadAsync(root, cancellationToken).ConfigureAwait(false);
         if (wholeSource != null)
         { document = ExpandToWholeSource(document, wholeSource, cancellationToken); }
-        if (maximumMethods < 0 || maximumMethods > document.Methods.Length)
-        { throw new ArgumentOutOfRangeException(nameof(maximumMethods)); }
+        var selected = SelectMethods(document, maximumMethods);
         var universeSha256 = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(
             Path.Combine(root, "tests/SharpProof.Gates", "Corpus", "oss-methods.json"), cancellationToken).ConfigureAwait(false)));
-        var selected = maximumMethods == 0 || maximumMethods == document.Methods.Length ? document : document with
-        {
-            Methods = [.. document.Methods.OrderBy(method => method.Id, StringComparer.Ordinal)
-                .Take(maximumMethods == 0 ? document.Methods.Length : maximumMethods)]
-        };
         var reports = ImmutableArray.CreateBuilder<NativeEffectOracleReport>();
         var batches = wholeSource == null
             ? [selected]
@@ -93,6 +87,19 @@ internal static class NativeEffectOracleGate
             ReachableSourceBodyCount = reports.Sum(static report => report.ReachableSourceBodyCount),
             ReachableSourceMayDivergeCount = reports.Sum(static report => report.ReachableSourceMayDivergeCount),
             ReachableSourceUnknownEffectCount = reports.Sum(static report => report.ReachableSourceUnknownEffectCount)
+        };
+    }
+
+    internal static OpenSourceCorpusDocument SelectMethods(OpenSourceCorpusDocument document, int maximumMethods)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        if (maximumMethods < 0 || maximumMethods > document.Methods.Length)
+        { throw new ArgumentOutOfRangeException(nameof(maximumMethods)); }
+        if (maximumMethods == 0 || maximumMethods == document.Methods.Length)
+        { return document; }
+        return document with
+        {
+            Methods = [.. document.Methods.OrderBy(method => method.Id, StringComparer.Ordinal).Take(maximumMethods)]
         };
     }
 

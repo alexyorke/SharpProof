@@ -163,6 +163,17 @@ public sealed partial class BlockerCensusTests
         "(lowers exactly)"
     )]
     [TestCase(
+        "public interface ISerializer { System.Collections.Generic.Dictionary<string, dynamic> Dictify(dynamic data, object writer); } " +
+        "public static dynamic M(ISerializer serializer, dynamic data, object writer) => serializer.Dictify(data, writer);",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public interface IReader { object Read(object value); } " +
+        "[SharpProof.Attributes.ContractFor(typeof(IReader))] public static class ReaderContracts { public static object Read(IReader receiver, object value) { SharpProof.Attributes.Contract.Requires(value != null); return value; } } " +
+        "public static object M(IReader reader, dynamic value) => reader.Read(value);",
+        "UnsupportedOperationKind: DynamicInvocation of dynamic"
+    )]
+    [TestCase(
         "public sealed class Handler { private async System.Threading.Tasks.Task When(string item) { } public async System.Threading.Tasks.Task M(object item) { await When((dynamic)item); } }",
         "(lowers exactly)"
     )]
@@ -488,6 +499,9 @@ public sealed partial class BlockerCensusTests
     [TestCase("public static int M(dynamic d) { d.Read(out int n); return n; }", "(lowers exactly)")]
     [TestCase("public static int M(dynamic d, int n) { d.Change(ref n, ref n); return n; }", "(lowers exactly)")]
     [TestCase("public static int M(dynamic d, int[] a, bool flag) { d.Change(ref a[0], flag ? 1 : 2); return a[0]; }", "(lowers exactly)")]
+    [TestCase("public class Box { public Box(object d, ref int n) { } } public static Box M(dynamic d, int n) => new Box(d, ref n);", "(lowers exactly)")]
+    [TestCase("public class Box { public Box(object d, out int n) { n = 1; } } public static int M(dynamic d) { new Box(d, out int n); return n; }", "(lowers exactly)")]
+    [TestCase("public class Box { public int Value; public Box(object d, ref int n) { } } public static Box M(dynamic d, int n) => new Box(d, ref n) { Value = n };", "(lowers exactly)")]
     [TestCase("public static dynamic M(dynamic value) => !value;", "(lowers exactly)")]
     [TestCase("public static dynamic M(dynamic value) => checked(-value);", "(lowers exactly)")]
     [TestCase("public static void M(dynamic value) { }", "(lowers exactly)")]
@@ -1471,7 +1485,7 @@ public sealed partial class BlockerCensusTests
     )]
     [TestCase(
         "public struct S { [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncTaskMethodBuilder))] public async System.Threading.Tasks.Task Run() { } }",
-        "ContractBinding: UnsupportedTarget: async method builder"
+        "(lowers exactly)"
     )]
     [TestCase(
         """
@@ -3553,6 +3567,12 @@ public sealed partial class BlockerCensusTests
         "UnsupportedOperationKind: call source struct instance [type-initializer]"
     )]
     [TestCase(
+        "public readonly record struct Pair(System.Type First, System.Type Second) { public bool ContainsGenericParameters => First.ContainsGenericParameters || Second.ContainsGenericParameters; } "
+            + "public ref struct Plan(object configuration, Map owner) { static readonly object Info = System.Console.Out; public object Build() => Info; } "
+            + "public sealed class Map { public Pair Types; public object M(object config) => Types.ContainsGenericParameters ? null : new Plan(config, this).Build(); }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
         "public static class Cache<T> { static readonly int Seed = System.Console.Read(); public static int Read<U>() => Seed; } public class C { private int _result; public void M() { _result = Cache<int>.Read<string>(); } }",
         "(lowers exactly)"
     )]
@@ -3587,6 +3607,30 @@ public sealed partial class BlockerCensusTests
     [TestCase(
         "public class Other { public static readonly int Seed = System.Console.Read(); } public class Encoder { static readonly int Seed = System.Console.Read(); static int Measure<T>(T value) { int count = 1; return Other.Seed + count; } public class Reader { public int M(int value) => Measure(value); } }",
         "UnsupportedOperationKind: call source class static generic [type-initializer] [same-type]"
+    )]
+    [TestCase(
+        "public class Outer { static readonly int Seed = System.Console.Read(); static int Header(int n) => Seed + n; public class Segment { public static int M(int n) => Header(n); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public class Outer { static readonly int Seed = System.Console.Read(); static int Header(int n) => n + Seed; public class Segment { public static int M(int n) => Header(n) + Header(n); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public class Outer { static readonly int Seed = System.Console.Read(); static int Header(int n) => Seed + n; public class Segment { public static int M(int[] data) => data[0] + Header(1); } }",
+        "UnsupportedOperationKind: call source class static [type-initializer] [same-type]"
+    )]
+    [TestCase(
+        "public class Outer { static readonly int Seed = System.Console.Read(); static int Header(int n) => n == 0 ? 0 : Header(n - 1); public class Segment { public static int M(int n) => Header(n); } }",
+        "UnsupportedOperationKind: call source class static [type-initializer] [same-type]"
+    )]
+    [TestCase(
+        "public static class Outer { static readonly int Seed = System.Console.Read(); static int Header(int n) => Seed + n; extension(int value) { public int M() => Header(value); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class Outer { static readonly int Seed = System.Console.Read(); extension(int value) { public int Header(int n) => Seed + n; public int M() => Header(value, 1); } }",
+        "(lowers exactly)"
     )]
     public void TypeInitializerCallsFollowLeadingConstructorAndAdmissionRules(string source, string expected)
     {

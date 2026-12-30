@@ -17,6 +17,15 @@ public sealed class NativeEffectOracleSelectionTests
     {
         var root = RepositoryLayout.FindRoot();
         var document = await OpenSourceCorpusCatalog.LoadAsync(root, TestContext.CurrentContext.CancellationToken);
+        var selected = NativeEffectOracleGate.SelectMethods(document, maximumMethods);
+        Assert.That(selected.Methods.Select(method => method.Id), Is.EqualTo(document.Methods.Take(maximumMethods).Select(method => method.Id)));
+        if (exhaustive)
+        {
+            // The default run checks this same document in PinnedUniverseIsExhaustivelyComparedWithoutOracleContradictions.
+            Assert.That(selected, Is.SameAs(NativeEffectOracleGate.SelectMethods(document, 0)));
+            return;
+        }
+
         var report = await NativeEffectOracleGate.RunAsync(
             root,
             maximumMethods: maximumMethods,
