@@ -126,13 +126,61 @@ public sealed class DynamicConstructionLoweringTests
         Assert.That(additions, Has.Exactly(2).Items);
     }
 
+    [TestCase("C Target(dynamic d, int n) => new C(d, ref n);", "public C(object x, ref int n) { n++; }", 2)]
+    [TestCase("C Target(dynamic d, int n) => new C(d, ref n) { X = n };", "public C(object x, ref int n) { n++; }", 2)]
+    [TestCase("C Target(dynamic d) => new C(d, out int n) { X = n };", "public C(object x, out int n) { n = 3; }", 2)]
+    [TestCase("C Target(dynamic d) => new C(d, out int _);", "public C(object x, out int n) { n = 3; }", 2)]
+    [TestCase("C Target(dynamic d, int n) => new C(n: ref n, x: d);", "public C(object x, ref int n) { n++; }", 2)]
+    [TestCase("C Target(dynamic d, int n, bool f) => new C(d, ref n, f ? 1 : 2);", "public C(object x, ref int n, int y) { n = y; }", 3)]
+    [TestCase("C Target(dynamic d, int[] a, int i) => new C(d, out a[i++]);", "public C(object x, out int n) { n = 3; }", 2)]
+    [TestCase("C Target(dynamic d, int[] a, bool f) => new C(d, ref a[0], f ? 1 : 2);", "public C(object x, ref int n, int y) { n = y; }", 3)]
+    [TestCase("C Target(dynamic d, int n) => new C(d, ref n, ref n);", "public C(object x, ref int n, ref int y) { n++; y++; }", 3)]
+    public void ConstructionPreservesReferenceArgumentsAndTheDeclaredResultType(string member, string constructor, int argumentCount)
+    {
+        using var subject = TypedProgramSubject.Create(member, "public class C { public int X; " + constructor + " }");
+        var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var instructions = result.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name), Is.EqualTo("opaque-call:dynamic-construction"));
+        Assert.That(subject.Factory.GetMemberInfo(call.Member).ReturnType, Is.EqualTo(subject.Context.Type(subject.Context.Target.ReturnType)));
+        Assert.That(call.Arguments, Has.Length.EqualTo(argumentCount));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(instructions.OfType<IrThrowInstruction>().Select(static t => t.ExceptionKind), Does.Contain(IrExceptionKind.Unknown));
+    }
+
+    [TestCase("ref", "n++;", 4)]
+    [TestCase("ref", "n++; throw new System.InvalidOperationException();", 4)]
+    [TestCase("out", "n = 7;", 7)]
+    [TestCase("out", "n = 7; throw new System.InvalidOperationException();", 7)]
+    public void ConstructorWritesAreVisibleBeforeTheInitializerOrTheCatch(string kind, string body, int expected)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(dynamic d, int n) { try { return new C(d, " + kind + " n) { X = n }.X; } catch (System.InvalidOperationException) { return n; } }",
+            "public class C { public int X; public C(object value, " + kind + " int n) { " + body + " } }");
+        Assert.That(subject.Invoke([new object(), 3]), Is.EqualTo(expected));
+        var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var instructions = result.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        var storage = subject.Context.Parameters[1].Current;
+        var write = instructions.OfType<IrAssignInstruction>().Single(item => item.Target == storage && item.Id.Value > call.Id.Value);
+        var field = instructions.OfType<IrWriteInstruction>().Single(item => item.IsFieldStore);
+        Assert.That(write.Id.Value, Is.LessThan(field.Id.Value));
+        var branch = instructions.OfType<IrBranchInstruction>().First(item => item.Id.Value > call.Id.Value);
+        Assert.That(write.Id.Value, Is.LessThan(branch.Id.Value));
+    }
+
     [TestCase("new C(value)")]
     [TestCase("new C(value) { X = 1 }")]
+    [TestCase("new C(value, ref n)")]
+    [TestCase("new C(value, ref n) { X = 1 }")]
     public void AllConstructorCandidatesMustBeFreeOfUncheckedPreconditions(string expression)
     {
         ArgumentNullException.ThrowIfNull(expression);
         using var subject = TypedProgramSubject.Create(
-            "C Target(dynamic value) => " + expression + "; public class C { public C(object value) { } public C(int value) { } public int X; }");
+            "C Target(dynamic value, int n) => " + expression + "; public class C { public C(object value) { } " +
+            "public C(int value) { } public C(object value, ref int n) { } public int X; }");
         var result = RoslynProgramLowering.LowerCandidate(
             subject.Graph, subject.Context, static _ => false, null, TestContext.CurrentContext.CancellationToken, null, opaqueCalls: true);
         Assert.That(result.IsExact, Is.False);
@@ -151,8 +199,9 @@ public sealed class DynamicConstructionLoweringTests
 
     [TestCase("Template Target(dynamic data) => new Template(null, data);", false)]
     [TestCase("C Target(dynamic d) => new C(d) { X = 1 }; public class C { public C(object d) { } public int X; }", false)]
-    [TestCase("C Target(dynamic d, int i) => new C(d, ref i); public class C { public C(object d, ref int i) { } }", true)]
-    [TestCase("C Target(dynamic d, int i) => new C(d, ref i) { X = 1 }; public class C { public C(object d, ref int i) { } public int X; }", true)]
+    [TestCase("C Target(dynamic d, int i) => new C(d, ref i); public class C { public C(object d, ref int i) { } }", false)]
+    [TestCase("C Target(dynamic d, int[] a) { ref int x = ref a[0]; return new C(d, ref x); } public class C { public C(object d, ref int x) { } }", true)]
+    [TestCase("C Target(dynamic d, int i) { System.Action f = () => i++; return new C(d, out i); } public class C { public C(object d, out int x) { x = 1; } }", true)]
     public void RejectedConstructionDoesNotSkipOutputWritesOrUnsupportedArguments(string member, bool opaque)
     {
         ArgumentNullException.ThrowIfNull(member);
