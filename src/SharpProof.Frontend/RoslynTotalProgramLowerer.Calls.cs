@@ -1703,7 +1703,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                 !_context.Target.ReturnsByRef && !_context.Target.ReturnsByRefReadonly);
         var leadingBeforeFieldInitCall = constructedReceiver == null &&
             (method.MethodKind == MethodKind.Ordinary && (awaited ? ReferenceEquals(invocation, _leadingAwaitedCall)
-                : !detached && (_expressions.IsLeadingInitialization(invocation) || ReferenceEquals(invocation, _leadingReceiverCall?.Call) ||
+                : !detached && (_expressions.IsLeadingInitialization(invocation) ||
+                    ReferenceEquals(invocation, _leadingVirtualArgumentCall) || ReferenceEquals(invocation, _leadingReceiverCall?.Call) ||
                     instance is IObjectCreationOperation temporary && CanInitializeTemporaryStruct(temporary))) ||
                 unexpanded && ReferenceEquals(invocation, _leadingRefCall) && OutsideProtectedRegions()) &&
             _calls?.MayRunLeadingCallInitializer(method.ContainingType) == true &&
