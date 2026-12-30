@@ -81,17 +81,26 @@ jobs:
               oracle_gates="FullyQualifiedName~.NativeEffectOracleGateTests.|FullyQualifiedName~.NativeEffectOracleSelectionTests."
               other_gates="FullyQualifiedName!~.CorpusSnapshotWorkflowTests.SnapshotUpdateReproducesTheReviewedCanonicalSnapshot&FullyQualifiedName!~.NativeEffectOracleGateTests.&FullyQualifiedName!~.NativeEffectOracleSelectionTests."
 
+              run_tests() {
+                local project=$1
+                shift
+                dotnet test "$project" -c Release --no-build \
+                  --results-directory /workspace/artifacts/test-results \
+                  --logger "trx;LogFileName=${project##*/}.trx" \
+                  "$@" -- RunConfiguration.TreatNoTestsAsError=true
+              }
+
               run_gates() {
                 dotnet build src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release -f netstandard2.0 $build_flags
                 dotnet build tests/SharpProof.Gates.Tests -c Release $build_flags
-                dotnet test tests/SharpProof.Gates.Tests -c Release --no-build --filter "$1" -- RunConfiguration.TreatNoTestsAsError=true
+                run_tests tests/SharpProof.Gates.Tests --filter "$1"
               }
 
               case "$LANE" in
                 core-tests)
                   dotnet build SharpProof.slnx -c Release $build_flags
                   # One of these tests waits 30 seconds for a timeout, so run them alongside the rest.
-                  dotnet test src/SharpProof.Tool.Tests -c Release --no-build -- RunConfiguration.TreatNoTestsAsError=true &
+                  run_tests src/SharpProof.Tool.Tests &
                   tool_tests=$!
                   for proj in \
                     src/SharpProof.Attributes.Tests \
@@ -105,20 +114,20 @@ jobs:
                     src/SharpProof.Smt.Tests \
                     src/SharpProof.DeveloperExperience.Tests \
                     tests/SharpProof.Testing.Tests; do
-                    dotnet test "$proj" -c Release --no-build -- RunConfiguration.TreatNoTestsAsError=true
+                    run_tests "$proj"
                   done
                   wait "$tool_tests"
                   ;;
                 worker-tests)
                   dotnet build src/SharpProof.Worker.Tests -c Release $build_flags
-                  dotnet test src/SharpProof.Worker.Tests -c Release --no-build -- RunConfiguration.TreatNoTestsAsError=true
+                  run_tests src/SharpProof.Worker.Tests
                   ;;
                 gates-tests)
                   run_gates "$other_gates"
                   ;;
                 fuzz-and-gates-tests)
                   dotnet build tests/SharpProof.Fuzz.Tests -c Release $build_flags
-                  dotnet test tests/SharpProof.Fuzz.Tests -c Release --no-build --filter "FullyQualifiedName!~FuzzConsoleCancellationTests" -- RunConfiguration.TreatNoTestsAsError=true
+                  run_tests tests/SharpProof.Fuzz.Tests --filter "FullyQualifiedName!~FuzzConsoleCancellationTests"
                   run_gates "$snapshot_update"
                   ;;
                 package-tests-*)
@@ -175,9 +184,7 @@ jobs:
                   esac
                   SHARPPROOF_PACKAGE_SOURCE="$pkg_dir" \
                   SHARPPROOF_CI_LINUX_ONLY_FEED=1 \
-                    dotnet test src/SharpProof.Package.IntegrationTests -c Release --no-build \
-                      --blame-hang-timeout 3m \
-                      --filter "$pkg_filter" -- RunConfiguration.TreatNoTestsAsError=true
+                    run_tests src/SharpProof.Package.IntegrationTests --blame-hang-timeout 3m --filter "$pkg_filter"
                   if [ "$LANE" = "package-tests-layout" ]; then
                     run_gates "$oracle_gates"
                   fi
@@ -198,7 +205,25 @@ jobs:
             -v "${{ runner.temp }}/nuget-cache:/home/sharpproof/.nuget/packages" \
             -e SHARPPROOF_FUZZ_CONSOLE_ISOLATED=1 \
             sharpproof-ci \
-            dotnet test tests/SharpProof.Fuzz.Tests -c Release --no-build --filter "FullyQualifiedName~FuzzConsoleCancellationTests" -- RunConfiguration.TreatNoTestsAsError=true
+            dotnet test tests/SharpProof.Fuzz.Tests -c Release --no-build \
+              --results-directory /workspace/artifacts/test-results \
+              --logger "trx;LogFileName=FuzzConsoleCancellationTests.trx" \
+              --filter "FullyQualifiedName~FuzzConsoleCancellationTests" -- RunConfiguration.TreatNoTestsAsError=true
+      - name: Summarize test timings
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          python3 eng/scripts/summarize-test-timings.py artifacts/test-results "${{ matrix.lane }}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-${{ matrix.lane }}-${{ github.run_attempt }}
+          path: artifacts/test-results/*.trx
+          retention-days: 7
+          if-no-files-found: warn
 
   build-and-test:
     needs: [test]
