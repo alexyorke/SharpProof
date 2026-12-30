@@ -1957,7 +1957,7 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("System.Collections.ArrayList data, int[][] k", "n += k.Length;")]
     [TestCase("object[] data, int[][] k", "n += k.Length;")]
-    [TestCase("string[,] data, string k", "n += k.Length;")]
+    [TestCase("object[,] data, int[][] k", "n += k.Length;")]
     public void AForEachCastThatCanFailKeepsItsRefusal(string loop, string body)
     {
         ArgumentNullException.ThrowIfNull(loop);

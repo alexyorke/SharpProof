@@ -360,7 +360,7 @@ internal sealed partial class TotalLoweringContext
         if (ExtensionReceiver(Target) is not { } receiver || OwnsParameter(receiver))
         { return; }
         var ordinal = Parameters.Length;
-        var type = _types.GetTypeId(receiver.Type);
+        var type = Type(receiver.Type);
         Parameters = Parameters.Add(new TotalParameterBinding(receiver, Factory.CreateVariable(EntryName(ordinal), type),
             Factory.CreateVariable(CurrentName(ordinal), type), Factory.CreateVariable(OldName(ordinal), type)));
     }
@@ -498,8 +498,14 @@ internal sealed partial class TotalLoweringContext
         if (operation is IFlowCaptureReferenceOperation || parent is IFlowCaptureOperation ||
             parent is ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation target } &&
                 (CSharpOperationSemantics.IsNestedVectorLocal(target.Local) || CSharpOperationSemantics.IsMixedArrayLocal(target.Local)) ||
-            parent is ISimpleAssignmentOperation { IsRef: false, Target: IFieldReferenceOperation fieldTarget } &&
-                CSharpOperationSemantics.IsNestedVectorField(fieldTarget.Field) ||
+            parent is ISimpleAssignmentOperation { IsRef: false, Target: IFieldReferenceOperation targetField } &&
+                CSharpOperationSemantics.IsNestedVector(targetField.Type) ||
+            parent is ISimpleAssignmentOperation { IsRef: false, Target: IPropertyReferenceOperation targetProperty } &&
+                CSharpOperationSemantics.IsNestedVector(targetProperty.Type) ||
+            parent is ISimpleAssignmentOperation { IsRef: false, Target: IArrayElementReferenceOperation targetElement } &&
+                CSharpOperationSemantics.IsNestedVector(targetElement.Type) ||
+            parent is ISimpleAssignmentOperation { IsRef: false, Target: IParameterReferenceOperation targetParameter } &&
+                CSharpOperationSemantics.IsJaggedArrayInput(targetParameter.Parameter) ||
             parent is IArgumentOperation { Parameter.RefKind: RefKind.None } ||
             parent is IPropertyReferenceOperation { Property.MetadataName: "Length" } ||
             parent is IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } ||
