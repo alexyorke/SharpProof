@@ -600,7 +600,7 @@ internal static partial class CSharpOperationSemantics
     {
         return field is { IsStatic: false, IsConst: false, IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None } &&
             HasUnmodeledContents(field.ContainingType) &&
-            (IsValueDomain(field.Type) || field.Type.TypeKind == TypeKind.Dynamic || IsNestedVector(field.Type));
+            (IsValueDomainOrDynamic(field.Type) || IsNestedVector(field.Type));
     }
 
     internal static bool HasUnmodeledContents(ITypeSymbol type)
