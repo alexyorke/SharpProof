@@ -71,7 +71,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 }
                 return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
             case ILocalReferenceOperation local:
-                return local.Local.RefKind != RefKind.None && _boundAliases != null && _boundAliases.ContainsKey(local.Local)
+                return local.Local.RefKind != RefKind.None && ElementAliasLocals.TryGetValue(local.Local, out var alias) &&
+                    alias.TargetOf(local) is { } target && _boundAliases?.Contains(target) == true
                     ? new(_factory.Boolean(true), block, FrontendSubsetClassification.Exact)
                     : Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
             default:
@@ -139,7 +140,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var compilation = _context.Compilation ?? access.SemanticModel?.Compilation;
         if (!AllowOpaqueCalls || access.Indices.Length != 1 ||
             access.ArrayReference.Type is not IArrayTypeSymbol { IsSZArray: true } arrayType ||
-            !CSharpOperationSemantics.IsValueDomain(arrayType.ElementType) ||
+            !CSharpOperationSemantics.IsAdmittedReferenceReturnType(arrayType.ElementType) ||
             !CSharpOperationSemantics.IsBoundFrameworkType(access.Indices[0].Type, "System.Index", compilation))
         { return null; }
         var receiver = LowerBodyValue(access.ArrayReference, block, depth + 1);

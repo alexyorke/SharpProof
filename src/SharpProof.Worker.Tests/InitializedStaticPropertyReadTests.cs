@@ -64,6 +64,12 @@ public sealed class InitializedStaticPropertyReadTests
     [TestCase(
         "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Loud.Count >= 0 ? x + 1 : x + 1; }"
     )]
+    [TestCase(
+        "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Eager.Count >= 0 ? x + 1 : x + 1; }"
+    )]
+    [TestCase(
+        "public static int M(bool read, int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); if (read) _ = Eager.Count; return x + 1; }"
+    )]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var ignored = Eager.Count; return 3; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); return Eager.Constant; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var ignored = Eager.Computed; return 3; }")]
@@ -93,8 +99,12 @@ public sealed class InitializedStaticPropertyReadTests
         "public static int M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); int before = b.Value; var _ = Loud.Count; return before == b.Value ? 1 : 0; }"
     )]
     [TestCase(
-        "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Eager.Count >= 0 ? x + 1 : x + 1; }"
+        "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Eager.Count >= 0 ? x + 1 : x; }"
     )]
+    [TestCase("public static int M(bool read) { Contract.Ensures(Contract.Result<int>() == 1); return read ? Eager.Count : 1; }")]
+    [TestCase("[DoesNotThrow] public static int M(bool read) => read ? Eager.Count : 0;")]
+    [TestCase("[EnforcePure] public static int M(bool read) => read ? Eager.Count : 0;")]
+    [TestCase("[ZeroAllocations] public static int M(bool read) => read ? Eager.Count : 0;")]
     [TestCase("[DoesNotThrow] public static int M() => Eager.Count;")]
     [TestCase("[DoesNotThrow] public static int M() => Eager.Constant;")]
     [TestCase("[EnforcePure] public static int M() => Eager.Constant;")]

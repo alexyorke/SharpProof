@@ -93,6 +93,12 @@ public sealed class RefOutSourceCalleeTests
     [TestCase("[DoesNotThrow] public static ref readonly object M(object[] a, int i) { Contract.Requires(a != null && i >= 0 && i < a.Length); return ref a[i]; }")]
     [TestCase("public sealed class Box { public int F; } [DoesNotThrow] public static ref int M(Box b) { Contract.Requires(b != null); return ref b.F; }")]
     [TestCase("[ZeroAllocations] public static ref int M() => ref System.Runtime.CompilerServices.Unsafe.NullRef<int>();")]
+    [TestCase("[EnforcePure] public static ref dynamic M(ref dynamic x) => ref x;")]
+    [TestCase("[EnforcePure] public static ref int[][] M(ref int[][] x) => ref x;")]
+    [TestCase("[EnforcePure] public static ref dynamic M(ref dynamic x) => ref Helper(ref x); static ref dynamic Helper(ref dynamic x) => ref x;")]
+    [TestCase("[EnforcePure] public static ref int[][] M(ref int[][] x, ref int[][] y) { ref int[][] r = ref x; r = ref y; return ref r; }")]
+    [TestCase("[DoesNotThrow] public static ref readonly dynamic M(dynamic[] a, int i) { Contract.Requires(a != null && i >= 0 && i < a.Length); return ref a[i]; }")]
+    [TestCase("[DoesNotThrow] public static ref int[][] M(int[][][] a, int i) { Contract.Requires(a != null && i >= 0 && i < a.Length); return ref a[i]; }")]
     public async Task FieldAddressEffectsAreVerifiedWithoutAPointeeValue(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -118,6 +124,10 @@ public sealed class RefOutSourceCalleeTests
         "private static int F; [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] [EnforcePure] public static ref readonly int M() => ref F;"
     )]
     [TestCase("[DoesNotThrow] public static ref int M(int[] a, int i) => ref a[i];")]
+    [TestCase("[DoesNotThrow] public static ref int[][] M(int[][][] a, int i) => ref a[i];")]
+    [TestCase("[EnforcePure] public static ref dynamic M(ref dynamic x) { x = null; return ref x; }")]
+    [TestCase("[EnforcePure] public static ref dynamic M(ref dynamic x) => ref Helper(ref x); static ref dynamic Helper(ref dynamic x) { x = null; return ref x; }")]
+    [TestCase("[EnforcePure] public static ref int[][] M(ref int[][] x, int[][] other) { x = other; return ref x; }")]
     [TestCase("public sealed class Box { public int F; } [DoesNotThrow] public static ref int M(Box b) => ref b.F;")]
     [TestCase("public sealed class Box { public int F; } [DoesNotThrow] public static ref int M(bool c, Box x, Box y) => ref (c ? x : y).F;")]
     public async Task ReferenceReturnEffectViolationsAreRefuted(string member)
@@ -140,6 +150,7 @@ public sealed class RefOutSourceCalleeTests
     }
 
     [TestCase("private static int F; public static ref readonly int M() { Contract.Ensures(Contract.Result<int>() == 0); return ref F; }")]
+    [TestCase("public static ref int[][] M(ref int[][] x) { Contract.Ensures(Contract.Result<int[][]>() == null); return ref x; }")]
     [TestCase("private static int F; static C() { F++; } [EnforcePure] public static ref readonly int M() => ref F;")]
     [TestCase(
         "private static int F; static C() { throw new System.InvalidOperationException(); } [DoesNotThrow] public static ref readonly int M() => ref F;"

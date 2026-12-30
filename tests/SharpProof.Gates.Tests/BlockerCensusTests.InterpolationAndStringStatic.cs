@@ -99,7 +99,7 @@ public sealed partial class BlockerCensusTests
     )]
     [TestCase(
         "public static class C { public static string M(string a, string b, bool f) => a + $\"{a}:{(f ? a : b)}:{b}\"; }",
-        "UnsupportedControlFlow: binary Add on System_String"
+        "(lowers exactly)"
     )]
     public void InterpolationControlFlowAndStaticStringSpanCasesLowerInCensus(string source, string expected)
     {
