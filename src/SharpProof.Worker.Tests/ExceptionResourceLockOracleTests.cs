@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using NUnit.Framework;
 
@@ -16,7 +17,7 @@ public sealed class ExceptionResourceLockOracleTests
     {
         var core = typeof(Exception).Assembly;
 
-        Assert.That(core.ManifestModule.ModuleVersionId, Is.EqualTo(new Guid("dfa0074b-07cb-47a4-91f7-a52720081e9c")));
+        Assert.That(core.ManifestModule.ModuleVersionId, Is.EqualTo(AuditedCoreLibrary()));
 
         var resources = core.GetType("System.SR", throwOnError: true)!;
         const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
@@ -102,7 +103,7 @@ public sealed class ExceptionResourceLockOracleTests
 
         Assert.That(
             typeof(Exception).Assembly.ManifestModule.ModuleVersionId,
-            Is.EqualTo(new Guid("dfa0074b-07cb-47a4-91f7-a52720081e9c"))
+            Is.EqualTo(AuditedCoreLibrary())
         );
 
         var audited = typeof(InvalidOperationException);
@@ -122,6 +123,24 @@ public sealed class ExceptionResourceLockOracleTests
         Assert.That(
             Normalize(Body(resources.GetProperty("Arg_" + type.Name, flags)!.GetMethod!), type),
             Is.EqualTo(AuditedResourcePropertyBody)
+        );
+    }
+
+    private static Guid AuditedCoreLibrary()
+    {
+        var system = OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsMacOS() ? "osx" : "linux";
+        return new Guid(
+            (system + "-" + RuntimeInformation.ProcessArchitecture) switch
+            {
+                "linux-X64" => "dfa0074b-07cb-47a4-91f7-a52720081e9c",
+                "linux-Arm64" => "620a541f-925e-43d1-a9c4-5d225f3a1070",
+                "win-X64" => "651addfe-f486-4f40-a2e3-38faa7690d44",
+                "win-Arm64" => "e97534c8-56e5-4649-9299-3c8a872e314c",
+                "win-X86" => "609a7b8b-47ef-4f20-82be-13cce2e6d48a",
+                "osx-X64" => "03716c0f-94dc-4796-b8ed-c36a22a93d29",
+                "osx-Arm64" => "fe189551-a2e0-4237-8534-190f99ac8d8c",
+                var other => throw new PlatformNotSupportedException(other),
+            }
         );
     }
 
