@@ -1744,8 +1744,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return null; }
         if (unexpanded && dispatchedReferences)
         {
-            var sameType = !_context.UncheckedTypeInitialization &&
-                SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, method.ContainingType);
+            var sameType = TotalSourceCallSession.IsCallerContainingType(
+                _context.UncheckedTypeInitialization, _context.Target.ContainingType, method);
             if (!sameType && method.ContainingType.TypeKind is not (TypeKind.Interface or TypeKind.Delegate) &&
                 !_calls!.HasNoTypeInitialization(method.ContainingType))
             {
