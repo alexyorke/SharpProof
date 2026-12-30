@@ -145,15 +145,25 @@ internal static class QuotedLambdaBody
             // an independent body can read it. Quoting a value never reads it.
             IParameterReferenceOperation { Parameter.RefKind: RefKind.None } reference => InScope(reference.Parameter, function),
             ILocalReferenceOperation { Local.RefKind: RefKind.None } local => InScope(local.Local, function),
+            // Bind the object at invocation and read the member from its current
+            // storage. The field or property still has to pass its own checks.
+            IInstanceReferenceOperation
+            {
+                ReferenceKind: InstanceReferenceKind.ContainingTypeInstance,
+                Type.TypeKind: TypeKind.Class,
+                Parent: IFieldReferenceOperation or IPropertyReferenceOperation
+            } instance => instance.Syntax is not BaseExpressionSyntax,
             IFieldReferenceOperation { Instance: not null, Field.IsStatic: false } field =>
-                CSharpOperationSemantics.IsSupportedFieldRead(field.Field),
+                CSharpOperationSemantics.IsSupportedFieldRead(field.Field) ||
+                CSharpOperationSemantics.UnmodeledStructReadReceiver(field) != null,
             IFieldReferenceOperation { Instance: null, Field.IsStatic: true } staticField =>
                 staticField.Field.HasConstantValue ||
                 staticField.Field.Locations.Any(static location => location.IsInMetadata) &&
                     CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(staticField.Field),
             IPropertyReferenceOperation { Instance: not null, Property.IsStatic: false } property =>
                 property.Arguments.IsEmpty && (CSharpOperationSemantics.GetterField(property.Property) != null ||
-                    CSharpOperationSemantics.IsLength(property) || property.Property.ContainingType.IsAnonymousType) ||
+                    CSharpOperationSemantics.IsLength(property) || property.Property.ContainingType.IsAnonymousType ||
+                    CSharpOperationSemantics.UnmodeledStructReadReceiver(property) != null) ||
                 property.Property.GetMethod is { RefKind: RefKind.None } getter &&
                     getter.Locations.Any(static location => location.IsInMetadata),
             IPropertyReferenceOperation { Instance: null, Property.IsStatic: true, Arguments.IsEmpty: true } staticProperty =>
@@ -166,6 +176,11 @@ internal static class QuotedLambdaBody
                 method.Locations.Any(static location => location.IsInMetadata) || includeSourceBody(method),
             IObjectOrCollectionInitializerOperation { Parent: IObjectCreationOperation } => true,
             ISimpleAssignmentOperation { IsRef: false, Parent: IAnonymousObjectCreationOperation or IObjectOrCollectionInitializerOperation } => true,
+            IInvocationOperation
+            {
+                Instance: not null,
+                TargetMethod: { MethodKind: MethodKind.DelegateInvoke, ContainingType.TypeKind: TypeKind.Delegate, RefKind: RefKind.None } invoke
+            } => invoke.Parameters.All(static parameter => parameter.RefKind == RefKind.None && SupportedType(parameter.Type)),
             IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver } => true,
             IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } instance =>
                 function.MethodKind == MethodKind.Ordinary && !function.IsStatic ||

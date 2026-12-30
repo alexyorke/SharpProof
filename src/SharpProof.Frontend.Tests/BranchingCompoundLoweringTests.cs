@@ -105,7 +105,7 @@ public sealed class BranchingCompoundLoweringTests
 
     [TestCase("void Target(System.Action h) { handler += h; } static System.Action handler;")]
     [TestCase("void Target(Box b, System.Action h) { b.Handler += h; }")]
-    [TestCase("void Target(Box b, System.Action h) { b.Other += (System.Action)((dynamic)h).GetHandler(ref h); }")]
+    [TestCase("void Target(Box b, System.Action h) { ref System.Action x = ref b.Other; b.Other += (System.Action)((dynamic)h).GetHandler(ref x); }")]
     public void UnsupportedDelegateTargetsAndArgumentsStayRefused(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -225,8 +225,7 @@ public sealed class BranchingCompoundLoweringTests
         Assert.That(subject.Execute(lowering, [1, 0]).Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
     }
 
-    [TestCase("void Target(object x, bool h) { ((byte[])((dynamic)x).Read(ref x))[0] |= h ? (byte)4 : (byte)8; }")]
-    [TestCase("void Target(byte[] a, bool h) { a[(int)((dynamic)a).Read(ref a)] |= h ? (byte)4 : (byte)8; }")]
+    [TestCase("void Target(byte[] a, bool h) { ref byte x = ref a[0]; a[(int)((dynamic)a).Read(ref x)] |= h ? (byte)4 : (byte)8; }")]
     public void BranchingByteArrayUpdateRejectsUnsupportedLocation(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

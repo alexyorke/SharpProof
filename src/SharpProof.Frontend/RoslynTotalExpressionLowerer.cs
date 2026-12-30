@@ -35,7 +35,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     }
     internal IFieldSymbol? UnorderedInitializerReceiver { get; set; }
     private INamedTypeSymbol? _initializedAtEntry;
-    internal INamedTypeSymbol? InitializedAtEntry => _initializedAtEntry;
+    internal INamedTypeSymbol? InitializedAtEntry
+    {
+        get => _initializedAtEntry;
+        set => _initializedAtEntry = value;
+    }
     private IrTerm? _implicitReceiver;
     internal bool AdmitsArrayWidening { get; init; } = true;
 
@@ -2917,7 +2921,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     internal void PlanDeferredInitialization(IOperation read, INamedTypeSymbol owner, HashSet<IOperation> observations, IrBlockId entry)
     {
-        if (!IsValueUse(read) || IsInitializedOwnType(owner) || TypeInitializationFree?.Invoke(owner) == true ||
+        if (!IsValueUse(read) || IsInitializedOwnType(owner) || FieldInitializationFree(read, owner) ||
             Calls?.TryTakeLeadingInitializer(owner) is not { } initializer)
         { return; }
         var ready = _context.Temporary(_factory.BooleanType);
@@ -2966,7 +2970,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         IrBlockId block, int depth)
     {
         var owner = field.ContainingType;
-        if (TypeInitializationFree?.Invoke(owner) == true || IsInitializedOwnType(owner))
+        if (FieldInitializationFree(operation, owner) || IsInitializedOwnType(owner))
         { return FieldRead(operation, field, null, block, depth); }
         if (operation is IPropertyReferenceOperation { Property: var property } && !CanReadInitializedProperty(property))
         { return null; }
@@ -2983,6 +2987,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return null; }
         var initialized = EmitOpaqueCall(operation, initializer, [], block, null, IrOpaqueCallEffects.All);
         return FieldRead(operation, field, null, initialized.Continuation, depth);
+    }
+
+    private bool FieldInitializationFree(IOperation operation, INamedTypeSymbol owner)
+    {
+        return TypeInitializationFree?.Invoke(owner) == true ||
+            operation is IFieldReferenceOperation && Calls?.HasNoNestedFieldInitialization(owner) == true;
     }
 
     private TotalBodyValue? InitializedStaticRead(IOperation operation, IrBlockId block)

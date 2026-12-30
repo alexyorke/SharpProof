@@ -23,8 +23,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
         if (LowerCompletedAwait(operation, awaited, block, depth) is { } completed)
         { return completed; }
+        // A custom task's GetResult can differ from the type passed to its builder's
+        // SetResult. Lower the invocation and await separately using the actual await type.
         if (awaited is IInvocationOperation call && (call.TargetMethod.PartialImplementationPart ?? call.TargetMethod) is { IsAsync: true } target &&
-            !target.DeclaringSyntaxReferences.IsEmpty)
+            !target.DeclaringSyntaxReferences.IsEmpty && !TotalLoweringContext.IsCustomTaskLikeClass(target))
         {
             var inlined = AwaitedSourceCall?.Invoke(call, block, depth);
             if (inlined != null || !(call.TargetMethod.IsVirtual || call.TargetMethod.IsOverride))
@@ -133,7 +135,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return EmitUnknownRuntimeCall(operation, receiver == null ? [argument] : [receiver, argument], result, block, boundary);
     }
 
-    private TotalBodyValue EmitUnknownRuntimeCall(IOperation operation, ImmutableArray<IrTerm> arguments, ITypeSymbol? result, IrBlockId block, string boundary)
+    private TotalBodyValue EmitUnknownRuntimeCall(IOperation operation, ImmutableArray<IrTerm> arguments, ITypeSymbol? result,
+        IrBlockId block, string boundary, ImmutableArray<(int Ordinal, IrVarId? Local)> exposedOutputs = default)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var site = _context.Site(operation);
@@ -141,6 +144,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var member = _factory.GetOrCreateMemberSnapshot(_factory.CreateIdentity(), _factory.ObjectType,
             IrOpaqueCallSite.MemberName(boundary), resultType, true, [.. arguments.Select(static argument => argument.Type)]);
         _builder!.CallSnapshot(block, _context.OpaqueCallSite(operation, IrOpaqueCallEffects.All, boundary), null, member, null, arguments);
+        // A dynamic callee can assign a reference argument before throwing.
+        if (!exposedOutputs.IsDefaultOrEmpty)
+        { ForgetOutputs(operation, block, exposedOutputs); }
         var throws = _context.Temporary(_factory.BooleanType);
         _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, throws);
         IrTerm value = _factory.Boolean(false);
