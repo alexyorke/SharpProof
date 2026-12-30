@@ -1315,6 +1315,10 @@ internal sealed partial class RoslynTotalProgramLowerer
             // relative order of different parts unspecified. Allow multiple
             // parts when at most one part has non-constant/non-default initializers,
             // since pure constant/default stores to distinct fields commute.
+            // Mixing an effectful part with pure parts is only admitted for a
+            // root class constructor, preserving the effectful part's order.
+            // Multiple pure parts are admitted in a root inventory of any
+            // type kind; construction-site harvests keep the single-part rule.
             if (type.DeclaringSyntaxReferences.Length == 1)
             {
                 if (type.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax single ||
@@ -1344,17 +1348,17 @@ internal sealed partial class RoslynTotalProgramLowerer
                 }
                 if (part == null)
                 { continue; }
-                if (!allowRootInventory || type.TypeKind != TypeKind.Class)
+                if (partEffectful)
                 {
                     if (effectfulPart != null)
                     { throw new ConstructionInitializerHarvestRejectedException(); }
                     effectfulPart = part;
                 }
-                else if (partEffectful)
+                else if (!allowRootInventory && (effectfulPart != null || pureParts != null))
                 {
-                    if (effectfulPart != null)
-                    { throw new ConstructionInitializerHarvestRejectedException(); }
-                    effectfulPart = part;
+                    // Outside a root inventory a second part cannot be proven
+                    // to run after the first, so keep the single-part rule.
+                    throw new ConstructionInitializerHarvestRejectedException();
                 }
                 else
                 {
@@ -1362,6 +1366,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                     pureParts.AddRange(part);
                 }
             }
+            if (effectfulPart != null && pureParts != null && (!allowRootInventory || type.TypeKind != TypeKind.Class))
+            { throw new ConstructionInitializerHarvestRejectedException(); }
             if (effectfulPart != null)
             {
                 foreach (var candidate in effectfulPart)
