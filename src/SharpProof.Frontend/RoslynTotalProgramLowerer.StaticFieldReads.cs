@@ -64,6 +64,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return; }
 
         HashSet<IOperation>? observations = null;
+        var valuePrefix = false;
         for (var i = 0; i <= first.Operations.Length; i++)
         {
             SpendRegion();
@@ -82,6 +83,23 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (IsEntryInput(operation))
             { continue; }
 
+            if (operation is IObjectCreationOperation { Type: { TypeKind: TypeKind.Struct, IsReadOnly: true } } creation &&
+                (observations == null || valuePrefix))
+            {
+                var preceding = observations ?? [];
+                if (i == first.Operations.Length)
+                {
+                    PlanValueArguments(creation, preceding, entry);
+                    return;
+                }
+                if (!IsValuePrefix(creation, preceding, 0))
+                { return; }
+                observations = preceding;
+                valuePrefix = true;
+                continue;
+            }
+            if (valuePrefix)
+            { return; }
             // A following argument can trigger initialization before the first
             // property read. Keep argument evaluation in source order.
             if (observations == null && operation is IInvocationOperation { Instance: null, TargetMethod.IsStatic: true } call)
@@ -111,6 +129,99 @@ internal sealed partial class RoslynTotalProgramLowerer
             { _expressions.PlanFieldInitialization(read, observations, entry); }
             break;
         }
+    }
+
+    private IInvocationOperation? _valuePrefixHelper;
+
+    private void PlanValueArguments(IObjectCreationOperation creation, HashSet<IOperation> observations, IrBlockId entry)
+    {
+        foreach (var argument in creation.Arguments)
+        {
+            if (argument.Parameter?.RefKind != RefKind.None || !argument.InConversion.IsIdentity)
+            { return; }
+            if (argument.Value is IPropertyReferenceOperation
+                {
+                    Property: { IsStatic: true, ContainingType.TypeKind: TypeKind.Class },
+                    Arguments.IsEmpty: true
+                } property && property != _expressions.LeadingInitialization)
+            {
+                _expressions.PlanFieldInitialization(property, observations, entry, _valuePrefixHelper);
+                return;
+            }
+            if (!IsValuePrefix(argument.Value, observations, 0))
+            { return; }
+        }
+    }
+
+    private bool IsValuePrefix(IOperation value, HashSet<IOperation> observations, int depth)
+    {
+        if (depth > 8)
+        { return false; }
+        if (IsEntryInput(value))
+        { return true; }
+        if (value is IFieldReferenceOperation
+            {
+                Field: { IsStatic: false, IsReadOnly: true, RefKind: RefKind.None, ContainingType.IsValueType: true },
+                Instance: { } receiver
+            })
+        {
+            // Even a readonly field may be read through a struct receiver
+            // backed by caller storage. Preserve that observation.
+            return IsValuePrefix(receiver, observations, depth + 1) && observations.Add(value);
+        }
+        if (value is IPropertyReferenceOperation { Instance: { } instance, Arguments.IsEmpty: true } property &&
+            CSharpOperationSemantics.GetterField(property.Property) is { IsStatic: false, IsReadOnly: true, ContainingType.IsValueType: true })
+        { return IsValuePrefix(instance, observations, depth + 1) && observations.Add(value); }
+        if (value is not IObjectCreationOperation
+            {
+                Initializer: null, Type: INamedTypeSymbol { TypeKind: TypeKind.Struct, IsReadOnly: true, StaticConstructors.IsEmpty: true } type,
+                Constructor: { DeclaringSyntaxReferences.Length: 1 } constructor
+            } creation || _context.Compilation is not { } compilation ||
+            !SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly) ||
+            !CSharpOperationSemantics.IsModeledStruct(type) || CSharpOperationSemantics.HasSynchronizedEntry(constructor) ||
+            CSharpOperationSemantics.HasInstanceMemberInitializer(type, _cancellationToken) ||
+            creation.Arguments.Any(argument => argument.Parameter?.RefKind != RefKind.None || !argument.InConversion.IsIdentity ||
+                !IsValuePrefix(argument.Value, observations, depth + 1)))
+        { return false; }
+
+        var syntax = constructor.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken);
+        var model = Host.CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree);
+        if (model.GetOperation(syntax, _cancellationToken) is not IConstructorBodyOperation { Initializer: null, BlockBody: { } body })
+        { return false; }
+        foreach (var operation in body.Operations)
+        {
+            if (operation is IExpressionStatementOperation { Operation: IInvocationOperation call } &&
+                _emission?.IsInvocationElided(call) == true)
+            { continue; }
+            if (operation is not IExpressionStatementOperation
+                {
+                    Operation: ISimpleAssignmentOperation
+                    {
+                        IsRef: false, Target: IFieldReferenceOperation
+                        {
+                            Field: { IsStatic: false, IsReadOnly: true, RefKind: RefKind.None },
+                            Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
+                        },
+                        Value: var assigned
+                    }
+                })
+            { return false; }
+            if (IsEntryInput(assigned))
+            { continue; }
+
+            // A field initialized by one helper can still be a single
+            // observation. Verify that lowering actually retains it as an
+            // opaque call before admitting the later property read.
+            if (_valuePrefixHelper != null || assigned is not IInvocationOperation
+                {
+                    Instance: null, TargetMethod: { IsStatic: true, MethodKind: MethodKind.Ordinary, RefKind: RefKind.None } helper
+                } invocation || FirstObservedInput(invocation) != null ||
+                _calls?.HasNoPreconditions(_context, helper) != true)
+            { return false; }
+            _valuePrefixHelper = invocation;
+            observations.Add(creation);
+        }
+        return true;
     }
 
     private void PlanPropertyArguments(IInvocationOperation call, IrBlockId entry)
