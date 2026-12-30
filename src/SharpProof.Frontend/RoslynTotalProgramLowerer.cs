@@ -871,7 +871,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             PlanFieldInitialization(graph, continuation);
             _builder.Goto(continuation, structural, _blocks[graph.Blocks[0]]);
         }
-        EmitAsyncEntry(_blocks[graph.Blocks[0]], graph.OriginalOperation);
+        _blocks[graph.Blocks[0]] = EmitAsyncEntry(_blocks[graph.Blocks[0]], graph.OriginalOperation);
         foreach (var source in selected)
         {
             var block = _blocks[source];
@@ -1060,6 +1060,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             }
             if (!unreachable && _asyncVoidCompletion is { } completion)
             { EmitAsyncCall(block, completion, AsyncVoidCompleteMember); }
+            if (!unreachable && _taskLikeCompletion is { } builderCompletion)
+            {
+                EmitTaskLikeExit(block, site, builderCompletion, "async-builder-result");
+                return;
+            }
             _builder.Return(block, site, value);
         }
         else
@@ -1188,6 +1193,26 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 return Value(implicitDeconstruction, block).Continuation;
             case ISimpleAssignmentOperation or IIncrementOrDecrementOperation or ICompoundAssignmentOperation:
                 return Value(operation, block).Continuation;
+            case IFlowCaptureOperation capture when _context.IsDynamicReferenceCapture(capture.Id) &&
+                _expressions.AllowOpaqueCalls && IsRootBody() && _mergedCaptures?.Contains(capture.Id) != true:
+                {
+                    // A later argument branches. Capture the address now, without
+                    // reading an out variable or running an index expression twice.
+                    if (_context.StorageCaptureSymbol(capture.Id) != null)
+                    { return block; }
+                    if (_expressions.LowerDynamicHeapAddress(capture.Value, block, 0) is not { } address)
+                    {
+                        Abstain(new(_context.Site(capture.Value), FrontendAbstention.UnsupportedInvocationShape));
+                        return block;
+                    }
+                    if (!address.Classification.IsExact)
+                    { Abstain(new(_context.Site(capture.Value), address.Classification.Abstention)); }
+                    if (capture.Value is IArrayElementReferenceOperation element)
+                    { _context.RecordArrayElementCapture(capture.Id, element); }
+                    else if (capture.Value is IFieldReferenceOperation field)
+                    { _context.RecordFieldCapture(capture.Id, field); }
+                    return address.Continuation;
+                }
             case IFlowCaptureOperation referenceCapture when _context.IsReferenceReturnCapture(referenceCapture.Id):
                 return LowerReferenceReturn(referenceCapture.Value, block);
             case IFlowCaptureOperation merged when _mergedCaptures?.Contains(merged.Id) == true &&

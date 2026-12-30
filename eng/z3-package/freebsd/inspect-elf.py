@@ -59,8 +59,8 @@ if not required.issubset(exports) or len(exports) < 100:
 receipt = {
     "schemaVersion": 1,
     "rid": rid,
-    "z3Version": "4.12.2.0",
-    "sourceUrl": "https://github.com/Z3Prover/z3/archive/z3-4.12.2.tar.gz",
+    "z3Version": os.environ["Z3_VERSION"] + ".0",
+    "sourceUrl": os.environ["Z3_URL"],
     "sourceCommit": source_commit,
     "sourceArchiveSha256": source_sha,
     "sourceModified": False,

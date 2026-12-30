@@ -42,9 +42,18 @@ public sealed class GatesCommandWorkflowTests : IDisposable
     private static string CopyRuntime(string targetRoot)
     {
         ArgumentNullException.ThrowIfNull(targetRoot);
-        var runtimeDir = Path.Combine(targetRoot, "runtime");
+        // Outside the CI container, SharpProof only loads Z3 from its package layout.
+        var runtimeDir = Path.Combine(targetRoot, "tools", "net10");
         var builtDirectory = Path.GetDirectoryName(typeof(CorpusGate).Assembly.Location)!;
         CopyDirectory(builtDirectory, runtimeDir);
+        foreach (var folder in (string[])["native", "shared"])
+        {
+            var source = Path.Combine(Path.GetDirectoryName(builtDirectory)!, folder);
+            if (Directory.Exists(source))
+            {
+                CopyDirectory(source, Path.Combine(targetRoot, "tools", folder));
+            }
+        }
         var root = RepositoryLayout.FindRoot();
         File.Copy(Path.Combine(root, "SharpProof.slnx"), Path.Combine(targetRoot, "SharpProof.slnx"));
         File.Copy(Path.Combine(root, "global.json"), Path.Combine(targetRoot, "global.json"));

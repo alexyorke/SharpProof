@@ -46,8 +46,8 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
 
     [TestCase("((string)((dynamic)s).GetText()).Split(a, b)", true)]
     [TestCase("s.Split(a, (char)((dynamic)s).GetSeparator())", true)]
-    [TestCase("((string)((dynamic)s).GetText(ref s)).Split(a, b)", false)]
-    [TestCase("s.Split(a, (char)((dynamic)s).GetSeparator(ref s))", false)]
+    [TestCase("((string)((dynamic)s).GetText(ref s)).Split(a, b)", true)]
+    [TestCase("s.Split(a, (char)((dynamic)s).GetSeparator(ref s))", true)]
     public async Task StringSplitRequiresLowerableReceiverAndSeparators(string expression, bool exact)
     {
         var (invocation, compilation, lowered, _) = await LowerSplitAsync(expression);
@@ -77,7 +77,7 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
         var source = "public static class Subject { public static string[] Target(string s, char a, char b) => " + expression + "; }";
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp13), "string-split.cs");
         var directory = Directory
-            .GetDirectories("/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref", "10.*")
+            .GetDirectories(DotnetRoot.Path + "/packs/Microsoft.NETCore.App.Ref", "10.*")
             .Order(StringComparer.Ordinal)
             .Last();
         var references = Directory
