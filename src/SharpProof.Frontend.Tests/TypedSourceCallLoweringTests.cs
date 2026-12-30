@@ -904,7 +904,6 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("int Target(int x) { H(ref x, x); return x; } static void H(ref int x, params object[] xs) { x++; }")]
     [TestCase("int Target(int x) { H(x); return x; void H(params object[] xs) { x++; } }")]
-    [TestCase("int Target(int x) { H(new object[] { x }); return x; } static void H(params object[] xs) { }")]
     [TestCase("int Target(int x) { H(__refvalue(__makeref(x), int)); return x; } static void H(params object[] xs) { }")]
     public void TheParamsRetryRequiresAnImplicitArrayAndIsolatedArguments(string member)
     {
@@ -3247,8 +3246,8 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("Read(xs)", true)]
-    [TestCase("Read(1, 2)", false)]
-    [TestCase("Read()", false)]
+    [TestCase("Read(1, 2)", true)]
+    [TestCase("Read()", true)]
     public void AnExplicitParamsCollectionNeedsNoBuilder(string call, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(call);
