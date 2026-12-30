@@ -2837,8 +2837,10 @@ public sealed partial class BlockerCensusTests
 
     [TestCase("return D.Seed;", true)]
     [TestCase("return 1 + D.Seed;", true)]
-    [TestCase("System.Console.WriteLine(); return D.Seed;", false)]
-    public void ImplicitInitializerNeedsAnUnconditionalLeadingFieldRead(string body, bool admitted)
+    [TestCase("System.Console.WriteLine(); return D.Seed;", true)]
+    [TestCase("System.Console.WriteLine(); System.Console.WriteLine(); return D.Seed;", true)]
+    [TestCase("if (System.Environment.UserInteractive) return D.Seed; return 0;", false)]
+    public void ImplicitInitializerCanRunBeforeAnUnconditionalFieldRead(string body, bool admitted)
     {
         var (compilation, declaration) = Compile(
             "public static class D { public static int Seed = System.Environment.ProcessorCount; } public class C { public static int M() { "

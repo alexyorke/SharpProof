@@ -361,6 +361,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return new(_factory.Variable(condition), block, FrontendSubsetClassification.Exact); }
         if (RoslynVersionCompatibility.CheckDispatch(operation, _context.Compilation) == CompilerSupport.Unsupported)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
+        if (_deferredField is { } deferred && deferred.Observations.Remove(operation))
+        { block = InitializeDeferredField(block, optional: true); }
 
         // Receivers are evaluated before arguments. Walk a chain of calls on reference
         // values in that order without keeping a lowering frame for every call.
@@ -2836,6 +2838,40 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return ApplyRule(operation, CSharpOperationSemantics.FieldRead(_factory, _factory.Variable(value), receiver), block);
     }
 
+    private (IFieldReferenceOperation Read, IMethodSymbol Initializer, IrVarId Ready, HashSet<IOperation> Observations)? _deferredField;
+
+    internal void PlanFieldInitialization(IFieldReferenceOperation read, HashSet<IOperation> observations, IrBlockId entry)
+    {
+        var owner = read.Field.ContainingType;
+        if (!IsValueUse(read) || IsInitializedOwnType(owner) || TypeInitializationFree?.Invoke(owner) == true ||
+            Calls?.TryTakeLeadingInitializer(owner) is not { } initializer)
+        { return; }
+        var ready = _context.Temporary(_factory.BooleanType);
+        _builder!.Assign(entry, _context.Site(read), ready, _factory.Boolean(false));
+        _deferredField = (read, initializer, ready, observations);
+    }
+
+    private IrBlockId InitializeDeferredField(IrBlockId block, bool optional)
+    {
+        var (read, initializer, ready, _) = _deferredField!.Value;
+        var site = _context.Site(read);
+        var condition = _factory.Unary(IrUnaryOperator.Not, _factory.Variable(ready));
+        if (optional)
+        {
+            var choice = _context.Temporary(_factory.BooleanType);
+            _builder!.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, choice);
+            condition = _factory.Binary(IrBinaryOperator.AndAlso, condition, _factory.Variable(choice));
+        }
+        var run = _builder!.CreateBlock("field:initialize");
+        var done = _builder.CreateBlock("field:ready");
+        _builder.Branch(block, site, condition, run, done);
+        var initialized = EmitOpaqueCall(read, initializer, [], run, null, IrOpaqueCallEffects.All);
+        if (optional)
+        { _builder.Assign(initialized.Continuation, site, ready, _factory.Boolean(true)); }
+        _builder.Goto(initialized.Continuation, site, done);
+        return done;
+    }
+
     // A getter known to return just its field shares the field's initialization
     // boundary. Leave explicit type constructors to the source getter path,
     // which also handles the getter's own contracts.
@@ -2851,6 +2887,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return null; }
         if (SymbolEqualityComparer.Default.Equals(owner, _initializedAtEntry))
         { return FieldRead(operation, field, null, block, depth); }
+        if (_deferredField is { } deferred && deferred.Read == operation)
+        {
+            if (deferred.Observations.Count != 0)
+            { return null; }
+            block = InitializeDeferredField(block, optional: false);
+            _deferredField = null;
+            _initializedAtEntry = owner;
+            return FieldRead(operation, field, null, block, depth);
+        }
         var initializer = operation is IFieldReferenceOperation ? UnknownStaticInitializer?.Invoke(owner) : null;
         if (initializer == null && IsLeadingStaticRead(operation))
         {

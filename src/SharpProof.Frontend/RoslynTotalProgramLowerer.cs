@@ -846,6 +846,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         {
             var continuation = LowerRootConstructionInitializers(entry, graph.OriginalOperation);
             continuation = InitializeLeadingCall(graph.OriginalOperation, continuation);
+            PlanFieldInitialization(graph, continuation);
             _builder.Goto(continuation, structural, _blocks[graph.Blocks[0]]);
         }
         EmitAsyncEntry(_blocks[graph.Blocks[0]], graph.OriginalOperation);
