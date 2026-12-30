@@ -1159,15 +1159,15 @@ public sealed class CorpusGateTests
                 )
             );
             Assert.That(result.SupportedUnknownCount, Is.Zero);
-            Assert.That(result.UnknownCount, Is.EqualTo(430));
+            Assert.That(result.UnknownCount, Is.EqualTo(429));
             Assert.That(result.SilentUnknownCount, Is.Zero);
-            Assert.That(result.TotalUnknownCount, Is.EqualTo(430));
+            Assert.That(result.TotalUnknownCount, Is.EqualTo(429));
             Assert.That(
                 ImmutableDictionaryCapture.Create(result.UnknownReasons, static item => item.Reason, static item => item.Count),
                 Is.EquivalentTo(
                     ImmutableDictionaryCapture.Create(
                         ImmutableArray.Create(
-                            new KeyValuePair<string, int>("SP0002", 321),
+                            new KeyValuePair<string, int>("SP0002", 320),
                             new KeyValuePair<string, int>("SP0016", 18),
                             new KeyValuePair<string, int>("SP0045", 9),
                             new KeyValuePair<string, int>("SP0046", 9),
