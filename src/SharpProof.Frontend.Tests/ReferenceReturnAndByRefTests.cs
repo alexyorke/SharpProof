@@ -66,6 +66,36 @@ public sealed class ReferenceReturnAndByRefTests
     [TestCase("ref readonly int Target(System.ReadOnlySpan<int> s, int i) => ref s[i];")]
     [TestCase("ref int Target() => ref System.Runtime.CompilerServices.Unsafe.NullRef<int>();")]
     [TestCase("ref int Target(ref InlineFour buffer, int i) => ref buffer[i];")]
+    [TestCase("ref dynamic Target(ref dynamic value) => ref value;")]
+    [TestCase("ref readonly dynamic Target(in dynamic value) => ref value;")]
+    [TestCase("ref readonly dynamic Target(ref readonly dynamic value) => ref value;")]
+    [TestCase("ref int[][] Target(ref int[][] value) => ref value;")]
+    [TestCase("ref readonly int[][] Target(in int[][] value) => ref value;")]
+    [TestCase("ref int[][,] Target(ref int[][,] value) => ref value;")]
+    [TestCase("ref int[][] Target(int[][][] a, int i) => ref a[i];")]
+    [TestCase("ref readonly int[][] Target(int[][][] a, int i) => ref a[i];")]
+    [TestCase("ref int[][] Target(bool flag, ref int[][] a, ref int[][] b) => ref (flag ? ref a : ref b);")]
+    [TestCase("ref dynamic Target(dynamic[] a, int i) => ref a[i];")]
+    [TestCase("ref readonly dynamic Target(dynamic[] a, int i) => ref a[i];")]
+    [TestCase("ref int[][] Target(int[][][] a, int i) => ref Helper(a, i); static ref int[][] Helper(int[][][] a, int i) => ref a[i];")]
+    [TestCase("ref dynamic Target(dynamic[] a, int i) => ref Helper(a, i); static ref dynamic Helper(dynamic[] a, int i) => ref a[i];")]
+    [TestCase("ref dynamic Target() => ref Field; static dynamic Field;")]
+    [TestCase("ref int[][] Target() => ref Field; static int[][] Field;")]
+    [TestCase("ref int[][] Target() { Field = new int[2][]; return ref Field; } static int[][] Field;")]
+    [TestCase("ref readonly int[][] Target() => ref Field; static readonly int[][] Field = new int[2][];")]
+    [TestCase("ref dynamic Target(ref dynamic value) { value = null; return ref value; }")]
+    [TestCase("ref int[][] Target(ref int[][] x, int[][] y) { x = y; return ref x; }")]
+    [TestCase("ref int[][] Target(ref int[][] x) => ref Helper(ref x); static ref int[][] Helper(ref int[][] x) => ref x;")]
+    [TestCase("ref readonly int[][] Target(in int[][] x) => ref Helper(in x); static ref readonly int[][] Helper(in int[][] x) => ref x;")]
+    [TestCase("ref dynamic Target(ref dynamic x) => ref Helper(ref x); static ref dynamic Helper(ref dynamic x) => ref x;")]
+    [TestCase("ref readonly dynamic Target(in dynamic x) => ref Helper(in x); static ref readonly dynamic Helper(in dynamic x) => ref x;")]
+    [TestCase("ref dynamic Target(dynamic[] a) => ref a[^1];")]
+    [TestCase("ref int[][] Target(int[][][] a) => ref a[^1];")]
+    [TestCase("ref int[][] Target(int[][][] a, int i) { ref int[][] r = ref a[i]; return ref r; }")]
+    [TestCase("ref dynamic Target(dynamic[] a, int i) { ref dynamic r = ref a[i]; return ref r; }")]
+    [TestCase("ref readonly dynamic Target(in dynamic x) { ref readonly dynamic r = ref x; return ref r; }")]
+    [TestCase("ref int[][] Target(ref int[][] x, ref int[][] y) { ref int[][] r = ref x; r = ref y; return ref r; }")]
+    [TestCase("ref dynamic Target(ref dynamic x, ref dynamic y) => ref Helper(ref x, ref y); static ref dynamic Helper(ref dynamic x, ref dynamic y) { x = null; return ref y; }")]
     public void ProjectedReferenceReturnsLowerExactly(string members)
     {
         ArgumentNullException.ThrowIfNull(members);
@@ -137,16 +167,38 @@ public sealed class ReferenceReturnAndByRefTests
 
     [TestCase("ref dynamic Target(ref dynamic x) => ref x;")]
     [TestCase("ref int[][] Target(ref int[][] x) => ref x;")]
-    public void UnsupportedReferenceReturnTypesAreNotProjected(string members)
+    public void ReferenceReturnsWithoutAddressProjectionRemainUnsupported(string members)
     {
         ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
         subject.Context.AdmitsReferenceParameters = true;
-        subject.Context.ProjectReferenceReturn();
 
         Assert.That(subject.Context.ProjectsReferenceReturn, Is.False);
         Assert.That(subject.Context.HasScalarSignature, Is.False);
+    }
+
+    [TestCase("dynamic", true)]
+    [TestCase("object[][]", true)]
+    [TestCase("int[][]", false)]
+    public void ProjectingAnArrayElementAddressRetainsBoundsAndCovarianceChecks(string element, bool covariant)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        foreach (var readOnly in new[] { false, true })
+        {
+            var modifier = readOnly ? "ref readonly" : "ref";
+            using var subject = TypedProgramSubject.Create($"{modifier} {element} Target({element}[] a, int i) => ref a[i];");
+            subject.Context.AdmitsReferenceParameters = true;
+            subject.Context.ProjectReferenceReturn();
+            var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+            Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+            var faults = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+                .OfType<IrThrowInstruction>().Select(static instruction => instruction.ExceptionKind).ToArray();
+            Assert.That(faults, Does.Contain(IrExceptionKind.NullReference));
+            Assert.That(faults, Does.Contain(IrExceptionKind.IndexOutOfRange));
+            Assert.That(faults.Contains(IrExceptionKind.Unknown), Is.EqualTo(covariant && !readOnly));
+        }
     }
 
     [Test]

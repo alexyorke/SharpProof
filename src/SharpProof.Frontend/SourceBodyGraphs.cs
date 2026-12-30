@@ -126,7 +126,7 @@ internal static class SourceBodyGraphs
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         return (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
             !method.IsAbstract && !method.IsExtern && !method.IsAsync &&
-            CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
+            CSharpOperationSemantics.IsAdmittedReferenceReturnType(method.ReturnType) &&
             !CSharpOperationSemantics.HasSynchronizedEntry(method);
     }
 

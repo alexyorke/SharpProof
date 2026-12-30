@@ -830,7 +830,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 !method.IsStatic && method.ContainingType.TypeKind == TypeKind.Struct) &&
             !method.ReturnType.IsRefLikeType;
         var projectedReferenceReturn = projectReferenceReturn && (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
-            !method.IsExtern && CSharpOperationSemantics.IsValueDomain(method.ReturnType);
+            !method.IsExtern && CSharpOperationSemantics.IsAdmittedReferenceReturnType(method.ReturnType);
         if (!contractOnly && IsActive(method))
         {
             SawActiveRecursion = true;
@@ -872,12 +872,15 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 parameter.IsParams && parameter.Type is not IArrayTypeSymbol { IsSZArray: true } &&
                     !(opaqueCallable && parameter.Type is INamedTypeSymbol) ||
                 !CSharpOperationSemantics.IsValueDomain(parameter.Type) &&
+                    !(projectedReferenceReturn && parameter.RefKind != RefKind.None &&
+                        SymbolEqualityComparer.Default.Equals(parameter.Type, method.ReturnType) &&
+                        !sharedReferences.IsDefaultOrEmpty && sharedReferences.Any(reference => reference.Ordinal == parameter.Ordinal)) &&
                     !((vectorCall || opaqueAsync) && CSharpOperationSemantics.IsJaggedArrayInput(parameter)) &&
                     !(dynamicCallable && parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic }) &&
                     !(opaqueCallable &&
                         (IsOmittedNullDynamic(parameter, arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == parameter.Ordinal)) ||
                          IsOmittedNullArray(parameter, arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == parameter.Ordinal))))) ||
-            !method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
+            !method.ReturnsVoid && !projectedReferenceReturn && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
                 !(vectorCall && CSharpOperationSemantics.HasJaggedReturn(method)) &&
                 !(method.ReturnType.TypeKind == TypeKind.Dynamic &&
                     (opaqueCallable || method.MethodKind is MethodKind.Ordinary or MethodKind.LocalFunction or MethodKind.PropertyGet)) ||

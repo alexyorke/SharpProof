@@ -2605,9 +2605,11 @@ public sealed partial class BlockerCensusTests
     [TestCase("public readonly struct C<T> { static readonly T F; public static ref readonly T M() => ref F; }", true)]
     [TestCase("public sealed class C<T> { static int F; public static ref readonly int M() => ref C<int>.F; }", true)]
     [TestCase("public static class C { public static ref int M(bool c, ref int a, ref int b) => ref (c ? ref a : ref b); }", true)]
-    [TestCase("public static class C { public static ref dynamic M(ref dynamic x) => ref x; }", false)]
-    [TestCase("public static class C { public static ref int[][] M(ref int[][] x) => ref x; }", false)]
-    public void ReferenceReturnsProjectAddressWhenReturnTypeIsValueDomain(string source, bool admitted)
+    [TestCase("public static class C { public static ref dynamic M(ref dynamic x) => ref x; }", true)]
+    [TestCase("public static class C { public static ref int[][] M(ref int[][] x) => ref x; }", true)]
+    [TestCase("public static class C { public static ref readonly int[][] M(int[][][] a, int i) => ref a[i]; }", true)]
+    [TestCase("public static class C { public static ref int M(ref dynamic d, ref int x) => ref x; }", false)]
+    public void ReferenceReturnsProjectSupportedAddresses(string source, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(source);
 

@@ -113,6 +113,13 @@ internal static partial class CSharpOperationSemantics
         return IsScalar(type) || IsReferenceDomain(type) || IsOpaqueDomain(type);
     }
 
+    // Projecting an address models evaluation of the location and its effects.
+    // The pointee need not be representable as a value result.
+    internal static bool IsAdmittedReferenceReturnType(ITypeSymbol? type)
+    {
+        return IsValueDomain(type) || IsAdmittedArray(type) || type?.TypeKind == TypeKind.Dynamic;
+    }
+
     internal static bool IsPointerType(ITypeSymbol? type)
     {
         return type?.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer;
