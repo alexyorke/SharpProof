@@ -6,7 +6,7 @@ internal sealed partial class TotalLoweringContext
 
     internal CalleeKey? ReuseKey()
     {
-        if (UncheckedTypeInitialization || CaptureOwner != null || CaptureCallFrames || CaptureShadowCallAncestry || _sharedReferences is { Count: > 0 } ||
+        if (UncheckedTypeInitialization || AdmitsStorageInitializer || CaptureOwner != null || CaptureCallFrames || CaptureShadowCallAncestry || _sharedReferences is { Count: > 0 } ||
             !SourceCallPreconditions.IsEmpty || !MetadataCallPreconditions.IsEmpty || !ExportedCallPreconditions.IsEmpty ||
             _arrayReceivers is { Count: > 0 } || _defaultComparers is { Count: > 0 } || _entryNullableDefaultComparers is { Count: > 0 } ||
             HasCollectionOriginSpecialization())

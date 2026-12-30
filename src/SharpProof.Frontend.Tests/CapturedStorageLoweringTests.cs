@@ -55,6 +55,9 @@ public sealed class CapturedStorageLoweringTests
     }
 
     [TestCase("int x = n; System.Func<int> f = () => x++; return x;", "")]
+    [TestCase(
+        "int x = n; System.Func<System.Threading.Tasks.Task<int>> f = async () => { await System.Threading.Tasks.Task.Yield(); return x++; }; return x;", ""
+    )]
     [TestCase("int x = n; System.Func<int> f = () => x++; sink(f); return x;", "x")]
     [TestCase("int x = n; System.Func<int> f = () => x = 1; sink(f); return x;", "x")]
     [TestCase("int x = n; System.Func<int> f = () => x += 2; sink(f); return x;", "x")]
@@ -75,9 +78,6 @@ public sealed class CapturedStorageLoweringTests
 
     [TestCase("int x = n; void Bump() { x++; } System.Func<int> f = () => x; Bump(); return x;")]
     [TestCase("int x = n; System.Func<int> f = () => x; System.Action g = () => { void Bump() { x++; } Bump(); }; return x;")]
-    [TestCase(
-        "int x = n; System.Func<System.Threading.Tasks.Task<int>> f = async () => { await System.Threading.Tasks.Task.Yield(); return x++; }; return x;"
-    )]
     [TestCase("int x = n; var f = ref int (ref int r) => { x++; return ref r; }; return x;")]
     [TestCase("int x = n; System.Func<int> f = () => { ref int r = ref x; return r; }; return x;")]
     [TestCase("int x = n; object d = 1; System.Action f = () => ((dynamic)d).Bump(ref x); return x;")]
@@ -132,6 +132,9 @@ public sealed class CapturedStorageLoweringTests
     }
 
     [TestCase("Counter c = default; System.Func<int> f = () => c.Value++; return c.Value;", "")]
+    [TestCase(
+        "Counter c = default; System.Func<System.Threading.Tasks.Task<int>> f = async () => { await System.Threading.Tasks.Task.Yield(); return c.Value++; }; return c.Value;", ""
+    )]
     [TestCase("Counter c = default; sink(() => c.Value++); return c.Value;", "c")]
     [TestCase("Counter c = default; sink(() => c.Count += n); return c.Count;", "c,n")]
     [TestCase("Counter c = default; sink(() => { c = default; return 0; }); return c.Value;", "c")]
@@ -139,6 +142,7 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("Counter c = default; sink(() => c.Value); return c.Value;", "c")]
     [TestCase("Counter c = default; sink(() => c.Bump()); return c.Value;", "c")]
     [TestCase("Pair p = default; sink(() => ++p.Inner.Value); return p.Inner.Value;", "p")]
+    [TestCase("var p = (n, n); System.Func<int> f = () => p.Item1; sink(f); return p.Item2;", "p")]
     public async Task CapturedStructCellsAreForgottenAtCallbackBoundaries(string body, string expected)
     {
         var (lowered, forgotten) = await LowerAsync(body);
@@ -150,12 +154,10 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("var a = new int[1]; int Read() { a = null; return 0; } sink(Read); return a.Length;")]
     [TestCase("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); System.Array.Resize(ref a, 2); return a.Length;")]
     [TestCase("object o = n; int Bump() { o = null; return 1; } System.Func<int> f = () => o.GetHashCode(); sink(f); return o.GetHashCode() + Bump();")]
-    [TestCase("var p = (n, n); System.Func<int> f = () => p.Item1; sink(f); return p.Item2;")]
     [TestCase("Counter c = default; sink(() => { ref int r = ref c.Value; return ++r; }); return c.Value;")]
     [TestCase("Counter c = default; sink(() => { int.TryParse(\"1\", out c.Value); return 0; }); return c.Value;")]
     [TestCase("Counter c = default; sink(() => c.Value++); int.TryParse(\"1\", out c.Value); return c.Value;")]
     [TestCase("Counter c = default; sink(() => c.Value++); ref int r = ref c.Value; return r;")]
-    [TestCase("Counter c = default; System.Func<System.Threading.Tasks.Task<int>> f = async () => { await System.Threading.Tasks.Task.Yield(); return c.Value++; }; return c.Value;")]
     [TestCase("string s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); s = \"changed\"; return s.Length;")]
     [TestCase("string s = n.ToString(); System.Func<int> f = () => (s = \"changed\").Length; sink(f); return s.Length;")]
     public async Task OtherReferenceCapturesReadAfterExposureAreRefused(string body)
@@ -262,21 +264,14 @@ public sealed class CapturedStorageLoweringTests
     [TestCase(
         "System.Func<System.Threading.Tasks.Task<int>> f = static async () => { int local = 0; async System.Threading.Tasks.Task Bump() { await System.Threading.Tasks.Task.Yield(); local++; } await Bump(); return local; }; System.GC.KeepAlive(f); return 0;"
     )]
+    [TestCase(
+        "int x = 0; for (var i = 0; i < 2; i++) { if (x > 0) { System.GC.KeepAlive((System.Func<System.Threading.Tasks.Task>)(async () => { await System.Threading.Tasks.Task.Yield(); x++; })); } } return 0;"
+    )]
     public async Task UnreadLambdaWritesAndNonExposingConstructsLower(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
 
         Assert.That((await LowerAsync(body)).Lowered, Is.True);
-    }
-
-    [TestCase(
-        "int x = 0; for (var i = 0; i < 2; i++) { if (x > 0) { System.GC.KeepAlive((System.Func<System.Threading.Tasks.Task>)(async () => { await System.Threading.Tasks.Task.Yield(); x++; })); } } return 0;"
-    )]
-    public async Task LoopExposureWithReadOrWatchedUsingStaysRefused(string body)
-    {
-        ArgumentNullException.ThrowIfNull(body);
-
-        Assert.That((await LowerAsync(body)).Lowered, Is.False);
     }
 
     [TestCase("ulong?", "start")]

@@ -334,7 +334,13 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         // callee type's initializer, so a later this/base call can still take it.
         var benignStore = !_context.Target.IsStatic && leading is ISimpleAssignmentOperation benign &&
             IsEntryStore(benign, guarded: true);
-        if (receiver == null && !benignStore && !IsGuardOperation(leading) && !IsEntryStringCapture(leading) &&
+
+        // A switch governing value is likewise captured from an entry input
+        // before any comparison can observe an initializer.
+        CaptureId? entryCapture = leading is IFlowCaptureOperation entry && IsEntryInput(entry.Value)
+            ? entry.Id : null;
+        var capturedEntry = receiver ?? entryCapture;
+        if (capturedEntry == null && !benignStore && !IsGuardOperation(leading) && !IsEntryStringCapture(leading) &&
             !IsEntrySelectorCapture(leading) && leading is not IInvocationOperation { Parent: IExpressionStatementOperation })
         { return []; }
 
@@ -349,7 +355,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             { continue; }
 
             var operation = FirstObservation(block, skipEntryGuards: true);
-            if (operation == null || IsEntryGuard(block, operation) || block == first && receiver != null)
+            if (operation == null || IsEntryGuard(block, operation) || block == first && capturedEntry != null)
             {
                 prefix.Add(block);
                 pending.Remove(block);
@@ -358,9 +364,13 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 if (block.ConditionalSuccessor?.Destination is { } branch)
                 { pending.Add(branch); }
             }
-            else if (operation != leading && LeadingInitialization(operation, includeInstanceGetter: true, capturedReceiver: receiver) is { } candidate)
+            else if (operation != leading && LeadingInitialization(operation, includeInstanceGetter: true, capturedReceiver: capturedEntry) is { } candidate)
             {
-                if (candidate is IPropertyReferenceOperation property &&
+                if (candidate is IFieldReferenceOperation fieldRead &&
+                    CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(fieldRead.Field) &&
+                    _calls?.CanTakeLeadingInitializer(fieldRead.Field.ContainingType) == true)
+                { guarded.Add(fieldRead); }
+                else if (candidate is IPropertyReferenceOperation property &&
                     _calls?.CanTakeLeadingInitializer(property.Property.ContainingType) == true)
                 {
                     guarded.Add(property);
@@ -386,10 +396,41 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                         ExactVirtualTarget(call.TargetMethod, call.Instance, baseCall: false))) &&
                     _calls?.MayRunLeadingCallInitializer(call.TargetMethod.ContainingType) == true &&
                     // Static calls normally require joined entry paths; the nullable
-                    // branch special case covers the eager initializer before the split.
+                    // branch special case covers the eager initializer before the split,
+                    // and a split whose every path first observes the same type
+                    // establishes initialization on each arm and at the join.
                     (!call.TargetMethod.IsStatic || pending.Count == 1 && pending.Contains(block) ||
-                        TryCoverNullableBranch(first, leading, block, call)))
-                { guarded.Add(call); }
+                        TryCoverNullableBranch(first, leading, block, call) ||
+                        TryCoverBranchCalls(first, call.TargetMethod.ContainingType)))
+                {
+                    guarded.Add(call);
+                    if (call.TargetMethod.IsStatic && pending.Count > 1)
+                    {
+                        prefix.Add(block);
+                        pending.Remove(block);
+                        if (block.FallThroughSuccessor?.Destination is { } next)
+                        { pending.Add(next); }
+                        if (block.ConditionalSuccessor?.Destination is { } branch)
+                        { pending.Add(branch); }
+                    }
+                }
+            }
+            else if (operation == block.BranchValue &&
+                operation is IBinaryOperation
+                    {
+                        OperatorMethod: null,
+                        OperatorKind: not (BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr)
+                    } or IUnaryOperation { OperatorMethod: null } or IIsNullOperation or IFlowCaptureReferenceOperation)
+            {
+                // A dispatch branch whose comparison observes nothing beyond
+                // entry inputs (and the captured entry, skipped above) is
+                // still on the guarded prefix.
+                prefix.Add(block);
+                pending.Remove(block);
+                if (block.FallThroughSuccessor?.Destination is { } next)
+                { pending.Add(next); }
+                if (block.ConditionalSuccessor?.Destination is { } branch)
+                { pending.Add(branch); }
             }
         }
         return guarded.ToImmutable();
@@ -410,6 +451,68 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 operation is IIsPatternOperation pattern &&
                     RoslynTotalExpressionLowerer.NullPatternPolarity(pattern.Pattern) != null && IsEntryInput(pattern.Value) ||
                 IsNullableEntryGuard(operation);
+        }
+
+        // Every path from the entry split must reach a static call to the
+        // same type as its first observation. Such a call establishes the
+        // initializer on its path, so a later call at the join is guarded
+        // for every path. A path that exits or first observes anything else
+        // keeps the call unguarded.
+        bool TryCoverBranchCalls(BasicBlock first, INamedTypeSymbol owner)
+        {
+            if (_calls == null || first.BranchValue == null || !IsEntryGuard(first, first.BranchValue) ||
+                SymbolEqualityComparer.Default.Equals(owner, _context.Target.ContainingType) ||
+                !_calls.CanTakeLeadingInitializer(owner) || _calls.HasNoTypeInitialization(owner))
+            { return false; }
+            var visited = new HashSet<BasicBlock>();
+            var pendingBlocks = new Stack<BasicBlock>();
+            PushSuccessors(first);
+            while (pendingBlocks.Count != 0)
+            {
+                var current = pendingBlocks.Pop();
+                if (!visited.Add(current))
+                { continue; }
+                // A rejoin reached without a covering call keeps the call
+                // unguarded: the join call alone cannot cover this arm.
+                if (!current.IsReachable || current.Predecessors.Length > 1 ||
+                    !IsUnprotectedRegion(current.EnclosingRegion))
+                { return false; }
+                var observation = FirstObservation(current, skipEntryGuards: true);
+                if (observation != null && !IsEntryGuard(current, observation))
+                {
+                    var candidate = LeadingInitialization(observation, includeInstanceGetter: true, capturedReceiver: receiver);
+                    if (candidate is IInvocationOperation
+                        {
+                            TargetMethod: { IsAsync: false, MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false,
+                                ContainingType.TypeKind: TypeKind.Class }
+                        } covering && SymbolEqualityComparer.Default.Equals(covering.TargetMethod.ContainingType, owner) &&
+                        _emission?.IsElided(covering) == false &&
+                        _calls.MayRunLeadingCallInitializer(owner) &&
+                        covering.Arguments.All(static argument => argument.Parameter?.RefKind == RefKind.None &&
+                            argument.InConversion.IsIdentity))
+                    { continue; }
+                    return false;
+                }
+                if (!PushSuccessors(current))
+                { return false; }
+            }
+            return visited.Count != 0;
+
+            bool PushSuccessors(BasicBlock from)
+            {
+                var pushed = false;
+                foreach (var successor in new[] { from.FallThroughSuccessor, from.ConditionalSuccessor })
+                {
+                    if (successor == null)
+                    { continue; }
+                    if (successor.Semantics != ControlFlowBranchSemantics.Regular || !successor.FinallyRegions.IsEmpty ||
+                        successor.Destination is not { } destination)
+                    { return false; }
+                    pendingBlocks.Push(destination);
+                    pushed = true;
+                }
+                return pushed;
+            }
         }
     }
 
@@ -1466,7 +1569,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             SourceOperator = InlineSourceOperator,
             SourceConvertedOperator = InlineSourceConvertedOperator,
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
-            UnknownStaticInitializer = type => _calls?.TryTakeUnknownInitializer(type),
+            UnknownStaticInitializer = type => _context.AdmitsStorageInitializer
+                ? _calls?.TryTakeStorageInitializer(type) : _calls?.TryTakeUnknownInitializer(type),
             LeadingInitialization = _context.Target.IsAsync ? null : LeadingInitialization(leading),
             GuardedInitializations = GuardedInitializations(graph, leading),
             AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
