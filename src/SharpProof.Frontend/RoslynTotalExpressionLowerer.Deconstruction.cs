@@ -22,9 +22,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             if (RootBody?.Invoke() != true || operation.Parent is not IExpressionStatementOperation ||
                 targets.Any(target => target is IArrayElementReferenceOperation ||
-                    target is IFieldReferenceOperation or IPropertyReferenceOperation &&
-                    (TupleTargetField(target) is not { } field ||
-                        !CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field), _context.Target.ContainingAssembly, simpleAssignment: true))))
+                    target is IFieldReferenceOperation or IPropertyReferenceOperation && !CanStoreTupleField(target)))
             { return null; }
             if (CSharpOperationSemantics.TupleLiteral(operation.Value) is { } literal)
             { return LowerTupleLiteral(literal, block, depth + 1, targets, discardResult: true); }
@@ -120,6 +118,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var value = _context.Temporary(_context.Type(tuple.Type));
         _builder!.Havoc(block, _context.Site(tuple), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
         return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
+    }
+
+    private bool CanStoreTupleField(IOperation target)
+    {
+        if (TupleTargetField(target) is not { } field)
+        { return false; }
+        field = BoundField(field);
+        return CSharpOperationSemantics.IsSupportedFieldWrite(field, _context.Target.ContainingAssembly, simpleAssignment: true) ||
+            target is IFieldReferenceOperation reference &&
+            _context.Target is { MethodKind: MethodKind.Constructor, ContainingType.TypeKind: TypeKind.Class } &&
+            CSharpOperationSemantics.IsConstructorReadOnlyStore(field, reference.Instance, _context.Target, _context.Target.ContainingAssembly);
     }
 
     private IFieldSymbol? TupleTargetField(IOperation target)
