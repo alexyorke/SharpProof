@@ -102,6 +102,29 @@ public sealed class RefOutSourceCallLoweringTests
         public ref struct RefParser
         {
             public int Position;
+            public System.ReadOnlySpan<char> Source;
+
+            private static System.Exception Describe(System.Exception error, int position, ref RefParser state)
+            {
+                error.Data.Add("remaining", state.Source.Length - position);
+                return error;
+            }
+
+            private static void Reset(out RefParser state) => state = default;
+            private static int Read(in RefParser state) => state.Position;
+            private static void Advance(ref RefParser state, ref int position)
+            {
+                state.Position++;
+                position++;
+            }
+
+            public void ThrowError(string message) => throw Describe(new System.FormatException(message), Position, ref this);
+            public void Clear() => Reset(out this);
+            public int Peek() => Read(in this);
+            public void Skip() => Advance(ref this, ref Position);
+            public void Duplicate() => AdvanceBoth(ref this, ref this);
+            private static void AdvanceBoth(ref RefParser first, ref RefParser second) { first.Position++; second.Position++; }
+
             public static bool TryRead(System.ReadOnlySpan<char> input, out int value)
             {
                 int marker = 0;
@@ -207,6 +230,10 @@ public sealed class RefOutSourceCallLoweringTests
     [TestCase("ModeledMutable", "Peek")]
     [TestCase("UnmodeledVec", "Plus")]
     [TestCase("UnmodeledVec", "Reset")]
+    [TestCase("RefParser", "ThrowError")]
+    [TestCase("RefParser", "Clear")]
+    [TestCase("RefParser", "Peek")]
+    [TestCase("RefParser", "Skip")]
     public async Task StructInstanceMethodsPassingThisToStaticRefOutHelpersLowerExactly(string typeName, string methodName)
     {
         ArgumentNullException.ThrowIfNull(typeName);
@@ -220,6 +247,14 @@ public sealed class RefOutSourceCallLoweringTests
         );
 
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public async Task RepeatedWritableReceiverArgumentsRemainUnsupported()
+    {
+        var lowered = await LowerDeclaredMemberAsync(Declarations, "RefParser", "Duplicate", TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedOperationKind));
     }
 
     [TestCase("ModeledMutable")]

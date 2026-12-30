@@ -48,7 +48,7 @@ public sealed class ListStateDomainBoundaryTests
     [TestCase("long Target(System.Collections.Generic.List<long> data) => data[^1]++;", false)]
     [TestCase(
         "int Target(System.Collections.Generic.List<int> data) => ((System.Collections.Generic.List<int>)((dynamic)data).GetList(ref data))[^1]++;",
-        false
+        true
     )]
     public void LastItemIncrementRequiresAConcreteIntList(string member, bool exact)
     {
@@ -68,6 +68,9 @@ public sealed class ListStateDomainBoundaryTests
     [TestCase("var alias = data; publish(alias);", true)]
     [TestCase("var alias = data; System.Action callback = () => publish(alias);", false)]
     [TestCase("var alias = data; ref var byref = ref alias;", false)]
+    [TestCase("System.Collections.Generic.IList<int> alias = data; ((dynamic)publish).Change(ref alias);", false)]
+    [TestCase("var alias = data; ((dynamic)publish).Change(out alias);", false)]
+    [TestCase("var alias = data; ((dynamic)publish).Change(alias);", true)]
     [TestCase("var alias = data; alias = alias;", false)]
     [TestCase("var alias = data; publish(data);", true)]
     public async Task ExactListAliasesRequireProvenDefinitions(string declarations, bool expected)

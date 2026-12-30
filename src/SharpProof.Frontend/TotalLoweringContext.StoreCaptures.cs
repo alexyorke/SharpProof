@@ -4,6 +4,7 @@ internal sealed partial class TotalLoweringContext
 {
     private HashSet<CaptureId>? _storeTargetCaptures;
     private HashSet<CaptureId>? _compoundTargetCaptures;
+    private HashSet<CaptureId>? _dynamicReferenceCaptures;
     private HashSet<CaptureId>? _referenceReturnCaptures;
     private Dictionary<CaptureId, IPropertyReferenceOperation>? _propertyCaptures;
     private Dictionary<CaptureId, IArrayElementReferenceOperation>? _arrayElementCaptures;
@@ -107,17 +108,24 @@ internal sealed partial class TotalLoweringContext
     internal void TrackStoreTargetCaptures(ControlFlowGraph graph)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
-        var (simple, compound) = FactsOf(graph).StoreTargets;
+        var (simple, compound, dynamicReferences) = FactsOf(graph).StoreTargets;
         if (!simple.IsEmpty)
         { (_storeTargetCaptures ??= []).UnionWith(simple); }
         if (!compound.IsEmpty)
         { (_compoundTargetCaptures ??= []).UnionWith(compound); }
+        if (!dynamicReferences.IsEmpty)
+        { (_dynamicReferenceCaptures ??= []).UnionWith(dynamicReferences); }
     }
 
-    private static (ImmutableArray<CaptureId> Simple, ImmutableArray<CaptureId> Compound) StoreTargetCapturesOf(ControlFlowGraph graph)
+    internal bool IsDynamicReferenceCapture(CaptureId id)
+    { return _dynamicReferenceCaptures?.Contains(id) == true; }
+
+    private static (ImmutableArray<CaptureId> Simple, ImmutableArray<CaptureId> Compound, ImmutableArray<CaptureId> DynamicReferences)
+        StoreTargetCapturesOf(ControlFlowGraph graph)
     {
         HashSet<CaptureId>? stored = null;
         HashSet<CaptureId>? compounded = null;
+        HashSet<CaptureId>? dynamicReferences = null;
         HashSet<CaptureId>? otherwise = null;
         foreach (var block in graph.Blocks)
         {
@@ -126,7 +134,7 @@ internal sealed partial class TotalLoweringContext
             if (block.BranchValue is { } branch)
             { Scan(block, branch); }
         }
-        return (Exclusive(stored, compounded), Exclusive(compounded, stored));
+        return (Exclusive(stored, compounded), Exclusive(compounded, stored), Exclusive(dynamicReferences, null));
 
         ImmutableArray<CaptureId> Exclusive(HashSet<CaptureId>? targets, HashSet<CaptureId>? other)
         {
@@ -147,7 +155,9 @@ internal sealed partial class TotalLoweringContext
             {
                 if (node is not IFlowCaptureReferenceOperation reference)
                 { continue; }
-                if (reference.Parent is ISimpleAssignmentOperation { IsRef: false } assignment && assignment.Target == reference)
+                if (IsDynamicReferenceArgument(reference))
+                { (dynamicReferences ??= []).Add(reference.Id); }
+                else if (reference.Parent is ISimpleAssignmentOperation { IsRef: false } assignment && assignment.Target == reference)
                 { (stored ??= []).Add(reference.Id); }
                 else if (reference.Parent is ICompoundAssignmentOperation compound && compound.Target == reference)
                 { (compounded ??= []).Add(reference.Id); }
@@ -155,6 +165,14 @@ internal sealed partial class TotalLoweringContext
                 { (otherwise ??= []).Add(reference.Id); }
             }
         }
+    }
+
+    private static bool IsDynamicReferenceArgument(IOperation operation)
+    {
+        if (operation.Parent is not IDynamicInvocationOperation invocation)
+        { return false; }
+        var index = invocation.Arguments.IndexOf(operation);
+        return index >= 0 && invocation.GetArgumentRefKind(index) is RefKind.Ref or RefKind.Out;
     }
 
     private static bool FollowsCapture(BasicBlock block, IFlowCaptureOperation copy, CaptureId id)

@@ -167,6 +167,29 @@ public sealed class AnonymousFunctionCreationTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
+    [Test]
+    public async Task AConstrainedReceiverCallbackPreservesIndependentScalarInputs()
+    {
+        var result = await ResultAsync(
+            "public static class C { public static int M<T>(int n, T value, System.Collections.Generic.List<T> keys) "
+                + "where T : System.IComparable<T> { Contract.Ensures(Contract.Result<int>() == n); "
+                + "var index = keys.FindLastIndex(other => value.CompareTo(other) > 0); "
+                + "keys.Insert(index + 1, value); return n; } }"
+        );
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task AnOpaqueCallbackPreservesTheScalarSnapshotOfACapturedField()
+    {
+        var result = await ResultAsync(
+            "public static class C { public static int M(int n, System.Action<System.Action> hook) { "
+                + "Contract.Ensures(Contract.Result<int>() == n); Counter c = default; c.Value = n; var before = c.Value; "
+                + "hook(() => c.Value++); return before; } }"
+        );
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     [TestCase("source.Process(2); return cache == null && key == 0 ? 0 : 1;", false)]
     [TestCase("try { source.Process(1); } catch { return cache == null && key == 0 ? 0 : 1; } return 0;", false)]
     [TestCase("source.Process(2); return n;", true)]
@@ -185,17 +208,6 @@ public sealed class AnonymousFunctionCreationTests
         );
         Assert.That(result.Outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown), result.Reason.ToString());
         Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
-    }
-
-    [Test]
-    public async Task AnOpaqueCallbackPreservesTheScalarSnapshotOfACapturedField()
-    {
-        var result = await ResultAsync(
-            "public static class C { public static int M(int n, System.Action<System.Action> hook) { "
-                + "Contract.Ensures(Contract.Result<int>() == n); Counter c = default; c.Value = n; var before = c.Value; "
-                + "hook(() => c.Value++); return before; } }"
-        );
-        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [Test]
