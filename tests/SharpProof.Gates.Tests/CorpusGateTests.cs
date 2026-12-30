@@ -1113,7 +1113,9 @@ public sealed class CorpusGateTests
         CorpusGateResult result;
         try
         {
-            result = await CorpusGate.RunAsync(root, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            result = OperatingSystem.IsLinux()
+                ? await GatesCommandWorkflowTests.RunDefaultCorpusCommandAsync()
+                : await CorpusGate.RunAsync(root, cancellationToken: TestContext.CurrentContext.CancellationToken);
         }
         catch (InvalidOperationException exception) when (exception.Data["SharpProof.Corpus.WorkerFailure"] is string diagnostics)
         {
@@ -1167,11 +1169,11 @@ public sealed class CorpusGateTests
                 Is.EquivalentTo(
                     ImmutableDictionaryCapture.Create(
                         ImmutableArray.Create(
-                            new KeyValuePair<string, int>("SP0002", 327),
+                            new KeyValuePair<string, int>("SP0002", 328),
                             new KeyValuePair<string, int>("SP0016", 18),
                             new KeyValuePair<string, int>("SP0045", 9),
                             new KeyValuePair<string, int>("SP0046", 9),
-                            new KeyValuePair<string, int>("SP0047", 66)
+                            new KeyValuePair<string, int>("SP0047", 65)
                         ),
                         static pair => pair.Key,
                         static pair => pair.Value,

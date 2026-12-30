@@ -5,7 +5,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     private OperationId? _taskLikeCompletion;
 
     private bool IsCustomTaskLikeRoot => IsAsyncRoot && _context.AdmitsAsync &&
-        TotalLoweringContext.IsCustomTaskLikeClass(_context.Target);
+        TotalLoweringContext.IsCustomTaskLike(_context.Target);
 
     private IrBlockId EmitTaskLikeEntry(IrBlockId entry, IOperation body)
     {

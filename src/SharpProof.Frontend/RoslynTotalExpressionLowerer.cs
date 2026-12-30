@@ -622,7 +622,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             {
                 IsTryCast: false, OperatorMethod: null, Operand.Type.TypeKind: TypeKind.Dynamic,
                 Type: { IsRefLikeType: false } target
-            } conversion && CSharpOperationSemantics.IsValueDomain(target) &&
+            } conversion && (CSharpOperationSemantics.IsValueDomain(target) || _context.IsAsyncJaggedResult(target)) &&
             Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(conversion).IsDynamic)
         {
             // The runtime binder may invoke user code, even for a cast to a primitive.
@@ -842,8 +842,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return structMutated; }
         if (depth < 256 && UnmodeledStructConstructorStore(operation, block, depth) is { } unmodeledConstructed)
         { return unmodeledConstructed; }
-        if (depth < 256 && (UnmodeledStructFieldStore(operation, block, depth) ?? FixedBufferStore(operation, block, depth)) is { } unmodeledStored)
-        { return unmodeledStored; }
+        if (depth < 256 && (StructFieldStore(operation, block, depth) ?? FixedBufferStore(operation, block, depth)) is { } structStored)
+        { return structStored; }
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } setter && StoredProperty(setter) is { } setterProperty &&
             SourceSetter?.Invoke(setter, setterProperty, setter.Value, block, depth) is { } set)
         { return set; }
@@ -3967,7 +3967,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 _factory.Null(_context.Type(operation.Type)),
             IConversionOperation when IsDefaultLiteral(operation) &&
                 (AllowOpaqueCalls && operation.Type?.TypeKind == TypeKind.Dynamic ||
-                    _context.SupportsNestedVector(operation)) =>
+                    _context.SupportsNestedVector(operation) || _context.SpecializesToNullDefault(operation.Type)) =>
                 _factory.Null(_context.Type(operation.Type)),
             IDefaultValueOperation when !CSharpOperationSemantics.IsOpaqueDomain(operation.Type) =>
                 CSharpOperationSemantics.Literal(_factory, operation.Type!, null),

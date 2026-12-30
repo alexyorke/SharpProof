@@ -129,7 +129,38 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             } assignment && (_context.Target.MethodKind == MethodKind.Constructor ||
                 assignment.Target is IFieldReferenceOperation { Instance.Type.IsReferenceType: true }))
         { current = assignment.Value; }
+        if (_context.Target is { MethodKind: MethodKind.Ordinary, IsStatic: false, IsAsync: false } &&
+            current is IInvocationOperation
+            {
+                IsVirtual: false,
+                TargetMethod: { MethodKind: MethodKind.Ordinary, IsStatic: false, IsAsync: false, ContainingType.TypeKind: TypeKind.Class }
+            } call && EntryReceiverStorage(call.Instance) is { } field &&
+            call.Arguments.All(static argument => argument.Parameter?.RefKind == RefKind.None &&
+                argument.InConversion.IsIdentity && IsEntryInput(argument.Value)) &&
+            _emission?.IsElided(call) == false)
+        { _leadingReceiverCall = (call, field); }
         return current;
+    }
+
+    private (IInvocationOperation Call, IFieldSymbol Field)? _leadingReceiverCall;
+
+    private static IFieldSymbol? EntryReceiverStorage(IOperation? receiver)
+    {
+        if (receiver is not IMemberReferenceOperation
+            {
+                Type.IsReferenceType: true,
+                Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true }
+            } member)
+        { return null; }
+        var field = member switch
+        {
+            IFieldReferenceOperation direct => direct.Field,
+            IPropertyReferenceOperation { Arguments.IsEmpty: true, Property.RefKind: RefKind.None } property =>
+                CSharpOperationSemantics.GetterField(property.Property),
+            _ => null
+        };
+        return field is { IsStatic: false, IsVolatile: false, RefKind: RefKind.None, Type.IsReferenceType: true }
+            ? field : null;
     }
 
     private IOperation? FirstObservation(BasicBlock block, bool skipEntryGuards = false)
@@ -273,9 +304,17 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     {
         if (leading == null || _context.Target.IsAsync ||
             _context.Target.MethodKind is not (MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation) ||
-            graph.Blocks[0].FallThroughSuccessor?.Destination is not { } first ||
-            !IsEntryGuard(first, leading) && !IsEntryStringCapture(leading) &&
-                leading is not IInvocationOperation { Parent: IExpressionStatementOperation })
+            graph.Blocks[0].FallThroughSuccessor?.Destination is not { } first)
+        { return []; }
+
+        // A conditional access captures its receiver before testing it for null.
+        // Only this capture can stand in for an entry value on the call path.
+        CaptureId? receiver = leading is IFlowCaptureOperation { Value.Type.IsReferenceType: true } capture &&
+            first.Operations.Length == 1 && first.ConditionKind != ControlFlowConditionKind.None &&
+            first.BranchValue is IIsNullOperation { Operand: IFlowCaptureReferenceOperation test } &&
+            test.Id.Equals(capture.Id) && IsEntryInput(capture.Value) ? capture.Id : null;
+        if (receiver == null && !IsEntryGuard(first, leading) && !IsEntryStringCapture(leading) &&
+            leading is not IInvocationOperation { Parent: IExpressionStatementOperation })
         { return []; }
 
         var prefix = new HashSet<BasicBlock> { graph.Blocks[0] };
@@ -289,7 +328,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             { continue; }
 
             var operation = FirstObservation(block, skipEntryGuards: true);
-            if (operation == null || IsEntryGuard(block, operation))
+            if (operation == null || IsEntryGuard(block, operation) || block == first && receiver != null)
             {
                 prefix.Add(block);
                 pending.Remove(block);
@@ -298,7 +337,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 if (block.ConditionalSuccessor?.Destination is { } branch)
                 { pending.Add(branch); }
             }
-            else if (operation != leading && LeadingInitialization(operation, includeInstanceGetter: true) is { } candidate)
+            else if (operation != leading && LeadingInitialization(operation, includeInstanceGetter: true, capturedReceiver: receiver) is { } candidate)
             {
                 if (candidate is IPropertyReferenceOperation property &&
                     _calls?.CanTakeLeadingInitializer(property.Property.ContainingType) == true)
@@ -424,7 +463,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         return null;
     }
 
-    // A leading static ref/out/in call can include a beforefieldinit type's
+    // A leading ref/out/in call can include a beforefieldinit type's
     // initializer when nothing observable precedes it and it is outside try/catch.
     private IOperation? LeadingBeforeFieldInitRefCall(IOperation? leading)
     {
@@ -442,9 +481,15 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private static bool IsLeadingBeforeFieldInitRefCall(IInvocationOperation invocation)
     {
         var method = invocation.TargetMethod;
-        if (invocation.Instance != null || !method.IsStatic || method.MethodKind != MethodKind.Ordinary ||
-            method.IsAsync || method.ContainingType.TypeKind is not (TypeKind.Class or TypeKind.Struct) ||
+        if (method.MethodKind != MethodKind.Ordinary || method.IsAsync ||
+            method.ContainingType.TypeKind is not (TypeKind.Class or TypeKind.Struct) ||
             !method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None))
+        { return false; }
+        // A class receiver held at entry needs no heap access. Its null check
+        // remains on the original call path, after evaluation of the arguments.
+        if (method.IsStatic ? invocation.Instance != null :
+            method.ContainingType.TypeKind != TypeKind.Class || invocation.IsVirtual ||
+            invocation.Instance is not { Type.IsReferenceType: true } receiver || !IsEntryInput(receiver))
         { return false; }
         foreach (var argument in invocation.Arguments)
         {
@@ -507,7 +552,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private static IOperation? LeadingInitialization(
         IOperation? current,
         bool includeInstanceGetter = false,
-        bool includeReferenceCalls = false)
+        bool includeReferenceCalls = false,
+        CaptureId? capturedReceiver = null)
     {
         while (current != null)
         {
@@ -533,7 +579,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             {
                 if (includeReferenceCalls && invocation.TargetMethod.Parameters.Any(static parameter => parameter.RefKind != RefKind.None))
                 { return invocation; }
-                if (FirstObservedInput(invocation) is { } observed)
+                if (FirstObservedInput(invocation, capturedReceiver) is { } observed)
                 { current = observed; continue; }
                 return invocation;
             }
@@ -569,10 +615,12 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
     // A value argument already held by the caller needs no heap read.
     // In particular, a cache may be the second argument of a call.
-    private static IOperation? FirstObservedInput(IOperation operation)
+    private static IOperation? FirstObservedInput(IOperation operation, CaptureId? receiver = null)
     {
         foreach (var input in operation.ChildOperations)
         {
+            if (receiver is { } id && input is IFlowCaptureReferenceOperation capture && capture.Id.Equals(id))
+            { continue; }
             if (input is IArgumentOperation argument)
             {
                 if (argument.Parameter is not { RefKind: RefKind.None })
@@ -717,11 +765,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             if (receiver == null || receiver is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true } ||
                 receiver is IParameterReferenceOperation { Parameter.RefKind: RefKind.None, Type.IsReferenceType: true })
             { return true; }
-            if (receiver is not IFieldReferenceOperation
-                {
-                    Field: { IsStatic: false, IsVolatile: false, RefKind: RefKind.None, Type.IsReferenceType: true } field,
-                    Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true }
-                })
+            if (EntryReceiverStorage(receiver) is not { } field)
             { return false; }
             // Reading this field has no effects, but a mutable receiver may
             // have been read on either side of the implicit initializer.
