@@ -177,8 +177,7 @@ internal sealed partial class TotalLoweringContext
     internal static bool IsAdmittedAsync(IMethodSymbol method, bool allowRootBuilders = false)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        // C# always selects AsyncVoidMethodBuilder for async void, even with a method-level override.
-        if (!method.IsAsync || !method.ReturnsVoid && !HasSupportedTaskBuilder(method, allowPooling: allowRootBuilders))
+        if (!method.IsAsync)
         { return false; }
         // The state machine owns a copy of a struct receiver. At the root an
         // unmodeled copy can use the ordinary unknown-field-read rules. Inlining
@@ -195,8 +194,13 @@ internal sealed partial class TotalLoweringContext
                 : method.MethodKind == MethodKind.Ordinary && CSharpOperationSemantics.IsModeledStruct(method.ContainingType));
         if (!supportedReceiver)
         { return false; }
-        return method.ReturnsVoid ? allowRootBuilders && HasDefaultAsyncVoidBuilder(method)
-            : AsyncResultKind(method.ReturnType) != AsyncReturnKind.None;
+        // C# always selects AsyncVoidMethodBuilder for async void, even with a method-level override.
+        if (method.ReturnsVoid)
+        { return allowRootBuilders && HasDefaultAsyncVoidBuilder(method); }
+        if (allowRootBuilders && IsCustomTaskLikeClass(method))
+        { return true; }
+        return AsyncResultKind(method.ReturnType) != AsyncReturnKind.None &&
+            HasSupportedTaskBuilder(method, allowPooling: allowRootBuilders);
     }
 
     internal static bool HasSupportedTaskBuilder(IMethodSymbol method, bool allowPooling = false)
@@ -305,6 +309,8 @@ internal sealed partial class TotalLoweringContext
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         if (method.IsAsync && AsyncResultKind(method.ReturnType) is var kind && kind != AsyncReturnKind.None)
         { return kind == AsyncReturnKind.Value ? ((INamedTypeSymbol)method.ReturnType).TypeArguments[0] : null; }
+        if (method.IsAsync && IsCustomTaskLikeClass(method) && method.ReturnType is INamedTypeSymbol task)
+        { return task.Arity == 0 ? null : task.TypeArguments[0]; }
         return method.ReturnsVoid ? null : method.ReturnType;
     }
 
@@ -480,6 +486,7 @@ internal sealed partial class TotalLoweringContext
                 WritesBackReferences && binding.Parameter.RefKind is RefKind.Ref or RefKind.Out &&
                     (ForgetsReferenceOutputs || CSharpOperationSemantics.IsScalar(binding.Parameter.Type) ||
                         CSharpOperationSemantics.IsReferenceDomain(binding.Parameter.Type) ||
+                        CSharpOperationSemantics.IsAdmittedArray(binding.Parameter.Type) ||
                         CSharpOperationSemantics.IsPointerType(binding.Parameter.Type)) ||
                 AdmitsOutParameters && binding.Parameter.RefKind == RefKind.Out && CSharpOperationSemantics.IsScalar(binding.Parameter.Type) &&
                     Parameters.Count(other => other.Parameter.RefKind != RefKind.None) == 1 ||
@@ -516,7 +523,7 @@ internal sealed partial class TotalLoweringContext
                 CSharpOperationSemantics.IsNestedVector(targetElement.Type) ||
             parent is ISimpleAssignmentOperation { IsRef: false, Target: IParameterReferenceOperation targetParameter } &&
                 CSharpOperationSemantics.IsJaggedArrayInput(targetParameter.Parameter) ||
-            parent is IArgumentOperation { Parameter.RefKind: RefKind.None } ||
+            parent is IArgumentOperation { Parameter.RefKind: RefKind.None or RefKind.In or RefKind.RefReadOnlyParameter } ||
             parent is IPropertyReferenceOperation { Property.MetadataName: "Length" } ||
             parent is IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } ||
             parent is IIsNullOperation ||
@@ -554,14 +561,17 @@ internal sealed partial class TotalLoweringContext
     internal bool IsWritableArrayReference(IParameterSymbol parameter)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        return CSharpOperationSemantics.IsAdmittedArray(parameter.Type) && IsWritableRootReference(parameter);
+        return CSharpOperationSemantics.IsAdmittedArray(parameter.Type) &&
+            (IsWritableRootReference(parameter) || WritesBackReferences && OwnsParameter(parameter) &&
+                parameter.RefKind is RefKind.Ref or RefKind.Out);
     }
 
     internal bool IsAdmittedArrayParameter(IParameterSymbol parameter)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
         return CSharpOperationSemantics.IsAdmittedArray(parameter.Type) &&
-            (parameter.RefKind == RefKind.None || IsCallerStorageReference(parameter) || IsReadOnlyReference(parameter));
+            (parameter.RefKind == RefKind.None || IsCallerStorageReference(parameter) || IsReadOnlyReference(parameter) ||
+                IsWritableArrayReference(parameter) || ForgetsReferenceOutputs && parameter.RefKind.IsReadOnlyParameter());
     }
 
     internal bool AcceptsAdmittedArray(ITypeSymbol? type)
@@ -756,7 +766,7 @@ internal sealed partial class TotalLoweringContext
 
     private bool _ownerCapturedStorageComputed;
     private ImmutableArray<ISymbol> _ownerCapturedStorage;
-    private HashSet<ISymbol>? _capturedScalarStorage;
+    private HashSet<ISymbol>? _capturedValueStorage;
 
     internal ImmutableArray<ISymbol> OwnerCapturedStorage(Action? spend, TotalSourceCallSession? calls = null)
     {
@@ -768,8 +778,8 @@ internal sealed partial class TotalLoweringContext
             if (!_ownerCapturedStorage.IsDefault)
             {
                 _hasCapturedString |= _ownerCapturedStorage.Any(IsStringStorage);
-                _capturedScalarStorage = new HashSet<ISymbol>(_ownerCapturedStorage.Where(static symbol => CSharpOperationSemantics.IsScalar(
-                    symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type)), SymbolEqualityComparer.Default);
+                _capturedValueStorage = new HashSet<ISymbol>(_ownerCapturedStorage.Where(SourceBodyGraphs.IsScalarCapture),
+                    SymbolEqualityComparer.Default);
             }
             _ownerCapturedStorageComputed = true;
         }
@@ -790,17 +800,25 @@ internal sealed partial class TotalLoweringContext
             Target, watched, storage, Compilation, spend, default);
     }
 
-    internal bool HasCapturedScalarStorage(ISymbol symbol)
+    internal bool TryTrackOpaqueLocalCaptures(ImmutableArray<ISymbol> captures)
     {
-        symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
-        var type = symbol switch { ILocalSymbol local => local.Type, IParameterSymbol parameter => parameter.Type, _ => null };
-        return CSharpOperationSemantics.IsScalar(type) &&
-            (_capturedScalarStorage?.Contains(symbol) == true ||
-                CaptureOwner?.HasCapturedScalarStorage(symbol) == true);
+        if (_capturedValueStorage == null || !captures.All(symbol => _capturedValueStorage.Contains(symbol) ||
+            AnonymousFunctionCreation.IsForgettableStruct(symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type)))
+        { return false; }
+
+        // An opaque local can replace a captured struct or pass a callback that writes it later.
+        // Invalidate the whole cell at calls, preserving independent value copies.
+        _capturedValueStorage.UnionWith(captures);
+        return true;
+    }
+
+    private bool HasCapturedValueStorage(ISymbol symbol)
+    {
+        return _capturedValueStorage?.Contains(symbol) == true || CaptureOwner?.HasCapturedValueStorage(symbol) == true;
     }
 
     internal bool HasAnyForgottenCells =>
-        !CaptureInputs.IsEmpty || _hasCapturedString || _capturedScalarStorage is { Count: > 0 } ||
+        !CaptureInputs.IsEmpty || _hasCapturedString || _capturedValueStorage is { Count: > 0 } ||
         _forgottenReferences is { Count: > 0 } || HasEscapedAddresses ||
         CaptureOwner?.HasAnyForgottenCells == true;
 

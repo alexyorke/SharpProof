@@ -495,7 +495,7 @@ public sealed class NativeSmtRegressionTests
     [Test]
     public void QueryExpressionOwnerDisposesPinnedZ3ExpressionsWithoutManagedGc()
     {
-        Assert.That(typeof(Z3Context).Assembly.GetName().Version, Is.EqualTo(new System.Version(4, 12, 2, 0)));
+        Assert.That(typeof(Z3Context).Assembly.GetName().Version, Is.EqualTo(new System.Version(5, 4, 2, 0)));
 
         using var context = new Z3Context();
         using var solver = context.MkSolver();

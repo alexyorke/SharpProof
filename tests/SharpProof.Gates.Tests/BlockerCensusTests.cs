@@ -482,6 +482,12 @@ public sealed partial class BlockerCensusTests
         "public struct Buffer { public System.DateTime Created; public int[] Data; public readonly System.ReadOnlySpan<int> View => Data; } static void Read(System.ReadOnlySpan<int> data, ref int n) { n = data[0]; } public static void M(Buffer b, ref int n) => Read(b.View, ref n);",
         "(lowers exactly)"
     )]
+    [TestCase("public static int M(dynamic d, ref int n, ref int m) { d.Change(ref n); return m; }", "(lowers exactly)")]
+    [TestCase("public static int M(dynamic d, out int n) { d.Read(out n); return n; }", "(lowers exactly)")]
+    [TestCase("public static int M(dynamic d, int n) { d.Change(ref n); return n; }", "(lowers exactly)")]
+    [TestCase("public static int M(dynamic d) { d.Read(out int n); return n; }", "(lowers exactly)")]
+    [TestCase("public static int M(dynamic d, int n) { d.Change(ref n, ref n); return n; }", "(lowers exactly)")]
+    [TestCase("public static int M(dynamic d, int[] a, bool flag) { d.Change(ref a[0], flag ? 1 : 2); return a[0]; }", "(lowers exactly)")]
     [TestCase("public static dynamic M(dynamic value) => !value;", "(lowers exactly)")]
     [TestCase("public static dynamic M(dynamic value) => checked(-value);", "(lowers exactly)")]
     [TestCase("public static void M(dynamic value) { }", "(lowers exactly)")]
@@ -3530,6 +3536,14 @@ public sealed partial class BlockerCensusTests
     [TestCase(
         "public readonly struct Token { static readonly int Seed = System.Environment.ProcessorCount; public int Value { get; } public Token(int v) { Value = v; } public int Read() => Value + Seed; } public static class C { public static int M(int[] a, Token t) { int n = a[0]; return n + t.Read(); } }",
         "UnsupportedOperationKind: call source struct instance [type-initializer]"
+    )]
+    [TestCase(
+        "public static class Cache<T> { static readonly int Seed = System.Console.Read(); public static int Read<U>() => Seed; } public class C { private int _result; public void M() { _result = Cache<int>.Read<string>(); } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class Cache<T> { static readonly int Seed = System.Console.Read(); public static int Read<U>() => Seed; } public class C { private int _result; public void M(C other) { other._result = Cache<int>.Read<string>(); } }",
+        "UnsupportedOperationKind: call source class static generic [type-initializer]"
     )]
     public void TypeInitializerCallsFollowLeadingConstructorAndAdmissionRules(string source, string expected)
     {

@@ -100,15 +100,18 @@ public sealed class AnonymousFunctionCreationBranchTests
     [TestCase("static x => this.N + x", false)]
     [TestCase("static x => k", false)]
     [TestCase("x => this.N + ++k", false)]
-    [TestCase("x => this.N + k", true)]
+    [TestCase("x => this.Mutating + k", true)]
     [TestCase("x => { System.Func<int> f = () => N; return f(); }", false)]
-    [TestCase("x => this.N + x", true)]
+    [TestCase("x => this.VolatileCount + x", true)]
     public async Task UnavailableSharedOrQuotedReceiversRemainUnbound(string lambda, bool quoted)
     {
         ArgumentNullException.ThrowIfNull(lambda);
 
         var type = quoted ? "System.Linq.Expressions.Expression<System.Func<int, int>>" : "System.Func<int, int>";
-        var (compilation, tree) = Compile("public class C { public int N; public " + type + " Target(int k) => " + lambda + "; }");
+        var (compilation, tree) = Compile(
+            "public class C { public int N; public int Mutating => N++; public volatile int VolatileCount; " +
+            "public " + type + " Target(int k) => " + lambda + "; }"
+        );
         var model = compilation.GetSemanticModel(tree);
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()

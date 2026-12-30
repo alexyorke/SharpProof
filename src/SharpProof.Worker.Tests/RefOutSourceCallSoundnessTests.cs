@@ -80,6 +80,46 @@ public sealed class RefOutSourceCallSoundnessTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("Clear(ref item.X);")]
+    [TestCase("try { ClearAndThrow(out item.X); } catch { }")]
+    [TestCase("ClearBoth(ref item, ref item.X);")]
+    public async Task FieldReferencesInvalidateTheContainingStructOnNormalAndExceptionalExits(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        var source = $$"""
+            using SharpProof.Attributes;
+            public struct Counter
+            {
+                public int X;
+                private static void Clear(ref int value) => value = 0;
+                private static void ClearAndThrow(out int value) { value = 0; throw new System.Exception(); }
+                private static void ClearBoth(ref Counter item, ref int value) { item.X = 1; value = 0; }
+                public static int Target()
+                {
+                    Contract.Ensures(Contract.Result<int>() == 1);
+                    Counter item = default;
+                    item.X = 1;
+                    {{body}}
+                    return item.X;
+                }
+            }
+            """;
+        using var project = await ShadowTestProject.CreateAsync(source);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var claim = response.Manifest.Claims.Single(static item =>
+            item.CallableId.Contains("Counter.Target", StringComparison.Ordinal) && item.Kind == WorkerClaimKind.Postcondition
+        );
+        var result = response.ClaimResults.Single(item => item.ClaimId == claim.ClaimId);
+
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedCallable));
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     [Test]
     public async Task LeadingBeforeFieldInitRefOutCallKeepsEffectsUnknownAndRejectsEarlierReads()
     {
@@ -91,6 +131,7 @@ public sealed class RefOutSourceCallSoundnessTests
                 private static readonly int s_seed = System.Environment.ProcessorCount;
                 public static bool TryParse(string text, out int value) { value = s_seed; return text != null; }
                 public static void Step(ref int value) { value += s_seed; }
+                public static int ReadIn(in int value) => value + s_seed;
             }
             public static class C
             {
@@ -99,6 +140,19 @@ public sealed class RefOutSourceCallSoundnessTests
                     Contract.Ensures(Contract.Result<int>() == 1);
                     _ = Parser.TryParse(s, out _);
                     return 1;
+                }
+                public static int LeadingComputed(int input)
+                {
+                    Contract.Ensures(Contract.Result<int>() == input);
+                    int n = input + 1;
+                    Parser.Step(ref n);
+                    return input;
+                }
+                public static int LeadingWrapped(int input)
+                {
+                    Contract.Ensures(Contract.Result<int>() == input);
+                    _ = input + Parser.ReadIn(in input);
+                    return input;
                 }
                 public static int LeadingForgetsRef()
                 {
@@ -133,6 +187,15 @@ public sealed class RefOutSourceCallSoundnessTests
             response.ClaimResults.Single(item => item.ClaimId == provenClaim.ClaimId).Outcome,
             Is.EqualTo(WorkerClaimOutcome.Proven)
         );
+
+        foreach (var name in new[] { "LeadingComputed", "LeadingWrapped" })
+        {
+            var claim = response.Manifest.Claims.Single(item =>
+                item.CallableId.Contains("C." + name, StringComparison.Ordinal) && item.Kind == WorkerClaimKind.Postcondition
+            );
+            var result = response.ClaimResults.Single(item => item.ClaimId == claim.ClaimId);
+            Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), name + ": " + result.Reason);
+        }
 
         var forgetsClaim = response.Manifest.Claims.Single(static item =>
             item.CallableId.Contains("C.LeadingForgetsRef", StringComparison.Ordinal) && item.Kind == WorkerClaimKind.Postcondition

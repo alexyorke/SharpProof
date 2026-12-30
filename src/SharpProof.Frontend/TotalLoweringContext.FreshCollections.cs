@@ -60,7 +60,8 @@ internal sealed partial class TotalLoweringContext
 
         internal (bool Arrays, bool Dictionaries, bool HashSets, bool Lists, bool Comparers, bool CapturedReceiver) Bases { get; }
 
-        internal (ImmutableArray<CaptureId> Simple, ImmutableArray<CaptureId> Compound) StoreTargets { get; }
+        internal (ImmutableArray<CaptureId> Simple, ImmutableArray<CaptureId> Compound, ImmutableArray<CaptureId> DynamicReferences)
+            StoreTargets { get; }
     }
 
     private static GraphFacts FactsOf(ControlFlowGraph graph)
@@ -311,6 +312,8 @@ internal sealed partial class TotalLoweringContext
             if (operation is IArgumentOperation argument && !CSharpOperationSemantics.IsScalar(argument.Value.Type) &&
                 (!identityOnly || argument.Parameter?.RefKind != RefKind.None))
             { Exclude(argument.Value); }
+            if (IsDynamicReferenceArgument(operation))
+            { Exclude(operation); }
             if (operation is ISimpleAssignmentOperation { IsRef: true } referenceAssignment)
             { Exclude(referenceAssignment.Value); }
             if (operation is IConditionalOperation { IsRef: true } conditional)
