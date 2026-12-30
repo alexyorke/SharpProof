@@ -186,6 +186,10 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             public int Compute(int x) => Value + x;
             public int UnmodeledCompute() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
             public int ReadStatic() => s_token;
+            public int ReadValue() => Value + s_token;
+            public int ReadMore(int x) => s_token + x;
+            public int Maybe(bool flag) => flag ? s_token : 0;
+            public int Computed() { Side.Touch(); return s_token; }
         }
 
         public struct UnmodeledBeforeInitStruct
@@ -340,10 +344,20 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target(BeforeInitStruct s, int x) => s.Compute(x);", true)]
     [TestCase("int Target(BeforeInitStruct s) => s.UnmodeledCompute();", true)]
     [TestCase("int Target(BeforeInitStruct s) => s.ReadStatic();", true)]
-    [TestCase("int Target(BeforeInitStruct s, int[] a) { int n = a[0]; return n + s.ReadStatic(); }", false)]
+    [TestCase("int Target(BeforeInitStruct s, int[] a) { int n = a[0]; return n + s.ReadStatic(); }", true)]
+    [TestCase("int Target(BeforeInitStruct s, int[] a) { int n = a[0]; return n + s.ReadValue(); }", true)]
+    [TestCase("int Target(BeforeInitStruct s, int[] a) { int n = a[0]; return n + s.ReadMore(n); }", true)]
+    [TestCase("int Target(BeforeInitStruct s) { var copy = s; System.Console.WriteLine(); return copy.ReadStatic(); }", true)]
+    [TestCase("int Target(BeforeInitStruct s, int[] a) => a[0] + s.ReadStatic() + s.ReadMore(1);", true)]
+    [TestCase("int Target(BeforeInitStruct s, bool flag) { System.Console.WriteLine(); return flag ? s.ReadStatic() : 0; }", false)]
+    [TestCase("int Target(BeforeInitStruct s, bool flag) { System.Console.WriteLine(); return s.Maybe(flag); }", false)]
+    [TestCase("int Target(BeforeInitStruct s) { System.Console.WriteLine(); return s.Computed(); }", false)]
+    [TestCase("int Target(BeforeInitStruct s) { try { System.Console.WriteLine(); return s.ReadStatic(); } catch { return 0; } }", false)]
+    [TestCase("int Target(BeforeInitStruct s, int[] a) { System.Console.WriteLine(); return s.ReadMore(a[0]); }", false)]
+    [TestCase("int Target(ref BeforeInitStruct s) { System.Console.WriteLine(); return s.ReadStatic(); }", false)]
     [TestCase("int Target(UnmodeledBeforeInitStruct s) => s.Compute();", true)]
     [TestCase("int Target(UnmodeledBeforeInitStruct s) => s.ReadStatic();", true)]
-    [TestCase("int Target(UnmodeledBeforeInitStruct s, int[] a) { int n = a[0]; return n + s.ReadStatic(); }", false)]
+    [TestCase("int Target(UnmodeledBeforeInitStruct s, int[] a) { int n = a[0]; return n + s.ReadStatic(); }", true)]
     [TestCase("int Target(ref BeforeInitRefStruct s) => s.Compute();", true)]
     [TestCase("int Target(ref BeforeInitRefStruct s) => s.ReadStatic();", false)]
     [TestCase("System.Threading.Tasks.Task<int> Target(BeforeInitClass c) => c.DetachedSafeAsync();", true)]

@@ -912,13 +912,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         bool SelectsStorage(IInvocationOperation call)
         {
             var method = call.TargetMethod;
-            if (method is not { MethodKind: MethodKind.Ordinary, IsAsync: false, RefKind: RefKind.None } ||
-                method.ReturnsVoid || call.IsVirtual || method.IsVirtual || method.IsOverride || method.IsAbstract || method.IsExtern ||
-                method.PartialDefinitionPart != null || method.PartialImplementationPart != null ||
-                method.DeclaringSyntaxReferences.Length != 1 || CSharpOperationSemantics.HasSynchronizedEntry(method) ||
-                !method.GetAttributes().IsEmpty || call.Arguments.Any(static argument =>
-                    argument.Parameter?.RefKind != RefKind.None || !argument.InConversion.IsIdentity || !EntryInput(argument.Value)))
-            { return false; }
             if (!method.IsStatic)
             {
                 if (call.Instance == null || !AdmitReceiver(call.Instance, out var receiver) ||
@@ -926,70 +919,111 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 { return false; }
                 unorderedReceiver ??= receiver;
             }
-            var syntax = method.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken);
-            if (!compilation.ContainsSyntaxTree(syntax.SyntaxTree))
-            { return false; }
-            var model = Host.CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree);
-            var body = model.GetOperation(syntax, _cancellationToken);
-            var value = SingleExpression(body);
-            if (method.IsStatic && method.IsGenericMethod)
-            {
-                // Only the normal return reaches later calls. A failed guard
-                // must throw before it can observe another source of state.
-                if (body is IMethodBodyOperation { BlockBody.Operations: { Length: 2 } operations } &&
-                    operations[0] is IConditionalOperation { WhenFalse: null } guard && IsEntryInput(guard.Condition) &&
-                    IsInitializerGuardThrow(guard.WhenTrue) && operations[1] is IReturnOperation result)
-                { value = result.ReturnedValue; }
-                else if (value is IConditionalOperation branch && IsEntryInput(branch.Condition))
-                {
-                    if (IsInitializerGuardThrow(branch.WhenTrue))
-                    { value = branch.WhenFalse; }
-                    else if (IsInitializerGuardThrow(branch.WhenFalse))
-                    { value = branch.WhenTrue; }
-                }
-            }
-            return ReadsOwnStorage(value) ||
-                value is IConditionalOperation conditional && EntryInput(conditional.Condition) &&
-                    ReadsOwnStorage(conditional.WhenTrue) && ReadsOwnStorage(conditional.WhenFalse);
+            return ReadsStaticStorage(call, compilation);
+        }
+    }
 
-            // The semantic model gives the declaration's type parameters here.
-            // The caller tracks initialization for the constructed owner.
-            bool ReadsOwnStorage(IOperation? expression)
+    private bool ReadsStaticStorage(IInvocationOperation call, Compilation compilation)
+    {
+        var method = call.TargetMethod;
+        if (method is not { MethodKind: MethodKind.Ordinary, IsAsync: false, RefKind: RefKind.None } ||
+            method.ReturnsVoid || call.IsVirtual || method.IsVirtual || method.IsOverride || method.IsAbstract || method.IsExtern ||
+            method.ContainingType.TypeKind == TypeKind.Struct && (method.IsGenericMethod || method.ContainingType.IsGenericType) ||
+            method.PartialDefinitionPart != null || method.PartialImplementationPart != null ||
+            method.DeclaringSyntaxReferences.Length != 1 || CSharpOperationSemantics.HasSynchronizedEntry(method) ||
+            !method.GetAttributes().IsEmpty || call.Arguments.Any(argument =>
+                argument.Parameter?.RefKind != RefKind.None || !argument.InConversion.IsIdentity ||
+                !(method.ContainingType.TypeKind == TypeKind.Struct
+                    ? IsEntryInput(argument.Value) : EntryInput(argument.Value))))
+        { return false; }
+        var syntax = method.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken);
+        if (!compilation.ContainsSyntaxTree(syntax.SyntaxTree))
+        { return false; }
+        var model = Host.CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree);
+        var body = model.GetOperation(syntax, _cancellationToken);
+        var value = SingleExpression(body);
+        if (method.IsStatic && method.IsGenericMethod)
+        {
+            // Only the normal return reaches later calls. A failed guard
+            // must throw before it can observe another source of state.
+            if (body is IMethodBodyOperation { BlockBody.Operations: { Length: 2 } operations } &&
+                operations[0] is IConditionalOperation { WhenFalse: null } guard && IsEntryInput(guard.Condition) &&
+                IsInitializerGuardThrow(guard.WhenTrue) && operations[1] is IReturnOperation result)
+            { value = result.ReturnedValue; }
+            else if (value is IConditionalOperation branch && IsEntryInput(branch.Condition))
             {
-                var first = !method.IsStatic || method.IsGenericMethod || method.ContainingType.IsGenericType ||
-                    SymbolEqualityComparer.Default.Equals(method.ContainingType, _context.Target.ContainingType.ContainingType)
-                    ? LeadingInitialization(expression)
-                    : expression;
-                return first is IFieldReferenceOperation { Field: { IsStatic: true, IsConst: false } storage } &&
-                    SymbolEqualityComparer.Default.Equals(storage.ContainingType, method.OriginalDefinition.ContainingType) &&
-                    CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(storage);
+                if (IsInitializerGuardThrow(branch.WhenTrue))
+                { value = branch.WhenFalse; }
+                else if (IsInitializerGuardThrow(branch.WhenFalse))
+                { value = branch.WhenTrue; }
             }
         }
-
-        static IOperation? SingleExpression(IOperation? body)
-        {
-            if (body is not IMethodBodyOperation method || (method.BlockBody ?? method.ExpressionBody) is not
-                { Operations.Length: 1 } block)
-            { return null; }
-            return block.Operations[0] switch
+        return ReadsOwnStorage(value) ||
+            method.ContainingType.TypeKind == TypeKind.Struct && value is IBinaryOperation
             {
-                IReturnOperation result => result.ReturnedValue,
-                IExpressionStatementOperation statement => statement.Operation,
+                OperatorMethod: null, OperatorKind: not (BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr)
+            } binary && ReadsOwnValue(binary.LeftOperand) && ReadsOwnStorage(binary.RightOperand) ||
+            value is IConditionalOperation conditional && EntryInput(conditional.Condition) &&
+                ReadsOwnStorage(conditional.WhenTrue) && ReadsOwnStorage(conditional.WhenFalse);
+
+        // A readonly value stored in the receiver is independent of the
+        // initializer. A getter with its own behavior is an observation.
+        static bool ReadsOwnValue(IOperation input)
+        {
+            if (input is not IMemberReferenceOperation
+                {
+                    Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
+                })
+            { return false; }
+            var field = input switch
+            {
+                IFieldReferenceOperation direct => direct.Field,
+                IPropertyReferenceOperation { Property: { IsExtern: false, RefKind: RefKind.None, GetMethod: { IsExtern: false } getter } property }
+                    when property.GetAttributes().IsEmpty && getter.GetAttributes().IsEmpty =>
+                    CSharpOperationSemantics.GetterField(property),
                 _ => null
             };
+            return field is { IsReadOnly: true, IsStatic: false, RefKind: RefKind.None } &&
+                CSharpOperationSemantics.IsSupportedFieldRead(field);
         }
 
-        static bool EntryInput(IOperation value)
+        // The semantic model gives the declaration's type parameters here.
+        // The caller tracks initialization for the constructed owner.
+        bool ReadsOwnStorage(IOperation? expression)
         {
-            if (value is IUnaryOperation { OperatorKind: UnaryOperatorKind.Not, OperatorMethod: null, Type.SpecialType: SpecialType.System_Boolean } negate)
-            { value = negate.Operand; }
-            return value.ConstantValue.HasValue || value is IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
-                IFieldReferenceOperation
-                {
-                    Field: { IsReadOnly: true, IsVolatile: false, RefKind: RefKind.None, IsStatic: false },
-                    Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true }
-                };
+            var first = !method.IsStatic || method.IsGenericMethod || method.ContainingType.IsGenericType ||
+                SymbolEqualityComparer.Default.Equals(method.ContainingType, _context.Target.ContainingType.ContainingType)
+                ? LeadingInitialization(expression)
+                : expression;
+            return first is IFieldReferenceOperation { Field: { IsStatic: true, IsConst: false } storage } &&
+                SymbolEqualityComparer.Default.Equals(storage.ContainingType, method.OriginalDefinition.ContainingType) &&
+                CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(storage);
         }
+    }
+
+    private static IOperation? SingleExpression(IOperation? body)
+    {
+        if (body is not IMethodBodyOperation method || (method.BlockBody ?? method.ExpressionBody) is not
+            { Operations.Length: 1 } block)
+        { return null; }
+        return block.Operations[0] switch
+        {
+            IReturnOperation result => result.ReturnedValue,
+            IExpressionStatementOperation statement => statement.Operation,
+            _ => null
+        };
+    }
+
+    private static bool EntryInput(IOperation value)
+    {
+        if (value is IUnaryOperation { OperatorKind: UnaryOperatorKind.Not, OperatorMethod: null, Type.SpecialType: SpecialType.System_Boolean } negate)
+        { value = negate.Operand; }
+        return value.ConstantValue.HasValue || value is IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
+            IFieldReferenceOperation
+            {
+                Field: { IsReadOnly: true, IsVolatile: false, RefKind: RefKind.None, IsStatic: false },
+                Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true }
+            };
     }
 
     private static bool IsInitializerGuardThrow(IOperation? branch)

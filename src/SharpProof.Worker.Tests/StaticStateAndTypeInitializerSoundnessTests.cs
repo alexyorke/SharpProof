@@ -32,6 +32,7 @@ public sealed class StaticStateAndTypeInitializerSoundnessTests
             public BeforeStruct(int x) { X = x; }
             public int Double() => unchecked(X + X);
             public int ReadsStatic() => s_token;
+            public int ReadValue() => X + s_token;
         }
 
         public class ExplicitInit
@@ -85,6 +86,9 @@ public sealed class StaticStateAndTypeInitializerSoundnessTests
     )]
     [TestCase("public static int M(BeforeStruct s) { Contract.Ensures(Contract.Result<int>() == 1); _ = s.ReadsStatic(); return 1; }")]
     [TestCase("public static int M(int? x) { Contract.Requires(x.HasValue); Contract.Ensures(Contract.Result<int>() == 1); if (x.HasValue) return Keep(x.Value); return BeforeInit.ReadToken(); } static int Keep(int n) => 1;")]
+    [TestCase(
+        "public static int M(BeforeStruct s, Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); int before = b.Value; _ = s.ReadValue(); return 1; }"
+    )]
     [TestCase("[EnforcePure] public static int M(int x) => NewStructuralAdmitted.Identity(x);")]
     [TestCase("[EnforcePure] public static int M(int x) => NewClosedAdmitted.Identity(x);")]
     public async Task SoundLoweringProvesIndependentClaims(string member)
@@ -113,6 +117,9 @@ public sealed class StaticStateAndTypeInitializerSoundnessTests
     [TestCase("[EnforcePure] public static int M(BeforeInit c) => c == null ? 0 : c.ReadsStatic();")]
     [TestCase("[DoesNotThrow] public static int M(BeforeInit c) => c == null ? 0 : c.ReadsStatic();")]
     [TestCase("[EnforcePure] public static int M(BeforeStruct s) => s.ReadsStatic();")]
+    [TestCase("[EnforcePure] public static int M(BeforeStruct s, Box b) => b.Value + s.ReadValue();")]
+    [TestCase("[DoesNotThrow] public static int M(BeforeStruct s, Box b) => b.Value + s.ReadValue();")]
+    [TestCase("[ZeroAllocations] public static int M(BeforeStruct s, Box b) => b.Value + s.ReadValue();")]
     [TestCase("[DoesNotThrow] public static int M(BeforeStruct s) => s.ReadsStatic();")]
     [TestCase("[EnforcePure] public static int M(BeforeInit c) => c == null ? 0 : c.OpaqueBody();")]
     [TestCase("[DoesNotThrow] public static int M(BeforeInit c) => c == null ? 0 : c.OpaqueBody();")]
