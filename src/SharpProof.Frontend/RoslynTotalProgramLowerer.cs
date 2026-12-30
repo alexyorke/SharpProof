@@ -144,6 +144,97 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
     private (IInvocationOperation Call, IFieldSymbol Field)? _leadingReceiverCall;
 
+    private ImmutableArray<IInvocationOperation> _straightlineStaticCalls = [];
+
+    private bool IsStraightlineStaticCall(IOperation invocation)
+    {
+        foreach (var call in _straightlineStaticCalls)
+        {
+            if (ReferenceEquals(call, invocation))
+            { return true; }
+        }
+        return false;
+    }
+
+    // A beforefieldinit initializer may run before the first access to its
+    // type, which need not be the first observation in the body. On the
+    // straightline entry path (single-predecessor blocks before the first
+    // branch, outside protected regions), a later static call on such a type
+    // can therefore keep the unknown-initializer boundary at the call site,
+    // like a leading call. Branch joins, loops and protected regions are not
+    // straightline and keep their existing abstentions.
+    private ImmutableArray<IInvocationOperation> StraightlineStaticCalls(ControlFlowGraph graph)
+    {
+        if (_calls?.UnknownInitializerCalls != true || !IsRootBody() ||
+            CSharpOperationSemantics.HasSynchronizedEntry(_context.Target) ||
+            _context.Target.MethodKind == MethodKind.StaticConstructor || _context.Target.IsAsync)
+        { return []; }
+        var calls = ImmutableArray.CreateBuilder<IInvocationOperation>();
+        var visited = new HashSet<BasicBlock>();
+        var block = graph.Blocks[0];
+        var expectedPredecessors = 0;
+        while (block != null && visited.Add(block))
+        {
+            if (block.Predecessors.Length != expectedPredecessors ||
+                block.ConditionKind != ControlFlowConditionKind.None ||
+                !IsUnprotectedRegion(block.EnclosingRegion))
+            { break; }
+            foreach (var operation in block.Operations)
+            { Collect(operation); }
+            if (block.BranchValue != null)
+            { Collect(block.BranchValue); }
+            var fallThrough = block.FallThroughSuccessor;
+            if (fallThrough == null || fallThrough.Semantics != ControlFlowBranchSemantics.Regular)
+            { break; }
+            block = fallThrough.Destination;
+            expectedPredecessors = 1;
+        }
+        return calls.ToImmutable();
+
+        void Collect(IOperation node, bool insideInvocation = false)
+        {
+            switch (node)
+            {
+                // Only the condition is guaranteed to execute; the arms are not
+                // straightline observations.
+                case IConditionalOperation conditional:
+                    Collect(conditional.Condition, insideInvocation);
+                    return;
+                case ICoalesceOperation coalesce:
+                    Collect(coalesce.Value, insideInvocation);
+                    return;
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } binary:
+                    Collect(binary.LeftOperand, insideInvocation);
+                    return;
+                case ISwitchExpressionOperation:
+                    return;
+            }
+            // A call nested in another invocation's receiver or arguments is
+            // evaluated after that receiver or an earlier argument, so the
+            // initializer ordering those observations require is not kept.
+            if (node is IInvocationOperation qualifying && !insideInvocation && IsQualifying(qualifying))
+            { calls.Add(qualifying); }
+            foreach (var child in node.ChildOperations)
+            { Collect(child, insideInvocation || node is IInvocationOperation); }
+        }
+
+        bool IsQualifying(IInvocationOperation call)
+        {
+            var method = call.TargetMethod;
+            return method is { MethodKind: MethodKind.Ordinary, IsStatic: true, IsAsync: false, IsVirtual: false, IsAbstract: false, IsExtern: false } &&
+                !method.ContainingType.IsGenericType &&
+                !call.IsVirtual &&
+                !_context.IsSpecificationOperation(call) &&
+                // Arguments are evaluated before the call, so only entry inputs
+                // with identity conversions keep the initializer ordering of a
+                // leading call; dispatch or storage-reading arguments do not.
+                call.Arguments.All(argument => argument.Parameter?.RefKind == RefKind.None &&
+                    argument.InConversion.IsIdentity && IsEntryInput(argument.Value)) &&
+                _calls!.MayRunLeadingCallInitializer(method.ContainingType) &&
+                !IsWithinCallerTypeInitialization(method.ContainingType);
+        }
+    }
+
     private static IFieldSymbol? EntryReceiverStorage(IOperation? receiver)
     {
         if (receiver is not IMemberReferenceOperation
@@ -1243,6 +1334,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         var leading = LeadingOperation(graph);
         _leadingAwaitedCall = _context.Target.IsAsync ? LeadingAwaitedCall(leading) : null;
         _leadingRefCall = LeadingBeforeFieldInitRefCall(leading);
+        _straightlineStaticCalls = StraightlineStaticCalls(graph);
         _expressions = new(_context, _builder, exceptionalExit)
         {
             RootClosure = closure,

@@ -143,6 +143,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         var leading = LeadingOperation(graph);
         _leadingAwaitedCall = _context.Target.IsAsync ? LeadingAwaitedCall(leading) : null;
         _leadingRefCall = LeadingBeforeFieldInitRefCall(leading);
+        _straightlineStaticCalls = StraightlineStaticCalls(graph);
         _expressions = new(_context, _builder, _regionExceptionalExit)
         {
             ElementAliasLocals = aliases,

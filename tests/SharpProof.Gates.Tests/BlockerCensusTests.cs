@@ -3560,7 +3560,7 @@ public sealed partial class BlockerCensusTests
     )]
     [TestCase(
         "public static class D { static readonly int Seed = System.Environment.ProcessorCount; public static int Compute(int x) => x + Seed; } public static class C { public static int M(int[] a, int x) { int n = a[0]; return n + D.Compute(x); } }",
-        "UnsupportedOperationKind: call source class static [type-initializer]"
+        "(lowers exactly)"
     )]
     [TestCase(
         "public readonly struct Token { static readonly int Seed = System.Environment.ProcessorCount; public int Value { get; } public Token(int v) { Value = v; } public int Read() => Value + Seed; } public static class C { public static int M(int[] a, Token t) { int n = a[0]; return n + t.Read(); } }",
