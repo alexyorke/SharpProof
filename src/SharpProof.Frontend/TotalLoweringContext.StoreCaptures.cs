@@ -3,6 +3,7 @@ namespace SharpProof.Frontend;
 internal sealed partial class TotalLoweringContext
 {
     private HashSet<CaptureId>? _storeTargetCaptures;
+    private HashSet<CaptureId>? _compoundTargetCaptures;
     private HashSet<CaptureId>? _referenceReturnCaptures;
     private Dictionary<CaptureId, IPropertyReferenceOperation>? _propertyCaptures;
     private Dictionary<CaptureId, IArrayElementReferenceOperation>? _arrayElementCaptures;
@@ -106,17 +107,17 @@ internal sealed partial class TotalLoweringContext
     internal void TrackStoreTargetCaptures(ControlFlowGraph graph)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
-        var targets = FactsOf(graph).StoreTargets;
-        if (targets.IsEmpty)
-        { return; }
-        var captures = _storeTargetCaptures ??= [];
-        foreach (var id in targets)
-        { captures.Add(id); }
+        var (simple, compound) = FactsOf(graph).StoreTargets;
+        if (!simple.IsEmpty)
+        { (_storeTargetCaptures ??= []).UnionWith(simple); }
+        if (!compound.IsEmpty)
+        { (_compoundTargetCaptures ??= []).UnionWith(compound); }
     }
 
-    private static ImmutableArray<CaptureId> StoreTargetCapturesOf(ControlFlowGraph graph)
+    private static (ImmutableArray<CaptureId> Simple, ImmutableArray<CaptureId> Compound) StoreTargetCapturesOf(ControlFlowGraph graph)
     {
         HashSet<CaptureId>? stored = null;
+        HashSet<CaptureId>? compounded = null;
         HashSet<CaptureId>? otherwise = null;
         foreach (var block in graph.Blocks)
         {
@@ -125,15 +126,20 @@ internal sealed partial class TotalLoweringContext
             if (block.BranchValue is { } branch)
             { Scan(block, branch); }
         }
-        if (stored == null || stored.Count == 0)
-        { return []; }
-        var result = ImmutableArray.CreateBuilder<CaptureId>();
-        foreach (var id in stored)
+        return (Exclusive(stored, compounded), Exclusive(compounded, stored));
+
+        ImmutableArray<CaptureId> Exclusive(HashSet<CaptureId>? targets, HashSet<CaptureId>? other)
         {
-            if (otherwise == null || !otherwise.Contains(id))
-            { result.Add(id); }
+            if (targets == null)
+            { return []; }
+            var result = ImmutableArray.CreateBuilder<CaptureId>();
+            foreach (var id in targets)
+            {
+                if (otherwise?.Contains(id) != true && other?.Contains(id) != true)
+                { result.Add(id); }
+            }
+            return result.ToImmutable();
         }
-        return result.ToImmutable();
 
         void Scan(BasicBlock block, IOperation root)
         {
@@ -143,6 +149,8 @@ internal sealed partial class TotalLoweringContext
                 { continue; }
                 if (reference.Parent is ISimpleAssignmentOperation { IsRef: false } assignment && assignment.Target == reference)
                 { (stored ??= []).Add(reference.Id); }
+                else if (reference.Parent is ICompoundAssignmentOperation compound && compound.Target == reference)
+                { (compounded ??= []).Add(reference.Id); }
                 else if (!(reference.Parent is IFlowCaptureOperation copy && copy.Value == reference && FollowsCapture(block, copy, reference.Id)))
                 { (otherwise ??= []).Add(reference.Id); }
             }
@@ -162,6 +170,9 @@ internal sealed partial class TotalLoweringContext
 
     internal bool IsStoreTargetCapture(CaptureId capture)
     { return _storeTargetCaptures != null && _storeTargetCaptures.Contains(capture); }
+
+    internal bool IsCompoundTargetCapture(CaptureId capture)
+    { return _compoundTargetCaptures?.Contains(capture) == true; }
 
     internal void RecordPropertyCapture(CaptureId capture, IPropertyReferenceOperation property)
     { property = RepositoryParameterGuard.NotNull(property, nameof(property)); (_propertyCaptures ??= [])[capture] = property; }
