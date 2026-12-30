@@ -802,6 +802,48 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     }
 
     private INamedTypeSymbol? _initializedCallOwner;
+    private IInvocationOperation? _leadingVirtualArgumentCall;
+
+    // The initializer may run before dispatch or after the key has been computed.
+    // Keep the dispatch in its ordinary lowering path and cover both orders.
+    private IInvocationOperation? LeadingVirtualArgumentCall()
+    {
+        if (_expressions.LeadingInitialization is not IInvocationOperation
+            {
+                IsVirtual: true,
+                Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true },
+                TargetMethod: { MethodKind: MethodKind.Ordinary, IsAsync: false, RefKind: RefKind.None, ContainingType.TypeKind: TypeKind.Class },
+                Parent: IArgumentOperation { Parent: IInvocationOperation outer } firstArgument
+            } dispatch || outer.TargetMethod is not
+            {
+                IsStatic: true, MethodKind: MethodKind.Ordinary, IsAsync: false, IsExtern: false, RefKind: RefKind.None,
+                ContainingType.TypeKind: TypeKind.Class, DeclaringSyntaxReferences.Length: 1
+            } method || outer.Arguments[0] != firstArgument ||
+            _emission?.IsElided(dispatch) != false || _emission.IsElided(outer) ||
+            !dispatch.Arguments.All(static argument => argument.Parameter?.RefKind == RefKind.None &&
+                argument.InConversion.IsIdentity && IsEntryInput(argument.Value)) ||
+            !outer.Arguments.All(argument => argument.Parameter?.RefKind == RefKind.None && argument.InConversion.IsIdentity &&
+                (argument == firstArgument || IsEntryInput(argument.Value) || argument.Value is IFieldReferenceOperation
+                {
+                    Field: { IsStatic: false, IsReadOnly: true, IsVolatile: false, RefKind: RefKind.None },
+                    Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true }
+                })) ||
+            IsWithinCallerTypeInitialization(method.ContainingType) ||
+            _calls?.MayRunLeadingCallInitializer(method.ContainingType) != true || _calls.HasNoTypeInitialization(method.ContainingType))
+        { return null; }
+        return outer;
+    }
+
+    private IrBlockId? InitializeVirtualArgumentCall(IrBlockId entry)
+    {
+        if (!_expressions.AllowOpaqueCalls || _context.Target.MethodKind != MethodKind.Ordinary ||
+            LeadingVirtualArgumentCall() is not { } dispatchCall ||
+            _calls?.TryTakeLeadingInitializer(dispatchCall.TargetMethod.ContainingType) is not { } eagerInitializer)
+        { return null; }
+
+        _leadingVirtualArgumentCall = dispatchCall;
+        return _expressions.EmitOpaqueCall(dispatchCall, eagerInitializer, [], entry, null, IrOpaqueCallEffects.All).Continuation;
+    }
 
     // An expression that always selects storage on the same type has a single
     // initialization boundary. Never move it across an observable effect.
@@ -817,6 +859,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         {
             return _expressions.EmitOpaqueCall(nullable.Guard, eager, [], entry, null, IrOpaqueCallEffects.All).Continuation;
         }
+        if (InitializeVirtualArgumentCall(entry) is { } initialized)
+        { return initialized; }
         var returned = SingleExpression(operation);
         if (returned is IConditionalOperation conditional)
         { entry = InitializeGuardedTemporaryStruct(conditional, entry); }
