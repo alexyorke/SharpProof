@@ -1025,6 +1025,47 @@ public sealed class StaticFieldLoweringTests
         Assert.That(lowering.SourceInitializationEffectsComplete, Is.EqualTo(effectsComplete));
     }
 
+    [TestCase("public string Text { get; } = null!;", "Text", true)]
+    [TestCase("public string Text { get; } = null!;", "other.Text", false)]
+    [TestCase("public string Text { get; set; } = null!;", "Text", false)]
+    [TestCase("public virtual string Text { get; } = null!;", "Text", false)]
+    [TestCase("public string Text => throw new System.Exception();", "Text", false)]
+    public void StaticCallAfterAnInstancePropertyArgumentRequiresStableReceiverStorage(
+        string declaration, string argument, bool admitted)
+    {
+        var source = ExtraTypes + $$"""
+            public class Reader
+            {
+                {{declaration}}
+                private static int ConsumeText(string text, int value) => value;
+                public int Target(Reader other) => ConsumeText({{argument}}, Selector.Get());
+            }
+            """;
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
+        var compilation = CSharpCompilation.Create(
+            "Reader", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = tree.GetRoot(token).DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(static method => method.Identifier.ValueText == "Target");
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!) { AdmitsUnknownInitializerCalls = true };
+        context.ModelReceiver();
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            ControlFlowGraph.Create(syntax, model, token)!, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
+        if (!admitted)
+        { return; }
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(lowering.SourceInitializationEffectsComplete, Is.False);
+            Assert.That(lowering.HasUncheckedStaticInitializer, Is.True);
+            var calls = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>();
+            Assert.That(calls.Any(call => IrOpaqueCallSite.Effects(context.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+        }
+    }
+
     [TestCase("Sink sink;", true, true)]
     [TestCase("readonly Sink sink;", true, false)]
     [TestCase("volatile Sink sink;", false, false)]

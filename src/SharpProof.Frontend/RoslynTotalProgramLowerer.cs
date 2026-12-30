@@ -417,7 +417,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     { continue; }
                     return argument.Value;
                 }
-                if (IsEntryInput(argument.Value))
+                if (IsEntryInput(argument.Value) ||
+                    argument.InConversion.IsIdentity && IsStableReceiverProperty(argument.Value))
                 { continue; }
                 return argument.Value;
             }
@@ -426,6 +427,18 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             return input;
         }
         return null;
+    }
+
+    // A get-only auto-property on this reads immutable storage. Its value
+    // cannot change when a later argument triggers a beforefieldinit constructor.
+    private static bool IsStableReceiverProperty(IOperation value)
+    {
+        return value is IPropertyReferenceOperation
+        {
+            Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true },
+            Property: { IsStatic: false, IsExtern: false, RefKind: RefKind.None, SetMethod: null, GetMethod: { } getter } property
+        } && property.GetAttributes().IsEmpty && getter.GetAttributes().IsEmpty &&
+            CSharpOperationSemantics.GetterField(property) is { IsReadOnly: true, AssociatedSymbol: IPropertySymbol };
     }
 
     private static bool IsEntryInput(IOperation value, int depth = 0)
