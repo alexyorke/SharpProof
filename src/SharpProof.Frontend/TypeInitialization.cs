@@ -1154,11 +1154,9 @@ internal static class TypeInitialization
                 foreach (var reference in member.DeclaringSyntaxReferences)
                 {
                     var syntax = reference.GetSyntax(cancellationToken);
-                    if (syntax is PropertyDeclarationSyntax partial && partial.Modifiers.Any(SyntaxKind.PartialKeyword))
+                    if (InstanceInitializerClauses.IsPartialPropertyDeclaration(syntax))
                     { return InitializationEffect.Effectful; }
-                    var clause = syntax is VariableDeclaratorSyntax variable
-                        ? variable.Initializer
-                        : (syntax as PropertyDeclarationSyntax)?.Initializer;
+                    var clause = InstanceInitializerClauses.MemberInitializerClause(syntax);
                     if (clause == null)
                     { continue; }
                     if (member is IEventSymbol || Host.CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree)

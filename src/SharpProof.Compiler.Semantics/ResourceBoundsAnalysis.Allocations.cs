@@ -80,7 +80,7 @@ internal sealed partial class ResourceBoundsAnalysis
                 fields.Add(storage);
                 foreach (var reference in field.DeclaringSyntaxReferences)
                 {
-                    if (reference.GetSyntax(_cancellation) is VariableDeclaratorSyntax { Initializer.Value: { } value })
+                    if (Frontend.InstanceInitializerClauses.MemberInitializerClause(reference.GetSyntax(_cancellation)) is { Value: { } value })
                     { AddFieldInitializer(compilation, value, initializers); }
                 }
             }
