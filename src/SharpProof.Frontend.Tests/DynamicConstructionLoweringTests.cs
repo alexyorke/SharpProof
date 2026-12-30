@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
 using SharpProof.Ir;
 
@@ -33,19 +34,114 @@ public sealed class DynamicConstructionLoweringTests
         Assert.That(values.Select(static value => value.Type), Is.All.EqualTo(subject.Context.Type(subject.Context.Target.ReturnType)));
     }
 
-    [Test]
-    public void AllConstructorCandidatesMustBeFreeOfUncheckedPreconditions()
+    [TestCase("C Target(dynamic d) => new C(d) { X = 1 };", 1)]
+    [TestCase("C Target(dynamic d) => new C(d) { Value = 2 };", 1)]
+    [TestCase("C Target(dynamic d) => new C(d) { X = d.Count };", 1)]
+    [TestCase("C Target(dynamic d) => new C(d) { };", 0)]
+    [TestCase("C Target(dynamic d) => new(d) { X = 1 };", 1)]
+    [TestCase("C Target(dynamic d, bool test) => new C(d) { X = test ? 1 : 2 };", 1)]
+    [TestCase("C Target(dynamic d, int i) { try { return new C(d) { X = 10 / i }; } catch (System.Exception) { return null; } }", 1)]
+    public void ConstructionWithAnInitializerLowersBothStages(string member, int expectedStores)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, "public class C { public C(object d) { } public int X; public int Value { get; set; } }");
+        var result = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var instructions = result.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single(call =>
+            subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name) == "opaque-call:dynamic-construction");
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        var writes = instructions.OfType<IrWriteInstruction>().Where(static write => write.IsFieldStore).ToArray();
+        Assert.That(writes, Has.Length.EqualTo(expectedStores));
+        Assert.That(writes.Select(static write => write.Id.Value), Is.All.GreaterThan(call.Id.Value));
+    }
+
+    [TestCase(true, 0, 0)]
+    [TestCase(false, 0, 1)]
+    [TestCase(false, 2, 3)]
+    public void InitializerStoresFollowSuccessfulConstructionAndStopAtTheFirstFault(
+        bool constructorThrows, int divisor, int expectedStores)
     {
         using var subject = TypedProgramSubject.Create(
-            "C Target(dynamic value) => new C(value); public class C { public C(object value) { } public C(int value) { } }");
+            "C Target(dynamic d, int n) => new C(d) { X = 1, Y = 10 / n, Z = 3 };",
+            "public class C { public C(object data) { } public int X, Y, Z; }");
+        var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+
+        var factory = subject.Factory;
+        var receiver = new object();
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty
+            .Add(subject.Context.Parameters[0].Entry, factory.CreateReferenceValue(factory.ObjectType, new object()))
+            .Add(subject.Context.Parameters[1].Entry, factory.CreateIntegerValue(subject.Context.Type(subject.Context.Target.Parameters[1].Type), divisor));
+        var writes = new List<IrWriteInstruction>();
+        var replay = new IrProgramInterpreter(factory).Execute(
+            result.Program, inputs, 1000,
+            new IrProgramReplayOptions(request =>
+            {
+                var type = factory.GetVariableInfo(request.Variable).Type;
+                return type == factory.BooleanType
+                    ? factory.CreateBooleanValue(constructorThrows)
+                    : factory.CreateReferenceValue(type, receiver);
+            }) { WriteObserver = writes.Add },
+            TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(writes, Has.Count.EqualTo(expectedStores));
+        if (!constructorThrows && divisor != 0)
+        {
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ReturnValue!.Payload, Is.SameAs(receiver));
+        }
+        else
+        {
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
+            Assert.That(replay.Exception!.Kind, Is.EqualTo(constructorThrows ? IrExceptionKind.Unknown : IrExceptionKind.DivideByZero));
+        }
+    }
+
+    [Test]
+    public void DynamicConstructionEvaluatesArgumentsBeforeInitializerExpressions()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "C Target(dynamic d) => new C(d.Get()) { X = d.First, Y = d.Next() };",
+            "public class C { public C(object data) { } public object X, Y; }");
+        var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var calls = result.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>();
+        Assert.That(calls.Select(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name)),
+            Is.EqualTo(new[] { "opaque-call:dynamic-dispatch", "opaque-call:dynamic-construction", "opaque-call:dynamic-get", "opaque-call:dynamic-dispatch" }));
+    }
+
+    [Test]
+    public void CollectionElementsRunAfterTheDynamicConstructor()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "System.Collections.Generic.List<int> Target(dynamic d) => new System.Collections.Generic.List<int>(d) { 1, 2 };");
+        var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+        var instructions = result.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var construction = instructions.OfType<IrCallInstruction>().Single(call =>
+            subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name) == "opaque-call:dynamic-construction");
+        var additions = instructions.OfType<IrCallInstruction>().Where(call => call.Id.Value > construction.Id.Value);
+        Assert.That(additions, Has.Exactly(2).Items);
+    }
+
+    [TestCase("new C(value)")]
+    [TestCase("new C(value) { X = 1 }")]
+    public void AllConstructorCandidatesMustBeFreeOfUncheckedPreconditions(string expression)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        using var subject = TypedProgramSubject.Create(
+            "C Target(dynamic value) => " + expression + "; public class C { public C(object value) { } public C(int value) { } public int X; }");
         var result = RoslynProgramLowering.LowerCandidate(
             subject.Graph, subject.Context, static _ => false, null, TestContext.CurrentContext.CancellationToken, null, opaqueCalls: true);
         Assert.That(result.IsExact, Is.False);
     }
 
     [TestCase("Template Target(dynamic data) => new Template(null, data);", false)]
+    [TestCase("C Target(dynamic d) => new C(d) { X = 1 }; public class C { public C(object d) { } public int X; }", false)]
     [TestCase("C Target(dynamic d, int i) => new C(d, ref i); public class C { public C(object d, ref int i) { } }", true)]
-    [TestCase("C Target(dynamic d) => new C(d) { X = 1 }; public class C { public C(object d) { } public int X; }", true)]
+    [TestCase("C Target(dynamic d, int i) => new C(d) { X = d.Read(ref i) }; public class C { public C(object d) { } public int X; }", true)]
+    [TestCase("C Target(dynamic d, int i) => new C(d, ref i) { X = 1 }; public class C { public C(object d, ref int i) { } public int X; }", true)]
     [TestCase("Template Target(dynamic d, int i) => new Template(null, d.Get(ref i));", true)]
     public void RejectedConstructionDoesNotSkipOutputWritesOrUnsupportedArguments(string member, bool opaque)
     {
