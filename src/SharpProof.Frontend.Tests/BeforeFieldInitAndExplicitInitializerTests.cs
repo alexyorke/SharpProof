@@ -445,6 +445,59 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         }
     }
 
+    [TestCase("int Target(Zone zone, int value) { Guard.Check(zone, nameof(zone)); return zone.Strict(value); }", true)]
+    [TestCase("int Target(Zone zone, int value) { Guard.Check(zone, nameof(zone)); return zone.Lenient(value); }", true)]
+    [TestCase("int Target(Zone zone, int value) { System.ArgumentNullException.ThrowIfNull(zone); return zone.Strict(value); }", true)]
+    [TestCase("int Target(Zone zone, int value) => zone == null ? 0 : zone.Strict(value);", true)]
+    [TestCase("int Target(Zone zone, int[] values) { Guard.Check(zone, nameof(zone)); return zone.Strict(values[0]); }", false)]
+    [TestCase("int Target(Zone zone, int[] values) { int n = values[0]; Guard.Check(zone, nameof(zone)); return zone.Strict(n); }", false)]
+    [TestCase("int Target(Zone zone, int value) { Guard.Touch(zone); return zone.Strict(value); }", false)]
+    [TestCase("int Target(Zone zone, int value) { if (zone != null) _ = zone.Strict(value); return zone.Lenient(value); }", false)]
+    [TestCase("int Target(Zone zone, int value) { try { Guard.Check(zone, nameof(zone)); return zone.Strict(value); } catch { return 0; } }", false)]
+    public void InstanceCallsAfterEntryGuardsRetainInitializerEffects(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        const string declarations = """
+            public static class Guard
+            {
+                public static T Check<T>(T value, string name) where T : class
+                {
+                    if (value is null) throw new System.ArgumentNullException(name);
+                    return value;
+                }
+                public static void Touch(Zone zone) { System.Console.WriteLine(zone); }
+            }
+            public static class Resolvers
+            {
+                public static System.Func<int, int> Strict { get; } = Create();
+                public static System.Func<int, int> Lenient { get; } = Create();
+                private static System.Func<int, int> Create()
+                {
+                    int offset = System.Console.Read();
+                    return value => value + offset;
+                }
+            }
+            public class Zone
+            {
+                private static readonly int Seed = System.Console.Read();
+                public int Strict(int value) => Resolve(value, Resolvers.Strict);
+                public int Lenient(int value) => Resolve(value, Resolvers.Lenient);
+                private int Resolve(int value, System.Func<int, int> resolver) => resolver(value);
+            }
+            """;
+
+        using var subject = TypedProgramSubject.Create(member, declarations, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        }
+    }
+
     private const string StaticDeclarations = """
         public static class Side { public static int Hits; public static int Touch() { Hits++; return 1; } }
 
