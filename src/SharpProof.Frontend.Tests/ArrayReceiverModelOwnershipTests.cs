@@ -223,6 +223,14 @@ public sealed class ArrayReceiverModelOwnershipTests
 
     [TestCase("int[][] Target(int[][] rows) => Forward(rows); static int[][] Forward(int[][] value) => value;")]
     [TestCase("int Target(int[][] rows) => Size(rows); static int Size(int[][] value) => value.Length;")]
+    [TestCase("int[][] Target(int[][] rows) => Forward(rows); static T[][] Forward<T>(T[][] input) => input;")]
+    [TestCase("int[][] Target(int[][] rows) => Forward<int[]>(rows); static T[] Forward<T>(T[] input) => input;")]
+    [TestCase("int[][] Target(int[][] rows) => Forward<int[][]>(rows); static T Forward<T>(T input) => input;")]
+    [TestCase("double?[] Target(double?[][] rows) => Forward(rows)[0]; static T[][] Forward<T>(T[][] input) => input;")]
+    [TestCase("int[][][] Target(int[][][] rows) => Forward(rows); static T[][][] Forward<T>(T[][][] input) => input;")]
+    [TestCase("int[][] Target(int n) => Allocate<int>(n); static T[][] Allocate<T>(int n) => new T[n][];")]
+    [TestCase("int[][] Target() => Missing<int[][]>(); static T Missing<T>() => default(T);")]
+    [TestCase("int[][] Target(int[][] rows) => Copy(rows); static T[][] Copy<T>(T[][] input) => new T[][] { input[0] };")]
     [TestCase("int[][] Target(int n) => Allocate(n); static int[][] Allocate(int n) => new int[n][];")]
     [TestCase("int[][] Target(int[][] rows) { static int[][] Keep(int[][] value) => value; return Keep(rows); }")]
     [TestCase("int Target(int[][] rows) => Size(ref rows); static int Size(ref int[][] value) => value.Length;")]
@@ -266,6 +274,7 @@ public sealed class ArrayReceiverModelOwnershipTests
 
     [TestCase("new int[][] { first, second, first }")]
     [TestCase("[first, second, first]")]
+    [TestCase("Build(first, second); static T[][] Build<T>(T[] first, T[] second) => new T[][] { first, second, first }")]
     public void JaggedInitializersStoreEachRowReferenceInOrder(string initializer)
     {
         using var subject = TypedProgramSubject.Create("int[][] Target(int[] first, int[] second) => " + initializer + ";");
