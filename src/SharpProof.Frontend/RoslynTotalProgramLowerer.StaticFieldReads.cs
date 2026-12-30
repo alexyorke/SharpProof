@@ -34,18 +34,26 @@ internal sealed partial class RoslynTotalProgramLowerer
 
             if (SingleObservation(operation))
             { (observations ??= []).Add(operation); continue; }
-            if (operation is IBinaryOperation
+            // In a left-associative chain, the first observation and the read
+            // can both occur in the innermost binary expression.
+            while (operation is IBinaryOperation
                 {
                     OperatorMethod: null, OperatorKind: not (BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr)
-                } binary && SingleObservation(binary.LeftOperand))
+                } binary)
             {
-                (observations ??= []).Add(binary.LeftOperand);
-                operation = binary.RightOperand;
+                SpendRegion();
+                if (SingleObservation(binary.LeftOperand))
+                {
+                    (observations ??= []).Add(binary.LeftOperand);
+                    operation = binary.RightOperand;
+                    break;
+                }
+                if (binary.LeftOperand is not IBinaryOperation || IsEntryInput(binary.LeftOperand))
+                { break; }
+                operation = binary.LeftOperand;
             }
-            if (observations != null &&
-                LeadingInitialization(operation) is IFieldReferenceOperation { Field.ContainingType.TypeKind: TypeKind.Class } read &&
-                read != _expressions.LeadingInitialization &&
-                CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(read.Field))
+            if (observations != null && LeadingInitialization(operation) is IMemberReferenceOperation read &&
+                read != _expressions.LeadingInitialization)
             { _expressions.PlanFieldInitialization(read, observations, entry); }
             break;
         }
