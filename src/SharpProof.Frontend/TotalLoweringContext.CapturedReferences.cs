@@ -48,7 +48,7 @@ internal sealed partial class TotalLoweringContext
         // A delegate target can expose both its string cell and the contents of
         // the object referenced by older copies. Invalidate every current string
         // in this frame, even when only its postcondition reads it again.
-        return HasCapturedScalarStorage(symbol) || _forgottenReferences?.Contains(symbol) == true ||
+        return HasCapturedValueStorage(symbol) || _forgottenReferences?.Contains(symbol) == true ||
             _escapedAddresses?.Contains(symbol) == true ||
             _hasCapturedString && IsStringStorage(symbol);
     }
