@@ -48,7 +48,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(_factory.PureOpaque(ListField("value", _context.Type(property.Type)), owner, index.Value), safe, FrontendSubsetClassification.Exact);
     }
 
-    private TotalBodyValue? ListBody(IOperation operation, IrBlockId block, int depth)
+    private TotalBodyValue? ListBody(IOperation operation, IrBlockId block, int depth, IPropertyReferenceOperation? compoundTarget = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (ShadowCallSkeleton)
@@ -83,8 +83,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             block = ListRuntimeEffects(operation, constructor, [], _factory.Boolean(false), block, initialization: true);
             return AllocateValue(operation, block);
         }
-        var assigned = (operation as ISimpleAssignmentOperation)?.Value;
-        var access = operation is ISimpleAssignmentOperation assignment ? assignment.Target : operation;
+        var assigned = compoundTarget != null ? operation : (operation as ISimpleAssignmentOperation)?.Value;
+        var access = compoundTarget ?? (operation is ISimpleAssignmentOperation assignment ? assignment.Target : operation);
         var invocation = access as IInvocationOperation;
         var property = access as IPropertyReferenceOperation;
         var method = invocation?.TargetMethod ?? (assigned == null ? property?.Property.GetMethod : property?.Property.SetMethod);
