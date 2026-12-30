@@ -3967,7 +3967,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 _factory.Null(_context.Type(operation.Type)),
             IConversionOperation when IsDefaultLiteral(operation) &&
                 (AllowOpaqueCalls && operation.Type?.TypeKind == TypeKind.Dynamic ||
-                    _context.SupportsNestedVector(operation)) =>
+                    _context.SupportsNestedVector(operation) || _context.SpecializesToNullDefault(operation.Type)) =>
                 _factory.Null(_context.Type(operation.Type)),
             IDefaultValueOperation when !CSharpOperationSemantics.IsOpaqueDomain(operation.Type) =>
                 CSharpOperationSemantics.Literal(_factory, operation.Type!, null),
