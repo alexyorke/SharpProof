@@ -235,6 +235,16 @@ internal static partial class CSharpOperationSemantics
                 parameter.Type.SpecialType == SpecialType.System_Object);
     }
 
+    internal static bool IsStringNullOrEmptyCall(IMethodSymbol method)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        return method.IsStatic && method.Name == nameof(string.IsNullOrEmpty) && method.Arity == 0 &&
+            method.ReturnType.SpecialType == SpecialType.System_Boolean &&
+            method.ContainingType.SpecialType == SpecialType.System_String && IsFrameworkCollectionMember(method) &&
+            method.Parameters.Length == 1 && method.Parameters[0].RefKind == RefKind.None &&
+            method.Parameters[0].Type.SpecialType == SpecialType.System_String;
+    }
+
     internal static bool IsStringEqualsCall(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));

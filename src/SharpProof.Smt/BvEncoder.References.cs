@@ -516,7 +516,10 @@ internal sealed partial class BvEncoder
             {
                 if (!identities.TryGetValue(token, out var identity))
                 {
-                    if (shared.TryGetValue(token, out var view))
+                    // An array or string may claim an object's model value after the object was first decoded.
+                    if (token != modelToken && identities.TryGetValue(modelToken, out var earlier) && earlier is IrObjectState)
+                    { identities.Add(token, identity = earlier); }
+                    else if (shared.TryGetValue(token, out var view))
                     { identities.Add(token, identity = view); }
                     else
                     {

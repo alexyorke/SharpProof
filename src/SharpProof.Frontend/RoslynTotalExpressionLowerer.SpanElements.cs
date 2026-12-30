@@ -105,6 +105,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (element.Type!.IsReferenceType || CSharpOperationSemantics.IsScalar(element.Type) ||
             CSharpOperationSemantics.IsFloatingPoint(element.Type))
         { return true; }
+        if (!isReadOnlyRef && parent is IFieldReferenceOperation or IPropertyReferenceOperation or IInvocationOperation &&
+            IsAdmittedSpanEnumeratorCurrent(element))
+        { return CanReadCurrentMember(current, parent); }
         return parent is null or IArgumentOperation or IReturnOperation or IVariableInitializerOperation or
                 IConversionOperation or IBinaryOperation or IUnaryOperation or ICoalesceOperation or
                 IConditionalOperation or IInterpolationOperation or IArrayInitializerOperation or
@@ -127,6 +130,30 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     call.Instance == current &&
                     (call.TargetMethod.IsReadOnly || call.TargetMethod.ContainingType.IsReadOnly ||
                         !CSharpOperationSemantics.IsModeledStruct(element.Type)));
+    }
+
+    // A writable Current can supply a copy to a read-only member. A capture
+    // of a write target or a reference must retain the original element instead.
+    private bool CanReadCurrentMember(IOperation current, IOperation member)
+    {
+        if (!IsValueUse(member) ||
+            member.Parent is IFlowCaptureOperation capture &&
+                (_context.IsStoreTargetCapture(capture.Id) || _context.IsCompoundTargetCapture(capture.Id) ||
+                    _context.IsReferenceReturnCapture(capture.Id)))
+        { return false; }
+        return member switch
+        {
+            IFieldReferenceOperation { Field: { IsStatic: false, RefKind: RefKind.None, IsFixedSizeBuffer: false } } field =>
+                field.Instance == current && (field.Field.IsReadOnly || field.Type is { IsReadOnly: true } or { IsReferenceType: true } ||
+                    CSharpOperationSemantics.IsScalar(field.Type)),
+            IPropertyReferenceOperation { Property.GetMethod: { } getter } property =>
+                property.Instance == current && IsReadOnlyMember(getter),
+            IInvocationOperation call => call.Instance == current && IsReadOnlyMember(call.TargetMethod),
+            _ => false
+        };
+
+        static bool IsReadOnlyMember(IMethodSymbol method) =>
+            !method.IsStatic && method.RefKind == RefKind.None && (method.IsReadOnly || method.ContainingType.IsReadOnly);
     }
 
     private TotalBodyValue? SpanElement(IOperation operation, IrBlockId block, int depth)

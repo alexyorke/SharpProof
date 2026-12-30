@@ -118,7 +118,7 @@ public sealed class CountUpHoudiniResourceBoundaryTests
         }
         """;
 
-    private const uint BoundaryMethodRlimit = 3_096_189;
+    private const uint BoundaryMethodRlimit = 3_088_500;
 
     private static readonly ImmutableArray<int> RuntimeInputs = [0, 1, 2, 4, 16];
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };

@@ -168,6 +168,18 @@ public sealed class AnonymousFunctionCreationTests
     }
 
     [Test]
+    public async Task AConstrainedReceiverCallbackPreservesIndependentScalarInputs()
+    {
+        var result = await ResultAsync(
+            "public static class C { public static int M<T>(int n, T value, System.Collections.Generic.List<T> keys) "
+                + "where T : System.IComparable<T> { Contract.Ensures(Contract.Result<int>() == n); "
+                + "var index = keys.FindLastIndex(other => value.CompareTo(other) > 0); "
+                + "keys.Insert(index + 1, value); return n; } }"
+        );
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [Test]
     public async Task AnOpaqueCallbackPreservesTheScalarSnapshotOfACapturedField()
     {
         var result = await ResultAsync(

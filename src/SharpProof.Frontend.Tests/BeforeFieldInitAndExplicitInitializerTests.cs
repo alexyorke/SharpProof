@@ -413,6 +413,14 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target(Reader a, int[] data) { _ = data[0]; return a.Read(); }", false)]
     [TestCase("int Target(Reader a) => a.VirtualRead() + a.ReadMore(1);", false)]
     [TestCase("int Target(Reader a) { Reader.Log(a.Read()); return a.ReadMore(1); }", false)]
+    [TestCase("int Target(Reader a, Reader b) => a.Read<int>() + b.ReadMore<string>(1);", true)]
+    [TestCase("int Target(Reader a) => a.ReadMore<int>(1) + a.ReadMore<string>(2);", true)]
+    [TestCase("int Target(Reader<int> a, Reader<int> b) => a.Read<string>() + b.Read<object>();", true)]
+    [TestCase("int Target(Reader<int> a, bool flag) => (flag ? a.Read<int>() : a.Read<string>()) + a.Read<object>();", true)]
+    [TestCase("int Target(Reader<int> a, Reader<string> b) => a.Read<int>() + b.Read<int>();", false)]
+    [TestCase("int Target(Reader<int> a) => a.ReadOther<string>() + a.Read<int>();", false)]
+    [TestCase("int Target(Reader a, bool flag) => a.Maybe<int>(flag) + a.ReadMore<string>(1);", false)]
+    [TestCase("int Target(Reader a, int[] data) => a.ReadMore<int>(data[0]) + a.Read<string>();", false)]
     public void InstanceStorageReadEstablishesInitializationForLaterCalls(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -424,11 +432,21 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
                 public static int ReadStatic() => First;
                 public int Read() => First;
                 public int ReadMore(int x) => First + x;
+                public int Read<T>() => First;
+                public int ReadMore<T>(int x) => First + x;
+                public int Maybe<T>(bool choose) => choose ? First : 0;
                 public int Select(bool choose) => choose ? First : Second;
                 public int Maybe(bool choose) => choose ? First : 0;
                 public virtual int VirtualRead() => First;
                 [System.Diagnostics.Conditional("ENABLE_LOG")]
                 public static void Log(int value) { }
+            }
+
+            public class Reader<T>
+            {
+                public static readonly int First = System.Console.Read();
+                public int Read<U>() => First;
+                public int ReadOther<U>() => Reader<U>.First;
             }
             """;
 
@@ -498,6 +516,127 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
                 .Single(instruction => subject.Factory.GetOperationInfo(instruction.Operation).SourceSpan is { } span &&
                     subject.Source.Substring(span.Start, span.Length) is "zone.Strict(value)" or "zone.Lenient(value)");
             Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        }
+    }
+
+    [TestCase("int Target(object source, bool choose) { Guard.Check(source); var pattern = Pattern.Shared; if (choose) pattern = pattern.WithTemplate(1); return pattern.Read(); }", true)]
+    [TestCase("int Target(object source, bool choose) { Guard.Check(source); var pattern = Pattern.Shared; if (choose) pattern = pattern.WithTemplate(Pattern.Default); return pattern.Read(); }", true)]
+    [TestCase("int Target(bool choose) { var pattern = Pattern.Shared; if (choose) pattern = pattern.WithTemplate(1); return pattern.Read(); }", true)]
+    [TestCase("int Target(Pattern pattern, bool choose) { if (choose) _ = Pattern.Shared; return pattern.WithTemplate(1).Read(); }", false)]
+    [TestCase("int Target(object source, Pattern pattern) { Guard.Check(source); _ = Pattern.Independent; return pattern.WithTemplate(1).Read(); }", false)]
+    [TestCase("int Target(object source, Pattern pattern) { Guard.Check(source); _ = Pattern.Optional; return pattern.WithTemplate(1).Read(); }", false)]
+    [TestCase("int Target(object source, Pattern pattern) { Guard.Check(source); _ = Pattern.Mutable; return pattern.WithTemplate(1).Read(); }", false)]
+    [TestCase("int Target(Pattern pattern, int[] data) { int x = data[0]; _ = Pattern.Shared; return pattern.WithTemplate(x).Read(); }", false)]
+    [TestCase("int Target(Pattern pattern) { try { _ = Pattern.Shared; } catch { } return pattern.WithTemplate(1).Read(); }", false)]
+    public void CachedPatternCanEstablishTheOuterTypeInitializer(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        const string declarations = """
+            public static class Guard
+            {
+                public static T Check<T>(T value) where T : class
+                {
+                    if (value is null) throw new System.ArgumentNullException(nameof(value));
+                    return value;
+                }
+            }
+            public sealed class Pattern
+            {
+                public static int Default { get; } = System.Console.Read();
+                public static Pattern Shared => Cache.Shared;
+                public static Pattern Independent => IndependentCache.Value;
+                public static Pattern Optional => OptionalCache.Value;
+                public static Pattern Mutable => MutableCache.Value;
+                private static class Cache
+                {
+                    public static Pattern Shared { get; } = Make("shared");
+                }
+                private static class IndependentCache
+                {
+                    public static Pattern Value { get; } = new Pattern(1);
+                }
+                private static class OptionalCache
+                {
+                    public static Pattern Value { get; } = Maybe("optional");
+                }
+                private static class MutableCache
+                {
+                    public static Pattern Value { get; set; } = Make("mutable");
+                }
+                private static Pattern Make(string text) => Create(text, Default);
+                private static Pattern Maybe(string text) => System.Console.Read() == 0 ? new Pattern(1) : Create(text, Default);
+                private static Pattern Create(string text, int value) => new Pattern(value == Default ? 1 : value);
+                private readonly int _value;
+                private Pattern(int value) { _value = value; }
+                public Pattern WithTemplate(int value) => Create("other", value);
+                public int Read() => _value;
+            }
+            """;
+
+        using var subject = TypedProgramSubject.Create(member, declarations, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+        }
+    }
+
+    [TestCase("if (string.IsNullOrEmpty(text)) text = fallback; return Lookup.Resolve(text);", true)]
+    [TestCase("if (text is null) text = fallback; return Lookup.Resolve(text);", true)]
+    [TestCase("if (text is null) return 0; return Lookup.Resolve(text);", false)]
+    [TestCase("if (text is null) return Lookup.Resolve(text); return 0;", false)]
+    [TestCase("if (string.IsNullOrEmpty(text)) text = mutable; return Lookup.Resolve(text);", false)]
+    [TestCase("if (string.IsNullOrEmpty(text)) text = other.fallback; return Lookup.Resolve(text);", false)]
+    [TestCase("if (IsNullOrEmpty(text)) text = fallback; return Lookup.Resolve(text);", false)]
+    [TestCase("if (string.IsNullOrEmpty(text)) mutable = fallback; return Lookup.Resolve(text);", false)]
+    [TestCase("if (string.IsNullOrEmpty(text)) text = fallback; try { return Lookup.Resolve(text); } catch { return 0; }", false)]
+    public async Task GuardedStaticCallsKeepInitializerEffectsAfterSelectingAnEntryValue(string body, bool admitted)
+    {
+        var source = $$"""
+            public static class Lookup
+            {
+                private static readonly int seed = System.Console.Read();
+                public static int Resolve(string text) => text is null ? throw new System.ArgumentNullException() : seed;
+            }
+            public sealed class Reader
+            {
+                private readonly string fallback = "default";
+                private string mutable = "";
+                private static bool IsNullOrEmpty(string text) { System.Console.WriteLine(); return text == null; }
+                public int Target(string text, Reader other) { {{body}} }
+            }
+            """;
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
+        var compilation = CSharpCompilation.Create("GuardedStaticCall", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = (await tree.GetRootAsync(token)).DescendantNodes()
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
+            .Single(static method => method.Identifier.ValueText == "Target");
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax, token)!)
+        {
+            AdmitsUnknownInitializerCalls = true,
+        };
+        context.ModelReceiver();
+        var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(syntax, model, token)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+            var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+            var call = instructions.OfType<IrCallInstruction>()
+                .Single(instruction => context.Factory.GetOperationInfo(instruction.Operation).SourceSpan is { } span &&
+                    source.Substring(span.Start, span.Length) == "Lookup.Resolve(text)");
+            Assert.That(IrOpaqueCallSite.Effects(context.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(instructions.OfType<IrThrowInstruction>().Any(thrown => thrown.ExceptionKind == IrExceptionKind.Unknown), Is.True);
         }
     }
 
