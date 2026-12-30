@@ -164,6 +164,57 @@ public sealed class StaticFieldLoweringTests
         Assert.That(effects.OfType<IrWriteInstruction>().Select(static write => write.Region), Is.All.EqualTo(IrWriteRegion.Static));
     }
 
+    [TestCase("int Target() => Slots.Value + Slots.Value;", "[System.ThreadStatic] public static int Value = 1;", 2, 0, false)]
+    [TestCase("int Target() => Slots.Value;", "[System.ThreadStatic] public static readonly int Value = 1;", 1, 0, false)]
+    [TestCase("int Target() => Slots.Value;", "[System.ThreadStatic] public static int Value = System.Console.Read();", 1, 1, true)]
+    [TestCase("int Target() => Slots.Value;", "[System.ThreadStatic] public static int Value; static Slots() { System.Console.WriteLine(); }", 1, 1, false)]
+    [TestCase("object Target() => Slots.Value;", "[System.ThreadStatic] public static readonly object Value = new object();", 1, 1, true)]
+    [TestCase("int[] Target() => Slots.Value;", "[System.ThreadStatic] public static int[] Value = new int[1];", 1, 1, true)]
+    [TestCase("dynamic Target() => Slots.Value;", "[System.ThreadStatic] public static dynamic Value = new object();", 1, 1, true)]
+    public void ThreadStaticReadsKeepPerThreadValuesAndInitializerEffects(
+        string member, string fields, int reads, int calls, bool uncheckedInitializer
+    )
+    {
+        using var subject = TypedProgramSubject.Create(member, "public static class Slots { " + fields + " }");
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsUnknownInitializerCalls = true };
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            subject.Graph, context, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true
+        );
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var staticReads = instructions.OfType<IrHavocInstruction>()
+            .Where(read => IrOperationSites.ReadsStaticField(subject.Factory, read.Operation)).ToArray();
+        var initializers = instructions.OfType<IrCallInstruction>().ToArray();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(lowering.SourceInitializationEffectsComplete, Is.False);
+            Assert.That(lowering.HasUncheckedStaticInitializer, Is.EqualTo(uncheckedInitializer));
+            Assert.That(staticReads, Has.Length.EqualTo(reads));
+            Assert.That(staticReads.SelectMany(static read => read.Variables).Distinct().Count(), Is.EqualTo(reads));
+            Assert.That(initializers, Has.Length.EqualTo(calls));
+            Assert.That(initializers.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+            Assert.That(initializers.All(call => staticReads.All(read => read.Id.Value > call.Id.Value)), Is.True);
+        }
+    }
+
+    [TestCase("int Target() { System.Console.WriteLine(); return Slots.Value; }")]
+    [TestCase("int Target(bool flag) => flag ? Slots.Value : 0;")]
+    [TestCase("void Target() { Slots.Value = 1; }")]
+    [TestCase("int Target() => ++Slots.Value;")]
+    [TestCase("int Target() => System.Threading.Interlocked.Increment(ref Slots.Value);")]
+    public void ThreadStaticReadsDoNotBypassInitializerOrderingOrAdmitAliases(string member)
+    {
+        const string fields = "public static class Slots { [System.ThreadStatic] public static int Value = System.Console.Read(); }";
+        using var subject = TypedProgramSubject.Create(member, fields);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsUnknownInitializerCalls = true };
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            subject.Graph, context, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true
+        );
+
+        Assert.That(lowering.IsExact, Is.False);
+    }
+
     [TestCase("private static volatile int Slot = 5;")]
     [TestCase("[System.ThreadStatic] private static int Slot = 5;")]
     public async Task UnsupportedStaticStorageIsNeverSkipped(string member)

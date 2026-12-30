@@ -26,6 +26,10 @@ public sealed class InitializedStaticReadTests
             private static int Create() { System.Console.WriteLine(); return 1; }
         }
         public sealed class Box { public int Value; }
+        public static class ThreadSlots
+        {
+            [System.ThreadStatic] public static readonly int Value = 1;
+        }
         public static class Keys
         {
             public static readonly System.Type Key = typeof(Keys);
@@ -61,6 +65,9 @@ public sealed class InitializedStaticReadTests
     [TestCase(
         "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Loud.Count >= 0 ? x + 1 : x + 1; }"
     )]
+    [TestCase(
+        "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return ThreadSlots.Value == 1 ? x : x; }"
+    )]
     public async Task AdmittedInitializerStaticsAreRead(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -91,6 +98,8 @@ public sealed class InitializedStaticReadTests
     [TestCase("[ZeroAllocations] public static int M(bool first) => LoudFieldsOnly.Pick(first);")]
     [TestCase("[ZeroAllocations] public static int M() => LoudFieldsOnly.Count;")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); return LoudFieldsOnly.Count; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); return ThreadSlots.Value; }")]
+    [TestCase("[EnforcePure] public static int M() => ThreadSlots.Value;")]
     public async Task TheReadStaysConservative(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
