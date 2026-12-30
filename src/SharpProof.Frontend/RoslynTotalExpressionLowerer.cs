@@ -41,6 +41,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     internal Func<IMethodSymbol, bool>? SourceCollectionConstruction { get; init; }
 
+    internal Func<IMethodSymbol, INamedTypeSymbol, bool>? SourceCollectionBuilder { get; init; }
+
     private bool CanWidenArray(IConversionOperation upcast)
     {
         var enumerator = upcast.Parent is IInvocationOperation { IsImplicit: true, TargetMethod.Name: "GetEnumerator" };
@@ -447,18 +449,19 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IArrayCreationOperation arrayCreation &&
             (CSharpOperationSemantics.IsSupportedArrayCreation(arrayCreation) ||
                 arrayCreation is { Initializer: null, DimensionSizes.Length: 1 } &&
-                arrayCreation.DimensionSizes[0].Type?.SpecialType == SpecialType.System_Int32 &&
+                CSharpOperationSemantics.IsSupportedArrayDimensionType(arrayCreation.DimensionSizes[0].Type) &&
                 _context.SupportsNestedVector(arrayCreation)))
         { return LowerArrayCreation(operation, arrayCreation, block, depth); }
         if (depth < 256 && operation is IArrayCreationOperation initializedMatrix &&
-            CSharpOperationSemantics.IsSupportedRectangularArrayInitializer(initializedMatrix))
+            CSharpOperationSemantics.IsSupportedRectangularArrayInitializer(initializedMatrix,
+                allowOpaque: AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true))
         { return LowerRectangularArrayInitializer(initializedMatrix, block, depth); }
         if (depth < 256 && operation is IArrayCreationOperation
             {
                 Type: IArrayTypeSymbol { Rank: > 1 } matrix, Initializer: null
             } rectangular && rectangular.DimensionSizes.Length == matrix.Rank && CSharpOperationSemantics.IsReferenceDomain(matrix) &&
             CSharpOperationSemantics.TryGetRectangularArrayElementWidth(matrix.ElementType, out var bytesPerElement) &&
-            rectangular.DimensionSizes.All(static size => size.Type?.SpecialType == SpecialType.System_Int32))
+            rectangular.DimensionSizes.All(static size => CSharpOperationSemantics.IsSupportedArrayDimensionType(size.Type)))
         { return LowerRectangularArrayCreation(rectangular, block, depth, bytesPerElement); }
         if (depth < 256 && operation is IArrayCreationOperation elementwiseCreation &&
             CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(elementwiseCreation))
@@ -932,6 +935,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 ? new(capturedValue, block, FrontendSubsetClassification.Exact)
                 : ElementAccess(capturedElement, null, block, depth);
         }
+        if (depth < 256 && AllowOpaqueCalls && operation is ISimpleAssignmentOperation { IsRef: false } indexStore &&
+            (indexStore.Target as IArrayElementReferenceOperation ?? _context.CapturedArrayElement(indexStore.Target)) is { } indexedTarget &&
+            ArrayIndexStore(indexStore, indexedTarget, block, depth) is { } indexStored)
+        { return indexStored; }
         if (depth < 256 && AllowOpaqueCalls && operation is ISimpleAssignmentOperation { IsRef: false } store &&
             (store.Target as IArrayElementReferenceOperation ?? _context.CapturedArrayElement(store.Target)) is { } stored &&
             CSharpOperationSemantics.IsModeledElementAccess(stored))
@@ -1684,8 +1691,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         foreach (var argument in arguments)
         {
             var expanded = IsExpandedArray(argument);
+            var expandedCollection = IsExpandedCollection(argument);
             invalidArgument |= argument.Parameter == null ||
-                argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue) && !expanded;
+                argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue) && !expanded && !expandedCollection;
             hasExpandedArray |= expanded;
         }
         if (invalidArgument || MayMutateStructPlace(method, instance))
@@ -1828,16 +1836,21 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return local;
     }
 
+    private static bool IsExpandedArgument(IArgumentOperation argument)
+    {
+        return IsExpandedArray(argument) || IsExpandedCollection(argument);
+    }
+
     private static int[]? OrderOpaqueArguments(ImmutableArray<IArgumentOperation> arguments)
     {
         if (arguments.Length <= 1)
         { return null; }
         var inOrder = true;
-        var previousExpanded = IsExpandedArray(arguments[0]);
+        var previousExpanded = IsExpandedArgument(arguments[0]);
         var previousStart = arguments[0].Syntax.SpanStart;
         for (var index = 1; index < arguments.Length; index++)
         {
-            var currentExpanded = IsExpandedArray(arguments[index]);
+            var currentExpanded = IsExpandedArgument(arguments[index]);
             var currentStart = arguments[index].Syntax.SpanStart;
             if (previousExpanded && !currentExpanded ||
                 previousExpanded == currentExpanded && previousStart > currentStart)
@@ -1855,8 +1868,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { order[index] = index; }
         Array.Sort(order, (left, right) =>
         {
-            var leftExpanded = IsExpandedArray(arguments[left]);
-            var rightExpanded = IsExpandedArray(arguments[right]);
+            var leftExpanded = IsExpandedArgument(arguments[left]);
+            var rightExpanded = IsExpandedArgument(arguments[right]);
             var byExpanded = leftExpanded.CompareTo(rightExpanded);
             if (byExpanded != 0)
             { return byExpanded; }
@@ -1936,6 +1949,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             ArgumentKind: ArgumentKind.ParamArray, Parameter.IsParams: true,
             Value: IArrayCreationOperation { Type: IArrayTypeSymbol { IsSZArray: true }, Initializer: not null }
+        };
+    }
+
+    private static bool IsExpandedCollection(IArgumentOperation argument)
+    {
+        return argument is
+        {
+            ArgumentKind: ArgumentKind.ParamCollection, Parameter.IsParams: true,
+            Value: ICollectionExpressionOperation
         };
     }
 
@@ -2400,8 +2422,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         foreach (var argument in creation.Arguments)
         {
             var expanded = IsExpandedArray(argument);
+            var expandedCollection = IsExpandedCollection(argument);
             invalidArgument |= argument.Parameter == null ||
-                argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue) && !expanded;
+                argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue) && !expanded && !expandedCollection;
             hasExpandedArray |= expanded;
         }
         var preconditions = allowSource || !references.IsDefaultOrEmpty ? null : MetadataCallee?.Invoke(constructor);
@@ -3466,10 +3489,17 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     private IrBlockId ExceedsMaximumArrayLength(IOperation operation, IOperation size, IrTerm length, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (size.ConstantValue is { HasValue: true, Value: <= SmallestMaximumArrayLength })
+        if (size.ConstantValue is { HasValue: true, Value: int i and <= SmallestMaximumArrayLength } ||
+            size.ConstantValue is { HasValue: true, Value: uint u and <= (uint)SmallestMaximumArrayLength } ||
+            size.ConstantValue is { HasValue: true, Value: long l and <= SmallestMaximumArrayLength } ||
+            size.ConstantValue is { HasValue: true, Value: ulong ul and <= (ulong)SmallestMaximumArrayLength })
         { return block; }
-        return MayFault(operation, _factory.Binary(IrBinaryOperator.GreaterThan, length,
-            _factory.Integer(SmallestMaximumArrayLength)), IrOpaqueCallSite.BeyondMaximumArrayLength, block);
+        var info = _factory.GetTypeInfo(length.Type);
+        var limit = info.Signed
+            ? _factory.Integer(length.Type, (long)SmallestMaximumArrayLength)
+            : _factory.Integer(length.Type, (ulong)SmallestMaximumArrayLength);
+        return MayFault(operation, _factory.Binary(IrBinaryOperator.GreaterThan, length, limit),
+            IrOpaqueCallSite.BeyondMaximumArrayLength, block);
     }
 
     private IrBlockId MayFault(IOperation operation, IrTerm beyond, string label, IrBlockId block)
