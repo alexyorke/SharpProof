@@ -119,7 +119,8 @@ internal sealed class TotalContractBinder
     internal TotalContractBindingResult BindTotalCalleeRequires(TotalLoweringContext context, CancellationToken cancellationToken)
     {
         context = RepositoryParameterGuard.NotNull(context, nameof(context));
-        return BindTotalCore(context, null, requiresOnly: true, cancellationToken, nativeImport: context.Target.IsExtern);
+        return BindTotalCore(context, null, requiresOnly: true, cancellationToken,
+            allowBodylessDeclaration: context.Target.IsExtern || context.BindsInterfaceDeclarationContract);
     }
 
     internal TotalMetadataRequiresBindingResult BindTotalMetadataRequires(TotalLoweringContext context,
@@ -166,7 +167,7 @@ internal sealed class TotalContractBinder
     }
 
     private TotalContractBindingResult BindTotalCore(TotalLoweringContext context, IOperation? implementationBody,
-        bool requiresOnly, CancellationToken cancellationToken, bool includeAttributes = true, bool nativeImport = false)
+        bool requiresOnly, CancellationToken cancellationToken, bool includeAttributes = true, bool allowBodylessDeclaration = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullGuard.NotNull(context, nameof(context));
@@ -196,7 +197,7 @@ internal sealed class TotalContractBinder
             .Select(static occurrence => new ContractInvocationCandidate(
                 occurrence.Kind, occurrence.Invocation))
             .ToImmutableArray();
-        var materialized = nativeImport && !resolution.UsesCompanion && resolution.Inventory.ImplementationBody == null && candidates.IsEmpty
+        var materialized = allowBodylessDeclaration && !resolution.UsesCompanion && resolution.Inventory.ImplementationBody == null && candidates.IsEmpty
             ? new TotalContractInvocationMaterializationResult([], ContractBindingFailure.None)
             : TotalContractInvocationMaterialization.Bind(context, _classifier.Api, _classifier.Intrinsics, resolution, candidates, requiresOnly);
         if (materialized.Failure != ContractBindingFailure.None)

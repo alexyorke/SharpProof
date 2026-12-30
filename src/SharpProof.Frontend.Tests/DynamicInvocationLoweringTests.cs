@@ -18,6 +18,16 @@ public sealed class DynamicInvocationLoweringTests
     [TestCase("void Target(dynamic d) { d.Write(d.Value); }", 2)]
     [TestCase("void Target(Holder h) { h.Service.Write(1); } public class Holder { public readonly dynamic Service; }", 2)]
     [TestCase("object Target(Host host, dynamic d) => host.Ok(d); public class Host { public object Ok(object x) => x; }", 2)]
+    [TestCase(
+        "object Target(ISerializer serializer, dynamic data, object writer) => serializer.Dictify(data, writer); " +
+        "public interface ISerializer { System.Collections.Generic.Dictionary<string, dynamic> Dictify(dynamic value, object writer); }",
+        3
+    )]
+    [TestCase(
+        "object Target(IDerived host, dynamic data) => host.Read(data); " +
+        "public interface IBase { object Read(object value); } public interface IDerived : IBase { }",
+        2
+    )]
     public void AByValueInvocationKeepsItsInputsAndRuntimeEffects(string member, int inputCount)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -265,6 +275,15 @@ public sealed class DynamicInvocationLoweringTests
         true
     )]
     [TestCase("object Target(System.Func<dynamic, string[][]> func, dynamic value) => func(value);", true)]
+    [TestCase(
+        "object Target(IHost host, dynamic data) => host.Read(data); public interface IHost { object Read(object value); }",
+        false
+    )]
+    [TestCase(
+        "object Target(IDerived host, dynamic data) => host.Read(data); public interface IBase { ref object Read(string value); } " +
+        "public interface IDerived : IBase { object Read(object value); }",
+        true
+    )]
     [TestCase("int Target(dynamic d) => (int)d.Get();", false)]
     [TestCase("void Target(dynamic d, int x) { d.Write(ref x); }", false)]
     [TestCase("void Target(dynamic d, int[] a) { ref int x = ref a[0]; d.Write(ref x); }", true)]
