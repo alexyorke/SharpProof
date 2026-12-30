@@ -466,6 +466,45 @@ public sealed class QuotedLambdaBodyTests
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
+    [TestCase("=> 60 / index;")]
+    [TestCase("{ get { int denominator = index; return 60 / denominator; } }")]
+    public async Task QuotedSourceIndexersBindTheCapturedIndexAtInvocation(string getter)
+    {
+        ArgumentNullException.ThrowIfNull(getter);
+        using var subject = TypedProgramSubject.Create(
+            "System.Linq.Expressions.Expression<System.Func<int, int>> Target(int offset) => n => new Row()[n + offset];",
+            "public sealed class Row { public int this[int index] " + getter + " }"
+        );
+        var owner = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(owner.IsExact, Is.True, owner.Classification.Abstention.ToString());
+        var ownerFaults = owner.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrThrowInstruction>();
+        Assert.That(ownerFaults.Any(fault => fault.ExceptionKind == IrExceptionKind.DivideByZero), Is.False);
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var lambda = (await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var method = SourceBodyGraphs.BodySymbol(lambda, model, token)!;
+        var context = new TotalLoweringContext(subject.Factory, method) { Compilation = subject.Compilation, AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, checkExpressionTree: false, standaloneContext: context);
+        Assert.That(graph, Is.Not.Null);
+        Assert.That(context.CaptureInputs, Has.Length.EqualTo(1));
+        var projection = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(projection.IsExact, Is.True, projection.Classification.Abstention.ToString());
+        var interpreter = new IrProgramInterpreter(subject.Factory);
+        var compiled = ((Expression<Func<int, int>>)subject.Invoke([2])!).Compile();
+        var result = interpreter.Execute(projection.Program, Inputs(3));
+        Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), result.Unsupported?.Detail);
+        Assert.That(result.ConsumedApproximation, Is.False);
+        Assert.That(result.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(compiled(3))));
+        Assert.That(interpreter.Execute(projection.Program, Inputs(-2)).Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
+        Assert.Throws<DivideByZeroException>(() => compiled(-2));
+
+        System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue> Inputs(int n) =>
+            ImmutableDictionaryCapture.Create(context.Inputs, binding => binding.Entry,
+                binding => subject.Value(binding.Entry, binding == context.Inputs[0] ? n : 2));
+    }
+
     [TestCase("System.Func<Row, bool>", "row => row.Kind == Kind.Active")]
     [TestCase("System.Func<Row, bool>", "row => row.Name == string.Empty")]
     [TestCase("System.Func<Row, bool>", "row => row.Tag == System.Guid.Empty")]
