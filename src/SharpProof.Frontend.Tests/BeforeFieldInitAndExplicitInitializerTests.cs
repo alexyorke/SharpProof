@@ -510,6 +510,62 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         }
     }
 
+    [TestCase("if (string.IsNullOrEmpty(text)) text = fallback; return Lookup.Resolve(text);", true)]
+    [TestCase("if (text is null) text = fallback; return Lookup.Resolve(text);", true)]
+    [TestCase("if (text is null) return 0; return Lookup.Resolve(text);", false)]
+    [TestCase("if (text is null) return Lookup.Resolve(text); return 0;", false)]
+    [TestCase("if (string.IsNullOrEmpty(text)) text = mutable; return Lookup.Resolve(text);", false)]
+    [TestCase("if (string.IsNullOrEmpty(text)) text = other.fallback; return Lookup.Resolve(text);", false)]
+    [TestCase("if (IsNullOrEmpty(text)) text = fallback; return Lookup.Resolve(text);", false)]
+    [TestCase("if (string.IsNullOrEmpty(text)) mutable = fallback; return Lookup.Resolve(text);", false)]
+    [TestCase("if (string.IsNullOrEmpty(text)) text = fallback; try { return Lookup.Resolve(text); } catch { return 0; }", false)]
+    public async Task GuardedStaticCallsKeepInitializerEffectsAfterSelectingAnEntryValue(string body, bool admitted)
+    {
+        var source = $$"""
+            public static class Lookup
+            {
+                private static readonly int seed = System.Console.Read();
+                public static int Resolve(string text) => text is null ? throw new System.ArgumentNullException() : seed;
+            }
+            public sealed class Reader
+            {
+                private readonly string fallback = "default";
+                private string mutable = "";
+                private static bool IsNullOrEmpty(string text) { System.Console.WriteLine(); return text == null; }
+                public int Target(string text, Reader other) { {{body}} }
+            }
+            """;
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
+        var compilation = CSharpCompilation.Create("GuardedStaticCall", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = (await tree.GetRootAsync(token)).DescendantNodes()
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
+            .Single(static method => method.Identifier.ValueText == "Target");
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax, token)!)
+        {
+            AdmitsUnknownInitializerCalls = true,
+        };
+        context.ModelReceiver();
+        var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(syntax, model, token)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+            var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+            var call = instructions.OfType<IrCallInstruction>()
+                .Single(instruction => context.Factory.GetOperationInfo(instruction.Operation).SourceSpan is { } span &&
+                    source.Substring(span.Start, span.Length) == "Lookup.Resolve(text)");
+            Assert.That(IrOpaqueCallSite.Effects(context.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(instructions.OfType<IrThrowInstruction>().Any(thrown => thrown.ExceptionKind == IrExceptionKind.Unknown), Is.True);
+        }
+    }
+
     private const string StaticDeclarations = """
         public static class Side { public static int Hits; public static int Touch() { Hits++; return 1; } }
 
