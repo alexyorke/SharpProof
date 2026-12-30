@@ -275,6 +275,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 return SymbolEqualityComparer.Default.Equals(span.Type, type) &&
                     CSharpOperationSemantics.IsValueDomain(type);
 
+            case IPropertyReferenceOperation current when IsSpanEnumeratorCurrent(current, compilation):
+                return SymbolEqualityComparer.Default.Equals(current.Type, type) &&
+                    (current.Property.ReturnsByRef || local.RefKind == RefKind.RefReadOnly);
+
             case IInvocationOperation call when IsOpaqueRefReturnMethod(call.TargetMethod, type):
                 return true;
 
@@ -573,6 +577,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     return LowerSpanElement(span, index.Continuation, depth);
                 }
 
+            case IPropertyReferenceOperation current when IsAdmittedSpanEnumeratorCurrent(current):
+                return LowerSpanEnumeratorCurrent(current, block, depth, retain: true);
+
             case IInvocationOperation call:
                 return BindOpaqueRefCall(operation, call, call.TargetMethod, call.Instance, call.Arguments, block, depth);
 
@@ -626,18 +633,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
                 return FieldMutation(operation, field, block, depth);
 
-            case IPropertyReferenceOperation span when IsAdmittedSpanElement(span):
+            case IPropertyReferenceOperation span when IsAdmittedSpanElement(span) || IsAdmittedSpanEnumeratorCurrent(span):
                 {
                     var getter = span.Property.GetMethod!;
-                    var pinnedIndex = _context.PinnedOperand(span.Arguments[0].Value);
-                    if (pinnedIndex == null)
+                    var pinned = _context.PinnedOperand(span.Arguments.IsEmpty ? span.Instance! : span.Arguments[0].Value);
+                    if (pinned == null)
                     { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
+                    var retained = span.Arguments.IsEmpty ? pinned : null;
                     if (isRead)
-                    { return EmitOpaqueCall(operation, getter, [pinnedIndex], block, null, IrOpaqueCallEffects.Reads); }
+                    { return EmitOpaqueCall(operation, getter, [pinned], block, null, IrOpaqueCallEffects.Reads); }
                     if (operation is ISimpleAssignmentOperation spanStore)
-                    { return SpanElementWrite(spanStore, getter, spanStore.Value, block, depth); }
-                    var old = EmitOpaqueCall(operation, getter, [pinnedIndex], block, null, IrOpaqueCallEffects.Reads);
-                    return SpanElementUpdate(operation, getter, old, depth);
+                    { return SpanElementWrite(spanStore, getter, spanStore.Value, block, depth, retained); }
+                    var old = EmitOpaqueCall(operation, getter, [pinned], block, null, IrOpaqueCallEffects.Reads);
+                    return SpanElementUpdate(operation, getter, old, depth, retained);
                 }
 
             case IInvocationOperation or IPropertyReferenceOperation:
@@ -818,9 +826,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     return new(result.Value, continuation, FrontendSubsetClassification.Exact);
                 }
 
-            case IPropertyReferenceOperation span when IsAdmittedSpanElement(span):
+            case IPropertyReferenceOperation span when IsAdmittedSpanElement(span) || IsAdmittedSpanEnumeratorCurrent(span):
                 {
-                    var written = WriteSpanElement(operation, span.Property.GetMethod!, stored.Value, continuation);
+                    var retained = span.Arguments.IsEmpty ? _context.PinnedOperand(span.Instance!) : null;
+                    if (span.Arguments.IsEmpty && retained == null)
+                    { return Approximate(operation, continuation, FrontendAbstention.UnsupportedControlFlow); }
+                    var written = WriteSpanElement(operation, span.Property.GetMethod!, stored.Value, continuation, retained);
                     return new(result.Value, written, FrontendSubsetClassification.Exact);
                 }
 

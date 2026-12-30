@@ -58,6 +58,15 @@ public sealed class EnumeratorAndIteratorSoundnessTests
         "[EnforcePure] public static void M(Span<int> s) { var e = s.GetEnumerator(); if (e.MoveNext()) { e.Current = 1; } }"
     )]
     [TestCase(
+        "[EnforcePure] public static void M(Span<int> s) { var e = s.GetEnumerator(); if (e.MoveNext()) { ref int r = ref e.Current; e.MoveNext(); r = 1; } }"
+    )]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var a = new int[2]; Span<int> s = a; var e = s.GetEnumerator(); if (e.MoveNext()) { ref int r = ref e.Current; e.MoveNext(); r = 1; } return a[0]; }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static int M(ReadOnlySpan<int> s) { var e = s.GetEnumerator(); ref readonly int r = ref e.Current; return r; }"
+    )]
+    [TestCase(
         "[DoesNotThrow] public static int M(FrozenDictionary<string, int> d, string k) { return d[k]; }"
     )]
     [TestCase(
