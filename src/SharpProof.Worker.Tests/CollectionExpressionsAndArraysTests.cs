@@ -31,6 +31,8 @@ public sealed class CollectionExpressionsAndArraysTests
 
     [TestCase("[DoesNotThrow] public static int M(int x) { ReadOnlySpan<int> s = [x, 1]; return x; }")]
     [TestCase("[DoesNotThrow] public static int M() { ReadOnlySpan<char> s = []; return 0; }")]
+    [TestCase("public static int M(int n) { Contract.Requires(n < int.MaxValue); Contract.Ensures(Contract.Result<int>() == n + 1); int x = n; int[] a = new int[1]; int[] b = [..a, x++]; return x; }")]
+    [TestCase("public static int M(int n) { Contract.Requires(n < int.MaxValue); Contract.Ensures(Contract.Result<int>() == n + 1); int x = n; int[] a = new int[1]; List<int> b = [..a, x++, ..a]; return x; }")]
     [TestCase("[ZeroAllocations] public static int M() { ReadOnlySpan<char> s = []; return 0; }")]
     [TestCase("[EnforcePure] public static int M(int x) { ReadOnlySpan<int> s = [x, 1]; return x; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); Bag b = []; return 1; }")]
@@ -67,6 +69,9 @@ public sealed class CollectionExpressionsAndArraysTests
     }
 
     [TestCase("[ZeroAllocations] public static int M(int x) { ReadOnlySpan<int> s = [x]; return 1; }")]
+    [TestCase("public static int M(int n) { Contract.Ensures(Contract.Result<int>() == n); int x = n; int[] a = new int[1]; int[] b = [..a, x++]; return x; }")]
+    [TestCase("[DoesNotThrow] public static int M(int[] a, int n) { int[] b = [..a, 1 / n]; return b.Length; }")]
+    [TestCase("[EnforcePure] public static int M(int[] a) { int[] b = [..a, Globals.Touch()]; return b.Length; }")]
     [TestCase("[ZeroAllocations] public static int M(IEnumerable<int> xs) { ReadOnlySpan<int> s = [.. xs]; return 1; }")]
     [TestCase("[DoesNotThrow] public static int M(IEnumerable<int> xs) { ReadOnlySpan<int> s = [.. xs]; return 1; }")]
     [TestCase("[EnforcePure] public static int M(int x) { SmallList s = [x]; return 1; }")]
