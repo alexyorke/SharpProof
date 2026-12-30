@@ -87,6 +87,13 @@ public sealed class RefPointerArrayDynamicLocalLoweringTests
     [TestCase("void Target(ref int value) { ref int r = ref value; r = 7; }")]
     [TestCase("int Target(in int value) { ref readonly int r = ref value; return r + 1; }")]
     [TestCase("int Target(Holder[] boxes, int i) { ref Holder b = ref boxes[i]; b.Count = 5; return b.Count; }")]
+    [TestCase("int Target(int[] items) { ref int r = ref items[0]; r = ref items[1]; return r; }")]
+    [TestCase("int Target(int[] items) { ref readonly int r = ref items[0]; r = ref items[1]; return r; }")]
+    [TestCase("int Target(int[] items, bool flag) { ref int r = ref items[0]; r = ref items[1]; r = flag ? 1 : 2; return r; }")]
+    [TestCase("int Target(Span<int> span) { ref int r = ref span[0]; r = ref span[1]; r++; return r; }")]
+    [TestCase("void Target(int value, ref int output) { ref int r = ref value; r = ref output; r = 7; }")]
+    [TestCase("int Target(Holder box, int value) { ref int r = ref value; r = ref box.Count; r++; return r; }")]
+    [TestCase("int Target(Point a, Point b) { ref Point p = ref a; p = ref b; p.X = 5; return b.X; }")]
     public void RefLocalsLowerAcrossTargetsAndControlFlow(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -106,7 +113,9 @@ public sealed class RefPointerArrayDynamicLocalLoweringTests
         Assert.That(writes.Any(static write => write.Region == IrWriteRegion.Parameter), Is.True);
     }
 
-    [TestCase("int Target(int[] items) { ref int r = ref items[0]; r = ref items[1]; return r; }")]
+    [TestCase("int Target(int[] items, bool flag) { ref int r = ref items[0]; if (flag) r = ref items[1]; return r; }")]
+    [TestCase("int Target(int[] items, int n) { ref int r = ref items[0]; while (n-- > 0) r = ref items[1]; return r; }")]
+    [TestCase("int Target(int[] items) { ref int r = ref items[0]; try { r = ref items[1]; } catch { return r; } return r; }")]
     [TestCase("int Target(int[] items) { ref int r = ref items[0]; ref int s = ref r; return s; }")]
     [TestCase("void Target(Point[] points) { ref Point p = ref points[0]; p.Shift(); }")]
     [TestCase("int Target(int x) { Func<int> f = () => x; ref int r = ref x; r = 1; return f(); }")]
