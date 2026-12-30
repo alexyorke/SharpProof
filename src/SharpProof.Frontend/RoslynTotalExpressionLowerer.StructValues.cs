@@ -277,6 +277,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? StructFieldStore(IOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (operation is ISimpleAssignmentOperation { IsRef: false } placeAssignment &&
+            placeAssignment.Target is IPropertyReferenceOperation { Arguments.IsEmpty: true } placeProperty &&
+            CSharpOperationSemantics.StructAutoPropertyField(placeProperty.Property) is { } placeBacking &&
+            !BoundField(placeBacking).IsReadOnly && Reject(operation, depth) == FrontendAbstention.None)
+        { return ModeledStructPlaceStore(placeAssignment, placeBacking, placeProperty.Instance, block, depth); }
         if (operation is not ISimpleAssignmentOperation { IsRef: false } assignment ||
             (assignment.Target as IFieldReferenceOperation ?? _context.CapturedField(assignment.Target)) is not { } target ||
             (!IsWritableStructField(target) && (assignment.Target != target || !IsFieldOfUnmodeledStruct(target, allowStructTupleElement: true))) ||
@@ -299,8 +304,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
             WriteFieldEffect(value.Continuation, _context.Site(operation), ImplicitReceiver(target.Instance));
             return value;
         }
-        if (assignment.Target != target || !CSharpOperationSemantics.IsUnmodeledStruct(target.Field.ContainingType))
+        if (assignment.Target != target)
         { return null; }
+        if (!CSharpOperationSemantics.IsUnmodeledStruct(target.Field.ContainingType))
+        { return ModeledStructPlaceStore(assignment, target.Field, target.Instance, block, depth); }
         var holder = target.Instance;
         while (holder is IFieldReferenceOperation nested && IsFieldOfUnmodeledStruct(nested))
         {
@@ -341,6 +348,224 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 receiver ?? ImplicitReceiver(held.Instance), _factory.Variable(changed));
         }
         return new(right.Value, right.Continuation, FrontendSubsetClassification.Exact);
+    }
+
+    // A modeled struct field place on a heap owner (holder.P.X, including the
+    // captured-receiver form produced for nested object initializers) cannot
+    // be stored through the struct copy. Read the whole struct field from the
+    // owner, replace the leaf field, and write the struct field back.
+    private TotalBodyValue? ModeledStructPlaceStore(ISimpleAssignmentOperation assignment, IFieldSymbol leafField,
+        IOperation? leafInstance, IrBlockId block, int depth)
+    {
+        if (Reject(assignment, depth) != FrontendAbstention.None ||
+            !TryParseStructFieldPlace(leafField, leafInstance, out var chain))
+        { return null; }
+        if (!TryLowerStructPlaceOwner(assignment, chain[chain.Count - 1].Instance, block, depth, out var owner, out var current, out var failure))
+        { return failure; }
+        var right = LowerBodyValue(assignment.Value, current, depth + 1);
+        if (!right.Classification.IsExact)
+        { return right; }
+        current = right.Continuation;
+        var outermost = StructPlaceRead(chain[chain.Count - 1].Field, owner!);
+        var replaced = ReplaceStructPlaceValue(assignment, chain, outermost, right.Value, current);
+        StoreStructPlace(assignment, chain, owner!, replaced, current);
+        return new(right.Value, current, FrontendSubsetClassification.Exact);
+    }
+
+    private TotalBodyValue? ModeledStructPlaceMutation(IOperation operation, IFieldReferenceOperation target,
+        IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var captured = operation switch
+        {
+            IIncrementOrDecrementOperation increment => increment.Target != target,
+            ICompoundAssignmentOperation compound => compound.Target != target,
+            _ => true
+        };
+        if (operation is ICompoundAssignmentOperation delegateCompound && IsDelegateUpdate(delegateCompound))
+        { return null; }
+        if (Reject(operation, depth) != FrontendAbstention.None ||
+            !TryParseStructFieldPlace(target.Field, target.Instance, out var chain))
+        { return null; }
+        if (!TryLowerStructPlaceOwner(operation, chain[chain.Count - 1].Instance, block, depth, out var owner, out var current, out var failure))
+        { return failure; }
+        var outermost = StructPlaceRead(chain[chain.Count - 1].Field, owner!);
+        var old = Pin(operation, new TotalBodyValue(ReadStructPlaceLeaf(operation, chain, outermost, current), current,
+            FrontendSubsetClassification.Exact)).Value;
+        TotalBodyValue next;
+        if (operation is IIncrementOrDecrementOperation { IsLifted: true } lifted)
+        { next = LiftedMemberIncrement(lifted, old, current); }
+        else if (operation is IIncrementOrDecrementOperation increment)
+        {
+            var rule = IncrementRule(increment, old, current);
+            next = ApplyClassifiedRule(operation, rule, current);
+        }
+        else if ((!captured || IsImplicitThis(chain[chain.Count - 1].Instance)) && AdmitStringAppend(operation))
+        { next = AppendString((ICompoundAssignmentOperation)operation, old, current, depth); }
+        else if (operation is ICompoundAssignmentOperation compound)
+        {
+            var right = LowerBodyValue(compound.Value, current, depth + 1);
+            if (!right.Classification.IsExact)
+            { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
+            var rule = CompoundRule(compound, old, right.Value, right.Continuation);
+            next = ApplyClassifiedRule(operation, rule, right.Continuation);
+        }
+        else
+        { return null; }
+        if (!next.Classification.IsExact)
+        { return next; }
+        current = next.Continuation;
+        var fresh = StructPlaceRead(chain[chain.Count - 1].Field, owner!);
+        var replaced = ReplaceStructPlaceValue(operation, chain, fresh, next.Value, current);
+        StoreStructPlace(operation, chain, owner!, replaced, current);
+        return operation is IIncrementOrDecrementOperation { IsPostfix: true }
+            ? new(old, current, FrontendSubsetClassification.Exact)
+            : new(next.Value, current, FrontendSubsetClassification.Exact);
+    }
+
+    private bool TryParseStructFieldPlace(IFieldSymbol leafField, IOperation? leafInstance,
+        out List<(IFieldSymbol Field, IOperation? Instance)> chain)
+    {
+        chain = [];
+        leafField = BoundField(leafField);
+        if (leafField is { IsStatic: true, IsReadOnly: true, IsVolatile: true, IsFixedSizeBuffer: true } ||
+            leafField.RefKind != RefKind.None || leafInstance == null ||
+            !CSharpOperationSemantics.IsMutableModeledStruct(leafField.ContainingType) ||
+            !HasModeledFieldStorage(leafField) || FieldMember(leafField) == null ||
+            !SymbolEqualityComparer.Default.Equals(leafField.ContainingAssembly, _context.Target.ContainingAssembly))
+        { return false; }
+        chain.Add((leafField, leafInstance));
+        while (chain[chain.Count - 1].Instance is IFieldReferenceOperation inner)
+        {
+            Spend?.Invoke();
+            var innerField = BoundField(inner.Field);
+            if (innerField.Type is not INamedTypeSymbol innerType ||
+                !CSharpOperationSemantics.IsMutableModeledStruct(innerType) ||
+                innerField is { IsStatic: true, IsReadOnly: true, IsVolatile: true, IsFixedSizeBuffer: true } ||
+                innerField.RefKind != RefKind.None || inner.Instance == null ||
+                !HasModeledFieldStorage(innerField) || FieldMember(innerField) == null ||
+                !SymbolEqualityComparer.Default.Equals(innerField.ContainingAssembly, _context.Target.ContainingAssembly) ||
+                !SymbolEqualityComparer.Default.Equals(innerField.Type, chain[chain.Count - 1].Field.ContainingType) ||
+                chain.Count > 8)
+            { break; }
+            chain.Add((innerField, inner.Instance));
+        }
+        if (chain.Count < 2 || !chain[chain.Count - 1].Field.ContainingType.IsReferenceType)
+        { chain = []; return false; }
+        foreach (var (field, _) in chain.Take(chain.Count - 1))
+        {
+            if (!CanReplaceStructField((INamedTypeSymbol)field.ContainingType))
+            { chain = []; return false; }
+        }
+        return true;
+    }
+
+    private bool TryLowerStructPlaceOwner(IOperation operation, IOperation? instance, IrBlockId block, int depth,
+        out IrTerm? owner, out IrBlockId current, out TotalBodyValue? failure)
+    {
+        owner = null;
+        current = block;
+        failure = null;
+        if (instance == null)
+        { return false; }
+        if (IsImplicitThis(instance))
+        {
+            if (_context.ReceiverValue() is not { } self)
+            { return false; }
+            owner = self;
+        }
+        else
+        {
+            var lowered = LowerBodyValue(instance, block, depth + 1);
+            if (!lowered.Classification.IsExact)
+            {
+                failure = Approximate(operation, lowered.Continuation, lowered.Classification.Abstention);
+                return false;
+            }
+            owner = lowered.Value;
+            current = lowered.Continuation;
+        }
+        if (_factory.GetTypeInfo(owner.Type).Kind != IrTypeKind.Reference)
+        { owner = null; return false; }
+        current = ApplyGuard(operation, CSharpOperationSemantics.FieldWrite(_factory, owner, owner), current);
+        return true;
+    }
+
+    private IrTerm StructPlaceRead(IFieldSymbol field, IrTerm owner)
+    {
+        var member = FieldMember(field) ?? throw new InvalidOperationException("A modeled struct field has no slot.");
+        return _factory.PureOpaque(member, AsObject(owner));
+    }
+
+    private IrTerm ReadStructPlaceLeaf(IOperation operation, List<(IFieldSymbol Field, IOperation? Instance)> chain,
+        IrTerm outermostStruct, IrBlockId block)
+    {
+        var current = outermostStruct;
+        for (var i = chain.Count - 2; i >= 0; i--)
+        {
+            var field = chain[i].Field;
+            current = StructField(operation, (INamedTypeSymbol)field.ContainingType, field, current, block);
+        }
+        return current;
+    }
+
+    private IrTerm ReplaceStructPlaceValue(IOperation operation, List<(IFieldSymbol Field, IOperation? Instance)> chain,
+        IrTerm outermostStruct, IrTerm leafValue, IrBlockId block)
+    {
+        var levels = new List<IrTerm> { outermostStruct };
+        for (var i = chain.Count - 2; i >= 1; i--)
+        {
+            var field = chain[i].Field;
+            levels.Add(StructField(operation, (INamedTypeSymbol)field.ContainingType, field, levels[levels.Count - 1], block));
+        }
+        var replaced = ReplaceStructFieldValue(operation, (INamedTypeSymbol)chain[0].Field.ContainingType,
+            chain[0].Field, leafValue, levels[levels.Count - 1], block);
+        for (var i = 1; i < chain.Count - 1; i++)
+        {
+            var field = chain[i].Field;
+            replaced = ReplaceStructFieldValue(operation, (INamedTypeSymbol)field.ContainingType, field,
+                replaced, levels[levels.Count - 1 - i], block);
+        }
+        return replaced;
+    }
+
+    private IrTerm ReplaceStructFieldValue(IOperation operation, INamedTypeSymbol type, IFieldSymbol changed,
+        IrTerm value, IrTerm current, IrBlockId block)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var allocated = _context.Type(type);
+        _factory.RegisterValueStructType(allocated);
+        var bridged = _context.BridgeValue(current, allocated);
+        var target = _context.Temporary(allocated);
+        _builder!.Allocate(block, _context.StructUpdateSite(operation), allocated, target);
+        var created = _factory.Variable(target);
+        foreach (var member in type.GetMembers())
+        {
+            if (member is not IFieldSymbol { IsStatic: false, IsConst: false } field)
+            { continue; }
+            Spend?.Invoke();
+            var slot = FieldMember(field) ?? throw new InvalidOperationException("A modeled struct field has no slot.");
+            IrTerm stored;
+            if (SymbolEqualityComparer.Default.Equals(field, changed))
+            { stored = _context.BridgeValue(value, _factory.GetMemberInfo(slot).ReturnType); }
+            else
+            {
+                var copied = _context.Temporary(_factory.GetMemberInfo(slot).ReturnType);
+                _builder!.Assign(block, _context.Site(operation), copied, StructField(operation, type, field, bridged, block));
+                stored = _factory.Variable(copied);
+            }
+            RepositoryParameterGuard.ThrowIfInvalid(!StoreInitializer(field, created, operation, stored, block, fresh: true), nameof(changed));
+        }
+        return created;
+    }
+
+    private void StoreStructPlace(IOperation operation, List<(IFieldSymbol Field, IOperation? Instance)> chain,
+        IrTerm owner, IrTerm replaced, IrBlockId block)
+    {
+        var outermost = chain[chain.Count - 1];
+        var region = outermost.Instance is IParameterReferenceOperation ? IrWriteRegion.Parameter : IrWriteRegion.Field;
+        Store(block, ReceiverWriteSite(operation, outermost.Instance), region, outermost.Field, owner,
+            _context.BridgeValue(replaced, _context.Type(outermost.Field.Type)));
     }
 
     private static bool IsFieldOfUnmodeledStruct(IFieldReferenceOperation reference, bool allowStructTupleElement = false)
