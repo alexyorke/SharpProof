@@ -22,6 +22,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         else if (invocation.Operation.Type?.TypeKind == TypeKind.Dynamic)
         { receiver = invocation.Operation; }
+        else if (invocation.Operation.Type is INamedTypeSymbol
+            {
+                TypeKind: TypeKind.Delegate, DelegateInvokeMethod: { RefKind: RefKind.None, IsVararg: false } invoke
+            } && !invoke.ReturnType.IsRefLikeType && (invoke.ReturnsVoid || IsAdmittedCallType(invoke.ReturnType)) &&
+            invoke.Parameters.All(static parameter =>
+                parameter.RefKind == RefKind.None && !parameter.Type.IsRefLikeType && IsAdmittedCallType(parameter.Type)) &&
+            syntax.ArgumentList.Arguments.All(static argument => argument.RefKindKeyword.RawKind == 0) &&
+            CanBindDynamically(invoke))
+        { receiver = invocation.Operation; }
         else
         { return null; }
 
