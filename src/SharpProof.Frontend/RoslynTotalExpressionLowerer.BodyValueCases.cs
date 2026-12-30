@@ -363,33 +363,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return null;
     }
 
+    private bool _inClosedExtensionReceiver;
+
     private TotalBodyValue LowerExtensionReceiver(IOperation receiver, IrBlockId block, int depth)
     {
-        if (receiver is IParenthesizedOperation parenthesized)
-        { return LowerExtensionReceiver(parenthesized.Operand, block, depth + 1); }
-        if (receiver is ICoalesceOperation coalesce)
-        {
-            var left = LowerExtensionReceiver(coalesce.Value, block, depth + 1);
-            if (!left.Classification.IsExact)
-            { return left; }
-            var site = _context.Site(coalesce);
-            var type = _context.Type(coalesce.Type);
-            var merged = _context.Temporary(type);
-            var nonNull = _builder!.CreateBlock("coalesce:value");
-            var whenNull = _builder.CreateBlock("coalesce:null");
-            var join = _builder.CreateBlock("coalesce:join");
-            _builder.Branch(left.Continuation, site,
-                _factory.Binary(IrBinaryOperator.Equal, left.Value, _factory.Null(left.Value.Type)), whenNull, nonNull);
-            _builder.Assign(nonNull, site, merged, left.Value.Type == type ? left.Value : _factory.Cast(type, left.Value));
-            _builder.Goto(nonNull, site, join);
-            var right = LowerExtensionReceiver(coalesce.WhenNull, whenNull, depth + 1);
-            if (!right.Classification.IsExact)
-            { return right; }
-            _builder.Assign(right.Continuation, site, merged, right.Value.Type == type ? right.Value : _factory.Cast(type, right.Value));
-            _builder.Goto(right.Continuation, site, join);
-            return new(_factory.Variable(merged), join, FrontendSubsetClassification.Exact);
-        }
-        return LowerBodyValue(receiver, block, depth + 1);
+        // Roslyn retains a closed extension receiver in the source operation
+        // instead of splitting its conditional arguments into CFG blocks.
+        var previous = _inClosedExtensionReceiver;
+        _inClosedExtensionReceiver = true;
+        try
+        { return LowerBodyValue(receiver, block, depth + 1); }
+        finally
+        { _inClosedExtensionReceiver = previous; }
     }
 
     private TotalBodyValue LowerValueTypeDelegateCreation(IOperation operation, IDelegateCreationOperation delegateCreation, IrBlockId block, int depth)
