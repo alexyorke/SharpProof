@@ -1,7 +1,7 @@
 {
   "version": 2,
   "dependencies": {
-    "net8.0": {
+    "net10.0": {
       "Microsoft.CodeAnalysis.CSharp": {
         "type": "Direct",
         "requested": "[4.14.0, )",
@@ -9,56 +9,36 @@
         "contentHash": "568a6wcTivauIhbeWcCwfWwIn7UV7MeHEBvFB2uzGIpM2OhJ4eM/FZ8KS0yhPoNxnSpjGzz7x7CIjTxhslojQA==",
         "dependencies": {
           "Microsoft.CodeAnalysis.Analyzers": "3.11.0",
-          "Microsoft.CodeAnalysis.Common": "[4.14.0]",
-          "System.Collections.Immutable": "9.0.0",
-          "System.Reflection.Metadata": "9.0.0"
+          "Microsoft.CodeAnalysis.Common": "[4.14.0]"
         }
       },
       "NuGet.Configuration": {
         "type": "Direct",
-        "requested": "[7.9.1, )",
-        "resolved": "7.9.1",
-        "contentHash": "1zGzMMLnBjb2C10wB6Vy6w/TTkPPHrTlwf/mfYtbz9gVD6N/VYo+zm7foa/9MxA5bw/7IxMHNJDM3uYPlXc5+A==",
+        "requested": "[8.0.1, )",
+        "resolved": "8.0.1",
+        "contentHash": "FZaz3GWjlzH7KfM7EeJqNDnL7joDjTVuVodOnAYkcT6w+fglZ87qXi7RDaIwXbHPE00MFzVARCOiEp8mIAK7kw==",
         "dependencies": {
-          "NuGet.Common": "7.9.1",
+          "NuGet.Common": "8.0.1",
           "System.Security.Cryptography.ProtectedData": "8.0.0"
         }
       },
       "NuGet.Common": {
         "type": "Transitive",
-        "resolved": "7.9.1",
-        "contentHash": "Nlo1Eotfc46xBY5UkMK3SIqV6GOIIHkTjFuNAePLo97NId7NKQyjo3RsQbrXy4LXq7v9X0WTKasZtSp/w5GSOw==",
+        "resolved": "8.0.1",
+        "contentHash": "58ZIr7qG9gTioJmTIvt/cJ/70+RnSBouBni5p8yNk3WdeHQAhIdOp6LF87mTlWfq6e65ymgvRfX7IVoxq7CQ7w==",
         "dependencies": {
-          "NuGet.Frameworks": "7.9.1"
+          "NuGet.Frameworks": "8.0.1"
         }
       },
       "NuGet.Frameworks": {
         "type": "Transitive",
-        "resolved": "7.9.1",
-        "contentHash": "+3L/Ur6Nm1Ssig7dgx/YNXlCVlAjKf549pmJnUuu88Z3ofruRqNx0v1gui7dCRUib9OEb+H2c4PBzJwPwL5u2g=="
-      },
-      "System.IO.Pipelines": {
-        "type": "Transitive",
-        "resolved": "10.0.16",
-        "contentHash": "BLzjlRMGs7R3lNV763TRdjLn1kCJwfhXx8fguyb9h+qF5xBAH8AEDE+6q2I88szqpOK4KTyNOhwjE8yUCoS+Iw=="
-      },
-      "System.Reflection.Metadata": {
-        "type": "Transitive",
-        "resolved": "9.0.0",
-        "contentHash": "ANiqLu3DxW9kol/hMmTWbt3414t9ftdIuiIU7j80okq2YzAueo120M442xk1kDJWtmZTqWQn7wHDvMRipVOEOQ==",
-        "dependencies": {
-          "System.Collections.Immutable": "9.0.0"
-        }
+        "resolved": "8.0.1",
+        "contentHash": "ZuN1TdmVn9+U+BRD6H/Puk0SfFFt8G3Xt/JFRscFNmVqSIPGC5/uWGpyMKV4Hd/1SOo7QLm3c/Sb+or+p6bFIw=="
       },
       "System.Security.Cryptography.ProtectedData": {
         "type": "Transitive",
         "resolved": "8.0.0",
         "contentHash": "+TUFINV2q2ifyXauQXRwy4CiBhqvDEDZeVJU7qfxya4aRYOKzVBpN+4acx25VcPB9ywUN6C0n8drWl110PhZEg=="
-      },
-      "System.Text.Encodings.Web": {
-        "type": "Transitive",
-        "resolved": "10.0.16",
-        "contentHash": "PgJZu3Gxl8eZu89G3dNHMWe5oxMxyj4k+K+tv4pTLj4CWVaKQS0xbv4aBgm0Z5TdHf1u6Ma/IGCWkdXrWWfbEQ=="
       },
       "sharpproof.compiler.semantics": {
         "type": "Project",
@@ -67,16 +47,14 @@
           "Microsoft.CodeAnalysis.Common": "[4.14.0, )",
           "SharpProof.Dataflow": "[1.0.0, )",
           "SharpProof.Frontend": "[1.0.0, )",
-          "SharpProof.Specs": "[1.0.0, )",
-          "System.Collections.Immutable": "[9.0.23, )"
+          "SharpProof.Specs": "[1.0.0, )"
         }
       },
       "sharpproof.compilerartifact": {
         "type": "Project",
         "dependencies": {
           "SharpProof.Ir": "[1.0.0, )",
-          "SharpProof.Worker.Protocol": "[1.0.0, )",
-          "System.Collections.Immutable": "[9.0.23, )"
+          "SharpProof.Worker.Protocol": "[1.0.0, )"
         }
       },
       "sharpproof.compilercollector": {
@@ -85,44 +63,31 @@
           "Microsoft.CodeAnalysis.CSharp": "[4.14.0, )",
           "Microsoft.CodeAnalysis.Common": "[4.14.0, )",
           "SharpProof.Compiler.Semantics": "[1.0.0, )",
-          "SharpProof.CompilerArtifact": "[1.0.0, )",
-          "System.Collections.Immutable": "[9.0.23, )"
+          "SharpProof.CompilerArtifact": "[1.0.0, )"
         }
       },
       "sharpproof.dataflow": {
-        "type": "Project",
-        "dependencies": {
-          "System.Collections.Immutable": "[9.0.23, )"
-        }
+        "type": "Project"
       },
       "sharpproof.frontend": {
         "type": "Project",
         "dependencies": {
           "Microsoft.CodeAnalysis.CSharp": "[4.14.0, )",
           "Microsoft.CodeAnalysis.Common": "[4.14.0, )",
-          "SharpProof.Ir": "[1.0.0, )",
-          "System.Collections.Immutable": "[9.0.23, )"
+          "SharpProof.Ir": "[1.0.0, )"
         }
       },
       "sharpproof.ir": {
-        "type": "Project",
-        "dependencies": {
-          "System.Collections.Immutable": "[9.0.23, )"
-        }
+        "type": "Project"
       },
       "sharpproof.specs": {
         "type": "Project",
         "dependencies": {
-          "SharpProof.Ir": "[1.0.0, )",
-          "System.Collections.Immutable": "[9.0.23, )"
+          "SharpProof.Ir": "[1.0.0, )"
         }
       },
       "sharpproof.worker.protocol": {
-        "type": "Project",
-        "dependencies": {
-          "System.Collections.Immutable": "[9.0.23, )",
-          "System.Text.Json": "[10.0.16, )"
-        }
+        "type": "Project"
       },
       "Microsoft.CodeAnalysis.Analyzers": {
         "type": "CentralTransitive",
@@ -136,25 +101,7 @@
         "resolved": "4.14.0",
         "contentHash": "PC3tuwZYnC+idaPuoC/AZpEdwrtX7qFpmnrfQkgobGIWiYmGi5MCRtl5mx6QrfMGQpK78X2lfIEoZDLg/qnuHg==",
         "dependencies": {
-          "Microsoft.CodeAnalysis.Analyzers": "3.11.0",
-          "System.Collections.Immutable": "9.0.0",
-          "System.Reflection.Metadata": "9.0.0"
-        }
-      },
-      "System.Collections.Immutable": {
-        "type": "CentralTransitive",
-        "requested": "[9.0.23, )",
-        "resolved": "9.0.23",
-        "contentHash": "9U+wDqXSr6XvZdrIZ4bKPEkJnL4FDS2RxwbxyjmGsWPIQMpJ3FWOYAKuw1DbXRvMeCpvauJXH7SV6E+d3mCFzQ=="
-      },
-      "System.Text.Json": {
-        "type": "CentralTransitive",
-        "requested": "[10.0.16, )",
-        "resolved": "10.0.16",
-        "contentHash": "z6dXhGH77lAOQXKUUmYMlAWXsLAnORVqAMRzrQ8ZluLGw9wVar2UY54GIlvf+Bw8U0ZsjH0pAq1B+SPoguDHJg==",
-        "dependencies": {
-          "System.IO.Pipelines": "10.0.16",
-          "System.Text.Encodings.Web": "10.0.16"
+          "Microsoft.CodeAnalysis.Analyzers": "3.11.0"
         }
       }
     }
