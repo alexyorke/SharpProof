@@ -1886,7 +1886,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             type.StaticConstructors.Length != 1 || !type.StaticConstructors[0].IsImplicitlyDeclared ||
             _compilation is not CSharpCompilation compilation || !Spend())
         { return false; }
-        var effect = TypeInitialization.Classify(compilation, type, cancellationToken, includeContainingTypes: false);
+        var effect = TypeInitialization.Classify(compilation, type, cancellationToken, includeContainingTypes: false,
+            admitThreadStaticFields: true);
         if (effect == InitializationEffect.FreshValues)
         { SourceInitializationAllocates = true; }
         return effect != InitializationEffect.Effectful;

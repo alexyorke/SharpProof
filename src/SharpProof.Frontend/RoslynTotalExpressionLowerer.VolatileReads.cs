@@ -12,7 +12,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             !field.IsStatic && !owner.IsReferenceType)
         { return null; }
         if (field.IsStatic && owner.StaticConstructors.Length != 0 &&
-            (ShadowCallSkeleton || TypeInitializationFree?.Invoke(owner) != true && !IsInitializedOwnType(owner) && !IsInitializedAtEntry(owner)))
+            (ShadowCallSkeleton || !FieldInitializationFree(read, owner) && !IsInitializedOwnType(owner) && !IsInitializedAtEntry(owner)))
         {
             if (ShadowCallSkeleton)
             { return null; }
@@ -48,7 +48,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var owner = field.ContainingType;
         return !field.IsStatic || owner.StaticConstructors.Length == 0 ||
             !ShadowCallSkeleton && (TypeInitializationFree?.Invoke(owner) == true || IsInitializedOwnType(owner) ||
-                Calls?.MayRunUnknownInitializer(owner) == true);
+                Calls?.MayRunUnknownInitializer(owner) == true ||
+                Calls?.HasNoNestedFieldInitialization(owner) == true);
     }
 
     private static bool IsSupportedVolatileFieldWrite(IFieldSymbol field)
@@ -76,7 +77,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return null; }
         IMethodSymbol? initializer = null;
         if (field.IsStatic && owner.StaticConstructors.Length != 0 &&
-            (ShadowCallSkeleton || TypeInitializationFree?.Invoke(owner) != true && !IsInitializedOwnType(owner)))
+            (ShadowCallSkeleton || !FieldInitializationFree(target, owner) && !IsInitializedOwnType(owner)))
         {
             if (ShadowCallSkeleton)
             { return null; }
