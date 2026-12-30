@@ -2476,9 +2476,20 @@ internal sealed partial class RoslynTotalProgramLowerer
                     var owned = (argument.Value as IParameterReferenceOperation)?.Parameter;
                     var sharing = owned is { RefKind: not RefKind.None };
                     if (sharing && !(owned!.RefKind.IsReadOnlyParameter() && _context.OwnsParameter(owned) || _context.IsCallerStorageReference(owned)) ||
-                        !_expressions.TryReferenceArgumentStorage(argument.Value, out var storage) ||
-                        references?.Any(reference => reference.Local == storage) == true)
+                        !_expressions.TryReferenceArgumentStorage(argument.Value, out var storage))
                     { return null; }
+                    if (references?.Any(reference => reference.Local == storage) == true)
+                    {
+                        // A write through ref/out can change a subsequent read through in.
+                        // Only an opaque call can forget this slot without assuming independent values.
+                        if (!allowOpaqueStorage || sharing || !CSharpOperationSemantics.IsValueDomain(parameter.Type) ||
+                            parameter.ContainingSymbol is not IMethodSymbol
+                            {
+                                MethodKind: MethodKind.Ordinary, IsStatic: true, ContainingType.TypeKind: TypeKind.Class
+                            } target || !SymbolEqualityComparer.Default.Equals(target.ContainingType, _context.Target.ContainingType))
+                        { return null; }
+                        requiresUnexpanded = true;
+                    }
                     if (sharing && admitted?.Any(other => other.Local == storage) == true)
                     {
                         if (!allowOpaqueStorage)
@@ -2798,7 +2809,14 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (references is { } refs)
         { builder.AddRange(refs); }
         if (readOnly is { } ins)
-        { builder.AddRange(ins); }
+        {
+            foreach (var input in ins)
+            {
+                if (input.Local is { } storage && references?.Any(reference => reference.Local == storage) == true)
+                { continue; }
+                builder.Add(input);
+            }
+        }
         if (mutatedReceiver is { } receiverStorage)
         { builder.Add((-1, receiverStorage)); }
         if (mutatedStorage != null)
@@ -2808,7 +2826,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         if (extraCount > 0)
         { builder.AddRange(extra); }
-        return builder.MoveToImmutable();
+        return builder.Count == builder.Capacity ? builder.MoveToImmutable() : builder.ToImmutable();
     }
 
     private IrTerm Bridge(IrTerm value, IrTypeId type)
