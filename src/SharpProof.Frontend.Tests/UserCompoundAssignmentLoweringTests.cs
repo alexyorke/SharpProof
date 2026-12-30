@@ -1,4 +1,8 @@
 using System.Numerics;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.FlowAnalysis;
 using NUnit.Framework;
 using SharpProof.Ir;
 
@@ -137,6 +141,85 @@ public sealed class UserCompoundAssignmentLoweringTests
             .Count(static name => name.Contains("op_", StringComparison.Ordinal));
 
         Assert.That(operators, Is.EqualTo(1));
+    }
+
+    [TestCase("long nanoseconds", "this.currentNanos += nanoseconds", 1)]
+    [TestCase("int days", "currentNanos += days * NanosecondsPerDay", 1)]
+    [TestCase("long units, System.Numerics.BigInteger scale", "currentNanos += units * scale", 1)]
+    [TestCase("System.Numerics.BigInteger value", "currentNanos *= value", 1)]
+    [TestCase("System.Numerics.BigInteger value", "currentNanos += (currentNanos = value)", 2)]
+    public void StructFieldsKeepTheOperatorCallAndTheReceiverWrite(string parameters, string expression, int writes)
+    {
+        var source = $$"""
+            public sealed class Bucket
+            {
+                private static readonly System.Numerics.BigInteger NanosecondsPerDay = 86400000000000L;
+                private System.Numerics.BigInteger currentNanos;
+                public void Add({{parameters}}) { {{expression}}; }
+            }
+            """;
+        var tree = CSharpSyntaxTree.ParseText(source);
+        var compilation = CSharpCompilation.Create(
+            "Bucket", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(method)!) { AdmitsUnknownInitializerCalls = true };
+        context.ModelReceiver();
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            ControlFlowGraph.Create(method, model)!, context, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true
+        );
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var calls = instructions.OfType<IrCallInstruction>().Where(call =>
+            context.Factory.GetString(context.Factory.GetMemberInfo(call.Member).Name).Contains("op_", StringComparison.Ordinal)).ToArray();
+        var stores = instructions.OfType<IrWriteInstruction>().Where(static write => write.Region == IrWriteRegion.Field).ToArray();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(calls, Is.Not.Empty);
+            Assert.That(calls.All(call => IrOpaqueCallSite.Effects(context.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+            Assert.That(stores, Has.Length.EqualTo(writes));
+            Assert.That(stores.All(write => write.Target == context.ReceiverValue()), Is.True);
+            Assert.That(stores[^1].Id.Value, Is.GreaterThan(calls[^1].Id.Value));
+            Assert.That(instructions.OfType<IrThrowInstruction>().Any(static thrown => thrown.ExceptionKind == IrExceptionKind.Unknown), Is.True);
+        }
+    }
+
+    [Test]
+    public void AFieldOperatorStillRequiresOpaqueAdmissionForMetadata()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "void Target(System.Numerics.BigInteger value) => new Holder().Add(value);",
+            "public sealed class Holder { private System.Numerics.BigInteger value; public void Add(System.Numerics.BigInteger x) { value += x; } }");
+
+        Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
+    }
+
+    [TestCase("Value += new R(x); return Value.V;")]
+    [TestCase("return (Value += (Value = new R(x))).V;")]
+    [TestCase("Value -= x; return Value.V;")]
+    public void ASourceOperatorOnAnInstanceFieldReplaysAsCompiled(string body)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int x) => new Holder().Add(x);",
+            Types + $$"""
+                public sealed class Holder
+                {
+                    public R Value;
+                    public Holder() { Value = new R(1); }
+                    public int Add(int x) { {{body}} }
+                }
+                """);
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        foreach (var value in new[] { -3, 0, 4 })
+        {
+            var replay = subject.Execute(lowered, [value]);
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger((int)subject.Invoke([value])!)));
+        }
     }
 
     [Test]
