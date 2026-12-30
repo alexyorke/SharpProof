@@ -1007,6 +1007,56 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(calls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
     }
 
+    [TestCase("System.Buffers.ReadOnlySequence<byte>", "Write")]
+    [TestCase("System.Buffers.ReadOnlySequence<byte>", "this.Write")]
+    [TestCase("System.ReadOnlyMemory<byte>[]", "Write")]
+    public async Task MutableStructCanWriteEachMemorySegment(string type, string method)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(method);
+
+        var invocation = method + "(segment.Span)";
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)] "
+                + "public struct B { public object First, Last, Head; public int Length, Position; "
+                + "public void Run(" + type + " input) { foreach (var segment in input) " + invocation + "; } "
+                + "private void Write(System.ReadOnlySpan<byte> bytes) { Position += bytes.Length; } }"
+        );
+
+        var lowered = await LowerMemberAsync(subject, admission: static _ => true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        var projection = calls.Single(call => subject.Factory.GetOperationInfo(call.Operation).SourceSpan?.Start
+            == subject.Source.IndexOf("segment.Span", StringComparison.Ordinal));
+        var write = calls.Single(call => subject.Factory.GetOperationInfo(call.Operation).SourceSpan?.Start
+            == subject.Source.IndexOf(invocation, StringComparison.Ordinal));
+        Assert.That(projection.Id.Value, Is.LessThan(write.Id.Value));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, write.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
+    [TestCase("System.Buffers.ReadOnlySequence<byte>", "var copy = segment; Write(copy.Span);", "")]
+    [TestCase("Segment[]", "Write(segment.Span);",
+        "public readonly struct Segment { public readonly System.DateTime Stamp; public System.ReadOnlySpan<byte> Span => default; }")]
+    public async Task MemorySegmentCallsRejectCopiesAndUserDefinedSpanGetters(string type, string body, string extra)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(extra);
+
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            "public struct B { public object Head; public int Position; "
+                + "public void Run(" + type + " input) { foreach (var segment in input) { " + body + " } } "
+                + "private void Write(System.ReadOnlySpan<byte> bytes) { Position += bytes.Length; } }" + extra
+        );
+
+        var lowered = await LowerMemberAsync(subject, admission: static _ => true);
+
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
     [Test]
     public void UserDefinedRecordStructEqualityStillUsesItsSourceBody()
     {
