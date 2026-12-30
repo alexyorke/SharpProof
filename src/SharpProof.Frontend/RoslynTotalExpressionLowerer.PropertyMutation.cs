@@ -22,7 +22,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var delegateUpdate = compound != null && !property.IsIndexer && IsDelegateUpdate(compound);
         var appends = compound != null && CSharpOperationSemantics.IsStringAppend(compound);
         var lifted = increment != null && IsLiftedIncrement(increment);
-        if (!HasPlainArguments(target.Arguments) || increment != null && !target.Arguments.IsEmpty ||
+        if (!HasPlainArguments(target.Arguments) ||
             !appends && !lifted && !userOperator && !delegateUpdate && (!IsLanguageOperator(increment, compound) ||
                 !CSharpOperationSemantics.IsScalar(property.Type) ||
                 _factory.GetTypeInfo(_context.Type(property.Type)).Kind is not (IrTypeKind.Integer or IrTypeKind.Boolean)))
@@ -104,7 +104,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             {
                 // A modeled collection getter needs the matching state update. The
                 // receiver, arguments and computed value are already pinned.
-                stored = compound != null && property.IsIndexer
+                stored = (compound != null || increment != null) && property.IsIndexer
                     ? DictionaryBody(operation, next.Continuation, depth, target) ??
                         ListBody(operation, next.Continuation, depth, target)
                     : null;
