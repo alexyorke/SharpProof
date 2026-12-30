@@ -95,6 +95,7 @@ public sealed class CaptureAndStructBoundaryTests
     }
 
     [TestCase("public struct S<T> { public T Item; public S<T> Copy() => this; }", "S`1", true)]
+    [TestCase("public struct S<T> { public T Item; public int Copy(bool flag) => Use(this, flag ? 1 : 2); static int Use(S<T> value, int n) => n; }", "S`1", true)]
     [TestCase("public readonly record struct S(int N) { public S Copy() { var value = this; return value; } }", "S", false)]
     [TestCase("public struct S { public int N; public S Copy() => this; }", "S", false)]
     public async Task StructSelfReadsOnlyForgetUnmodeledValues(string source, string type, bool opaque)
