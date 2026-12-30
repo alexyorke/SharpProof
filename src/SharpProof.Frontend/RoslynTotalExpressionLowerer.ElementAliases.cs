@@ -250,8 +250,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         Compilation? compilation, HashSet<ISymbol> capturedSymbols, bool hasUnknownCaptures)
     {
         var type = local.Type;
-        var validType = CSharpOperationSemantics.IsValueDomain(type) ||
-            type.TypeKind == TypeKind.Dynamic ||
+        var validType = CSharpOperationSemantics.IsValueDomainOrDynamic(type) ||
             CSharpOperationSemantics.IsNestedVector(type) ||
             CSharpOperationSemantics.IsMixedArrayType(type);
         if (!validType)
@@ -327,7 +326,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (!method.ReturnsByRef && !method.ReturnsByRefReadonly ||
             IsSharpProofApi(method.ContainingNamespace) ||
             !SymbolEqualityComparer.Default.Equals(method.ReturnType, expectedType) ||
-            !CSharpOperationSemantics.IsValueDomain(expectedType) && expectedType.TypeKind != TypeKind.Dynamic)
+            !CSharpOperationSemantics.IsValueDomainOrDynamic(expectedType))
         { return false; }
         var dispatched = method.IsVirtual || method.IsAbstract || method.IsOverride || method.ContainingType.TypeKind == TypeKind.Interface;
         return method.DeclaringSyntaxReferences.IsEmpty || dispatched;
