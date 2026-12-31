@@ -40,6 +40,18 @@ public sealed class PointerReadAndWorkBudgetTests
     [TestCase(
         "public static unsafe int M(int[] a, nint addr) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; var v = ((Point*)addr)->X; return a[0]; }"
     )]
+    [TestCase(
+        "public static unsafe int M(int[] a, int* p) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; var v = *p; return a[0]; }"
+    )]
+    [TestCase(
+        "public static unsafe int M(int[] a, int* p) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; int* local = p; var v = *local; return a[0]; }"
+    )]
+    [TestCase(
+        "public static unsafe int M(int[] a, int x) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; var v = *&x; return a[0]; }"
+    )]
+    [TestCase(
+        "public static unsafe int M(int[] a, Point s) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; var v = (&s)->X; return a[0]; }"
+    )]
     public async Task SoundClaimsOnPointerAndFixedBufferReadsAreProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
