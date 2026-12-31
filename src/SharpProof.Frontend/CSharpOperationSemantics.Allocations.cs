@@ -708,8 +708,7 @@ internal static partial class CSharpOperationSemantics
                         if (SymbolEqualityComparer.Default.Equals(call.TargetMethod.ContainingType, constructor.ContainingType))
                         { chained = call.TargetMethod; }
                         break;
-                    case IInvocationOperation { Instance: IInstanceReferenceOperation, IsVirtual: true }:
-                    case IMethodReferenceOperation { Instance: IInstanceReferenceOperation, IsVirtual: true }:
+                    case IOperation dispatchedOperation when IsVirtualThisDispatch(dispatchedOperation):
                         return true;
                     case IPropertyReferenceOperation { Instance: IInstanceReferenceOperation receiver, Property: var property }
                         when (property.IsVirtual || property.IsAbstract || property.IsOverride) && !IsBaseAccess(receiver):
@@ -724,6 +723,13 @@ internal static partial class CSharpOperationSemantics
             constructor = chained;
         }
         return true;
+
+        static bool IsVirtualThisDispatch(IOperation operation)
+        {
+            return operation is
+                IInvocationOperation { Instance: IInstanceReferenceOperation, IsVirtual: true } or
+                IMethodReferenceOperation { Instance: IInstanceReferenceOperation, IsVirtual: true };
+        }
 
         static bool IsBaseAccess(IOperation receiver)
         { return receiver.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.BaseExpressionSyntax; }
