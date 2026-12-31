@@ -130,6 +130,13 @@ internal static partial class CSharpOperationSemantics
         return type?.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer;
     }
 
+    // Data pointers only: function pointers support invocation, not dereference,
+    // indexing, arithmetic, or increment, so those gates must not widen to them.
+    internal static bool IsDataPointerType(ITypeSymbol? type)
+    {
+        return type?.TypeKind is TypeKind.Pointer;
+    }
+
     internal static bool IsOpaqueDomain(ITypeSymbol? type)
     {
         return type is ITypeParameterSymbol ||
