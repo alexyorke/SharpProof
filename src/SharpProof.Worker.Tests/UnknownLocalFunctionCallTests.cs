@@ -52,16 +52,16 @@ public sealed class UnknownLocalFunctionCallTests
     }
 
     [TestCase(
-        "Box x = null; Keep(); x = null; Callbacks.Run(); return x == null ? 0 : 1; void Keep() { dynamic d = k; d.Foo(); Callbacks.Keep(() => { x = new Box(); }); }"
+        "Box x = null; Keep(); x = null; Callbacks.Run(); return x == null ? 0 : 1; void Keep() { dynamic d = k; d.ToString(); Callbacks.Keep(() => { x = new Box(); }); }"
     )]
     [TestCase(
-        "Box x = null; int r = 0; for (int i = 0; i < 3; i++) { x = null; Callbacks.Run(); if (x != null) r = 1; Keep(); } return r; void Keep() { dynamic d = k; d.Foo(); Callbacks.Keep(() => { x = new Box(); }); }"
+        "Box x = null; int r = 0; for (int i = 0; i < 3; i++) { x = null; Callbacks.Run(); if (x != null) r = 1; Keep(); } return r; void Keep() { dynamic d = k; d.ToString(); Callbacks.Keep(() => { x = new Box(); }); }"
     )]
     [TestCase(
         "Box x = null; Outer(); x = null; Callbacks.Run(); return x == null ? 0 : 1; void Outer() { Inner(); void Inner() { Callbacks.Keep(() => { x = new Box(); }); } }"
     )]
     [TestCase(
-        "Box x = null; int r = 0; for (int i = 0; i < 2; i++) { r += Read(); Keep(); } return r; void Keep() { dynamic d = k; d.Foo(); Callbacks.Keep(() => { x = new Box(); }); } int Read() { x = null; Callbacks.Run(); return x == null ? 0 : 1; }"
+        "Box x = null; int r = 0; for (int i = 0; i < 2; i++) { r += Read(); Keep(); } return r; void Keep() { dynamic d = k; d.ToString(); Callbacks.Keep(() => { x = new Box(); }); } int Read() { x = null; Callbacks.Run(); return x == null ? 0 : 1; }"
     )]
     public async Task AVariableThatAStoredCallbackChangesIsNotProven(string body)
     {
@@ -75,11 +75,11 @@ public sealed class UnknownLocalFunctionCallTests
         "Box x = null; try { Set(); } catch (Exception) when (x != null) { return 1; } catch (Exception) { return 0; } return 0; void Set() { x = new Box(); dynamic d = k; d.Foo(); }"
     )]
     [TestCase(
-        "Box x = null; try { Set(); } finally { if (x != null) k = 7; } return k == 7 ? 1 : 0; void Set() { dynamic d = k; d.Foo(); x = new Box(); }"
+        "Box x = null; try { Set(); } finally { if (x != null) k = 7; } return k == 7 ? 1 : 0; void Set() { dynamic d = k; d.ToString(); x = new Box(); }"
     )]
-    [TestCase("int x = 0; int y = x + Set(); return y + x; int Set() { dynamic d = k; d.Foo(); x = 1; return 0; }")]
-    [TestCase("int x = 0; Set(); return x; void Set() { ref int r = ref x; dynamic d = k; d.Foo(); r = 1; }")]
-    [TestCase("var xs = new List<int>(); Set(1); return xs.Count; void Set(int n) { dynamic d = n; d.Foo(); xs = new List<int> { 1 }; }")]
+    [TestCase("int x = 0; int y = x + Set(); return y + x; int Set() { dynamic d = k; d.ToString(); x = 1; return 0; }")]
+    [TestCase("int x = 0; Set(); return x; void Set() { ref int r = ref x; dynamic d = k; d.ToString(); r = 1; }")]
+    [TestCase("var xs = new List<int>(); Set(1); return xs.Count; void Set(int n) { dynamic d = n; d.ToString(); xs = new List<int> { 1 }; }")]
     public async Task AVariableThatAnUnknownLocalFunctionChangesIsNotProven(string body)
     {
         await AssertNotProvenAsync(Zero + body + " }");
@@ -106,10 +106,10 @@ public sealed class UnknownLocalFunctionCallTests
         "Box x = null; var t = Core(); x = null; await t; return Pos(x == null ? 1 : 0); async Task Core() { await Task.Yield(); x = new Box(); }"
     )]
     [TestCase(
-        "Box x = null; Keep(); x = null; await Task.Yield(); return Pos(x == null ? 1 : 0); void Keep() { dynamic d = k; d.Foo(); Callbacks.Keep(() => { x = new Box(); }); }"
+        "Box x = null; Keep(); x = null; await Task.Yield(); return Pos(x == null ? 1 : 0); void Keep() { dynamic d = k; d.ToString(); Callbacks.Keep(() => { x = new Box(); }); }"
     )]
     [TestCase(
-        "Box x = null; try { await Core(); } catch (Exception) { return Pos(x == null ? 1 : 0); } return 1; async Task Core() { x = new Box(); await Task.Yield(); }"
+        "Box x = null; try { await Core(); } catch (Exception) { return Pos(x == null ? 1 : 0); } return 1; async Task Core() { x = new Box(); await Task.Yield(); throw new Exception(); }"
     )]
     [TestCase(
         "try { return Pos(await Core()); } catch (InvalidOperationException) { return 0; } async Task<int> Core() { await Task.Yield(); k = 0; return 0; }"
@@ -134,7 +134,7 @@ public sealed class UnknownLocalFunctionCallTests
     [TestCase("int x = 0; ref int r = ref x; var t = Core(); r = 0; t.Wait(); return x; async Task Core() { await Task.Yield(); x = 1; }")]
     [TestCase("int x = 0; ref int r = ref x; var t = Core(); x = 0; t.Wait(); return r; async Task Core() { await Task.Yield(); x = 1; }")]
     [TestCase("Box x = null; ref Box r = ref x; var t = Core(); r = null; t.Wait(); return r == null ? 0 : 1; async Task Core() { await Task.Yield(); x = new Box(); }")]
-    [TestCase("int x = 0; ref int r = ref x; Set(); return r; void Set() { dynamic d = k; d.Foo(); x = 1; }")]
+    [TestCase("int x = 0; ref int r = ref x; Set(); return r; void Set() { dynamic d = k; d.ToString(); x = 1; }")]
     public async Task ACapturedVariableWithAReferenceAliasIsNotProven(string body)
     {
         await AssertNotProvenAsync(Zero.Replace(", Box b", "", StringComparison.Ordinal) + body + " }");
@@ -158,7 +158,7 @@ public sealed class UnknownLocalFunctionCallTests
     [TestCase("Box x = null; var t = Core(k); t.Wait(); x = null; return x == null ? 0 : 1; async Task Core(int a) { await Task.Delay(a); x = b; }")]
     [TestCase("int y = 0; try { var t = Core(); t.Wait(); } catch (Exception) { return y; } return y; async Task Core() { await Task.Yield(); b = null; }")]
     [TestCase("int y = 0; Fire(); return y; async void Fire() { await Task.Yield(); b = null; }")]
-    [TestCase("string s = null; int y = 0; Set(); return y; void Set() { dynamic d = k; d.Foo(); s = \"x\"; }")]
+    [TestCase("string s = null; int y = 0; Set(); return y; void Set() { dynamic d = k; d.ToString(); s = \"x\"; }")]
     [TestCase("int y = 0; foreach (var i in Items()) { } return y; IEnumerable<int> Items() { b = null; yield return 1; }")]
     [TestCase("int x = 0; Set(); return x; void Set() { x = 0; }")]
     public async Task AValueThatNoNestedFunctionChangesIsProven(string body)
