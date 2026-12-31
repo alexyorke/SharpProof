@@ -607,6 +607,25 @@ internal static partial class CSharpOperationSemantics
             type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: true, SpecialType: SpecialType.None };
     }
 
+    // Pinned runtime intrinsics: System.String.Length is a get-only Int32
+    // property, and System.Array.Length (Int32) / LongLength (Int64) are
+    // get-only. CompilerIdentityBridge.IsIntrinsicSequenceLength encodes
+    // exactly those definitions (original definition, metadata name and
+    // result type); the receiver-type guard keeps the other intrinsic kind
+    // out. Selector classifications reuse this instead of re-hardcoding
+    // the member names.
+    internal static bool IsIntrinsicStringLength(IPropertyReferenceOperation property)
+    {
+        return property.Instance?.Type?.SpecialType == SpecialType.System_String &&
+            CompilerIdentityBridge.IsIntrinsicSequenceLength(property);
+    }
+
+    internal static bool IsIntrinsicArrayLength(IPropertyReferenceOperation property)
+    {
+        return property.Instance?.Type is IArrayTypeSymbol &&
+            CompilerIdentityBridge.IsIntrinsicSequenceLength(property);
+    }
+
     private static bool ReturnsItsBackingField(IMethodSymbol getter)
     {
         return getter.DeclaringSyntaxReferences.All(static reference => reference.GetSyntax() switch
