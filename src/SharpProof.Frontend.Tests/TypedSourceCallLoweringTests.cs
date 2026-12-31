@@ -2647,7 +2647,12 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("Update(ref subscribers, list => list.Add(other));", true)]
     [TestCase("InterlockedExchange(ref observers, default);", true)]
     [TestCase("TryAdd(ref cache, 1, other);", true)]
+    // Two Instance hops to a local/parameter root address the same slot
+    // the one-hop form addresses (other.owner.observers); three hops
+    // stay refused on either root kind.
+    [TestCase("Update(ref other.owner.observers, static (list, item) => list.Remove(item), this);", true)]
     [TestCase("Update(ref entries[0], static list => list);", false)]
+    [TestCase("Update(ref other.owner.owner.observers, static (list, item) => list.Remove(item), this);", false)]
     [TestCase("Update(ref owner.owner.observers, static list => list);", false)]
     public async Task ImmutableInterlockedCallsUseValidatedStorage(string statement, bool admitted)
     {
