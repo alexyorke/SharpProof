@@ -345,7 +345,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             CSharpOperationSemantics.IsUnmodeledStructConstruction(creation);
         var unknownInitializerConstructor = MayConstructWithUnknownInitializer(creation, constructor,
             IsAnonymousInitializerCall(creation, constructor));
-        var canCallOpaque = _expressions.AllowOpaqueCalls && !constructor.IsImplicitlyDeclared &&
+        var canCallOpaque = _expressions.AllowOpaqueCalls &&
+            (!constructor.IsImplicitlyDeclared || IsAnonymousInitializerCall(creation, constructor)) &&
             (constructor.ContainingType.TypeKind == TypeKind.Class || opaqueStruct || unknownInitializerConstructor);
         var opaqueConstructor = false;
         if (!directConstructor && !canCallOpaque || opaqueStruct && !(creation.Initializer?.Initializers ?? []).IsEmpty)
@@ -452,8 +453,10 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (!_calls.HasNoTypeInitialization(constructor.ContainingType) &&
                 !(_context.UncheckedTypeInitialization && _calls.IsStaticFreeConstruction(_context.Target, constructor)))
             {
-                uncheckedAdmission = _calls.CanConstructWithoutStaticAccess(constructor) &&
-                    _calls.MarkUncheckedBeforeFieldInit(constructor.ContainingType);
+                uncheckedAdmission = _calls.CanConstructWithoutStaticAccess(constructor,
+                    anonymousCall: IsAnonymousInitializerCall(creation, constructor)) &&
+                    _calls.MarkUncheckedBeforeFieldInit(constructor.ContainingType,
+                        anonymousCall: IsAnonymousInitializerCall(creation, constructor));
                 if (!uncheckedAdmission &&
                     !SymbolEqualityComparer.Default.Equals(_initializedCallOwner ?? _expressions.InitializedAtEntry, constructor.ContainingType))
                 { return null; }
@@ -527,7 +530,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         bool anonymousCall = false)
     {
         var type = constructor.ContainingType;
-        return _expressions.AllowOpaqueCalls && !constructor.IsImplicitlyDeclared &&
+        return _expressions.AllowOpaqueCalls &&
+            (!constructor.IsImplicitlyDeclared || IsAnonymousInitializerCall(creation, constructor)) &&
             _calls != null && (creation.Initializer?.Initializers ?? []).IsEmpty &&
             (type.TypeKind == TypeKind.Struct || type.TypeKind == TypeKind.Class && HasNoUncheckedBeforeFieldInitBase(type)) &&
             !_calls.HasNoTypeInitialization(type) &&
