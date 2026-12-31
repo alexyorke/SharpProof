@@ -576,7 +576,7 @@ internal static class CompilerTotalCallableArtifactCodec
         }
         using var sha = System.Security.Cryptography.SHA256.Create();
         stream.Position = 0;
-        digest = string.Concat(sha.ComputeHash(stream).Select(static value => value.ToString("x2", CultureInfo.InvariantCulture)));
+        digest = HashEncoding.ToLowerHex(sha.ComputeHash(stream));
         return true;
     }
 
@@ -584,8 +584,7 @@ internal static class CompilerTotalCallableArtifactCodec
     {
         if (origin == null || ImmutableArray.Create(origin.AssemblyIdentity, origin.ModuleName, origin.AttributeIdentity, origin.ConstructorIdentity)
                 .Any(static value => string.IsNullOrWhiteSpace(value) || value.Length > 4096) ||
-            origin.ImageSha256 is not { Length: 64 } ||
-            origin.ImageSha256.Any(static value => value is not (>= '0' and <= '9') and not (>= 'a' and <= 'f')) ||
+            !WorkerProtocolJson.IsSha256(origin.ImageSha256) ||
             !Guid.TryParseExact(origin.ModuleMvid, "D", out var mvid) || mvid.ToString("D") != origin.ModuleMvid ||
             !Token(origin.MethodToken, 0x06) || !Token(origin.ParameterToken, 0x08) || !Token(origin.AttributeToken, 0x0c) ||
             !(Token(origin.ConstructorToken, 0x06) || Token(origin.ConstructorToken, 0x0a)) ||

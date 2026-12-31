@@ -1,8 +1,8 @@
 using System.Collections.Immutable;
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using SharpProof.Ir;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.CompilerArtifact;
@@ -172,7 +172,7 @@ internal static class CompilerContractsExportJson
 
     internal static bool IsSha256(string? value)
     {
-        return value is { Length: 64 } && value.All(IsLowerHex);
+        return WorkerProtocolJson.IsSha256(value);
     }
 
     private static bool IsLowerHex(char value)
@@ -204,7 +204,7 @@ internal static class CompilerContractsExportJson
         }
         stream.Position = 0;
         using var sha = System.Security.Cryptography.SHA256.Create();
-        digest = string.Concat(sha.ComputeHash(stream).Select(static value => value.ToString("x2", CultureInfo.InvariantCulture)));
+        digest = HashEncoding.ToLowerHex(sha.ComputeHash(stream));
         return true;
     }
 
