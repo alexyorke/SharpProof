@@ -286,6 +286,20 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(allocated.Value, block, allocated.Classification);
     }
 
+    // An erased delegate creation (Release emission may remove the
+    // constructor and its receiver check) lowers to a null of the
+    // delegate type; callers keep their own continuation and classification.
+    private TotalBodyValue ErasedDelegateValue(IOperation operation, IrBlockId block, FrontendSubsetClassification classification)
+    {
+        return new(_factory.Null(_context.Type(operation.Type)), block, classification);
+    }
+
+    private bool DelegateTypeInitializationAvoided(INamedTypeSymbol owner)
+    {
+        return owner.StaticConstructors.Length == 0 ||
+            !ShadowCallSkeleton && TypeInitializationFree?.Invoke(owner) == true;
+    }
+
     private TotalBodyValue? TryLowerDelegateCreation(IOperation operation, IDelegateCreationOperation creation, IrBlockId block, int depth)
     {
         if (RootClosure?.Matches(creation) == true)
@@ -325,8 +339,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             var extMethod = ((IMethodReferenceOperation)creation.Target).Method;
             var extOwner = extMethod.ContainingType;
             var bound = DelegateBinding?.Invoke(extMethod) == true;
-            var noInit = bound || extOwner.StaticConstructors.Length == 0 ||
-                !ShadowCallSkeleton && TypeInitializationFree?.Invoke(extOwner) == true;
+            var noInit = bound || DelegateTypeInitializationAvoided(extOwner);
             if (noInit || AllowOpaqueCalls && !ShadowCallSkeleton)
             {
                 var receiver = LowerExtensionReceiver(extensionReceiver, block, depth + 1);
@@ -335,7 +348,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 if (!noInit)
                 { return LowerInitializingMethodGroup(operation, creation, receiver.Continuation); }
                 return CSharpOperationSemantics.DelegateValueIsErased(creation, _context.Compilation)
-                    ? new(_factory.Null(_context.Type(operation.Type)), receiver.Continuation, receiver.Classification)
+                    ? ErasedDelegateValue(operation, receiver.Continuation, receiver.Classification)
                     : AllocateCapturedDelegate(operation, receiver.Value, receiver.Continuation);
             }
         }
@@ -351,7 +364,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             groupMethod.ContainingType is var groupOwner)
         {
             if (!groupMethod.IsAbstract && !groupMethod.IsVirtual &&
-                (groupOwner.StaticConstructors.Length == 0 || !ShadowCallSkeleton && TypeInitializationFree?.Invoke(groupOwner) == true))
+                DelegateTypeInitializationAvoided(groupOwner))
             { return LowerAnonymousFunctionCreation(operation, creation, captures: false, block, "method-group"); }
             if (AllowOpaqueCalls && !ShadowCallSkeleton)
             { return LowerInitializingMethodGroup(operation, creation, block); }
@@ -385,7 +398,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             block = receiver.Continuation;
         }
         return CSharpOperationSemantics.DelegateValueIsErased(delegateCreation, _context.Compilation)
-            ? new(_factory.Null(_context.Type(operation.Type)), block, FrontendSubsetClassification.Exact)
+            ? ErasedDelegateValue(operation, block, FrontendSubsetClassification.Exact)
             : AllocateValue(operation, block);
     }
 
@@ -403,14 +416,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 DelegateBinding?.Invoke(bound.Method) == true && _context.ReceiverValue() is { } constructed)
             {
                 return erased
-                    ? new(_factory.Null(_context.Type(operation.Type)), block, FrontendSubsetClassification.Exact)
+                    ? ErasedDelegateValue(operation, block, FrontendSubsetClassification.Exact)
                     : AllocateCapturedDelegate(operation, constructed, block);
             }
             var receiver = LowerBodyValue(instance, block, depth + 1);
             if (!receiver.Classification.IsExact)
             { return Approximate(operation, receiver.Continuation, receiver.Classification.Abstention); }
             if (erased)
-            { return new(_factory.Null(_context.Type(operation.Type)), receiver.Continuation, receiver.Classification); }
+            { return ErasedDelegateValue(operation, receiver.Continuation, receiver.Classification); }
             IrTerm? mayCheckNull = null;
             if (!CSharpOperationSemantics.DelegateValueEscapesDirectly(delegateCreation))
             {
@@ -430,7 +443,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { return AllocateCapturedDelegate(operation, receiver.Value, block); }
         }
         return erased
-            ? new(_factory.Null(_context.Type(operation.Type)), block, FrontendSubsetClassification.Exact)
+            ? ErasedDelegateValue(operation, block, FrontendSubsetClassification.Exact)
             : AllocateValue(operation, block);
     }
 
