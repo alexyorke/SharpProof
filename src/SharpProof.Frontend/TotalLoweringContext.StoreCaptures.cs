@@ -105,7 +105,7 @@ internal sealed partial class TotalLoweringContext
     }
 
     internal bool IsReferenceReturnCapture(CaptureId capture)
-    { return _referenceReturnCaptures != null && _referenceReturnCaptures.Contains(capture); }
+    { return Contains(_referenceReturnCaptures, capture); }
 
     internal void TrackStoreTargetCaptures(ControlFlowGraph graph)
     {
@@ -120,7 +120,7 @@ internal sealed partial class TotalLoweringContext
     }
 
     internal bool IsDynamicReferenceCapture(CaptureId id)
-    { return _dynamicReferenceCaptures?.Contains(id) == true; }
+    { return Contains(_dynamicReferenceCaptures, id); }
 
     private static (ImmutableArray<CaptureId> Simple, ImmutableArray<CaptureId> Compound, ImmutableArray<CaptureId> DynamicReferences)
         StoreTargetCapturesOf(ControlFlowGraph graph)
@@ -202,10 +202,10 @@ internal sealed partial class TotalLoweringContext
     }
 
     internal bool IsStoreTargetCapture(CaptureId capture)
-    { return _storeTargetCaptures != null && _storeTargetCaptures.Contains(capture); }
+    { return Contains(_storeTargetCaptures, capture); }
 
     internal bool IsCompoundTargetCapture(CaptureId capture)
-    { return _compoundTargetCaptures?.Contains(capture) == true; }
+    { return Contains(_compoundTargetCaptures, capture); }
 
     private void RecordCaptureStore(CaptureId capture, IOperation value)
     { (_capturedStores ??= [])[capture] = value; }
@@ -213,8 +213,8 @@ internal sealed partial class TotalLoweringContext
     private TOperation? CapturedStore<TOperation>(IOperation operation) where TOperation : class, IOperation
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return operation is IFlowCaptureReferenceOperation reference && _capturedStores != null &&
-            _capturedStores.TryGetValue(reference.Id, out var captured) ? captured as TOperation : null;
+        return operation is IFlowCaptureReferenceOperation reference &&
+            TryGetStoredValue(_capturedStores, reference.Id, out var captured) ? captured as TOperation : null;
     }
 
     internal void RecordPropertyCapture(CaptureId capture, IPropertyReferenceOperation property)

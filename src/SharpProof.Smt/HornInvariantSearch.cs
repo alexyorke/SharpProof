@@ -178,7 +178,7 @@ internal static class HornInvariantSearch
                 if (!_applications.TryGetValue(key, out var application))
                 {
                     var name = "applied" + _applications.Count.ToString(CultureInfo.InvariantCulture);
-                    application = expression.Sort.Equals(context.BoolSort) ? Own(context.MkBoolConst(name)) : Own(context.MkIntConst(name));
+                    application = FreshConstant(name, expression);
                     _applications.Add(key, application);
                     _applied.Add(name, (function, operands, expression.Sort is BitVecSort sort ? sort.Size : 0));
                 }
@@ -215,11 +215,16 @@ internal static class HornInvariantSearch
             return Unknown(expression);
         }
 
+        private Expr FreshConstant(string name, Expr expression)
+        {
+            return expression.Sort.Equals(context.BoolSort) ? Own(context.MkBoolConst(name)) : Own(context.MkIntConst(name));
+        }
+
         private Expr Unknown(Expr expression)
         {
             expression = RepositoryParameterGuard.NotNull(expression, nameof(expression));
             var name = "unknown" + _unknownCount.ToString(CultureInfo.InvariantCulture);
-            Expr fresh = expression.Sort.Equals(context.BoolSort) ? Own(context.MkBoolConst(name)) : Own(context.MkIntConst(name));
+            Expr fresh = FreshConstant(name, expression);
             _unknownCount++;
             return fresh;
         }
