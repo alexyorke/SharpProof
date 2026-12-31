@@ -2114,21 +2114,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         if (operand is IFlowCaptureReferenceOperation capture)
         {
-            if (_context.CapturedStorage(capture) is { } capturedStorage)
+            if (_context.CapturedHeapStorage(capture) is { } capturedStorage)
             {
                 exposure = (parameter.Ordinal, capturedStorage);
-                return true;
-            }
-            if (_context.IsThisCapture(capture.Id) && _context.Receiver is { } capturedReceiver)
-            {
-                exposure = (parameter.Ordinal, capturedReceiver.Current);
-                return true;
-            }
-            if (capture.Type != null && _context.CapturedField(capture) == null &&
-                _context.CapturedArrayElement(capture) == null && _context.CapturedProperty(capture) == null &&
-                !capture.IsInitialization)
-            {
-                exposure = (parameter.Ordinal, _context.Capture(capture.Id, capture.Type));
                 return true;
             }
             return false;

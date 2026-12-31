@@ -194,12 +194,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         value = UnwrapFrameworkRefArgument(value);
         if (value is IFlowCaptureReferenceOperation capture)
         {
-            if (_context.CapturedField(value) is { } capturedField)
-            { value = capturedField; }
-            else if (_context.CapturedArrayElement(value) is { } capturedElement)
-            { value = capturedElement; }
-            else if (_context.CapturedProperty(value) is { } capturedProperty)
-            { value = capturedProperty; }
+            if (_context.ResolvedCapturedStore(value) is { } resolved)
+            { value = resolved; }
             else if (_context.StorageCaptureSymbol(capture.Id) is { } capturedSymbol)
             { return CanUseSymbolStorage(capturedSymbol); }
         }
@@ -342,12 +338,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var defaultTerm = CSharpOperationSemantics.DefaultValue(_factory, _context.Type(parameter.Type));
         if (value is IFlowCaptureReferenceOperation capture)
         {
-            if (_context.CapturedField(value) is { } capturedField)
-            { value = capturedField; }
-            else if (_context.CapturedArrayElement(value) is { } capturedElement)
-            { value = capturedElement; }
-            else if (_context.CapturedProperty(value) is { } capturedProperty)
-            { value = capturedProperty; }
+            if (_context.ResolvedCapturedStore(value) is { } resolved)
+            { value = resolved; }
             else if (_context.StorageCaptureSymbol(capture.Id) is { } capturedSymbol)
             {
                 var capturedStorage = _context.Variable(capturedSymbol);
