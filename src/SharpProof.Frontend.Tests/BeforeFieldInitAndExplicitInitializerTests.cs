@@ -534,6 +534,39 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         }
     }
 
+    // A local assigned exactly once from the by-value nullable parameter
+    // carries that entry input: its HasValue guard covers the initializer
+    // like the parameter's own. A reassignment or a computed sibling
+    // argument keeps the refusal.
+    [TestCase("int Target(int? value) { var v = value; if (v.HasValue) return Local(v.Value); return Lookup.Read(); }", true)]
+    [TestCase("int Target(int? value) { var v = value; if (v.HasValue) return Local(value.Value); return Lookup.Read(); }", true)]
+    [TestCase("int Target(int? value) { var v = value; if (v.HasValue) return LocalNullable(v); return Lookup.Read(); }", true)]
+    [TestCase("int Target(int? value) { var v = value; v = 0; if (v.HasValue) return Local(v.Value); return Lookup.Read(); }", false)]
+    [TestCase("int Target(int? value) { var v = value; if (v.HasValue) return Local(v.Value + 1); return Lookup.Read(); }", false)]
+    public void StaticCallsAfterNullableGuardsOnCopiedLocalsRetainInitializerEffects(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        const string declarations = """
+            public static class Lookup
+            {
+                private static readonly int Seed = System.Console.Read();
+                public static int Read() => Seed;
+            }
+            """;
+
+        using var subject = TypedProgramSubject.Create(
+            member + " static int Local(int x) => x; static int LocalNullable(int? x) => x ?? 0;",
+            declarations, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+        }
+    }
+
     [TestCase("int Target(Parser p) { System.ArgumentNullException.ThrowIfNull(p); return p.Value; }", true)]
     [TestCase("int Target(Parser p) { System.ArgumentNullException.ThrowIfNull(p); return p.Cached.GetHashCode(); }", true)]
     [TestCase("int Target(Parser p, string text) { System.ArgumentNullException.ThrowIfNull(text); System.ArgumentNullException.ThrowIfNull(p); return p.Cached.GetHashCode(); }", true)]

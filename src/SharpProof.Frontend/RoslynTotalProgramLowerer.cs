@@ -506,6 +506,49 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             { captureValues[captured.Id] = captured.Value; }
         }
 
+        // A local assigned exactly once from a by-value parameter carries
+        // that entry input: its Nullable<T>.HasValue/Value accesses (the
+        // pinned System.Nullable<T> properties) guard and cover exactly
+        // like the parameter's own. Any second assignment disqualifies it.
+        var nullableLocalInputs = new Dictionary<ILocalSymbol, IParameterSymbol>(
+            SymbolEqualityComparer.Default as IEqualityComparer<ILocalSymbol>);
+        var localAssignments = new Dictionary<ILocalSymbol, ISimpleAssignmentOperation>(
+            SymbolEqualityComparer.Default as IEqualityComparer<ILocalSymbol>);
+        var reassignedLocals = new HashSet<ILocalSymbol>(
+            SymbolEqualityComparer.Default as IEqualityComparer<ILocalSymbol>);
+        foreach (var assignment in graph.Blocks.SelectMany(static block => block.Operations)
+            .SelectMany(static operation => operation.DescendantsAndSelf().OfType<ISimpleAssignmentOperation>()))
+        {
+            if (assignment is { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } target })
+            {
+                if (localAssignments.ContainsKey(target.Local))
+                { reassignedLocals.Add(target.Local); }
+                else
+                { localAssignments[target.Local] = assignment; }
+            }
+        }
+        foreach (var pair in localAssignments)
+        {
+            if (!reassignedLocals.Contains(pair.Key) &&
+                pair.Value.Value is IParameterReferenceOperation { Parameter.RefKind: RefKind.None } copied)
+            { nullableLocalInputs[pair.Key] = copied.Parameter; }
+        }
+
+        IParameterSymbol? NullableInputOf(IOperation? instance) => instance switch
+        {
+            IParameterReferenceOperation { Parameter.RefKind: RefKind.None } parameter => parameter.Parameter,
+            ILocalReferenceOperation { Local.RefKind: RefKind.None } local when
+                nullableLocalInputs.TryGetValue(local.Local, out var copied) => copied,
+            _ => null
+        };
+
+        bool IsResolvedNullableEntryGuard(IOperation operation) =>
+            operation is IPropertyReferenceOperation
+            {
+                Property: { Name: "HasValue", ContainingType.OriginalDefinition.SpecialType: SpecialType.System_Nullable_T },
+                Instance: { } instance
+            } && NullableInputOf(instance) != null;
+
         if (!entryOnlyFallthrough && capturedEntry == null && !benignStore && !IsGuardOperation(leading!) && !IsEntryStringCapture(leading!) &&
             !IsEntrySelectorCapture(leading!) && leading is not IInvocationOperation { Parent: IExpressionStatementOperation })
         { return []; }
@@ -556,7 +599,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     // and a split whose every path first observes the same type
                     // establishes initialization on each arm and at the join.
                     (!call.TargetMethod.IsStatic || pending.Count == 1 && pending.Contains(block) ||
-                        TryCoverNullableBranch(first, leading!, block, call) ||
+                        TryCoverNullableBranch(first, leading!, block, call, NullableInputOf) ||
                         TryCoverBranchCalls(first, call.TargetMethod.ContainingType)))
                 {
                     guarded.Add(call);
@@ -619,7 +662,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     CSharpOperationSemantics.IsStringNullOrEmptyCall(call.TargetMethod) && IsEntryInput(call.Arguments[0].Value) ||
                 operation is IIsPatternOperation pattern &&
                     RoslynTotalExpressionLowerer.NullPatternPolarity(pattern.Pattern) != null && IsEntryInput(pattern.Value) ||
-                IsNullableEntryGuard(operation) ||
+                IsResolvedNullableEntryGuard(operation) ||
                 operation is ISwitchOperation switchOperation && ResolvesToEntryInput(switchOperation.Value) ||
                 operation is IBinaryOperation
                 {
@@ -698,15 +741,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         }
     }
 
-    private static bool IsNullableEntryGuard(IOperation operation)
-    {
-        return operation is IPropertyReferenceOperation
-        {
-            Property: { Name: "HasValue", ContainingType.OriginalDefinition.SpecialType: SpecialType.System_Nullable_T },
-            Instance: IParameterReferenceOperation { Parameter.RefKind: RefKind.None }
-        };
-    }
-
     private (IOperation Guard, INamedTypeSymbol Owner)? _nullableInitializer;
 
     // The shared cover-call core: an ordinary, non-async call the emission
@@ -736,12 +770,26 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     // The value arm can observe an eager initializer in the caller's own helper.
     // Cover that possibility before the split, without marking the owner initialized
     // on either arm. A plain return or a prior observation still blocks the call.
-    private bool TryCoverNullableBranch(BasicBlock first, IOperation guard, BasicBlock block, IInvocationOperation call)
+    private bool TryCoverNullableBranch(BasicBlock first, IOperation guard, BasicBlock block, IInvocationOperation call,
+        Func<IOperation, IParameterSymbol?> nullableInputOf)
     {
+        // The branch guard is first.BranchValue. The traversal guard is that
+        // same operation, or the single by-value entry store that produced
+        // the local the branch reads (resolved through nullableInputOf).
         if (_regionGraph != null || _frame != null || _preserveSourceCall != null ||
-            _context.Target.MethodKind != MethodKind.Ordinary || !IsNullableEntryGuard(guard) ||
-            guard is not IPropertyReferenceOperation { Instance: IParameterReferenceOperation input } ||
-            first.BranchValue != guard || !block.Operations.IsEmpty ||
+            _context.Target.MethodKind != MethodKind.Ordinary ||
+            first.BranchValue is not IPropertyReferenceOperation
+            {
+                Property: { Name: "HasValue", ContainingType.OriginalDefinition.SpecialType: SpecialType.System_Nullable_T },
+                Instance: { } guardInstance
+            } guardProperty ||
+            nullableInputOf(guardInstance) is not { } input ||
+            !(ReferenceEquals(guard, guardProperty) ||
+                guard is ISimpleAssignmentOperation
+                {
+                    IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } storeTarget
+                } && SymbolEqualityComparer.Default.Equals(nullableInputOf(storeTarget), input)) ||
+            !block.Operations.IsEmpty ||
             block.FallThroughSuccessor?.Semantics != ControlFlowBranchSemantics.Return ||
             block.BranchValue is not IInvocationOperation || _calls == null)
         { return false; }
@@ -758,14 +806,14 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 (IsEntryInput(argument.Value) || argument.Value is IPropertyReferenceOperation
                 {
                     Property: { Name: "Value", ContainingType.OriginalDefinition.SpecialType: SpecialType.System_Nullable_T },
-                    Instance: IParameterReferenceOperation value
-                } && SymbolEqualityComparer.Default.Equals(value.Parameter, input.Parameter))))
+                    Instance: { } valueInstance
+                } && SymbolEqualityComparer.Default.Equals(nullableInputOf(valueInstance), input))))
         { return false; }
 
         var owner = call.TargetMethod.ContainingType;
         if (!CanCoverInitializerOwner(owner))
         { return false; }
-        _nullableInitializer = (guard, owner);
+        _nullableInitializer = (guardProperty, owner);
         return true;
     }
 
