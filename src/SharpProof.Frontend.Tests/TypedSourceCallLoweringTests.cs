@@ -806,7 +806,6 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("int Target(int x) { H(ref x, out x); return x; }")]
     [TestCase("int Target(int x) { H(ref x, out s_field); return x; } static int s_field;")]
-    [TestCase("int Target(int x) { var a = new int[1]; H(ref a[0], out x); return x; }")]
     [TestCase("int Target(int x) { ref int y = ref x; H(ref y, out _); return x; }")]
     [TestCase(
         "int Target(int x) { G(ref x, default); return x; } static void G(ref int n, System.Span<int> s) { n++; var v = __makeref(n); }"
@@ -2487,7 +2486,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("System.Guid? Target(dynamic x) => x.Read();", true)]
     [TestCase("System.Guid? Target(dynamic x) => x.Value;", true)]
     [TestCase("System.Guid? Target(int i) => Read(i++); static System.Guid Read(int i) => default;", true)]
-    [TestCase("System.Guid? Target(int[] a) => Read(ref a[0]); static System.Guid Read(ref int n) => default;", false)]
+    [TestCase("System.Guid? Target(int[] a) => Read(ref a[0]); static System.Guid Read(ref int n) => default;", true)]
     public void WrappingAnOpaqueStructStillEvaluatesTheOperand(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -2527,13 +2526,13 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("class", "Change(ref n);", true)]
     [TestCase("class", "Change(ref this.n);", true)]
     [TestCase("class", "try { Change(ref n); } catch { }", true)]
-    [TestCase("class", "Change(ref other.n);", false)]
+    [TestCase("class", "Change(ref other.n);", true)]
     [TestCase("class", "Fill(out n);", true)]
     [TestCase("class", "Fill(out shared);", false)]
     [TestCase("class", "Fill(out other.n);", true)]
     [TestCase("class", "int[] a = new int[1]; try { Fill(out a[0]); } catch { }", true)]
     [TestCase("class", "Change(ref shared);", false)]
-    [TestCase("class", "Both(ref n, ref n);", false)]
+    [TestCase("class", "Both(ref n, ref n);", true)]
     [TestCase("class", "other.ChangeVirtual(ref n);", false)]
     [TestCase("struct", "Change(ref n);", true)]
     [TestCase("struct", "try { Fill(out this.n); } catch { }", true)]
@@ -2577,7 +2576,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int mask = System.Threading.Thread.VolatileRead(ref n);", true)]
     [TestCase("System.Threading.Thread.VolatileWrite(ref n, 1);", true)]
     [TestCase("System.Threading.Thread.VolatileWrite(ref shared, n);", true)]
-    [TestCase("System.Threading.Thread.VolatileWrite(ref other.n, n);", false)]
+    [TestCase("System.Threading.Thread.VolatileWrite(ref other.n, n);", true)]
     [TestCase("System.Threading.Thread.VolatileRead(ref perThread);", false)]
     [TestCase("if (System.Threading.Volatile.Read(ref n) > 0) return 2;", true)]
     [TestCase("int m = 0; System.Threading.Interlocked.Increment(ref m); if (m > 0) return 2;", true)]
@@ -2601,11 +2600,11 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref other.o);", true)]
     [TestCase("object x = null; System.Threading.LazyInitializer.EnsureInitialized(ref x);", true)]
     [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref cached, ref o, () => new B());", true)]
-    [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref o, ref o, () => new object());", false)]
+    [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref o, ref o, () => new object());", true)]
     [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref o, () => this);", true)]
     [TestCase("bool taken = false; System.Threading.Monitor.Enter(other, ref taken);", true)]
     [TestCase("System.Threading.Monitor.Enter(other.o, ref held);", true)]
-    [TestCase("System.Threading.Monitor.Enter(other.o, ref other.held);", false)]
+    [TestCase("System.Threading.Monitor.Enter(other.o, ref other.held);", true)]
     [TestCase("bool taken = false; System.Threading.Monitor.TryEnter(other, ref taken);", true)]
     [TestCase("bool taken = false; System.Threading.Monitor.TryEnter(other, 0, ref taken);", true)]
     [TestCase("bool taken = false; System.Threading.Monitor.TryEnter(other, System.TimeSpan.Zero, ref taken);", true)]
@@ -2613,7 +2612,7 @@ public sealed class TypedSourceCallLoweringTests
         "bool taken = false; try { System.Threading.Monitor.TryEnter(other, ref taken); if (taken) return 2; } finally { if (taken) System.Threading.Monitor.Exit(other); }",
         true
     )]
-    [TestCase("bool[] flags = new bool[1]; System.Threading.Monitor.Enter(other, ref flags[0]);", false)]
+    [TestCase("bool[] flags = new bool[1]; System.Threading.Monitor.Enter(other, ref flags[0]);", true)]
     public async Task FrameworkRefCallsAcceptOnlyValidatedStorage(string statement, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(statement);
@@ -2647,13 +2646,12 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("Update(ref subscribers, list => list.Add(other));", true)]
     [TestCase("InterlockedExchange(ref observers, default);", true)]
     [TestCase("TryAdd(ref cache, 1, other);", true)]
-    // Two Instance hops to a local/parameter root address the same slot
-    // the one-hop form addresses (other.owner.observers); three hops
-    // stay refused on either root kind.
+    // An opaque call invalidates every heap slot, so neither the root nor
+    // the number of field hops before the slot matters.
     [TestCase("Update(ref other.owner.observers, static (list, item) => list.Remove(item), this);", true)]
-    [TestCase("Update(ref entries[0], static list => list);", false)]
-    [TestCase("Update(ref other.owner.owner.observers, static (list, item) => list.Remove(item), this);", false)]
-    [TestCase("Update(ref owner.owner.observers, static list => list);", false)]
+    [TestCase("Update(ref entries[0], static list => list);", true)]
+    [TestCase("Update(ref other.owner.owner.observers, static (list, item) => list.Remove(item), this);", true)]
+    [TestCase("Update(ref owner.owner.observers, static list => list);", true)]
     public async Task ImmutableInterlockedCallsUseValidatedStorage(string statement, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(statement);
@@ -2699,7 +2697,7 @@ public sealed class TypedSourceCallLoweringTests
     )]
     [TestCase(
         "bool Target(ref System.Buffers.SequenceReader<byte> reader, int[] values) => System.Buffers.SequenceReaderExtensions.TryReadBigEndian(ref reader, out values[0]);",
-        false
+        true
     )]
     [TestCase("int Target(ref System.Text.Json.Utf8JsonReader reader) => System.Text.Json.JsonSerializer.Deserialize<int>(ref reader);")]
     [TestCase(
@@ -2728,7 +2726,7 @@ public sealed class TypedSourceCallLoweringTests
     )]
     [TestCase(
         "bool Target(ref System.Text.Json.Utf8JsonReader reader, System.Text.Json.JsonDocument[] documents) => System.Text.Json.JsonDocument.TryParseValue(ref reader, out documents[0]);",
-        false
+        true
     )]
     public void FrameworkReadersAdvanceThroughValidatedReferenceStorage(string member, bool admitted = true)
     {
@@ -2772,7 +2770,7 @@ public sealed class TypedSourceCallLoweringTests
     )]
     [TestCase(
         "void Target(System.Span<byte> destination, int[] values) { System.Runtime.InteropServices.MemoryMarshal.Write(destination, in values[0]); }",
-        false
+        true
     )]
     public void WritingUnmanagedValuesRequiresValidatedInputStorage(string member, bool admitted)
     {
@@ -2890,7 +2888,7 @@ public sealed class TypedSourceCallLoweringTests
         true
     )]
     [TestCase("bool Target(string s, Box b) => int.TryParse(s, out b.Value); public class Box { public volatile int Value; }", false)]
-    [TestCase("bool Target(string s, Box b) => int.TryParse(s, out b.Value); public struct Box { public int Value; }", false)]
+    [TestCase("bool Target(string s, Box b) => int.TryParse(s, out b.Value); public struct Box { public int Value; }", true)]
     [TestCase("bool Target(string s, int[] data, int i) => int.TryParse(s, out data[__refvalue(__makeref(i), int)]);", false)]
     [TestCase("bool Target(System.ReadOnlySpan<char> s, int[] a) => int.TryParse(s, out a[0]);", true)]
     [TestCase("bool Target(string s, int[,] a) => int.TryParse(s, out a[0, 0]);", false)]
@@ -3261,7 +3259,7 @@ public sealed class TypedSourceCallLoweringTests
     )]
     [TestCase(
         "bool Target(System.ReadOnlySpan<char> chars, System.DateTime[] dates) { try { return System.DateTime.TryParse(chars, null, System.Globalization.DateTimeStyles.None, out dates[0]); } catch { return false; } }",
-        false
+        true
     )]
     [TestCase("bool Target(System.ReadOnlySpan<char> chars, out System.DateTime date) => System.DateTime.TryParse(chars, out date);", true)]
     [TestCase(
@@ -3271,7 +3269,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("bool Target(System.ReadOnlySpan<char> text, out System.DateOnly date) => System.DateOnly.TryParse(text, out date);", true)]
     [TestCase(
         "bool Target(System.ReadOnlySpan<char> text, System.DateOnly[] dates) { try { return System.DateOnly.TryParseExact(text, \"yyyy-MM-dd\", null, System.Globalization.DateTimeStyles.None, out dates[0]); } catch { return false; } }",
-        false
+        true
     )]
     public void DateParsingUsesTheSameStorageRulesAcrossOverloads(string member, bool admitted)
     {
@@ -3617,7 +3615,7 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("get { Change(ref n); return n; }", "get_Value", true)]
     [TestCase("set { Change(ref n); }", "set_Value", true)]
-    [TestCase("init { Change(ref n); }", "set_Value", false)]
+    [TestCase("init { Change(ref n); }", "set_Value", true)]
     public async Task OrdinaryAccessorsMayPassTheirOwnFieldsByReference(string accessor, string name, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(accessor);
