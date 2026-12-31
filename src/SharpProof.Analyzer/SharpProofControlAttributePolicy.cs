@@ -51,11 +51,7 @@ internal static class SharpProofControlAttributePolicy
                 continue;
             }
 
-            var location = attribute.ApplicationSyntaxReference?
-                .GetSyntax(cancellationToken).GetLocation() ??
-                symbol.Locations.FirstOrDefault(static candidate =>
-                    candidate.IsInSource) ??
-                Location.None;
+            var location = AnalyzerSyntaxHelpers.GetAttributeLocation(attribute, symbol, cancellationToken);
             ReportRejectedContractApi(
                 symbol.Name,
                 location,
@@ -72,11 +68,8 @@ internal static class SharpProofControlAttributePolicy
         ownerName = RepositoryParameterGuard.NotNull(ownerName, nameof(ownerName));
         location = ArgumentNullGuard.NotNull(location, nameof(location));
         reportDiagnostic = ArgumentNullGuard.NotNull(reportDiagnostic, nameof(reportDiagnostic));
-        reportDiagnostic(Diagnostic.Create(
-            GeneratedDiagnosticDescriptors.SelectedAnalysisIncompleteRule,
-            location,
-            ownerName,
-            "ContractApiIdentityRejected"));
+        reportDiagnostic(AnalyzerDiagnosticCatalog.CreateSelectedAnalysisIncomplete(
+            location, ownerName, "ContractApiIdentityRejected"));
     }
 
     internal static void ValidateNestedCallableDeclaration(
@@ -204,10 +197,7 @@ internal static class SharpProofControlAttributePolicy
             return;
         }
 
-        var location =
-            attribute.ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation() ??
-            symbol.Locations.FirstOrDefault(static candidate => candidate.IsInSource) ??
-            Location.None;
+        var location = AnalyzerSyntaxHelpers.GetAttributeLocation(attribute, symbol, cancellationToken);
         ReportInvalidReasonDiagnostic(
             suppressing, reason, location, reportDiagnostic);
     }

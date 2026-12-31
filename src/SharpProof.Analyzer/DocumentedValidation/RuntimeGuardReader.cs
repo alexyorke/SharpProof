@@ -179,7 +179,7 @@ internal static class RuntimeGuardReader
 
     private static bool TryReadRejection(IOperation statement, Context context)
     {
-        switch (Strip(statement))
+        switch (DeclaredValidationReader.Strip(statement))
         {
             case IConditionalOperation { WhenFalse: null } conditional when RejectsOnEntry(conditional.WhenTrue):
                 foreach (var disjunct in Disjuncts(conditional.Condition))
@@ -192,7 +192,7 @@ internal static class RuntimeGuardReader
             case IExpressionStatementOperation { Operation: IInvocationOperation invocation }
                 when IsThrowIf(invocation):
                 if (invocation.Arguments.Any(static argument => argument.Parameter?.Name == "paramName" &&
-                    !argument.Value.ConstantValue.HasValue && Strip(argument.Value) is not IParameterReferenceOperation))
+                    !argument.Value.ConstantValue.HasValue && DeclaredValidationReader.Strip(argument.Value) is not IParameterReferenceOperation))
                 {
                     return false;
                 }
@@ -209,7 +209,7 @@ internal static class RuntimeGuardReader
                 return true;
 
             case IThrowOperation:
-            case IExpressionStatementOperation { Operation: IInvocationOperation } when IsFastEndpointsThrow(Strip(statement)):
+            case IExpressionStatementOperation { Operation: IInvocationOperation } when IsFastEndpointsThrow(DeclaredValidationReader.Strip(statement)):
                 foreach (var parameter in context.Parameters)
                 {
                     if (parameter.RefKind == RefKind.None)
@@ -279,14 +279,14 @@ internal static class RuntimeGuardReader
 
     private static ISymbol? SubjectOf(IOperation operation, Context context)
     {
-        switch (Strip(operation))
+        switch (DeclaredValidationReader.Strip(operation))
         {
             case IParameterReferenceOperation reference when context.Tracks(reference.Parameter):
                 return reference.Parameter;
 
             case IPropertyReferenceOperation { Instance: { } instance, Property: var property }
                 when context.Request is not null &&
-                    Strip(instance) is IParameterReferenceOperation owner &&
+                    DeclaredValidationReader.Strip(instance) is IParameterReferenceOperation owner &&
                     SymbolEqualityComparer.Default.Equals(owner.Parameter, context.Request):
                 return property;
 
@@ -350,7 +350,7 @@ internal static class RuntimeGuardReader
                 return RejectionAtom.TryCanonical(BinaryOperatorKind.Equals, 0, out atom);
         }
 
-        if (bound is null || !TryConstant(bound.Value, out var constant))
+        if (bound is null || !DeclaredValidationReader.TryConstant(bound.Value, out var constant))
         {
             return false;
         }
@@ -371,7 +371,7 @@ internal static class RuntimeGuardReader
     {
         subject = null;
         atom = default;
-        switch (Strip(operation))
+        switch (DeclaredValidationReader.Strip(operation))
         {
             case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } negation:
                 if (!TryRead(negation.Operand, context, out subject, out var inner))
@@ -383,13 +383,13 @@ internal static class RuntimeGuardReader
                 return true;
 
             case IIsPatternOperation { Pattern: IConstantPatternOperation constant } isNull
-                when SubjectOf(isNull.Value, context) is { } nullSubject && IsNullLiteral(constant.Value):
+                when SubjectOf(isNull.Value, context) is { } nullSubject && DeclaredValidationReader.IsNullLiteral(constant.Value):
                 subject = nullSubject;
                 atom = new(RejectionKind.Null, 0);
                 return true;
 
             case IIsPatternOperation { Pattern: INegatedPatternOperation { Pattern: IConstantPatternOperation constant } } isNotNull
-                when SubjectOf(isNotNull.Value, context) is { } notNullSubject && IsNullLiteral(constant.Value):
+                when SubjectOf(isNotNull.Value, context) is { } notNullSubject && DeclaredValidationReader.IsNullLiteral(constant.Value):
                 subject = notNullSubject;
                 atom = new(RejectionKind.NotNull, 0);
                 return true;
@@ -411,8 +411,8 @@ internal static class RuntimeGuardReader
             return false;
         }
 
-        var left = Strip(comparison.LeftOperand);
-        var right = Strip(comparison.RightOperand);
+        var left = DeclaredValidationReader.Strip(comparison.LeftOperand);
+        var right = DeclaredValidationReader.Strip(comparison.RightOperand);
         IOperation other;
         bool subjectOnLeft;
         if (SubjectOf(left, context) is { } leftSubject)
@@ -432,7 +432,7 @@ internal static class RuntimeGuardReader
             return false;
         }
 
-        if (IsNullLiteral(other))
+        if (DeclaredValidationReader.IsNullLiteral(other))
         {
             atom = comparison.OperatorKind == BinaryOperatorKind.Equals ? new(RejectionKind.Null, 0)
                 : comparison.OperatorKind == BinaryOperatorKind.NotEquals ? new(RejectionKind.NotNull, 0)
@@ -440,18 +440,13 @@ internal static class RuntimeGuardReader
             return atom.Kind is RejectionKind.Null or RejectionKind.NotNull;
         }
 
-        if (!TryConstant(other, out var constant))
+        if (!DeclaredValidationReader.TryConstant(other, out var constant))
         {
             return false;
         }
 
-        var kind = subjectOnLeft ? comparison.OperatorKind : Mirror(comparison.OperatorKind);
+        var kind = subjectOnLeft ? comparison.OperatorKind : DeclaredValidationReader.Mirror(comparison.OperatorKind);
         return RejectionAtom.TryCanonical(kind, constant, out atom);
-    }
-
-    private static BinaryOperatorKind Mirror(BinaryOperatorKind kind)
-    {
-        return DeclaredValidationReader.Mirror(kind);
     }
 
     private static ImmutableArray<IOperation> Disjuncts(IOperation condition)
@@ -463,7 +458,7 @@ internal static class RuntimeGuardReader
 
     private static void CollectDisjuncts(IOperation condition, ImmutableArray<IOperation>.Builder builder)
     {
-        var stripped = Strip(condition);
+        var stripped = DeclaredValidationReader.Strip(condition);
         if (stripped is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr or BinaryOperatorKind.Or } disjunction)
         {
             CollectDisjuncts(disjunction.LeftOperand, builder);
@@ -476,7 +471,7 @@ internal static class RuntimeGuardReader
 
     private static bool RejectsOnEntry(IOperation branch)
     {
-        switch (Strip(branch))
+        switch (DeclaredValidationReader.Strip(branch))
         {
             case IBlockOperation { Operations.Length: 1 } block:
                 return RejectsOnEntry(block.Operations[0]);
@@ -485,7 +480,7 @@ internal static class RuntimeGuardReader
             case IReturnOperation { ReturnedValue: { } value }:
                 return IsValidationResult(value);
             case IExpressionStatementOperation { Operation: IInvocationOperation }:
-                return IsFastEndpointsThrow(Strip(branch));
+                return IsFastEndpointsThrow(DeclaredValidationReader.Strip(branch));
             default:
                 return false;
         }
@@ -493,14 +488,14 @@ internal static class RuntimeGuardReader
 
     private static bool IsValidationResult(IOperation value)
     {
-        return Strip(value) is IInvocationOperation invocation &&
+        return DeclaredValidationReader.Strip(value) is IInvocationOperation invocation &&
             ValidationResultMethods.Contains(invocation.TargetMethod.Name) &&
             NamespaceNames.Of(invocation.TargetMethod.ContainingNamespace).StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal);
     }
 
     private static bool ContainsRejection(IOperation operation, bool top)
     {
-        switch (Strip(operation))
+        switch (DeclaredValidationReader.Strip(operation))
         {
             case IAnonymousFunctionOperation:
                 return false;
@@ -545,18 +540,4 @@ internal static class RuntimeGuardReader
         }
     }
 
-    private static bool IsNullLiteral(IOperation operation)
-    {
-        return DeclaredValidationReader.IsNullLiteral(operation);
-    }
-
-    private static bool TryConstant(IOperation operation, out long value)
-    {
-        return DeclaredValidationReader.TryConstant(operation, out value);
-    }
-
-    private static IOperation Strip(IOperation operation)
-    {
-        return DeclaredValidationReader.Strip(operation);
-    }
 }

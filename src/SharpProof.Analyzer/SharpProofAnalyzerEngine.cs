@@ -83,7 +83,6 @@ internal sealed partial class SharpProofAnalyzerEngine
                 compilationContext =>
                 {
                     compilationContext = RepositoryParameterGuard.ValidateInitialized(compilationContext, compilationContext.Compilation is null, nameof(compilationContext), "Value must be initialized.");
-                    compilationContext = RepositoryParameterGuard.ValidateInitialized(compilationContext, (compilationContext.Compilation is null), nameof(compilationContext), "Value must be initialized.");
                     compilationContext.ReportDiagnostic(
                                        Diagnostic.Create(
                                            GeneratedDiagnosticDescriptors.ContractApiUnverifiableRule,
@@ -176,7 +175,6 @@ internal sealed partial class SharpProofAnalyzerEngine
                 compilationContext =>
                     {
                         compilationContext = RepositoryParameterGuard.ValidateInitialized(compilationContext, compilationContext.Compilation is null, nameof(compilationContext), "Value must be initialized.");
-                        compilationContext = RepositoryParameterGuard.ValidateInitialized(compilationContext, (compilationContext.Compilation is null), nameof(compilationContext), "Value must be initialized.");
                         AnalyzerFeaturePipeline.ReconcileSelectedSemicolonAccessors(
                                                compilationContext,
                                                session);
@@ -194,7 +192,6 @@ internal sealed partial class SharpProofAnalyzerEngine
                     syntaxContext =>
                         {
                             syntaxContext = RepositoryParameterGuard.ValidateInitialized(syntaxContext, syntaxContext.Node is null, nameof(syntaxContext), "Value must be initialized.");
-                            syntaxContext = RepositoryParameterGuard.ValidateInitialized(syntaxContext, (syntaxContext.Node is null), nameof(syntaxContext), "Value must be initialized.");
                             AnalyzerFeaturePipeline.AnalyzePrimaryConstructor(
                                                        syntaxContext,
                                                        session);
@@ -207,7 +204,6 @@ internal sealed partial class SharpProofAnalyzerEngine
                     syntaxContext =>
                         {
                             syntaxContext = RepositoryParameterGuard.ValidateInitialized(syntaxContext, syntaxContext.Node is null, nameof(syntaxContext), "Value must be initialized.");
-                            syntaxContext = RepositoryParameterGuard.ValidateInitialized(syntaxContext, (syntaxContext.Node is null), nameof(syntaxContext), "Value must be initialized.");
                             AnalyzerFeaturePipeline.AnalyzeMemberInitializer(
                                                        syntaxContext,
                                                        session);
@@ -220,7 +216,6 @@ internal sealed partial class SharpProofAnalyzerEngine
                     syntaxContext =>
                         {
                             syntaxContext = RepositoryParameterGuard.ValidateInitialized(syntaxContext, syntaxContext.Node is null, nameof(syntaxContext), "Value must be initialized.");
-                            syntaxContext = RepositoryParameterGuard.ValidateInitialized(syntaxContext, (syntaxContext.Node is null), nameof(syntaxContext), "Value must be initialized.");
                             AnalyzerFeaturePipeline.AnalyzeLambdaEffects(
                                                        syntaxContext,
                                                        session);
