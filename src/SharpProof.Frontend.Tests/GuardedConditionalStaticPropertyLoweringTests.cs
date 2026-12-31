@@ -46,9 +46,30 @@ public sealed class GuardedConditionalStaticPropertyLoweringTests
         Check(member);
     }
 
-    private static void Check(string member)
+    // A user-defined equality operator whose body delegates to a benign
+    // readonly comparison method still guards the conditional path: the
+    // body proof in IsComparisonMethod is load-bearing, not the name of
+    // the delegated method.
+    [Test]
+    public void OperatorDelegatingToBenignComparisonMethodKeepsInitializerEffectsOnThePropertyPath()
     {
-        using var subject = TypedProgramSubject.Create(member, ExtraTypes, admitsUnknownCalls: true);
+        Check(
+            "int Target(Key left, Key right) => left == right ? Cache<int>.Value : 0;",
+            ExtraTypes + """
+                public readonly struct Key
+                {
+                    public readonly int Value;
+                    public Key(int value) { Value = value; }
+                    public bool SameAs(Key other) => Value == other.Value;
+                    public static bool operator ==(Key left, Key right) => left.SameAs(right);
+                    public static bool operator !=(Key left, Key right) => !left.SameAs(right);
+                }
+                """);
+    }
+
+    private static void Check(string member, string extraTypes = ExtraTypes)
+    {
+        using var subject = TypedProgramSubject.Create(member, extraTypes, admitsUnknownCalls: true);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
 
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
