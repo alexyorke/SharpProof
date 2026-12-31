@@ -32,6 +32,7 @@ public sealed class CapturingLocalFunctionTests
     [TestCase("int Target(int x) { var y = x; Set(2); return y; void Set(int n) { y = n == 2 ? 7 : 8; } }", 3, 7)]
     [TestCase("int Target(int x) { int y; Set(); return y; void Set() { y = x + 1; } }", 3, 4)]
     [TestCase("int Target(int x) { bool enabled = false; Set(); return enabled ? x : 0; void Set() { enabled = true; } }", 3, 3)]
+    [TestCase("int Target(int x) { string y = \"a\"; Set(); return y.Length; void Set() => y = \"bc\"; }", 3, 2)]
     public void CapturesReplayLikeTheRuntime(string members, int input, int expected)
     {
         ArgumentNullException.ThrowIfNull(members);
@@ -51,7 +52,6 @@ public sealed class CapturingLocalFunctionTests
         Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
     }
 
-    [TestCase("int Target(int x) { string y = \"a\"; Set(); return y.Length; void Set() => y = \"bc\"; }")]
     [TestCase("int Target(int x) { var y = x; Bump(); return y; void Bump() { ref int alias = ref y; alias++; } }")]
     [TestCase("int Target(int x) { var y = x; System.Action f = Bump; f(); return y; void Bump() { y++; } }")]
     [TestCase("int Target(int x) { return Read(); int Read() { System.Action f = System.Console.Beep; return x; } }")]

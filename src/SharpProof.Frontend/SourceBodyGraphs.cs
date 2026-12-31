@@ -700,13 +700,21 @@ internal static class SourceBodyGraphs
     }
 
     // A synchronous local function sharing owner storage may write a captured
-    // integer/bool scalar cell, or a captured IEEE float/double local. Decimal,
-    // floating parameters, and reference-domain cells keep their separate rules.
+    // integer/bool scalar cell, a captured IEEE float/double local, a captured
+    // decimal local, or a captured reference-domain local. Parameters keep
+    // their separate rules.
     internal static bool IsSharedWritableCapture(ISymbol variable)
     {
         variable = RepositoryParameterGuard.NotNull(variable, nameof(variable));
         return IsScalarCapture(variable) ||
-            variable is ILocalSymbol local && CSharpOperationSemantics.IsIeeeFloatingPoint(local.Type);
+            variable is ILocalSymbol local && IsSharedWritableLocalType(local.Type);
+    }
+
+    private static bool IsSharedWritableLocalType(ITypeSymbol type)
+    {
+        return CSharpOperationSemantics.IsIeeeFloatingPoint(type) ||
+            type.SpecialType == SpecialType.System_Decimal ||
+            CSharpOperationSemantics.IsReferenceDomain(type);
     }
 
     private static bool LocalFunctionCaptures(IOperation body, IMethodSymbol target, ImmutableHashSet<IMethodSymbol>.Builder visited,
