@@ -1972,6 +1972,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         if ((opaqueReferences || opaqueReadOnly) && !callee.SourceCallPreconditions.IsEmpty)
         { return null; }
         callee.CopiesReceiver = copiesReceiver;
+        // The callee marks only its own parameter slots, so a reference that it forwards must be marked here too.
+        _expressions.MarkRetainedReferences(method, callArguments, referenceResult: projectReferenceReturn && method.ReturnsByRef);
         var site = _context.Site(invocation);
         var callerRegion = _regionGraph == null ? null : _regionSource.EnclosingRegion;
         var callerFilter = callerRegion == null ? null : EnclosingRegionFilter(callerRegion);

@@ -625,6 +625,34 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(_factory.Boolean(false), called.Value.Continuation, FrontendSubsetClassification.Exact);
     }
 
+    // An unscoped reference can outlive its call in a writable reference result, or in a stack-only value
+    // that the call produces or writes. A later write through that value changes the same storage, so the
+    // slot must be forgotten at every later write. Only whole locals and parameters have such a slot:
+    // opaque writes already invalidate heap places and struct fields.
+    internal void MarkRetainedReferences(IMethodSymbol method, ImmutableArray<IArgumentOperation> arguments, bool referenceResult)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
+        if (!referenceResult && !TotalSourceCallSession.MayBeRefLike(method.ReturnType) &&
+            (method.IsStatic || method.IsReadOnly || !TotalSourceCallSession.MayBeRefLike(method.ContainingType)) &&
+            !method.Parameters.Any(static parameter => parameter.RefKind is RefKind.Ref or RefKind.Out &&
+                TotalSourceCallSession.MayBeRefLike(parameter.Type)))
+        { return; }
+        foreach (var argument in arguments)
+        {
+            if (argument.Parameter is not { RefKind: not RefKind.None, ScopedKind: not ScopedKind.ScopedRef })
+            { continue; }
+            ISymbol? symbol = UnwrapFrameworkRefArgument(argument.Value) switch
+            {
+                ILocalReferenceOperation local => local.Local,
+                IParameterReferenceOperation owned => owned.Parameter,
+                _ => null
+            };
+            if (symbol != null)
+            { _context.MarkEscapedAddress(symbol); }
+        }
+    }
+
     private TotalBodyValue LowerRefLocalUse(IOperation operation, IOperation target, bool isRead, IrBlockId block, int depth)
     {
         switch (target)
