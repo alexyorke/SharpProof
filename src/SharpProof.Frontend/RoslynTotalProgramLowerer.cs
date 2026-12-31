@@ -416,12 +416,20 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             return SymbolEqualityComparer.Default.Equals(field.ContainingType, _context.Target.ContainingType) ||
                 _calls?.HasNoTypeInitialization(field.ContainingType) == true;
         }
-        if (value is IFieldReferenceOperation
-            {
-                Field: { IsStatic: false, IsReadOnly: true, IsVolatile: false, RefKind: RefKind.None, Type.IsValueType: true },
-                Instance: { Type.IsValueType: true } receiver
-            })
-        { return IsEntryValueComparison(receiver, depth + 1); }
+        if (value is IFieldReferenceOperation)
+        {
+            // Readonly value-typed fields of a value-typed owner are entry
+            // values exactly when their chain root is. The one-step descent
+            // this replaces charged one depth unit per field hop, so the
+            // counted walk charges the same total in a single step; a
+            // rejected field stops the walk at itself, where the checks
+            // below refuse it as they refused the descended-to field.
+            var (root, steps) = CountedStructFieldChainRoot(value, static reference =>
+                reference.Field is { IsStatic: false, IsReadOnly: true, IsVolatile: false, RefKind: RefKind.None, Type.IsValueType: true } &&
+                reference.Instance is { Type.IsValueType: true });
+            if (steps > 0)
+            { return IsEntryValueComparison(root, depth + steps); }
+        }
         if (value is IBinaryOperation
             {
                 OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals or
@@ -796,13 +804,25 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { return false; }
         if (value is IParenthesizedOperation parenthesized)
         { return IsEntrySelectorRead(parenthesized.Operand, depth + 1); }
+        if (value is IFieldReferenceOperation)
+        {
+            // A value-typed field chain is an entry-held selector exactly
+            // when its root is: the one-step descent this replaces reached
+            // the root at depth + hops - 1 through IsEntryHeldValue, so
+            // the counted walk preserves that depth. The descent entered
+            // the innermost field through this method, whose depth check
+            // refused it past 8 before IsEntryHeldValue could shortcut on
+            // an entry root, so that refusal is stated here. A rejected
+            // field stops the walk at itself and is refused below, as it
+            // was when the descent reached it.
+            var (root, steps) = CountedStructFieldChainRoot(value, static reference =>
+                reference.Field is { IsStatic: false, IsVolatile: false, RefKind: RefKind.None } &&
+                reference.Instance is { Type.IsValueType: true });
+            if (steps > 0)
+            { return depth + steps - 1 <= 8 && IsEntryHeldValue(root, depth + steps - 1); }
+        }
         return value switch
         {
-            IFieldReferenceOperation
-            {
-                Field: { IsStatic: false, IsVolatile: false, RefKind: RefKind.None },
-                Instance: { } receiver
-            } => receiver.Type is { IsValueType: true } && IsEntryHeldValue(receiver, depth),
             IPropertyReferenceOperation
             {
                 Property: { IsStatic: false, IsIndexer: false, GetMethod: not null },
@@ -994,14 +1014,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 parameter.RefKind == RefKind.Out && value is IDiscardOperation ||
                 parameter.RefKind.IsReadOnlyParameter() && IsEntryInput(value))
             { continue; }
-            // The address of a field on this class instance cannot fault. Other
-            // receivers and array elements can be null or require bounds checks.
-            if (parameter.RefKind is RefKind.Ref or RefKind.Out && value is IFieldReferenceOperation
-                {
-                    Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true },
-                    Field: { IsStatic: false, IsVolatile: false, IsReadOnly: false, RefKind: RefKind.None, IsFixedSizeBuffer: false }
-                })
-            { continue; }
             // The address of a field chain rooted in an own struct value (a
             // local, parameter or this storage) likewise reads no contents
             // and cannot fault: every step past the root is a struct field.
@@ -1054,11 +1066,28 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     // the walk itself is shared.
     private static IOperation StructFieldChainRoot(IOperation value, Func<IFieldReferenceOperation, bool> canStep)
     {
+        return CountedStructFieldChainRoot(value, canStep).Root;
+    }
+
+    // Steps also counts the field hops taken, so a caller bounded to a
+    // fixed owner depth (or replacing a recursive one-step descent that
+    // charged one depth unit per hop) states that bound on the shared
+    // walk instead of hand-rolling its first hops. A step is one
+    // IFieldReferenceOperation.Instance hop to the receiver operation
+    // Roslyn exposes for that field; a static field has a null receiver
+    // and therefore never steps.
+    private static (IOperation Root, int Steps) CountedStructFieldChainRoot(
+        IOperation value, Func<IFieldReferenceOperation, bool> canStep)
+    {
         var root = value;
+        var steps = 0;
         while (root is IFieldReferenceOperation { Field.IsStatic: false, Instance: { } owner } reference &&
             canStep(reference))
-        { root = owner; }
-        return root;
+        {
+            root = owner;
+            steps++;
+        }
+        return (root, steps);
     }
 
     private static bool HasStructOwner(IFieldReferenceOperation reference)

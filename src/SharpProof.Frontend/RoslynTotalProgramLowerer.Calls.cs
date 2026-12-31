@@ -2777,10 +2777,17 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return false; }
         if (field.Type.TypeKind is TypeKind.Class or TypeKind.Interface)
         { return reference.Instance is ILocalReferenceOperation or IParameterReferenceOperation; }
-        return allowImmutableArrayStorage &&
-            reference.Instance is ILocalReferenceOperation or IParameterReferenceOperation or
-                IFieldReferenceOperation { Instance: IInstanceReferenceOperation } &&
-            CSharpOperationSemantics.IsBoundImmutableType(field.Type, "System.Collections.Immutable.ImmutableArray`1", _context.Compilation);
+        if (!allowImmutableArrayStorage ||
+            !CSharpOperationSemantics.IsBoundImmutableType(field.Type, "System.Collections.Immutable.ImmutableArray`1", _context.Compilation))
+        { return false; }
+        // The admissible owners are a local/parameter directly, or one
+        // further field hop through this storage. The counted walk states
+        // that depth bound (one or two Instance hops from this reference,
+        // the second landing on a this instance) instead of
+        // pattern-matching the first two hops inline.
+        var (root, steps) = CountedStructFieldChainRoot(reference, static _ => true);
+        return steps == 1 && root is ILocalReferenceOperation or IParameterReferenceOperation ||
+            steps == 2 && root is IInstanceReferenceOperation;
     }
 
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReadOnlyArguments(ImmutableArray<IArgumentOperation> arguments,
