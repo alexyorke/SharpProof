@@ -137,6 +137,16 @@ internal static partial class CSharpOperationSemantics
         return type?.TypeKind is TypeKind.Pointer;
     }
 
+    // Syntax counterpart of IsPointerType: the two type-syntax forms that
+    // declare a data or function pointer. Admission scans that refuse
+    // pointer-typed declarations share this pair.
+    internal static bool IsPointerTypeSyntax(SyntaxNode node)
+    {
+        node = RepositoryParameterGuard.NotNull(node, nameof(node));
+        return node is Microsoft.CodeAnalysis.CSharp.Syntax.PointerTypeSyntax or
+            Microsoft.CodeAnalysis.CSharp.Syntax.FunctionPointerTypeSyntax;
+    }
+
     internal static bool IsOpaqueDomain(ITypeSymbol? type)
     {
         return type is ITypeParameterSymbol ||

@@ -59,7 +59,8 @@ internal static partial class AnonymousFunctionCreation
                     (RegionDataFlow.Analyze(model, function) is not { Succeeded: true } localFlow ||
                         localFlow.WrittenInside.Any(symbol => references.Contains(symbol) || unforgettables.Contains(symbol))) ||
                 node is FixedStatementSyntax or UnsafeStatementSyntax or RefExpressionSyntax or RefTypeSyntax or MakeRefExpressionSyntax or
-                    RefValueExpressionSyntax or PointerTypeSyntax or FunctionPointerTypeSyntax ||
+                    RefValueExpressionSyntax ||
+                CSharpOperationSemantics.IsPointerTypeSyntax(node) ||
                 node.IsKind(SyntaxKind.AddressOfExpression)) ||
             model.GetOperation(body, cancellationToken) is not { } root)
         { return null; }

@@ -92,10 +92,11 @@ internal static partial class AnonymousFunctionCreation
                     cancellationToken.ThrowIfCancellationRequested();
                     spend?.Invoke();
                     if (--remaining < 0 || node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or QueryExpressionSyntax or
-                        RefExpressionSyntax or RefTypeSyntax or FixedStatementSyntax or UnsafeStatementSyntax or PointerTypeSyntax or FunctionPointerTypeSyntax or
+                        RefExpressionSyntax or RefTypeSyntax or FixedStatementSyntax or UnsafeStatementSyntax or
                         MakeRefExpressionSyntax or RefValueExpressionSyntax or InvocationExpressionSyntax or ObjectCreationExpressionSyntax or
                         ImplicitObjectCreationExpressionSyntax or UsingStatementSyntax or TryStatementSyntax or LockStatementSyntax or
                         AwaitExpressionSyntax or YieldStatementSyntax or ReturnStatementSyntax or GotoStatementSyntax ||
+                        CSharpOperationSemantics.IsPointerTypeSyntax(node) ||
                         node is LocalDeclarationStatementSyntax { UsingKeyword.RawKind: not 0 } ||
                         node is ArgumentSyntax { RefKindKeyword.RawKind: not 0 } || node.IsKind(SyntaxKind.AddressOfExpression))
                     { return false; }
@@ -157,8 +158,8 @@ internal static partial class AnonymousFunctionCreation
                 node is LocalFunctionStatementSyntax local && !local.Modifiers.Any(SyntaxKind.StaticKeyword) ||
                 node is GotoStatementSyntax or LabeledStatementSyntax or YieldStatementSyntax or
                     LockStatementSyntax or FixedStatementSyntax or UnsafeStatementSyntax or
-                    RefExpressionSyntax or RefTypeSyntax or MakeRefExpressionSyntax or RefValueExpressionSyntax or
-                    PointerTypeSyntax or FunctionPointerTypeSyntax ||
+                    RefExpressionSyntax or RefTypeSyntax or MakeRefExpressionSyntax or RefValueExpressionSyntax ||
+                CSharpOperationSemantics.IsPointerTypeSyntax(node) ||
                 node.IsKind(SyntaxKind.AddressOfExpression) ||
                 node is UsingStatementSyntax { Declaration: { } usingDeclaration } && DeclaresWatched(usingDeclaration) ||
                 node is LocalDeclarationStatementSyntax { UsingKeyword.RawKind: not 0, Declaration: var localUsing } && DeclaresWatched(localUsing))
