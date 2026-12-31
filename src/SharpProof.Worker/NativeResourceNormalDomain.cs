@@ -219,7 +219,7 @@ internal static class NativeResourceNormalDomain
         { return literal.Integer.NumericValue; }
         if (term is IrVariableTerm variable && definitions.TryGetValue(variable.Variable, out var value))
         { return Number(value, factory, definitions, ref remaining, cancellation, depth + 1); }
-        if (term is IrCastTerm cast && factory.GetTypeInfo(cast.Type) is { Kind: IrTypeKind.Integer, Width: 8 or 16 or 32 or 64 } target &&
+        if (term is IrCastTerm cast && factory.GetTypeInfo(cast.Type) is { Kind: IrTypeKind.Integer } target && SmtNativeUtilities.IsSupportedBitVectorWidth(target.Width) &&
             Number(cast.Operand, factory, definitions, ref remaining, cancellation, depth + 1) is { } number)
         {
             var minimum = target.Signed ? -(BigInteger.One << (target.Width - 1)) : BigInteger.Zero;

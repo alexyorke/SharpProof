@@ -261,7 +261,7 @@ internal sealed partial class BvEncoder
     private Sort ReferenceSort => _referenceSort ??= context.MkUninterpretedSort("Ref");
     private Expr NullReference => _nullReference ??= owner.Own(context.MkConst("nullRef", ReferenceSort));
 
-    private static bool IsBooleanIntegerOrString(IrTypeInfo type)
+    internal static bool IsBooleanIntegerOrString(IrTypeInfo type)
     {
         return type.Kind is IrTypeKind.Boolean or IrTypeKind.Integer or IrTypeKind.String;
     }
@@ -271,7 +271,7 @@ internal sealed partial class BvEncoder
         return type.Kind is IrTypeKind.String or IrTypeKind.Sequence;
     }
 
-    private static bool IsReference(IrTypeInfo type)
+    internal static bool IsReference(IrTypeInfo type)
     {
         return type.Kind is IrTypeKind.Reference or IrTypeKind.Sequence or IrTypeKind.String;
     }
