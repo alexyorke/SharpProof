@@ -1393,7 +1393,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             !caller.UncheckedTypeInitialization &&
             (method.IsStatic || method.MethodKind is MethodKind.Ordinary or MethodKind.Constructor && method.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct) &&
             SymbolEqualityComparer.Default.Equals(initializedOwner, method.ContainingType);
-        var mayInitialize = !sameType && !HasNoTypeInitialization(method.ContainingType);
+        var mayInitialize = !sameType && !HasNoTypeInitialization(method.ContainingType) &&
+            !HasNoNestedFieldInitialization(method.ContainingType);
         var coversInitializer = unexpanded && CSharpOperationSemantics.IsComputingFieldGetter(method);
         var beforeFieldInitInstance = mayInitialize && !unknownInitializer && !coversInitializer &&
             !method.IsStatic && !extension &&
@@ -2043,7 +2044,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     // matters only if the declaring type's own initializer actually accesses it.
     internal bool HasNoNestedFieldInitialization(INamedTypeSymbol type)
     {
-        if (type is not { TypeKind: TypeKind.Class, ContainingType: not null } ||
+        if (type is not { TypeKind: TypeKind.Class or TypeKind.Struct, ContainingType: not null } ||
             type.StaticConstructors.Length != 1 || !type.StaticConstructors[0].IsImplicitlyDeclared ||
             _compilation is not CSharpCompilation compilation || !Spend())
         { return false; }
