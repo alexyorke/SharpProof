@@ -341,6 +341,13 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             element.Indices.All(static index => IsEntryInput(index));
     }
 
+    // A by-value argument passed through without conversion: the value the
+    // callee receives is exactly the value the caller evaluated.
+    private static bool IsIdentityByValueArgument(IArgumentOperation argument)
+    {
+        return argument.Parameter is { RefKind: RefKind.None } && argument.InConversion.IsIdentity;
+    }
+
     // On the successful path a null guard only inspects arguments. The
     // throw path cannot reach a later read. Recognize the body, not a name
     // or attribute, and still lower the original invocation and exception.
@@ -351,8 +358,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             method.MethodKind != MethodKind.Ordinary || method.IsAsync || method.IsExtern ||
             call.Arguments.Length != method.Parameters.Length ||
             CSharpOperationSemantics.HasSynchronizedEntry(method) ||
-            call.Arguments.Any(static argument => argument.Parameter?.RefKind != RefKind.None ||
-                !argument.InConversion.IsIdentity || !IsEntryInput(argument.Value)))
+            call.Arguments.Any(static argument => !IsIdentityByValueArgument(argument) ||
+                !IsEntryInput(argument.Value)))
         { return false; }
         if (TryMatchBclGuard(method, compilation) == BclGuardKind.ThrowIfNull)
         { return IsReferenceGuardArgument(call); }
@@ -699,7 +706,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 TargetMethod: { IsStatic: true, MethodKind: MethodKind.Ordinary, IsAsync: false, IsExtern: false }
             } own || _emission?.IsElided(own) != false ||
             !SymbolEqualityComparer.Default.Equals(own.TargetMethod.ContainingType, _context.Target.ContainingType) ||
-            !own.Arguments.All(argument => argument.Parameter?.RefKind == RefKind.None && argument.InConversion.IsIdentity &&
+            !own.Arguments.All(argument => IsIdentityByValueArgument(argument) &&
                 (IsEntryInput(argument.Value) || argument.Value is IPropertyReferenceOperation
                 {
                     Property: { Name: "Value", ContainingType.OriginalDefinition.SpecialType: SpecialType.System_Nullable_T },
@@ -1042,7 +1049,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     return argument.Value;
                 }
                 if (IsEntryInput(argument.Value) ||
-                    argument.InConversion.IsIdentity && IsStableReceiverProperty(argument.Value))
+                    IsIdentityByValueArgument(argument) && IsStableReceiverProperty(argument.Value))
                 { continue; }
                 return argument.Value;
             }
