@@ -1042,7 +1042,7 @@ public sealed partial class BlockerCensusTests
     [TestCase("int F(ref int z) => z + n; return F(ref n);", "UnsupportedCallable: captures state or nests a function")]
     [TestCase(
         "int F() { void Inner() { n++; } Inner(); return n; } return F();",
-        "UnsupportedCallable: captures state or nests a function"
+        "(lowers exactly)"
     )]
     [TestCase(
         "async System.Threading.Tasks.Task<int> F() { await System.Threading.Tasks.Task.Yield(); return n++; } return 0;",
