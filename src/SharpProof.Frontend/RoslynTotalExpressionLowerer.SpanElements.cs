@@ -11,12 +11,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
             !CSharpOperationSemantics.IsBoundFrameworkType(type, "System.ReadOnlySpan`1", _context.Compilation) ||
             !SymbolEqualityComparer.Default.Equals(type, access.Property.ContainingType) || access.Property.IsStatic)
         { return null; }
-        if (access is { Arguments.IsEmpty: true, Property.Name: "Length", Type.SpecialType: SpecialType.System_Int32 })
+        // On the System.ReadOnlySpan`1 literal gated above, the Int32-typed
+        // parameterless property is Length and the Boolean-typed one is
+        // IsEmpty (both metadata names pinned in System.Private.CoreLib);
+        // the result type alone discriminates them.
+        if (access is { Arguments.IsEmpty: true, Property.IsIndexer: false, Property.Parameters.IsEmpty: true, Type.SpecialType: SpecialType.System_Int32 })
         {
             var length = System.Text.Encoding.UTF8.GetByteCount(literal.Value);
             return new(_factory.Integer(length), block, FrontendSubsetClassification.Exact);
         }
-        if (access is { Arguments.IsEmpty: true, Property.Name: "IsEmpty", Type.SpecialType: SpecialType.System_Boolean })
+        if (access is { Arguments.IsEmpty: true, Property.IsIndexer: false, Property.Parameters.IsEmpty: true, Type.SpecialType: SpecialType.System_Boolean })
         { return new(_factory.Boolean(literal.Value.Length == 0), block, FrontendSubsetClassification.Exact); }
         const int maximumIndexedBytes = 128;
         if (access is not { Property.IsIndexer: true, Type.SpecialType: SpecialType.System_Byte, Arguments.Length: 1 } ||
@@ -60,12 +64,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return AllowOpaqueCalls && IsSpanEnumeratorCurrent(element, _context.Compilation ?? element.SemanticModel?.Compilation);
     }
 
+    // Structural match for the span enumerator element: System.Span`1.Enumerator
+    // and System.ReadOnlySpan`1.Enumerator (System.Private.CoreLib) expose
+    // exactly one property, Current, whose getter returns by ref / by
+    // readonly ref; owner + ref-returning getter identify it without the name.
     private static bool IsSpanEnumeratorCurrent(IPropertyReferenceOperation element, Compilation? compilation)
     {
         return element is
             {
                 Instance: not null, Arguments.IsEmpty: true,
-                Property: { IsIndexer: false, IsStatic: false, Name: "Current", Parameters.IsEmpty: true, GetMethod: { } getter }
+                Property: { IsIndexer: false, IsStatic: false, Parameters.IsEmpty: true, GetMethod: { } getter }
             } && (getter.ReturnsByRef || getter.ReturnsByRefReadonly) &&
             CSharpOperationSemantics.IsAdmittedReferenceReturnType(element.Type) &&
             element.Property.ContainingType is INamedTypeSymbol { Name: "Enumerator", Arity: 0, ContainingType: { } owner } &&
@@ -181,33 +189,45 @@ internal sealed partial class RoslynTotalExpressionLowerer
             } && CSharpOperationSemantics.IsBoundFrameworkType(getter.ContainingType, "System.Span`1", _context.Compilation ?? implicitTarget.SemanticModel?.Compilation) &&
             ImplicitIndexerRead(implicitTarget, block, depth) is { } old)
         { return SpanElementUpdate(operation, getter, old, depth); }
-        return operation switch
+        // One target resolution for every span-element shape: a captured
+        // simple store writes directly; a plain read lowers the element (or
+        // enumerator current) as a value use; every other mutation
+        // (simple store, increment, compound) reads the old element and
+        // updates it through SpanElementUpdate. Span indexer and enumerator
+        // current are disjoint (IsIndexer true vs false), so the admitted /
+        // current classification is a single branch. Enumerator-current
+        // mutations additionally require the writable (by-ref) getter.
+        if (operation is ISimpleAssignmentOperation { IsRef: false, Target: IFlowCaptureReferenceOperation target } captured &&
+            _context.CapturedProperty(target) is { } capturedElement && IsAdmittedSpanElement(capturedElement))
+        { return SpanElementWrite(captured, capturedElement.Property.GetMethod!, captured.Value, block, depth); }
+        var element = operation switch
         {
-            IPropertyReferenceOperation element when IsAdmittedSpanElement(element) && IsSpanElementValue(element) =>
-                LowerSpanElement(element, block, depth),
-            IPropertyReferenceOperation element when IsAdmittedSpanEnumeratorCurrent(element) &&
-                IsByRefPropertyValueUse(element, element.Property.GetMethod!.ReturnsByRefReadonly) =>
-                LowerSpanEnumeratorCurrent(element, block, depth),
-            ISimpleAssignmentOperation { IsRef: false, Target: IPropertyReferenceOperation element } store when
-                IsAdmittedSpanElement(element) => SpanElementUpdate(store, element.Property.GetMethod!, LowerSpanElement(element, block, depth), depth),
-            ISimpleAssignmentOperation { IsRef: false, Target: IPropertyReferenceOperation element } store when
-                IsAdmittedSpanEnumeratorCurrent(element) && element.Property.GetMethod!.ReturnsByRef =>
-                SpanElementUpdate(store, element.Property.GetMethod!, LowerSpanEnumeratorCurrent(element, block, depth), depth),
-            ISimpleAssignmentOperation { IsRef: false, Target: IFlowCaptureReferenceOperation target } captured when
-                _context.CapturedProperty(target) is { } element && IsAdmittedSpanElement(element) =>
-                SpanElementWrite(captured, element.Property.GetMethod!, captured.Value, block, depth),
-            IIncrementOrDecrementOperation { Target: IPropertyReferenceOperation element } increment when
-                IsAdmittedSpanElement(element) => SpanElementUpdate(increment, element.Property.GetMethod!, LowerSpanElement(element, block, depth), depth),
-            IIncrementOrDecrementOperation { Target: IPropertyReferenceOperation element } increment when
-                IsAdmittedSpanEnumeratorCurrent(element) && element.Property.GetMethod!.ReturnsByRef =>
-                SpanElementUpdate(increment, element.Property.GetMethod!, LowerSpanEnumeratorCurrent(element, block, depth), depth),
-            ICompoundAssignmentOperation { Target: IPropertyReferenceOperation element } compound when
-                IsAdmittedSpanElement(element) => SpanElementUpdate(compound, element.Property.GetMethod!, LowerSpanElement(element, block, depth), depth),
-            ICompoundAssignmentOperation { Target: IPropertyReferenceOperation element } compound when
-                IsAdmittedSpanEnumeratorCurrent(element) && element.Property.GetMethod!.ReturnsByRef =>
-                SpanElementUpdate(compound, element.Property.GetMethod!, LowerSpanEnumeratorCurrent(element, block, depth), depth),
+            IPropertyReferenceOperation access => access,
+            ISimpleAssignmentOperation { IsRef: false, Target: IPropertyReferenceOperation assigned } => assigned,
+            IIncrementOrDecrementOperation { Target: IPropertyReferenceOperation stepped } => stepped,
+            ICompoundAssignmentOperation { Target: IPropertyReferenceOperation compounded } => compounded,
             _ => null
         };
+        if (element == null)
+        { return null; }
+        var isSpanElement = IsAdmittedSpanElement(element);
+        var isEnumeratorCurrent = !isSpanElement && IsAdmittedSpanEnumeratorCurrent(element);
+        if (!isSpanElement && !isEnumeratorCurrent)
+        { return null; }
+        if (operation is IPropertyReferenceOperation)
+        {
+            if (isSpanElement && IsSpanElementValue(element))
+            { return LowerSpanElement(element, block, depth); }
+            if (isEnumeratorCurrent && IsByRefPropertyValueUse(element, element.Property.GetMethod!.ReturnsByRefReadonly))
+            { return LowerSpanEnumeratorCurrent(element, block, depth); }
+            return null;
+        }
+        if (isEnumeratorCurrent && !element.Property.GetMethod!.ReturnsByRef)
+        { return null; }
+        var previous = isSpanElement
+            ? LowerSpanElement(element, block, depth)
+            : LowerSpanEnumeratorCurrent(element, block, depth);
+        return SpanElementUpdate(operation, element.Property.GetMethod!, previous, depth);
     }
 
     internal TotalBodyValue LowerSpanEnumeratorCurrent(IPropertyReferenceOperation element, IrBlockId block, int depth, bool retain = false)

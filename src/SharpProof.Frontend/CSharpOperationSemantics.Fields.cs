@@ -493,6 +493,9 @@ internal static partial class CSharpOperationSemantics
             var parameter = constructor.Parameters[i];
             if (parameter.RefKind != RefKind.None || !SymbolEqualityComparer.Default.Equals(parameter.Type, type.TypeParameters[i]) ||
                 field is not { IsStatic: false, DeclaredAccessibility: Accessibility.Public, DeclaringSyntaxReferences.Length: 1 } ||
+                // Retained name literal: Item1..Item7/Rest are the pinned
+                // ValueTuple field metadata names (System.Private.CoreLib)
+                // that define the source-supplied tuple shape recognized here.
                 field.Name != (i == 7 ? "Rest" : "Item" + (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)) ||
                 !SymbolEqualityComparer.Default.Equals(field.Type, parameter.Type) ||
                 field.DeclaringSyntaxReferences[0].GetSyntax() is not VariableDeclaratorSyntax
