@@ -53,7 +53,7 @@ jobs:
           # A restore-keys hit is a prior image: load it to warm the layers, then
           # rebuild so the hashed Dockerfile/toolchain inputs are actually applied.
           if [ "${{ steps.docker-cache.outputs.cache-hit }}" != "true" ]; then
-            docker build -t sharpproof-ci .
+            docker build --target ci -t sharpproof-ci .
             docker save sharpproof-ci -o "${{ runner.temp }}/docker-image.tar"
           fi
       - name: Save test container image cache
