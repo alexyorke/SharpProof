@@ -55,12 +55,9 @@ internal static partial class CSharpOperationSemantics
         return false;
     }
 
-    // The compiler honors only the well-known System.Runtime.InteropServices.StructLayoutAttribute
-    // (dotnet/runtime System/Runtime/InteropServices/StructLayoutAttribute.cs; Roslyn
-    // WellKnownType.System_Runtime_InteropServices_StructLayoutAttribute): a same-named type in any
-    // other InteropServices namespace, or nested in one, has no layout effect, so the struct keeps
-    // its default layout. This is the full metadata-name identity also used by
-    // CSharpOperationSemantics.ObjectStorage and TypeInitialization.IsInteropAttribute.
+    // Only the well-known System.Runtime.InteropServices.StructLayoutAttribute (dotnet/runtime
+    // StructLayoutAttribute.cs; Roslyn WellKnownType.System_Runtime_InteropServices_StructLayoutAttribute)
+    // carries layout; same-named nested or other-namespace types do not. Same identity as in ObjectStorage.
     private static bool IsStructLayoutAttribute(INamedTypeSymbol type)
     {
         return type is
@@ -76,12 +73,9 @@ internal static partial class CSharpOperationSemantics
         };
     }
 
-    // HasLayoutQualifier walks ContainingSymbol (not ContainingNamespace) so a StructLayoutAttribute
-    // nested in a type named InteropServices still matches here; HasIndependentFieldStorage then
-    // rejects it through its explicit ContainingType check instead of merely skipping the attribute.
-    // Roslyn's source layout recognition uses the same containing-symbol name walk: the emitted-PE
-    // audit in ExplicitLayoutFieldAdmissionTests ("source-nested-attribute") pins an Explicit layout
-    // for that nested shape, so the two walks must not be unified.
+    // ContainingSymbol walk: Roslyn honors a StructLayoutAttribute nested in an InteropServices-named
+    // type (ExplicitLayoutFieldAdmissionTests emitted-PE audit), so this walk must not be unified with
+    // IsStructLayoutAttribute; HasIndependentFieldStorage then rejects the nested shape explicitly.
     private static bool HasLayoutQualifier(INamedTypeSymbol type)
     {
         var interop = type.ContainingSymbol;
@@ -133,26 +127,16 @@ internal static partial class CSharpOperationSemantics
     }
 
     private static bool HasClassOrStructOwner(IFieldSymbol field)
-    {
-        return field.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct;
-    }
+    { return field.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct; }
 
     private static bool IsInSourceAssembly(IFieldSymbol field, IAssemblySymbol sourceAssembly)
-    {
-        return SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly);
-    }
+    { return SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly); }
 
     private static bool HasNoStaticConstructors(IFieldSymbol field)
-    {
-        return field.ContainingType.StaticConstructors.Length == 0;
-    }
+    { return field.ContainingType.StaticConstructors.Length == 0; }
 
-    // Instance fields admitted as plain storage by the auto-property and
-    // constructor stores and by unmodeled-struct field classification.
     private static bool IsPlainInstanceField(IFieldSymbol field)
-    {
-        return field is { IsStatic: false, IsVolatile: false, IsConst: false };
-    }
+    { return field is { IsStatic: false, IsVolatile: false, IsConst: false }; }
 
     private static bool HasIndependentStorageInAssembly(IFieldSymbol field, IAssemblySymbol sourceAssembly)
     {
@@ -167,9 +151,7 @@ internal static partial class CSharpOperationSemantics
     }
 
     private static bool IsStructFieldType(ITypeSymbol type)
-    {
-        return type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false };
-    }
+    { return type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false }; }
 
     internal static bool IsModeledStruct(ITypeSymbol? type)
     {
@@ -187,8 +169,7 @@ internal static partial class CSharpOperationSemantics
     {
         if (depth > 8 || type is not INamedTypeSymbol
             {
-                TypeKind: TypeKind.Struct, IsRefLikeType: false, IsGenericType: false,
-                SpecialType: SpecialType.None, IsUnmanagedType: var _
+                TypeKind: TypeKind.Struct, IsRefLikeType: false, IsGenericType: false, SpecialType: SpecialType.None
             } named ||
             named.DeclaringSyntaxReferences.IsEmpty || named.ContainingType is { IsGenericType: true } ||
             named.GetAttributes().Any(static attribute => attribute.AttributeClass is { } attributeClass &&
@@ -212,8 +193,7 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsOpenStructConstructor(IMethodSymbol method)
     {
         return method is { MethodKind: MethodKind.Constructor, IsStatic: false, IsImplicitlyDeclared: false,
-            ContainingType: { TypeKind: TypeKind.Struct, IsReadOnly: true, IsRefLikeType: false, IsGenericType: true,
-                IsDefinition: true } owner } &&
+            ContainingType: { TypeKind: TypeKind.Struct, IsReadOnly: true, IsRefLikeType: false, IsGenericType: true, IsDefinition: true } owner } &&
             owner.TypeParameters.All(static parameter => !parameter.AllowsRefLikeType);
     }
 
@@ -242,53 +222,33 @@ internal static partial class CSharpOperationSemantics
             (field.ContainingType.IsReferenceType || IsModeledStruct(field.ContainingType) || IsOpenStructConstructor(target));
     }
 
-    internal static IFieldSymbol? GetOnlyAutoPropertyField(IPropertySymbol property)
+    // Shared finder skeleton: shape predicate + getter predicate + setter predicate
+    // (forbidden / required-auto / optional-auto). GetOnly deliberately skips the synchronized check.
+    private static IFieldSymbol? AutoPropertyBackingField(IPropertySymbol property,
+        Func<IPropertySymbol, bool> isShapeAdmitted, Func<IMethodSymbol, bool> admitsGetter,
+        Func<IMethodSymbol?, bool> admitsSetter)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
-        if (property.IsStatic || !IsPlainProperty(property) ||
-            property.SetMethod != null || property.GetMethod is not { } getter ||
-            !IsBodyFreeAccessor(getter))
+        if (!isShapeAdmitted(property) || property.GetMethod is not { } getter || !admitsGetter(getter) ||
+            !admitsSetter(property.SetMethod))
         { return null; }
         return BackingField(property);
     }
+
+    internal static IFieldSymbol? GetOnlyAutoPropertyField(IPropertySymbol property)
+    { return AutoPropertyBackingField(property, static p => !p.IsStatic && IsPlainProperty(p), IsBodyFreeAccessor, static setter => setter == null); }
 
     internal static IFieldSymbol? StructAutoPropertyField(IPropertySymbol property)
-    {
-        property = RepositoryParameterGuard.NotNull(property, nameof(property));
-        if (property.IsStatic || IsIndexerAbstractOrExtern(property) ||
-            !IsMutableModeledStruct(property.ContainingType) ||
-            property.GetMethod is not { } getter || property.SetMethod is not { } setter ||
-            !IsAutoAccessor(getter) || !IsAutoAccessor(setter))
-        { return null; }
-        return BackingField(property);
-    }
+    { return AutoPropertyBackingField(property, static p => !p.IsStatic && !IsIndexerAbstractOrExtern(p) && IsMutableModeledStruct(p.ContainingType), IsAutoAccessor, static setter => setter is { } method && IsAutoAccessor(method)); }
 
     internal static IFieldSymbol? UnmodeledStructAutoPropertyField(IPropertySymbol property)
-    {
-        property = RepositoryParameterGuard.NotNull(property, nameof(property));
-        if (property.IsStatic || IsIndexerAbstractOrExtern(property) ||
-            property.ContainingType.TypeKind != TypeKind.Struct || IsModeledStruct(property.ContainingType) ||
-            property.GetMethod is not { } getter || !IsAutoAccessor(getter))
-        { return null; }
-        if (property.SetMethod is { } setter && !IsAutoAccessor(setter))
-        { return null; }
-        return BackingField(property);
-    }
+    { return AutoPropertyBackingField(property, static p => !p.IsStatic && !IsIndexerAbstractOrExtern(p) && p.ContainingType.TypeKind == TypeKind.Struct && !IsModeledStruct(p.ContainingType), IsAutoAccessor, static setter => setter == null || IsAutoAccessor(setter)); }
 
     internal static IFieldSymbol? StaticGetOnlyAutoPropertyField(IPropertySymbol property)
-    {
-        property = RepositoryParameterGuard.NotNull(property, nameof(property));
-        if (!property.IsStatic || IsIndexerAbstractOrExtern(property) ||
-            property.SetMethod != null || property.GetMethod is not { } getter || !IsAutoAccessor(getter))
-        { return null; }
-        return BackingField(property);
-    }
+    { return AutoPropertyBackingField(property, static p => p.IsStatic && !IsIndexerAbstractOrExtern(p), IsAutoAccessor, static setter => setter == null); }
 
     internal static bool IsNestedVectorField(IFieldSymbol field)
-    {
-        return !field.IsStatic && !field.IsVolatile && field.ContainingType.IsReferenceType &&
-            IsNestedVector(field.Type) && HasIndependentFieldStorage(field);
-    }
+    { return !field.IsStatic && !field.IsVolatile && field.ContainingType.IsReferenceType && IsNestedVector(field.Type) && HasIndependentFieldStorage(field); }
 
     internal static bool IsSupportedFieldRead(IFieldSymbol field)
     {
@@ -300,13 +260,11 @@ internal static partial class CSharpOperationSemantics
     }
 
     internal static bool IsStaticFieldReadAfterInitialization(IFieldSymbol field)
-    {
-        field = RepositoryParameterGuard.NotNull(field, nameof(field));
-        return IsStaticAfterInitialization(field, IsStaticFieldValue);
-    }
+    { return IsStaticAfterInitialization(field, IsStaticFieldValue); }
 
     private static bool IsStaticAfterInitialization(IFieldSymbol field, Func<IFieldSymbol, bool> isAdmittedStaticValue)
     {
+        field = RepositoryParameterGuard.NotNull(field, nameof(field));
         return isAdmittedStaticValue(field) && !HasThreadStaticAttribute(field);
     }
 
@@ -322,26 +280,16 @@ internal static partial class CSharpOperationSemantics
     }
 
     private static bool IsStoredStaticField(IFieldSymbol field)
-    {
-        return field.IsStatic && HasIndependentFieldStorage(field) && !field.IsVolatile && !field.HasConstantValue;
-    }
+    { return field.IsStatic && HasIndependentFieldStorage(field) && !field.IsVolatile && !field.HasConstantValue; }
 
     private static bool IsStaticFieldValue(IFieldSymbol field)
-    {
-        return IsStoredStaticField(field) &&
-            (IsValueDomain(field.Type) || IsNestedVector(field.Type));
-    }
+    { return IsStoredStaticField(field) && (IsValueDomain(field.Type) || IsNestedVector(field.Type)); }
 
     internal static bool IsStaticDynamicFieldReadAfterInitialization(IFieldSymbol field)
-    {
-        field = RepositoryParameterGuard.NotNull(field, nameof(field));
-        return IsStaticAfterInitialization(field, IsStaticDynamicFieldValue);
-    }
+    { return IsStaticAfterInitialization(field, IsStaticDynamicFieldValue); }
 
     private static bool IsStaticDynamicFieldValue(IFieldSymbol field)
-    {
-        return IsStoredStaticField(field) && field.Type.TypeKind == TypeKind.Dynamic;
-    }
+    { return IsStoredStaticField(field) && field.Type.TypeKind == TypeKind.Dynamic; }
 
     internal static bool IsStaticFieldWriteAfterInitialization(IFieldSymbol field, IAssemblySymbol sourceAssembly, bool simpleAssignment = false)
     {
@@ -377,14 +325,6 @@ internal static partial class CSharpOperationSemantics
             HasNoAccessorBody(accessor.DeclaringSyntaxReferences[0].GetSyntax());
     }
 
-    // Record positional properties declare their accessors on the parameter, so the
-    // init setter (and a getter returning its backing field) may be body-free there too.
-    private static bool IsBodyFreeAccessorOrParameter(IMethodSymbol accessor)
-    {
-        return accessor.DeclaringSyntaxReferences.Length == 1 &&
-            IsBodyFreeAccessorSyntax(accessor.DeclaringSyntaxReferences[0].GetSyntax());
-    }
-
     private static bool IsBodyFreeAccessorSyntax(SyntaxNode syntax)
     {
         return HasNoAccessorBody(syntax) || syntax is Microsoft.CodeAnalysis.CSharp.Syntax.ParameterSyntax;
@@ -395,18 +335,9 @@ internal static partial class CSharpOperationSemantics
         return !HasSynchronizedEntry(accessor) && IsBodyFreeAccessor(accessor);
     }
 
-    private static bool IsAutoGetter(IMethodSymbol? getter)
-    {
-        return getter is { } method && IsAutoAccessor(method);
-    }
-
-    // The property shape rejected by the struct and static auto-property finders. Virtual and
-    // override are deliberately not rejected there (unlike IsPlainProperty): those finders keep
-    // admitting a virtual/override declaration whose accessors are themselves body-free.
+    // Virtual/override deliberately admitted here, unlike IsPlainProperty.
     private static bool IsIndexerAbstractOrExtern(IPropertySymbol property)
-    {
-        return property.IsIndexer || property.IsAbstract || property.IsExtern;
-    }
+    { return property.IsIndexer || property.IsAbstract || property.IsExtern; }
 
     // Indexers and dispatchable (virtual, override, abstract) properties have
     // no single backing field a caller may read or store through directly.
@@ -415,19 +346,15 @@ internal static partial class CSharpOperationSemantics
         return !property.IsIndexer && !property.IsVirtual && !property.IsOverride && !property.IsAbstract;
     }
 
-    // Static properties and reference-type instance properties have a receiver
-    // shape SetterField admits outright; GetterField additionally admits a
-    // modeled-struct instance.
+    // GetterField additionally admits a modeled-struct instance.
     private static bool IsStaticOrReferenceTypeProperty(IPropertySymbol property)
-    {
-        return property.IsStatic || property.ContainingType.IsReferenceType;
-    }
+    { return property.IsStatic || property.ContainingType.IsReferenceType; }
 
     internal static IFieldSymbol? SetterField(IPropertySymbol property, bool readsValue = false)
     {
         if (!IsPlainProperty(property) ||
             property.SetMethod is not { IsInitOnly: false } setter || !IsAutoAccessor(setter) ||
-            readsValue && !IsAutoGetter(property.GetMethod) ||
+            readsValue && !(property.GetMethod is { } autoGetter && IsAutoAccessor(autoGetter)) ||
             !IsStaticOrReferenceTypeProperty(property))
         { return null; }
         return BackingField(property);
@@ -436,9 +363,11 @@ internal static partial class CSharpOperationSemantics
     internal static IFieldSymbol? InitSetterField(IPropertySymbol property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
+        // Record positional properties declare accessors on the parameter, which may be body-free there.
         if (!IsPlainProperty(property) || property.IsStatic ||
             property.SetMethod is not { IsInitOnly: true } setter || HasSynchronizedEntry(setter) ||
-            !property.ContainingType.IsReferenceType || !IsBodyFreeAccessorOrParameter(setter))
+            !property.ContainingType.IsReferenceType ||
+            !(setter.DeclaringSyntaxReferences.Length == 1 && IsBodyFreeAccessorSyntax(setter.DeclaringSyntaxReferences[0].GetSyntax())))
         { return null; }
         return BackingField(property);
     }
@@ -456,24 +385,12 @@ internal static partial class CSharpOperationSemantics
     private static IFieldSymbol? BackingField(IPropertySymbol property)
     {
         var map = s_typeBackingFields.GetValue(property.ContainingType, static type =>
-        {
-            Dictionary<IPropertySymbol, IFieldSymbol>? fields = null;
-            var members = type.GetMembers();
-            for (var index = 0; index < members.Length; index++)
-            {
-                if (members[index] is IFieldSymbol { AssociatedSymbol: IPropertySymbol owner } field)
-                {
-                    fields ??= new Dictionary<IPropertySymbol, IFieldSymbol>(SymbolEqualityComparer.Default);
-                    if (!fields.ContainsKey(owner))
-                    { fields.Add(owner, field); }
-                }
-            }
-            return fields ?? s_emptyBackingFields;
-        });
+            type.GetMembers().OfType<IFieldSymbol>()
+                .Where(static field => field.AssociatedSymbol is IPropertySymbol)
+                .GroupBy<IFieldSymbol, IPropertySymbol>(static field => (IPropertySymbol)field.AssociatedSymbol!, SymbolEqualityComparer.Default)
+                .ToDictionary<IGrouping<IPropertySymbol, IFieldSymbol>, IPropertySymbol, IFieldSymbol>(static group => group.Key, static group => group.First(), SymbolEqualityComparer.Default));
         return map.TryGetValue(property, out var backing) ? backing : null;
     }
-
-    private static readonly Dictionary<IPropertySymbol, IFieldSymbol> s_emptyBackingFields = new(SymbolEqualityComparer.Default);
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<INamedTypeSymbol, Dictionary<IPropertySymbol, IFieldSymbol>>
         s_typeBackingFields = new();
@@ -532,9 +449,7 @@ internal static partial class CSharpOperationSemantics
     }
 
     internal static bool IsFrameworkTupleConstruction(INamedTypeSymbol type)
-    {
-        return HasTupleConstruction(type, allowSource: false);
-    }
+    { return HasTupleConstruction(type, allowSource: false); }
 
     private static bool HasTupleConstruction(INamedTypeSymbol type, bool allowSource)
     {
@@ -542,26 +457,17 @@ internal static partial class CSharpOperationSemantics
         while (IsFrameworkSymbol(level.OriginalDefinition) ||
             allowSource && IsSourceTupleCopy((level.TupleUnderlyingType ?? level).OriginalDefinition))
         {
-            if (level.Arity < 8)
-            { return true; }
-            if (level.TypeArguments[7] is not INamedTypeSymbol rest)
-            { return false; }
+            if (level.Arity < 8) { return true; }
+            if (level.TypeArguments[7] is not INamedTypeSymbol rest) { return false; }
             level = rest;
         }
         return false;
     }
 
-    // Some older targets supply ValueTuple in source. Only elide a primary constructor
-    // that copies each parameter directly into its corresponding field. The names checked
-    // below are the runtime contract, not an arbitrary spelling: dotnet/runtime
-    // System/ValueTuple.cs defines fields Item1..Item7 and Rest, and every source copy
-    // must reproduce them (in order) before it can stand in for System.ValueTuple`N.
-    // The metadata name ValueTuple (arity excluded) is the runtime contract
-    // pinned above: dotnet/runtime System/ValueTuple.cs.
+    // Source ValueTuple copies must reproduce the runtime contract (dotnet/runtime
+    // System/ValueTuple.cs: Item1..Item7, Rest, in order) to stand in for System.ValueTuple`N.
     private static bool IsValueTupleName(INamedTypeSymbol type)
-    {
-        return type.Name == "ValueTuple";
-    }
+    { return type.Name == "ValueTuple"; }
 
     private static bool IsSourceTupleCopy(INamedTypeSymbol type)
     {
@@ -574,16 +480,14 @@ internal static partial class CSharpOperationSemantics
         { return false; }
 
         var constructors = type.InstanceConstructors.Where(static ctor => !ctor.IsImplicitlyDeclared).ToArray();
-        if (constructors.Length != 1)
-        { return false; }
+        if (constructors.Length != 1) { return false; }
         var constructor = constructors[0];
         if (constructor.Parameters.Length != type.Arity || constructor.IsExtern ||
             constructor.MethodImplementationFlags != MethodImplAttributes.IL || !IsPrimaryConstructor(constructor, default))
         { return false; }
 
         var fields = type.GetMembers().OfType<IFieldSymbol>().ToArray();
-        if (fields.Length != type.Arity)
-        { return false; }
+        if (fields.Length != type.Arity) { return false; }
         for (var i = 0; i < fields.Length; i++)
         {
             var field = fields[i];
@@ -613,10 +517,8 @@ internal static partial class CSharpOperationSemantics
             elementTypes = [.. named.TupleElements.Select(static element => element.Type)];
             return true;
         }
-        // System.ValueTuple`N is the ECMA-335 metadata name of the framework tuple underlying
-        // type (dotnet/runtime System/ValueTuple.cs); IsFrameworkTupleConstruction above has
-        // already pinned the symbol to a framework assembly, so the name only selects ValueTuple
-        // among framework structs (e.g. Guid) whose arity is also below eight.
+        // Name selects ValueTuple among framework structs (e.g. Guid) of arity < 8; framework
+        // identity was pinned above. Metadata name per dotnet/runtime System/ValueTuple.cs.
         if (!IsValueTupleName(named) || named.Arity < 2 || !IsFrameworkTupleConstruction(named))
         { return false; }
         var builder = ImmutableArray.CreateBuilder<ITypeSymbol>();
@@ -628,22 +530,39 @@ internal static partial class CSharpOperationSemantics
             { return false; }
             if (current.Arity < 8)
             {
-                for (var i = 0; i < current.TypeArguments.Length; i++)
-                { builder.Add(current.TypeArguments[i]); }
+                builder.AddRange(current.TypeArguments);
                 elementTypes = builder.ToImmutable();
                 return elementTypes.Length >= 2;
             }
-            for (var i = 0; i < 7; i++)
-            { builder.Add(current.TypeArguments[i]); }
+            builder.AddRange(current.TypeArguments.Take(7));
             if (current.TypeArguments[7] is not INamedTypeSymbol rest || !IsValueTupleName(rest))
             { return false; }
             current = rest;
         }
     }
 
-    private static bool IsValueDomainElementType(IOperation element, ITypeSymbol? expectedType)
+    private static bool IsAdmissibleDeconstructionElement(IOperation element, ITypeSymbol? expectedType)
     {
-        return SymbolEqualityComparer.Default.Equals(element.Type, expectedType) && IsValueDomain(element.Type);
+        return element switch
+        {
+            IDiscardOperation => true,
+            ILocalReferenceOperation { Local: { RefKind: RefKind.None, IsFixed: false, HasConstantValue: false } } or
+            IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
+            IFieldReferenceOperation { Field.IsStatic: false, Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } or
+            IPropertyReferenceOperation { Property.IsStatic: false, Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } }
+                => SymbolEqualityComparer.Default.Equals(element.Type, expectedType) && IsValueDomain(element.Type),
+            IArrayElementReferenceOperation
+            {
+                ArrayReference: IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
+                    ILocalReferenceOperation { Local.RefKind: RefKind.None },
+                ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true },
+                Indices.Length: 1
+            } access when SymbolEqualityComparer.Default.Equals(access.Type, expectedType) &&
+                (IsScalar(access.Type) || access.Type is ITypeParameterSymbol { AllowsRefLikeType: false } or
+                { TypeKind: TypeKind.Class or TypeKind.Delegate, SpecialType: not SpecialType.System_Object }) &&
+                IsModeledElementAccess(access) => true,
+            _ => false
+        };
     }
 
     internal static ImmutableArray<IOperation> FrameworkDeconstruction(IDeconstructionAssignmentOperation operation)
@@ -658,36 +577,8 @@ internal static partial class CSharpOperationSemantics
         for (var index = 0; index < count; index++)
         {
             var element = tuple.Elements[index] is IDeclarationExpressionOperation declared ? declared.Expression : tuple.Elements[index];
-            switch (element)
-            {
-                case IDiscardOperation:
-                    break;
-                case ILocalReferenceOperation { Local: { RefKind: RefKind.None, IsFixed: false, HasConstantValue: false } } local
-                    when IsValueDomainElementType(local, elements[index].Type):
-                    break;
-                case IParameterReferenceOperation { Parameter.RefKind: RefKind.None } parameter
-                    when IsValueDomainElementType(parameter, elements[index].Type):
-                    break;
-                case IFieldReferenceOperation { Field.IsStatic: false, Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } field
-                    when IsValueDomainElementType(field, elements[index].Type):
-                    break;
-                case IPropertyReferenceOperation { Property.IsStatic: false, Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } property
-                    when IsValueDomainElementType(property, elements[index].Type):
-                    break;
-                case IArrayElementReferenceOperation
-                {
-                    ArrayReference: IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
-                        ILocalReferenceOperation { Local.RefKind: RefKind.None },
-                    ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true },
-                    Indices.Length: 1
-                } access when SymbolEqualityComparer.Default.Equals(access.Type, elements[index].Type) &&
-                    (IsScalar(access.Type) || access.Type is ITypeParameterSymbol { AllowsRefLikeType: false } or
-                    { TypeKind: TypeKind.Class or TypeKind.Delegate, SpecialType: not SpecialType.System_Object }) &&
-                    IsModeledElementAccess(access):
-                    break;
-                default:
-                    return default;
-            }
+            if (!IsAdmissibleDeconstructionElement(element, elements[index].Type))
+            { return default; }
             targets.Add(element);
         }
         return targets.MoveToImmutable();
