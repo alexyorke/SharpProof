@@ -107,7 +107,7 @@ internal sealed class PassiveCallableVcPlan
 
     internal ImmutableArray<VerificationQuery> CallPreconditionQueries(int ordinal)
     {
-        if (ordinal < 0 || ordinal >= CallPreconditionCount)
+        if (!IsValidCallPreconditionOrdinal(ordinal))
         { throw new ArgumentOutOfRangeException(nameof(ordinal)); }
         var occurrences = _callPreconditions.Where(clause => clause.Ordinal == ordinal).ToImmutableArray();
         if (occurrences.Length == 0)
@@ -137,7 +137,7 @@ internal sealed class PassiveCallableVcPlan
 
     internal OperationId? ReplayCallPrecondition(int ordinal, ImmutableDictionary<IrVarId, IrValue> inputs, CancellationToken cancellationToken)
     {
-        if (ordinal < 0 || ordinal >= CallPreconditionCount)
+        if (!IsValidCallPreconditionOrdinal(ordinal))
         { throw new ArgumentOutOfRangeException(nameof(ordinal)); }
         if (!CallableReplayValidator.EntryConstraintsHold(Factory, _candidate.EntryConstraints, inputs, cancellationToken))
         { return null; }
@@ -451,7 +451,7 @@ internal sealed class PassiveCallableVcPlan
             if (!observe(kind))
             { return null; }
         }
-        catch (Exception exception) when (exception is TypeInitializationException or OutOfMemoryException or System.Resources.MissingManifestResourceException)
+        catch (Exception exception) when (IsInitializationFailure(exception, includeMissingManifestResource: true))
         { return null; }
         return factory.CreateBooleanValue(false);
     }
@@ -492,7 +492,7 @@ internal sealed class PassiveCallableVcPlan
         ResourceLockObservation? observation;
         try
         { observation = observe(kind); }
-        catch (Exception exception) when (exception is TypeInitializationException or OutOfMemoryException or System.Resources.MissingManifestResourceException)
+        catch (Exception exception) when (IsInitializationFailure(exception, includeMissingManifestResource: true))
         { return null; }
         if (observation == null)
         { return null; }
@@ -514,7 +514,7 @@ internal sealed class PassiveCallableVcPlan
         { return false; }
         try
         { return observe(kind)?.Synchronization is { } synchronization && ReferenceEquals(receiver.Reference, synchronization); }
-        catch (Exception exception) when (exception is TypeInitializationException or OutOfMemoryException or System.Resources.MissingManifestResourceException)
+        catch (Exception exception) when (IsInitializationFailure(exception, includeMissingManifestResource: true))
         { return false; }
     }
 
@@ -561,7 +561,7 @@ internal sealed class PassiveCallableVcPlan
             if (!observe(kind))
             { return null; }
         }
-        catch (Exception exception) when (exception is TypeInitializationException or OutOfMemoryException or System.Resources.MissingManifestResourceException)
+        catch (Exception exception) when (IsInitializationFailure(exception, includeMissingManifestResource: true))
         { return null; }
         return factory.CreateBooleanValue(false);
     }
@@ -610,7 +610,7 @@ internal sealed class PassiveCallableVcPlan
             if (!observe(primitive))
             { return null; }
         }
-        catch (Exception exception) when (exception is TypeInitializationException or OutOfMemoryException)
+        catch (Exception exception) when (IsInitializationFailure(exception, includeMissingManifestResource: false))
         { return null; }
         return factory.CreateBooleanValue(false);
     }
@@ -650,7 +650,7 @@ internal sealed class PassiveCallableVcPlan
             if (!observe(primitive))
             { return null; }
         }
-        catch (Exception exception) when (exception is TypeInitializationException or OutOfMemoryException)
+        catch (Exception exception) when (IsInitializationFailure(exception, includeMissingManifestResource: false))
         { return null; }
         return factory.CreateBooleanValue(false);
     }
@@ -695,7 +695,7 @@ internal sealed class PassiveCallableVcPlan
         object? value;
         try
         { value = read(primitive); }
-        catch (Exception exception) when (exception is TypeInitializationException or OutOfMemoryException)
+        catch (Exception exception) when (IsInitializationFailure(exception, includeMissingManifestResource: false))
         { return null; }
         if (value == null)
         { return null; }
@@ -712,7 +712,7 @@ internal sealed class PassiveCallableVcPlan
         object? value;
         try
         { value = read(primitive); }
-        catch (Exception exception) when (exception is TypeInitializationException or OutOfMemoryException)
+        catch (Exception exception) when (IsInitializationFailure(exception, includeMissingManifestResource: false))
         { return null; }
         return value == null ? null : factory.CreateReferenceValue(term.Type, value);
     }
@@ -780,6 +780,17 @@ internal sealed class PassiveCallableVcPlan
     {
         ArgumentNullGuard.NotNull(outcome, nameof(outcome));
         return _candidate.Parameters.ToImmutableDictionary(parameter => parameter.Entry, parameter => ((parameter.Entry.IsDefault || parameter.Current.IsDefault || parameter.Old.IsDefault) ? throw new System.ArgumentException("Value must be initialized.", nameof(parameter)) : (outcome.Model.Assignments[parameter.Entry])));
+    }
+
+    private bool IsValidCallPreconditionOrdinal(int ordinal)
+    {
+        return ordinal >= 0 && ordinal < CallPreconditionCount;
+    }
+
+    private static bool IsInitializationFailure(Exception exception, bool includeMissingManifestResource)
+    {
+        return exception is TypeInitializationException or OutOfMemoryException ||
+            (includeMissingManifestResource && exception is System.Resources.MissingManifestResourceException);
     }
 
     private void RequireOrdinal(int ordinal)

@@ -422,9 +422,7 @@ internal sealed class PassiveCallableVcBuilder
                             if (arrayLength != null && allocation.InitialValues.IsEmpty &&
                                 _factory.GetTypeInfo(allocation.AllocatedType).ElementType is { } elementType)
                             {
-                                var elementInfo = _factory.GetTypeInfo(elementType);
-                                IrTerm? zero = elementInfo.Kind == IrTypeKind.Boolean ? _factory.Boolean(false)
-                                    : elementInfo.Kind == IrTypeKind.Integer ? _factory.Integer(elementType, 0L) : null;
+                                IrTerm? zero = ZeroValue(elementType);
                                 if (zero != null)
                                 {
                                     Spend(_heapStores.Count);
@@ -817,6 +815,10 @@ internal sealed class PassiveCallableVcBuilder
             consistent = false;
             return _factory.Boolean(false);
         }
+        bool StoreIsReachable(HeapStore store)
+        {
+            return (_blockAncestors[readAncestorsOffset + (store.BlockIndex >> 6)] & (1UL << (store.BlockIndex & 63))) != 0;
+        }
         IrTerm? Read(IrTerm original, Func<IrTerm, IrTerm> rewritten)
         {
             if (original is IrSequenceAccessTerm access)
@@ -844,7 +846,7 @@ internal sealed class PassiveCallableVcBuilder
             for (var storeIndex = 0; storeIndex < storeCount; storeIndex++)
             {
                 var store = _heapStores[storeIndex];
-                if ((_blockAncestors[readAncestorsOffset + (store.BlockIndex >> 6)] & (1UL << (store.BlockIndex & 63))) == 0)
+                if (!StoreIsReachable(store))
                 { continue; }
                 if (store.Target == null)
                 {
@@ -865,9 +867,7 @@ internal sealed class PassiveCallableVcBuilder
                 var stored = store.Value;
                 if (stored == null)
                 {
-                    var info = _factory.GetTypeInfo(original.Type);
-                    stored = info.Kind == IrTypeKind.Boolean ? _factory.Boolean(false)
-                        : info.Kind == IrTypeKind.Integer ? _factory.Integer(original.Type, 0L) : null;
+                    stored = ZeroValue(original.Type);
                     if (stored == null)
                     { continue; }
                 }
@@ -893,7 +893,7 @@ internal sealed class PassiveCallableVcBuilder
             for (var storeIndex = 0; storeIndex < storeCount; storeIndex++)
             {
                 var store = _heapStores[storeIndex];
-                if ((_blockAncestors[readAncestorsOffset + (store.BlockIndex >> 6)] & (1UL << (store.BlockIndex & 63))) == 0)
+                if (!StoreIsReachable(store))
                 { continue; }
                 if (store.Target == null)
                 {
@@ -999,6 +999,13 @@ internal sealed class PassiveCallableVcBuilder
             }
         }
         return anyWrite && _candidate.Ensures.Any(clause => HasStringObservation(clause.Value) || HasStringObservation(clause.Safe));
+    }
+
+    private IrTerm? ZeroValue(IrTypeId type)
+    {
+        var info = _factory.GetTypeInfo(type);
+        return info.Kind == IrTypeKind.Boolean ? _factory.Boolean(false)
+            : info.Kind == IrTypeKind.Integer ? _factory.Integer(type, 0L) : null;
     }
 
     private bool IsFieldStoreOnKnownClass(IrWriteInstruction write)

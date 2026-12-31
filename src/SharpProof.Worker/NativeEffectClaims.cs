@@ -2,6 +2,11 @@ namespace SharpProof.Worker;
 
 internal static class NativeEffectClaims
 {
+    internal static bool IsCleanProven(PassiveCallableCheckResult check)
+    {
+        return check.Outcome is ProvenOutcome && check.Reason == WorkerClaimReason.None;
+    }
+
     internal static bool IsNative(WorkerEffectContractKind kind)
     {
         return kind is WorkerEffectContractKind.DoesNotThrow or WorkerEffectContractKind.AllowedExceptions or
@@ -103,7 +108,7 @@ internal static class NativeEffectClaims
     internal static WorkerClaimResult Project(CompilerCallablePreparation target, string claimId, PassiveCallableCheckResult check)
     {
         System.ArgumentNullException.ThrowIfNull(claimId);
-        if (check.Outcome is ProvenOutcome && check.Reason == WorkerClaimReason.None)
+        if (IsCleanProven(check))
         {
             var record = CallableClaimResultAssembler.Create(target, claimId, WorkerClaimOutcome.Proven,
                 WorkerClaimReason.None, WorkerEffectEvidenceCertainty.CompleteMayEffectSummary, projectAssumptions: false);

@@ -25,7 +25,7 @@ internal sealed class NativeResourceLayoutBinding
         var hashes = candidates.Select(static reference => reference.Modules[0].Sha256)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var id = ResourceLayoutCatalog.AssumptionId(_target.Entry.CallableId, identities[0]);
-        if (hashes.Length != 1 || !_target.Entry.Assumptions.Any(assumption => assumption.Id == id && assumption.Kind == WorkerAssumptionKind.TrustedBoundary))
+        if (hashes.Length != 1 || !_target.Entry.Assumptions.Any(assumption => PassiveCallableArtifactAdapter.IsTrustedBoundaryAssumption(assumption, id)))
         { return null; }
         _bound = new()
         {
