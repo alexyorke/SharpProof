@@ -87,7 +87,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             CSharpOperationSemantics.StructAutoPropertyField(propertyTarget.Property) is { } backing &&
             (backing.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) ||
                 SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, backing.ContainingType) ||
-                TypeInitializationFree?.Invoke(backing.ContainingType) == true))
+                FieldInitializationFree(propertyTarget, backing.ContainingType)))
         {
             field = backing;
             instance = propertyTarget.Instance;
