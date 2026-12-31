@@ -31,6 +31,7 @@ jobs:
           - package-tests-msbuild
           - package-tests-layout
           - package-tests-other
+          - package-tests-other-b
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -198,7 +199,9 @@ jobs:
                   wait "$pack_attributes"
                   wait "$pack_verifier"
                   wait "$pack_package"
-                  # Keep the resource contract checks and publishing tests together in package-tests-other.
+                  # The other lane runs as two matrix lanes on separate runners, split by the
+                  # two disjoint halves below: MainPackageChecks/Publishes tests in
+                  # package-tests-other, and everything else in package-tests-other-b.
                   case "$LANE" in
                     package-tests-msbuild)
                       pkg_filter="FullyQualifiedName~WorkerMsBuildIntegrationTests"
@@ -207,7 +210,10 @@ jobs:
                       pkg_filter="FullyQualifiedName~PackageLayoutSmokeTests&FullyQualifiedName!~PackageLayoutSmokeTests.MainPackageChecks&FullyQualifiedName!~PackageLayoutSmokeTests.MainPackagePublishes"
                       ;;
                     package-tests-other)
-                      pkg_filter="FullyQualifiedName!~WorkerMsBuildIntegrationTests&(FullyQualifiedName!~PackageLayoutSmokeTests|FullyQualifiedName~PackageLayoutSmokeTests.MainPackageChecks|FullyQualifiedName~PackageLayoutSmokeTests.MainPackagePublishes)"
+                      pkg_filter="FullyQualifiedName~PackageLayoutSmokeTests.MainPackageChecks|FullyQualifiedName~PackageLayoutSmokeTests.MainPackagePublishes"
+                      ;;
+                    package-tests-other-b)
+                      pkg_filter="FullyQualifiedName!~WorkerMsBuildIntegrationTests&FullyQualifiedName!~PackageLayoutSmokeTests"
                       ;;
                   esac
                   SHARPPROOF_PACKAGE_SOURCE="$pkg_dir" \
