@@ -191,20 +191,24 @@ internal sealed partial class TotalLoweringContext
 
     private Dictionary<CollectionOriginKind, CollectionOriginState>? _collectionOrigins;
 
+    private CollectionOriginState? CollectionOriginStateOrNull(CollectionOriginKind kind)
+    {
+        return _collectionOrigins != null && _collectionOrigins.TryGetValue(kind, out var state) ? state : null;
+    }
+
     private CollectionOriginState GetOrCreateCollectionOriginState(CollectionOriginKind kind)
     {
         _collectionOrigins ??= [];
-        if (!_collectionOrigins.TryGetValue(kind, out var state))
-        {
-            state = new CollectionOriginState();
-            _collectionOrigins[kind] = state;
-        }
+        if (CollectionOriginStateOrNull(kind) is { } existing)
+        { return existing; }
+        var state = new CollectionOriginState();
+        _collectionOrigins[kind] = state;
         return state;
     }
 
     private bool IsTrackedCollection(IOperation operation, CollectionOriginKind kind)
     {
-        if (_collectionOrigins == null || !_collectionOrigins.TryGetValue(kind, out var state))
+        if (CollectionOriginStateOrNull(kind) is not { } state)
         { return false; }
         return Symbol(operation) is { } symbol && state.Symbols.Contains(symbol) ||
             operation is IFlowCaptureReferenceOperation capture && state.Captures.Contains(capture.Id);
@@ -256,9 +260,7 @@ internal sealed partial class TotalLoweringContext
         var identityOnly = kind != CollectionOriginKind.DefaultMap;
         var lists = kind == CollectionOriginKind.ExactSequence;
         var hashSetOrigins = kind == CollectionOriginKind.DefaultSetOrigin;
-        var existingTracked = _collectionOrigins != null && _collectionOrigins.TryGetValue(kind, out var existing)
-            ? existing.Symbols
-            : null;
+        var existingTracked = CollectionOriginStateOrNull(kind)?.Symbols;
         var bases = TrackingBases(graph);
         var hasBase = kind switch
         {

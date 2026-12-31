@@ -516,10 +516,10 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     edge.Semantics != ControlFlowBranchSemantics.Regular))
             { continue; }
 
-            var operation = FirstObservation(block, skipEntryGuards: true);
-            if (IsPrefixObservation(block, operation) || block == first && capturedEntry != null)
+            var (operation, isPrefix, candidate) = FirstCandidate(block, leading, capturedFirst: block == first && capturedEntry != null);
+            if (isPrefix)
             { ExtendPrefix(block); }
-            else if (operation != leading && GuardedCandidate(operation) is { } candidate)
+            else if (candidate != null)
             {
                 if (candidate is IFieldReferenceOperation fieldRead &&
                     CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(fieldRead.Field) &&
@@ -586,6 +586,15 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             { pending.Add(next); }
             if (block.ConditionalSuccessor?.Destination is { } branch)
             { pending.Add(branch); }
+        }
+
+        (IOperation? Observation, bool IsPrefix, IOperation? Candidate) FirstCandidate(
+            BasicBlock block, IOperation? excludedObservation = null, bool capturedFirst = false)
+        {
+            var operation = FirstObservation(block, skipEntryGuards: true);
+            var isPrefix = IsPrefixObservation(block, operation) || capturedFirst;
+            var candidate = isPrefix || operation == excludedObservation ? null : GuardedCandidate(operation);
+            return (operation, isPrefix, candidate);
         }
 
         bool IsPrefixObservation(BasicBlock block, IOperation? operation) =>
@@ -656,10 +665,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 if (!current.IsReachable || current.Predecessors.Length > 1 ||
                     !IsUnprotectedRegion(current.EnclosingRegion))
                 { return false; }
-                var observation = FirstObservation(current, skipEntryGuards: true);
-                if (!IsPrefixObservation(current, observation))
+                var (_, isPrefix, candidate) = FirstCandidate(current);
+                if (!isPrefix)
                 {
-                    var candidate = GuardedCandidate(observation);
                     if (candidate is IInvocationOperation
                         {
                             TargetMethod: { IsAsync: false, MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false,

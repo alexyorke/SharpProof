@@ -26,6 +26,8 @@ jobs:
           - core-rest-tests
           - worker-tests
           - worker-tests-b
+          - worker-tests-c
+          - worker-tests-d
           - gates-tests
           - fuzz-and-gates-tests
           - package-tests-msbuild
@@ -53,7 +55,7 @@ jobs:
           # A restore-keys hit is a prior image: load it to warm the layers, then
           # rebuild so the hashed Dockerfile/toolchain inputs are actually applied.
           if [ "${{ steps.docker-cache.outputs.cache-hit }}" != "true" ]; then
-            docker build -t sharpproof-ci .
+            docker build --target ci -t sharpproof-ci .
             docker save sharpproof-ci -o "${{ runner.temp }}/docker-image.tar"
           fi
       - name: Save test container image cache
@@ -95,9 +97,13 @@ jobs:
               snapshot_update="FullyQualifiedName~.CorpusSnapshotWorkflowTests.SnapshotUpdateReproducesTheReviewedCanonicalSnapshot"
               oracle_gates="FullyQualifiedName~.NativeEffectOracleGateTests.|FullyQualifiedName~.NativeEffectOracleSelectionTests."
               other_gates="FullyQualifiedName!~.CorpusSnapshotWorkflowTests.SnapshotUpdateReproducesTheReviewedCanonicalSnapshot&FullyQualifiedName!~.NativeEffectOracleGateTests.&FullyQualifiedName!~.NativeEffectOracleSelectionTests."
-              # Split Worker.Tests by test-class initial (A-M vs the rest) to balance the two lanes.
-              worker_a="FullyQualifiedName~.Test.A|FullyQualifiedName~.Test.B|FullyQualifiedName~.Test.C|FullyQualifiedName~.Test.D|FullyQualifiedName~.Test.E|FullyQualifiedName~.Test.F|FullyQualifiedName~.Test.G|FullyQualifiedName~.Test.H|FullyQualifiedName~.Test.I|FullyQualifiedName~.Test.J|FullyQualifiedName~.Test.K|FullyQualifiedName~.Test.L|FullyQualifiedName~.Test.M"
-              worker_b="FullyQualifiedName!~.Test.A&FullyQualifiedName!~.Test.B&FullyQualifiedName!~.Test.C&FullyQualifiedName!~.Test.D&FullyQualifiedName!~.Test.E&FullyQualifiedName!~.Test.F&FullyQualifiedName!~.Test.G&FullyQualifiedName!~.Test.H&FullyQualifiedName!~.Test.I&FullyQualifiedName!~.Test.J&FullyQualifiedName!~.Test.K&FullyQualifiedName!~.Test.L&FullyQualifiedName!~.Test.M"
+              # Split Worker.Tests into four lanes by test class, balanced by summed TRX durations
+              # (greedy longest-class-first over runs 52867764999 and 52867416423). The fourth lane
+              # is the complement of the first three, so classes added later land there.
+              worker_a="FullyQualifiedName~.NativeSpecifiedCallTests."
+              worker_b="FullyQualifiedName~.RecursiveRequiresDefaultWorkContractTests."
+              worker_c="FullyQualifiedName~.NativeResourceContractTests."
+              worker_d="FullyQualifiedName!~.NativeSpecifiedCallTests.&FullyQualifiedName!~.RecursiveRequiresDefaultWorkContractTests.&FullyQualifiedName!~.NativeResourceContractTests."
 
               run_tests() {
                 local project=$1
@@ -146,6 +152,14 @@ jobs:
                 worker-tests-b)
                   dotnet build src/SharpProof.Worker.Tests -c Release $build_flags
                   run_tests src/SharpProof.Worker.Tests --filter "$worker_b"
+                  ;;
+                worker-tests-c)
+                  dotnet build src/SharpProof.Worker.Tests -c Release $build_flags
+                  run_tests src/SharpProof.Worker.Tests --filter "$worker_c"
+                  ;;
+                worker-tests-d)
+                  dotnet build src/SharpProof.Worker.Tests -c Release $build_flags
+                  run_tests src/SharpProof.Worker.Tests --filter "$worker_d"
                   ;;
                 gates-tests)
                   run_gates "$other_gates"
