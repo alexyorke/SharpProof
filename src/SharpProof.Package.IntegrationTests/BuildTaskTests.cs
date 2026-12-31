@@ -18,6 +18,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Package.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class BuildTaskTests
 {
     [TestCase("SP0047", "https://github.com/alexyorke/SharpProof/blob/master/docs/diagnostic-examples.md#sp0047")]
