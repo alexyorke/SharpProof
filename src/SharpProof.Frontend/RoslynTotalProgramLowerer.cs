@@ -342,7 +342,16 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             Field: { IsStatic: false, IsReadOnly: true, RefKind: RefKind.None },
             Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true }
         } || guarded && assignment.Value is IArrayElementReferenceOperation element &&
-            IsEntryInput(element.ArrayReference) && element.Indices.All(static index => IsEntryInput(index));
+            IsEntryArrayElementRead(element);
+    }
+
+    // An array element read from an entry array with entry indices cannot
+    // trigger another type's initializer; callers that copy it into a local
+    // or consume it as a single observation hold an entry value afterwards.
+    private static bool IsEntryArrayElementRead(IArrayElementReferenceOperation element)
+    {
+        return IsEntryInput(element.ArrayReference) &&
+            element.Indices.All(static index => IsEntryInput(index));
     }
 
     // On the successful path a null guard only inspects arguments. The
@@ -465,22 +474,17 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         if (leading == null && !entryOnlyFallthrough)
         { return []; }
 
-        // A conditional access captures its receiver before testing it for null.
-        // Only this capture can stand in for an entry value on the call path.
-        CaptureId? receiver = leading is IFlowCaptureOperation { Value.Type.IsReferenceType: true } capture &&
-            first.Operations.Length == 1 && first.ConditionKind != ControlFlowConditionKind.None &&
-            first.BranchValue is IIsNullOperation { Operand: IFlowCaptureReferenceOperation test } &&
-            test.Id.Equals(capture.Id) && IsEntryInput(capture.Value) ? capture.Id : null;
         // An instance method can first copy an element of an entry array or a
         // readonly field of this into a local. Neither read can trigger the
         // callee type's initializer, so a later this/base call can still take it.
         var benignStore = !_context.Target.IsStatic && leading is ISimpleAssignmentOperation benign &&
             IsEntryStore(benign, guarded: true);
-        // A switch governing value is likewise captured from an entry input
-        // before any comparison can observe an initializer.
-        CaptureId? entryCapture = leading is IFlowCaptureOperation entry && IsEntryInput(entry.Value)
-            ? entry.Id : null;
-        var capturedEntry = receiver ?? entryCapture;
+
+        // A conditional-access receiver or switch governing value is captured
+        // from an entry input before any branch can observe an initializer.
+        // Only this capture can stand in for an entry value on the guarded path.
+        CaptureId? capturedEntry = leading is IFlowCaptureOperation capture && IsEntryInput(capture.Value)
+            ? capture.Id : null;
         // A switch discriminant is captured once before the case tests. Resolve
         // those references to their definitions so a test on an entry value is
         // recognized below even though the capture reference itself is not one.
@@ -642,7 +646,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 var observation = FirstObservation(current, skipEntryGuards: true);
                 if (observation != null && !IsEntryGuard(current, observation))
                 {
-                    var candidate = LeadingInitialization(observation, includeInstanceGetter: true, capturedReceiver: receiver);
+                    var candidate = LeadingInitialization(observation, includeInstanceGetter: true, capturedReceiver: capturedEntry);
                     if (candidate is IInvocationOperation
                         {
                             TargetMethod: { IsAsync: false, MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false,

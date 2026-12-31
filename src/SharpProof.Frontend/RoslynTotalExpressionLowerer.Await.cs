@@ -52,9 +52,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         if (!AllowOpaqueCalls || awaited.Type == null || !CSharpOperationSemantics.IsValueDomain(awaited.Type))
         { return null; }
-        var value = LowerBodyValue(awaited, block, depth + 1);
-        if (!value.Classification.IsExact)
-        { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
+        if (LowerAwaitedExactValue(operation, awaited, block, depth, out var value) is { } approximate)
+        { return approximate; }
         return EmitUnknownAwait(operation, value.Value,
             operation.Type.SpecialType == SpecialType.System_Void ? null : operation.Type, value.Continuation);
     }
@@ -70,10 +69,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
             } && CSharpOperationSemantics.IsBoundFrameworkType(reflectionMethod.ContainingType, "System.Reflection.MethodBase", _context.Compilation) &&
             reflectionMethod.GetDocumentationCommentId() == "M:System.Reflection.MethodBase.Invoke(System.Object,System.Object[])")
         {
-            var value = LowerBodyValue(invocation, block, depth + 1);
-            return value.Classification.IsExact
-                ? EmitUnknownAwait(operation, value.Value, operation.Type, value.Continuation)
-                : Approximate(operation, value.Continuation, value.Classification.Abstention);
+            if (LowerAwaitedExactValue(operation, invocation, block, depth, out var value) is { } approximate)
+            { return approximate; }
+            return EmitUnknownAwait(operation, value.Value, operation.Type, value.Continuation);
         }
         if (!AllowOpaqueCalls || _context.Target is not { MethodKind: MethodKind.Ordinary, IsStatic: false, ContainingType: { TypeKind: TypeKind.Class, IsGenericType: false } } ||
             _context.ThisValue() is not { } receiver || _context.Compilation is not { } compilation ||
@@ -107,8 +105,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 { return null; }
             }
         }
-        var dispatched = EmitUnknownRuntimeCall(call, input!, compilation.ObjectType, block, "dynamic-dispatch", receiver);
-        return EmitUnknownAwait(operation, dispatched.Value, null, dispatched.Continuation);
+        return EmitDynamicDispatchAwait(operation, call, input!, compilation, block, receiver);
     }
 
     private TotalBodyValue? LowerDynamicCommandAwait(IAwaitOperation operation, IrBlockId block, int depth)
@@ -150,8 +147,22 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 HasNoPreconditions?.Invoke(method, _context) != true)
             { return null; }
         }
-        var dispatched = EmitUnknownRuntimeCall(call, input!, compilation.ObjectType, block, "dynamic-dispatch");
+        return EmitDynamicDispatchAwait(operation, call, input!, compilation, block);
+    }
+
+    private TotalBodyValue EmitDynamicDispatchAwait(IAwaitOperation operation, IOperation call, IrTerm input,
+        Compilation compilation, IrBlockId block, IrTerm? receiver = null)
+    {
+        var dispatched = EmitUnknownRuntimeCall(call, input, compilation.ObjectType, block, "dynamic-dispatch", receiver);
         return EmitUnknownAwait(operation, dispatched.Value, null, dispatched.Continuation);
+    }
+
+    private TotalBodyValue? LowerAwaitedExactValue(IAwaitOperation operation, IOperation valueOperation, IrBlockId block, int depth, out TotalBodyValue value)
+    {
+        value = LowerBodyValue(valueOperation, block, depth + 1);
+        return value.Classification.IsExact
+            ? null
+            : Approximate(operation, value.Continuation, value.Classification.Abstention);
     }
 
     internal TotalBodyValue EmitUnknownAwait(IOperation operation, IrTerm awaited, ITypeSymbol? result, IrBlockId block)
@@ -213,9 +224,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 when TotalLoweringContext.IsTaskType(method.ContainingType) && method.ContainingType.Arity == 0 &&
                     TotalLoweringContext.IsTaskType(method.ReturnType) && operation.Type?.SpecialType != SpecialType.System_Void:
                 {
-                    var value = LowerBodyValue(call.Arguments[0].Value, block, depth + 1);
-                    if (!value.Classification.IsExact)
-                    { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
+                    if (LowerAwaitedExactValue(operation, call.Arguments[0].Value, block, depth, out var value) is { } approximate)
+                    { return approximate; }
                     if (method.ContainingType.Name == "Task")
                     {
                         var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
@@ -229,10 +239,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     constructor.ContainingType.Arity == 1 &&
                     SymbolEqualityComparer.Default.Equals(constructor.Parameters[0].Type, constructor.ContainingType.TypeArguments[0]):
                 {
-                    var value = LowerBodyValue(creation.Arguments[0].Value, block, depth + 1);
-                    return value.Classification.IsExact
-                        ? new(_context.BridgeValue(value.Value, _context.Type(operation.Type)), value.Continuation, FrontendSubsetClassification.Exact)
-                        : Approximate(operation, value.Continuation, value.Classification.Abstention);
+                    if (LowerAwaitedExactValue(operation, creation.Arguments[0].Value, block, depth, out var value) is { } approximate)
+                    { return approximate; }
+                    return new(_context.BridgeValue(value.Value, _context.Type(operation.Type)), value.Continuation, FrontendSubsetClassification.Exact);
                 }
             default:
                 return null;

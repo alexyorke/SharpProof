@@ -33,6 +33,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         return operation == LeadingInitialization || GuardedInitializations.Contains(operation);
     }
+
     internal IFieldSymbol? UnorderedInitializerReceiver { get; set; }
     private INamedTypeSymbol? _initializedAtEntry;
     internal INamedTypeSymbol? InitializedAtEntry
@@ -889,7 +890,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             TryReadInitializedField(initializedProperty, initializedBacking, block, depth) is { } propertyValue)
         { return propertyValue; }
         if (depth < 256 && !ShadowCallSkeleton &&
-            operation is IPropertyReferenceOperation { Property.IsStatic: true, Arguments.Length: 0 } volatileProperty &&
+            operation is IPropertyReferenceOperation { Arguments.Length: 0 } volatileProperty &&
             VolatileGetterField(volatileProperty) is { } volatileBacking &&
             VolatileFieldRead(volatileProperty, volatileBacking, block, depth) is { } volatileValue)
         { return volatileValue; }
@@ -2955,13 +2956,21 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 when CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(direct.Field) => direct.Field,
             IPropertyReferenceOperation { Arguments.IsEmpty: true } property
                 when CanReadInitializedProperty(property.Property) &&
-                    (property.Property.ContainingType.TypeKind == TypeKind.Struct ||
-                        property is { Property.ContainingType.TypeKind: TypeKind.Class, Parent: IArgumentOperation })
+                    property.Property.ContainingType.TypeKind is TypeKind.Struct or TypeKind.Class
                 => InitializedGetterField(property),
             _ => null
         };
         if (field != null)
         { PlanDeferredInitialization(read, field.ContainingType, observations, entry, valuePrefixHelper); }
+        else if (read is IPropertyReferenceOperation { Arguments.IsEmpty: true, Property.IsStatic: true } computed &&
+            CanReadInitializedProperty(computed.Property) &&
+            computed.Property.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct)
+        { PlanDeferredInitialization(read, computed.Property.ContainingType, observations, entry, valuePrefixHelper); }
+    }
+
+    internal bool IsConsumedDeferredInitialization(IOperation operation)
+    {
+        return _deferredRead is { } deferred && deferred.Read == operation && deferred.Observations.Count == 0 && _pendingConstructor == null;
     }
 
     internal void PlanDeferredInitialization(IOperation read, INamedTypeSymbol owner, HashSet<IOperation> observations, IrBlockId entry,
@@ -3016,13 +3025,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             : null;
     }
 
-    // A static property whose getter returns only a volatile field shares
-    // the volatile field read path, including its synchronization snapshot.
+    // A property whose getter returns only a volatile field shares the
+    // volatile field read path, including its synchronization snapshot.
+    // GetterField requires the returned field's static-ness to match the
+    // property's, and an auto-property backing field is never volatile.
     private IFieldSymbol? VolatileGetterField(IPropertyReferenceOperation property)
     {
         return BodyGetterField(property) == null
             ? CSharpOperationSemantics.GetterField(property.Property,
-                admits: static field => field.IsStatic && field.IsVolatile)
+                admits: static field => field.IsVolatile)
             : null;
     }
 
@@ -3394,7 +3405,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(field);
         }
         return CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, _context.Target.ContainingAssembly, simpleAssignment) &&
-            (TypeInitializationFree?.Invoke(field.ContainingType) == true || IsInitializedOwnType(field.ContainingType));
+            (TypeInitializationFree?.Invoke(field.ContainingType) == true || IsInitializedOwnType(field.ContainingType) ||
+                Calls?.HasNoNestedFieldInitialization(field.ContainingType) == true);
     }
 
     private bool MayWriteUnknownInitializedStatic(IFieldSymbol field, bool simpleAssignment = false)
