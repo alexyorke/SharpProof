@@ -2928,13 +2928,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             { local = receiver.Current; }
             else if (allowHeapStorage && operand is IFlowCaptureReferenceOperation capture && !capture.IsInitialization)
             {
-                if (_context.CapturedStorage(capture) is { } capturedStorage)
+                if (_context.CapturedHeapStorage(capture) is { } capturedStorage)
                 { local = capturedStorage; }
-                else if (_context.IsThisCapture(capture.Id) && _context.Receiver is { } capturedReceiver)
-                { local = capturedReceiver.Current; }
-                else if (capture.Type != null && _context.CapturedField(capture) == null &&
-                    _context.CapturedArrayElement(capture) == null && _context.CapturedProperty(capture) == null)
-                { local = _context.Capture(capture.Id, capture.Type); }
                 else
                 { return null; }
             }
