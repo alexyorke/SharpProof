@@ -1771,11 +1771,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { continue; }
             if (parameter.RefKind == RefKind.Out)
             { hasOutParameter = true; }
+            var refOrIn = parameter.RefKind is RefKind.Ref or RefKind.In;
+            var readOnlyParameter = parameter.RefKind.IsReadOnlyParameter();
             var admittedRef = parameter.RefKind == RefKind.Out ||
-                parameter.RefKind is RefKind.Ref or RefKind.In && !validatedReferences.IsDefault ||
-                parameter.RefKind.IsReadOnlyParameter() && arguments.Any(argument =>
+                refOrIn && !validatedReferences.IsDefault ||
+                readOnlyParameter && arguments.Any(argument =>
                     argument.Parameter?.Ordinal == parameter.Ordinal && argument.ArgumentKind == ArgumentKind.DefaultValue) ||
-                parameter.RefKind is RefKind.Ref or RefKind.In && CSharpOperationSemantics.IsInterpolatedStringHandler(parameter.Type) &&
+                refOrIn && CSharpOperationSemantics.IsInterpolatedStringHandler(parameter.Type) &&
                     parameter.Type.DeclaringSyntaxReferences.IsEmpty &&
                     arguments.Any(argument => argument.Parameter?.Ordinal == parameter.Ordinal &&
                         argument.Value is IFlowCaptureReferenceOperation) ||
@@ -1843,7 +1845,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 values[index] = CSharpOperationSemantics.DefaultValue(_factory, _context.Type(argument.Parameter.Type));
                 continue;
             }
-            if (argument.Parameter.RefKind is RefKind.Ref or RefKind.In or RefKind.RefReadOnlyParameter &&
+            if (IsRefOrReadOnlyParameter(argument.Parameter.RefKind) &&
                 FindOutputLocal(outputs, argument.Parameter.Ordinal) is { } variable)
             {
                 values[index] = _factory.Variable(variable);
@@ -2235,7 +2237,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             if (!TryMetadataReadOnlyExposure(operation.Operand, parameter, out exposure))
             { return null; }
         }
-        else if (parameter.RefKind != RefKind.None && !parameter.RefKind.IsReadOnlyParameter())
+        else if (IsWritableRefParameter(parameter.RefKind))
         { return null; }
         var lowered = LowerBodyValue(operation.Operand, block, depth + 1);
         if (!lowered.Classification.IsExact)
@@ -2565,7 +2567,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 continue;
             }
             if (!references.IsDefaultOrEmpty &&
-                argument.Parameter.RefKind is RefKind.Ref or RefKind.In or RefKind.RefReadOnlyParameter &&
+                IsRefOrReadOnlyParameter(argument.Parameter.RefKind) &&
                 FindOutputLocal(references, argument.Parameter.Ordinal) is { } variable)
             {
                 values[index] = _factory.Variable(variable);

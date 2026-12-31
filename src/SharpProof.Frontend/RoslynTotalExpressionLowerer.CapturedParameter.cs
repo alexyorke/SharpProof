@@ -29,6 +29,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
     internal static bool ReturnsByRefOrReadonly(IMethodSymbol method)
     { return method.ReturnsByRef || method.ReturnsByRefReadonly; }
 
+    // Pinned to Roslyn 4.14.0 (Directory.Packages.props): IMethodSymbol
+    // exposes ReturnsByRef/ReturnsByRefReadonly as a pair, and RefKind is
+    // None|Ref|Out|In|RefReadOnly|RefReadOnlyParameter. Read-only parameters
+    // are In|RefReadOnlyParameter (CSharpOperationSemantics.IsReadOnlyParameter),
+    // so the writable-ref predicate keeps its negation form rather than
+    // enumerating Ref|Out, which would flip the field-only RefReadOnly.
+    internal static bool IsRefOrReadOnlyParameter(RefKind kind)
+    { return kind == RefKind.Ref || kind.IsReadOnlyParameter(); }
+
+    internal static bool IsWritableRefParameter(RefKind kind)
+    { return kind != RefKind.None && !kind.IsReadOnlyParameter(); }
+
     // Shared value-use classification for reference-returning reads: a use
     // keeps its reference when an assignment, address, ref argument, ref
     // local declaration, or ref return would consume the location itself.
