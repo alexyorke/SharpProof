@@ -354,6 +354,13 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             element.Indices.All(static index => IsEntryInput(index));
     }
 
+    // A by-value argument passed through without conversion: the value the
+    // callee receives is exactly the value the caller evaluated.
+    private static bool IsIdentityByValueArgument(IArgumentOperation argument)
+    {
+        return argument.Parameter is { RefKind: RefKind.None } && argument.InConversion.IsIdentity;
+    }
+
     // On the successful path a null guard only inspects arguments. The
     // throw path cannot reach a later read. Recognize the body, not a name
     // or attribute, and still lower the original invocation and exception.
@@ -364,8 +371,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             method.MethodKind != MethodKind.Ordinary || method.IsAsync || method.IsExtern ||
             call.Arguments.Length != method.Parameters.Length ||
             CSharpOperationSemantics.HasSynchronizedEntry(method) ||
-            call.Arguments.Any(static argument => argument.Parameter?.RefKind != RefKind.None ||
-                !argument.InConversion.IsIdentity || !IsEntryInput(argument.Value)))
+            call.Arguments.Any(static argument => !IsIdentityByValueArgument(argument) ||
+                !IsEntryInput(argument.Value)))
         { return false; }
         if (TryMatchBclGuard(method, compilation) == BclGuardKind.ThrowIfNull)
         { return IsReferenceGuardArgument(call); }
@@ -509,10 +516,10 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     edge.Semantics != ControlFlowBranchSemantics.Regular))
             { continue; }
 
-            var (operation, candidate) = FirstCandidate(block, capturedEntry);
-            if (operation == null || IsEntryGuard(block, operation) || block == first && capturedEntry != null)
+            var (operation, isPrefix, candidate) = FirstCandidate(block, leading, capturedFirst: block == first && capturedEntry != null);
+            if (isPrefix)
             { ExtendPrefix(block); }
-            else if (operation != leading && candidate != null)
+            else if (candidate != null)
             {
                 if (candidate is IFieldReferenceOperation fieldRead &&
                     CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(fieldRead.Field) &&
@@ -581,13 +588,20 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             { pending.Add(branch); }
         }
 
-        (IOperation? Observation, IOperation? Candidate) FirstCandidate(BasicBlock block, CaptureId? capturedReceiver)
+        (IOperation? Observation, bool IsPrefix, IOperation? Candidate) FirstCandidate(
+            BasicBlock block, IOperation? excludedObservation = null, bool capturedFirst = false)
         {
-            var observation = FirstObservation(block, skipEntryGuards: true);
-            return (observation, observation == null || IsEntryGuard(block, observation)
-                ? null
-                : LeadingInitialization(observation, includeInstanceGetter: true, capturedReceiver: capturedReceiver));
+            var operation = FirstObservation(block, skipEntryGuards: true);
+            var isPrefix = IsPrefixObservation(block, operation) || capturedFirst;
+            var candidate = isPrefix || operation == excludedObservation ? null : GuardedCandidate(operation);
+            return (operation, isPrefix, candidate);
         }
+
+        bool IsPrefixObservation(BasicBlock block, IOperation? operation) =>
+            operation == null || IsEntryGuard(block, operation);
+
+        IOperation? GuardedCandidate(IOperation? operation) =>
+            LeadingInitialization(operation, includeInstanceGetter: true, capturedReceiver: capturedEntry);
 
         bool IsEntryGuard(BasicBlock block, IOperation operation)
         {
@@ -651,8 +665,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 if (!current.IsReachable || current.Predecessors.Length > 1 ||
                     !IsUnprotectedRegion(current.EnclosingRegion))
                 { return false; }
-                var (observation, candidate) = FirstCandidate(current, capturedEntry);
-                if (observation != null && !IsEntryGuard(current, observation))
+                var (_, isPrefix, candidate) = FirstCandidate(current);
+                if (!isPrefix)
                 {
                     if (candidate is IInvocationOperation
                         {
@@ -724,7 +738,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 TargetMethod: { IsStatic: true, MethodKind: MethodKind.Ordinary, IsAsync: false, IsExtern: false }
             } own || _emission?.IsElided(own) != false ||
             !SymbolEqualityComparer.Default.Equals(own.TargetMethod.ContainingType, _context.Target.ContainingType) ||
-            !own.Arguments.All(argument => argument.Parameter?.RefKind == RefKind.None && argument.InConversion.IsIdentity &&
+            !own.Arguments.All(argument => IsIdentityByValueArgument(argument) &&
                 (IsEntryInput(argument.Value) || argument.Value is IPropertyReferenceOperation
                 {
                     Property: { Name: "Value", ContainingType.OriginalDefinition.SpecialType: SpecialType.System_Nullable_T },
@@ -1068,16 +1082,22 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         return OwnStorageKind.None;
     }
 
-    // The storage operation at the head of a struct field chain: steps
-    // through field references whose owner is a struct value.
-    private static IOperation StructFieldChainRoot(IOperation value, bool requirePlainField)
+    // The storage operation at the head of a field chain: steps through
+    // field references the caller's predicate admits. Each caller keeps
+    // its own per-field guards (owner kind included) as the predicate;
+    // the walk itself is shared.
+    private static IOperation StructFieldChainRoot(IOperation value, Func<IFieldReferenceOperation, bool> canStep)
     {
         var root = value;
         while (root is IFieldReferenceOperation { Field.IsStatic: false, Instance: { } owner } reference &&
-            (!requirePlainField || reference.Field.RefKind == RefKind.None) &&
-            owner.Type?.TypeKind == TypeKind.Struct)
+            canStep(reference))
         { root = owner; }
         return root;
+    }
+
+    private static bool HasStructOwner(IFieldReferenceOperation reference)
+    {
+        return reference.Instance?.Type?.TypeKind == TypeKind.Struct;
     }
 
     private static bool IsLeadingBeforeFieldInitRefOperator(IOperation operation)
@@ -1194,7 +1214,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     return argument.Value;
                 }
                 if (IsEntryInput(argument.Value) ||
-                    argument.InConversion.IsIdentity && IsStableReceiverProperty(argument.Value))
+                    IsIdentityByValueArgument(argument) && IsStableReceiverProperty(argument.Value))
                 { continue; }
                 return argument.Value;
             }
@@ -1613,6 +1633,18 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { _calls?.Leave(_context.Target); }
     }
 
+    // Shared by the root and region expression-lowerer constructions: a
+    // null session is never type-initialization-free, and the storage
+    // initializer is taken only in frames that admit it.
+    private bool IsTypeInitializationFree(INamedTypeSymbol type)
+    { return _calls?.HasNoTypeInitialization(type) == true; }
+
+    private IMethodSymbol? TakeUnknownStaticInitializer(INamedTypeSymbol type)
+    {
+        return _context.AdmitsStorageInitializer
+            ? _calls?.TryTakeStorageInitializer(type) : _calls?.TryTakeUnknownInitializer(type);
+    }
+
     private void LowerCore(ControlFlowGraph graph, Func<IrBlockId, SourceCallFrame>? createFrame = null)
     {
         _cancellationToken.ThrowIfCancellationRequested();
@@ -1776,9 +1808,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             AwaitedSourceCall = InlineAwaitedSourceCall,
             SourceOperator = InlineSourceOperator,
             SourceConvertedOperator = InlineSourceConvertedOperator,
-            TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
-            UnknownStaticInitializer = type => _context.AdmitsStorageInitializer
-                ? _calls?.TryTakeStorageInitializer(type) : _calls?.TryTakeUnknownInitializer(type),
+            TypeInitializationFree = IsTypeInitializationFree,
+            UnknownStaticInitializer = TakeUnknownStaticInitializer,
             LeadingInitialization = _context.Target.IsAsync ? null : LeadingInitialization(leading),
             GuardedInitializations = GuardedInitializations(graph, leading),
             AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,

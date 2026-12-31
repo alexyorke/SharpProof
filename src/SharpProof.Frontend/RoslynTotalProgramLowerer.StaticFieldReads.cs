@@ -138,8 +138,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                         TargetMethod: { IsStatic: false, ContainingType: { TypeKind: TypeKind.Struct, IsRefLikeType: false } owner },
                         Instance: IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
                             ILocalReferenceOperation { Local.RefKind: RefKind.None }
-                    } structCall && _emission?.IsInvocationElided(structCall) == false &&
-                    _context.Compilation is { } compilation && ReadsStaticStorage(structCall, compilation))
+                    } structCall && IsDeferredEstablishingCall(structCall))
                 { _expressions.PlanDeferredInitialization(structCall, owner, observations, entry); }
                 else if (read is IInvocationOperation { TargetMethod: { } targetMethod } establishingCall &&
                     // A beforefieldinit initializer may run before a heap-field
@@ -147,15 +146,23 @@ internal sealed partial class RoslynTotalProgramLowerer
                     // inputs may precede the deferred initializer here.
                     observations.All(static observation => observation is IArrayElementReferenceOperation) &&
                     establishingCall.Parent is ISimpleAssignmentOperation { IsRef: false, Target: IDiscardOperation } &&
-                    (establishingCall.Instance == null ||
-                        establishingCall.Instance is IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
-                            ILocalReferenceOperation { Local.RefKind: RefKind.None }) &&
-                    _emission?.IsInvocationElided(establishingCall) == false &&
-                    _context.Compilation is { } establishingCompilation && ReadsStaticStorage(establishingCall, establishingCompilation))
+                    IsDeferredEstablishingCall(establishingCall))
                 { _expressions.PlanDeferredInitialization(establishingCall, targetMethod.ContainingType, observations, entry); }
             }
             break;
         }
+    }
+
+    // Shared admission for a call that establishes its owner's initialization
+    // for later calls: a non-elided call on an entry receiver (or static)
+    // whose body reads the owner's static storage.
+    private bool IsDeferredEstablishingCall(IInvocationOperation call)
+    {
+        return (call.Instance == null ||
+                call.Instance is IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
+                    ILocalReferenceOperation { Local.RefKind: RefKind.None }) &&
+            _emission?.IsInvocationElided(call) == false &&
+            _context.Compilation is { } compilation && ReadsStaticStorage(call, compilation);
     }
 
     private IInvocationOperation? _valuePrefixHelper;

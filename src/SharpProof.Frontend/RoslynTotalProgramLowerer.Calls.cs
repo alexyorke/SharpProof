@@ -61,7 +61,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (TotalSourceCallSession.IsEmptyParamsArray(argument))
             {
                 if (_calls?.PrepareEmptyParamsArray(argument) is not { } prepared ||
-                    prepared.Model.Apply([]) is not { Classification.IsExact: true, Throws.IsEmpty: true } empty)
+                    !TotalSourceCallSession.IsExactWithNoThrows(prepared.Model, out var empty))
                 { return new(value, block, FrontendSubsetClassification.Abstain(FrontendAbstention.UnsupportedInvocationShape)); }
                 _expressions.RecordScalarEffects(argument, prepared.Method, prepared.Model, [], block);
                 arguments[argument.Parameter!.Ordinal] = empty.Value;
@@ -1082,34 +1082,34 @@ internal sealed partial class RoslynTotalProgramLowerer
     // initializer (for example framework statics) keep the allocation refused.
     private bool HasLeadingStaticArgument(IOperation value)
     {
-        foreach (var operation in value.DescendantsAndSelf())
-        {
-            SpendRegion();
-            if (!_expressions.IsLeadingInitialization(operation) && !_expressions.IsDeferredInitialization(operation))
-            { continue; }
-            if (operation is IFieldReferenceOperation { Field.IsStatic: true } field &&
-                (_calls?.CanTakeLeadingInitializer(field.Field.ContainingType) == true ||
-                 _calls?.MayRunUnknownInitializer(field.Field.ContainingType) == true) ||
-                operation is IPropertyReferenceOperation { Property.IsStatic: true } property &&
-                _calls?.CanTakeLeadingInitializer(property.Property.ContainingType) == true ||
-                operation is IInvocationOperation { TargetMethod.IsStatic: true } call &&
-                _calls?.MayRunLeadingCallInitializer(call.TargetMethod.ContainingType) == true)
-            { return true; }
-        }
-        return false;
+        return HasLeadingStaticAccessIn(value, includeDeferred: true, owner: null);
     }
 
     private bool HasLeadingStaticReadOf(IOperation value, INamedTypeSymbol owner)
     {
+        return HasLeadingStaticAccessIn(value, includeDeferred: false, owner);
+    }
+
+    private bool HasLeadingStaticAccessIn(IOperation value, bool includeDeferred, INamedTypeSymbol? owner)
+    {
         foreach (var operation in value.DescendantsAndSelf())
         {
             SpendRegion();
-            if (!_expressions.IsLeadingInitialization(operation))
+            if (!_expressions.IsLeadingInitialization(operation) &&
+                !(includeDeferred && _expressions.IsDeferredInitialization(operation)))
             { continue; }
             if (operation is IFieldReferenceOperation { Field.IsStatic: true } field &&
-                SymbolEqualityComparer.Default.Equals(field.Field.ContainingType, owner) ||
+                (owner == null
+                    ? _calls?.CanTakeLeadingInitializer(field.Field.ContainingType) == true ||
+                      _calls?.MayRunUnknownInitializer(field.Field.ContainingType) == true
+                    : SymbolEqualityComparer.Default.Equals(field.Field.ContainingType, owner)) ||
                 operation is IPropertyReferenceOperation { Property.IsStatic: true } property &&
-                SymbolEqualityComparer.Default.Equals(property.Property.ContainingType, owner))
+                (owner == null
+                    ? _calls?.CanTakeLeadingInitializer(property.Property.ContainingType) == true
+                    : SymbolEqualityComparer.Default.Equals(property.Property.ContainingType, owner)) ||
+                owner == null &&
+                operation is IInvocationOperation { TargetMethod.IsStatic: true } call &&
+                _calls?.MayRunLeadingCallInitializer(call.TargetMethod.ContainingType) == true)
             { return true; }
         }
         return false;
@@ -2083,7 +2083,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (TotalSourceCallSession.IsEmptyParamsArray(argument))
             {
                 if (_calls.PrepareEmptyParamsArray(argument, _context) is not { } prepared ||
-                    prepared.Model.Apply([]) is not { Classification.IsExact: true, Throws.IsEmpty: true } empty)
+                    !TotalSourceCallSession.IsExactWithNoThrows(prepared.Model, out var empty))
                 { return new(marker, block, FrontendSubsetClassification.Abstain(FrontendAbstention.UnsupportedInvocationShape)); }
                 _expressions.RecordScalarEffects(argument, prepared.Method, prepared.Model, [], block);
                 argumentBuffer[parameter.Ordinal] = empty.Value;
@@ -2746,14 +2746,10 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private IrVarId? ModeledFieldStorage(IFieldReferenceOperation field)
     {
-        IOperation root = field;
-        while (root is IFieldReferenceOperation
-            {
-                Field: { IsStatic: false, IsReadOnly: false, RefKind: RefKind.None } component,
-                Instance: { } owner
-            } && (CSharpOperationSemantics.IsMutableModeledStruct(component.ContainingType) ||
-                IsUnmodeledStructComponent(component)))
-        { root = owner; }
+        var root = StructFieldChainRoot(field, static reference =>
+            reference.Field is { IsReadOnly: false, RefKind: RefKind.None } component &&
+            (CSharpOperationSemantics.IsMutableModeledStruct(component.ContainingType) ||
+                IsUnmodeledStructComponent(component)));
         if (root is IInstanceReferenceOperation && (_context.Target.IsReadOnly || _context.Target.MethodKind == MethodKind.Constructor))
         { return null; }
         return root is ILocalReferenceOperation or IParameterReferenceOperation or IInstanceReferenceOperation
@@ -2876,7 +2872,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                     requiresUnexpanded = true;
                     if (argument.Value is IFieldReferenceOperation { Field.IsStatic: false } fieldInput)
                     {
-                        var root = StructFieldChainRoot(fieldInput, requirePlainField: false);
+                        var root = StructFieldChainRoot(fieldInput, static reference => HasStructOwner(reference));
                         if (_expressions.TryStructStorage(root, out var structStorage))
                         { (mutatedStorage ??= []).Add(structStorage); }
                     }
@@ -3072,7 +3068,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             method.ContainingType.IsReadOnly || method.IsReadOnly ||
             _expressions.IsCopiedStructReceiver(instance))
         { return null; }
-        var root = StructFieldChainRoot(instance, requirePlainField: true);
+        var root = StructFieldChainRoot(instance,
+            static reference => reference.Field.RefKind == RefKind.None && HasStructOwner(reference));
         if (_context.CapturedRefStructReceiver(root) is { } parameter)
         { return _context.Variable(parameter); }
         if (_expressions.TryStructStorage(root, out var storage))
@@ -3103,7 +3100,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         var mutating = !method.IsAsync && CSharpOperationSemantics.IsMutableModeledStruct(method.ContainingType) && !method.IsReadOnly;
         if (!mutating || _expressions.IsCopiedStructReceiver(instance))
         { return true; }
-        var root = StructFieldChainRoot(instance, requirePlainField: true);
+        var root = StructFieldChainRoot(instance,
+            static reference => reference.Field.RefKind == RefKind.None && HasStructOwner(reference));
         mutatedReceiver = OpaqueStructStorage(root);
         return mutatedReceiver != null || root is IFieldReferenceOperation { Field.RefKind: RefKind.None } or
             IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol } ||
