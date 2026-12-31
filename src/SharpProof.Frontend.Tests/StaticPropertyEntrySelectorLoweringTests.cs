@@ -95,16 +95,26 @@ public sealed class StaticPropertyEntrySelectorLoweringTests
     }
 
     // Heap receivers and user getters can observe initializer effects, so
-    // selecting on them must stay refused.
+    // they cannot be entry-value selectors on the guarded selector route
+    // above (which pins the selector value from entry). As condition
+    // observations of the deferred-initialization planner they are
+    // admitted instead: the observation is consumed with the optional
+    // may-run-before branch, so the initializer may havoc the receiver
+    // before the read, exactly as for the straight-line prefix forms
+    // (`var v = h.Flag; return v ? Cache<int>.Value : 0;`). The
+    // initializer is therefore unchecked on the property path and its
+    // effects are incomplete, matching the selector-route admissions.
     [TestCase("int Target(Holder h) => h.Flag ? Cache<int>.Value : 0;", TestName = "ClassReceiverField")]
     [TestCase("int Target(EvilPair p) => p.Evil ? Cache<int>.Value : 0;", TestName = "UserGetterOnStructParameter")]
     [TestCase("int Target(char[] text) => text[0] == 'a' ? Cache<int>.Value : 0;", TestName = "MutableArrayElement")]
-    public void HeapSelectorsStayRefused(string members)
+    public void HeapConditionObservationsLowerExactly(string members)
     {
         ArgumentNullException.ThrowIfNull(members);
         using var subject = TypedProgramSubject.Create(members, Types, admitsUnknownCalls: true);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
 
-        Assert.That(lowered.IsExact, Is.False, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+        Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
     }
 }
