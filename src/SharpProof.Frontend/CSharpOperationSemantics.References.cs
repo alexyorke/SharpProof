@@ -272,22 +272,23 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsStringEqualsCall(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return method.IsStatic && method.Name == "Equals" &&
-            method.ReturnType.SpecialType == SpecialType.System_Boolean &&
-            method.ContainingType.SpecialType == SpecialType.System_String &&
-            method.Parameters.Length == 2 &&
-            method.Parameters.All(static parameter => parameter.RefKind == RefKind.None &&
-                parameter.Type.SpecialType == SpecialType.System_String);
+        return IsStringEqualsShape(method, isStatic: true, parameterCount: 2);
     }
 
     internal static bool IsStringInstanceEqualsCall(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return !method.IsStatic && method.Name == "Equals" &&
+        return IsStringEqualsShape(method, isStatic: false, parameterCount: 1);
+    }
+
+    private static bool IsStringEqualsShape(IMethodSymbol method, bool isStatic, int parameterCount)
+    {
+        return method.IsStatic == isStatic && method.Name == "Equals" &&
             method.ReturnType.SpecialType == SpecialType.System_Boolean &&
             method.ContainingType.SpecialType == SpecialType.System_String &&
-            method.Parameters.Length == 1 && method.Parameters[0].RefKind == RefKind.None &&
-            method.Parameters[0].Type.SpecialType == SpecialType.System_String;
+            method.Parameters.Length == parameterCount &&
+            method.Parameters.All(static parameter => parameter.RefKind == RefKind.None &&
+                parameter.Type.SpecialType == SpecialType.System_String);
     }
 
     internal static TotalScalarRule StringInstanceEquals(IrFactory factory, IrTerm receiver, IrTerm argument)
