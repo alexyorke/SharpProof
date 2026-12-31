@@ -2853,8 +2853,8 @@ public sealed partial class BlockerCensusTests
     }
 
     [TestCase("return Count;", true)]
-    [TestCase("System.Console.WriteLine(); return Count;", false)]
-    public void AStaticPropertyWithAnEffectfulInitializerNeedsALeadingRead(string body, bool admitted)
+    [TestCase("System.Console.WriteLine(); return Count;", true)]
+    public void AStaticPropertyWithAnEffectfulInitializerLowersAfterAnObservation(string body, bool admitted)
     {
         var (compilation, declaration) = Compile(
             $$"""

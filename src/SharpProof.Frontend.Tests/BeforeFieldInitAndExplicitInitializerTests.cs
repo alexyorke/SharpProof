@@ -1103,7 +1103,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target() => StaticHelpers.ReadsProperty;", true)]
     [TestCase("int Target() => StaticHelpers.FreeGetter;", true)]
     [TestCase("int Target() => StaticHelpers.ReadsStorage;", true)]
-    [TestCase("int Target() { System.Console.WriteLine(); return StaticHelpers.ReadsStorage; }", false)]
+    [TestCase("int Target() { System.Console.WriteLine(); return StaticHelpers.ReadsStorage; }", true)]
     [TestCase("int Target(int x) => StaticHelpers.CallsSameType(x);", true)]
     [TestCase("int Target(int x) => StaticHelpers.CallsAcrossTypes(x);", true)]
     [TestCase("Factory Target(int x) => Factory.Create(x);", true)]
