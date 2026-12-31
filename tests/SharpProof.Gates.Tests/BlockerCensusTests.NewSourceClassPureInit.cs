@@ -18,6 +18,9 @@ public sealed partial class BlockerCensusTests
     [TestCase("public class C { static readonly int Seed = System.Console.Read(); public bool B = true; public C() { } } public static class X { public static object M(bool f) => f ? new C() : null; }")]
     [TestCase("public class C { static readonly int Seed = System.Console.Read(); public int F = 5; public int G = -3; public C() { } } public static class X { public static object M(bool f) => f ? new C() : null; }")]
     [TestCase("public class C { static readonly int Seed = System.Console.Read(); public int F = 5; } public static class X { public static object M(bool f) => f ? new C() : null; }")]
+    [TestCase("public class C<T> { static readonly int Seed = System.Console.Read(); public int F = 5; public C() { } } public static class X { public static object M(bool f) => f ? new C<int>() : null; }")]
+    [TestCase("public class C { static readonly int Seed = System.Console.Read(); public int F = 5; public C() { } } public static class X { public static object M(bool f) => f ? new C() { F = 6 } : null; }")]
+    [TestCase("public class C { static readonly int Seed = System.Console.Read(); public int F = 5; public C() { } } public static class X { public static object M(bool f) { C c = new(); return f ? c : null; } }")]
     public void PureInstanceInitializersDoNotBlockPlainAllocations(string source)
     {
         var (compilation, declaration) = Compile(source);

@@ -433,11 +433,8 @@ internal static partial class CSharpOperationSemantics
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
         return TypeDeclarations(type, cancellationToken)
-            .Any(static declaration => HasInstanceMemberInitializer(declaration.Members));
+            .Any(static declaration => ClassifyMemberInitializers(declaration.Members).AnyInstance);
     }
-
-    private static bool HasInstanceMemberInitializer(SyntaxList<Microsoft.CodeAnalysis.CSharp.Syntax.MemberDeclarationSyntax> members)
-    { return ClassifyMemberInitializers(members).AnyInstance; }
 
     // One walk classifies member initializers for every admission question:
     // whether any instance initializer exists, whether any instance
@@ -515,11 +512,8 @@ internal static partial class CSharpOperationSemantics
     private static bool HasStaticFieldOrPropertyInitializer(INamedTypeSymbol type, CancellationToken cancellationToken)
     {
         return TypeDeclarations(type, cancellationToken)
-            .Any(static declaration => HasStaticFieldOrPropertyInitializer(declaration.Members));
+            .Any(static declaration => ClassifyMemberInitializers(declaration.Members).AnyStatic);
     }
-
-    private static bool HasStaticFieldOrPropertyInitializer(SyntaxList<Microsoft.CodeAnalysis.CSharp.Syntax.MemberDeclarationSyntax> members)
-    { return ClassifyMemberInitializers(members).AnyStatic; }
 
     private static bool IsPureInitializerExpression(Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax expression)
     {
@@ -540,18 +534,18 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsUserDefinedRecordCopyConstructor(IMethodSymbol constructor)
     {
         constructor = RepositoryParameterGuard.NotNull(constructor, nameof(constructor));
-        return !constructor.IsImplicitlyDeclared && IsRecordCopyConstructor(constructor);
+        return IsRecordCopyConstructor(constructor, synthesized: false);
     }
 
     internal static bool IsSynthesizedRecordCopyConstructor(IMethodSymbol constructor)
     {
         constructor = RepositoryParameterGuard.NotNull(constructor, nameof(constructor));
-        return constructor.IsImplicitlyDeclared && IsRecordCopyConstructor(constructor);
+        return IsRecordCopyConstructor(constructor, synthesized: true);
     }
 
-    private static bool IsRecordCopyConstructor(IMethodSymbol constructor)
+    private static bool IsRecordCopyConstructor(IMethodSymbol constructor, bool synthesized)
     {
-        return constructor.OriginalDefinition is
+        return constructor.IsImplicitlyDeclared == synthesized && constructor.OriginalDefinition is
         {
             MethodKind: MethodKind.Constructor, IsStatic: false,
             ContainingType: { IsRecord: true, TypeKind: TypeKind.Class } recordType,
@@ -614,11 +608,13 @@ internal static partial class CSharpOperationSemantics
         bool? pureInitializerShape = null;
         foreach (var reference in type.DeclaringSyntaxReferences)
         {
-            if (reference.GetSyntax(cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration ||
-                IsPrimaryConstructorDeclaration(declaration) && !positional && !recordCopy)
+            if (reference.GetSyntax(cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration)
+            { return false; }
+            var isPrimaryConstructor = IsPrimaryConstructorDeclaration(declaration);
+            if (isPrimaryConstructor && !positional && !recordCopy)
             { return false; }
             var (anyInitializer, anyNonPureInitializer, _) = ClassifyMemberInitializers(declaration.Members);
-            if (IsPrimaryConstructorDeclaration(declaration) && !recordCopy && anyInitializer ||
+            if (isPrimaryConstructor && !recordCopy && anyInitializer ||
                 !includeInitializers && ((pureInitializerShape ??= IsPureInitializerAllowanceShape(type, cancellationToken))
                     ? anyNonPureInitializer
                     : anyInitializer))
@@ -822,15 +818,26 @@ internal static partial class CSharpOperationSemantics
             });
     }
 
+    // Shared by the opaque struct creation gates: the type is in the
+    // opaque domain without being Nullable<T>. The parameter gate below
+    // is shared by the opaque struct and string creation gates.
+    private static bool IsOpaqueNonNullableDomain(ITypeSymbol type)
+    { return IsOpaqueDomain(type) && type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T; }
+
+    private static bool HasOpaqueValueParameters(IMethodSymbol constructor)
+    {
+        return constructor.Parameters.All(static parameter => parameter.RefKind == RefKind.None &&
+            IsValueDomain(parameter.Type) && !IsPointerType(parameter.Type));
+    }
+
     internal static bool IsOpaqueStructCreation(IObjectCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         return creation is { Type: { IsValueType: true, TypeKind: TypeKind.Struct } type, Constructor: { } constructor } &&
             (!type.IsRefLikeType || IsInterpolatedStringHandler(type) ||
-                constructor.Parameters.All(static parameter => parameter.RefKind == RefKind.None &&
-                    IsValueDomain(parameter.Type) && !IsPointerType(parameter.Type))) &&
-            constructor.DeclaringSyntaxReferences.IsEmpty && type.DeclaringSyntaxReferences.IsEmpty && IsOpaqueDomain(type) &&
-            type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
+                HasOpaqueValueParameters(constructor)) &&
+            constructor.DeclaringSyntaxReferences.IsEmpty && type.DeclaringSyntaxReferences.IsEmpty &&
+            IsOpaqueNonNullableDomain(type);
     }
 
     internal static bool IsImplicitDefaultStructCreation(IObjectCreationOperation creation)
@@ -842,8 +849,7 @@ internal static partial class CSharpOperationSemantics
             Constructor.IsImplicitlyDeclared: true,
             Arguments.IsEmpty: true
         } && creation.Initializer is not { Initializers.IsEmpty: false } &&
-            IsOpaqueDomain(type) && !IsModeledStruct(type) &&
-            type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
+            IsOpaqueNonNullableDomain(type) && !IsModeledStruct(type);
     }
 
     internal static bool IsOpaqueStringCreation(IObjectCreationOperation creation)
@@ -854,16 +860,14 @@ internal static partial class CSharpOperationSemantics
             Type.SpecialType: SpecialType.System_String,
             Initializer: null,
             Constructor: { DeclaringSyntaxReferences.IsEmpty: true } constructor
-        } && constructor.Parameters.All(static parameter => parameter.RefKind == RefKind.None &&
-            IsValueDomain(parameter.Type) && !IsPointerType(parameter.Type));
+        } && HasOpaqueValueParameters(constructor);
     }
 
     internal static bool IsTargetTypedStructCreation(IConversionOperation conversion)
     {
         conversion = RepositoryParameterGuard.NotNull(conversion, nameof(conversion));
         return conversion is { OperatorMethod: null, Operand: IObjectCreationOperation { Type: { IsValueType: true, TypeKind: TypeKind.Struct } type } } &&
-            IsOpaqueDomain(type) && !IsModeledStruct(type) &&
-            type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T &&
+            IsOpaqueNonNullableDomain(type) && !IsModeledStruct(type) &&
             IsTargetTypedCreation(conversion);
     }
 
@@ -891,8 +895,7 @@ internal static partial class CSharpOperationSemantics
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
         return type is { IsValueType: true, IsRefLikeType: false, TypeKind: TypeKind.Struct } &&
-            !type.DeclaringSyntaxReferences.IsEmpty && IsOpaqueDomain(type) && !IsModeledStruct(type) &&
-            type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
+            !type.DeclaringSyntaxReferences.IsEmpty && IsOpaqueNonNullableDomain(type) && !IsModeledStruct(type);
     }
 
     internal static bool IsExplicitDelegateCreation(IDelegateCreationOperation creation)
