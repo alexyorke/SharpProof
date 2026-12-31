@@ -41,7 +41,15 @@ internal sealed class ResourceForkJoinPlan
             : declaration.Body == null && declaration.ExpressionBody is { } arrow ? model.GetOperation(arrow.Expression, cancellationToken) : null;
         if (method.IsAsync)
         {
-            if (method.GetAttributes().Any(static attribute => attribute.AttributeClass?.Name == "AsyncMethodBuilderAttribute"))
+            if (method.GetAttributes().Any(static attribute => attribute.AttributeClass is
+            {
+                MetadataName: "AsyncMethodBuilderAttribute", ContainingType: null,
+                ContainingNamespace:
+                {
+                    Name: "CompilerServices",
+                    ContainingNamespace: { Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+                }
+            }))
             { return null; }
             result = declaration.Body is { Statements.Count: 1 } asyncBody && asyncBody.Statements[0] is ExpressionStatementSyntax expression
                 ? model.GetOperation(expression.Expression, cancellationToken) : result;

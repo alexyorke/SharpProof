@@ -605,7 +605,16 @@ internal sealed partial class TotalLoweringContext
 
     internal bool AdmitsDynamicCommand => Target is
     {
-        IsAsync: true, MethodKind: MethodKind.Ordinary, ReturnType: INamedTypeSymbol { Name: "Task", Arity: 0 } task
+        IsAsync: true, MethodKind: MethodKind.Ordinary,
+        ReturnType: INamedTypeSymbol
+        {
+            Name: "Task", Arity: 0, ContainingType: null,
+            ContainingNamespace:
+            {
+                Name: "Tasks",
+                ContainingNamespace: { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+            }
+        } task
     } && IsTaskType(task);
 
     internal bool AdmitsOutParameters { get; set; }

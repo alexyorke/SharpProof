@@ -145,7 +145,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
             } hat => (hat.Operand, true),
             IConversionOperation
             {
-                OperatorMethod: { Name: "op_Implicit", ContainingType: { Name: "Index", ContainingNamespace.Name: "System" } },
+                OperatorMethod:
+                {
+                    Name: "op_Implicit",
+                    ContainingType:
+                    {
+                        MetadataName: "Index", ContainingType: null,
+                        ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
+                    }
+                },
                 Operand.Type.SpecialType: SpecialType.System_Int32
             } converted => (converted.Operand, false),
             _ => null

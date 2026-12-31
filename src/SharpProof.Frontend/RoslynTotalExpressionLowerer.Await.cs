@@ -98,7 +98,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     {
                         MethodKind: MethodKind.Ordinary, IsVirtual: false, IsOverride: false, IsAbstract: false,
                         IsGenericMethod: false, DeclaringSyntaxReferences.IsEmpty: false, Parameters.Length: 1,
-                        ReturnType: INamedTypeSymbol { Name: "Task", Arity: 0 } task
+                        ReturnType: INamedTypeSymbol
+                        {
+                            Name: "Task", Arity: 0, ContainingType: null,
+                            ContainingNamespace:
+                            {
+                                Name: "Tasks",
+                                ContainingNamespace: { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+                            }
+                        } task
                     } method || !TotalLoweringContext.IsTaskType(task) ||
                     method.Parameters[0] is not { RefKind: RefKind.None, IsParams: false, Type.IsReferenceType: true } ||
                     HasNoPreconditions?.Invoke(method, _context) != true)
@@ -139,7 +147,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 {
                     IsStatic: true, IsExtern: false, MethodKind: MethodKind.Ordinary,
                     DeclaringSyntaxReferences.Length: 1, Parameters.Length: 1,
-                    ReturnType: INamedTypeSymbol { Name: "Task" } task
+                    ReturnType: INamedTypeSymbol
+                    {
+                        Name: "Task", ContainingType: null,
+                        ContainingNamespace:
+                        {
+                            Name: "Tasks",
+                            ContainingNamespace: { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+                        }
+                    } task
                 } method || !TotalLoweringContext.IsTaskType(task) ||
                 method.Parameters[0] is not { RefKind: RefKind.None, IsParams: false, Type.IsReferenceType: true } ||
                 method.IsGenericMethod && (method.Arity != 1 || task.Arity != 1 ||
@@ -214,10 +230,37 @@ internal sealed partial class RoslynTotalExpressionLowerer
             case IPropertyReferenceOperation { Property: { Name: "CompletedTask", IsStatic: true } property, Instance: null }
                 when TotalLoweringContext.IsTaskType(property.ContainingType) && operation.Type?.SpecialType == SpecialType.System_Void:
                 return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact);
-            case IDefaultValueOperation { Type: INamedTypeSymbol { Name: "ValueTask", Arity: 0 } defaultValueTask }
+            case IDefaultValueOperation
+            {
+                Type: INamedTypeSymbol
+                {
+                    Name: "ValueTask", Arity: 0, ContainingType: null,
+                    ContainingNamespace:
+                    {
+                        Name: "Tasks",
+                        ContainingNamespace: { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+                    }
+                } defaultValueTask
+            }
                 when TotalLoweringContext.IsTaskType(defaultValueTask) && operation.Type?.SpecialType == SpecialType.System_Void:
                 return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact);
-            case IObjectCreationOperation { Constructor: { Parameters.Length: 0, ContainingType: { Name: "ValueTask", Arity: 0 } emptyValueTask }, Arguments.Length: 0, Initializer: null }
+            case IObjectCreationOperation
+            {
+                Constructor:
+                {
+                    Parameters.Length: 0,
+                    ContainingType: INamedTypeSymbol
+                    {
+                        Name: "ValueTask", Arity: 0, ContainingType: null,
+                        ContainingNamespace:
+                        {
+                            Name: "Tasks",
+                            ContainingNamespace: { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+                        }
+                    } emptyValueTask
+                },
+                Arguments.Length: 0, Initializer: null
+            }
                 when TotalLoweringContext.IsTaskType(emptyValueTask) && operation.Type?.SpecialType == SpecialType.System_Void:
                 return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact);
             case IInvocationOperation { TargetMethod: { Name: "FromResult", IsStatic: true, Parameters.Length: 1 } method, Arguments.Length: 1 } call
@@ -226,7 +269,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 {
                     if (LowerAwaitedExactValue(operation, call.Arguments[0].Value, block, depth, out var value) is { } approximate)
                     { return approximate; }
-                    if (method.ContainingType.Name == "Task")
+                    if (method.ContainingType is INamedTypeSymbol
+                        {
+                            Name: "Task", ContainingType: null,
+                            ContainingNamespace:
+                            {
+                                Name: "Tasks",
+                                ContainingNamespace: { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+                            }
+                        })
                     {
                         var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
                             IrOpaqueCallSite.MemberName(FromResultMember), _factory.BooleanType, true);
@@ -235,7 +286,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     return new(_context.BridgeValue(value.Value, _context.Type(operation.Type)), value.Continuation, FrontendSubsetClassification.Exact);
                 }
             case IObjectCreationOperation { Constructor: { Parameters.Length: 1 } constructor, Arguments.Length: 1, Initializer: null } creation
-                when TotalLoweringContext.IsTaskType(constructor.ContainingType) && constructor.ContainingType.Name == "ValueTask" &&
+                when TotalLoweringContext.IsTaskType(constructor.ContainingType) &&
+                    constructor.ContainingType is INamedTypeSymbol
+                    {
+                        Name: "ValueTask", ContainingType: null,
+                        ContainingNamespace:
+                        {
+                            Name: "Tasks",
+                            ContainingNamespace: { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+                        }
+                    } &&
                     constructor.ContainingType.Arity == 1 &&
                     SymbolEqualityComparer.Default.Equals(constructor.Parameters[0].Type, constructor.ContainingType.TypeArguments[0]):
                 {
