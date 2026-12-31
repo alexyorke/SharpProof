@@ -823,9 +823,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                 constructor.ContainingType.TypeKind == TypeKind.Class && _calls != null &&
                 !_calls.HasNoTypeInitialization(constructor.ContainingType))
             {
-                if (_calls.MayRunUnknownInitializer(constructor.ContainingType))
-                { _calls.TryTakeUnknownInitializer(constructor.ContainingType); }
-                else if (!_calls.MarkUncheckedBeforeFieldInit(constructor.ContainingType))
+                if (_calls.TryTakeUnknownInitializer(constructor.ContainingType) == null &&
+                    !_calls.MarkUncheckedBeforeFieldInit(constructor.ContainingType))
                 { return null; }
                 return _expressions.EmitOpaqueCall(invocation, constructor, [], block, null, IrOpaqueCallEffects.All);
             }
@@ -1766,9 +1765,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (!sameType && method.ContainingType.TypeKind is not (TypeKind.Interface or TypeKind.Delegate) &&
                 !_calls!.HasNoTypeInitialization(method.ContainingType))
             {
-                if (!_calls.MayRunUnknownInitializer(method.ContainingType))
+                if (_calls.TryTakeUnknownInitializer(method.ContainingType) == null)
                 { return null; }
-                _calls.TryTakeUnknownInitializer(method.ContainingType);
             }
             return _expressions.LowerDispatchedReferenceCall((IInvocationOperation)invocation, references ?? readOnly!.Value, block, depth,
                 allowReferenceReturn: projectReferenceReturn);
@@ -1948,7 +1946,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         (RoslynTotalProgramLowerer Lowerer, FrontendProgramLoweringResult Result, IrInstructionMap Copy)? trial = null;
         if (!expansionFailed && graph != null &&
-            (writeBack == null || _calls.UnknownInitializerCalls || _calls.Root?.MethodKind == MethodKind.AnonymousFunction) &&
+            (writeBack == null || _calls.UnknownInitializerCalls || _calls.IsAnonymousRoot) &&
             _expressions.AllowOpaqueCalls && !(externalFilterSearch && awaited) && !detachedSuspends)
         {
             var canMemoizeUnlowerable = !callee.HasCallerSpecialization &&
@@ -3105,7 +3103,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             mutatedReceiver = UnmodeledMutatedReceiverStorage(method, instance);
             return true;
         }
-        var lambdaAllowed = _calls?.Root?.MethodKind == MethodKind.AnonymousFunction && !method.ContainingType.IsRefLikeType;
+        var lambdaAllowed = _calls is { IsAnonymousRoot: true } && !method.ContainingType.IsRefLikeType;
         if (method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet) ||
             _calls is not { UnknownInitializerCalls: true } && !lambdaAllowed)
         { return false; }
