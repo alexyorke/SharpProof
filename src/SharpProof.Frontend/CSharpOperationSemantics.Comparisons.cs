@@ -108,10 +108,14 @@ internal static partial class CSharpOperationSemantics
 
     private static bool IsFrameworkCollectionMember(IMethodSymbol method)
     {
-        if (!method.DeclaringSyntaxReferences.IsEmpty)
-        { return false; }
-        var identity = method.ContainingAssembly.Identity;
-        foreach (var known in s_frameworkAssemblies)
+        return method.DeclaringSyntaxReferences.IsEmpty &&
+            MatchesKnownFrameworkAssembly(method.ContainingAssembly.Identity, s_frameworkAssemblies);
+    }
+
+    private static bool MatchesKnownFrameworkAssembly(
+        AssemblyIdentity identity, (string Name, byte[] Token)[] knownAssemblies)
+    {
+        foreach (var known in knownAssemblies)
         {
             if (identity.Name == known.Name && identity.PublicKeyToken.SequenceEqual(known.Token))
             { return true; }

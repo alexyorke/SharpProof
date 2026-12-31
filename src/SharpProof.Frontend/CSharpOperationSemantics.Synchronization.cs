@@ -32,13 +32,15 @@ internal static partial class CSharpOperationSemantics
                 invocation.Arguments[1].Value is ILocalReferenceOperation);
     }
 
+    private static readonly (string Name, byte[] Token)[] s_frameworkMonitorAssemblies =
+    [
+        ("System.Private.CoreLib", CoreLibToken), ("mscorlib", EcmaToken),
+        ("System.Threading", MicrosoftToken), ("netstandard", NetStandardToken)
+    ];
+
     private static bool IsFrameworkMonitorAssembly(AssemblyIdentity identity)
     {
-        return new (string Name, byte[] Token)[]
-        {
-            ("System.Private.CoreLib", CoreLibToken), ("mscorlib", EcmaToken),
-            ("System.Threading", MicrosoftToken), ("netstandard", NetStandardToken)
-        }.Any(known => identity.Name == known.Name && identity.PublicKeyToken.SequenceEqual(known.Token));
+        return MatchesKnownFrameworkAssembly(identity, s_frameworkMonitorAssemblies);
     }
 
     internal static bool IsFrameworkInterlocked(ITypeSymbol? type, Compilation? compilation)

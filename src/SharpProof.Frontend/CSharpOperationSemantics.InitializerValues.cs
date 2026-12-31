@@ -312,11 +312,8 @@ internal static partial class CSharpOperationSemantics
 
     private static bool IsBoundRegex(ITypeSymbol? type, Compilation? compilation)
     {
-        return type is INamedTypeSymbol named &&
-            compilation?.GetTypeByMetadataName("System.Text.RegularExpressions.Regex") is { DeclaringSyntaxReferences.IsEmpty: true } bound &&
-            SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, bound) &&
-            (IsFrameworkSymbol(bound) || bound.ContainingAssembly.Identity is { Name: "System.Text.RegularExpressions" } identity &&
-                identity.PublicKeyToken.SequenceEqual(MicrosoftToken));
+        return IsBoundType(type, "System.Text.RegularExpressions.Regex", compilation,
+            static bound => IsFrameworkSymbolOrMicrosoftAssembly(bound, "System.Text.RegularExpressions"));
     }
 
     private static bool IsAcceptedMatchTimeout(IOperation value, Compilation? compilation)
@@ -408,8 +405,23 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsBoundFrameworkType(ITypeSymbol? type, string metadataName, Compilation? compilation)
     {
         metadataName = RepositoryParameterGuard.NotNull(metadataName, nameof(metadataName));
-        return type is INamedTypeSymbol named && compilation?.GetTypeByMetadataName(metadataName) is { } bound &&
-            SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, bound) && IsFrameworkSymbol(bound);
+        return IsBoundType(type, metadataName, compilation, static bound => IsFrameworkSymbol(bound));
+    }
+
+    private static bool IsBoundType(ITypeSymbol? type, string metadataName, Compilation? compilation,
+        Func<INamedTypeSymbol, bool> isBoundFrameworkType)
+    {
+        return type is INamedTypeSymbol named &&
+            compilation?.GetTypeByMetadataName(metadataName) is { DeclaringSyntaxReferences.IsEmpty: true } bound &&
+            SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, bound) &&
+            isBoundFrameworkType(bound);
+    }
+
+    private static bool IsFrameworkSymbolOrMicrosoftAssembly(INamedTypeSymbol bound, string assemblyName)
+    {
+        return IsFrameworkSymbol(bound) ||
+            bound.ContainingAssembly.Identity is { Name: var name } identity &&
+                name == assemblyName && identity.PublicKeyToken.SequenceEqual(MicrosoftToken);
     }
 
     private static string MetadataFullName(INamedTypeSymbol type)

@@ -137,15 +137,14 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsBoundImmutableType(ITypeSymbol? type, string metadataName, Compilation? compilation)
     {
         metadataName = RepositoryParameterGuard.NotNull(metadataName, nameof(metadataName));
-        return type is INamedTypeSymbol named &&
-            compilation?.GetTypeByMetadataName(metadataName) is { DeclaringSyntaxReferences.IsEmpty: true } bound &&
-            SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, bound) &&
+        return IsBoundType(type, metadataName, compilation, static bound =>
             bound.ContainingAssembly.Identity is { Name: "System.Collections.Immutable" } identity &&
-            identity.PublicKeyToken.SequenceEqual(MicrosoftToken);
+            identity.PublicKeyToken.SequenceEqual(MicrosoftToken));
     }
 
     private static bool IsBoundReadOnlyWrapper(INamedTypeSymbol type, ITypeSymbol source, Compilation? compilation)
     {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
         var metadataName = type.MetadataName switch
         {
             "ReadOnlyDictionary`2" when IsFrameworkGenericInterface(source, "IDictionary`2", 2) =>
@@ -155,10 +154,8 @@ internal static partial class CSharpOperationSemantics
             _ => null
         };
         return metadataName != null &&
-            compilation?.GetTypeByMetadataName(metadataName) is { DeclaringSyntaxReferences.IsEmpty: true } bound &&
-            SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, bound) &&
-            (IsFrameworkSymbol(bound) || bound.ContainingAssembly.Identity is { Name: "System.ObjectModel" } identity &&
-                identity.PublicKeyToken.SequenceEqual(MicrosoftToken));
+            IsBoundType(type, metadataName, compilation,
+                static bound => IsFrameworkSymbolOrMicrosoftAssembly(bound, "System.ObjectModel"));
     }
 
     internal static bool IsCallbackFreeStringSetExpression(ICollectionExpressionOperation collection)
