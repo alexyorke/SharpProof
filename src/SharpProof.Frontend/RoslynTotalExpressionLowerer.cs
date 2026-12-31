@@ -3008,8 +3008,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private IFieldSymbol? InitializedGetterField(IPropertyReferenceOperation property)
     {
+        return BodyFreeGetterField(property, CSharpOperationSemantics.IsStaticFieldReadAfterInitialization);
+    }
+
+    private IFieldSymbol? BodyFreeGetterField(IPropertyReferenceOperation property, Func<IFieldSymbol, bool> admits)
+    {
         return BodyGetterField(property) == null
-            ? CSharpOperationSemantics.GetterField(property.Property, admits: CSharpOperationSemantics.IsStaticFieldReadAfterInitialization)
+            ? CSharpOperationSemantics.GetterField(property.Property, admits: admits)
             : null;
     }
 
@@ -3019,9 +3024,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // auto-property backing field is one, shares that admission.
     private IFieldSymbol? ThreadStaticGetterField(IPropertyReferenceOperation property)
     {
-        return BodyGetterField(property) == null && AllowOpaqueCalls && IsValueUse(property)
-            ? CSharpOperationSemantics.GetterField(property.Property,
-                admits: field => CSharpOperationSemantics.IsThreadStaticValueRead(field, _context.Target.ContainingAssembly))
+        return AllowOpaqueCalls && IsValueUse(property)
+            ? BodyFreeGetterField(property,
+                field => CSharpOperationSemantics.IsThreadStaticValueRead(field, _context.Target.ContainingAssembly))
             : null;
     }
 
@@ -3031,10 +3036,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // property's, and an auto-property backing field is never volatile.
     private IFieldSymbol? VolatileGetterField(IPropertyReferenceOperation property)
     {
-        return BodyGetterField(property) == null
-            ? CSharpOperationSemantics.GetterField(property.Property,
-                admits: static field => field.IsVolatile)
-            : null;
+        return BodyFreeGetterField(property, static field => field.IsVolatile);
     }
 
     private static bool CanReadInitializedProperty(IPropertySymbol property)
