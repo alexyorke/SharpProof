@@ -386,7 +386,15 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             AdmitsReferenceParameters = true,
             AdmitsAsync = subject.Context.Target.IsAsync,
         };
-        var lowered = RoslynProgramLowering.LowerCandidate(
+        var lowered = LowerWithTaggedPreconditions(subject, context);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    // Callees tagged by name or parameter carry a precondition; every other callee is prepared as is.
+    private static FrontendProgramLoweringResult LowerWithTaggedPreconditions(TypedProgramSubject subject, TotalLoweringContext context)
+    {
+        return RoslynProgramLowering.LowerCandidate(
             subject.Graph,
             context,
             static callee =>
@@ -404,8 +412,6 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             TestContext.CurrentContext.CancellationToken,
             opaqueCalls: true
         );
-
-        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
     [TestCase("int Target(Reader a, Reader b) => a.Read() + b.ReadMore(1);", true)]
@@ -492,10 +498,23 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target(int first, int second) { if (((int?)first).HasValue) return Local(((int?)second).Value); return Lookup.Read(); }", false)]
     [TestCase("int Target(int x) { int? copy = x; if (((int?)copy).HasValue) return Local(((int?)copy).Value); return Lookup.Read(); }", false)]
     [TestCase("int Target(int? first, int? second) { if ((first).HasValue) return Local((second).Value); return Lookup.Read(); }", false)]
-    [TestCase("int Target(int? value) { int? copy = value; if ((copy).HasValue) return Local((copy).Value); return Lookup.Read(); }", false)]
+    [TestCase("int Target(int? value) { int? copy = value; if ((copy).HasValue) return Local((copy).Value); return Lookup.Read(); }", true)]
     [TestCase("int Target(int? value) { if (value.HasValue) _ = Lookup.Read(); return Lookup.Read(); }", false)]
     [TestCase("int Target(int? value) { try { return value.HasValue ? 0 : Lookup.Read(); } catch { return 0; } }", true)]
     [TestCase("int Target(int? value, int[] data) => value.HasValue ? 0 : Lookup.With(data[0]);", false)]
+    // A local assigned exactly once from the by-value nullable parameter
+    // carries that entry input: its HasValue guard covers the initializer
+    // like the parameter's own. A reassignment or a computed sibling
+    // argument keeps the refusal.
+    [TestCase("int Target(int? value) { var v = value; if (v.HasValue) return Local(v.Value); return Lookup.Read(); }", true)]
+    [TestCase("int Target(int? value) { var v = value; if (v.HasValue) return Local(value.Value); return Lookup.Read(); }", true)]
+    [TestCase("int Target(int? value) { var v = value; if (v.HasValue) return LocalNullable(v); return Lookup.Read(); }", true)]
+    [TestCase("int Target(int? value) { var v = value; if (((int?)v).HasValue) return Local(((int?)v).Value); return Lookup.Read(); }", true)]
+    [TestCase("int Target(int? value, int? other) { var v = value; if (v.HasValue) return Local(other.Value); return Lookup.Read(); }", false)]
+    [TestCase("int Target(int? value) { var v = value; value = null; if (v.HasValue) return Local(value.Value); return Lookup.Read(); }", false)]
+    [TestCase("int Target(int? value) { var v = value; Clear(ref v); if (v.HasValue) return Local(value.Value); return Lookup.Read(); }", false)]
+    [TestCase("int Target(int? value) { var v = value; v = 0; if (v.HasValue) return Local(v.Value); return Lookup.Read(); }", false)]
+    [TestCase("int Target(int? value) { var v = value; if (v.HasValue) return Local(v.Value + 1); return Lookup.Read(); }", false)]
     public void StaticCallsAfterNullableGuardsRetainInitializerEffects(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -514,7 +533,8 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             """;
 
         using var subject = TypedProgramSubject.Create(
-            member + " static int Local(int x) => x; static int Local(System.DateTime x) => 1;",
+            member + " static int Local(int x) => x; static int Local(System.DateTime x) => 1;" +
+                " static int LocalNullable(int? x) => x ?? 0; static void Clear(ref int? x) => x = 0;",
             declarations, admitsUnknownCalls: true);
         var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
 
@@ -1182,24 +1202,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         {
             using var subject = TypedProgramSubject.Create($"object Target() => {expression};", declarations);
             var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsUnknownInitializerCalls = permit };
-            var lowered = RoslynProgramLowering.LowerCandidate(
-                subject.Graph,
-                context,
-                static callee =>
-                {
-                    if (callee.Target.Parameters.Any(static parameter => parameter.Name == "requiresTag"))
-                    {
-                        callee.SourceCallPreconditions =
-                        [
-                            new(callee.Factory.Boolean(true), callee.Factory.Boolean(true), callee.Factory.CreateOperation("requires")),
-                        ];
-                    }
-                    return true;
-                },
-                null,
-                TestContext.CurrentContext.CancellationToken,
-                opaqueCalls: true
-            );
+            var lowered = LowerWithTaggedPreconditions(subject, context);
             Assert.That(lowered.IsExact, Is.EqualTo(permit && admitted), lowered.Classification.Abstention.ToString());
             if (lowered.IsExact)
             {
@@ -1496,24 +1499,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             AdmitsReferenceParameters = true,
             AdmitsAsync = subject.Context.Target.IsAsync,
         };
-        var lowered = RoslynProgramLowering.LowerCandidate(
-            subject.Graph,
-            context,
-            static callee =>
-            {
-                if (callee.Target.Name == "Positive" || callee.Target.Parameters.Any(static p => p.Name == "requiresTag"))
-                {
-                    callee.SourceCallPreconditions =
-                    [
-                        new(callee.Factory.Boolean(true), callee.Factory.Boolean(true), callee.Factory.CreateOperation("requires")),
-                    ];
-                }
-                return true;
-            },
-            null,
-            TestContext.CurrentContext.CancellationToken,
-            opaqueCalls: true
-        );
+        var lowered = LowerWithTaggedPreconditions(subject, context);
 
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
@@ -1534,24 +1520,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
 
         using var subject = TypedProgramSubject.Create(member, SharedDeclarations);
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsUnknownInitializerCalls = false };
-        var lowered = RoslynProgramLowering.LowerCandidate(
-            subject.Graph,
-            context,
-            static callee =>
-            {
-                if (callee.Target.Name == "Positive" || callee.Target.Parameters.Any(static p => p.Name == "requiresTag"))
-                {
-                    callee.SourceCallPreconditions =
-                    [
-                        new(callee.Factory.Boolean(true), callee.Factory.Boolean(true), callee.Factory.CreateOperation("requires")),
-                    ];
-                }
-                return true;
-            },
-            null,
-            TestContext.CurrentContext.CancellationToken,
-            opaqueCalls: true
-        );
+        var lowered = LowerWithTaggedPreconditions(subject, context);
 
         Assert.That(lowered.IsExact, Is.False);
     }
@@ -1803,24 +1772,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             AdmitsUnknownInitializerCalls = true,
             AdmitsAsync = subject.Context.Target.IsAsync,
         };
-        var lowered = RoslynProgramLowering.LowerCandidate(
-            subject.Graph,
-            context,
-            static callee =>
-            {
-                if (callee.Target.Name == "Positive" || callee.Target.Parameters.Any(static p => p.Name == "requiresTag"))
-                {
-                    callee.SourceCallPreconditions =
-                    [
-                        new(callee.Factory.Boolean(true), callee.Factory.Boolean(true), callee.Factory.CreateOperation("requires")),
-                    ];
-                }
-                return true;
-            },
-            null,
-            TestContext.CurrentContext.CancellationToken,
-            opaqueCalls: true
-        );
+        var lowered = LowerWithTaggedPreconditions(subject, context);
 
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
