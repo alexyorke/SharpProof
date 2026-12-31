@@ -984,8 +984,18 @@ internal sealed partial class RoslynTotalProgramLowerer
         for (var current = type; ;)
         {
             SpendRegion();
-            if (levels.Count >= 16 || _calls == null || !_calls.HasNoTypeInitialization(current) ||
-                current.InstanceConstructors.FirstOrDefault(static candidate => candidate.IsImplicitlyDeclared && candidate.Parameters.IsEmpty) is not { } implicitConstructor ||
+            var implicitConstructor = current.InstanceConstructors.FirstOrDefault(static candidate => candidate.IsImplicitlyDeclared && candidate.Parameters.IsEmpty);
+            var hasNoTypeInitialization = _calls != null && _calls.HasNoTypeInitialization(current);
+            // A level whose statics need an (unchecked) initializer still
+            // admits the chain when its implicit constructor can run without
+            // static access; the allocation alone triggers no initializer.
+            // Only for allocation chains: a chained implicit base call keeps
+            // its opaque boundary at the caller.
+            var uncheckedLevel = allocate != null && !hasNoTypeInitialization && _calls != null && implicitConstructor != null &&
+                _calls.CanConstructWithoutStaticAccess(implicitConstructor) &&
+                _calls.MarkUncheckedBeforeFieldInit(current);
+            if (levels.Count >= 16 || _calls == null || implicitConstructor == null ||
+                !hasNoTypeInitialization && !uncheckedLevel ||
                 !TryConstructionInitializers(implicitConstructor, out var initializers, allowMetadataBase: allowMetadataBase) ||
                 !CSharpOperationSemantics.TryImplicitBaseConstructor(current, _cancellationToken, out var next, allowMetadataBase: allowMetadataBase))
             { return null; }
