@@ -1027,11 +1027,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     private static bool IsInitializedOnly(IFieldSymbol field)
     {
         return field is { IsStatic: true, IsConst: false, IsReadOnly: true, IsVolatile: false } &&
-            !field.GetAttributes().Any(static attribute => attribute.AttributeClass is
-            {
-                Name: "ThreadStaticAttribute",
-                ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
-            });
+            !CSharpOperationSemantics.HasThreadStaticAttribute(field);
     }
 
     private bool Store(IOperation target, object? value, Frame frame)

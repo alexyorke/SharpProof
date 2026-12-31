@@ -839,15 +839,8 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsInterpolatedStringHandler(ITypeSymbol? type)
     {
         return type is INamedTypeSymbol { TypeKind: TypeKind.Struct } named &&
-            named.GetAttributes().Any(static attribute => attribute.AttributeClass is
-            {
-                MetadataName: "InterpolatedStringHandlerAttribute",
-                ContainingNamespace:
-                {
-                    Name: "CompilerServices",
-                    ContainingNamespace: { Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
-                }
-            });
+            named.GetAttributes().Any(static attribute => attribute.AttributeClass is { MetadataName: "InterpolatedStringHandlerAttribute" } handler &&
+                MetadataTypeName.IsNamespace(handler.ContainingNamespace, "System.Runtime.CompilerServices"));
     }
 
     internal static bool IsOpaqueStructCreation(IObjectCreationOperation creation)

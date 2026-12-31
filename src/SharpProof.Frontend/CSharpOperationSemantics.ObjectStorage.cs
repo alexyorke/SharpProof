@@ -14,17 +14,7 @@ internal static partial class CSharpOperationSemantics
         foreach (var attribute in type.GetAttributes())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (attribute.AttributeClass is
-                {
-                    MetadataName: "StructLayoutAttribute", ContainingType: null,
-                    ContainingNamespace:
-                    {
-                        Name: "InteropServices", ContainingNamespace:
-                        {
-                            Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
-                        }
-                    }
-                })
+            if (IsStructLayoutAttribute(attribute))
             { return null; }
         }
         var members = type.GetMembers();
