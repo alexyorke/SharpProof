@@ -1701,14 +1701,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     if (!Spend() || !_compilation.ContainsSyntaxTree(reference.SyntaxTree))
                     { return false; }
                     var syntax = reference.GetSyntax(cancellationToken);
-                    if (syntax is PropertyDeclarationSyntax partial && partial.Modifiers.Any(SyntaxKind.PartialKeyword))
+                    if (InstanceInitializerClauses.IsPartialPropertyDeclaration(syntax))
                     { return false; }
-                    var clause = syntax switch
-                    {
-                        VariableDeclaratorSyntax variable => (SyntaxNode?)variable.Initializer,
-                        PropertyDeclarationSyntax property => property.Initializer,
-                        _ => null
-                    };
+                    var clause = InstanceInitializerClauses.MemberInitializerClause(syntax);
                     if (clause == null)
                     { continue; }
                     if (member is IEventSymbol)
