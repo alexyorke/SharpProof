@@ -92,6 +92,41 @@ internal sealed partial class RoslynTotalExpressionLowerer
             field = backing;
             instance = propertyTarget.Instance;
         }
+        // Root/ctor receiver: increment/compound on an own field of the
+        // modeled receiver has no copy storage (MutatesOwnReceiver is false
+        // at the root and in constructors), while simple assignments already
+        // lower through the field-effect paths. Read the field from the
+        // receiver, compute the next value with the shared dispatch, and
+        // store it back through the receiver write the simple paths use.
+        // Readonly fields are admitted only in constructors, where assigning
+        // them is legal; modeled owners have no volatile/fixed fields.
+        if (operation is IIncrementOrDecrementOperation or ICompoundAssignmentOperation &&
+            !_context.MutatesOwnReceiver &&
+            OwnFieldTarget(target, field, instance, out var ownField, out var ownInstance, out var ownOwner) &&
+            IsImplicitThis(ownInstance) && _context.Receiver != null &&
+            CSharpOperationSemantics.IsModeledStruct(ownOwner) &&
+            (_context.Target.MethodKind == MethodKind.Constructor ||
+                !ownField.IsReadOnly && !_context.Target.IsReadOnly) &&
+            Reject(operation, depth) == FrontendAbstention.None)
+        {
+            if (!CanReplaceStructField(ownOwner))
+            { return null; }
+            var ownOld = Pin(operation, new TotalBodyValue(StructField(operation, ownOwner, ownField, _context.ReceiverValue()!, block), block,
+                FrontendSubsetClassification.Exact));
+            var ownNext = StructMutationNextValue(operation, ownOld.Value, ownOld.Continuation, depth, AdmitStringAppend(operation));
+            if (!ownNext.Classification.IsExact)
+            { return ownNext; }
+            if (_context.Target.MethodKind == MethodKind.Constructor)
+            {
+                Store(ownNext.Continuation, ReceiverWriteSite(operation, ownInstance), StructPlaceWriteRegion(ownInstance), ownField,
+                    _context.ReceiverValue(), ownNext.Value);
+            }
+            else
+            {
+                WriteFieldEffect(ownNext.Continuation, ReceiverWriteSite(operation, ownInstance), _context.ReceiverValue());
+            }
+            return StructMutationResultValue(operation, ownOld.Value, ownNext);
+        }
         if (field == null || instance == null || field.ContainingType is not { } owner ||
             !CSharpOperationSemantics.IsMutableModeledStruct(owner) || !SymbolEqualityComparer.Default.Equals(instance.Type, owner) ||
             _context.Target.MethodKind == MethodKind.Constructor && IsImplicitThis(instance) ||
@@ -208,7 +243,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var next = StructMutationNextValue(operation, old, block, depth, AdmitStringAppend(operation));
         if (!next.Classification.IsExact)
         { return next; }
-        _builder.Write(next.Continuation, writeSite, IrWriteRegion.Field);
+        _builder!.Write(next.Continuation, writeSite, IrWriteRegion.Field);
         return StructMutationResultValue(operation, old, next);
 
         bool TryUnmodeledConstructorTarget(IOperation candidate, bool allowReadOnly, out IFieldSymbol? resolvedField)
@@ -314,7 +349,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var changed = HavocTemporary(operation, right.Continuation, local ? _factory.GetVariableInfo(storage).Type : _context.Type(held!.Type));
         if (local)
         {
-            var assigned = _builder.Assign(right.Continuation, _context.Site(operation), storage, changed);
+            var assigned = _builder!.Assign(right.Continuation, _context.Site(operation), storage, changed);
             _builder.Write(right.Continuation, assigned.Operation, IrWriteRegion.Local);
         }
         else
@@ -581,6 +616,33 @@ internal sealed partial class RoslynTotalExpressionLowerer
         } && (!reference.Field.ContainingType.IsTupleType ||
             allowStructTupleElement && CSharpOperationSemantics.IsFrameworkTupleType(reference.Field.ContainingType) &&
             reference.Field.Type.TypeKind == TypeKind.Struct && CSharpOperationSemantics.IsOpaqueDomain(reference.Field.Type));
+    }
+
+    // Own-field target for the root/ctor receiver branch: the field/backing
+    // already extracted by StructMutation, or a direct field reference whose
+    // readonly field the copy-path extraction declines (constructor stores).
+    private static bool OwnFieldTarget(IOperation? target, IFieldSymbol? field, IOperation? instance,
+        out IFieldSymbol ownField, out IOperation? ownInstance, out INamedTypeSymbol owner)
+    {
+        ownField = field!;
+        ownInstance = instance;
+        owner = null!;
+        if (ownField == null && target is IFieldReferenceOperation { Field.IsStatic: false } fieldTarget)
+        {
+            ownField = fieldTarget.Field;
+            ownInstance = fieldTarget.Instance;
+        }
+        else if (ownField == null && target is IPropertyReferenceOperation { Arguments.Length: 0 } propertyTarget &&
+            CSharpOperationSemantics.GetOnlyAutoPropertyField(propertyTarget.Property) is { } backing)
+        {
+            ownField = backing;
+            ownInstance = propertyTarget.Instance;
+        }
+        if (ownField?.ContainingType is not INamedTypeSymbol containing || ownInstance == null ||
+            !SymbolEqualityComparer.Default.Equals(ownInstance.Type, containing))
+        { return false; }
+        owner = containing;
+        return true;
     }
 
     private bool CanReplaceStructField(INamedTypeSymbol type)
