@@ -1042,41 +1042,29 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { value = parenthesized.Operand; }
         if (value is not IFieldReferenceOperation fieldReference)
         { return OwnStorageKind.None; }
-        var outermost = true;
-        while (fieldReference is IFieldReferenceOperation reference)
+        // Only the outermost field is the address taken, so only its
+        // readonly-ness rejects a ref/out address. A this instance can only
+        // be the innermost field's owner, so the predicate's this exception
+        // applies exactly to that innermost field; a rejected field stops
+        // the walk at itself and classifies as None below.
+        if (refKind is RefKind.Ref or RefKind.Out && fieldReference.Field.IsReadOnly)
+        { return OwnStorageKind.None; }
+        var root = StructFieldChainRoot(fieldReference, static reference =>
+            reference.Field is { RefKind: RefKind.None, IsFixedSizeBuffer: false, IsVolatile: false } &&
+            (reference.Field.ContainingType.TypeKind == TypeKind.Struct ||
+                reference.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }));
+        // The root holds the struct value itself, or is this storage
+        // whose innermost field was just checked above.
+        return root switch
         {
-            var field = reference.Field;
-            var instance = reference.Instance;
-            if (field.IsStatic || field.RefKind != RefKind.None || field.IsFixedSizeBuffer || field.IsVolatile ||
-                instance == null)
-            { return OwnStorageKind.None; }
-            var isInnermost = instance is not IFieldReferenceOperation;
-            if (isInnermost
-                ? field.ContainingType.TypeKind != TypeKind.Struct &&
-                    instance is not IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
-                : field.ContainingType.TypeKind != TypeKind.Struct)
-            { return OwnStorageKind.None; }
-            if (outermost && refKind is RefKind.Ref or RefKind.Out && field.IsReadOnly)
-            { return OwnStorageKind.None; }
-            outermost = false;
-            if (instance is not IFieldReferenceOperation next)
-            {
-                // The root holds the struct value itself, or is this storage
-                // whose innermost field was just checked above.
-                return instance switch
-                {
-                    ILocalReferenceOperation { Local.RefKind: RefKind.None } =>
-                        instance.Type?.IsValueType == true ? OwnStorageKind.Local : OwnStorageKind.None,
-                    IParameterReferenceOperation =>
-                        instance.Type?.IsValueType == true ? OwnStorageKind.Parameter : OwnStorageKind.None,
-                    IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } =>
-                        OwnStorageKind.This,
-                    _ => OwnStorageKind.None
-                };
-            }
-            fieldReference = next;
-        }
-        return OwnStorageKind.None;
+            ILocalReferenceOperation { Local.RefKind: RefKind.None } when root.Type?.IsValueType == true =>
+                OwnStorageKind.Local,
+            IParameterReferenceOperation when root.Type?.IsValueType == true =>
+                OwnStorageKind.Parameter,
+            IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } =>
+                OwnStorageKind.This,
+            _ => OwnStorageKind.None
+        };
     }
 
     // The storage operation at the head of a field chain: steps through
