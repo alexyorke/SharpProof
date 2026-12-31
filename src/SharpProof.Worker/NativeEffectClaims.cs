@@ -2,6 +2,16 @@ namespace SharpProof.Worker;
 
 internal static class NativeEffectClaims
 {
+    // Effect-witness kind strings. The managed/explicit/synchronization rows are the wire
+    // names catalogued by EffectContractMappingCatalog.DirectEvents (SharpProof.Compiler.Semantics);
+    // implicit-throw and nonlocal-write are Worker witness kinds with no catalog row.
+    internal const string ExplicitThrowKind = "explicit-throw";
+    internal const string ImplicitThrowKind = "implicit-throw";
+    internal const string ManagedAllocationKind = "managed-allocation";
+    internal const string ManagedArrayAllocationKind = "managed-array-allocation";
+    internal const string SynchronizationLockKind = "synchronization-lock";
+    internal const string NonlocalWriteKind = "nonlocal-write";
+
     internal static bool IsCleanProven(PassiveCallableCheckResult check)
     {
         return check.Outcome is ProvenOutcome && check.Reason == WorkerClaimReason.None;
@@ -167,15 +177,15 @@ internal static class NativeEffectClaims
         { return null; }
         var (kind, detail, effects, capabilities) = check switch
         {
-            { ExceptionWitness: { Kind: IrExceptionKind.Explicit } } => ("explicit-throw",
+            { ExceptionWitness: { Kind: IrExceptionKind.Explicit } } => (ExplicitThrowKind,
                 ExplicitThrowSites.TypeName(ExplicitThrowSites.Types(factory, site.Value).FirstOrDefault() ?? "System.Exception"), WorkerEffectSet.Throws, WorkerEffectCapabilitySet.None),
-            { ExceptionWitness: { } exception } => ("implicit-throw", IrExceptionKindFacts.MetadataName(exception.Kind),
+            { ExceptionWitness: { } exception } => (ImplicitThrowKind, IrExceptionKindFacts.MetadataName(exception.Kind),
                 WorkerEffectSet.Throws, WorkerEffectCapabilitySet.None),
-            { AllocationWitness: { } allocation } => (IsArray(program, allocation) ? "managed-array-allocation" : "managed-allocation",
+            { AllocationWitness: { } allocation } => (IsArray(program, allocation) ? ManagedArrayAllocationKind : ManagedAllocationKind,
                 Describe(factory, allocation), WorkerEffectSet.Allocates, WorkerEffectCapabilitySet.None),
-            { LockWitness: { } synchronization } => ("synchronization-lock", Describe(factory, synchronization),
+            { LockWitness: { } synchronization } => (SynchronizationLockKind, Describe(factory, synchronization),
                 WorkerEffectSet.Synchronizes, WorkerEffectCapabilitySet.Synchronization),
-            _ => ("nonlocal-write", Describe(factory, site.Value),
+            _ => (NonlocalWriteKind, Describe(factory, site.Value),
                 WriteEffect(program, site.Value, check.ReceiverWriteWitness, check.WriteWitnessRegion), WorkerEffectCapabilitySet.None)
         };
         return new WorkerEffectViolationWitness
@@ -184,7 +194,7 @@ internal static class NativeEffectClaims
             Detail = detail,
             Effects = effects,
             Capabilities = capabilities,
-            ExactExceptionTypeHierarchy = kind == "explicit-throw" && ExplicitThrowSites.IsExact(factory, site.Value)
+            ExactExceptionTypeHierarchy = kind == ExplicitThrowKind && ExplicitThrowSites.IsExact(factory, site.Value)
                 ? ExplicitThrowSites.Types(factory, site.Value) : [],
             Location = new WorkerSourceLocation { Path = span.Document, Start = span.Start, Length = span.Length, Line = span.Line, Column = span.Column }
         };
