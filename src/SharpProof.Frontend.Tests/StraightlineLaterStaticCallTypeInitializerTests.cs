@@ -101,6 +101,8 @@ public sealed class StraightlineLaterStaticCallTypeInitializerTests
     [TestCase("void Target(Box b) { var local = b.Get(); b.Touch(BeforeInitTouch.Read(b.Auto) + local); }")]
     [TestCase("int Target() => Side.Sink(1, BeforeInitTouch.Read(2));")]
     [TestCase("int Target() => Side.Sink(1, BeforeInitTouch.Read(2)) + BeforeInitOther.Read(3);")]
+    [TestCase("int Target(int[] a, int x) => System.Math.Max(a[0], BeforeInitTouch.Read(x));")]
+    [TestCase("int Target(int[] a, int x) { int n = a[0]; return System.Math.Max(n, BeforeInitTouch.Read(x)); }")]
     public void LaterStraightlineCallsWithEntryRootedReadArgumentsLowerExactly(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -111,6 +113,12 @@ public sealed class StraightlineLaterStaticCallTypeInitializerTests
             lowered.Classification.Abstention + " | " + string.Join(", ", lowered.Abstentions.Select(static s => s.Reason)));
         Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
         Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+
+        // Both timings are covered: the initializer may run at entry, before
+        // an argument read (which may itself throw), or at the call after it.
+        var unknownEffects = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Count(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All);
+        Assert.That(unknownEffects, Is.GreaterThanOrEqualTo(2));
     }
 
     // Dispatch in an argument, a virtual getter, a read of the callee
