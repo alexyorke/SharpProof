@@ -59,6 +59,10 @@ internal static class Program
         {
             var tasksPath = Path.Combine(AppContext.BaseDirectory, "SharpProof.BuildTasks.dll");
             var tasksAssembly = System.Reflection.Assembly.LoadFrom(tasksPath);
+            // Runtime source: SharpProof.BuildTasks.OutOfProcessTaskBridge.RunAsync in the
+            // SharpProof.BuildTasks assembly shipped beside this executable. The bridge is
+            // resolved by name because the MSBuild-side assembly is deliberately not a
+            // compile-time reference of the Worker.
             var bridgeType = tasksAssembly.GetType("SharpProof.BuildTasks.OutOfProcessTaskBridge", throwOnError: true)!;
             var runMethod = bridgeType.GetMethod("RunAsync", [typeof(string), typeof(string), typeof(string), typeof(CancellationToken)])!;
             var execution = (Task<int>)runMethod.Invoke(null, [args[1], args[2], args[3], cancellationToken])!;
