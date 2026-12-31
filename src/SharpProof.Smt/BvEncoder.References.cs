@@ -574,10 +574,13 @@ internal sealed partial class BvEncoder
     {
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
         var info = factory.GetTypeInfo(type);
-        return info.Kind == IrTypeKind.Boolean ? factory.CreateBooleanValue(false)
-            : IsInteger(info) ? factory.CreateIntegerValue(type, 0L)
-            : IsReference(info) ? factory.CreateNullValue(type)
-            : throw new UnsupportedIrEncodingException();
+        return Classify(info) switch
+        {
+            ScalarEncodingKind.Boolean => factory.CreateBooleanValue(false),
+            ScalarEncodingKind.Integer => factory.CreateIntegerValue(type, 0L),
+            ScalarEncodingKind.Reference => factory.CreateNullValue(type),
+            _ => throw new UnsupportedIrEncodingException(),
+        };
     }
 
     internal void DisposeReferences()

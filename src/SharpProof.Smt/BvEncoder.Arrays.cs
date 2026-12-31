@@ -10,7 +10,8 @@ internal sealed partial class BvEncoder
     private Expr EncodeArrayAccess(IrSequenceAccessTerm access, SmtQueryResourceMeter meter)
     {
         var info = factory.GetTypeInfo(access.Type);
-        if (info.Kind != IrTypeKind.Boolean && !IsInteger(info))
+        var classification = Classify(info);
+        if (classification is not (ScalarEncodingKind.Boolean or ScalarEncodingKind.Integer))
         { throw new UnsupportedIrEncodingException(); }
         var array = Encode(access.Sequence, meter);
         var index = (BitVecExpr)Encode(access.Index, meter);
@@ -18,7 +19,7 @@ internal sealed partial class BvEncoder
         if (!_elements.TryGetValue(storageType, out var element))
         {
             using var indexSort = context.MkBitVecSort(32);
-            using Sort valueSort = info.Kind == IrTypeKind.Boolean ? context.MkBoolSort() : context.MkBitVecSort((uint)info.Width);
+            using Sort valueSort = classification == ScalarEncodingKind.Boolean ? context.MkBoolSort() : context.MkBitVecSort((uint)info.Width);
             element = context.MkFuncDecl("element" + _elements.Count.ToString(CultureInfo.InvariantCulture), [ReferenceSort, indexSort], valueSort);
             _elements.Add(storageType, element);
             _elementOrder.Add(element);
@@ -26,7 +27,7 @@ internal sealed partial class BvEncoder
         var length = (BitVecExpr)EncodeLength(array, meter);
         var valid = owner.Own(context.MkAnd(owner.Own(context.MkNot(owner.Own(context.MkEq(array, NullReference)))),
             owner.Own(context.MkBVSGE(index, owner.Own(context.MkBV(0, 32)))), owner.Own(context.MkBVSLT(index, length))));
-        Expr empty = info.Kind == IrTypeKind.Boolean ? owner.Own(context.MkFalse()) : owner.Own(context.MkBV(0, (uint)info.Width));
+        Expr empty = classification == ScalarEncodingKind.Boolean ? owner.Own(context.MkFalse()) : owner.Own(context.MkBV(0, (uint)info.Width));
         if (_arrayAccesses.Add(access))
         {
             _arrayAccessOrder.Add(access);
