@@ -511,7 +511,7 @@ internal sealed partial class TotalLoweringContext
             { throw new FrontendLoweringRejectionException(FrontendAbstention.UnsupportedType); }
             var direct = runtimeIdentity && value is not ITypeParameterSymbol ? value :
                 runtimeIdentity && value is ITypeParameterSymbol parameter &&
-                    _runtimeTypeArguments != null && _runtimeTypeArguments.TryGetValue(parameter, out var actual)
+                    TryGetStoredValue(_runtimeTypeArguments, parameter, out var actual)
                 ? actual : SpecializeReceiverElementCore(value)!;
             if (!SymbolEqualityComparer.Default.Equals(value, direct))
             { return Substitute(direct, depth + 1); }
@@ -557,7 +557,7 @@ internal sealed partial class TotalLoweringContext
     {
         if (type == null || _receiverElements == null || _receiverElements.Count == 0)
         { return type; }
-        if (_receiverElements.TryGetValue(type, out var concrete))
+        if (TryGetStoredValue(_receiverElements, type, out var concrete))
         { return concrete; }
         if (type is not ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Method } parameter ||
             parameter.ContainingSymbol is not IMethodSymbol { MethodKind: MethodKind.LocalFunction, DeclaringSyntaxReferences.Length: 1 } owner ||
@@ -644,8 +644,7 @@ internal sealed partial class TotalLoweringContext
         _types.TypeSpecializer = SpecializeReceiverElement;
         var type = Type(actual);
         Parameters = [.. Parameters.Select(binding => SymbolEqualityComparer.Default.Equals(binding.Parameter.Type, declared) && Factory.GetVariableInfo(binding.Entry).Type != type
-                ? new TotalParameterBinding(binding.Parameter, Factory.CreateVariable(EntryName(binding.Parameter.Ordinal), type),
-                    Factory.CreateVariable(CurrentName(binding.Parameter.Ordinal), type), Factory.CreateVariable(OldName(binding.Parameter.Ordinal), type)) : binding)];
+                ? FreshParameterBinding(binding.Parameter, binding.Parameter.Ordinal, type) : binding)];
         if (SymbolEqualityComparer.Default.Equals(ReturnedType(), declared) && Result is { } result && Factory.GetVariableInfo(result).Type != type)
         { Result = Factory.CreateVariable("result", type); }
     }
@@ -659,8 +658,7 @@ internal sealed partial class TotalLoweringContext
             binding = RepositoryParameterGuard.NotNull(binding, nameof(binding));
             var type = Type(TryGetStoredValue(_arrayReceivers, binding.Parameter, out var array) ? array : binding.Parameter.Type);
             return Factory.GetVariableInfo(binding.Entry).Type == type ? binding :
-                new TotalParameterBinding(binding.Parameter, Factory.CreateVariable(EntryName(binding.Parameter.Ordinal), type),
-                    Factory.CreateVariable(CurrentName(binding.Parameter.Ordinal), type), Factory.CreateVariable(OldName(binding.Parameter.Ordinal), type));
+                FreshParameterBinding(binding.Parameter, binding.Parameter.Ordinal, type);
         })];
         if (Result is { } result && ReturnedType() is { } returned && Factory.GetVariableInfo(result).Type != Type(returned))
         { Result = Factory.CreateVariable("result", Type(returned)); }
@@ -672,8 +670,7 @@ internal sealed partial class TotalLoweringContext
         scalar = RepositoryParameterGuard.NotNull(scalar, nameof(scalar));
         SpecializeTypeParameter((ITypeParameterSymbol)parameter.Type, scalar);
         Parameters = [.. Parameters.Select(binding => SymbolEqualityComparer.Default.Equals(binding.Parameter, parameter)
-                ? new TotalParameterBinding(parameter, Factory.CreateVariable(EntryName(parameter.Ordinal), Type(scalar)),
-                    Factory.CreateVariable(CurrentName(parameter.Ordinal), Type(scalar)), Factory.CreateVariable(OldName(parameter.Ordinal), Type(scalar))) : binding)];
+                ? FreshParameterBinding(parameter, parameter.Ordinal, Type(scalar)) : binding)];
     }
     internal void SpecializeArrayParameter(IParameterSymbol parameter, IArrayTypeSymbol array)
     {
@@ -689,9 +686,7 @@ internal sealed partial class TotalLoweringContext
 
         }
         Parameters = [.. Parameters.Select(binding => SymbolEqualityComparer.Default.Equals(binding.Parameter, parameter)
-            ? new TotalParameterBinding(parameter, Factory.CreateVariable(EntryName(parameter.Ordinal), Type(array)),
-                Factory.CreateVariable(CurrentName(parameter.Ordinal), Type(array)),
-                Factory.CreateVariable(OldName(parameter.Ordinal), Type(array))) : binding)];
+            ? FreshParameterBinding(parameter, parameter.Ordinal, Type(array)) : binding)];
     }
 
     internal IOperation? ArrayCollectionReceiver(IPropertyReferenceOperation property)
