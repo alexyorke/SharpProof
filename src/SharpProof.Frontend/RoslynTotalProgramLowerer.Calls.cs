@@ -338,7 +338,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         var directConstructor = CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken);
         var opaqueStruct = _expressions.AllowOpaqueCalls && !constructor.IsImplicitlyDeclared &&
             CSharpOperationSemantics.IsUnmodeledStructConstruction(creation);
-        var unknownInitializerConstructor = MayConstructWithUnknownInitializer(creation, constructor);
+        var unknownInitializerConstructor = MayConstructWithUnknownInitializer(creation, constructor,
+            IsAnonymousInitializerCall(creation, constructor));
         var canCallOpaque = _expressions.AllowOpaqueCalls && !constructor.IsImplicitlyDeclared &&
             (constructor.ContainingType.TypeKind == TypeKind.Class || opaqueStruct || unknownInitializerConstructor);
         var opaqueConstructor = false;
@@ -494,7 +495,17 @@ internal sealed partial class RoslynTotalProgramLowerer
         return body.Classification.IsExact ? Complete(body.Continuation) : new(created, body.Continuation, body.Classification);
     }
 
-    private bool MayConstructWithUnknownInitializer(IObjectCreationOperation creation, IMethodSymbol constructor)
+    // The caller supplies the anonymous-function feed (see
+    // IsAnonymousInitializerCall) because only it knows its reference-argument
+    // context. A type with an explicit static constructor runs that
+    // initializer before its first construction (it is not a
+    // beforefieldinit-only type; cf. the ECMA-335 BeforeFieldInit flag
+    // semantics and TotalSourceCallSession.MayRunUnknownInitializer), so in a
+    // lambda root body the construction site itself can take it, exactly as a
+    // direct instance call already does. Implicit-initializer
+    // (beforefieldinit) types still need the leading-construction clause.
+    private bool MayConstructWithUnknownInitializer(IObjectCreationOperation creation, IMethodSymbol constructor,
+        bool anonymousCall = false)
     {
         var type = constructor.ContainingType;
         return _expressions.AllowOpaqueCalls && !constructor.IsImplicitlyDeclared &&
@@ -503,7 +514,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             !_calls.HasNoTypeInitialization(type) &&
             (_calls.MayRunUnknownInitializer(type,
                 leadingConstruction: HasLeadingStaticAccessIn(creation, includeDeferred: false, owner: type,
-                    includeLeadingSelf: true, firstObservedOnly: true) && !IsWithinCallerTypeInitialization(type)) ||
+                    includeLeadingSelf: true, firstObservedOnly: true) && !IsWithinCallerTypeInitialization(type),
+                anonymousCall: anonymousCall) ||
              CanInitializeTemporaryStruct(creation));
     }
 
@@ -541,7 +553,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                 : null;
         }
         var admittedInit = HasAdmittedConstructionTypeInitialization(type);
-        var unknownInit = !admittedInit && MayConstructWithUnknownInitializer(creation, constructor);
+        var unknownInit = !admittedInit && MayConstructWithUnknownInitializer(creation, constructor,
+            IsAnonymousInitializerCall(creation, constructor));
         if (_calls == null || constructor.IsImplicitlyDeclared || type.DeclaringSyntaxReferences.IsEmpty ||
             type.TypeKind is not (TypeKind.Struct or TypeKind.Class) ||
             type.TypeKind == TypeKind.Struct &&
@@ -1610,7 +1623,14 @@ internal sealed partial class RoslynTotalProgramLowerer
             method.IsAsync || method.ContainingType.TypeKind != TypeKind.Class)
         { return false; }
         if (!method.IsStatic)
-        { return method.MethodKind == MethodKind.Ordinary && operation is IInvocationOperation { IsVirtual: false }; }
+        {
+            // A direct construction is the allocation-side counterpart of a
+            // direct instance call: both are the first access that runs an
+            // explicitly initialized class's initializer on this path.
+            return method.MethodKind == MethodKind.Ordinary && operation is IInvocationOperation { IsVirtual: false } ||
+                method.MethodKind == MethodKind.Constructor && operation is IObjectCreationOperation creation &&
+                    SymbolEqualityComparer.Default.Equals(creation.Constructor, method);
+        }
 
         // A foreach can obtain its collection from an explicitly initialized
         // type and call back into that type on the matching iteration. Keep
@@ -1872,11 +1892,15 @@ internal sealed partial class RoslynTotalProgramLowerer
                         referenceArguments: true, exactTarget: exactTarget, readOnlyArguments: readOnly != null,
                         copyResult: copyResult, projectReferenceReturn: projectReferenceReturn,
                         sharedReferences: sharedArguments, awaited: awaited, detached: detached, opaqueTask: opaqueTask) ||
+                    // Constructions feed through MayConstructWithUnknownInitializer
+                    // below, which also applies the unchecked-base allocation gate.
                     (usedUnknownInitializer = _calls.MayRunUnknownInitializer(method.ContainingType,
-                        anonymousCall: references == null && readOnly == null && IsAnonymousInitializerCall(invocation, method)) ||
+                        anonymousCall: references == null && readOnly == null && method.MethodKind != MethodKind.Constructor &&
+                            IsAnonymousInitializerCall(invocation, method)) ||
                         invocation is not IObjectCreationOperation && !OutsideProtectedRegions() &&
                         _calls.MayAdmitStorageInitializerCall(method) ||
-                        opaqueConstructor && invocation is IObjectCreationOperation creation && MayConstructWithUnknownInitializer(creation, method) ||
+                        opaqueConstructor && invocation is IObjectCreationOperation creation && MayConstructWithUnknownInitializer(creation, method,
+                            anonymousCall: references == null && IsAnonymousInitializerCall(creation, method)) ||
                         leadingBeforeFieldInitCall || laterStraightlineBeforeFieldInitCall) && (
                         constructedReceiver != null
                             ? opaqueConstructor && references == null && !awaited &&
