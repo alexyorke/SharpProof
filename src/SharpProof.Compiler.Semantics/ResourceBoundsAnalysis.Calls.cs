@@ -39,6 +39,23 @@ internal sealed partial class ResourceBoundsAnalysis
         return creation.Arguments.Single(static argument => argument.Parameter!.Ordinal == 1).Value;
     }
 
+    private void BindArgumentBounds(IParameterSymbol parameter, IOperation value)
+    {
+        parameter = ArgumentNullGuard.NotNull(parameter, nameof(parameter));
+        value = ArgumentNullGuard.NotNull(value, nameof(value));
+        _scalarArguments.Add(parameter, Size(value, charged: true));
+        _arrayArguments.Add(parameter, ArraySize(value, charged: true));
+        _stringArguments.Add(parameter, StringSize(value, charged: true));
+    }
+
+    private void RemoveArgumentBounds(IParameterSymbol parameter)
+    {
+        parameter = ArgumentNullGuard.NotNull(parameter, nameof(parameter));
+        _scalarArguments.Remove(parameter);
+        _arrayArguments.Remove(parameter);
+        _stringArguments.Remove(parameter);
+    }
+
     private Cost Call(IInvocationOperation invocation, int depth)
     {
         invocation = ArgumentNullGuard.NotNull(invocation, nameof(invocation));
@@ -59,7 +76,7 @@ internal sealed partial class ResourceBoundsAnalysis
             (!target.ReturnsVoid && !SupportedType(target.ReturnType)) ||
             target.Parameters.Any(parameter => parameter.RefKind != RefKind.None || !SupportedType(parameter.Type)))
         { return Unknown("UnsupportedCall"); }
-        if (!target.ContainingType.StaticConstructors.IsEmpty)
+        if (HasStaticConstructors(target.ContainingType))
         { return Unknown("CallTypeInitializationUnknown"); }
         if (target.DeclaringSyntaxReferences.Length != 1 ||
             target.DeclaringSyntaxReferences[0].GetSyntax(_cancellation) is not MethodDeclarationSyntax declaration ||
@@ -81,9 +98,7 @@ internal sealed partial class ResourceBoundsAnalysis
         {
             if (argument.Parameter is not { } parameter)
             { return Unknown("UnboundCallArgument"); }
-            _scalarArguments.Add(parameter, Size(argument.Value, charged: true));
-            _arrayArguments.Add(parameter, ArraySize(argument.Value, charged: true));
-            _stringArguments.Add(parameter, StringSize(argument.Value, charged: true));
+            BindArgumentBounds(parameter, argument.Value);
         }
         _activeMethods.Add(target);
         try
@@ -93,9 +108,7 @@ internal sealed partial class ResourceBoundsAnalysis
             _activeMethods.Remove(target);
             foreach (var parameter in target.Parameters)
             {
-                _scalarArguments.Remove(parameter);
-                _arrayArguments.Remove(parameter);
-                _stringArguments.Remove(parameter);
+                RemoveArgumentBounds(parameter);
             }
         }
     }
