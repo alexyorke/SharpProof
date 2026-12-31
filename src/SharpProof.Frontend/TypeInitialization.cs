@@ -255,13 +255,9 @@ internal static class TypeInitialization
             return SymbolEqualityComparer.Default.Equals(member.ContainingType, owner) && member switch
             {
                 IFieldSymbol { IsStatic: true, IsConst: false, IsReadOnly: false, AssociatedSymbol: null } field =>
-                    !field.GetAttributes().Any(static attribute => attribute.AttributeClass is
-                    {
-                        Name: "ThreadStaticAttribute",
-                        ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
-                    }),
+                    !CSharpOperationSemantics.HasThreadStaticAttribute(field),
                 IPropertySymbol { IsStatic: true, SetMethod: not null } property => IsAutoProperty(property) &&
-                    !property.GetAttributes().Any(static attribute => attribute.AttributeClass is { Name: "ThreadStaticAttribute" }),
+                    !CSharpOperationSemantics.HasThreadStaticAttribute(property),
                 _ => false
             };
         }
@@ -270,11 +266,7 @@ internal static class TypeInitialization
         {
             field = RepositoryParameterGuard.NotNull(field, nameof(field));
             return field is { IsStatic: true, IsConst: false, IsReadOnly: true, IsVolatile: false } &&
-                !field.GetAttributes().Any(static attribute => attribute.AttributeClass is
-                {
-                    Name: "ThreadStaticAttribute",
-                    ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
-                });
+                !CSharpOperationSemantics.HasThreadStaticAttribute(field);
         }
 
         private bool IsAutoProperty(IPropertySymbol property)

@@ -225,9 +225,22 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     {
         return HasCallerLifetimeReceiver(instance, caller, callerStorageOnly: true) ||
             !method.ContainingType.IsRefLikeType &&
-            !method.GetAttributes().Any(static a => a.AttributeClass?.Name == "UnscopedRefAttribute") &&
+            !method.GetAttributes().Any(IsUnscopedRefAttribute) &&
             !(method.AssociatedSymbol is IPropertySymbol property &&
-                property.GetAttributes().Any(static a => a.AttributeClass?.Name == "UnscopedRefAttribute"));
+                property.GetAttributes().Any(IsUnscopedRefAttribute));
+    }
+
+    private static bool IsUnscopedRefAttribute(AttributeData attribute)
+    {
+        return attribute.AttributeClass is
+        {
+            MetadataName: "UnscopedRefAttribute", ContainingType: null,
+            ContainingNamespace:
+            {
+                Name: "CompilerServices",
+                ContainingNamespace: { Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+            }
+        };
     }
 
     // The receiver of a direct construction has no caller slot to update.
@@ -365,7 +378,16 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             (method.ReturnsVoid && (!TotalLoweringContext.HasMethodBuilder(method) ||
                 TotalLoweringContext.IsAdmittedAsync(method, allowRootBuilders: true)) ||
                 TotalLoweringContext.IsCustomTaskLike(method) ||
-                method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Interface, Arity: 1, Name: "IAsyncEnumerable" or "IAsyncEnumerator" } ||
+                method.ReturnType is INamedTypeSymbol
+                {
+                    TypeKind: TypeKind.Interface, Arity: 1, ContainingType: null,
+                    Name: "IAsyncEnumerable" or "IAsyncEnumerator",
+                    ContainingNamespace:
+                    {
+                        Name: "Generic",
+                        ContainingNamespace: { Name: "Collections", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+                    }
+                } ||
                 method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Struct, Name: "ValueTask", Arity: 0 or 1, ContainingType: null } type &&
                 type.DeclaringSyntaxReferences.IsEmpty &&
                 TotalLoweringContext.HasSupportedTaskBuilder(method, allowPooling: true) &&
@@ -393,7 +415,15 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     internal static bool IsExtensionsValueTask(ITypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        return type.ContainingAssembly?.Name == "System.Threading.Tasks.Extensions";
+        return type is INamedTypeSymbol
+        {
+            Name: "ValueTask", Arity: 0 or 1, ContainingType: null,
+            ContainingNamespace:
+            {
+                Name: "Tasks",
+                ContainingNamespace: { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+            }
+        } && type.ContainingAssembly?.Name == "System.Threading.Tasks.Extensions";
     }
 
     internal static bool IsAdmittedLocalAsync(IMethodSymbol method, bool allowPooling = false)
@@ -582,8 +612,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         } && IsCallerSpanSource(property, instance) &&
             CSharpOperationSemantics.IsOpaqueDomain(getter.ContainingType) && !CSharpOperationSemantics.IsModeledStruct(getter.ContainingType) &&
             CSharpOperationSemantics.IsBoundFrameworkType(result, "System.ReadOnlySpan`1", _compilation) &&
-            !getter.GetAttributes().Any(static a => a.AttributeClass?.Name == "UnscopedRefAttribute") &&
-            !property.GetAttributes().Any(static a => a.AttributeClass?.Name == "UnscopedRefAttribute");
+            !getter.GetAttributes().Any(IsUnscopedRefAttribute) &&
+            !property.GetAttributes().Any(IsUnscopedRefAttribute);
     }
 
     private bool IsCallerSpanSource(IPropertySymbol property, IOperation? instance)
@@ -2122,8 +2152,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     if (value == null)
                     { continue; }
                     if (member is IFieldSymbol perThread && CSharpOperationSemantics.HasThreadStaticAttribute(perThread) ||
-                        member is IPropertySymbol { SetMethod: not null } &&
-                            member.GetAttributes().Any(static attribute => attribute.AttributeClass is { Name: "ThreadStaticAttribute" }) ||
+                        member is IPropertySymbol { SetMethod: not null } threadStaticProperty &&
+                            CSharpOperationSemantics.HasThreadStaticAttribute(threadStaticProperty) ||
                         member is IPropertySymbol staticProperty && staticProperty.IsStatic &&
                             (CSharpOperationSemantics.StaticGetOnlyAutoPropertyField(staticProperty) ??
                                 CSharpOperationSemantics.SetterField(staticProperty)) is { } backing &&

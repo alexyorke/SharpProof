@@ -63,10 +63,21 @@ internal static partial class CSharpOperationSemantics
     internal static bool HasThreadStaticAttribute(IFieldSymbol field)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
-        return field.GetAttributes().Any(static attribute => attribute.AttributeClass is
+        return field.GetAttributes().Any(static attribute => IsThreadStaticAttribute(attribute.AttributeClass));
+    }
+
+    internal static bool HasThreadStaticAttribute(IPropertySymbol property)
+    {
+        property = RepositoryParameterGuard.NotNull(property, nameof(property));
+        return property.GetAttributes().Any(static attribute => IsThreadStaticAttribute(attribute.AttributeClass));
+    }
+
+    private static bool IsThreadStaticAttribute(ITypeSymbol? attributeClass)
+    {
+        return attributeClass is
         {
-            Name: "ThreadStaticAttribute",
+            MetadataName: "ThreadStaticAttribute", ContainingType: null,
             ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
-        });
+        };
     }
 }

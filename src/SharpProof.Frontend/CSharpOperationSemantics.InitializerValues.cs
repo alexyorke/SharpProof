@@ -434,15 +434,27 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsFrameworkEncodingExtensions(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        return type is { ContainingAssembly.Name: "System.Memory", ContainingType: null } &&
-            MetadataFullName(type) == "System.Text.EncodingExtensions" && IsFrameworkSymbol(type);
+        return type is
+        {
+            Name: "EncodingExtensions", ContainingType: null,
+            ContainingAssembly.Name: "System.Memory",
+            ContainingNamespace: { Name: "Text", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+        } && IsFrameworkSymbol(type);
     }
 
     internal static bool IsFrameworkTaskFacade(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        return type is { Name: "Task", TypeKind: TypeKind.Class, ContainingAssembly.Name: "System.Threading.Tasks" } &&
-            IsFrameworkSymbol(type);
+        return type is
+        {
+            Name: "Task", TypeKind: TypeKind.Class, ContainingType: null,
+            ContainingAssembly.Name: "System.Threading.Tasks",
+            ContainingNamespace:
+            {
+                Name: "Tasks",
+                ContainingNamespace: { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+            }
+        } && IsFrameworkSymbol(type);
     }
 
     internal static bool IsFrameworkAsyncVoidBuilder(INamedTypeSymbol type)

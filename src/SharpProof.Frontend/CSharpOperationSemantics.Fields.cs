@@ -60,7 +60,8 @@ internal static partial class CSharpOperationSemantics
         var interop = type.ContainingSymbol;
         var runtime = interop.ContainingSymbol;
         var system = runtime?.ContainingSymbol;
-        return interop.Name == "InteropServices" && runtime?.Name == "Runtime" && system?.Name == "System" &&
+        return interop is INamespaceSymbol && runtime is INamespaceSymbol && system is INamespaceSymbol &&
+            interop.Name == "InteropServices" && runtime?.Name == "Runtime" && system?.Name == "System" &&
             system.ContainingSymbol is INamespaceSymbol { IsGlobalNamespace: true };
     }
 
@@ -541,7 +542,11 @@ internal static partial class CSharpOperationSemantics
             }
             for (var i = 0; i < 7; i++)
             { builder.Add(current.TypeArguments[i]); }
-            if (current.TypeArguments[7] is not INamedTypeSymbol { Name: "ValueTuple" } rest)
+            if (current.TypeArguments[7] is not INamedTypeSymbol
+            {
+                Name: "ValueTuple", ContainingType: null,
+                ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
+            } rest)
             { return false; }
             current = rest;
         }

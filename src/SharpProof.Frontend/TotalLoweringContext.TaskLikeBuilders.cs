@@ -50,7 +50,11 @@ internal sealed partial class TotalLoweringContext
             !SymbolEqualityComparer.Default.Equals(parameter.Type, state) ||
             !SymbolEqualityComparer.Default.Equals(core, core.GetTypeByMetadataName("System.Object")?.ContainingAssembly) ||
             !SymbolEqualityComparer.Default.Equals(constraint, core.GetTypeByMetadataName("System.Runtime.CompilerServices.IAsyncStateMachine")) ||
-            start.GetAttributes().Any(static attribute => attribute.AttributeClass?.Name == "ConditionalAttribute") ||
+            start.GetAttributes().Any(static attribute => attribute.AttributeClass is
+            {
+                MetadataName: "ConditionalAttribute", ContainingType: null,
+                ContainingNamespace: { Name: "Diagnostics", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+            }) ||
             start.DeclaringSyntaxReferences[0].GetSyntax() is not MethodDeclarationSyntax syntax)
         { return false; }
 
