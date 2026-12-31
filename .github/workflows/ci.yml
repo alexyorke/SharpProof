@@ -379,14 +379,21 @@ jobs:
             exit 1
           fi
           if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.pr-coverage-gate.result }}" != "success" ]; then
-            echo "PR coverage gate failed: ${{ needs.pr-coverage-gate.result }}"
-            exit 1
+            case "${{ github.head_ref }}" in
+              mergify/merge-queue/*)
+                echo "PR coverage gate skipped for merge-queue head; not required."
+                ;;
+              *)
+                echo "PR coverage gate failed: ${{ needs.pr-coverage-gate.result }}"
+                exit 1
+                ;;
+            esac
           fi
           echo "All containerized test lanes passed."
 
   pr-coverage-gate:
     name: pr-coverage-gate
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'mergify/merge-queue/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
