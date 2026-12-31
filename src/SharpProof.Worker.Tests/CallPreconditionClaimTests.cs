@@ -1085,9 +1085,9 @@ public sealed class CallPreconditionClaimTests
     }
 
     [Test]
-    public void ALocalFunctionWithANestedCaptureCannotAssumeItsPrecondition()
+    public async Task ALocalFunctionWithANestedCaptureChecksItsPrecondition()
     {
-        var (_, artifact) = Census(
+        var response = await VerifyAsync(
             """
             using SharpProof.Attributes;
             public class C {
@@ -1099,8 +1099,10 @@ public sealed class CallPreconditionClaimTests
             """
         );
 
-        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
-        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+        // The nested Assign denotes the same captured x cell, so Local is
+        // expanded and its entry precondition is checked (not unchecked):
+        // Local(0) violates Requires(n > 0) at entry, before Assign runs.
+        Assert.That(SingleCallClaim(response, "C.Caller").Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
     }
 
     [TestCase("a[0]")]
