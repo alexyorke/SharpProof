@@ -506,13 +506,8 @@ internal static partial class CSharpOperationSemantics
     {
         return type.TypeKind == TypeKind.Class &&
             type.StaticConstructors.Length == 1 && type.StaticConstructors[0].IsImplicitlyDeclared &&
-            HasStaticFieldOrPropertyInitializer(type, cancellationToken);
-    }
-
-    private static bool HasStaticFieldOrPropertyInitializer(INamedTypeSymbol type, CancellationToken cancellationToken)
-    {
-        return TypeDeclarations(type, cancellationToken)
-            .Any(static declaration => ClassifyMemberInitializers(declaration.Members).AnyStatic);
+            TypeDeclarations(type, cancellationToken)
+                .Any(static declaration => ClassifyMemberInitializers(declaration.Members).AnyStatic);
     }
 
     private static bool IsPureInitializerExpression(Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax expression)
@@ -818,12 +813,7 @@ internal static partial class CSharpOperationSemantics
             });
     }
 
-    // Shared by the opaque struct creation gates: the type is in the
-    // opaque domain without being Nullable<T>. The parameter gate below
-    // is shared by the opaque struct and string creation gates.
-    private static bool IsOpaqueNonNullableDomain(ITypeSymbol type)
-    { return IsOpaqueDomain(type) && type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T; }
-
+    // Shared by the opaque struct/string creation gates.
     private static bool HasOpaqueValueParameters(IMethodSymbol constructor)
     {
         return constructor.Parameters.All(static parameter => parameter.RefKind == RefKind.None &&
@@ -836,8 +826,8 @@ internal static partial class CSharpOperationSemantics
         return creation is { Type: { IsValueType: true, TypeKind: TypeKind.Struct } type, Constructor: { } constructor } &&
             (!type.IsRefLikeType || IsInterpolatedStringHandler(type) ||
                 HasOpaqueValueParameters(constructor)) &&
-            constructor.DeclaringSyntaxReferences.IsEmpty && type.DeclaringSyntaxReferences.IsEmpty &&
-            IsOpaqueNonNullableDomain(type);
+            constructor.DeclaringSyntaxReferences.IsEmpty && type.DeclaringSyntaxReferences.IsEmpty && IsOpaqueDomain(type) &&
+            type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
     }
 
     internal static bool IsImplicitDefaultStructCreation(IObjectCreationOperation creation)
@@ -849,7 +839,8 @@ internal static partial class CSharpOperationSemantics
             Constructor.IsImplicitlyDeclared: true,
             Arguments.IsEmpty: true
         } && creation.Initializer is not { Initializers.IsEmpty: false } &&
-            IsOpaqueNonNullableDomain(type) && !IsModeledStruct(type);
+            IsOpaqueDomain(type) && !IsModeledStruct(type) &&
+            type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
     }
 
     internal static bool IsOpaqueStringCreation(IObjectCreationOperation creation)
@@ -867,7 +858,8 @@ internal static partial class CSharpOperationSemantics
     {
         conversion = RepositoryParameterGuard.NotNull(conversion, nameof(conversion));
         return conversion is { OperatorMethod: null, Operand: IObjectCreationOperation { Type: { IsValueType: true, TypeKind: TypeKind.Struct } type } } &&
-            IsOpaqueNonNullableDomain(type) && !IsModeledStruct(type) &&
+            IsOpaqueDomain(type) && !IsModeledStruct(type) &&
+            type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T &&
             IsTargetTypedCreation(conversion);
     }
 
@@ -895,7 +887,8 @@ internal static partial class CSharpOperationSemantics
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
         return type is { IsValueType: true, IsRefLikeType: false, TypeKind: TypeKind.Struct } &&
-            !type.DeclaringSyntaxReferences.IsEmpty && IsOpaqueNonNullableDomain(type) && !IsModeledStruct(type);
+            !type.DeclaringSyntaxReferences.IsEmpty && IsOpaqueDomain(type) && !IsModeledStruct(type) &&
+            type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
     }
 
     internal static bool IsExplicitDelegateCreation(IDelegateCreationOperation creation)
