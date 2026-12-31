@@ -1747,7 +1747,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             var syntax = ctor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
             if (syntax is ConstructorDeclarationSyntax ctorDecl)
             {
-                var chainsToThis = ctorDecl.Initializer?.IsKind(SyntaxKind.ThisConstructorInitializer) == true;
+                var chainsToThis = CSharpOperationSemantics.HasThisConstructorInitializer(ctorDecl);
                 return (chainsToThis || HasSafeInstanceInitializers(type)) &&
                     HasNoBeforeFieldInitStaticAccess(ctor, ctorDecl, ctorDepth + 1);
             }

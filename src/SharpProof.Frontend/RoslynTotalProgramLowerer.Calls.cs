@@ -903,16 +903,15 @@ internal sealed partial class RoslynTotalProgramLowerer
             SpendRegion();
             if (++depth > 16)
             { return null; }
+            var parameterless = current.InstanceConstructors.FirstOrDefault(static candidate => candidate.Parameters.IsEmpty);
             if (!SymbolEqualityComparer.Default.Equals(current.ContainingAssembly, _context.Target.ContainingAssembly))
             {
                 if (!current.DeclaringSyntaxReferences.IsEmpty)
                 { return null; }
-                var metadataCtor = current.InstanceConstructors.FirstOrDefault(static candidate => candidate.Parameters.IsEmpty);
-                if (metadataCtor != null && _expressions.MetadataCallee?.Invoke(metadataCtor) != null)
+                if (parameterless != null && _expressions.MetadataCallee?.Invoke(parameterless) != null)
                 { return null; }
                 break;
             }
-            var parameterless = current.InstanceConstructors.FirstOrDefault(static candidate => candidate.Parameters.IsEmpty);
             if (parameterless == null || !parameterless.IsImplicitlyDeclared)
             {
                 if (parameterless == null || !_calls.HasNoPreconditions(_context, parameterless))
