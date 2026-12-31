@@ -58,10 +58,7 @@ internal static partial class AnonymousFunctionCreation
                     groups?.Contains(function.SpanStart) != true &&
                     (RegionDataFlow.Analyze(model, function) is not { Succeeded: true } localFlow ||
                         localFlow.WrittenInside.Any(symbol => references.Contains(symbol) || unforgettables.Contains(symbol))) ||
-                node is FixedStatementSyntax or UnsafeStatementSyntax or RefExpressionSyntax or RefTypeSyntax or MakeRefExpressionSyntax or
-                    RefValueExpressionSyntax ||
-                CSharpOperationSemantics.IsPointerTypeSyntax(node) ||
-                node.IsKind(SyntaxKind.AddressOfExpression)) ||
+                IsUnsafeOrRefSyntax(node)) ||
             model.GetOperation(body, cancellationToken) is not { } root)
         { return null; }
         foreach (var operation in root.DescendantsAndSelf())
@@ -81,6 +78,18 @@ internal static partial class AnonymousFunctionCreation
             { return null; }
         }
         return references;
+    }
+
+    // Syntax forms whose meaning depends on storage the modeled admission
+    // scans do not track: fixed and unsafe statements, ref producers and
+    // ref types, pointer types, and address-of. Every admission scan
+    // refuses the same family; per-scan additions stay at the call sites.
+    private static bool IsUnsafeOrRefSyntax(SyntaxNode node)
+    {
+        return node is FixedStatementSyntax or UnsafeStatementSyntax or RefExpressionSyntax or RefTypeSyntax or
+            MakeRefExpressionSyntax or RefValueExpressionSyntax ||
+            CSharpOperationSemantics.IsPointerTypeSyntax(node) ||
+            node.IsKind(SyntaxKind.AddressOfExpression);
     }
 
     // Shared shape of a synchronous source-helper call taking a closure cell
