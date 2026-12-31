@@ -10,6 +10,11 @@ internal static partial class CompilerForkJoinProjectionCodec
     internal const int Version = 13;
     internal const int MaximumPayloadBytes = CompilerArtifactLimits.MaximumPayloadBytes;
 
+    internal static bool IsBoundedText(string? value, int maximumLength)
+    {
+        return value != null && !string.IsNullOrWhiteSpace(value) && value.Length <= maximumLength;
+    }
+
     internal static byte[] Encode(CompilerForkJoinProjection projection, CompilerTotalEntryPreparation root, CancellationToken cancellation)
     {
         projection = ArgumentNullGuard.NotNull(projection, nameof(projection));

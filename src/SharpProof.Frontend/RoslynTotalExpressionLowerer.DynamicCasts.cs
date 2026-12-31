@@ -29,7 +29,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private bool CollectionStoreAsksObject(IMethodSymbol method, IOperation? assigned, ImmutableArray<IArgumentOperation> arguments)
     {
-        return method.Name is "Add" or "Insert" or "Push" or "Enqueue" or "set_Item" &&
+        // The indexer store is matched structurally: the setter accessor of
+        // an indexer property (metadata name set_Item on List`1 in
+        // System.Private.CoreLib), not by that generated accessor name. The
+        // remaining names are BCL metadata names pinned by the callers'
+        // state-member gates (List`1.Add/Insert, Stack`1.Push, Queue`1.Enqueue).
+        var isIndexerStore = method.MethodKind == MethodKind.PropertySet &&
+            method.AssociatedSymbol is IPropertySymbol { IsIndexer: true };
+        return (isIndexerStore || method.Name is "Add" or "Insert" or "Push" or "Enqueue") &&
             StoreAsksObject(method.ContainingType.TypeArguments[0],
                 assigned ?? arguments.Single(argument => argument.Parameter!.Ordinal == method.Parameters.Length - 1).Value, exactArray: true);
     }

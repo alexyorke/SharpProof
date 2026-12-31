@@ -38,7 +38,7 @@ internal static class CompilerContractsExportProducer
     internal static string PublicKeyToken(AssemblyIdentity identity)
     {
         identity = RepositoryParameterGuard.NotNull(identity, nameof(identity));
-        return string.Concat(identity.PublicKeyToken.Select(static value => value.ToString("x2", CultureInfo.InvariantCulture)));
+        return HashEncoding.ToLowerHex(identity.PublicKeyToken);
     }
 
     private static IEnumerable<IMethodSymbol> Callables(INamespaceSymbol root, CancellationToken cancellationToken)
@@ -189,7 +189,7 @@ internal sealed class CompilerContractExports
                 Reject(stamped.Export.AssemblyIdentity, stamped.Export.Callables.Select(static callable => callable.DocumentationId));
                 continue;
             }
-            var path = Path.IsPathRooted(file.Path) ? file.Path : Path.Combine(projectDirectory, file.Path);
+            var path = CompilerCaptureIdentity.RootProjectPath(projectDirectory, file.Path);
             candidates.Add(new(new CompilerContractExportSnapshot
             {
                 Path = CompilerCaptureIdentity.NormalizePath(path),

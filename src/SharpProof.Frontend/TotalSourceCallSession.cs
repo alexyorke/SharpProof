@@ -106,6 +106,18 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return hasImplicit;
     }
 
+    // The one call shape whose callee frame may take a beforefieldinit
+    // initializer at its storage accesses: a non-extern static ordinary
+    // method on a type whose implicit initializer may run at the access.
+    // The protected-region condition stays at the Calls.cs gate; this
+    // predicate is shared with the AdmitsStorageInitializer frame flag.
+    internal bool MayAdmitStorageInitializerCall(IMethodSymbol method)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        return method is { IsStatic: true, IsExtern: false, MethodKind: MethodKind.Ordinary } &&
+            MayRunStorageInitializer(method.ContainingType);
+    }
+
     internal IMethodSymbol? TryTakeUnknownInitializer(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
@@ -1422,9 +1434,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         frame = caller.CreateFrame(method.OriginalDefinition);
         frame.UncheckedTypeInitialization = beforeFieldInitInstance || beforeFieldInitStatic;
         frame.AdmitsStorageInitializer = caller.AdmitsStorageInitializer ||
-            (unknownInitializer &&
-             method is { IsStatic: true, MethodKind: MethodKind.Ordinary } &&
-             MayRunStorageInitializer(method.ContainingType)) ||
+            (unknownInitializer && MayAdmitStorageInitializerCall(method)) ||
             beforeFieldInitInstance && ReceiverIsFreshAllocation(instance, caller, method.ContainingType);
         frame.AwaitsAsync = awaited;
         frame.DetachesAsync = detached;
@@ -1610,13 +1620,55 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     internal bool CanConstructWithoutStaticAccess(IMethodSymbol constructor)
     {
         var type = constructor.ContainingType;
-        return type is { TypeKind: TypeKind.Class, IsRecord: false, BaseType.SpecialType: SpecialType.System_Object } &&
+        var result = type is { TypeKind: TypeKind.Class, IsRecord: false } &&
             CanTakeLeadingInitializer(type) && HasNoExplicitStaticConstructor(type) &&
-            ((CSharpOperationSemantics.IsPlainConstructor(constructor, cancellationToken) &&
-                (constructor.IsImplicitlyDeclared || constructor.DeclaringSyntaxReferences.Length == 1 &&
-                    !CSharpOperationSemantics.ConstructorDispatchesOnThis(constructor, _compilation, cancellationToken) &&
-                    HasNoBeforeFieldInitStaticAccess(constructor, constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken)))) ||
-             constructor.IsImplicitlyDeclared && HasSafeInstanceInitializersForConstruction(type));
+            ((type.BaseType is { SpecialType: SpecialType.System_Object } &&
+                ((CSharpOperationSemantics.IsPlainConstructor(constructor, cancellationToken) &&
+                    (constructor.IsImplicitlyDeclared || constructor.DeclaringSyntaxReferences.Length == 1 &&
+                        !CSharpOperationSemantics.ConstructorDispatchesOnThis(constructor, _compilation, cancellationToken) &&
+                        HasNoBeforeFieldInitStaticAccess(constructor, constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken)))) ||
+                 constructor.IsImplicitlyDeclared && HasSafeInstanceInitializersForConstruction(type))) ||
+             (constructor.IsImplicitlyDeclared && type.BaseType is not { SpecialType: SpecialType.System_Object } &&
+                HasStaticFreeBaseChain(type, null)) ||
+             constructor is { IsImplicitlyDeclared: false, Parameters.IsEmpty: true } &&
+                HasStaticFreeBaseChain(type, constructor));
+        return result;
+    }
+
+    // A constructor over a source base chain runs without triggering the
+    // beforefieldinit initializer when every level's instance initializers
+    // avoid its own statics and every explicit parameterless constructor in
+    // the chain is static-free (no this-chaining, no base-call arguments).
+    // The first level uses the given constructor when supplied (explicit
+    // top-level admission) and otherwise its implicit parameterless one.
+    // Metadata or record levels keep the refusal conservative.
+    private bool HasStaticFreeBaseChain(INamedTypeSymbol type, IMethodSymbol? firstConstructor)
+    {
+        if (type.SpecialType == SpecialType.System_Object || type.BaseType is { SpecialType: SpecialType.System_Object })
+        { return false; }
+        var first = true;
+        for (var level = type; level != null && level.SpecialType != SpecialType.System_Object; level = level.BaseType)
+        {
+            if (!Spend() || level.TypeKind != TypeKind.Class || level.IsRecord ||
+                !SymbolEqualityComparer.Default.Equals(level.OriginalDefinition.ContainingAssembly, _compilation.Assembly) ||
+                !HasNoExplicitStaticConstructor(level) || !HasSafeInstanceInitializersForConstruction(level))
+            { return false; }
+            var levelConstructor = first && firstConstructor != null ? firstConstructor :
+                level.InstanceConstructors.FirstOrDefault(static constructor => constructor.Parameters.IsEmpty);
+            first = false;
+            if (levelConstructor == null)
+            { return false; }
+            if (levelConstructor.IsImplicitlyDeclared)
+            { continue; }
+            if (levelConstructor.DeclaringSyntaxReferences.Length != 1 ||
+                !_compilation.ContainsSyntaxTree(levelConstructor.DeclaringSyntaxReferences[0].SyntaxTree) ||
+                levelConstructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not ConstructorDeclarationSyntax declaration ||
+                declaration.Initializer is { ArgumentList.Arguments.Count: > 0 } ||
+                CSharpOperationSemantics.ConstructorDispatchesOnThis(levelConstructor, _compilation, cancellationToken) ||
+                !HasNoBeforeFieldInitStaticAccess(levelConstructor, declaration))
+            { return false; }
+        }
+        return true;
     }
 
     // An implicit constructor whose instance initializers never access the

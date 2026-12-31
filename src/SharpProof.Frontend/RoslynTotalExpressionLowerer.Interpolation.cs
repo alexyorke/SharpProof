@@ -478,7 +478,23 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private static IMethodSymbol? ParameterlessToString(ITypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        return type.GetMembers("ToString").OfType<IMethodSymbol>()
-            .FirstOrDefault(static method => method.Parameters.IsEmpty && !method.IsStatic && !method.IsGenericMethod);
+        return type.GetMembers().OfType<IMethodSymbol>()
+            .FirstOrDefault(static method => method.Parameters.IsEmpty && !method.IsStatic && !method.IsGenericMethod &&
+                method.ReturnType.SpecialType == SpecialType.System_String && OverridesObjectToString(method));
+
+        // Structural identity of the parameterless formatting method: its
+        // override chain must terminate at the parameterless string-returning
+        // instance method declared on System.Object (ToString; the only such
+        // method on Object, dotnet/runtime f9324eef: System/Object.cs:39). A
+        // merely hiding member does not qualify: the interpolated-string
+        // handler dispatches virtually through Object.ToString
+        // (System/Runtime/CompilerServices/DefaultInterpolatedStringHandler.cs:295).
+        static bool OverridesObjectToString(IMethodSymbol method)
+        {
+            var current = method;
+            while (current.OverriddenMethod is { } overridden)
+            { current = overridden; }
+            return current.ContainingType?.SpecialType == SpecialType.System_Object;
+        }
     }
 }
