@@ -34,7 +34,7 @@ internal sealed partial class TotalLoweringContext
         // still need cell tracking if the owner reads the struct after creation.
         if (storage.IsDefault || ReferenceStorageUnreadAfterExposure(storage, null) &&
             !storage.Any(static symbol => AnonymousFunctionCreation.IsForgettableStruct(
-                symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type)))
+                StorageType(symbol))))
         { return; }
         _forgottenReferences = AnonymousFunctionCreation.ForgettableCapturedReferences(
             Target, storage, Compilation, SpecializeSourceType, original, cancellationToken);
