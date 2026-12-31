@@ -20,7 +20,7 @@ internal static partial class AnonymousFunctionCreation
         var unforgettables = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         foreach (var symbol in storage.IsDefault ? [] : storage)
         {
-            var type = symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type;
+            var type = StorageType(symbol);
             if (CSharpOperationSemantics.IsScalar(type))
             { continue; }
             if (specialize(type) is { } actual && IsForgettableCell(actual, symbol, owner, model, original, cancellationToken))
@@ -103,7 +103,7 @@ internal static partial class AnonymousFunctionCreation
                 } invocation
             } argument && ReferenceEquals(argument.Value, use) &&
             compilation.ContainsSyntaxTree(method.DeclaringSyntaxReferences[0].SyntaxTree) &&
-            !method.ReturnType.IsRefLikeType && method.ReturnType is not ITypeParameterSymbol { AllowsRefLikeType: true } &&
+            !TotalSourceCallSession.MayBeRefLike(method.ReturnType) &&
             !CSharpOperationSemantics.IsPointerType(method.ReturnType) &&
             WithinAnonymousFunction(use, body) && IsSynchronousLambdaUse(use, body))
         {
