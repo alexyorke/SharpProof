@@ -53,6 +53,15 @@ internal static class CallableClaimResultAssembler
         return record;
     }
 
+    // Variable keys in WorkerModelValue. Single home for the "this" / "parameter:<ordinal>"
+    // formulation shared by the model producers; LauncherPresentation.VariableName parses
+    // ParameterVariablePrefix back to source parameter names.
+    internal const string ReceiverVariableName = "this";
+    internal const string ParameterVariablePrefix = "parameter:";
+
+    internal static string VariableDisplayName(bool hasReceiver, int ordinal, int parameterCount)
+    { return hasReceiver && ordinal == parameterCount - 1 ? ReceiverVariableName : ParameterVariablePrefix + ordinal.ToString(CultureInfo.InvariantCulture); }
+
     internal static ImmutableArray<WorkerModelValue>? ProjectModel(CompilerTotalCallablePreparation total,
         ImmutableDictionary<IrVarId, IrValue> model)
     {
@@ -68,8 +77,7 @@ internal static class CallableClaimResultAssembler
             var formatted = WorkerProjections.FormatTotalValue(model[parameter.Entry]);
             return new WorkerModelValue
             {
-                Variable = total.HasReceiver && ordinal == total.Parameters.Length - 1 ? "this"
-                    : "parameter:" + ordinal.ToString(CultureInfo.InvariantCulture),
+                Variable = VariableDisplayName(total.HasReceiver, ordinal, total.Parameters.Length),
                 Kind = formatted.Kind,
                 Value = formatted.Value
             };

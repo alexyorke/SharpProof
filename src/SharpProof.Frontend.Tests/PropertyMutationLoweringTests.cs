@@ -241,7 +241,7 @@ public sealed class PropertyMutationLoweringTests
     [TestCase("void Target(Other o) { o.N++; }", true)]
     [TestCase("int? Target(Other o) => checked(--o.N);", true)]
     [TestCase("void Target(Other o) { o.D += 1.0; }", false)]
-    [TestCase("void Target(Other o) { o.N += 1; }", false)]
+    [TestCase("void Target(Other o) { o.N += 1; }", true)]
     [TestCase("void Target(Other o) { Util.First(new Other[][] { new Other[1] }[0]).Explicit += 1; }", false)]
     [TestCase("void Target(Other o) { o.Explicit += Util.First(new Other[][] { new Other[1] }[0]).Auto; }", false)]
     [TestCase("void Target(Other o) { o.State += 1; }", false)]
@@ -295,5 +295,97 @@ public sealed class PropertyMutationLoweringTests
         );
 
         Assert.That(lowered.IsExact, Is.False);
+    }
+
+    // The nullable properties are backed by scalar fields (0 encodes null)
+    // so concrete replay exercises the same representation as the lifted
+    // increment cases above; modeled-nullable field storage itself is
+    // covered by admission tests below.
+    private const string NullableTypes =
+        "public sealed class NullableAcc { int v; int o; int bs; int calls; "
+        + "public int? N { get { calls++; return v == 0 ? null : v; } set { calls += 10; v = value ?? 0; } } "
+        + "public int? O { get { calls++; return o == 0 ? null : o; } set { calls += 10; o = value ?? 0; } } "
+        + "public bool? B { get { calls++; return bs == 0 ? null : bs == 2; } set { calls += 10; bs = value.HasValue ? (value.Value ? 2 : 1) : 0; } } "
+        + "public int? M { get; set; } "
+        + "public bool? G { get; set; } "
+        + "public int Calls => calls; }";
+
+    [TestCase("var a = new NullableAcc(); a.N += 1; return (a.N ?? -1) * 100 + a.Calls;")]
+    [TestCase("var a = new NullableAcc(); a.N = 5; a.N += 3; return (a.N ?? -1) * 100 + a.Calls;")]
+    [TestCase("var a = new NullableAcc(); a.N = 5; var r = (a.N += 3); return (r ?? -1) * 100 + (a.N ?? -1);")]
+    [TestCase("var a = new NullableAcc(); a.N = 5; a.N += a.O; return a.N.HasValue ? a.N.Value : -3;")]
+    [TestCase("var a = new NullableAcc(); a.N = 5; a.O = 2; a.N += a.O; return a.N.HasValue ? a.N.Value : -3;")]
+    [TestCase("var a = new NullableAcc(); a.B = true; a.B &= false; return a.B.HasValue ? (a.B.Value ? 1 : 0) : -1;")]
+    [TestCase("var a = new NullableAcc(); a.B = null; a.B |= true; return a.B.HasValue ? 1 : -1;")]
+    [TestCase("var a = new NullableAcc(); a.N = int.MaxValue; try { checked { a.N += 1; } } catch (System.OverflowException) { return a.Calls; } return -1;")]
+    public void ALiftedNullableCompoundOnAPropertyRunsLikeTheCompiledCode(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        using var subject = TypedProgramSubject.Create("int Target() { " + body + " }", NullableTypes);
+        var expected = subject.Invoke([]);
+        var lowering = subject.LowerSourceCalls();
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var execution = subject.Execute(lowering, []);
+
+        Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), execution.Unsupported?.Detail);
+        Assert.That(execution.ConsumedApproximation, Is.False);
+        Assert.That(
+            execution.ReturnValue!.IntegerNumericValue,
+            Is.EqualTo(new BigInteger(System.Convert.ToInt32(expected, System.Globalization.CultureInfo.InvariantCulture)))
+        );
+    }
+
+    [TestCase("var a = new NullableAcc(); a.M += 2; return a.M.HasValue ? a.M.Value : -7;")]
+    [TestCase("var a = new NullableAcc(); a.M = 10; a.M -= 4; a.M *= 3; return a.M ?? -1;")]
+    [TestCase("var a = new NullableAcc(); a.M = null; a.M += a.N; return a.M ?? -1;")]
+    [TestCase("var a = new NullableAcc(); a.G = true; a.G &= false; return a.G.HasValue ? 1 : -1;")]
+    [TestCase("var a = new NullableAcc(); a.G = null; a.G |= true; return a.G.HasValue ? 1 : -1;")]
+    public void ALiftedNullableCompoundOnAnAutoPropertyIsAdmitted(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        using var subject = TypedProgramSubject.Create("int Target() { " + body + " }", NullableTypes);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    private const string IndexerOperatorTypes = """
+        public readonly struct Balance
+        {
+            public readonly int Amount;
+            public Balance(int value) { Amount = value; }
+            public static Balance operator +(Balance a, Balance b) => new Balance(a.Amount * 10 + b.Amount);
+        }
+        public sealed class Balances
+        {
+            Balance[] items = { new Balance(1), new Balance(2) };
+            int calls;
+            public int Calls => calls;
+            public Balance this[int i]
+            {
+                get { calls++; return items[i]; }
+                set { calls += 10; items[i] = value; }
+            }
+        }
+        """;
+
+    [TestCase("var w = new Balances(); w[0] += new Balance(3); return w[0].Amount * 100 + w.Calls;")]
+    [TestCase("var w = new Balances(); int i = 1; w[i++] += new Balance(i); return w[0].Amount * 1000 + w[1].Amount * 10 + w.Calls;")]
+    [TestCase("var w = new Balances(); var v = new Balances(); var p = w; p[0] += (p = v) != null ? new Balance(1) : new Balance(2); return w[0].Amount * 100 + v[0].Amount;")]
+    public void AUserOperatorCompoundOnAnIndexerIsAdmitted(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        using var subject = TypedProgramSubject.Create("int Target() { " + body + " }", IndexerOperatorTypes);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(
+            lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>().Any(),
+            Is.True, "the indexer compound must store through the setter");
     }
 }

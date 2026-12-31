@@ -28,6 +28,30 @@ public sealed class TotalLoweringContextBridgeTests
         Assert.That(rejection!.Reason, Is.EqualTo(FrontendAbstention.UnsupportedType));
     }
 
+    private static bool HasBuilder(string source)
+    {
+        var compilation = CSharpCompilation.Create(
+            "BuilderProbe", [CSharpSyntaxTree.ParseText(source)], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var method = compilation.GetTypeByMetadataName("C")!.GetMembers("M").OfType<IMethodSymbol>().Single();
+        return TotalLoweringContext.HasMethodBuilder(method);
+    }
+
+    [Test]
+    public void NestedAsyncMethodBuilderAttributeLookalikeIsNotAMethodBuilder()
+    {
+        Assert.That(HasBuilder(
+            "namespace System.Runtime.CompilerServices { public class Outer { public sealed class AsyncMethodBuilderAttribute : System.Attribute { public AsyncMethodBuilderAttribute(System.Type t) { } } } } "
+            + "public static class C { [System.Runtime.CompilerServices.Outer.AsyncMethodBuilderAttribute(typeof(object))] public static async System.Threading.Tasks.Task M() { await System.Threading.Tasks.Task.Yield(); } }"), Is.False);
+    }
+
+    [Test]
+    public void FrameworkAsyncMethodBuilderAttributeIsAMethodBuilder()
+    {
+        Assert.That(HasBuilder(
+            "public static class C { [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncTaskMethodBuilder))] public static async System.Threading.Tasks.Task M() { await System.Threading.Tasks.Task.Yield(); } }"), Is.True);
+    }
+
     [Test]
     public void ReferenceDowncastAbstainsForAnIncompatibleOperand()
     {
