@@ -25,12 +25,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
             CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(backing), _context.Target.ContainingAssembly, simpleAssignment: true);
         if (backing != null && !useBacking)
         { return null; }
-        var userOperator = compound?.OperatorMethod != null && !property.IsIndexer;
+        var userOperatorMethod = compound is { OperatorMethod: { } operatorMethod } && !property.IsIndexer
+            ? operatorMethod : null;
         var delegateUpdate = compound != null && !property.IsIndexer && IsDelegateUpdate(compound);
-        var appends = compound != null && CSharpOperationSemantics.IsStringAppend(compound);
+        var appends = AdmitStringAppend(operation);
         var lifted = increment != null && IsLiftedIncrement(increment);
         if (!HasPlainArguments(target.Arguments) ||
-            !appends && !lifted && !userOperator && !delegateUpdate && (!IsLanguageOperator(increment, compound) ||
+            !appends && !lifted && userOperatorMethod == null && !delegateUpdate && (!IsLanguageOperator(increment, compound) ||
                 !CSharpOperationSemantics.IsScalar(property.Type) ||
                 _factory.GetTypeInfo(_context.Type(property.Type)).Kind is not (IrTypeKind.Integer or IrTypeKind.Boolean)))
         { return null; }
@@ -52,8 +53,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { return Approximate(operation, read.Continuation, read.Classification.Abstention); }
             var old = Pin(target, read.Value, read.Continuation);
             TotalBodyValue next;
-            if (increment is { IsLifted: true })
-            { next = LiftedMemberIncrement(increment, old, read.Continuation); }
+            // The gate vars above are the single source for branch selection:
+            // the gate only lets a lifted increment through when `lifted`
+            // holds, and only lets an indexer user-operator compound through
+            // when it does not hold, so dispatch need not re-derive either.
+            if (lifted)
+            { next = LiftedMemberIncrement(increment!, old, read.Continuation); }
             else if (increment != null)
             {
                 var rule = IncrementRule(increment, old, read.Continuation);
@@ -61,18 +66,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
             }
             else if (appends)
             { next = AppendString(compound!, old, read.Continuation, depth); }
-            else if (compound!.OperatorMethod is { } method)
+            else if (userOperatorMethod is { } method)
             {
                 // The getter ran before the RHS. Give the operator that value
                 // even if the RHS replaces the receiver or writes the property.
-                _context.PinOperand(compound.Target, old);
+                var compoundUpdate = compound!;
+                _context.PinOperand(compoundUpdate.Target, old);
                 try
                 {
-                    next = UserCompound(compound, method, read.Continuation, depth) ??
+                    next = UserCompound(compoundUpdate, method, read.Continuation, depth) ??
                         Approximate(operation, read.Continuation, FrontendAbstention.UnsupportedMutation);
                 }
                 finally
-                { _context.ReleaseOperand(compound.Target); }
+                { _context.ReleaseOperand(compoundUpdate.Target); }
             }
             else
             {
