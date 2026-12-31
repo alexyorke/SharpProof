@@ -42,7 +42,7 @@ internal static partial class CSharpOperationSemantics
             Operand.Type: { } operandType
         } conversion &&
             (operandType is { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Delegate, SpecialType: not SpecialType.System_String } ||
-                operandType is IArrayTypeSymbol && (IsReferenceDomain(operandType) || IsNestedVector(operandType)))
+                operandType is IArrayTypeSymbol && (IsReferenceDomain(operandType) || IsAdmittedArray(operandType)))
             ? conversion : null;
     }
 
@@ -242,9 +242,7 @@ internal static partial class CSharpOperationSemantics
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
         var receiver = property.Instance;
-        return (IsReferenceDomain(receiver?.Type) || IsJaggedReference(receiver) ||
-                receiver is IFieldReferenceOperation field && IsStaticFieldValue(field.Field) ||
-                receiver is IArrayCreationOperation creation && IsVectorValue(creation.Type)) &&
+        return (IsReferenceDomain(receiver?.Type) || IsAdmittedArray(receiver?.Type)) &&
             receiver?.Type is not IArrayTypeSymbol { IsSZArray: false } &&
             CompilerIdentityBridge.IsIntrinsicSequenceLength(property);
     }

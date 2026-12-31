@@ -7,23 +7,18 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 internal sealed class FieldCompoundChildAdmissionCoverageTests
 {
-    private static readonly int[][] s_compoundInput =
-    [
-        [2],
-    ];
-
-    [TestCase(false, FrontendAbstention.UnsupportedType)]
+    [TestCase(false, FrontendAbstention.UnsupportedOperationKind)]
     [TestCase(true, FrontendAbstention.None)]
     public async Task ActualFieldCompoundRetainsChildAdmissionAndTypedReplay(bool division, FrontendAbstention reason)
     {
         var members = division
             ? "int Target(int next) { var cell = new Cell(); cell.Value = 4; cell.Value /= next; return cell.Value; }"
-            : "int Target(object next) { var cell = new Cell(); cell.Value = 1; cell.Value += ((int[][])next)[0][0]; return cell.Value; }";
+            : "int Target(nint next) { var cell = new Cell(); cell.Value = 1; cell.Value += (int)(next + 1); return cell.Value; }";
         const string cell = "public sealed class Cell { public int Value; }";
         using var subject = TypedProgramSubject.Create(members, cell);
         var expected = division ? 2 : 3;
 
-        Assert.That(subject.Invoke([division ? (object)2 : s_compoundInput]), Is.EqualTo(expected));
+        Assert.That(subject.Invoke([division ? (object)2 : (nint)1]), Is.EqualTo(expected));
 
         var tree = subject.Compilation.SyntaxTrees.Single();
         var assignment = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))

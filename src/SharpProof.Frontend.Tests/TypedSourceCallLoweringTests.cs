@@ -2388,7 +2388,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("System.Collections.ArrayList data, int[][] k", "n += k.Length;")]
     [TestCase("object[] data, int[][] k", "n += k.Length;")]
     [TestCase("object[,] data, int[][] k", "n += k.Length;")]
-    public void AForEachCastThatCanFailKeepsItsRefusal(string loop, string body)
+    public void AForEachCastThatCanFailKeepsItsFault(string loop, string body)
     {
         ArgumentNullException.ThrowIfNull(loop);
         ArgumentNullException.ThrowIfNull(body);
@@ -2398,7 +2398,13 @@ public sealed class TypedSourceCallLoweringTests
             "int Target(" + parts[0] + ") { int n = 0; foreach (" + parts[1] + " in data) { " + body + " } return n; }"
         );
 
-        Assert.That(LowerClaim(subject).IsExact, Is.False);
+        var lowered = LowerClaim(subject);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(
+            lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrThrowInstruction>().Select(static thrown => thrown.ExceptionKind),
+            Does.Contain(IrExceptionKind.InvalidCast)
+        );
     }
 
     [TestCase("System.Collections.Generic.IEnumerable<int> Target() => Read<int>();")]

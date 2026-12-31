@@ -789,8 +789,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 Type: IArrayTypeSymbol target,
                 Operand.Type: IArrayTypeSymbol source
             } ||
-            !(CSharpOperationSemantics.IsReferenceDomain(source) || CSharpOperationSemantics.IsNestedVector(source)) ||
-            !(CSharpOperationSemantics.IsReferenceDomain(target) || CSharpOperationSemantics.IsNestedVector(target)))
+            !(CSharpOperationSemantics.IsReferenceDomain(source) || CSharpOperationSemantics.IsAdmittedArray(source)) ||
+            !(CSharpOperationSemantics.IsReferenceDomain(target) || CSharpOperationSemantics.IsAdmittedArray(target)))
         { return null; }
         var type = _context.Type(target);
         var needsSequenceApproximation = _factory.GetTypeInfo(type).Kind == IrTypeKind.Sequence && _context.Type(source) != type;

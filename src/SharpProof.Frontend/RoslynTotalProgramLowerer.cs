@@ -77,8 +77,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { return vector && IsCoalescingArrayElement(element.Type); }
         return parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression &&
             element.Type is { } valueType &&
-            (CSharpOperationSemantics.IsValueDomain(valueType) || CSharpOperationSemantics.IsNestedVector(valueType) ||
-                vector && (CSharpOperationSemantics.IsMixedArrayType(valueType) || valueType.TypeKind == TypeKind.Dynamic));
+            (CSharpOperationSemantics.IsValueDomain(valueType) || CSharpOperationSemantics.IsAdmittedArray(valueType) ||
+                vector && valueType.TypeKind == TypeKind.Dynamic);
     }
 
     // Compound-assignment counterpart of IsBranchingArrayStore: the same
@@ -95,7 +95,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             assignment.Kind() is not (Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression or
                 Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression) &&
             element.Type is { } valueType &&
-            (CSharpOperationSemantics.IsValueDomain(valueType) || CSharpOperationSemantics.IsNestedVector(valueType) ||
+            (CSharpOperationSemantics.IsValueDomain(valueType) || CSharpOperationSemantics.IsAdmittedArray(valueType) ||
                 valueType.SpecialType == SpecialType.System_String);
     }
 

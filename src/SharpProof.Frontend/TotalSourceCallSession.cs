@@ -1088,20 +1088,15 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             method.Parameters[0].RefKind == RefKind.In;
         // A static helper can return the same nested vector as T, T[] or T[][].
         // Bind the corresponding type argument in both the parameter and result slots.
-        var nestedVectorReturn = method.IsStatic && method.MethodKind == MethodKind.Ordinary &&
-            CSharpOperationSemantics.IsNestedVector(method.ReturnType);
+        var nestedArrayReturn = method.IsStatic && method.MethodKind == MethodKind.Ordinary &&
+            CSharpOperationSemantics.IsAdmittedArray(method.ReturnType);
         bool? collectionElementSpecialization = null;
-        var mixedArrayResult = method.IsStatic && method.MethodKind == MethodKind.Ordinary &&
-            CSharpOperationSemantics.HasJaggedReturn(method) && !CSharpOperationSemantics.IsNestedVector(method.ReturnType);
         ITypeSymbol? KnownSourceValue(ITypeSymbol? type)
         {
-            if (nestedVectorReturn && (SymbolEqualityComparer.Default.Equals(type, method.ReturnType) ||
-                type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T }))
-            { return type; }
             collectionElementSpecialization ??= method.OriginalDefinition.Parameters.Any(parameter =>
                 TotalLoweringContext.IsCollectionReceiverType(parameter.Type));
             var known = collectionElementSpecialization.Value ? caller.KnownValueType(type) : caller.KnownSourceSpecialization(type);
-            if (known != null || !mixedArrayResult)
+            if (known != null || !nestedArrayReturn)
             { return known; }
             if (SymbolEqualityComparer.Default.Equals(type, method.ReturnType))
             { return type; }
@@ -1111,9 +1106,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
 
         // A rectangular level is stored as a reference. Match each declared
         // rank before using the remaining concrete type as the generic argument.
-        bool IsMixedArraySpecialization(ITypeSymbol actual, ITypeSymbol declared)
+        bool IsNestedArraySpecialization(ITypeSymbol actual, ITypeSymbol declared)
         {
-            if (!mixedArrayResult || !CSharpOperationSemantics.IsAdmittedArray(actual))
+            if (!nestedArrayReturn || !CSharpOperationSemantics.IsAdmittedArray(actual))
             { return false; }
             while (actual is IArrayTypeSymbol array && declared is IArrayTypeSymbol definition)
             {
@@ -1124,25 +1119,13 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             }
             return declared is ITypeParameterSymbol && KnownSourceValue(actual) != null;
         }
-        bool IsNestedVectorSpecialization(ITypeSymbol actual, ITypeSymbol declared)
-        {
-            if (!nestedVectorReturn || !CSharpOperationSemantics.IsNestedVector(actual) ||
-                declared is not IArrayTypeSymbol { IsSZArray: true })
-            { return false; }
-            while (actual is IArrayTypeSymbol actualArray && declared is IArrayTypeSymbol declaredArray)
-            {
-                actual = actualArray.ElementType;
-                declared = declaredArray.ElementType;
-            }
-            return declared is ITypeParameterSymbol && KnownSourceValue(actual) != null;
-        }
         var nativeImplementation = method.PartialImplementationPart is { IsExtern: true } nativePart && nativePart.GetDllImportData() != null;
         var nativeImport = contractOnly && unexpanded && method.IsExtern && method.IsStatic &&
             method.MethodKind == MethodKind.Ordinary && method.ContainingType.TypeKind == TypeKind.Class &&
             !method.IsVararg && (method.GetDllImportData() != null || nativeImplementation);
         var valueReturnSpecialization = method.OriginalDefinition.ReturnType is ITypeParameterSymbol &&
             KnownSourceValue(method.ReturnType) != null ||
-            IsNestedVectorSpecialization(method.ReturnType, method.OriginalDefinition.ReturnType);
+            IsNestedArraySpecialization(method.ReturnType, method.OriginalDefinition.ReturnType);
         var opaqueMethod = contractOnly && (unexpanded || unknownInitializer) && method.MethodKind == MethodKind.Ordinary;
         var opaqueLocalCall = contractOnly && unexpanded && method.MethodKind == MethodKind.LocalFunction;
         var opaqueConstructor = contractOnly && method.MethodKind == MethodKind.Constructor &&
@@ -1207,8 +1190,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     implementation.Parameters.Length == method.Parameters.Length &&
                     implementation.Parameters.All(p => p.RefKind == method.Parameters[p.Ordinal].RefKind &&
                         SymbolEqualityComparer.Default.Equals(p.Type, method.Parameters[p.Ordinal].Type))) ||
-            !CSharpOperationSemantics.SharesValueDomain(method.ReturnType, method.OriginalDefinition.ReturnType) && !valueReturnSpecialization &&
-                !IsMixedArraySpecialization(method.ReturnType, method.OriginalDefinition.ReturnType) && !opaqueCallable ||
+            !CSharpOperationSemantics.SharesValueDomain(method.ReturnType, method.OriginalDefinition.ReturnType) && !valueReturnSpecialization && !opaqueCallable ||
             method.Parameters.Any(parameter => !IsCoveredReferenceKind(parameter.RefKind, referenceArguments, readOnlyArguments) ||
                 parameter.IsParams && parameter.Type is not IArrayTypeSymbol { IsSZArray: true } &&
                     !(opaqueCallable && parameter.Type is INamedTypeSymbol) ||
@@ -1216,7 +1198,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     !(projectedReferenceReturn && parameter.RefKind != RefKind.None &&
                         SymbolEqualityComparer.Default.Equals(parameter.Type, method.ReturnType) &&
                         !sharedReferences.IsDefaultOrEmpty && sharedReferences.Any(reference => reference.Ordinal == parameter.Ordinal)) &&
-                    !((vectorCall || opaqueAsync) && CSharpOperationSemantics.IsJaggedArrayInput(parameter)) &&
+                    !((vectorCall || opaqueAsync) && parameter.RefKind == RefKind.None && CSharpOperationSemantics.IsAdmittedArray(parameter.Type)) &&
                     !(vectorCall && method.IsStatic && method.MethodKind == MethodKind.Ordinary &&
                         parameter.RefKind != RefKind.None && CSharpOperationSemantics.IsAdmittedArray(parameter.Type)) &&
                     !(dynamicCallable && parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic }) &&
@@ -1247,12 +1229,11 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         {
             var declared = method.OriginalDefinition.Parameters[parameter.Ordinal].Type;
             if (CSharpOperationSemantics.SharesValueDomain(parameter.Type, declared) ||
-                parameter.RefKind == RefKind.None && IsMixedArraySpecialization(parameter.Type, declared))
+                parameter.RefKind == RefKind.None && IsNestedArraySpecialization(parameter.Type, declared))
             { continue; }
             if (!(assigned && parameter.Ordinal == method.Parameters.Length - 1) &&
                 (declared is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } ||
-                 declared is ITypeParameterSymbol && KnownSourceValue(parameter.Type) != null ||
-                 parameter.RefKind == RefKind.None && IsNestedVectorSpecialization(parameter.Type, declared)))
+                 declared is ITypeParameterSymbol && KnownSourceValue(parameter.Type) != null))
             { continue; }
             if (!opaqueCallable || parameter.RefKind != RefKind.None && !HasCompatibleStructStorage(parameter))
             { return false; }
@@ -1296,10 +1277,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     if (opaqueCallable && !CSharpOperationSemantics.IsAdmittedArray(parameter.Type))
                     { useCallSiteArguments = true; }
                 }
-                else if (OpaqueCalls && IsEmptyParamsArray(argument) && CSharpOperationSemantics.IsJaggedArrayInput(parameter))
+                else if (OpaqueCalls && IsEmptyParamsArray(argument) && parameter.RefKind == RefKind.None && CSharpOperationSemantics.IsAdmittedArray(parameter.Type))
                 { }
                 else if (OpaqueCalls && argument.ArgumentKind == ArgumentKind.ParamArray && parameter.IsParams &&
-                    CSharpOperationSemantics.IsJaggedArrayInput(parameter) &&
+                    parameter.RefKind == RefKind.None && CSharpOperationSemantics.IsAdmittedArray(parameter.Type) &&
                     SymbolEqualityComparer.Default.Equals(argument.Value.Type, parameter.Type))
                 { }
                 else if (argument.ArgumentKind != ArgumentKind.Explicit || !argument.InConversion.IsIdentity ||
@@ -1313,10 +1294,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     CSharpOperationSemantics.EmptyCollectionElement(argument.Value) != null))
             { continue; }
             if (method.OriginalDefinition.Parameters[parameter.Ordinal].Type is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } declaredArray &&
-                !IsNestedVectorSpecialization(parameter.Type, declaredArray) &&
                 (parameter.Type is not IArrayTypeSymbol { IsSZArray: true } constructed ||
                  caller.ConcreteArray(argument.Value) is not { } array || caller.Type(constructed.ElementType) != caller.Type(array.ElementType)) &&
-                !IsMixedArraySpecialization(parameter.Type, method.OriginalDefinition.Parameters[parameter.Ordinal].Type))
+                !IsNestedArraySpecialization(parameter.Type, declaredArray))
             {
                 if (!opaqueCallable || parameter.RefKind != RefKind.None)
                 { return false; }

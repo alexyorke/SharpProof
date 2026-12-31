@@ -2088,8 +2088,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 parameter.Type is IArrayTypeSymbol { IsSZArray: true } &&
                 argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation or ICollectionExpressionOperation };
             var explicitNestedVectorArray = graph != null &&
-                (CSharpOperationSemantics.IsJaggedArrayInput(parameter) ||
-                    parameter.RefKind.IsReadOnlyParameter() && CSharpOperationSemantics.IsAdmittedArray(parameter.Type)) &&
+                (parameter.RefKind == RefKind.None || parameter.RefKind.IsReadOnlyParameter()) && CSharpOperationSemantics.IsAdmittedArray(parameter.Type) &&
                 argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation };
             var argumentValue = callee.UsesCallSiteArguments && parameter.Type.TypeKind == TypeKind.Dynamic &&
                 argument.Value is IConversionOperation

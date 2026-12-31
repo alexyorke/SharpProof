@@ -110,7 +110,7 @@ internal static partial class CSharpOperationSemantics
         sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
         return IsPlainInstanceField(field) && field.ContainingType.IsReferenceType &&
             (!field.IsReadOnly || readOnlyStore) &&
-            (field.Type is ITypeParameterSymbol or IDynamicTypeSymbol || IsModeledStruct(field.Type) || IsNestedVector(field.Type)) &&
+            (field.Type is ITypeParameterSymbol or IDynamicTypeSymbol || IsModeledStruct(field.Type) || IsAdmittedArray(field.Type)) &&
             HasIndependentStorageInAssembly(field, sourceAssembly);
     }
 
@@ -134,7 +134,7 @@ internal static partial class CSharpOperationSemantics
     private static bool IsSupportedFieldWriteType(ITypeSymbol type, bool simpleAssignment)
     {
         return IsScalar(type) || IsReferenceDomain(type) || IsFloatingPoint(type) ||
-            simpleAssignment && (type.TypeKind == TypeKind.Dynamic || IsNestedVector(type) ||
+            simpleAssignment && (type.TypeKind == TypeKind.Dynamic || IsAdmittedArray(type) ||
                 IsPointerType(type) || IsStructFieldType(type) || type is ITypeParameterSymbol { AllowsRefLikeType: false });
     }
 
@@ -215,7 +215,7 @@ internal static partial class CSharpOperationSemantics
             instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
             HasIndependentStorageInAssembly(field, sourceAssembly) &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsModeledStruct(field.Type) ||
-                (field.Type.TypeKind == TypeKind.Dynamic || IsNestedVector(field.Type) || IsStructFieldType(field.Type) || IsPointerType(field.Type) ||
+                (field.Type.TypeKind == TypeKind.Dynamic || IsAdmittedArray(field.Type) || IsStructFieldType(field.Type) || IsPointerType(field.Type) ||
                     field.Type is ITypeParameterSymbol { AllowsRefLikeType: false }) && field.ContainingType.IsReferenceType ||
                 field.Type is ITypeParameterSymbol { AllowsRefLikeType: false } && IsOpenStructConstructor(target)) &&
             (field.ContainingType.IsReferenceType || IsModeledStruct(field.ContainingType) || IsOpenStructConstructor(target));
@@ -246,14 +246,14 @@ internal static partial class CSharpOperationSemantics
     internal static IFieldSymbol? StaticGetOnlyAutoPropertyField(IPropertySymbol property)
     { return AutoPropertyBackingField(property, static p => p.IsStatic && !IsIndexerAbstractOrExtern(p), IsAutoAccessor, static setter => setter == null); }
 
-    internal static bool IsNestedVectorField(IFieldSymbol field)
-    { return !field.IsStatic && !field.IsVolatile && field.ContainingType.IsReferenceType && IsNestedVector(field.Type) && HasIndependentFieldStorage(field); }
+    internal static bool IsAdmittedArrayField(IFieldSymbol field)
+    { return !field.IsStatic && !field.IsVolatile && field.ContainingType.IsReferenceType && IsAdmittedArray(field.Type) && HasIndependentFieldStorage(field); }
 
     internal static bool IsSupportedFieldRead(IFieldSymbol field)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
         return HasIndependentFieldStorage(field) && !field.IsVolatile && !field.HasConstantValue &&
-            (IsValueDomain(field.Type) || IsNestedVectorField(field) || field.IsStatic && IsNestedVector(field.Type)) &&
+            (IsValueDomain(field.Type) || IsAdmittedArrayField(field) || field.IsStatic && IsAdmittedArray(field.Type)) &&
             (field.IsStatic ? HasNoStaticConstructors(field)
                 : field.ContainingType.IsReferenceType || IsReadableStructStorage(field.ContainingType));
     }
@@ -282,7 +282,7 @@ internal static partial class CSharpOperationSemantics
     { return field.IsStatic && HasIndependentFieldStorage(field) && !field.IsVolatile && !field.HasConstantValue; }
 
     private static bool IsStaticFieldValue(IFieldSymbol field)
-    { return IsStoredStaticField(field) && (IsValueDomain(field.Type) || IsNestedVector(field.Type)); }
+    { return IsStoredStaticField(field) && (IsValueDomain(field.Type) || IsAdmittedArray(field.Type)); }
 
     internal static bool IsStaticDynamicFieldReadAfterInitialization(IFieldSymbol field)
     { return IsStaticAfterInitialization(field, IsStaticDynamicFieldValue); }
@@ -609,7 +609,7 @@ internal static partial class CSharpOperationSemantics
     {
         return IsPlainInstanceField(field) && field is { IsFixedSizeBuffer: false, RefKind: RefKind.None } &&
             HasUnmodeledContents(field.ContainingType) &&
-            (IsValueDomainOrDynamic(field.Type) || IsNestedVector(field.Type));
+            (IsValueDomainOrDynamic(field.Type) || IsAdmittedArray(field.Type));
     }
 
     internal static bool HasUnmodeledContents(ITypeSymbol type)

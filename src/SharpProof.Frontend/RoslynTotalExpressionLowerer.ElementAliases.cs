@@ -251,8 +251,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         var type = local.Type;
         var validType = CSharpOperationSemantics.IsValueDomainOrDynamic(type) ||
-            CSharpOperationSemantics.IsNestedVector(type) ||
-            CSharpOperationSemantics.IsMixedArrayType(type);
+            CSharpOperationSemantics.IsAdmittedArray(type);
         if (!validType)
         { return false; }
 

@@ -794,10 +794,7 @@ public sealed partial class BlockerCensusTests
     )]
     [TestCase("public static bool M(object o) => o is string s;", "(lowers exactly)")]
     [TestCase("public static bool M(object o) => o is int[][] a;", "(lowers exactly)")]
-    [TestCase(
-        "public static bool M(object o) => o is int[][][] a;",
-        "UnsupportedOperationKind: type pattern on System_Object [declaration,to-array]"
-    )]
+    [TestCase("public static bool M(object o) => o is int[][][] a;", "(lowers exactly)")]
     [TestCase("public static bool M<T>(object o) => o is T t;", "(lowers exactly)")]
     [TestCase("public static bool M(object o) => o is int?;", "(lowers exactly)")]
     [TestCase("public static bool M(object o) => o is System.Nullable<System.DateTime>;", "(lowers exactly)")]
@@ -863,7 +860,7 @@ public sealed partial class BlockerCensusTests
     [TestCase("public static byte[,,] M(int height, int width) => new byte[height, width, 3];", "(lowers exactly)")]
     [TestCase("public static double[,,] M(int m, int n) => new double[m + 1, n, n];", "(lowers exactly)")]
     [TestCase("public static object M(int n) => new int[n, 2, 3];", "(lowers exactly)")]
-    [TestCase("public static object M(int n) => new int[n][];", "UnsupportedOperationKind: ArrayCreation of array [sized,array elements]")]
+    [TestCase("public static object M(int n) => new int[n][];", "(lowers exactly)")]
     [TestCase("public static object Use(string[] x) => x; public static object M(string a) => Use(new[] { a, a });", "(lowers exactly)")]
     [TestCase(
         "public static object Use(params string[] x) => x; public static object M(string a) => Use(new[] { a, a });",

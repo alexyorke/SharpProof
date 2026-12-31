@@ -122,7 +122,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             case IConversionOperation { OperatorMethod: null, IsTryCast: true } tryCast when IsReferenceInput(tryCast.Operand.Type) &&
                 tryCast.Type is { } asType && (asType.IsReferenceType && asType is not ITypeParameterSymbol &&
                         (asType is not IArrayTypeSymbol || AllowOpaqueCalls &&
-                            (CSharpOperationSemantics.IsReferenceDomain(asType) || CSharpOperationSemantics.IsJaggedObjectCast(tryCast))) ||
+                            (CSharpOperationSemantics.IsReferenceDomain(asType) || CSharpOperationSemantics.IsAdmittedArray(asType))) ||
                     CSharpOperationSemantics.ModeledNullableUnderlying(asType) is { } asValue && IsBoxableValue(asValue) ||
                     AllowOpaqueCalls && CompilerIdentityBridge.GetNullableUnderlyingType(asType) is { } opaqueAsValue &&
                         IsOpaqueStructPatternTarget(opaqueAsValue)):
@@ -262,7 +262,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 Type: { } target, Operand.Type: { } source
             } || target.SpecialType == SpecialType.System_Object ||
             !CSharpOperationSemantics.IsReferenceDomain(source) ||
-            !CSharpOperationSemantics.IsReferenceDomain(target) && !CSharpOperationSemantics.IsJaggedObjectCast(downcast))
+            !CSharpOperationSemantics.IsReferenceDomain(target) && !CSharpOperationSemantics.IsAdmittedArray(target))
         { return null; }
         var operand = LowerBodyValue(downcast.Operand, block, depth + 1);
         if (!operand.Classification.IsExact)
@@ -479,8 +479,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return declared == null || declared.RefKind == RefKind.None &&
             RootClosure?.Captures.Contains(declared, SymbolEqualityComparer.Default) != true &&
             !(matched is IArrayTypeSymbol && !SymbolEqualityComparer.Default.Equals(inputType, matched) &&
-                !(AllowOpaqueCalls && (CSharpOperationSemantics.IsReferenceDomain(matched) ||
-                    inputType?.SpecialType == SpecialType.System_Object && CSharpOperationSemantics.IsJaggedPatternLocal(declared))));
+                !(AllowOpaqueCalls && (CSharpOperationSemantics.IsReferenceDomain(matched) || CSharpOperationSemantics.IsAdmittedArray(matched))));
     }
 
     private IrTerm? EvaluatePatternTypeTest(IOperation operation, IOperation? input, ITypeSymbol? inputType, ITypeSymbol matched,

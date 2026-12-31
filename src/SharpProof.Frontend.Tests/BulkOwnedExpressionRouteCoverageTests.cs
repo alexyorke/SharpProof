@@ -13,11 +13,11 @@ public sealed class BulkOwnedExpressionRouteCoverageTests
     public async Task RealOpaqueArgumentBoxingRetainsUnsupportedStructUnboxingChild()
     {
         using var subject = TypedProgramSubject.Create(
-            "object Target(object value) => System.Runtime.CompilerServices.RuntimeHelpers.GetObjectValue(new System.DateTime(((long[][])value)[0][0]));"
+            "object Target(object value) => System.Runtime.CompilerServices.RuntimeHelpers.GetObjectValue(new System.DateTime((long)((nint)value + 1)));"
         );
         var input = new DateTime(2020, 1, 2);
 
-        Assert.That(subject.Invoke([new[] { new[] { input.Ticks } }]), Is.EqualTo(input));
+        Assert.That(subject.Invoke([(nint)(input.Ticks - 1)]), Is.EqualTo(input));
         Assert.That(subject.Invoke(["word"]), Is.InstanceOf<InvalidCastException>());
 
         var tree = subject.Compilation.SyntaxTrees.Single();
@@ -35,7 +35,7 @@ public sealed class BulkOwnedExpressionRouteCoverageTests
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
 
         Assert.That(lowering.IsExact, Is.False);
-        Assert.That(lowering.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedType));
+        Assert.That(lowering.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedOperationKind));
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
 
         using var supported = TypedProgramSubject.Create("int Target(int value) => value;");

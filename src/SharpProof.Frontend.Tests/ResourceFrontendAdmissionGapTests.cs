@@ -165,7 +165,7 @@ public sealed class ResourceFrontendAdmissionGapTests
     [TestCase("int[][]", true)]
     [TestCase("int[][][]", true)]
     [TestCase("int[,][]", false)]
-    public void CompleteReferenceStorageDoesNotAdmitAnUnmodeledZeroInitializedField(string fieldType, bool admitted)
+    public void CompleteReferenceStorageAdmitsAZeroInitializedArrayField(string fieldType, bool vector)
     {
         ArgumentNullException.ThrowIfNull(fieldType);
 
@@ -180,7 +180,7 @@ public sealed class ResourceFrontendAdmissionGapTests
         var field = type.GetMembers("Values").OfType<IFieldSymbol>().Single();
 
         Assert.That(field.Type.IsReferenceType, Is.True);
-        Assert.That(CSharpOperationSemantics.IsVectorValue(field.Type), Is.EqualTo(admitted));
+        Assert.That(CSharpOperationSemantics.IsVectorValue(field.Type), Is.EqualTo(vector));
         Assert.That(
             CSharpOperationSemantics.CompleteObjectStorage(type, TestContext.CurrentContext.CancellationToken)!.Value,
             Is.EqualTo(new[] { ResourceStorageKind.Reference })
@@ -188,15 +188,12 @@ public sealed class ResourceFrontendAdmissionGapTests
 
         var lowered = subject.LowerSourceCalls();
 
-        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         Assert.That(lowered.ConstructionLimitExceeded, Is.False);
-        if (admitted)
-        {
-            var replay = subject.Execute(lowered, []);
-            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
-            Assert.That(replay.ConsumedApproximation, Is.False);
-            Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(17)));
-        }
+        var replay = subject.Execute(lowered, []);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(17)));
     }
 
     [Test]

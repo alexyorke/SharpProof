@@ -7,18 +7,13 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class OpaqueConstructorChildAdmissionCoverageTests
 {
-    private static readonly int[][] s_constructorInput =
-    [
-        [17],
-    ];
-
     [Test]
     public void ActualExceptionConstructionRetainsUnboxingChildAndTypedAllocationControl()
     {
         using var rejected = TypedProgramSubject.Create(
-            "object Target(object value) => new System.ArgumentOutOfRangeException(\"value\", ((int[][])value)[0][0], \"bad\");"
+            "object Target(object value) => new System.ArgumentOutOfRangeException(\"value\", (int)((nint)value + 1), \"bad\");"
         );
-        var actual = rejected.Invoke([s_constructorInput]);
+        var actual = rejected.Invoke([(nint)16]);
 
         Assert.That(actual, Is.TypeOf<ArgumentOutOfRangeException>());
         Assert.That(((ArgumentOutOfRangeException)actual!).ActualValue, Is.EqualTo(17));
@@ -27,7 +22,7 @@ public sealed class OpaqueConstructorChildAdmissionCoverageTests
         var rejectedLowering = rejected.LowerSourceCalls(false, opaqueCalls: true);
 
         Assert.That(rejectedLowering.IsExact, Is.False);
-        Assert.That(rejectedLowering.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedType));
+        Assert.That(rejectedLowering.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedOperationKind));
         Assert.That(rejectedLowering.ConstructionLimitExceeded, Is.False);
 
         using var supported = TypedProgramSubject.Create(

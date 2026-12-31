@@ -92,9 +92,8 @@ internal static partial class CSharpOperationSemantics
             IsFrameworkCollectionMember(method);
     }
 
-    // Admits managed array types outside IsReferenceDomain: multi-level jagged
-    // arrays up to the portable type depth, mixed rectangular/jagged arrays, and
-    // arrays whose leaf element is in the value domain or dynamic.
+    // An array of arrays, whatever the rank of each level, up to the portable type depth.
+    // It is a reference value like the one-level arrays in IsReferenceDomain.
     internal static bool IsAdmittedArray(ITypeSymbol? type)
     {
         if (type is not IArrayTypeSymbol array || IsReferenceDomain(array))
@@ -110,41 +109,9 @@ internal static partial class CSharpOperationSemantics
         return IsValueDomainOrDynamic(current);
     }
 
-    internal static bool IsJaggedArrayInput(IParameterSymbol parameter)
-    {
-        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        return parameter.RefKind == RefKind.None && IsAdmittedArray(parameter.Type);
-    }
-
     internal static bool IsVectorValue(ITypeSymbol? type)
     {
         return type is IArrayTypeSymbol { IsSZArray: true } && (IsReferenceDomain(type) || IsAdmittedArray(type));
-    }
-
-    // Element and field reads stay limited to vectors at every level.
-    internal static bool IsNestedVector(ITypeSymbol? type)
-    {
-        return type is IArrayTypeSymbol { ElementType: IArrayTypeSymbol } && IsAdmittedArray(type) && IsVectorChain(type);
-    }
-
-    private static bool IsVectorChain(ITypeSymbol type)
-    {
-        while (type is IArrayTypeSymbol { IsSZArray: true } array)
-        {
-            if (array.ElementType is not IArrayTypeSymbol)
-            { return IsReferenceDomain(array); }
-            type = array.ElementType;
-        }
-        return false;
-    }
-
-    internal static bool IsJaggedVector(ITypeSymbol? type)
-    {
-        return type is IArrayTypeSymbol
-        {
-            IsSZArray: true,
-            ElementType: IArrayTypeSymbol { IsSZArray: true, ElementType: not IArrayTypeSymbol } row
-        } && IsReferenceDomain(row);
     }
 
     // The mapper, artifact reader and verifier represent SZ jagged arrays
@@ -154,83 +121,6 @@ internal static partial class CSharpOperationSemantics
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         return !method.IsAsync && method.RefKind == RefKind.None && IsAdmittedArray(method.ReturnType);
-    }
-
-    internal static bool IsNestedVectorLocal(ILocalSymbol local)
-    {
-        local = RepositoryParameterGuard.NotNull(local, nameof(local));
-        return local.RefKind == RefKind.None &&
-            (IsNestedVector(local.Type) ||
-                local.ContainingSymbol is IMethodSymbol owner && IsAdmittedArray(local.Type) &&
-                    (HasJaggedReturn(owner) && SymbolEqualityComparer.Default.Equals(local.Type, owner.ReturnType) ||
-                        !owner.IsAsync && owner.Parameters.Any(parameter =>
-                            parameter.RefKind is RefKind.Ref or RefKind.Out &&
-                            SymbolEqualityComparer.Default.Equals(parameter.Type, local.Type))));
-    }
-
-    internal static bool IsMixedArrayType(ITypeSymbol? type)
-    {
-        if (type is not IArrayTypeSymbol { ElementType: IArrayTypeSymbol })
-        { return false; }
-        var depth = 1;
-        while (type is IArrayTypeSymbol array)
-        {
-            if (++depth > IrTypeInfo.MaximumDepth)
-            { return false; }
-            if (array.ElementType is not IArrayTypeSymbol)
-            { return IsValueDomainOrDynamic(array.ElementType); }
-            type = array.ElementType;
-        }
-        return false;
-    }
-
-    internal static bool IsMixedArrayLocal(ILocalSymbol local)
-    {
-        local = RepositoryParameterGuard.NotNull(local, nameof(local));
-        return local.RefKind == RefKind.None && IsMixedArrayType(local.Type);
-    }
-
-    internal static bool IsJaggedResultExpression(IOperation? operation)
-    {
-        return operation is IInvocationOperation { TargetMethod.Name: ContractApiMetadata.ResultMethodName, Arguments.IsEmpty: true } &&
-            IsAdmittedArray(operation.Type);
-    }
-
-    internal static bool IsJaggedPatternLocal(ILocalSymbol local)
-    {
-        local = RepositoryParameterGuard.NotNull(local, nameof(local));
-        return local.RefKind == RefKind.None && IsJaggedVector(local.Type) &&
-            local.DeclaringSyntaxReferences.Length == 1 &&
-            local.DeclaringSyntaxReferences[0].GetSyntax().Parent is Microsoft.CodeAnalysis.CSharp.Syntax.DeclarationPatternSyntax;
-    }
-
-    internal static bool IsJaggedObjectCast(IConversionOperation conversion)
-    {
-        conversion = RepositoryParameterGuard.NotNull(conversion, nameof(conversion));
-        return conversion is
-        {
-            Operand.Type.SpecialType: SpecialType.System_Object,
-            OperatorMethod: null,
-            Conversion: { IsReference: true, IsImplicit: false },
-            Parent: IPropertyReferenceOperation { Property.MetadataName: "Length" or "LongLength" } or IIsNullOperation or IIsPatternOperation
-        } && IsJaggedVector(conversion.Type);
-    }
-
-    internal static bool IsJaggedReference(IOperation? operation)
-    {
-        return operation switch
-        {
-            IParameterReferenceOperation parameter => IsAdmittedArray(parameter.Parameter.Type),
-            IArrayElementReferenceOperation element => IsNestedVector(element.Type) && IsModeledElementAccess(element),
-            IFieldReferenceOperation field => IsNestedVectorField(field.Field),
-            IFlowCaptureReferenceOperation capture => IsNestedVector(capture.Type) || IsMixedArrayType(capture.Type),
-            ILocalReferenceOperation local => IsJaggedPatternLocal(local.Local) || IsNestedVectorLocal(local.Local) || IsMixedArrayLocal(local.Local) ||
-                local.Local.RefKind != RefKind.None && (IsNestedVector(local.Local.Type) || IsMixedArrayType(local.Local.Type)),
-            IConversionOperation conversion => IsJaggedObjectCast(conversion),
-            IInvocationOperation invocation => HasJaggedReturn(invocation.TargetMethod),
-            IPropertyReferenceOperation property => property.Property.GetMethod is { } getter && HasJaggedReturn(getter),
-            _ => false
-        };
     }
 
     internal static bool IsArrayClear(IMethodSymbol method)
@@ -325,8 +215,7 @@ internal static partial class CSharpOperationSemantics
     {
         access = RepositoryParameterGuard.NotNull(access, nameof(access));
         return IsElementAccessShape(access,
-            static array => IsValueDomainOrDynamic(array.ElementType) ||
-                IsNestedVector(array) || IsMixedArrayType(array),
+            static array => IsValueDomainOrDynamic(array.ElementType) || IsAdmittedArray(array),
             static type => IsModeledIndexType(type));
     }
 
@@ -353,7 +242,7 @@ internal static partial class CSharpOperationSemantics
         access = RepositoryParameterGuard.NotNull(access, nameof(access));
         return IsModeledElementAccess(access) ||
             IsElementAccessShape(access,
-                static array => IsValueDomain(array.ElementType) || IsNestedVector(array),
+                static array => IsValueDomain(array.ElementType) || IsAdmittedArray(array),
                 static type => IsModeledIndexType(type) ||
                     type?.SpecialType is SpecialType.System_Int64 or SpecialType.System_UInt64 or
                         SpecialType.System_IntPtr or SpecialType.System_UIntPtr);

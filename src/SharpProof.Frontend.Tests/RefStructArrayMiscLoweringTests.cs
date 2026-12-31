@@ -93,13 +93,13 @@ public sealed class RefStructArrayMiscLoweringTests
     }
 
     [TestCase(
-        "string Target(System.Text.StringBuilder sb, object x) { var h = new System.Text.StringBuilder.AppendInterpolatedStringHandler(0, ((int[][])x)[0][0], sb); return sb.ToString(); }"
+        "string Target(System.Text.StringBuilder sb, object x) { var h = new System.Text.StringBuilder.AppendInterpolatedStringHandler(0, (int)((nint)x + 1), sb); return sb.ToString(); }"
     )]
-    [TestCase("string Target(System.Text.StringBuilder sb, object x) { sb.Append($\"{((int[][])x)[0][0]}\"); return sb.ToString(); }")]
+    [TestCase("string Target(System.Text.StringBuilder sb, object x) { sb.Append($\"{(int)((nint)x + 1)}\"); return sb.ToString(); }")]
     [TestCase(
-        "string Target(System.Text.StringBuilder sb, object p) { sb.Append(((System.IFormatProvider[][])p)[0][0], $\"a\"); return sb.ToString(); }"
+        "string Target(System.Text.StringBuilder sb, object p, nint n) { sb.Append(((System.IFormatProvider[])p)[(int)(n + 1)], $\"a\"); return sb.ToString(); }"
     )]
-    [TestCase("string Target(object sb) { (((System.Text.StringBuilder[][])sb)[0][0]).Append($\"a\"); return \"\"; }")]
+    [TestCase("string Target(object sb, nint n) { (((System.Text.StringBuilder[])sb)[(int)(n + 1)]).Append($\"a\"); return \"\"; }")]
     public void StringBuilderInterpolationInvalidOrRejectedShapesKeepRefusal(string members)
     {
         using var subject = TypedProgramSubject.Create(members, admitsUnknownCalls: true);
@@ -269,16 +269,15 @@ public sealed class RefStructArrayMiscLoweringTests
 
     [TestCase("void Target(System.Span<byte> s) { Take(ref s[^1]); } static void Take(ref byte b) { }")]
     [TestCase("int Target(System.Span<System.DateTime> s) { return s[^1].Year; }")]
-    [TestCase("int Target(System.DateTime[][] a, int i) { return a[i..].Length; }")]
     [TestCase("void Target(int[] a) { a[^2] += 1; }")]
     [TestCase("void Target(int[] a) { a[^1] -= 1; }")]
     [TestCase("void Target(int[] a, int n) { a[^n] += 1; }")]
-    [TestCase("int Target(System.ReadOnlySpan<char> s, object x) { return s[..((int[][])x)[0][0]].Length; }")]
-    [TestCase("int Target(object x) { return (((System.Collections.Generic.List<int>[][])x)[0][0])[^1]; }")]
-    [TestCase("int Target(object x) { return (((System.Collections.Generic.IReadOnlyList<int>[][])x)[0][0])[^1]; }")]
-    [TestCase("int Target(System.DateTime[] items, object x) { var d = items[^((int[][])x)[0][0]]; return d.Year; }")]
-    [TestCase("int Target(System.DateTime[] items, object x) { var d = items[((System.Index[][])x)[0][0]]; return d.Year; }")]
-    [TestCase("int Target(object x) { var d = (((System.DateTime[][][])x)[0][0])[^1]; return d.Year; }")]
+    [TestCase("int Target(System.ReadOnlySpan<char> s, object x) { return s[..(int)((nint)x + 1)].Length; }")]
+    [TestCase("int Target(object x, nint n) { return (((System.Collections.Generic.List<int>[])x)[(int)(n + 1)])[^1]; }")]
+    [TestCase("int Target(object x, nint n) { return (((System.Collections.Generic.IReadOnlyList<int>[])x)[(int)(n + 1)])[^1]; }")]
+    [TestCase("int Target(System.DateTime[] items, object x) { var d = items[^(int)((nint)x + 1)]; return d.Year; }")]
+    [TestCase("int Target(System.DateTime[] items, object x, nint n) { var d = items[((System.Index[])x)[(int)(n + 1)]]; return d.Year; }")]
+    [TestCase("int Target(object x, nint n) { var d = (((System.DateTime[][])x)[(int)(n + 1)])[^1]; return d.Year; }")]
     [TestCase(
         "int Target(MutableBox b) { return b[^1]; } public struct MutableBox { public int X; public int Count => X; public int this[int i] => i; }"
     )]
@@ -365,7 +364,7 @@ public sealed class RefStructArrayMiscLoweringTests
         Assert.That(Lower(subject, opaqueCalls: false).IsExact, Is.False);
 
         using var rejected = TypedProgramSubject.Create(
-            "System.DateTime Target(object o) { return (System.DateTime)(object)((int[][])o)[0][0]; }",
+            "System.DateTime Target(object o) { return (System.DateTime)(object)(int)((nint)o + 1); }",
             admitsUnknownCalls: true
         );
 
@@ -450,7 +449,7 @@ public sealed class RefStructArrayMiscLoweringTests
     }
 
     [TestCase("int Target(byte[] buf) { System.ReadOnlySpan<byte> ro = buf; return ro.Length; }", false)]
-    [TestCase("int Target(object o) { System.Span<byte> s = ((byte[][])o)[0]; return s.Length; }", true)]
+    [TestCase("int Target(object o, nint n) { System.Span<byte> s = ((byte[][])o)[(int)(n + 1)]; return s.Length; }", true)]
     public void ArraySpanConversionRefusedShapes(string members, bool opaqueCalls)
     {
         using var subject = TypedProgramSubject.Create(members, admitsUnknownCalls: true);

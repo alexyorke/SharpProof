@@ -26,10 +26,9 @@ internal static partial class CSharpOperationSemantics
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         return creation is { Type: IArrayTypeSymbol { IsSZArray: true }, DimensionSizes.Length: 1 } &&
-            IsReferenceDomain(creation.Type) &&
             (creation.Initializer == null
-                ? IsSupportedArrayDimensionType(creation.DimensionSizes[0].Type)
-                : creation.DimensionSizes[0].Type?.SpecialType == SpecialType.System_Int32 &&
+                ? IsVectorValue(creation.Type) && IsSupportedArrayDimensionType(creation.DimensionSizes[0].Type)
+                : IsReferenceDomain(creation.Type) && creation.DimensionSizes[0].Type?.SpecialType == SpecialType.System_Int32 &&
                     creation.DimensionSizes[0].ConstantValue is { HasValue: true, Value: int length } &&
                     length == creation.Initializer.ElementValues.Length &&
                     creation.Initializer.ElementValues.All(IsConstantArrayElement));
