@@ -130,6 +130,23 @@ internal static partial class CSharpOperationSemantics
         return type?.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer;
     }
 
+    // Data pointers only: function pointers support invocation, not dereference,
+    // indexing, arithmetic, or increment, so those gates must not widen to them.
+    internal static bool IsDataPointerType(ITypeSymbol? type)
+    {
+        return type?.TypeKind is TypeKind.Pointer;
+    }
+
+    // Syntax counterpart of IsPointerType: the two type-syntax forms that
+    // declare a data or function pointer. Admission scans that refuse
+    // pointer-typed declarations share this pair.
+    internal static bool IsPointerTypeSyntax(SyntaxNode node)
+    {
+        node = RepositoryParameterGuard.NotNull(node, nameof(node));
+        return node is Microsoft.CodeAnalysis.CSharp.Syntax.PointerTypeSyntax or
+            Microsoft.CodeAnalysis.CSharp.Syntax.FunctionPointerTypeSyntax;
+    }
+
     internal static bool IsOpaqueDomain(ITypeSymbol? type)
     {
         return type is ITypeParameterSymbol ||
@@ -235,42 +252,64 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsObjectReferenceEquals(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return method.IsStatic && method.Name == "ReferenceEquals" && method.Arity == 0 &&
-            method.ReturnType.SpecialType == SpecialType.System_Boolean &&
-            method.ContainingType.SpecialType == SpecialType.System_Object && IsFrameworkCollectionMember(method) &&
-            method.Parameters.Length == 2 && method.Parameters.All(parameter => parameter.RefKind == RefKind.None &&
-                parameter.Type.SpecialType == SpecialType.System_Object);
+        // Identity, not the simple name: Object.Equals(object, object) has the
+        // identical static bool(object, object) signature (dotnet/runtime
+        // f9324eef: System/Object.cs:53 vs ReferenceEquals at :67), so only the
+        // fully-qualified documentation identity distinguishes the two.
+        return IsFrameworkStaticBoolCall(method,
+            "M:System.Object.ReferenceEquals(System.Object,System.Object)",
+            SpecialType.System_Object, SpecialType.System_Object, parameterCount: 2);
     }
 
     internal static bool IsStringNullOrEmptyCall(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return method.IsStatic && method.Name == nameof(string.IsNullOrEmpty) && method.Arity == 0 &&
+        // Identity, not the simple name: String.IsNullOrWhiteSpace(string) has
+        // the identical static bool(string) signature (System/String.cs:503 vs :508).
+        return IsFrameworkStaticBoolCall(method,
+            "M:System.String.IsNullOrEmpty(System.String)",
+            SpecialType.System_String, SpecialType.System_String, parameterCount: 1);
+    }
+
+    private static bool IsFrameworkStaticBoolCall(IMethodSymbol method, string documentationId,
+        SpecialType containingType, SpecialType parameterType, int parameterCount)
+    {
+        return method.IsStatic && method.OriginalDefinition.GetDocumentationCommentId() == documentationId && method.Arity == 0 &&
             method.ReturnType.SpecialType == SpecialType.System_Boolean &&
-            method.ContainingType.SpecialType == SpecialType.System_String && IsFrameworkCollectionMember(method) &&
-            method.Parameters.Length == 1 && method.Parameters[0].RefKind == RefKind.None &&
-            method.Parameters[0].Type.SpecialType == SpecialType.System_String;
+            method.ContainingType.SpecialType == containingType && IsFrameworkCollectionMember(method) &&
+            method.Parameters.Length == parameterCount &&
+            method.Parameters.All(parameter => parameter.RefKind == RefKind.None &&
+                parameter.Type.SpecialType == parameterType);
     }
 
     internal static bool IsStringEqualsCall(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return method.IsStatic && method.Name == "Equals" &&
-            method.ReturnType.SpecialType == SpecialType.System_Boolean &&
-            method.ContainingType.SpecialType == SpecialType.System_String &&
-            method.Parameters.Length == 2 &&
-            method.Parameters.All(static parameter => parameter.RefKind == RefKind.None &&
-                parameter.Type.SpecialType == SpecialType.System_String);
+        return IsStringEqualsShape(method, isStatic: true, parameterCount: 2);
     }
 
     internal static bool IsStringInstanceEqualsCall(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return !method.IsStatic && method.Name == "Equals" &&
+        return IsStringEqualsShape(method, isStatic: false, parameterCount: 1);
+    }
+
+    private static bool IsStringEqualsShape(IMethodSymbol method, bool isStatic, int parameterCount)
+    {
+        // Identity, not the simple name: instance bool(string) also matches
+        // Contains/StartsWith/EndsWith(string), and static bool(string, string)
+        // also matches the equality operators (System/String.Comparison.cs:726,
+        // :728 in dotnet/runtime f9324eef, vs Equals at :609 and :670), so
+        // signature alone is ambiguous.
+        return method.IsStatic == isStatic &&
+            method.OriginalDefinition.GetDocumentationCommentId() == (isStatic
+                ? "M:System.String.Equals(System.String,System.String)"
+                : "M:System.String.Equals(System.String)") &&
             method.ReturnType.SpecialType == SpecialType.System_Boolean &&
             method.ContainingType.SpecialType == SpecialType.System_String &&
-            method.Parameters.Length == 1 && method.Parameters[0].RefKind == RefKind.None &&
-            method.Parameters[0].Type.SpecialType == SpecialType.System_String;
+            method.Parameters.Length == parameterCount &&
+            method.Parameters.All(static parameter => parameter.RefKind == RefKind.None &&
+                parameter.Type.SpecialType == SpecialType.System_String);
     }
 
     internal static TotalScalarRule StringInstanceEquals(IrFactory factory, IrTerm receiver, IrTerm argument)

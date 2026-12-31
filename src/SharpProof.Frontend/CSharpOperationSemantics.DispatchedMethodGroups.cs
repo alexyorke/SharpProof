@@ -6,18 +6,34 @@ namespace SharpProof.Frontend;
 
 internal static partial class CSharpOperationSemantics
 {
+    // Receiver kinds that carry an instance method group. A type parameter
+    // constrained only by interfaces is neither a Roslyn reference nor value
+    // type, but dispatching a constrained method group through it is the
+    // same as through the interface.
+    internal static bool IsMethodGroupReceiverKind(ITypeSymbol? type)
+    {
+        return type?.TypeKind is TypeKind.Class or TypeKind.Interface or TypeKind.Array or
+            TypeKind.TypeParameter or TypeKind.Delegate;
+    }
+
+    // The method-side core shared by the instance method-group conversions:
+    // a non-static ordinary method. Dispatch and receiver gates differ per site.
+    internal static bool IsOrdinaryInstanceMethod(IMethodSymbol method)
+    {
+        return method.MethodKind == MethodKind.Ordinary && !method.IsStatic;
+    }
+
     internal static bool IsDispatchedMethodGroupConversion(IDelegateCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return creation.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } &&
+        return IsNamedDelegateType(creation.Type) &&
             creation.Target is IMethodReferenceOperation
             {
-                // A type parameter constrained only by interfaces is neither a
-                // Roslyn reference nor value type, but dispatching a constrained
-                // method group through it is the same as through the interface.
-                Instance.Type: { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Array or TypeKind.TypeParameter or TypeKind.Delegate },
-                Method: { MethodKind: MethodKind.Ordinary, IsStatic: false } method
+                Instance: { Type: { } receiverType },
+                Method: { } method
             } &&
+            IsMethodGroupReceiverKind(receiverType) &&
+            IsOrdinaryInstanceMethod(method) &&
             IsDispatched(method);
     }
 

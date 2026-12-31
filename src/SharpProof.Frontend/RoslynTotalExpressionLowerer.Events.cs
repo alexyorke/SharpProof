@@ -6,18 +6,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var @event = read.Event;
-        var owner = @event.ContainingType;
-        if (!AllowOpaqueCalls || !IsValueUse(read) || !@event.IsStatic && owner.TypeKind != TypeKind.Class)
+        if (!AllowOpaqueCalls || !IsValueUse(read) || !@event.IsStatic && !IsClassOwnedEvent(@event))
         { return null; }
-        if (@event.IsStatic && !MayUseStaticEvent(owner))
-        {
-            if (ShadowCallSkeleton)
-            { return null; }
-            var initializer = TakeUnknownOrLeadingInitializer(owner, null, includeGuarded: false);
-            if (initializer == null)
-            { return null; }
-            block = EmitOpaqueCall(read, initializer, [], block, null, IrOpaqueCallEffects.All).Continuation;
-        }
+        if (!TryStaticEventInitializer(@event, metadataExempt: false, out var initializer))
+        { return null; }
+        if (initializer != null)
+        { block = EmitOpaqueCall(read, initializer, [], block, null, IrOpaqueCallEffects.All).Continuation; }
         IrTerm? receiver = null;
         if (read.Instance != null && !IsImplicitThis(read.Instance))
         {
@@ -40,22 +34,43 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var @event = reference.Event;
         var accessor = (assignment.Adds ? @event.AddMethod : @event.RemoveMethod)!;
         var sourceAccessor = !@event.DeclaringSyntaxReferences.IsEmpty &&
-            @event.PartialImplementationPart == null &&
             (accessor.IsImplicitlyDeclared ||
-                !@event.IsStatic && @event.ContainingType.TypeKind == TypeKind.Class &&
-                accessor is { IsVirtual: false, IsOverride: false, IsAbstract: false, IsExtern: false, DeclaringSyntaxReferences.Length: 1 } &&
+                IsClassOrStructOwnedEvent(@event) && IsPlainSourceAccessor(accessor) &&
                 TypeInitializationFree?.Invoke(@event.ContainingType) == true &&
                 HasNoPreconditions?.Invoke(accessor, _context) == true);
-        if (@event.IsStatic && !@event.DeclaringSyntaxReferences.IsEmpty && !MayUseStaticEvent(@event.ContainingType) &&
-            (ShadowCallSkeleton || TakeUnknownOrLeadingInitializer(@event.ContainingType, null, includeGuarded: false) == null))
+        if (!TryStaticEventInitializer(@event, metadataExempt: true, out _))
         { return null; }
         return OpaqueCall(assignment, accessor, reference.Instance, [], block, depth, assignment.HandlerValue,
             sourceAccessor: sourceAccessor);
     }
 
-    private bool MayUseStaticEvent(INamedTypeSymbol owner)
+    private bool TryStaticEventInitializer(IEventSymbol @event, bool metadataExempt, out IMethodSymbol? initializer)
+    {
+        initializer = null;
+        if (!@event.IsStatic || metadataExempt && @event.DeclaringSyntaxReferences.IsEmpty ||
+            MayUseStaticInitializer(@event.ContainingType))
+        { return true; }
+        if (ShadowCallSkeleton)
+        { return false; }
+        initializer = TakeUnknownOrLeadingInitializer(@event.ContainingType, null, includeGuarded: false);
+        return initializer != null;
+    }
+
+    private bool MayUseStaticInitializer(INamedTypeSymbol owner)
     {
         return owner.StaticConstructors.Length == 0 || !ShadowCallSkeleton &&
             (TypeInitializationFree?.Invoke(owner) == true || IsInitializedOwnType(owner));
+    }
+
+    private static bool IsClassOwnedEvent(IEventSymbol @event)
+    { return @event.ContainingType.TypeKind == TypeKind.Class; }
+
+    private static bool IsClassOrStructOwnedEvent(IEventSymbol @event)
+    { return @event.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct; }
+
+    private static bool IsPlainSourceAccessor(IMethodSymbol accessor)
+    {
+        return accessor is { IsVirtual: false, IsOverride: false, IsAbstract: false, IsExtern: false,
+            DeclaringSyntaxReferences.Length: 1 };
     }
 }

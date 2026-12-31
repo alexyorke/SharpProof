@@ -22,38 +22,18 @@ internal sealed partial class ResourceBoundsAnalysis
         var lower = IntegerConstant(condition.RightOperand);
         if (comparison is null || !increasing && (lower is null || lower.Value < 0))
         { return Unknown("UnsupportedLoopBound"); }
-        var operations = loop.Body is IBlockOperation block ? block.Operations : ImmutableArray.Create(loop.Body);
-        if (operations.IsEmpty || operations[operations.Length - 1] is not IExpressionStatementOperation step)
+        var operations = BodyOperations(loop.Body);
+        var stepOperation = LastStepOperation(operations);
+        if (stepOperation is null || !TryParseLoopStep(stepOperation, out var parsedStep) ||
+            parsedStep.Kind is not (BinaryOperatorKind.Add or BinaryOperatorKind.Multiply or BinaryOperatorKind.Subtract or BinaryOperatorKind.Divide))
         { return Unknown("UnprovedLoopProgress"); }
-        IOperation? target;
-        BigInteger amount;
-        BinaryOperatorKind kind;
-        bool checkedStep;
-        if (step.Operation is IIncrementOrDecrementOperation { OperatorMethod: null } increment)
-        {
-            target = increment.Target;
-            amount = 1;
-            kind = increment.Kind == OperationKind.Increment ? BinaryOperatorKind.Add : BinaryOperatorKind.Subtract;
-            checkedStep = increment.IsChecked;
-        }
-        else if (step.Operation is ICompoundAssignmentOperation { OperatorMethod: null } compound &&
-            !compound.InConversion.IsUserDefined && !compound.OutConversion.IsUserDefined &&
-            compound.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Multiply or BinaryOperatorKind.Subtract or BinaryOperatorKind.Divide &&
-            IntegerConstant(compound.Value) is { } constant && constant > 0)
-        {
-            target = compound.Target;
-            amount = constant;
-            kind = compound.OperatorKind;
-            checkedStep = compound.IsChecked;
-        }
-        else
-        { return Unknown("UnprovedLoopProgress"); }
+        var (target, amount, kind, checkedStep) = parsedStep;
         if (target is not ILocalReferenceOperation local ||
             !SymbolEqualityComparer.Default.Equals(local.Local, counter.Local) ||
             counter.Local.RefKind != RefKind.None ||
-            counter.Local.Type.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Int64))
+            !IsCounterInteger(counter.Local.Type.SpecialType))
         { return Unknown("UnprovedLoopProgress"); }
-        var maximum = counter.Local.Type.SpecialType == SpecialType.System_Int32 ? new BigInteger(int.MaxValue) : new BigInteger(long.MaxValue);
+        var maximum = CounterIntegerMaximum(counter.Local.Type.SpecialType);
         if (amount > maximum)
         { return Unknown("UnprovedLoopProgress"); }
         Bound count;
@@ -63,15 +43,14 @@ internal sealed partial class ResourceBoundsAnalysis
         {
             if (!_localInitialConstants.TryGetValue(counter.Local, out var start) || start < 0)
             { return Unknown("UnsupportedLoopStart"); }
-            if (!checkedStep && (comparison.Maximum is not { } limit ||
-                (kind == BinaryOperatorKind.Add ? limit - 1 + amount > maximum : (limit - 1) * amount > maximum)))
+            if (UncheckedStepMayOverflow(comparison, kind, amount, maximum, checkedStep))
             { return Unknown("LoopCounterMayOverflow"); }
             if (kind == BinaryOperatorKind.Multiply && (start != 1 || amount <= 1))
             { return Unknown("UnprovedLoopProgress"); }
             count = kind == BinaryOperatorKind.Add ? DivideCeiling(Difference(comparison, start), amount)
                 : GeometricCount(comparison, amount, descending: false);
             envelope = comparison;
-            rankKind = kind == BinaryOperatorKind.Add ? ResourceLoopKind.IncreasingAdd : ResourceLoopKind.IncreasingMultiply;
+            rankKind = LoopRankKind(kind);
         }
         else if (!increasing && kind is BinaryOperatorKind.Subtract or BinaryOperatorKind.Divide)
         {
@@ -80,18 +59,17 @@ internal sealed partial class ResourceBoundsAnalysis
             count = kind == BinaryOperatorKind.Subtract ? DivideCeiling(Difference(initial, lower!.Value), amount)
                 : GeometricCount(initial, amount, descending: true);
             envelope = initial;
-            rankKind = kind == BinaryOperatorKind.Subtract ? ResourceLoopKind.DecreasingSubtract : ResourceLoopKind.DecreasingDivide;
+            rankKind = LoopRankKind(kind);
         }
         else
         { return Unknown("UnprovedLoopProgress"); }
         ForgetWrittenLocals(loop.Body);
-        _counters.Add(counter.Local, new Bound(envelope.Expression, ResourceExpression.Zero));
+        _counters.Add(counter.Local, CounterEnvelope(envelope));
         var body = Sequence(operations.Take(operations.Length - 1), depth + 1);
         _counters.Remove(counter.Local);
-        _localProgress.Remove(counter.Local);
-        _localInitialConstants.Remove(counter.Local);
+        ForgetLocalProgress(counter.Local);
         var rank = new ResourceLoopRank(rankKind, initial.Expression, comparison.Expression, amount,
-            counter.Local.Type.SpecialType == SpecialType.System_Int32 ? 32 : 64, checkedStep, initial.Lower, comparison.Lower);
+            CounterIntegerWidth(counter.Local.Type.SpecialType), checkedStep, initial.Lower, comparison.Lower);
         return body.Scale(count, rank, ResourceRepeatKind.Loop);
     }
 
@@ -105,7 +83,7 @@ internal sealed partial class ResourceBoundsAnalysis
         { return Unknown("UnsupportedPhaseGuard"); }
         if (!_localProgress.TryGetValue(left, out var leftInitial) || !_localProgress.TryGetValue(right, out var rightInitial))
         { return Unknown("UnprovedLoopProgress"); }
-        var operations = loop.Body is IBlockOperation block ? block.Operations : ImmutableArray.Create(loop.Body);
+        var operations = BodyOperations(loop.Body);
         if (operations.Length != 1 || operations[0] is not IConditionalOperation { WhenFalse: { } otherwise } select ||
             !SymbolEqualityComparer.Default.Equals(PositiveCounter(select.Condition), left))
         { return Unknown("UnsupportedPhaseSelection"); }
@@ -114,8 +92,8 @@ internal sealed partial class ResourceBoundsAnalysis
         if (leftPhase is null || rightPhase is null)
         { return Unknown("UnprovedLoopProgress"); }
         ForgetWrittenLocals(loop.Body);
-        _counters.Add(left, new Bound(leftInitial.Expression, ResourceExpression.Zero));
-        _counters.Add(right, new Bound(rightInitial.Expression, ResourceExpression.Zero));
+        _counters.Add(left, CounterEnvelope(leftInitial));
+        _counters.Add(right, CounterEnvelope(rightInitial));
         try
         {
             var leftCost = Sequence(leftPhase.Value.Prefix, depth + 1);
@@ -131,10 +109,8 @@ internal sealed partial class ResourceBoundsAnalysis
         {
             _counters.Remove(left);
             _counters.Remove(right);
-            _localProgress.Remove(left);
-            _localProgress.Remove(right);
-            _localInitialConstants.Remove(left);
-            _localInitialConstants.Remove(right);
+            ForgetLocalProgress(left);
+            ForgetLocalProgress(right);
         }
     }
 
@@ -152,8 +128,7 @@ internal sealed partial class ResourceBoundsAnalysis
             };
             if (target is ILocalReferenceOperation written)
             {
-                _localProgress.Remove(written.Local);
-                _localInitialConstants.Remove(written.Local);
+                ForgetLocalProgress(written.Local);
             }
         }
     }
@@ -167,7 +142,7 @@ internal sealed partial class ResourceBoundsAnalysis
             LeftOperand: ILocalReferenceOperation counter
         } comparison && IntegerConstant(comparison.RightOperand) == 0 &&
             counter.Local.RefKind == RefKind.None &&
-            counter.Local.Type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64
+            IsCounterInteger(counter.Local.Type.SpecialType)
             ? counter.Local : null;
     }
 
@@ -177,37 +152,18 @@ internal sealed partial class ResourceBoundsAnalysis
         body = ArgumentNullGuard.NotNull(body, nameof(body));
         counter = ArgumentNullGuard.NotNull(counter, nameof(counter));
         initial = ArgumentNullGuard.NotNull(initial, nameof(initial));
-        var operations = body is IBlockOperation block ? block.Operations : ImmutableArray.Create(body);
-        if (operations.IsEmpty || operations[operations.Length - 1] is not IExpressionStatementOperation step)
+        var operations = BodyOperations(body);
+        var stepOperation = LastStepOperation(operations);
+        if (stepOperation is null || !TryParseLoopStep(stepOperation, out var parsedStep) ||
+            parsedStep.Kind is not (BinaryOperatorKind.Subtract or BinaryOperatorKind.Divide))
         { return null; }
-        IOperation target;
-        BigInteger amount;
-        bool divide;
-        bool checkedStep;
-        if (step.Operation is IIncrementOrDecrementOperation { OperatorMethod: null, Kind: OperationKind.Decrement } decrement)
-        {
-            target = decrement.Target;
-            amount = 1;
-            divide = false;
-            checkedStep = decrement.IsChecked;
-        }
-        else if (step.Operation is ICompoundAssignmentOperation { OperatorMethod: null } compound &&
-            !compound.InConversion.IsUserDefined && !compound.OutConversion.IsUserDefined &&
-            compound.OperatorKind is BinaryOperatorKind.Subtract or BinaryOperatorKind.Divide &&
-            IntegerConstant(compound.Value) is { } constant && constant > 0)
-        {
-            target = compound.Target;
-            amount = constant;
-            divide = compound.OperatorKind == BinaryOperatorKind.Divide;
-            checkedStep = compound.IsChecked;
-        }
-        else
-        { return null; }
-        var width = counter.Type.SpecialType == SpecialType.System_Int32 ? 32 : 64;
+        var (target, amount, kind, checkedStep) = parsedStep;
+        var divide = kind == BinaryOperatorKind.Divide;
+        var width = CounterIntegerWidth(counter.Type.SpecialType);
         if (target is not ILocalReferenceOperation local || !SymbolEqualityComparer.Default.Equals(local.Local, counter) ||
-            amount > (BigInteger.One << (width - 1)) - 1 || divide && amount <= 1)
+            amount > CounterIntegerMaximum(counter.Type.SpecialType) || divide && amount <= 1)
         { return null; }
-        var rank = new ResourceLoopRank(divide ? ResourceLoopKind.DecreasingDivide : ResourceLoopKind.DecreasingSubtract,
+        var rank = new ResourceLoopRank(LoopRankKind(kind),
             initial.Expression, ResourceExpression.Zero, amount, width, checkedStep, initial.Lower, ResourceExpression.Zero);
         var count = divide ? GeometricCount(initial, amount, descending: true) : DivideCeiling(initial, amount);
         return (operations.Take(operations.Length - 1).ToImmutableArray(), rank, count);
@@ -220,6 +176,63 @@ internal sealed partial class ResourceBoundsAnalysis
             long number => number,
             _ => null
         } : null;
+    }
+
+    private static ImmutableArray<IOperation> BodyOperations(IOperation body)
+    {
+        return body is IBlockOperation block ? block.Operations : ImmutableArray.Create(body);
+    }
+
+    private static IOperation? LastStepOperation(ImmutableArray<IOperation> operations)
+    {
+        return !operations.IsEmpty && operations[operations.Length - 1] is IExpressionStatementOperation step
+            ? step.Operation : null;
+    }
+
+    private readonly record struct LoopStep(IOperation Target, BigInteger Amount, BinaryOperatorKind Kind, bool CheckedStep);
+
+    private static bool TryParseLoopStep(IOperation operation, out LoopStep step)
+    {
+        if (operation is IIncrementOrDecrementOperation { OperatorMethod: null } increment)
+        {
+            step = new(increment.Target, 1,
+                increment.Kind == OperationKind.Increment ? BinaryOperatorKind.Add : BinaryOperatorKind.Subtract,
+                increment.IsChecked);
+            return true;
+        }
+        if (operation is ICompoundAssignmentOperation { OperatorMethod: null } compound &&
+            !compound.InConversion.IsUserDefined && !compound.OutConversion.IsUserDefined &&
+            IntegerConstant(compound.Value) is { } constant && constant > 0)
+        {
+            step = new(compound.Target, constant, compound.OperatorKind, compound.IsChecked);
+            return true;
+        }
+        step = default;
+        return false;
+    }
+
+    private static ResourceLoopKind LoopRankKind(BinaryOperatorKind kind)
+    {
+        return kind switch
+        {
+            BinaryOperatorKind.Add => ResourceLoopKind.IncreasingAdd,
+            BinaryOperatorKind.Multiply => ResourceLoopKind.IncreasingMultiply,
+            BinaryOperatorKind.Subtract => ResourceLoopKind.DecreasingSubtract,
+            _ => ResourceLoopKind.DecreasingDivide
+        };
+    }
+
+    private static Bound CounterEnvelope(Bound bound)
+    {
+        bound = ArgumentNullGuard.NotNull(bound, nameof(bound));
+        return new(bound.Expression, ResourceExpression.Zero);
+    }
+
+    private static bool UncheckedStepMayOverflow(Bound comparison, BinaryOperatorKind kind, BigInteger amount, BigInteger maximum, bool checkedStep)
+    {
+        comparison = ArgumentNullGuard.NotNull(comparison, nameof(comparison));
+        return !checkedStep && (comparison.Maximum is not { } limit ||
+            (kind == BinaryOperatorKind.Add ? limit - 1 + amount > maximum : (limit - 1) * amount > maximum));
     }
 
     private static Bound Difference(Bound upper, BigInteger lower)
@@ -246,7 +259,7 @@ internal sealed partial class ResourceBoundsAnalysis
         if (loop.Before.Length != 1 || loop.Before[0] is not IVariableDeclarationGroupOperation group ||
             group.Declarations.Length != 1 || group.Declarations[0].Declarators.Length != 1 ||
             group.Declarations[0].Declarators[0] is not { Initializer: { } initializer } declaration ||
-            declaration.Symbol.Type.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Int64) ||
+            !IsCounterInteger(declaration.Symbol.Type.SpecialType) ||
             declaration.Symbol.RefKind != RefKind.None ||
             loop.Condition is not IBinaryOperation { OperatorMethod: null } condition ||
             condition.LeftOperand is not ILocalReferenceOperation counter ||
@@ -263,33 +276,14 @@ internal sealed partial class ResourceBoundsAnalysis
         if (comparison is null)
         { return Unknown("UnsupportedLoopBound"); }
         var start = IntegerConstant(initializer.Value);
-        var initial = start is { } constant ? Bound.Number(BigInteger.Max(0, constant)) : Size(initializer.Value);
+        var initial = start is { } constant ? Bound.NonNegativeNumber(constant) : Size(initializer.Value);
         if (initial is null || increasing && (start is null || start < 0) ||
             decreasing && (IntegerConstant(condition.RightOperand) is not { } lowerBound || lowerBound < 0))
         { return Unknown("UnsupportedLoopStart"); }
 
-        IOperation? target;
-        BinaryOperatorKind kind;
-        BigInteger amount;
-        bool checkedStep;
-        if (step.Operation is IIncrementOrDecrementOperation { OperatorMethod: null } increment)
-        {
-            target = increment.Target;
-            kind = increment.Kind == OperationKind.Increment ? BinaryOperatorKind.Add : BinaryOperatorKind.Subtract;
-            amount = 1;
-            checkedStep = increment.IsChecked;
-        }
-        else if (step.Operation is ICompoundAssignmentOperation { OperatorMethod: null } compound &&
-            !compound.InConversion.IsUserDefined && !compound.OutConversion.IsUserDefined &&
-            IntegerConstant(compound.Value) is { } stride && stride > 0)
-        {
-            target = compound.Target;
-            kind = compound.OperatorKind;
-            amount = stride;
-            checkedStep = compound.IsChecked;
-        }
-        else
+        if (!TryParseLoopStep(step.Operation, out var parsedStep))
         { return Unknown("UnsupportedLoop"); }
+        var (target, amount, kind, checkedStep) = parsedStep;
         if (target is not ILocalReferenceOperation local ||
             !SymbolEqualityComparer.Default.Equals(local.Local, counter.Local))
         { return Unknown("UnsupportedLoop"); }
@@ -298,10 +292,8 @@ internal sealed partial class ResourceBoundsAnalysis
         Bound envelope;
         if (increasing && kind is BinaryOperatorKind.Add or BinaryOperatorKind.Multiply)
         {
-            var maximum = declaration.Symbol.Type.SpecialType == SpecialType.System_Int32
-                ? new BigInteger(int.MaxValue) : new BigInteger(long.MaxValue);
-            if (!checkedStep && (comparison.Maximum is not { } limit ||
-                (kind == BinaryOperatorKind.Add ? limit - 1 + amount > maximum : (limit - 1) * amount > maximum)))
+            var maximum = CounterIntegerMaximum(declaration.Symbol.Type.SpecialType);
+            if (UncheckedStepMayOverflow(comparison, kind, amount, maximum, checkedStep))
             { return Unknown("LoopCounterMayOverflow"); }
             if (kind == BinaryOperatorKind.Multiply && (start != 1 || amount <= 1))
             { return Unknown("UnprovedLoopProgress"); }
@@ -313,7 +305,7 @@ internal sealed partial class ResourceBoundsAnalysis
         {
             var lower = IntegerConstant(condition.RightOperand)!.Value;
             if (kind == BinaryOperatorKind.Subtract && !checkedStep &&
-                amount > (declaration.Symbol.Type.SpecialType == SpecialType.System_Int32 ? new BigInteger(int.MaxValue) : new BigInteger(long.MaxValue)))
+                amount > CounterIntegerMaximum(declaration.Symbol.Type.SpecialType))
             { return Unknown("LoopCounterMayOverflow"); }
             if (kind == BinaryOperatorKind.Divide && (lower != 0 || amount <= 1))
             { return Unknown("UnprovedLoopProgress"); }
@@ -323,16 +315,10 @@ internal sealed partial class ResourceBoundsAnalysis
         }
         else
         { return Unknown("UnprovedLoopProgress"); }
-        var rankKind = kind switch
-        {
-            BinaryOperatorKind.Add => ResourceLoopKind.IncreasingAdd,
-            BinaryOperatorKind.Multiply => ResourceLoopKind.IncreasingMultiply,
-            BinaryOperatorKind.Subtract => ResourceLoopKind.DecreasingSubtract,
-            _ => ResourceLoopKind.DecreasingDivide
-        };
+        var rankKind = LoopRankKind(kind);
         var rank = new ResourceLoopRank(rankKind, initial.Expression, comparison.Expression, amount,
-            declaration.Symbol.Type.SpecialType == SpecialType.System_Int32 ? 32 : 64, checkedStep, initial.Lower, comparison.Lower);
-        _counters.Add(declaration.Symbol, new Bound(envelope.Expression, ResourceExpression.Zero));
+            CounterIntegerWidth(declaration.Symbol.Type.SpecialType), checkedStep, initial.Lower, comparison.Lower);
+        _counters.Add(declaration.Symbol, CounterEnvelope(envelope));
         try
         {
             var accounted = CreditLoop(loop.Body, rank, count, depth);

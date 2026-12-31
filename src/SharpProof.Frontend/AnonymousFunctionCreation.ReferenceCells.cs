@@ -20,7 +20,7 @@ internal static partial class AnonymousFunctionCreation
         var unforgettables = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         foreach (var symbol in storage.IsDefault ? [] : storage)
         {
-            var type = symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type;
+            var type = StorageType(symbol);
             if (CSharpOperationSemantics.IsScalar(type))
             { continue; }
             if (specialize(type) is { } actual && IsForgettableCell(actual, symbol, owner, model, original, cancellationToken))
@@ -58,20 +58,13 @@ internal static partial class AnonymousFunctionCreation
                     groups?.Contains(function.SpanStart) != true &&
                     (RegionDataFlow.Analyze(model, function) is not { Succeeded: true } localFlow ||
                         localFlow.WrittenInside.Any(symbol => references.Contains(symbol) || unforgettables.Contains(symbol))) ||
-                node is FixedStatementSyntax or UnsafeStatementSyntax or RefExpressionSyntax or RefTypeSyntax or MakeRefExpressionSyntax or
-                    RefValueExpressionSyntax or PointerTypeSyntax or FunctionPointerTypeSyntax ||
-                node.IsKind(SyntaxKind.AddressOfExpression)) ||
+                IsUnsafeOrRefSyntax(node)) ||
             model.GetOperation(body, cancellationToken) is not { } root)
         { return null; }
         foreach (var operation in root.DescendantsAndSelf())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var variable = operation switch
-            {
-                ILocalReferenceOperation local => (ISymbol)local.Local,
-                IParameterReferenceOperation parameter => parameter.Parameter,
-                _ => null
-            };
+            var variable = ReferencedStorage(operation);
             if (--remaining < 0)
             { return null; }
             if (variable == null || !references.Contains(variable))
@@ -79,48 +72,51 @@ internal static partial class AnonymousFunctionCreation
             var use = operation.Type is { } type && IsForgettableStruct(type) ? StructStorageUse(operation) : operation;
             if ((use.Parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } ||
                 use.Syntax.Parent is ArgumentSyntax { RefKindKeyword.RawKind: not 0 }) &&
-                (use != operation || !IsDirectCallbackRefCall(use, root, references, compilation, ref remaining)))
+                (use != operation || !IsDirectRefHelperCall(use, root, compilation,
+                    (cell, type) => references.Contains(cell) || CSharpOperationSemantics.IsScalar(type),
+                    () => --remaining >= 0)))
             { return null; }
         }
         return references;
     }
 
-    // A synchronous source helper can update the closure cells by ref/out. The
-    // callback boundary invalidates each cell on both normal and fault paths.
-    // Only admit distinct, directly named cells with no escaping references.
-    private static bool IsDirectCallbackRefCall(IOperation use, IOperation body, HashSet<ISymbol> references,
-        Compilation compilation, ref int remaining)
+    // Syntax forms whose meaning depends on storage the modeled admission
+    // scans do not track: fixed and unsafe statements, ref producers and
+    // ref types, pointer types, and address-of. Every admission scan
+    // refuses the same family; per-scan additions stay at the call sites.
+    private static bool IsUnsafeOrRefSyntax(SyntaxNode node)
     {
-        if (use.Parent is not IArgumentOperation
+        return node is FixedStatementSyntax or UnsafeStatementSyntax or RefExpressionSyntax or RefTypeSyntax or
+            MakeRefExpressionSyntax or RefValueExpressionSyntax ||
+            CSharpOperationSemantics.IsPointerTypeSyntax(node) ||
+            node.IsKind(SyntaxKind.AddressOfExpression);
+    }
+
+    // Shared shape of a synchronous source-helper call taking a closure cell
+    // by ref/out: an ordinary static method declared in this compilation with
+    // no ref-like return, invoked on the use itself from a synchronous lambda.
+    private static bool IsDirectRefHelperInvocation(IOperation use, IOperation body, Compilation compilation,
+        out IInvocationOperation call)
+    {
+        if (use.Parent is IArgumentOperation
             {
                 Parameter.RefKind: RefKind.Ref or RefKind.Out,
                 Parent: IInvocationOperation
                 {
                     TargetMethod: { MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false, IsAsync: false,
                         RefKind: RefKind.None, IsVararg: false, DeclaringSyntaxReferences.Length: 1 } method
-                } call
-            } argument || !ReferenceEquals(argument.Value, use) ||
-            !compilation.ContainsSyntaxTree(method.DeclaringSyntaxReferences[0].SyntaxTree) ||
-            method.ReturnType.IsRefLikeType || method.ReturnType is ITypeParameterSymbol { AllowsRefLikeType: true } ||
-            CSharpOperationSemantics.IsPointerType(method.ReturnType) ||
-            !WithinAnonymousFunction(use, body) || !IsSynchronousLambdaUse(use, body))
-        { return false; }
-
-        var cells = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-        foreach (var input in call.Arguments)
+                } invocation
+            } argument && ReferenceEquals(argument.Value, use) &&
+            compilation.ContainsSyntaxTree(method.DeclaringSyntaxReferences[0].SyntaxTree) &&
+            !TotalSourceCallSession.MayBeRefLike(method.ReturnType) &&
+            !CSharpOperationSemantics.IsPointerType(method.ReturnType) &&
+            IsSynchronousLambdaUse(use, body, requireAnonymousFunction: true))
         {
-            if (--remaining < 0)
-            { return false; }
-            if (input.Parameter?.RefKind == RefKind.None)
-            { continue; }
-            if (input.Parameter?.RefKind is not (RefKind.Ref or RefKind.Out) ||
-                input.Value is not (ILocalReferenceOperation { Local.RefKind: RefKind.None } or
-                    IParameterReferenceOperation { Parameter.RefKind: RefKind.None }) ||
-                ReferencedStorage(input.Value) is not { } cell || !cells.Add(cell) ||
-                !references.Contains(cell) && !CSharpOperationSemantics.IsScalar(input.Value.Type))
-            { return false; }
+            call = invocation;
+            return true;
         }
-        return true;
+        call = null!;
+        return false;
     }
 
     private static bool IsForgettableCell(ITypeSymbol type, ISymbol symbol, IMethodSymbol owner, SemanticModel model,

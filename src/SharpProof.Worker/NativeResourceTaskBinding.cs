@@ -21,12 +21,12 @@ internal static class NativeResourceTaskBinding
         if (target.ForkJoinProjection is not { } projection || target.TotalEntry is not { } entry || target.Total != null ||
             entry.CallableId != target.Entry.CallableId || projection.RootCallableId != entry.CallableId ||
             !ResourceTaskCatalog.IsReviewedReference(projection.FrameworkAssemblyIdentity) ||
-            !(target.Compilation.TargetFramework == "net8.0" || (target.Compilation.TargetFramework?.StartsWith("net8.0-", StringComparison.Ordinal) ?? false)))
+            !WorkerKindPredicates.IsNet8TargetFramework(target.Compilation.TargetFramework))
         { return null; }
         var id = storage ? ResourceTaskStorageCatalog.AssumptionId(entry.CallableId, projection.FrameworkAssemblyIdentity, projection.ConfiguredAwait) :
             ResourceTaskCatalog.AssumptionId(entry.CallableId, projection.FrameworkAssemblyIdentity, projection.ConfiguredAwait);
         if (target.Entry.Assumptions.IsDefault || target.Entry.Assumptions.Count(assumption => assumption is not null &&
-                assumption.Id == id && assumption.Kind == WorkerAssumptionKind.TrustedBoundary) != 1 ||
+                PassiveCallableArtifactAdapter.IsTrustedBoundaryAssumption(assumption, id)) != 1 ||
             target.Compilation.ResourceMetadataReferences is not { Length: > 0 } references || references.Any(static reference => reference is null))
         { return null; }
         var hashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -35,10 +35,9 @@ internal static class NativeResourceTaskBinding
             cancellation.ThrowIfCancellationRequested();
             if (reference.Identity != projection.FrameworkAssemblyIdentity)
             { continue; }
-            if (reference.Kind != "Assembly" || reference.Modules is not { Length: 1 } || reference.Modules[0] is not { } module ||
-                !WorkerProtocolJson.IsSha256(module.Sha256))
+            if (!WorkerKindPredicates.IsAssemblyReferenceKind(reference.Kind) || !WorkerKindPredicates.HasSingleHashedModule(reference.Modules))
             { return null; }
-            hashes.Add(module.Sha256);
+            hashes.Add(reference.Modules[0].Sha256);
         }
         if (hashes.Count != 1)
         { return null; }

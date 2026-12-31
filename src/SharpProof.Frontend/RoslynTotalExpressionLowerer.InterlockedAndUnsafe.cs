@@ -127,22 +127,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private bool IsUnsafeRefValueUse(IInvocationOperation invocation)
     {
-        var parent = invocation.Parent;
-        if (parent == null)
-        { return !_context.Target.ReturnsByRef && !_context.Target.ReturnsByRefReadonly; }
-        if (parent is IAssignmentOperation assignment &&
-            (assignment.Target == invocation || assignment is ISimpleAssignmentOperation { IsRef: true }))
+        if (!IsValueUse(invocation, rejectAnyTupleParent: false))
         { return false; }
-        if (parent is IIncrementOrDecrementOperation or IAddressOfOperation or IConditionalOperation { IsRef: true })
-        { return false; }
-        if (parent is IArgumentOperation argument && argument.Parameter is not { RefKind: RefKind.None })
-        { return false; }
-        if (parent is IVariableInitializerOperation initializer &&
-            initializer.Parent is not IVariableDeclaratorOperation { Symbol.RefKind: RefKind.None })
-        { return false; }
-        if (parent is IReturnOperation && (_context.Target.ReturnsByRef || _context.Target.ReturnsByRefReadonly))
-        { return false; }
-        if (parent is ITupleOperation tuple && IsDeconstructionTarget(tuple))
+        if (invocation.Parent is ITupleOperation tuple && IsDeconstructionTarget(tuple))
         { return false; }
         return true;
 
@@ -194,12 +181,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         value = UnwrapFrameworkRefArgument(value);
         if (value is IFlowCaptureReferenceOperation capture)
         {
-            if (_context.CapturedField(value) is { } capturedField)
-            { value = capturedField; }
-            else if (_context.CapturedArrayElement(value) is { } capturedElement)
-            { value = capturedElement; }
-            else if (_context.CapturedProperty(value) is { } capturedProperty)
-            { value = capturedProperty; }
+            if (_context.ResolvedCapturedStore(value) is { } resolved)
+            { value = resolved; }
             else if (_context.StorageCaptureSymbol(capture.Id) is { } capturedSymbol)
             { return CanUseSymbolStorage(capturedSymbol); }
         }
@@ -210,7 +193,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (value is IFieldReferenceOperation fieldRef)
         { return CanLowerFrameworkFieldRef(fieldRef, refKind, compilation, isRoot, nesting); }
         if (value is IArrayElementReferenceOperation element)
-        { return isRoot && CanLowerFrameworkArrayElement(element); }
+        { return isRoot && CSharpOperationSemantics.IsFrameworkElementAccess(element); }
         if (value is IPropertyReferenceOperation property && IsAdmittedSpanElement(property))
         { return isRoot; }
         if (value is IInvocationOperation nested && CSharpOperationSemantics.IsFrameworkRefProducer(nested.TargetMethod, compilation))
@@ -228,19 +211,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             ILocalSymbol local => local.RefKind == RefKind.None && !local.HasConstantValue,
             _ => false
         };
-    }
-
-    private static bool CanLowerFrameworkArrayElement(IArrayElementReferenceOperation element)
-    {
-        if (CSharpOperationSemantics.IsModeledElementAccess(element))
-        { return true; }
-        return element.ArrayReference.Type is IArrayTypeSymbol array && array.Rank == element.Indices.Length &&
-            (CSharpOperationSemantics.IsValueDomain(array.ElementType) || CSharpOperationSemantics.IsNestedVector(array)) &&
-            element.Indices.All(static index => index.Type?.SpecialType is
-                SpecialType.System_Int32 or SpecialType.System_Int16 or SpecialType.System_SByte or
-                SpecialType.System_Byte or SpecialType.System_UInt16 or SpecialType.System_Char or
-                SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64 or
-                SpecialType.System_IntPtr or SpecialType.System_UIntPtr);
     }
 
     private bool CanLowerFrameworkFieldRef(IFieldReferenceOperation fieldRef, RefKind refKind, Compilation? compilation,
@@ -355,12 +325,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var defaultTerm = CSharpOperationSemantics.DefaultValue(_factory, _context.Type(parameter.Type));
         if (value is IFlowCaptureReferenceOperation capture)
         {
-            if (_context.CapturedField(value) is { } capturedField)
-            { value = capturedField; }
-            else if (_context.CapturedArrayElement(value) is { } capturedElement)
-            { value = capturedElement; }
-            else if (_context.CapturedProperty(value) is { } capturedProperty)
-            { value = capturedProperty; }
+            if (_context.ResolvedCapturedStore(value) is { } resolved)
+            { value = resolved; }
             else if (_context.StorageCaptureSymbol(capture.Id) is { } capturedSymbol)
             {
                 var capturedStorage = _context.Variable(capturedSymbol);

@@ -43,7 +43,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         model = Host.CompilationModelProvider.GetSemanticModel(compilation, expression.SyntaxTree);
         return model.GetOperation(expression, _cancellationToken) is IInvocationOperation call &&
             _emission?.IsElided(call) == false && call.Arguments.Any(argument =>
-                argument.Parameter?.RefKind == RefKind.None && argument.InConversion.IsIdentity &&
+                IsIdentityByValueArgument(argument) &&
                 argument.Value is IPropertyReferenceOperation { Property: var storage } &&
                 SymbolEqualityComparer.Default.Equals(storage.ContainingType, owner) && IsReadOnlyStorage(storage));
 
@@ -77,7 +77,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             { continue; }
             if (operation is ISimpleAssignmentOperation
                 {
-                    IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None }
+                    IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } or IDiscardOperation
                 } assignment)
             { operation = assignment.Value; }
             if (IsEntryInput(operation))
@@ -104,7 +104,12 @@ internal sealed partial class RoslynTotalProgramLowerer
             // property read. Keep argument evaluation in source order.
             if (observations == null && operation is IInvocationOperation { Instance: null, TargetMethod.IsStatic: true } call)
             { PlanPropertyArguments(call, entry); }
-            if (SingleObservation(operation))
+            if (i < first.Operations.Length && operation is IObjectCreationOperation allocCreation && FirstObservedInput(allocCreation) == null)
+            { (observations ??= []).Add(operation); continue; }
+            // An establishing member read is planned below, not consumed as
+            // an observation. Earlier observations are deferred until after it.
+            if (i < first.Operations.Length && SingleObservation(operation) &&
+                !(operation is IMemberReferenceOperation && LeadingInitialization(operation) == operation))
             { (observations ??= []).Add(operation); continue; }
             // In a left-associative chain, the first observation and the read
             // can both occur in the innermost binary expression.
@@ -128,17 +133,30 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 if (read is IMemberReferenceOperation member)
                 { _expressions.PlanFieldInitialization(member, observations, entry); }
-                else if (read is IInvocationOperation
-                    {
-                        TargetMethod: { IsStatic: false, ContainingType: { TypeKind: TypeKind.Struct, IsRefLikeType: false } owner },
-                        Instance: IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
-                            ILocalReferenceOperation { Local.RefKind: RefKind.None }
-                    } structCall && _emission?.IsInvocationElided(structCall) == false &&
-                    _context.Compilation is { } compilation && ReadsStaticStorage(structCall, compilation))
-                { _expressions.PlanDeferredInitialization(structCall, owner, observations, entry); }
+                else if (read is IInvocationOperation structCall &&
+                    IsStructCallOnParameterOrLocalReceiver(structCall) && IsDeferredEstablishingCall(structCall))
+                { _expressions.PlanDeferredInitialization(structCall, structCall.TargetMethod.ContainingType, observations, entry); }
+                else if (read is IInvocationOperation { TargetMethod: { } targetMethod } establishingCall &&
+                    // A beforefieldinit initializer may run before a heap-field
+                    // observation, so only array-element observations of entry
+                    // inputs may precede the deferred initializer here.
+                    observations.All(static observation => observation is IArrayElementReferenceOperation) &&
+                    IsAssignedToDiscard(establishingCall) &&
+                    IsDeferredEstablishingCall(establishingCall))
+                { _expressions.PlanDeferredInitialization(establishingCall, targetMethod.ContainingType, observations, entry); }
             }
             break;
         }
+    }
+
+    // Shared admission for a call that establishes its owner's initialization
+    // for later calls: a non-elided call on an entry receiver (or static)
+    // whose body reads the owner's static storage.
+    private bool IsDeferredEstablishingCall(IInvocationOperation call)
+    {
+        return (call.Instance == null || IsParameterOrLocalByValueReceiver(call.Instance)) &&
+            IsEmittedInvocation(call) &&
+            ReadsOwnStaticStorage(call);
     }
 
     private IInvocationOperation? _valuePrefixHelper;
@@ -147,7 +165,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         foreach (var argument in creation.Arguments)
         {
-            if (argument.Parameter?.RefKind != RefKind.None || !argument.InConversion.IsIdentity)
+            if (!IsIdentityByValueArgument(argument))
             { return; }
             if (argument.Value is IPropertyReferenceOperation
                 {
@@ -190,7 +208,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             !SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly) ||
             !CSharpOperationSemantics.IsModeledStruct(type) || CSharpOperationSemantics.HasSynchronizedEntry(constructor) ||
             CSharpOperationSemantics.HasInstanceMemberInitializer(type, _cancellationToken) ||
-            creation.Arguments.Any(argument => argument.Parameter?.RefKind != RefKind.None || !argument.InConversion.IsIdentity ||
+            creation.Arguments.Any(argument => !IsIdentityByValueArgument(argument) ||
                 !IsValuePrefix(argument.Value, observations, depth + 1)))
         { return false; }
 
@@ -239,7 +257,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         IPropertyReferenceOperation? first = null;
         foreach (var argument in call.Arguments)
         {
-            if (argument.Parameter?.RefKind != RefKind.None || !argument.InConversion.IsIdentity)
+            if (!IsIdentityByValueArgument(argument))
             { return; }
             if (IsEntryInput(argument.Value))
             { continue; }
@@ -286,12 +304,23 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         return operation switch
         {
-            IArrayElementReferenceOperation element when IsEntryInput(element.ArrayReference) =>
-                element.Indices.All(static index => IsEntryInput(index)),
+            IArrayElementReferenceOperation element => IsEntryArrayElementRead(element),
             IFieldReferenceOperation field when CSharpOperationSemantics.IsSupportedFieldRead(field.Field) =>
-                field.Instance == null || IsEntryInput(field.Instance),
+                IsNullOrEntryInput(field.Instance),
             IPropertyReferenceOperation { Property.IsStatic: true, Property.GetMethod: { } getter, Arguments.IsEmpty: true } =>
                 getter.DeclaringSyntaxReferences.IsEmpty && getter.RefKind == RefKind.None,
+            IPropertyReferenceOperation { Property.IsStatic: false, Property.RefKind: RefKind.None, Property.GetMethod: not null } property =>
+                property.Instance != null && IsEntryInput(property.Instance) &&
+                // An indexer/parameterized property access evaluates its
+                // receiver and arguments before invoking the getter, exactly
+                // as an invocation evaluates its receiver and arguments
+                // before invoking the method. Mirror IsObservationInvocation:
+                // an argument may itself be a single observation, optionally
+                // behind a non-user-defined conversion (which runs no user
+                // code), and the whole access is then the observation the
+                // deferred initializer is planned after.
+                property.Arguments.All(argument => IsByValueArgument(argument) &&
+                    (IsEntryInput(argument.Value) || SingleObservation(UnwrapConversion(argument.Value)))),
             IInvocationOperation invocation => IsObservationInvocation(invocation),
             _ => false
         };
@@ -305,23 +334,62 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         // An instance call on a struct that reads its own static storage is
         // planned by the deferred struct-call path below, not as an observation.
-        if (invocation is
-            {
-                TargetMethod: { IsStatic: false, ContainingType: { TypeKind: TypeKind.Struct, IsRefLikeType: false } },
-                Instance: IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
-                    ILocalReferenceOperation { Local.RefKind: RefKind.None }
-            } && _context.Compilation is { } compilation && ReadsStaticStorage(invocation, compilation))
+        if (IsStructCallOnParameterOrLocalReceiver(invocation) && ReadsOwnStaticStorage(invocation))
         { return false; }
         // A discarded establishing call that reads its owner's own storage
         // is planned by the deferred establishing-call path, not consumed here.
-        if (invocation.Parent is ISimpleAssignmentOperation { IsRef: false, Target: IDiscardOperation } &&
-            _context.Compilation is { } establishingCompilation && ReadsStaticStorage(invocation, establishingCompilation))
+        if (IsAssignedToDiscard(invocation) && ReadsOwnStaticStorage(invocation))
         { return false; }
         return invocation.TargetMethod is { MethodKind: MethodKind.Ordinary, IsAsync: false, RefKind: RefKind.None } &&
-            _emission?.IsInvocationElided(invocation) == false &&
-            (invocation.Instance == null || IsEntryInput(invocation.Instance)) &&
-            invocation.Arguments.All(argument => argument.Parameter?.RefKind == RefKind.None &&
+            IsEmittedInvocation(invocation) &&
+            IsNullOrEntryInput(invocation.Instance) &&
+            invocation.Arguments.All(argument => IsByValueArgument(argument) &&
                 (IsEntryInput(argument.Value) || SingleObservation(UnwrapConversion(argument.Value))));
+    }
+
+    private bool ReadsOwnStaticStorage(IInvocationOperation invocation)
+    {
+        return _context.Compilation is { } compilation && ReadsStaticStorage(invocation, compilation);
+    }
+
+    // True only when an emission session exists and does not elide the
+    // call. With no session this and an elided check are both false, so
+    // this is not the negation of an elided check.
+    private bool IsEmittedInvocation(IInvocationOperation invocation)
+    {
+        return _emission?.IsInvocationElided(invocation) == false;
+    }
+
+    // An instance call on a non-ref-like struct held directly by the caller.
+    private static bool IsStructCallOnParameterOrLocalReceiver(IInvocationOperation invocation)
+    {
+        return invocation.TargetMethod is
+            { IsStatic: false, ContainingType: { TypeKind: TypeKind.Struct, IsRefLikeType: false } } &&
+            IsParameterOrLocalByValueReceiver(invocation.Instance);
+    }
+
+    // A by-value parameter or local held directly by the caller. This is
+    // stricter than an entry input, which also admits constants, this, and
+    // conversions the caller did not simply hold.
+    private static bool IsParameterOrLocalByValueReceiver(IOperation? receiver)
+    {
+        return receiver is IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
+            ILocalReferenceOperation { Local.RefKind: RefKind.None };
+    }
+
+    private static bool IsAssignedToDiscard(IInvocationOperation call)
+    {
+        return call.Parent is ISimpleAssignmentOperation { IsRef: false, Target: IDiscardOperation };
+    }
+
+    private static bool IsNullOrEntryInput(IOperation? receiver)
+    {
+        return receiver == null || IsEntryInput(receiver);
+    }
+
+    private static bool IsByValueArgument(IArgumentOperation argument)
+    {
+        return argument.Parameter?.RefKind == RefKind.None;
     }
 
     private static IOperation UnwrapConversion(IOperation operation)

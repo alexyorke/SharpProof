@@ -62,8 +62,9 @@ internal sealed class RootParameterClosurePlan
                     {
                         cancellationToken.ThrowIfCancellationRequested();
                         if (--preludeRemaining < 0 || node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or QueryExpressionSyntax or
-                            RefExpressionSyntax or RefTypeSyntax or FixedStatementSyntax or UnsafeStatementSyntax or PointerTypeSyntax or
-                            FunctionPointerTypeSyntax or MakeRefExpressionSyntax or RefValueExpressionSyntax ||
+                            RefExpressionSyntax or RefTypeSyntax or FixedStatementSyntax or UnsafeStatementSyntax or
+                            MakeRefExpressionSyntax or RefValueExpressionSyntax ||
+                            CSharpOperationSemantics.IsPointerTypeSyntax(node) ||
                             node is ArgumentSyntax { RefKindKeyword.RawKind: not 0 })
                         { return null; }
                     }

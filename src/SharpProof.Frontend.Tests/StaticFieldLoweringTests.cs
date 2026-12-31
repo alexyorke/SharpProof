@@ -379,6 +379,16 @@ public sealed class StaticFieldLoweringTests
         "int Target() => Outer.Inner.Prop;",
         "public static class Outer { public static int Counter; static Outer() { Counter = 1; System.Console.WriteLine(); } public static class Inner { public static readonly int Value = Outer.Counter; public static int Prop => Value; } }"
     )]
+    public void NestedStaticReadsThroughEffectfulInitializersStayRefused(string member, string types)
+    {
+        using var subject = TypedProgramSubject.Create(member, types);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.False);
+    }
+
+    // A mutation triggers only the declaring type's initializer, like the
+    // corresponding read, so it shares the declaring-type boundary.
     [TestCase(
         "int Target() => ++Outer.Inner.Prop;",
         "public static class Outer { static Outer() { System.Console.WriteLine(); } public static class Inner { public static int Prop { get; set; } = 7; } }"
@@ -387,12 +397,12 @@ public sealed class StaticFieldLoweringTests
         "int Target() => ++Outer.Inner.Value;",
         "public static class Outer { static Outer() { System.Console.WriteLine(); } public static class Inner { public static int Value = 7; } }"
     )]
-    public void NestedStaticReadsThroughEffectfulInitializersStayRefused(string member, string types)
+    public void NestedStaticMutationsShareTheDeclaringTypeBoundary(string member, string types)
     {
         using var subject = TypedProgramSubject.Create(member, types);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
 
-        Assert.That(lowering.IsExact, Is.False);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
     [TestCase("private static volatile int Slot = 5;")]
@@ -659,6 +669,37 @@ public sealed class StaticFieldLoweringTests
             Assert.That(IrOpaqueCallSite.Effects(subject.Factory, calls[0].Operation), Is.EqualTo(IrOpaqueCallEffects.Synchronizes));
             Assert.That(staticReads, Has.Length.EqualTo(1));
         }
+    }
+
+    // A property whose getter returns only a volatile field shares the
+    // volatile field read path, including on owners whose explicit static
+    // constructor the source-getter path refuses to inline through.
+    [TestCase("int Target(C c) => c.Prop;", "public class C { public volatile int Flag = 7; static C() { System.Console.WriteLine(); } public int Prop => Flag; }")]
+    [TestCase("int Target(C c) => c.Prop;", "public class C { public volatile int Flag = 7; static C() { System.Console.WriteLine(); } public int Prop { get { return Flag; } } }")]
+    [TestCase("int Target(Outer.Inner i) => i.Prop;", "public static class Outer { public class Inner { static Inner() { System.Console.WriteLine(); } public volatile int Flag = 7; public int Prop => Flag; } }")]
+    [TestCase("int Target(C<int> c) => c.Prop;", "public class C<T> { public volatile int Flag = 7; static C() { System.Console.WriteLine(); } public int Prop => Flag; }")]
+    [TestCase("int Target(C c) => c.Prop;", "public class C { public volatile int Flag; public int Prop => Flag; }")]
+    [TestCase("int Target(C c) { System.Console.WriteLine(); return c.Prop; }", "public class C { public volatile int Flag; public int Prop => Flag; }")]
+    public void InstanceVolatilePropertyReadsShareTheVolatileFieldPath(string member, string types)
+    {
+        using var subject = TypedProgramSubject.Create(member, types);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var calls = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToImmutableArray();
+        Assert.That(calls.Count(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.Synchronizes), Is.EqualTo(1));
+    }
+
+    [TestCase("int Target(S s) => s.Flag;", "public struct S { public volatile int Flag; }")]
+    [TestCase("int Target(S s) => s.Prop;", "public struct S { public volatile int Flag; public int Prop => Flag; }")]
+    [TestCase("void Target() { Slots.Flag = 1; }", "public static class Slots { static Slots() { System.Console.WriteLine(); } public static volatile int Flag; }")]
+    [TestCase("void Target() { Slots.Prop = 1; }", "public static class Slots { static Slots() { System.Console.WriteLine(); } public static volatile int Flag; public static int Prop { get => Flag; set => Flag = value; } }")]
+    public void VolatileReadsAndWritesThroughEffectfulInitializersStayRefused(string member, string types)
+    {
+        using var subject = TypedProgramSubject.Create(member, types);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.False);
     }
 
     [Test]
@@ -1278,6 +1319,43 @@ public sealed class StaticFieldLoweringTests
         }
     }
 
+    // An indexer access evaluates its receiver and arguments before invoking
+    // the getter, so an argument that is itself a single observation (as in
+    // the invocation arm) makes the whole access a single observation that a
+    // later beforefieldinit read is planned after. A user-defined conversion
+    // around the argument, or a non-entry receiver, stays refused.
+    [TestCase("int Target(IndexerBox box, int[] a) => box[a[0]] + BeforeFieldInit.Value;", true)]
+    [TestCase("int Target(IndexerBox box, int[] a) => box[(long)a[0]] + BeforeFieldInit.Value;", true)]
+    [TestCase("int Target(IndexerBox box, Holder h) => box[h.Stored] + BeforeFieldInit.Value;", true)]
+    [TestCase("int Target(IndexerBox box, int n) => box[n] + BeforeFieldInit.Value;", true)]
+    [TestCase("int Target(int[] a) => new IndexerBox()[a[0]] + BeforeFieldInit.Value;", false)]
+    [TestCase("int Target(IndexerBox box, Wrap[] a) => box[(int)a[0]] + BeforeFieldInit.Value;", false)]
+    public void InstancePropertyObservationArgumentsMayBeObservations(string member, bool admitted)
+    {
+        const string types = """
+            public sealed class IndexerBox
+            {
+                public int Number;
+                public int this[int i] { get { System.Console.WriteLine(i); return Number + i; } }
+                public int this[long i] { get { System.Console.WriteLine(i); return Number + (int)i; } }
+            }
+            public sealed class Holder
+            {
+                public readonly int Stored;
+                public Holder(int v) { Stored = v; }
+            }
+            public readonly struct Wrap
+            {
+                private readonly int value;
+                public Wrap(int v) { value = v; }
+                public static implicit operator int(Wrap w) => w.value;
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(member, ExtraTypes + types, admitsUnknownCalls: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public void NativeInitializationCanChangeTheValueObservedBeforeTheFieldRead(bool initializeEarly)
@@ -1350,21 +1428,21 @@ public sealed class StaticFieldLoweringTests
 
     [TestCase("int Target(bool flag) => flag ? Cache<int>.Value : 0;", false)]
     [TestCase("int Target(bool flag) => flag ? Cache<int>.Computed : 0;", false)]
-    [TestCase("int Target(bool flag) { if (flag) System.Console.WriteLine(); return Cache<int>.Value; }", true)]
-    [TestCase("int Target(bool flag) { if (flag) return Cache<int>.Value; System.Console.WriteLine(); return Cache<int>.Repeated; }", true, false)]
-    [TestCase("int Target(bool flag) { if (flag) return Selector.Property; return Selector.Get(); }", true, false)]
-    [TestCase("int Target(bool flag) { if (flag) _ = Selector.Property; return Selector.Get(); }", true, false)]
+    [TestCase("int Target(bool flag) { if (flag) System.Console.WriteLine(); return Cache<int>.Value; }", true, true, false)]
+    [TestCase("int Target(bool flag) { if (flag) return Cache<int>.Value; System.Console.WriteLine(); return Cache<int>.Repeated; }", true, true, false)]
+    [TestCase("int Target(bool flag) { if (flag) return Selector.Property; return Selector.Get(); }", true, false, false)]
+    [TestCase("int Target(bool flag) { if (flag) _ = Selector.Property; return Selector.Get(); }", true, false, false)]
     [TestCase("int Target() => System.Environment.UserInteractive ? Cache<int>.Value : 0;", true)]
     [TestCase("int Target(string text) => text[System.Environment.TickCount] switch { 'a' => Cache<int>.Value, _ => 0 };", true)]
     [TestCase("int Target(string[] text) => text[0].Length == 1 ? Cache<int>.Value : 0;", true)]
     [TestCase("int Target(char[] text) => text[0] switch { 'a' => Cache<int>.Value, _ => 0 };", true)]
-    [TestCase("int Target(string text) { if (text.Length == 1) _ = Cache<int>.Value; return Cache<int>.Repeated; }", true, false)]
+    [TestCase("int Target(string text) { if (text.Length == 1) _ = Cache<int>.Value; return Cache<int>.Repeated; }", true, false, false)]
     [TestCase("int Target(string text) { try { return text[0] == 'a' ? Cache<int>.Value : 0; } catch { return 0; } }", true)]
     [TestCase("int Target(bool flag) { try { return flag ? Cache<int>.Value : 0; } catch { return 0; } }", true)]
     [TestCase("int Target(bool flag) { while (flag) { flag = Cache<int>.Value == 0; } return 1; }", true)]
     [TestCase("int Target() { System.Console.WriteLine(); return BeforeFieldInit.Value; }", false)]
-    [TestCase("int Target() { int n = Selector.Get(); return n + Selector.Last; }", true, false)]
-    [TestCase("int Target() { int n = Consume.Id(Selector.Get()); return n + Selector.Last; }", true, false)]
+    [TestCase("int Target() { int n = Selector.Get(); return n + Selector.Last; }", true, false, false)]
+    [TestCase("int Target() { int n = Consume.Id(Selector.Get()); return n + Selector.Last; }", true, false, false)]
     [TestCase("int Target() { return BeforeFieldInit.Value; }", false)]
     [TestCase("int Target() => System.Math.Max(System.Environment.TickCount, Selector.Get());", true)]
     [TestCase("void Target() { System.Console.WriteLine(); System.Console.WriteLine(Selector.Get()); }", true)]
@@ -1372,31 +1450,31 @@ public sealed class StaticFieldLoweringTests
     [TestCase("bool flag; public static int Target() => Selector.Choose(flag);", true)]
     [TestCase("int Target() => Selector.Choose(System.Environment.UserInteractive);", true)]
     [TestCase("int Target(bool flag) => flag ? Selector.Get() : 0;", true)]
-    [TestCase("int Target() => Cache<int>.Value + Cache<bool>.Repeated;", true, false)]
+    [TestCase("int Target() => Cache<int>.Value + Cache<bool>.Repeated;", true, false, false)]
     [TestCase("int Target() => Consume.Combine(0, Consume.Observed, Cache<bool>.Value);", true)]
-    [TestCase("int Target() => Consume.Combine(0, Cache<int>.Value, Cache<bool>.Computed);", true, false)]
-    [TestCase("int Target() => Consume.Combine(0, Cache<int>.Value, Cache<bool>.Attributed);", true, false)]
+    [TestCase("int Target() => Consume.Combine(0, Cache<int>.Value, Cache<bool>.Computed);", true, true, false)]
+    [TestCase("int Target() => Consume.Combine(0, Cache<int>.Value, Cache<bool>.Attributed);", true, false, false)]
     [TestCase("int Target() => Consume.Combine(System.Environment.TickCount, Cache<int>.Value, Cache<bool>.Value);", true)]
     [TestCase("int Target() { try { return Consume.Combine(0, Cache<int>.Value, Cache<bool>.Value); } catch { return 0; } }", true)]
-    [TestCase("int Target() => Cache<int>.Value + Cache<int>.Attributed;", true, false)]
-    [TestCase("int Target() { System.Console.WriteLine(); return Cache<int>.Computed; }", true)]
+    [TestCase("int Target() => Cache<int>.Value + Cache<int>.Attributed;", true, false, false)]
+    [TestCase("int Target() { System.Console.WriteLine(); return Cache<int>.Computed; }", true, true, false)]
     [TestCase("int Target() { System.Console.WriteLine(); return Cache<int>.Attributed; }", true)]
     [TestCase("int Target() { try { return Cache<int>.Computed; } catch { return -1; } }", true)]
     [TestCase("int Target(bool flag) { System.Console.WriteLine(); return flag ? StructCache<int>.Value : 0; }", true)]
     [TestCase("int Target() { try { System.Console.WriteLine(); return StructCache<int>.Value; } catch { return 0; } }", true)]
-    [TestCase("int Target() { System.Console.WriteLine(); return StructCache<int>.Computed; }", true)]
+    [TestCase("int Target() { System.Console.WriteLine(); return StructCache<int>.Computed; }", true, true, false)]
     [TestCase("int Target() { System.Console.WriteLine(); return StructCache<int>.Attributed; }", true)]
-    [TestCase("int Target() { System.Console.WriteLine(); return StructCache<int>.Value + StructCache<string>.Value; }", true, false)]
+    [TestCase("int Target() { System.Console.WriteLine(); return StructCache<int>.Value + StructCache<string>.Value; }", true, false, false)]
     [TestCase("int Target() { System.Console.WriteLine(); return StructCache<int>.Mutable++; }", true)]
     [TestCase("int Target() { System.Console.WriteLine(); return BeforeInitStaticStruct.Seed; }", true)]
     [TestCase("int Target() { try { return BeforeInitStaticStruct.Seed; } catch { return -1; } }", true)]
     [TestCase("void Target() { Cache<int>.Direct = System.Environment.ProcessorCount; }", true)]
     [TestCase("void Target() { Cache<int>.Custom = System.Environment.ProcessorCount; }", true)]
     [TestCase("BoxArg Target() => new BoxArg { Number = BeforeFieldInit.Value };", true)]
-    [TestCase("int Target() => System.Environment.TickCount + Cache<int>.Value;", true)]
+    [TestCase("int Target() => System.Environment.TickCount + Cache<int>.Value;", true, true, false)]
     [TestCase("int Target() { return ExplicitInit.Value; }", false)]
     [TestCase("int Target() { try { return BeforeFieldInit.Value; } catch { return -1; } }", true)]
-    public void BeforeFieldInitAndDisallowedUnknownInitializerCrossTypeReadsStayRefused(string members, bool admitUnknownInitializers, bool effectsComplete = true)
+    public void BeforeFieldInitAndDisallowedUnknownInitializerCrossTypeReadsStayRefused(string members, bool admitUnknownInitializers, bool admitted = false, bool effectsComplete = true)
     {
         ArgumentNullException.ThrowIfNull(members);
 
@@ -1414,7 +1492,7 @@ public sealed class StaticFieldLoweringTests
             opaqueCalls: true
         );
 
-        Assert.That(lowering.IsExact, Is.False);
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
         Assert.That(lowering.SourceInitializationEffectsComplete, Is.EqualTo(effectsComplete));
     }
 

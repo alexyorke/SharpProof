@@ -17,6 +17,39 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return field;
     }
 
+    // Dictionary members are classified structurally where the symbol kind
+    // carries the distinction: an indexer access is the IsIndexer property
+    // (metadata name Item on Dictionary`2 in System.Private.CoreLib), never
+    // a synthesized "Item" literal. Count/ContainsKey/Add keep their BCL
+    // metadata names, pinned by IsDictionaryStateDeclaration in
+    // TotalLoweringContext.Dictionaries.cs (Count: parameterless Int32
+    // property; ContainsKey/Add: void/bool shape over the key/value types).
+    private enum DictionaryMember { Count, Indexer, ContainsKey, Add, Other }
+
+    private static DictionaryMember ClassifyDictionaryMember(IMethodSymbol method)
+    {
+        if (method.AssociatedSymbol is IPropertySymbol { IsIndexer: true })
+        { return DictionaryMember.Indexer; }
+        return (method.AssociatedSymbol?.Name ?? method.Name) switch
+        {
+            "Count" => DictionaryMember.Count,
+            "ContainsKey" => DictionaryMember.ContainsKey,
+            "Add" => DictionaryMember.Add,
+            _ => DictionaryMember.Other
+        };
+    }
+
+    // Shared admission gate for the clause and body dictionary paths: a
+    // default-dictionary state member, additionally requiring a default
+    // dictionary origin unless the member is the Count property (metadata
+    // name Count on Dictionary`2, pinned as above).
+    private bool IsAdmittedDictionaryMember(IMethodSymbol method, IOperation instance, ITypeSymbol? knownKey, ITypeSymbol? knownValue)
+    {
+        return CSharpOperationSemantics.IsDefaultDictionaryStateMember(method, knownKey, knownValue) &&
+            (_context.IsDefaultDictionaryOrigin(instance) ||
+                method.AssociatedSymbol is IPropertySymbol { Name: "Count" });
+    }
+
     private GuardedExpression? DictionaryClause(IOperation operation, TotalParameterState state, int depth)
     {
         var invocation = operation as IInvocationOperation;
@@ -27,18 +60,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return null; }
         var keyType = _context.KnownValueType(method.ContainingType.TypeArguments.ElementAtOrDefault(0));
         var valueType = _context.KnownValueType(method.ContainingType.TypeArguments.ElementAtOrDefault(1));
-        if (!CSharpOperationSemantics.IsDefaultDictionaryStateMember(method, keyType, valueType) ||
-            !_context.IsDefaultDictionaryOrigin(instance) && method.AssociatedSymbol is not IPropertySymbol { Name: "Count" })
+        if (!IsAdmittedDictionaryMember(method, instance, keyType, valueType))
         { return null; }
-        var name = method.AssociatedSymbol is IPropertySymbol { IsIndexer: true } ? "Item" : method.AssociatedSymbol?.Name ?? method.Name;
-        if (name is not ("Count" or "Item" or "ContainsKey"))
+        var member = ClassifyDictionaryMember(method);
+        if (member is not (DictionaryMember.Count or DictionaryMember.Indexer or DictionaryMember.ContainsKey))
         { return null; }
         var receiver = LowerClause(instance, state, depth + 1);
         if (!receiver.Classification.IsExact)
         { return Failed(operation, receiver.Classification.Abstention); }
         var owner = AsObject(receiver.Value);
         var safe = And(receiver.SafeCondition, Not(_factory.Binary(IrBinaryOperator.Equal, receiver.Value, _factory.Null(receiver.Value.Type))));
-        if (name == "Count")
+        if (member == DictionaryMember.Count)
         {
             return new(_factory.PureOpaque(DictionaryField("count", _factory.IntegerType), owner),
                 safe, FrontendSubsetClassification.Exact);
@@ -50,7 +82,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         safe = And(safe, And(key.SafeCondition,
             _factory.PureOpaque(DictionaryField("default-comparer", _factory.BooleanType), owner)));
         var present = _factory.PureOpaque(DictionaryField("present", _factory.BooleanType, key.Value.Type), owner, key.Value);
-        return name == "ContainsKey"
+        return member == DictionaryMember.ContainsKey
             ? new(present, safe, FrontendSubsetClassification.Exact)
             : new(_factory.PureOpaque(DictionaryField("value", _context.Type(method.ReturnType), key.Value.Type), owner, key.Value),
                 And(safe, present), FrontendSubsetClassification.Exact);
@@ -126,10 +158,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return null; }
         var knownKey = _context.KnownValueType(method.ContainingType.TypeArguments.ElementAtOrDefault(0));
         var knownValue = _context.KnownValueType(method.ContainingType.TypeArguments.ElementAtOrDefault(1));
-        if (!CSharpOperationSemantics.IsDefaultDictionaryStateMember(method, knownKey, knownValue) ||
-            !_context.IsDefaultDictionaryOrigin(instance) && method.AssociatedSymbol is not IPropertySymbol { Name: "Count" })
+        if (!IsAdmittedDictionaryMember(method, instance, knownKey, knownValue))
         { return null; }
-        var name = method.AssociatedSymbol is IPropertySymbol { IsIndexer: true } ? "Item" : method.AssociatedSymbol?.Name ?? method.Name;
+        var member = ClassifyDictionaryMember(method);
         var arguments = invocation?.Arguments ?? property!.Arguments;
         var receiver = LowerBodyValue(instance, block, depth + 1);
         if (!receiver.Classification.IsExact)
@@ -160,17 +191,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
         block = CheckReceiver(operation, receiver.Value, block);
         var owner = AsObject(receiver.Value);
         var count = DictionaryField("count", _factory.IntegerType);
-        if (name == "Count")
+        if (member == DictionaryMember.Count)
         { return new(_factory.PureOpaque(count, owner), block, FrontendSubsetClassification.Exact); }
         if (_context.IsDefaultDictionary(instance))
-        { return DefaultDictionaryState(operation, method, owner, values, name, assigned != null, block); }
+        { return DefaultDictionaryState(operation, method, owner, values, member, assigned != null, block); }
 
         var site = _context.Site(operation);
         var primitive = _builder!.CreateBlock("dictionary:default-comparer");
         var custom = _builder.CreateBlock("dictionary:unknown-comparer");
         var done = _builder.CreateBlock("dictionary:comparer-joined");
         _builder.Branch(block, site, _factory.PureOpaque(DictionaryField("default-comparer", _factory.BooleanType), owner), primitive, custom);
-        var modeled = DefaultDictionaryState(operation, method, owner, values, name, assigned != null, primitive);
+        var modeled = DefaultDictionaryState(operation, method, owner, values, member, assigned != null, primitive);
         var opaque = EmitOpaqueCall(operation, method, [owner, .. values], custom, null, IrOpaqueCallEffects.All);
         var result = _context.Temporary(modeled.Value.Type);
         _builder.Assign(modeled.Continuation, site, result, modeled.Value);
@@ -182,7 +213,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     }
 
     private TotalBodyValue DefaultDictionaryState(IOperation operation, IMethodSymbol method, IrTerm owner, ImmutableArray<IrTerm> values,
-        string name, bool assigned, IrBlockId block)
+        DictionaryMember member, bool assigned, IrBlockId block)
     {
         RepositoryParameterGuard.RequireInitialized(values.IsDefault, nameof(values), "Array must be initialized.");
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -195,10 +226,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         block = DictionaryInitialization(operation, method, values, block);
         var key = values[0];
         var present = _factory.PureOpaque(membership, owner, key);
-        if (name == "ContainsKey")
+        if (member == DictionaryMember.ContainsKey)
         { return new(present, block, FrontendSubsetClassification.Exact); }
         var site = _context.Site(operation);
-        if (name == "Item" && !assigned)
+        if (member == DictionaryMember.Indexer && !assigned)
         {
             var found = _builder!.CreateBlock("dictionary:found");
             var missing = _builder.CreateBlock("dictionary:missing");
@@ -217,7 +248,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var continuation = _builder.CreateBlock("dictionary:stored");
         _builder.Branch(block, site, present, existing, insert);
         var valueToStore = values[1];
-        if (name == "Add")
+        if (member == DictionaryMember.Add)
         {
             var opaque = EmitOpaqueCall(operation, method, [owner, key, valueToStore], existing, null, IrOpaqueCallEffects.All);
             _builder.Goto(opaque.Continuation, site, continuation);

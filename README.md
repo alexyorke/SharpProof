@@ -51,7 +51,7 @@ dotnet test src/SharpProof.Attributes.Tests -c Release --no-build
 
 ### Containerized (Docker)
 
-The repository includes a self-contained [`Dockerfile`](Dockerfile) (with .NET 8, 9, and 10 SDKs, PowerShell 7, and pinned Linux `libz3.so` / `Microsoft.Z3.dll`) used by CI so builds and test runs can execute in isolation without conflicting with one another:
+The repository includes a self-contained [`Dockerfile`](Dockerfile) (with .NET 8, 9, and 10 SDKs, PowerShell 7, and pinned Linux `libz3.so` / `Microsoft.Z3.dll`) used by CI so builds and test runs can execute in isolation without conflicting with one another. CI builds the Dockerfile's `ci` target, which keeps the .NET 8/9 runtimes and reference packs but not their SDKs (SDK 10 builds every target), making the cached image roughly a third smaller to restore and load per lane:
 
 ```bash
 docker build -t sharpproof-ci .
@@ -66,7 +66,7 @@ docker run --rm -v "$(pwd):/workspace" sharpproof-ci bash -euo pipefail -c '
 - `src/` — Shipping packages, analyzers, MSBuild tasks, worker, host, SMT backend, CLI tool, and their NUnit test projects.
 - `tests/` — Shared test infrastructure (`tests/Shared/`), golden suites, corpus/gate tooling (`SharpProof.Gates`), and differential fuzzing (`SharpProof.Fuzz`).
 - `eng/` — Z3 package sources and build scripts (`eng/z3-package/`), platform test scripts (`eng/platform-tests/`) and NuGet payload compression/optimization scripts (`eng/scripts/`).
-- `.github/workflows/ci.yml` — 8-lane containerized CI (`core-tests`, `core-rest-tests`, `worker-tests`, `gates-tests`, `fuzz-and-gates-tests`, `package-tests-msbuild`, `package-tests-layout`, `package-tests-other`).
+- `.github/workflows/ci.yml` — 12-lane containerized CI (`core-tests`, `core-rest-tests`, `worker-tests`, `worker-tests-b`, `worker-tests-c`, `worker-tests-d`, `gates-tests`, `fuzz-and-gates-tests`, `package-tests-msbuild`, `package-tests-layout`, `package-tests-other`, `package-tests-other-b`).
 - `.github/workflows/release.yml` — 11-RID Z3 cross-compilation, full multi-architecture NuGet + `.snupkg` packing, and package integration verification.
 - `.github/workflows/nightly-platforms.yml` — Every night, and on demand: proves a contract with the packed packages and runs the test projects on ARM64 Linux, Alpine, Windows, and macOS. Tests that cannot pass on a platform are listed in `eng/platform-tests/known-failures.txt`.
 

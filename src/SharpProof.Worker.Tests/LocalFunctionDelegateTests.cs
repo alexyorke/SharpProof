@@ -33,7 +33,6 @@ public sealed class LocalFunctionDelegateTests
     [TestCase("Runner.Saved = Grow; Runner.Run(Runner.Saved);")]
     [TestCase("Runner.Run(() => Grow());")]
     [TestCase("void Expose() { Runner.Run(Grow); } Expose();")]
-    [TestCase("Grow();")]
     public async Task ADelegateThatReplacesACapturedArrayIsNotProven(string statements)
     {
         ArgumentNullException.ThrowIfNull(statements);
@@ -41,6 +40,14 @@ public sealed class LocalFunctionDelegateTests
         var result = await ResultAsync(Prefix + statements + " return items.Length == 1; }");
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task ADirectCallThatReplacesACapturedArrayIsRefuted()
+    {
+        var result = await ResultAsync(Prefix + "Grow();" + " return items.Length == 1; }");
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
     [TestCase(

@@ -21,7 +21,7 @@ internal sealed partial class TotalLoweringContext
     }
 
     internal bool IsManagedValueReceiverCapture(CaptureId capture)
-    { return _managedValueReceiverCaptures != null && _managedValueReceiverCaptures.Contains(capture); }
+    { return Contains(_managedValueReceiverCaptures, capture); }
 
     internal bool NeedsManagedValueLocation(IOperation operation)
     {
@@ -52,9 +52,9 @@ internal sealed partial class TotalLoweringContext
         { return Factory.Variable(Variable(parameter.Parameter)); }
         if (receiver is ILocalReferenceOperation { Local.RefKind: RefKind.None } local)
         { return Factory.Variable(Variable(local.Local)); }
-        if (receiver is IFlowCaptureReferenceOperation capture && _managedValueCaptureLocations != null && _managedValueCaptureLocations.TryGetValue(capture.Id, out var captured))
+        if (receiver is IFlowCaptureReferenceOperation capture && TryGetStoredValue(_managedValueCaptureLocations, capture.Id, out var captured))
         { return captured; }
-        return _managedValueLocations != null && _managedValueLocations.TryGetValue(receiver, out var location) ? location : null;
+        return TryGetStoredValue(_managedValueLocations, receiver, out var location) ? location : null;
     }
 
     internal bool IsVariableComparableReceiver(IInvocationOperation invocation)

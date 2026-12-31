@@ -43,6 +43,8 @@ public sealed partial class BlockerCensusTests
     // Leading allocation whose argument reads the allocated type's own field;
     // the plain constructor only stores the argument.
     [TestCase("public class C { public static readonly int Seed = System.Console.Read(); public int F; public C(int v) { F = v; } } public static class X { public static C M() => new C(C.Seed); }")]
+    // Static initializer creates a whitelisted framework value (ContentType).
+    [TestCase("public class C { public static readonly System.Net.Mime.ContentType F = new(\"text/plain\"); } public static class X { public static object M() => new C(); }")]
     public void InitializedAllocationsAfterObservationsLowerExactly(string source)
     {
         var (compilation, declaration) = Compile(source);

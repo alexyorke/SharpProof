@@ -34,11 +34,7 @@ internal static partial class CSharpOperationSemantics
 
     private static bool IsFrameworkMonitorAssembly(AssemblyIdentity identity)
     {
-        return new (string Name, byte[] Token)[]
-        {
-            ("System.Private.CoreLib", CoreLibToken), ("mscorlib", EcmaToken),
-            ("System.Threading", MicrosoftToken), ("netstandard", NetStandardToken)
-        }.Any(known => identity.Name == known.Name && identity.PublicKeyToken.SequenceEqual(known.Token));
+        return MatchesFrameworkAssembly(identity, s_frameworkMonitorAssemblies);
     }
 
     internal static bool IsFrameworkInterlocked(ITypeSymbol? type, Compilation? compilation)

@@ -14,6 +14,31 @@ public sealed partial class BlockerCensusTests
         "public static class C { public static int M(int n) { int F(ref int z) => z + n; return F(ref n); } }",
         "UnsupportedOperationKind: call source class instance ref/out [same-type]"
     )]
+    public void ASourceCallToALocalFunctionIsChargedToTheLocalBody(string source, string label)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(label);
+
+        var (compilation, declaration) = Compile(source);
+        var cancellationToken = TestContext.CurrentContext.CancellationToken;
+        var labels = BlockerCensus.Blockers(compilation, declaration, cancellationToken);
+
+        Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
+        Assert.That(
+            BlockerCensus.RootCause(compilation, declaration, cancellationToken),
+            Is.EqualTo("UnsupportedCallable: captures state or nests a function")
+        );
+    }
+
+    [TestCase("public static class C { public static int M(int n) { int y = n; int F() { y++; return y; } System.Func<int> f = F; return f(); } }")]
+    [TestCase("public static class C { public static int M(int x) { int F(int y) => y + 1; return F(x); } }")]
+    [TestCase("public static class C { public static int M(int n) { int F() => n; return F(); } }")]
+    [TestCase("public static class C { public static int M(int x) { int F(int y) => y <= 0 ? 0 : F(y - 1); return F(x); } }")]
+    [TestCase("public static class C { public static int M(int n) { void F(ref int z) { z++; } F(ref n); return n; } }")]
+    [TestCase(
+        "using System.Collections.Generic; public static class C { public static int M(int n) { IEnumerable<int> F() { yield return n; } int s = 0; foreach (var v in F()) s += v; return s; } }"
+    )]
+    [TestCase("public static class C { public static int M(int x) { static int F(int y) => y + 1; return F(x); } }")]
     [TestCase(
         """
         public interface IPattern<T> { }
@@ -31,49 +56,8 @@ public sealed partial class BlockerCensusTests
                     b.Parse(p); b.Validate(); return b.Build(templateValue);
                 }
             } }
-        """,
-        "UnsupportedOperationKind: call source class instance [same-type]"
+        """
     )]
-    public void ASourceCallToALocalFunctionIsChargedToTheLocalBody(string source, string label)
-    {
-        ArgumentNullException.ThrowIfNull(source);
-        ArgumentNullException.ThrowIfNull(label);
-
-        var (compilation, declaration) = Compile(source);
-        var cancellationToken = TestContext.CurrentContext.CancellationToken;
-        var labels = BlockerCensus.Blockers(compilation, declaration, cancellationToken);
-
-        Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
-        Assert.That(
-            BlockerCensus.RootCause(compilation, declaration, cancellationToken),
-            Is.EqualTo("UnsupportedCallable: captures state or nests a function")
-        );
-    }
-
-    [Test]
-    public void AnEscapedLocalFunctionStaysRefusedInTheCensus()
-    {
-        var (compilation, declaration) = Compile(
-            "public static class C { public static int M(int n) { int y = n; int F() { y++; return y; } System.Func<int> f = F; return f(); } }"
-        );
-        var cancellationToken = TestContext.CurrentContext.CancellationToken;
-        var labels = BlockerCensus.Blockers(compilation, declaration, cancellationToken);
-
-        Assert.That(labels, Is.EqualTo(new[] { "UnsupportedOperationKind: MethodReference" }), string.Join(" ; ", labels));
-        Assert.That(
-            BlockerCensus.RootCause(compilation, declaration, cancellationToken),
-            Is.EqualTo("UnsupportedOperationKind: MethodReference")
-        );
-    }
-
-    [TestCase("public static class C { public static int M(int x) { int F(int y) => y + 1; return F(x); } }")]
-    [TestCase("public static class C { public static int M(int n) { int F() => n; return F(); } }")]
-    [TestCase("public static class C { public static int M(int x) { int F(int y) => y <= 0 ? 0 : F(y - 1); return F(x); } }")]
-    [TestCase("public static class C { public static int M(int n) { void F(ref int z) { z++; } F(ref n); return n; } }")]
-    [TestCase(
-        "using System.Collections.Generic; public static class C { public static int M(int n) { IEnumerable<int> F() { yield return n; } int s = 0; foreach (var v in F()) s += v; return s; } }"
-    )]
-    [TestCase("public static class C { public static int M(int x) { static int F(int y) => y + 1; return F(x); } }")]
     public void CallsToLowerableLocalFunctionsLowerExactly(string source)
     {
         ArgumentNullException.ThrowIfNull(source);

@@ -15,7 +15,7 @@ internal static class NativeEffectSiteVerifier
     {
         System.ArgumentNullException.ThrowIfNull(budgets);
         ArgumentNullGuard.NotNull(preparation, nameof(preparation));
-        var claims = preparation.EffectClaims.Where(claim => claim.ContractKind == WorkerEffectContractKind.AllowedCapabilities).ToImmutableArray();
+        var claims = ClaimsByContract(preparation, WorkerEffectContractKind.AllowedCapabilities);
         return claims.Length != 1 ? Unknown(WorkerClaimReason.UnsupportedContract)
             : await VerifyCapabilityClaimAsync(preparation, claims[0].ClaimId, budgets, cancellationToken, resourceBudget).ConfigureAwait(false);
     }
@@ -25,7 +25,7 @@ internal static class NativeEffectSiteVerifier
     {
         ArgumentNullGuard.NotNull(budgets, nameof(budgets));
         cancellationToken.ThrowIfCancellationRequested();
-        var claims = preparation.EffectClaims.Where(claim => claim.ContractKind == WorkerEffectContractKind.AllowedCapabilities).ToImmutableArray();
+        var claims = ClaimsByContract(preparation, WorkerEffectContractKind.AllowedCapabilities);
         if (claims.Length != 1 || claims[0].ClaimId != claimId ||
             !preparation.Entry.ClaimIds.Contains(claimId) ||
             preparation.Total == null || !preparation.Total.ValidEffectClaimIds.Contains(claimId))
@@ -44,8 +44,7 @@ internal static class NativeEffectSiteVerifier
     {
         ArgumentNullGuard.NotNull(candidate, nameof(candidate));
         ArgumentNullGuard.NotNull(budgets, nameof(budgets));
-        if (candidate.Requires.Any(clause => IrTermAnalysis.GetDepth(clause.Value) > budgets.MaximumExpressionDepth ||
-            IrTermAnalysis.GetDepth(clause.Safe) > budgets.MaximumExpressionDepth))
+        if (candidate.Requires.Any(clause => TotalCallableVerifier.ExceedsDepth(clause.Value, clause.Safe, budgets.MaximumExpressionDepth)))
         { return Unknown(WorkerClaimReason.UnsupportedExpression); }
         if (!PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken))
         { return Unknown(failure); }
@@ -82,7 +81,7 @@ internal static class NativeEffectSiteVerifier
     {
         ArgumentNullGuard.NotNull(preparation, nameof(preparation));
         ArgumentNullGuard.NotNull(budgets, nameof(budgets));
-        var claims = preparation.EffectClaims.Where(claim => claim.ContractKind == WorkerEffectContractKind.EffectContract).ToImmutableArray();
+        var claims = ClaimsByContract(preparation, WorkerEffectContractKind.EffectContract);
         if (claims.Length != 1 || preparation.Total is not { } total || !total.ValidEffectClaimIds.Contains(claims[0].ClaimId) ||
             total.ExceptionConstraints.FirstOrDefault(constraint => constraint.ClaimId == claims[0].ClaimId) is not { } exceptions)
         { return Unknown(WorkerClaimReason.UnsupportedContract); }
@@ -102,8 +101,7 @@ internal static class NativeEffectSiteVerifier
         ArgumentNullGuard.NotNull(candidate, nameof(candidate));
         ArgumentNullGuard.NotNull(constraint, nameof(constraint));
         ArgumentNullGuard.NotNull(budgets, nameof(budgets));
-        if (candidate.Requires.Any(clause => IrTermAnalysis.GetDepth(clause.Value) > budgets.MaximumExpressionDepth ||
-            IrTermAnalysis.GetDepth(clause.Safe) > budgets.MaximumExpressionDepth))
+        if (candidate.Requires.Any(clause => TotalCallableVerifier.ExceedsDepth(clause.Value, clause.Safe, budgets.MaximumExpressionDepth)))
         { return Unknown(WorkerClaimReason.UnsupportedExpression); }
         if (!PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken))
         { return Unknown(failure); }
@@ -125,6 +123,8 @@ internal static class NativeEffectSiteVerifier
         }
         bool CallViolates(IrOpaqueCallEffects call)
         { return !Allows(CallEffects(call)) || (Capabilities(call) & ~capabilities) != 0; }
+        bool SynchronizationViolates()
+        { return !Allows(WorkerEffectSet.Synchronizes) || (capabilities & WorkerEffectCapabilitySet.Synchronization) == 0; }
         var factory = candidate.Program.Factory;
         var allowedTypes = constraint.AllowedExceptionTypes.ToImmutableHashSet(StringComparer.Ordinal);
         var throwsDeclared = (effects & WorkerEffectSet.Throws) != 0;
@@ -140,7 +140,7 @@ internal static class NativeEffectSiteVerifier
             if (thrown.Reason == WorkerClaimReason.CounterexampleNotReplayable)
             {
                 var forbidden = await solver.VerifyEffectSitesAsync(WriteViolates, !Allows(AnyStateReads),
-                    !Allows(WorkerEffectSet.Synchronizes) || (capabilities & WorkerEffectCapabilitySet.Synchronization) == 0,
+                    SynchronizationViolates(),
                     CallViolates, cancellationToken).ConfigureAwait(false);
                 if (forbidden.Outcome is RefutedOutcome)
                 { return forbidden; }
@@ -158,7 +158,7 @@ internal static class NativeEffectSiteVerifier
             bodyAssumptions = bodyAssumptions.Union(allocated.BodyAssumptions);
         }
         const WorkerEffectSet readFlags = AnyStateReads;
-        var locksViolate = !Allows(WorkerEffectSet.Synchronizes) || (capabilities & WorkerEffectCapabilitySet.Synchronization) == 0;
+        var locksViolate = SynchronizationViolates();
         var sites = await solver.VerifyEffectSitesAsync(WriteViolates, !Allows(readFlags), locksViolate, CallViolates, cancellationToken)
             .ConfigureAwait(false);
         return sites.Outcome is ProvenOutcome ? sites with
@@ -207,7 +207,7 @@ internal static class NativeEffectSiteVerifier
         ArgumentNullGuard.NotNull(preparation, nameof(preparation));
         ArgumentNullGuard.NotNull(budgets, nameof(budgets));
         cancellationToken.ThrowIfCancellationRequested();
-        var claims = preparation.EffectClaims.Where(claim => claim.ContractKind == WorkerEffectContractKind.AllowedCapabilities).ToImmutableArray();
+        var claims = ClaimsByContract(preparation, WorkerEffectContractKind.AllowedCapabilities);
         if (claims.Length != 1 || claims[0].ClaimId != claimId ||
             !preparation.Entry.ClaimIds.Contains(claimId) ||
             preparation.Total == null || !preparation.Total.ValidEffectClaimIds.Contains(claimId))
@@ -238,7 +238,7 @@ internal static class NativeEffectSiteVerifier
         ArgumentNullGuard.NotNull(preparation, nameof(preparation));
         ArgumentNullGuard.NotNull(budgets, nameof(budgets));
         cancellationToken.ThrowIfCancellationRequested();
-        var claims = preparation.EffectClaims.Where(claim => claim.ContractKind == contract).ToImmutableArray();
+        var claims = ClaimsByContract(preparation, contract);
         if (claims.Length != 1)
         { return Unknown(WorkerClaimReason.UnsupportedContract); }
         if (preparation.Total == null)
@@ -249,8 +249,7 @@ internal static class NativeEffectSiteVerifier
             !(contract == WorkerEffectContractKind.EnforcePure && preparation.Total.EntryConstructsFreshValues))
         { return Unknown(WorkerClaimReason.UnsupportedBody); }
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation, effectClaim: true)!;
-        if (candidate.Requires.Any(clause => IrTermAnalysis.GetDepth(clause.Value) > budgets.MaximumExpressionDepth ||
-            IrTermAnalysis.GetDepth(clause.Safe) > budgets.MaximumExpressionDepth))
+        if (candidate.Requires.Any(clause => TotalCallableVerifier.ExceedsDepth(clause.Value, clause.Safe, budgets.MaximumExpressionDepth)))
         { return Unknown(WorkerClaimReason.UnsupportedExpression); }
         if (!PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken))
         { return Unknown(failure); }
@@ -266,6 +265,11 @@ internal static class NativeEffectSiteVerifier
             EntryModel = result.Outcome is ProvenOutcome ? entry.EntryModel : result.EntryModel,
             HasFeasibleEntryWitness = result.Outcome is ProvenOutcome or RefutedOutcome
         };
+    }
+
+    private static ImmutableArray<CompilerEffectClaimArtifact> ClaimsByContract(CompilerCallablePreparation preparation, WorkerEffectContractKind contract)
+    {
+        return preparation.EffectClaims.Where(claim => claim.ContractKind == contract).ToImmutableArray();
     }
 
     private static PassiveCallableCheckResult Unknown(WorkerClaimReason reason)

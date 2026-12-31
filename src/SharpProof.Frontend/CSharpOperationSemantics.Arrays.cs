@@ -10,7 +10,7 @@ internal static partial class CSharpOperationSemantics
                 Instance.Type.SpecialType: SpecialType.System_String,
                 TargetMethod:
                 {
-                    IsStatic: false, Name: "Split", ContainingType.SpecialType: SpecialType.System_String,
+                    IsStatic: false, ContainingType.SpecialType: SpecialType.System_String,
                     ReturnType: IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_String }
                 } method,
                 Arguments.Length: 1
@@ -27,6 +27,10 @@ internal static partial class CSharpOperationSemantics
             ? separators : null;
     }
 
+    // The nine public System.String span overloads (String.Manipulation.cs in
+    // dotnet/runtime f9324eef: Concat :88/:390, Format :490/:532/:635,
+    // Join :739/:764/:853/:876) are the only framework methods matching the
+    // shape below, so documentation identity replaces the simple-name check.
     internal static (IArgumentOperation Argument, ICollectionExpressionOperation Collection)? ExpandedStringStaticSpanArgument(
         IInvocationOperation invocation, Compilation? compilation)
     {
@@ -37,11 +41,20 @@ internal static partial class CSharpOperationSemantics
                 TargetMethod:
                 {
                     IsStatic: true,
-                    Name: "Concat" or "Format" or "Join",
                     ContainingType.SpecialType: SpecialType.System_String,
                     ReturnType.SpecialType: SpecialType.System_String
                 } method
             } || !IsFrameworkCollectionMember(method) ||
+            method.GetDocumentationCommentId() is not (
+                "M:System.String.Concat(System.ReadOnlySpan{System.Object})" or
+                "M:System.String.Concat(System.ReadOnlySpan{System.String})" or
+                "M:System.String.Format(System.String,System.ReadOnlySpan{System.Object})" or
+                "M:System.String.Format(System.IFormatProvider,System.String,System.ReadOnlySpan{System.Object})" or
+                "M:System.String.Format(System.IFormatProvider,System.Text.CompositeFormat,System.ReadOnlySpan{System.Object})" or
+                "M:System.String.Join(System.Char,System.ReadOnlySpan{System.String})" or
+                "M:System.String.Join(System.String,System.ReadOnlySpan{System.String})" or
+                "M:System.String.Join(System.Char,System.ReadOnlySpan{System.Object})" or
+                "M:System.String.Join(System.String,System.ReadOnlySpan{System.Object})") ||
             method.Parameters.IsEmpty || invocation.Arguments.Length != method.Parameters.Length ||
             method.Parameters[method.Parameters.Length - 1] is not
             {
@@ -270,12 +283,20 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsStringCharsIndexer(IPropertySymbol property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
+        return IsStringCharsShape(property) && property.Parameters[0].RefKind == RefKind.None;
+    }
+
+    // Structural match for System.String's sole indexer: the pinned runtime
+    // type (System.Private.CoreLib) has exactly one indexer, whose metadata
+    // name is Chars, so containing type + char element + Int32 index already
+    // identify it without the metadata-name literal.
+    private static bool IsStringCharsShape(IPropertySymbol property)
+    {
         return property is
         {
-            IsIndexer: true, IsStatic: false, MetadataName: "Chars", Parameters.Length: 1,
+            IsIndexer: true, IsStatic: false, Parameters.Length: 1,
             Type.SpecialType: SpecialType.System_Char, ContainingType.SpecialType: SpecialType.System_String
-        } &&
-            property.Parameters[0] is { Type.SpecialType: SpecialType.System_Int32, RefKind: RefKind.None };
+        } && property.Parameters[0].Type.SpecialType == SpecialType.System_Int32;
     }
 
     internal static bool IsLastStringIndex(IImplicitIndexerReferenceOperation indexer)
@@ -288,28 +309,60 @@ internal static partial class CSharpOperationSemantics
                 OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null,
                 Operand.ConstantValue: { HasValue: true, Value: 1 }
             } &&
+            // LengthSymbol is the named role Roslyn supplies for the string
+            // length (metadata name Length on System.String in
+            // System.Private.CoreLib); the shape below identifies it.
             indexer.LengthSymbol is IPropertySymbol
             {
-                IsStatic: false, MetadataName: "Length", Parameters.Length: 0,
+                IsStatic: false, Parameters.Length: 0,
                 ContainingType.SpecialType: SpecialType.System_String,
                 Type.SpecialType: SpecialType.System_Int32
             } &&
-            indexer.IndexerSymbol is IPropertySymbol
-            {
-                IsStatic: false, IsIndexer: true, MetadataName: "Chars", Parameters.Length: 1,
-                ContainingType.SpecialType: SpecialType.System_String,
-                Type.SpecialType: SpecialType.System_Char
-            } chars && chars.Parameters[0].Type.SpecialType == SpecialType.System_Int32;
+            indexer.IndexerSymbol is IPropertySymbol chars && IsStringCharsShape(chars);
     }
 
     internal static bool IsModeledElementAccess(IArrayElementReferenceOperation access)
     {
         access = RepositoryParameterGuard.NotNull(access, nameof(access));
+        return IsElementAccessShape(access,
+            static array => IsValueDomainOrDynamic(array.ElementType) ||
+                IsNestedVector(array) || IsMixedArrayType(array),
+            static type => IsModeledIndexType(type));
+    }
+
+    // Shared array-element shape: the array type's rank matches the index
+    // count, and both the element and every index type are admitted.
+    private static bool IsElementAccessShape(IArrayElementReferenceOperation access,
+        Func<IArrayTypeSymbol, bool> admitsElement, Func<ITypeSymbol?, bool> admitsIndex)
+    {
         return access.ArrayReference.Type is IArrayTypeSymbol array && array.Rank == access.Indices.Length &&
-            (IsValueDomainOrDynamic(array.ElementType) ||
-                IsNestedVector(array) || IsMixedArrayType(array)) && access.Indices.All(index =>
-                index.Type?.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int16 or SpecialType.System_SByte or
-                    SpecialType.System_Byte or SpecialType.System_UInt16 or SpecialType.System_Char or SpecialType.System_UInt32);
+            admitsElement(array) && access.Indices.All(index => admitsIndex(index.Type));
+    }
+
+    internal static bool IsModeledVectorElementAccess(IArrayElementReferenceOperation access)
+    {
+        access = RepositoryParameterGuard.NotNull(access, nameof(access));
+        return access.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true } && IsModeledElementAccess(access);
+    }
+
+    // Framework ref arguments additionally admit wide indices over value-domain
+    // or nested-vector elements; modeled access (narrow indices, dynamic or
+    // mixed elements) is included unchanged.
+    internal static bool IsFrameworkElementAccess(IArrayElementReferenceOperation access)
+    {
+        access = RepositoryParameterGuard.NotNull(access, nameof(access));
+        return IsModeledElementAccess(access) ||
+            IsElementAccessShape(access,
+                static array => IsValueDomain(array.ElementType) || IsNestedVector(array),
+                static type => IsModeledIndexType(type) ||
+                    type?.SpecialType is SpecialType.System_Int64 or SpecialType.System_UInt64 or
+                        SpecialType.System_IntPtr or SpecialType.System_UIntPtr);
+    }
+
+    private static bool IsModeledIndexType(ITypeSymbol? type)
+    {
+        return type?.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int16 or SpecialType.System_SByte or
+            SpecialType.System_Byte or SpecialType.System_UInt16 or SpecialType.System_Char or SpecialType.System_UInt32;
     }
 
     internal static bool ArrayStoreNeedsCompatibility(ITypeSymbol element)

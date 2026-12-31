@@ -34,7 +34,7 @@ internal sealed partial class TotalLoweringContext
         // still need cell tracking if the owner reads the struct after creation.
         if (storage.IsDefault || ReferenceStorageUnreadAfterExposure(storage, null) &&
             !storage.Any(static symbol => AnonymousFunctionCreation.IsForgettableStruct(
-                symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type)))
+                StorageType(symbol))))
         { return; }
         _forgottenReferences = AnonymousFunctionCreation.ForgettableCapturedReferences(
             Target, storage, Compilation, SpecializeSourceType, original, cancellationToken);
@@ -48,8 +48,8 @@ internal sealed partial class TotalLoweringContext
         // A delegate target can expose both its string cell and the contents of
         // the object referenced by older copies. Invalidate every current string
         // in this frame, even when only its postcondition reads it again.
-        return HasCapturedValueStorage(symbol) || _forgottenReferences?.Contains(symbol) == true ||
-            _escapedAddresses?.Contains(symbol) == true ||
+        return HasCapturedValueStorage(symbol) || Contains(_forgottenReferences, symbol) ||
+            Contains(_escapedAddresses, symbol) ||
             _hasCapturedString && IsStringStorage(symbol);
     }
 }
