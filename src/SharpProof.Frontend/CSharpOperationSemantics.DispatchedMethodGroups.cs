@@ -26,7 +26,7 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsDispatchedMethodGroupConversion(IDelegateCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return creation.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } &&
+        return IsNamedDelegateType(creation.Type) &&
             creation.Target is IMethodReferenceOperation
             {
                 Instance: { Type: { } receiverType },
