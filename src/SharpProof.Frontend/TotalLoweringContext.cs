@@ -107,13 +107,18 @@ internal sealed partial class TotalLoweringContext
     }
 
     private static string EntryName(int ordinal)
-    { return (uint)ordinal < (uint)s_entryNames.Length ? s_entryNames[ordinal] : "entry:" + ordinal.ToString(CultureInfo.InvariantCulture); }
+    { return IndexedName(s_entryNames, "entry:", ordinal); }
 
     private static string CurrentName(int ordinal)
-    { return (uint)ordinal < (uint)s_currentNames.Length ? s_currentNames[ordinal] : "current:" + ordinal.ToString(CultureInfo.InvariantCulture); }
+    { return IndexedName(s_currentNames, "current:", ordinal); }
 
     private static string OldName(int ordinal)
-    { return (uint)ordinal < (uint)s_oldNames.Length ? s_oldNames[ordinal] : "old:" + ordinal.ToString(CultureInfo.InvariantCulture); }
+    { return IndexedName(s_oldNames, "old:", ordinal); }
+
+    private static string IndexedName(string[] names, string prefix, int ordinal)
+    {
+        return (uint)ordinal < (uint)names.Length ? names[ordinal] : prefix + ordinal.ToString(CultureInfo.InvariantCulture);
+    }
 
     public TotalLoweringContext(IrFactory factory, IMethodSymbol target)
         : this(factory, target, tree => string.IsNullOrEmpty(tree.FilePath) ? "source" : tree.FilePath)
@@ -152,10 +157,7 @@ internal sealed partial class TotalLoweringContext
             {
                 var parameter = RepositoryParameterGuard.NotNull(sourceParameters[index], nameof(target));
                 var type = parameter.Type.TypeKind == TypeKind.Dynamic ? factory.ObjectType : _types.GetTypeId(parameter.Type);
-                bindings.Add(new TotalParameterBinding(parameter,
-                    factory.CreateVariable(EntryName(parameter.Ordinal), type),
-                    factory.CreateVariable(CurrentName(parameter.Ordinal), type),
-                    factory.CreateVariable(OldName(parameter.Ordinal), type)));
+                bindings.Add(FreshParameterBinding(parameter, parameter.Ordinal, type));
             }
             Parameters = bindings.MoveToImmutable();
         }
@@ -220,7 +222,7 @@ internal sealed partial class TotalLoweringContext
         { return true; }
         if (method.MethodKind is not (MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation or MethodKind.LocalFunction or MethodKind.AnonymousFunction) ||
             method.ReturnType is not INamedTypeSymbol { ContainingAssembly: { } core } task ||
-            !IsTaskType(task) || !SymbolEqualityComparer.Default.Equals(core, core.GetTypeByMetadataName("System.Object")?.ContainingAssembly) ||
+            !IsTaskType(task) || !IsCoreAssembly(core) ||
             selected is not { AttributeClass: { } attribute, ConstructorArguments.Length: 1 } ||
             selected.ConstructorArguments[0].Value is not INamedTypeSymbol builder ||
             !CSharpOperationSemantics.IsFrameworkSymbol(builder.OriginalDefinition) ||
@@ -269,9 +271,11 @@ internal sealed partial class TotalLoweringContext
     internal static bool IsAsyncIterator(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        // Top-level only (full metadata name; no core anchor — polyfills match).
+        // Pinned: dotnet/runtime 9d5a6a9aa463d6d10b0b0ba6d5982cc82f363dc3, System/Collections/Generic/IAsyncEnumerable.cs
         return method.IsAsync && method.ReturnType is INamedTypeSymbol
         {
-            Name: "IAsyncEnumerable" or "IAsyncEnumerator", Arity: 1, TypeKind: TypeKind.Interface, DeclaringSyntaxReferences.IsEmpty: true,
+            Name: "IAsyncEnumerable" or "IAsyncEnumerator", Arity: 1, TypeKind: TypeKind.Interface, DeclaringSyntaxReferences.IsEmpty: true, ContainingType: null,
             ContainingNamespace: { Name: "Generic", ContainingNamespace: { Name: "Collections", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } }
         } && !HasMethodBuilder(method);
     }
@@ -285,11 +289,23 @@ internal sealed partial class TotalLoweringContext
     private static bool IsMethodBuilderAttribute(AttributeData attribute)
     {
         attribute = RepositoryParameterGuard.NotNull(attribute, nameof(attribute));
+        // Top-level only (full metadata name; nested lookalike is not it; no
+        // core anchor — top-level source/polyfill definitions count, selected
+        // attribute is core-anchored downstream). Pinned: dotnet/runtime
+        // 9d5a6a9aa463d6d10b0b0ba6d5982cc82f363dc3, System/Runtime/CompilerServices/AsyncMethodBuilderAttribute.cs
         return attribute.AttributeClass is
         {
-            Name: "AsyncMethodBuilderAttribute",
+            Name: "AsyncMethodBuilderAttribute", ContainingType: null,
             ContainingNamespace: { Name: "CompilerServices", ContainingNamespace: { Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } }
         };
+    }
+
+    // The assembly that declares System.Object is the core assembly every
+    // framework-shape check anchors to; a null assembly is never the core.
+    private static bool IsCoreAssembly(IAssemblySymbol? assembly)
+    {
+        return assembly != null &&
+            SymbolEqualityComparer.Default.Equals(assembly, assembly.GetTypeByMetadataName("System.Object")?.ContainingAssembly);
     }
 
     private enum AsyncReturnKind { None, Completion, Value }
@@ -303,7 +319,7 @@ internal sealed partial class TotalLoweringContext
         if (type is not INamedTypeSymbol { ContainingNamespace: { Name: "Tasks", ContainingNamespace: { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } } } named ||
             named.ContainingType != null || named.Name is not ("Task" or "ValueTask") || !named.DeclaringSyntaxReferences.IsEmpty ||
             named.ContainingAssembly is not { } assembly ||
-            !(SymbolEqualityComparer.Default.Equals(assembly, assembly.GetTypeByMetadataName("System.Object")?.ContainingAssembly) ||
+            !(IsCoreAssembly(assembly) ||
                 CSharpOperationSemantics.IsFrameworkTaskFacade(named) ||
                 named.Name == "ValueTask" && TotalSourceCallSession.IsExtensionsValueTask(named)))
         { return AsyncReturnKind.None; }
@@ -363,8 +379,7 @@ internal sealed partial class TotalLoweringContext
         { return; }
         var ordinal = Parameters.Length;
         var type = Type(Target.ContainingType);
-        Receiver = new(Factory.CreateVariable(EntryName(ordinal), type), Factory.CreateVariable(CurrentName(ordinal), type),
-            Factory.CreateVariable(OldName(ordinal), type));
+        Receiver = FreshInputBinding(ordinal, type);
     }
 
     internal static IParameterSymbol? ExtensionReceiver(IMethodSymbol method)
@@ -382,18 +397,12 @@ internal sealed partial class TotalLoweringContext
         { return; }
         var ordinal = Parameters.Length;
         var type = Type(receiver.Type);
-        Parameters = Parameters.Add(new TotalParameterBinding(receiver, Factory.CreateVariable(EntryName(ordinal), type),
-            Factory.CreateVariable(CurrentName(ordinal), type), Factory.CreateVariable(OldName(ordinal), type)));
+        Parameters = Parameters.Add(FreshParameterBinding(receiver, ordinal, type));
     }
 
     internal IrTerm? ReceiverValue(TotalParameterState state = TotalParameterState.Current)
     {
-        return Receiver == null ? null : Factory.Variable(state switch
-        {
-            TotalParameterState.Entry => Receiver.Entry,
-            TotalParameterState.PreState => Receiver.PreState,
-            _ => Receiver.Current
-        });
+        return Receiver == null ? null : Factory.Variable(InputVariable(Receiver, state));
     }
 
     internal IrTerm? ThisValue(TotalParameterState state = TotalParameterState.Current)
@@ -434,7 +443,7 @@ internal sealed partial class TotalLoweringContext
         var inputs = ImmutableArray.CreateBuilder<TotalInputBinding>(captures.Length);
         foreach (var capture in captures)
         {
-            var frame = capture.ContainingSymbol is IMethodSymbol containing && frames.TryGetValue(containing, out var found)
+            var frame = capture.ContainingSymbol is IMethodSymbol containing && TryGetStoredValue(frames, containing, out var found)
                 ? found : frames[owner];
             if (capture is IParameterSymbol parameter)
             {
@@ -670,8 +679,9 @@ internal sealed partial class TotalLoweringContext
     }
 
     // Nullable-set membership: a lazily-created set that has not been
-    // allocated yet contains nothing.
-    private static bool Contains<T>(HashSet<T>? set, T value) where T : notnull
+    // allocated yet contains nothing. ICollection covers both the lazy
+    // HashSet fields and the per-scan ImmutableHashSet builders.
+    private static bool Contains<T>(ICollection<T>? set, T value) where T : notnull
     { return set?.Contains(value) == true; }
 
     private HashSet<IParameterSymbol>? _sharedReferences;
@@ -693,9 +703,9 @@ internal sealed partial class TotalLoweringContext
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
         RepositoryParameterGuard.ThrowIfInvalid(storage.IsDefault, nameof(storage));
         _ = (_sharedReferences ??= new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default)).Add(parameter);
-        Parameters = [.. Parameters.Select(binding => SymbolEqualityComparer.Default.Equals(binding.Parameter, parameter)
+        ReplaceParameters(binding => SymbolEqualityComparer.Default.Equals(binding.Parameter, parameter)
             ? new TotalParameterBinding(parameter, storage, storage, Factory.CreateVariable(OldName(parameter.Ordinal), Factory.GetVariableInfo(storage).Type))
-            : binding)];
+            : binding);
     }
 
     private bool IsReadOnlyReference(IParameterSymbol parameter)
@@ -833,13 +843,13 @@ internal sealed partial class TotalLoweringContext
     internal static bool AdmitsCapturedStorage(ImmutableArray<ISymbol> storage)
     {
         return !storage.IsDefault && storage.All(static symbol => CSharpOperationSemantics.IsScalar(
-            symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type));
+            StorageType(symbol)));
     }
 
     internal bool TryTrackOpaqueLocalCaptures(ImmutableArray<ISymbol> captures)
     {
-        if (_capturedValueStorage == null || !captures.All(symbol => _capturedValueStorage.Contains(symbol) ||
-            AnonymousFunctionCreation.IsForgettableStruct(symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type)))
+        if (_capturedValueStorage == null || !captures.All(symbol => Contains(_capturedValueStorage, symbol) ||
+            AnonymousFunctionCreation.IsForgettableStruct(StorageType(symbol))))
         { return false; }
 
         // An opaque local can replace a captured struct or pass a callback that writes it later.
@@ -885,6 +895,61 @@ internal sealed partial class TotalLoweringContext
         return false;
     }
 
+    // Same stored-value lookup over the dictionary interface, for the
+    // per-scan ImmutableDictionary builders that are not Dictionary<,>:
+    // a miss (or a null table) still yields default and false.
+    private static bool TryGetStoredValue<TKey, TValue>(IDictionary<TKey, TValue>? values, TKey key, out TValue value)
+        where TKey : notnull
+    {
+        if (values != null && values.ContainsKey(key))
+        {
+            value = values[key];
+            return true;
+        }
+        value = default!;
+        return false;
+    }
+
+    // Entry/current/pre-state selection for one input binding; any state
+    // other than Entry or PreState reads the current variable.
+    private static IrVarId InputVariable(TotalInputBinding binding, TotalParameterState state)
+    {
+        return state switch
+        {
+            TotalParameterState.Entry => binding.Entry,
+            TotalParameterState.PreState => binding.PreState,
+            _ => binding.Current
+        };
+    }
+
+    // Declared storage type of a local or parameter capture symbol. Symbols
+    // of any other kind fail the parameter cast, as at the former call sites.
+    private static ITypeSymbol StorageType(ISymbol symbol)
+    { return symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type; }
+
+    private TotalInputBinding FreshInputBinding(int ordinal, IrTypeId type)
+    {
+        return new(Factory.CreateVariable(EntryName(ordinal), type),
+            Factory.CreateVariable(CurrentName(ordinal), type),
+            Factory.CreateVariable(OldName(ordinal), type));
+    }
+
+    private TotalParameterBinding FreshParameterBinding(IParameterSymbol parameter, int ordinal, IrTypeId type)
+    {
+        var input = FreshInputBinding(ordinal, type);
+        return new(parameter, input.Entry, input.Current, input.PreState);
+    }
+
+    // Rebuilds the parameter list through one projection; each caller keeps
+    // its own match predicate and replacement, evaluation order unchanged.
+    private void ReplaceParameters(Func<TotalParameterBinding, TotalParameterBinding> projection)
+    { Parameters = [.. Parameters.Select(projection)]; }
+
+    // Specification-call identity: the syntax node location a call was
+    // excluded or assumed at, shared by the specification tables below.
+    private static (SyntaxTree Tree, int Start, int Length) SyntaxKey(SyntaxNode syntax)
+    { return (syntax.SyntaxTree, syntax.SpanStart, syntax.Span.Length); }
+
     internal IrVarId Variable(ISymbol symbol, TotalParameterState state = TotalParameterState.Current)
     {
         if (CaptureOwner is { } owner &&
@@ -894,14 +959,9 @@ internal sealed partial class TotalLoweringContext
         if (symbol is IParameterSymbol parameter)
         {
             var binding = Parameters.Single(item => SymbolEqualityComparer.Default.Equals(item.Parameter, parameter));
-            return state switch
-            {
-                TotalParameterState.Entry => binding.Entry,
-                TotalParameterState.PreState => binding.PreState,
-                _ => binding.Current
-            };
+            return InputVariable(binding.Input, state);
         }
-        if (_locals == null || !_locals.TryGetValue(symbol, out var variable))
+        if (!TryGetStoredValue(_locals, symbol, out var variable))
         {
             var local = symbol as ILocalSymbol ?? throw new ArgumentException("Variable symbol must be a parameter or local.", nameof(symbol));
             var type = Type(TryGetStoredValue(_arrayReceivers, local, out var array) ? array : local.Type);
@@ -980,11 +1040,13 @@ internal sealed partial class TotalLoweringContext
         Dictionary<CaptureId, IFlowCaptureOperation?>? definitions = null;
         foreach (var operation in flow)
         {
-            if (operation is not IFlowCaptureOperation { Value.Type.Name: "Index" } capture ||
+            // IsBoundFrameworkType anchors OriginalDefinition to the
+            // compilation's bound System.Index, subsuming any leaf-name check.
+            if (operation is not IFlowCaptureOperation capture ||
                 !CSharpOperationSemantics.IsBoundFrameworkType(capture.Value.Type, "System.Index", Compilation))
             { continue; }
             definitions ??= [];
-            definitions[capture.Id] = definitions.ContainsKey(capture.Id) ? null : capture;
+            definitions[capture.Id] = TryGetStoredValue(definitions, capture.Id, out _) ? null : capture;
         }
         if (definitions == null)
         { return; }
@@ -992,7 +1054,7 @@ internal sealed partial class TotalLoweringContext
         foreach (var operation in flow)
         {
             if (operation is not IFlowCaptureReferenceOperation reference ||
-                !definitions.TryGetValue(reference.Id, out var definition) || definition == null)
+                !TryGetStoredValue(definitions, reference.Id, out var definition) || definition == null)
             { continue; }
             if (reference.Parent is IRangeOperation { Parent: IImplicitIndexerReferenceOperation { Instance.Type.SpecialType: SpecialType.System_String } } range &&
                 (range.LeftOperand == reference || range.RightOperand == reference) &&
@@ -1049,11 +1111,20 @@ internal sealed partial class TotalLoweringContext
         return name;
     }
 
+    // Every site below is the same formulation: a description plus the
+    // source span of the syntax it was derived from. The string form wraps
+    // the text in a label exactly as the factory's string overload did.
+    private OperationId CreateSite(IrOperationLabel description, SyntaxNode syntax)
+    { return Factory.CreateOperation(description, Span(syntax)); }
+
+    private OperationId CreateSite(string description, SyntaxNode syntax)
+    { return CreateSite(new IrOperationLabel(description), syntax); }
+
     internal OperationId Site(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         var syntax = operation.Syntax;
-        return Factory.CreateOperation(IrOperationSites.At(operation.Kind.ToString(), syntax.SpanStart), Span(syntax));
+        return CreateSite(IrOperationSites.At(operation.Kind.ToString(), syntax.SpanStart), syntax);
     }
 
     internal Compilation? Compilation { get; set; }
@@ -1061,73 +1132,73 @@ internal sealed partial class TotalLoweringContext
     internal OperationId FreshWriteSite(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return Factory.CreateOperation(IrWriteSites.Fresh(operation.Syntax.SpanStart), Span(operation.Syntax));
+        return CreateSite(IrWriteSites.Fresh(operation.Syntax.SpanStart), operation.Syntax);
     }
 
     internal OperationId ConstructorWriteSite(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return Factory.CreateOperation(IrWriteSites.ConstructorReceiver(operation.Syntax.SpanStart), Span(operation.Syntax));
+        return CreateSite(IrWriteSites.ConstructorReceiver(operation.Syntax.SpanStart), operation.Syntax);
     }
 
     internal OperationId StructUpdateSite(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return Factory.CreateOperation(IrOperationSites.StructUpdate(operation.Syntax.SpanStart), Span(operation.Syntax));
+        return CreateSite(IrOperationSites.StructUpdate(operation.Syntax.SpanStart), operation.Syntax);
     }
 
     internal OperationId StaticDelegateAllocationSite(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return Factory.CreateOperation(IrStaticDelegateAllocationSite.Description, Span(operation.Syntax));
+        return CreateSite(IrStaticDelegateAllocationSite.Description, operation.Syntax);
     }
 
     internal OperationId InstanceDelegateAllocationSite(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return Factory.CreateOperation(IrDelegateCaptureSite.Description, Span(operation.Syntax));
+        return CreateSite(IrDelegateCaptureSite.Description, operation.Syntax);
     }
 
     internal OperationId InitializedStaticSite(IOperation operation, int index)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return Factory.CreateOperation(IrOperationSites.InitializedStatic(operation.Syntax.SpanStart, index), Span(operation.Syntax));
+        return CreateSite(IrOperationSites.InitializedStatic(operation.Syntax.SpanStart, index), operation.Syntax);
     }
 
     internal OperationId ImmutableStaticReadSite(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return Factory.CreateOperation(IrOperationSites.ImmutableStaticRead(operation.Syntax.SpanStart), Span(operation.Syntax));
+        return CreateSite(IrOperationSites.ImmutableStaticRead(operation.Syntax.SpanStart), operation.Syntax);
     }
 
     internal OperationId StateReadSite(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return Factory.CreateOperation(IrOperationSites.StateRead(operation.Syntax.SpanStart), Span(operation.Syntax));
+        return CreateSite(IrOperationSites.StateRead(operation.Syntax.SpanStart), operation.Syntax);
     }
 
     internal OperationId StaticReadSite(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return Factory.CreateOperation(IrOperationSites.StaticFieldRead(operation.Syntax.SpanStart), Span(operation.Syntax));
+        return CreateSite(IrOperationSites.StaticFieldRead(operation.Syntax.SpanStart), operation.Syntax);
     }
 
     internal OperationId CapturedFieldReadSite(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return Factory.CreateOperation(IrOperationSites.FieldRead(operation.Syntax.SpanStart), Span(operation.Syntax));
+        return CreateSite(IrOperationSites.FieldRead(operation.Syntax.SpanStart), operation.Syntax);
     }
 
     internal OperationId SyntaxSite(OperationKind kind, SyntaxNode syntax)
     {
         syntax = RepositoryParameterGuard.NotNull(syntax, nameof(syntax));
-        return Factory.CreateOperation(IrOperationSites.At(kind.ToString(), syntax.SpanStart), Span(syntax));
+        return CreateSite(IrOperationSites.At(kind.ToString(), syntax.SpanStart), syntax);
     }
 
     internal OperationId AttributeSite(SyntaxNode syntax)
     {
         syntax = RepositoryParameterGuard.NotNull(syntax, nameof(syntax));
-        return Factory.CreateOperation("closed-attribute", Span(syntax));
+        return CreateSite("closed-attribute", syntax);
     }
 
     internal OperationId ThrowSite(IOperation thrown, INamedTypeSymbol type, bool exact)
@@ -1137,7 +1208,7 @@ internal sealed partial class TotalLoweringContext
         var hierarchy = ImmutableArray.CreateBuilder<string>();
         for (var current = type; current != null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
         { hierarchy.Add(CompilerIdentityBridge.CreateTypeDisplay(current)); }
-        return Factory.CreateOperation(IrOperationSites.ExplicitThrow(hierarchy.ToImmutable(), exact), Span(thrown.Syntax));
+        return CreateSite(IrOperationSites.ExplicitThrow(hierarchy.ToImmutable(), exact), thrown.Syntax);
     }
 
     internal OperationId OpaqueCallSite(IOperation call, IrOpaqueCallEffects effects, string member, bool inductiveRoot = false)
@@ -1145,8 +1216,8 @@ internal sealed partial class TotalLoweringContext
         call = RepositoryParameterGuard.NotNull(call, nameof(call));
         member = RepositoryParameterGuard.NotNull(member, nameof(member));
         RepositoryParameterGuard.ThrowIfInvalid(inductiveRoot && effects != IrOpaqueCallEffects.All, nameof(effects));
-        return Factory.CreateOperation(inductiveRoot ? IrOpaqueCallSite.InductiveRootCall(member) : IrOpaqueCallSite.Label(effects, member),
-            Span(call.Syntax));
+        return CreateSite(inductiveRoot ? IrOpaqueCallSite.InductiveRootCall(member) : IrOpaqueCallSite.Label(effects, member),
+            call.Syntax);
     }
 
     private IrSourceSpan Span(SyntaxNode syntax)
@@ -1161,7 +1232,7 @@ internal sealed partial class TotalLoweringContext
     {
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
         var syntax = invocation.Syntax;
-        var key = (syntax.SyntaxTree, syntax.SpanStart, syntax.Span.Length);
+        var key = SyntaxKey(syntax);
         if ((_specificationCalls ??= []).Add(key))
         {
             _exactSpecificationContinuations?.Clear();
@@ -1172,7 +1243,7 @@ internal sealed partial class TotalLoweringContext
     {
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
         var syntax = invocation.Syntax;
-        var key = (syntax.SyntaxTree, syntax.SpanStart, syntax.Span.Length);
+        var key = SyntaxKey(syntax);
         if (_specificationCalls != null && _specificationCalls.Remove(key))
         {
             _exactSpecificationContinuations?.Clear();
@@ -1204,10 +1275,7 @@ internal sealed partial class TotalLoweringContext
             _exactSpecificationGraph = graph;
             _exactSpecificationCompilation = compilation;
         }
-        if (_exactSpecificationContinuations != null)
-        { return _exactSpecificationContinuations.TryGetValue(source, out continuation); }
-        continuation = default;
-        return false;
+        return TryGetStoredValue(_exactSpecificationContinuations, source, out continuation);
     }
 
     internal void CacheExactSpecificationContinuation(ControlFlowGraph graph, Compilation? compilation,
@@ -1242,7 +1310,7 @@ internal sealed partial class TotalLoweringContext
             return;
         }
         var syntax = invocation.Syntax;
-        (_assumptions ??= []).Add((syntax.SyntaxTree, syntax.SpanStart, syntax.Span.Length), (condition, site));
+        (_assumptions ??= []).Add(SyntaxKey(syntax), (condition, site));
     }
 
     internal void DiscardSpecificationAssumptions()
@@ -1257,7 +1325,7 @@ internal sealed partial class TotalLoweringContext
         if (_assumptions is { Count: > 0 })
         {
             var syntax = (operation is IExpressionStatementOperation statement ? statement.Operation : operation).Syntax;
-            if (_assumptions.TryGetValue((syntax.SyntaxTree, syntax.SpanStart, syntax.Span.Length), out var assumption))
+            if (TryGetStoredValue(_assumptions, SyntaxKey(syntax), out var assumption))
             {
                 condition = assumption.Condition;
                 site = assumption.Site;
@@ -1278,7 +1346,7 @@ internal sealed partial class TotalLoweringContext
     internal bool IsExcludedSpecificationSyntax(SyntaxNode syntax)
     {
         syntax = RepositoryParameterGuard.NotNull(syntax, nameof(syntax));
-        return _specificationCalls != null && _specificationCalls.Contains((syntax.SyntaxTree, syntax.SpanStart, syntax.Span.Length));
+        return Contains(_specificationCalls, SyntaxKey(syntax));
     }
     internal bool IsSpecificationOperation(IOperation operation)
     {

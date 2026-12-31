@@ -77,9 +77,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
             value.Type != _factory.StringType || list.DeclaredSymbol != null || list.Patterns.Length < 2 ||
             list.Patterns[list.Patterns.Length - 1] is not ISlicePatternOperation
             {
-                SliceSymbol: IMethodSymbol { ContainingType.SpecialType: SpecialType.System_String, Name: "Substring" } method,
+                SliceSymbol: IMethodSymbol { ContainingType.SpecialType: SpecialType.System_String } method,
                 Pattern: IDeclarationPatternOperation { MatchesNull: true, DeclaredSymbol: ILocalSymbol local }
             } slice ||
+            // System.String has exactly two Substring overloads
+            // (String.Manipulation.cs:2217/:2238 in dotnet/runtime f9324eef).
+            method.GetDocumentationCommentId() is not (
+                "M:System.String.Substring(System.Int32)" or
+                "M:System.String.Substring(System.Int32,System.Int32)") ||
             StringListPattern(list, value, block, depth, slice) is not { } lengthMatches)
         { return null; }
         var site = _context.Site(list);

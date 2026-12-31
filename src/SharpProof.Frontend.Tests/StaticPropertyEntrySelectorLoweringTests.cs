@@ -76,6 +76,9 @@ public sealed class StaticPropertyEntrySelectorLoweringTests
     [TestCase("int Target(int[] a) { switch (a.Length) { case 1: return Cache<int>.Computed; default: return 0; } }", TestName = "SwitchOnArrayLength")]
     [TestCase("int Target(Pair p) => p.Flag ? Outer.Inner.Value : 0;", TestName = "StructGuardNestedTarget")]
     [TestCase("int Target(int[] a) => a.Length == 1 ? GenericOuter<int>.Inner.Value : 0;", TestName = "ArrayLengthGuardGenericNestedTarget")]
+    [TestCase("int Target(int? n) => (n).HasValue && (n).Value == 1 ? Cache<int>.Value : 0;", TestName = "NullableParenthesizedReceiver")]
+    [TestCase("int Target(string s) => (s).Length == 1 ? Cache<int>.Value : 0;", TestName = "StringParenthesizedLength")]
+    [TestCase("int Target(int x) => ((int?)x).HasValue && ((int?)x).Value == 1 ? Cache<int>.Value : 0;", TestName = "NullableConversionReceiver")]
     [TestCase("int Target(bool flag) => flag ? Cache<int>.Value : 0;", TestName = "BoolParameterControl")]
     public void EntryValueSelectorsKeepInitializerEffectsOnThePropertyPath(string members)
     {

@@ -211,7 +211,7 @@ internal static class CompilerTotalCallableArtifactCodec
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullGuard.NotNull(artifact, nameof(artifact));
-        Require(!string.IsNullOrWhiteSpace(ownerId) && ownerId.Length <= CompilerArtifactLimits.MaximumInstructions,
+        Require(CompilerForkJoinProjectionCodec.IsBoundedText(ownerId, CompilerArtifactLimits.MaximumInstructions),
             "A shadow body has an invalid owner label.");
         Require(!artifact.IsBodyAbstraction && !artifact.EffectsCompleteAtEntry && !artifact.EntryConstructsFreshValues && !artifact.HasReceiver &&
             !artifact.Clauses.IsDefault && artifact.Clauses.IsEmpty &&
@@ -454,7 +454,7 @@ internal static class CompilerTotalCallableArtifactCodec
             var row = artifact.CallPreconditions[ordinal];
             Require(row.InstructionIndex > previous && row.InstructionIndex < decoded.Instructions.Length &&
                 decoded.Instructions[row.InstructionIndex] is IrAssignInstruction &&
-                !string.IsNullOrWhiteSpace(row.CalleeIdentity) && row.CalleeIdentity.Length <= 4096 &&
+                CompilerForkJoinProjectionCodec.IsBoundedText(row.CalleeIdentity, 4096) &&
                 row.ClauseOrdinal >= 0 && row.ClauseOrdinal < CompilerArtifactLimits.MaximumInstructions &&
                 row.ClauseSite >= 0 && row.ClauseSite < decoded.Operations.Length &&
                 row.ValueRoot == artifact.Clauses.Length * 2 + ordinal * 2 && row.SafeRoot == row.ValueRoot + 1,
@@ -574,19 +574,16 @@ internal static class CompilerTotalCallableArtifactCodec
             foreach (var value in origin.ValueBlob)
             { writer.Write(value); }
         }
-        using var sha = System.Security.Cryptography.SHA256.Create();
-        stream.Position = 0;
-        digest = string.Concat(sha.ComputeHash(stream).Select(static value => value.ToString("x2", CultureInfo.InvariantCulture)));
+        digest = CompilerContractsExportJson.ComputeSha256Hex(stream);
         return true;
     }
 
     private static bool ValidMetadataOrigin(CompilerMetadataClauseOrigin? origin)
     {
         if (origin == null || ImmutableArray.Create(origin.AssemblyIdentity, origin.ModuleName, origin.AttributeIdentity, origin.ConstructorIdentity)
-                .Any(static value => string.IsNullOrWhiteSpace(value) || value.Length > 4096) ||
-            origin.ImageSha256 is not { Length: 64 } ||
-            origin.ImageSha256.Any(static value => value is not (>= '0' and <= '9') and not (>= 'a' and <= 'f')) ||
-            !Guid.TryParseExact(origin.ModuleMvid, "D", out var mvid) || mvid.ToString("D") != origin.ModuleMvid ||
+                .Any(static value => !CompilerForkJoinProjectionCodec.IsBoundedText(value, 4096)) ||
+            !WorkerProtocolJson.IsSha256(origin.ImageSha256) ||
+            !CompilerContractsExportJson.IsCanonicalGuid(origin.ModuleMvid, "D") ||
             !Token(origin.MethodToken, 0x06) || !Token(origin.ParameterToken, 0x08) || !Token(origin.AttributeToken, 0x0c) ||
             !(Token(origin.ConstructorToken, 0x06) || Token(origin.ConstructorToken, 0x0a)) ||
             origin.ParameterOrdinal is < 0 or >= 128 || origin.ParameterSequence != origin.ParameterOrdinal + 1 ||

@@ -42,6 +42,9 @@ public sealed class PointerSignatureVerificationTests
     [TestCase("public static bool M(int* a, byte* b) { Contract.Requires(a != null && a == b); Contract.Ensures(Contract.Result<bool>()); return b != null; }")]
     [TestCase("public static bool M(delegate*<int> fn) { Contract.Requires(fn != null); Contract.Ensures(Contract.Result<bool>()); return fn != null; }")]
     [TestCase("public static int M(int* p) { Contract.Ensures(Contract.Result<int>() == 1); return 1; }")]
+    [TestCase("public static int M(delegate*<int> fn) { Contract.Ensures(Contract.Result<int>() == 1); var v = fn(); return 1; }")]
+    [TestCase("public static int M(delegate* unmanaged[Cdecl]<int, int> fn, int x) { Contract.Ensures(Contract.Result<int>() == 1); var v = fn(x); return 1; }")]
+    [TestCase("public static int M(int* p) { Contract.Ensures(Contract.Result<int>() == 1); *p = 2; return 1; }")]
     public async Task SafePointerAndFunctionPointerClaimsAreProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -70,6 +73,9 @@ public sealed class PointerSignatureVerificationTests
     [TestCase("[EnforcePure] public static void M(out delegate*<int> fn) { fn = null; }")]
     [TestCase("[DoesNotThrow] public static int M(ref int* a, ref int* b, int* nonNull) { a = null; b = nonNull; return 1 / (a == null ? 1 : 0); }")]
     [TestCase("[DoesNotThrow] public static int M(in int* a, ref int* b, int* other) { if (a != null) return 0; b = other; return 1 / (a == null ? 1 : 0); }")]
+    [TestCase("[DoesNotThrow] public static int M(delegate*<int> fn) => fn();")]
+    [TestCase("[EnforcePure] public static int M(delegate*<int> fn) => fn();")]
+    [TestCase("[DoesNotThrow] public static void M(int* p) { *p = 1; }")]
     [TestCase("[DoesNotThrow] public static void M(int* p) { PointerHelpers.NativeCall(p); }")]
     [TestCase("[EnforcePure] public static void M(int* p) { PointerHelpers.NativeCall(p); }")]
     public async Task PointerReferenceWritesAliasingAndNativeCallsAreNotFalselyProven(string member)
@@ -83,9 +89,10 @@ public sealed class PointerSignatureVerificationTests
     }
 
     [TestCase("[DoesNotThrow] public static int M(int* p) => *p;")]
-    [TestCase("[DoesNotThrow] public static int M(delegate*<int> fn) => fn();")]
     [TestCase("[DoesNotThrow] public static int* M(int* p) => p + 1;")]
     [TestCase("[DoesNotThrow] public static int M(int* p) => checked((int)p);")]
+    [TestCase("[DoesNotThrow] public static long M(int* p) => (long)p;")]
+    [TestCase("[DoesNotThrow] public static bool M(int* a, int* b) => a < b;")]
     public async Task UnsafePointerBodyOperationsRemainUnknown(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
