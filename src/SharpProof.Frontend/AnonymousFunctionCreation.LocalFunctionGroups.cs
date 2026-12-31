@@ -91,24 +91,28 @@ internal static partial class AnonymousFunctionCreation
         var flow = RegionDataFlow.Analyze(model, syntax)!;
         var outer = flow.CapturedInside.Where(capture => !DeclaredWithin(capture, function) &&
             capture is not IParameterSymbol { IsThis: true }).ToImmutableArray();
+        var captured = new HashSet<ISymbol>(outer, SymbolEqualityComparer.Default);
         var refused = !flow.Succeeded || requireNoClosure && (usesThis || !outer.IsEmpty) ||
             outer.Any(capture => capture is not (ILocalSymbol or IParameterSymbol) ||
                 !SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, declaring) ||
                 flow.WrittenInside.Contains(capture, SymbolEqualityComparer.Default) &&
-                    !IsAdmissibleCapturedLocalFunctionWrite(capture, body));
+                    !IsAdmissibleCapturedLocalFunctionWrite(capture, body, compilation, captured));
         return refused || usesThis && declaring.MethodKind == MethodKind.Constructor ? null : usesThis || !outer.IsEmpty;
     }
 
     // A local function (sync, async, or iterator) converted to a delegate can
-    // write a captured scalar or modeled-struct cell directly, on either side
-    // of an await/yield. The owner tracks the cell and forgets it at
-    // escape/call boundaries, exactly as for a lambda body write. Other
-    // writes to the capture keep the group refused.
-    private static bool IsAdmissibleCapturedLocalFunctionWrite(ISymbol capture, IOperation body)
+    // change a captured scalar or forgettable-struct cell on either side of
+    // an await/yield. Every changing use must classify Scalar (tracked in
+    // place) or Forgettable (forgotten at callback boundaries) under the
+    // lambda classifier, exactly as for a lambda body write; an Unread
+    // verdict keeps the group refused. The scalar/forgettable type gate
+    // stays: the method-group path has no unread-reference channel for
+    // other cell kinds.
+    private static bool IsAdmissibleCapturedLocalFunctionWrite(ISymbol capture, IOperation body,
+        Compilation compilation, HashSet<ISymbol> captured)
     {
-        var type = capture is ILocalSymbol local ? local.Type : ((IParameterSymbol)capture).Type;
-        var scalar = CSharpOperationSemantics.IsScalar(type);
-        if (!scalar && !IsForgettableCellStruct(type))
+        var type = StorageType(capture);
+        if (!CSharpOperationSemantics.IsScalar(type) && !IsForgettableCellStruct(type))
         { return false; }
         var writes = false;
         foreach (var operation in body.Descendants())
@@ -116,17 +120,9 @@ internal static partial class AnonymousFunctionCreation
             if (ReferencedStorage(operation) is not { } variable ||
                 !SymbolEqualityComparer.Default.Equals(variable, capture) || !MayChange(operation, 0))
             { continue; }
-            if (scalar)
-            {
-                if (!IsScalarLambdaWrite(operation, capture, body))
-                { return false; }
-            }
-            else
-            {
-                var target = StructStorageUse(operation);
-                if (!IsDirectForgettableCellWrite(target, body))
-                { return false; }
-            }
+            if (ClassifyLambdaCaptureWrite(operation, capture, body, compilation, captured) ==
+                LambdaCaptureWriteVerdict.Unread)
+            { return false; }
             writes = true;
         }
         return writes;
