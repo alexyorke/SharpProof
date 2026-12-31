@@ -896,7 +896,7 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsExplicitDelegateCreation(IDelegateCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return !creation.IsImplicit && creation.Type?.TypeKind == TypeKind.Delegate &&
+        return !creation.IsImplicit && IsNamedDelegateType(creation.Type) &&
             creation.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.ObjectCreationExpressionSyntax &&
             creation.Target is IMethodReferenceOperation
             {
