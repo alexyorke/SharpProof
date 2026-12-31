@@ -2,21 +2,11 @@
 
 FROM mcr.microsoft.com/dotnet/sdk:8.0.428-bookworm-slim AS dotnet8
 FROM mcr.microsoft.com/dotnet/sdk:9.0.321-bookworm-slim AS dotnet9
-FROM mcr.microsoft.com/dotnet/sdk:10.0.405-noble
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405-noble AS base
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends brotli ca-certificates curl git jq python3 unzip \
     && rm -rf /var/lib/apt/lists/*
-
-COPY --from=dotnet8 /usr/share/dotnet/sdk /usr/share/dotnet/sdk
-COPY --from=dotnet8 /usr/share/dotnet/shared /usr/share/dotnet/shared
-COPY --from=dotnet8 /usr/share/dotnet/packs /usr/share/dotnet/packs
-COPY --from=dotnet8 /usr/share/dotnet/templates /usr/share/dotnet/templates
-
-COPY --from=dotnet9 /usr/share/dotnet/sdk /usr/share/dotnet/sdk
-COPY --from=dotnet9 /usr/share/dotnet/shared /usr/share/dotnet/shared
-COPY --from=dotnet9 /usr/share/dotnet/packs /usr/share/dotnet/packs
-COPY --from=dotnet9 /usr/share/dotnet/templates /usr/share/dotnet/templates
 
 COPY src/SharpProof.Host/toolchain.json /tmp/toolchain.json
 COPY eng/z3-package/fetch.sh eng/z3-package/package.json /tmp/z3/
@@ -39,6 +29,45 @@ RUN pwsh_url="$(jq -r .powershell.archiveUrl /tmp/toolchain.json)" \
     && mkdir -p /workspace /home/sharpproof/.nuget/packages \
     && chown -R sharpproof:sharpproof /workspace /home/sharpproof \
     && git config --system --add safe.directory '*'
+
+# CI image: SDK 10 builds every target; the .NET 8/9 shared runtimes and
+# reference packs are copied in because test hosts and tests reading
+# installed packs require them, but the .NET 8/9 SDKs themselves are not
+# needed (~35% smaller image to cache, restore, and load per lane). The
+# .NET 9 Roslyn compiler directory is kept because the worker contract
+# tests drive the minimum SDK's csc.dll (see toolchain.json
+# dotnet.minimumSdkVersion, which this copy must track).
+FROM base AS ci
+COPY --from=dotnet8 /usr/share/dotnet/shared /usr/share/dotnet/shared
+COPY --from=dotnet8 /usr/share/dotnet/packs /usr/share/dotnet/packs
+COPY --from=dotnet9 /usr/share/dotnet/shared /usr/share/dotnet/shared
+COPY --from=dotnet9 /usr/share/dotnet/packs /usr/share/dotnet/packs
+COPY --from=dotnet9 /usr/share/dotnet/sdk/9.0.321/Roslyn/bincore /usr/share/dotnet/sdk/9.0.321/Roslyn/bincore
+
+USER sharpproof
+
+ENV HOME=/home/sharpproof \
+    SHARPPROOF_CONTAINER=1 \
+    SHARPPROOF_REPO_ROOT=/workspace \
+    SHARPPROOF_NATIVE_ROOT=/opt/sharpproof/native \
+    DOTNET_ROOT=/usr/share/dotnet \
+    DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    DOTNET_NOLOGO=1
+
+WORKDIR /workspace
+
+# Full image (default target): also used locally, where per-project
+# global.json pins may resolve the .NET 8/9 SDKs through the muxer.
+FROM base AS full
+COPY --from=dotnet8 /usr/share/dotnet/sdk /usr/share/dotnet/sdk
+COPY --from=dotnet8 /usr/share/dotnet/shared /usr/share/dotnet/shared
+COPY --from=dotnet8 /usr/share/dotnet/packs /usr/share/dotnet/packs
+COPY --from=dotnet8 /usr/share/dotnet/templates /usr/share/dotnet/templates
+
+COPY --from=dotnet9 /usr/share/dotnet/sdk /usr/share/dotnet/sdk
+COPY --from=dotnet9 /usr/share/dotnet/shared /usr/share/dotnet/shared
+COPY --from=dotnet9 /usr/share/dotnet/packs /usr/share/dotnet/packs
+COPY --from=dotnet9 /usr/share/dotnet/templates /usr/share/dotnet/templates
 
 USER sharpproof
 
