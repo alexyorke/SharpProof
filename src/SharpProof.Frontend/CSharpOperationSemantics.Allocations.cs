@@ -308,16 +308,21 @@ internal static partial class CSharpOperationSemantics
         return parent;
     }
 
+    private static bool IsStringIdentityConversion(IOperation operation)
+    {
+        return operation is IConversionOperation
+        {
+            OperatorMethod: null, IsTryCast: false, Conversion.IsIdentity: true,
+            Type.SpecialType: SpecialType.System_String
+        };
+    }
+
     internal static IOperation? IdentityCastConcatenation(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         var current = operation;
-        while (current is IConversionOperation
-            {
-                OperatorMethod: null, IsTryCast: false, Conversion.IsIdentity: true,
-                Type.SpecialType: SpecialType.System_String
-            } conversion)
-        { current = conversion.Operand; }
+        while (IsStringIdentityConversion(current))
+        { current = ((IConversionOperation)current).Operand; }
         return !ReferenceEquals(current, operation) && IsSplicedConcatenation(current) && !current.ConstantValue.HasValue
             ? current : null;
     }
@@ -333,12 +338,8 @@ internal static partial class CSharpOperationSemantics
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         var current = operation;
-        while (current.Parent is IConversionOperation
-            {
-                OperatorMethod: null, IsTryCast: false, Conversion.IsIdentity: true,
-                Type.SpecialType: SpecialType.System_String
-            } cast)
-        { current = cast; }
+        while (current.Parent is { } parent && IsStringIdentityConversion(parent))
+        { current = parent; }
         return current.Parent is IInterpolationOperation { Parent: IInterpolatedStringOperation interpolated } &&
             StringOnlyInterpolationOperands(interpolated) is { IsDefault: false };
     }
