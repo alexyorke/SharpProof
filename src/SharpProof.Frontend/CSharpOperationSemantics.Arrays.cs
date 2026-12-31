@@ -10,7 +10,7 @@ internal static partial class CSharpOperationSemantics
                 Instance.Type.SpecialType: SpecialType.System_String,
                 TargetMethod:
                 {
-                    IsStatic: false, Name: "Split", ContainingType.SpecialType: SpecialType.System_String,
+                    IsStatic: false, ContainingType.SpecialType: SpecialType.System_String,
                     ReturnType: IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_String }
                 } method,
                 Arguments.Length: 1
@@ -27,6 +27,10 @@ internal static partial class CSharpOperationSemantics
             ? separators : null;
     }
 
+    // The nine public System.String span overloads (String.Manipulation.cs in
+    // dotnet/runtime f9324eef: Concat :88/:390, Format :490/:532/:635,
+    // Join :739/:764/:853/:876) are the only framework methods matching the
+    // shape below, so documentation identity replaces the simple-name check.
     internal static (IArgumentOperation Argument, ICollectionExpressionOperation Collection)? ExpandedStringStaticSpanArgument(
         IInvocationOperation invocation, Compilation? compilation)
     {
@@ -37,11 +41,20 @@ internal static partial class CSharpOperationSemantics
                 TargetMethod:
                 {
                     IsStatic: true,
-                    Name: "Concat" or "Format" or "Join",
                     ContainingType.SpecialType: SpecialType.System_String,
                     ReturnType.SpecialType: SpecialType.System_String
                 } method
             } || !IsFrameworkCollectionMember(method) ||
+            method.GetDocumentationCommentId() is not (
+                "M:System.String.Concat(System.ReadOnlySpan{System.Object})" or
+                "M:System.String.Concat(System.ReadOnlySpan{System.String})" or
+                "M:System.String.Format(System.String,System.ReadOnlySpan{System.Object})" or
+                "M:System.String.Format(System.IFormatProvider,System.String,System.ReadOnlySpan{System.Object})" or
+                "M:System.String.Format(System.IFormatProvider,System.Text.CompositeFormat,System.ReadOnlySpan{System.Object})" or
+                "M:System.String.Join(System.Char,System.ReadOnlySpan{System.String})" or
+                "M:System.String.Join(System.String,System.ReadOnlySpan{System.String})" or
+                "M:System.String.Join(System.Char,System.ReadOnlySpan{System.Object})" or
+                "M:System.String.Join(System.String,System.ReadOnlySpan{System.Object})") ||
             method.Parameters.IsEmpty || invocation.Arguments.Length != method.Parameters.Length ||
             method.Parameters[method.Parameters.Length - 1] is not
             {
