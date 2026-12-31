@@ -211,16 +211,15 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
         void Collect(IOperation node, bool insideInvocation = false)
         {
+            // Only the guaranteed operand executes on every path; the other
+            // arms are not straightline observations. See GuaranteedOperand.
+            if (GuaranteedOperand(node) is { } guaranteed)
+            {
+                Collect(guaranteed, insideInvocation);
+                return;
+            }
             switch (node)
             {
-                // Only the condition is guaranteed to execute; the arms are not
-                // straightline observations.
-                case IConditionalOperation conditional:
-                    Collect(conditional.Condition, insideInvocation);
-                    return;
-                case ICoalesceOperation coalesce:
-                    Collect(coalesce.Value, insideInvocation);
-                    return;
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } binary:
                     Collect(binary.LeftOperand, insideInvocation);
                     return;
@@ -318,7 +317,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             if (_context.IsSpecificationOperation(expression) ||
                 _context.Target.MethodKind == MethodKind.Constructor && CSharpOperationSemantics.IsObjectConstructorCall(expression) ||
                 skipEntryGuards && (IsEntryStringCapture(operation) || IsEntrySelectorCapture(operation) ||
-                    operation is IFlowCaptureOperation { Value: var entryCapture } && IsEntryInput(entryCapture) ||
+                    CapturedEntryId(operation) != null ||
                     operation is IExpressionStatementOperation { Operation: IInvocationOperation guard } && IsEntryNullGuard(guard)) ||
                 expression is ISimpleAssignmentOperation { IsRef: false } assignment && IsEntryStore(assignment, skipEntryGuards))
             { continue; }
@@ -462,6 +461,12 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
     private IPropertyReferenceOperation? _guardedEntryProperty;
 
+    // The single captured-entry rule: a capture of an entry input (a
+    // conditional-access receiver or a switch governing value). The guarded
+    // prefix and the entry-guard skip in FirstObservation share it.
+    private static CaptureId? CapturedEntryId(IOperation? operation) =>
+        operation is IFlowCaptureOperation capture && IsEntryInput(capture.Value) ? capture.Id : null;
+
     // A branch on entry values cannot observe an implicit initializer. Keep
     // the effects on the path that reaches the first read or call. A guarded
     // operation cannot establish initialization on another path or at a join.
@@ -490,8 +495,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         // A conditional-access receiver or switch governing value is captured
         // from an entry input before any branch can observe an initializer.
         // Only this capture can stand in for an entry value on the guarded path.
-        CaptureId? capturedEntry = leading is IFlowCaptureOperation capture && IsEntryInput(capture.Value)
-            ? capture.Id : null;
+        CaptureId? capturedEntry = CapturedEntryId(leading);
         // A switch discriminant is captured once before the case tests. Resolve
         // those references to their definitions so a test on an entry value is
         // recognized below even though the capture reference itself is not one.
@@ -1133,6 +1137,20 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         return true;
     }
 
+    // The operand evaluated on every path through a conditional or a
+    // coalesce: the condition, resp. the left value. The other arms run on
+    // one path only, so the entry traversals (LeadingInitialization and
+    // straightline static-call collection) descend here, never into an arm.
+    // Conditional-and/or is deliberately excluded: the traversals classify
+    // its left operand differently (see StraightlineStaticCalls).
+    private static IOperation? GuaranteedOperand(IOperation operation) =>
+        operation switch
+        {
+            IConditionalOperation conditional => conditional.Condition,
+            ICoalesceOperation coalesce => coalesce.Value,
+            _ => null
+        };
+
     private static IOperation? LeadingInitialization(
         IOperation? current,
         bool includeInstanceGetter = false,
@@ -1167,6 +1185,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 { current = observed; continue; }
                 return invocation;
             }
+            if (GuaranteedOperand(current) is { } guaranteed)
+            { current = guaranteed; continue; }
             current = current switch
             {
                 ISimpleAssignmentOperation
@@ -1185,8 +1205,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 IUnaryOperation { OperatorMethod: null } unary => unary.Operand,
                 IIsNullOperation test => test.Operand,
                 IIsPatternOperation pattern => pattern.Value,
-                IConditionalOperation conditional => conditional.Condition,
-                ICoalesceOperation coalesce => coalesce.Value,
                 ITupleOperation tuple => FirstObservedInput(tuple),
                 IArrayElementReferenceOperation element => IsEntryInput(element.ArrayReference)
                     ? FirstObservedInput(element) : element.ArrayReference,
