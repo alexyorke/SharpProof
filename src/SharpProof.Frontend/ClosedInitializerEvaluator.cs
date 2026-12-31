@@ -1312,7 +1312,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not ConstructorDeclarationSyntax declaration ||
             Graph(declaration) is not { } graph)
         { return false; }
-        var chainsToThis = declaration.Initializer?.IsKind(SyntaxKind.ThisConstructorInitializer) == true;
+        var chainsToThis = CSharpOperationSemantics.HasThisConstructorInitializer(declaration);
         if (!chainsToThis && !RunInstanceInitializers(type, instance))
         { return false; }
         var frame = new Frame(constructor, instance);
