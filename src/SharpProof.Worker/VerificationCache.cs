@@ -136,7 +136,7 @@ internal sealed partial class VerificationCache(string directory, long maximumBy
             response,
             expectedInputHash,
             expectedManifest).IsValid &&
-        response.ClaimResults.All(claim => claim.EffectWitness is not { Kind: "synchronization-lock", Detail: { } detail } ||
+        response.ClaimResults.All(claim => claim.EffectWitness is not { Kind: NativeEffectClaims.SynchronizationLockKind, Detail: { } detail } ||
                 !detail.StartsWith(IrOpaqueCallSite.ExceptionResourceLockPrefix, StringComparison.Ordinal));
     }
 
