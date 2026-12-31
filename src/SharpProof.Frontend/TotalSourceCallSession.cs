@@ -88,9 +88,22 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             HasNoExplicitWithImplicitStaticInitializer(type) && !HasNoTypeInitialization(type);
     }
 
+    // One walk over the containing chain: no explicit static constructor
+    // anywhere, and an implicit one somewhere.
     private static bool HasNoExplicitWithImplicitStaticInitializer(INamedTypeSymbol type)
     {
-        return HasNoExplicitStaticConstructor(type) && HasImplicitStaticInitializer(type);
+        var hasImplicit = false;
+        for (var current = type; current != null; current = current.ContainingType)
+        {
+            foreach (var constructor in current.StaticConstructors)
+            {
+                if (constructor.IsImplicitlyDeclared)
+                { hasImplicit = true; }
+                else
+                { return false; }
+            }
+        }
+        return hasImplicit;
     }
 
     internal IMethodSymbol? TryTakeUnknownInitializer(INamedTypeSymbol type)
@@ -158,16 +171,6 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             { readsStorage = true; }
         }
         return readsStorage;
-    }
-
-    private static bool HasImplicitStaticInitializer(INamedTypeSymbol type)
-    {
-        for (var current = type; current != null; current = current.ContainingType)
-        {
-            if (current.StaticConstructors.Any(static constructor => constructor.IsImplicitlyDeclared))
-            { return true; }
-        }
-        return false;
     }
 
     internal IMethodSymbol? TryTakeLeadingInitializer(INamedTypeSymbol type)
@@ -1408,10 +1411,12 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             mayInitialize && !coversInitializer && !beforeFieldInitInstance && !beforeFieldInitStatic && !beforeFieldInitChainedConstructor)
         { return false; }
         var initializes = unknownInitializer || coversInitializer && mayInitialize;
-        HasUncheckedStaticInitializer |= beforeFieldInitStatic || beforeFieldInitChainedConstructor ||
+        var uncheckedStaticInitializer = beforeFieldInitStatic || beforeFieldInitChainedConstructor ||
             unknownInitializer && HasNoExplicitStaticConstructor(method.ContainingType);
+        // When the guard is false, unknownInitializer is false, so
+        // uncheckedStaticInitializer is false too and marking is a no-op.
         if (initializes || beforeFieldInitStatic || beforeFieldInitChainedConstructor)
-        { SourceInitializationEffectsComplete = false; }
+        { MarkInitializerTaken(uncheckedStaticInitializer); }
         if (!Spend(method.Parameters.Length * 3 + 1))
         { return false; }
         frame = caller.CreateFrame(method.OriginalDefinition);
@@ -1699,7 +1704,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 ContainingType: { TypeKind: TypeKind.Class, IsRecord: false, IsGenericType: false,
                     BaseType.SpecialType: SpecialType.System_Object } type } &&
             SymbolEqualityComparer.Default.Equals(factory.ContainingType, type) &&
-            SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _compilation.Assembly) &&
+            IsOpaqueSameAssemblyType(type) &&
             HasNoExplicitStaticConstructor(type) &&
             CSharpOperationSemantics.IsDirectObjectConstructor(constructor, false, cancellationToken);
     }
