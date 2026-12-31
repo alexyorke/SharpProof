@@ -449,9 +449,10 @@ public sealed partial class BlockerCensusTests
         "public class Buffer<T> { private static T[] data; public static void M(int n) { System.Array.Resize(ref data, n * 2); } }",
         "(lowers exactly)"
     )]
+    [TestCase("public static void M(int[] data) { System.Array.Resize(ref data, 1); }", "(lowers exactly)")]
     [TestCase(
-        "public static void M(int[] data) { System.Array.Resize(ref data, 1); }",
-        "UnsupportedOperationKind: call System.Array static ref/out generic"
+        "public static int M(int n) { return System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref n, 1).Length; }",
+        "UnsupportedOperationKind: call System.Runtime.InteropServices.MemoryMarshal static ref/out generic"
     )]
     [TestCase("public static bool M(string s, byte[] data, int i) => byte.TryParse(s, out data[i]);", "(lowers exactly)")]
     [TestCase(
