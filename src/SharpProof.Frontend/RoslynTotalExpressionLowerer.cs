@@ -1738,7 +1738,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             IArgumentOperation { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None } argument =>
                 ReferenceEquals(argument.Value, current),
             IReturnOperation returned => ReferenceEquals(returned.ReturnedValue, current) &&
-                !_context.Target.ReturnsByRef && !_context.Target.ReturnsByRefReadonly,
+                !ReturnsByRefOrReadonly(_context.Target),
             IBinaryOperation or IUnaryOperation or IConversionOperation or IIsNullOperation or
                 IIsTypeOperation or IIsPatternOperation or IDiscardOperation => true,
             IConditionalOperation { IsRef: false } => true,
@@ -1758,10 +1758,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return null; }
         var dispatched = method.IsVirtual || method.IsAbstract || method.IsOverride || method.ContainingType.TypeKind == TypeKind.Interface;
         var unknownCall = dispatched || sourceAccessor || IsSynthesizedRecordCall(method);
-        var copiedRefReturn = assigned == null && (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
+        var returnsByRef = ReturnsByRefOrReadonly(method);
+        var copiedRefReturn = assigned == null && returnsByRef &&
             method.ContainingType.TypeKind is TypeKind.Class or TypeKind.Interface &&
             !method.ReturnType.IsRefLikeType && IsValueCopyUse(operation);
-        var byRefPropertyRead = (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
+        var byRefPropertyRead = returnsByRef &&
             assigned == null && method.DeclaringSyntaxReferences.IsEmpty &&
             operation is IPropertyReferenceOperation propertyReference &&
             SymbolEqualityComparer.Default.Equals(propertyReference.Property.GetMethod, method) &&
@@ -1771,11 +1772,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             method.MethodKind == MethodKind.Constructor &&
                 SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _context.Target.ContainingAssembly) ||
             IsSharpProofApi(method.ContainingNamespace) ||
-            !allowReferenceReturn && !copiedRefReturn && !byRefPropertyRead && (method.ReturnsByRef || method.ReturnsByRefReadonly) || method.IsStatic != (instance == null) ||
+            !allowReferenceReturn && !copiedRefReturn && !byRefPropertyRead && returnsByRef || method.IsStatic != (instance == null) ||
             instance != null && !CSharpOperationSemantics.IsValueDomain(instance.Type) &&
                 !(instance.Type is IArrayTypeSymbol { IsSZArray: false } && CSharpOperationSemantics.IsAdmittedArray(instance.Type)) ||
             !method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomainOrDynamic(method.ReturnType) &&
-                !(allowReferenceReturn && (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
+                !(allowReferenceReturn && returnsByRef &&
                     CSharpOperationSemantics.IsAdmittedArray(method.ReturnType)) &&
                 !(operation is IInvocationOperation or IPropertyReferenceOperation && _context.SupportsArray(operation)) ||
             assigned != null && !CSharpOperationSemantics.IsValueDomainOrDynamic(assigned.Type) &&
@@ -1786,13 +1787,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             if (parameter.RefKind == RefKind.None)
             { continue; }
-            if (parameter.RefKind == RefKind.Out)
+            var isOut = parameter.RefKind == RefKind.Out;
+            if (isOut)
             { hasOutParameter = true; }
-            var admittedRef = parameter.RefKind == RefKind.Out ||
-                parameter.RefKind is RefKind.Ref or RefKind.In && !validatedReferences.IsDefault ||
+            var refOrIn = parameter.RefKind is RefKind.Ref or RefKind.In;
+            var admittedRef = isOut ||
+                refOrIn && !validatedReferences.IsDefault ||
                 parameter.RefKind.IsReadOnlyParameter() && arguments.Any(argument =>
                     argument.Parameter?.Ordinal == parameter.Ordinal && argument.ArgumentKind == ArgumentKind.DefaultValue) ||
-                parameter.RefKind is RefKind.Ref or RefKind.In && CSharpOperationSemantics.IsInterpolatedStringHandler(parameter.Type) &&
+                refOrIn && CSharpOperationSemantics.IsInterpolatedStringHandler(parameter.Type) &&
                     parameter.Type.DeclaringSyntaxReferences.IsEmpty &&
                     arguments.Any(argument => argument.Parameter?.Ordinal == parameter.Ordinal &&
                         argument.Value is IFlowCaptureReferenceOperation) ||
@@ -1860,7 +1863,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 values[index] = CSharpOperationSemantics.DefaultValue(_factory, _context.Type(argument.Parameter.Type));
                 continue;
             }
-            if (argument.Parameter.RefKind is RefKind.Ref or RefKind.In or RefKind.RefReadOnlyParameter &&
+            if (IsRefOrReadOnlyParameter(argument.Parameter.RefKind) &&
                 FindOutputLocal(outputs, argument.Parameter.Ordinal) is { } variable)
             {
                 values[index] = _factory.Variable(variable);
@@ -2114,7 +2117,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         exposure = null;
         if (parameter.RefKind == RefKind.None)
         { return true; }
-        if (!parameter.RefKind.IsReadOnlyParameter() || parameter.Type.IsRefLikeType || ShadowCallSkeleton)
+        if (IsWritableRefParameter(parameter.RefKind) || parameter.Type.IsRefLikeType || ShadowCallSkeleton)
         { return false; }
         if (operand is ILocalReferenceOperation or IParameterReferenceOperation)
         {
@@ -2167,7 +2170,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (!AllowOpaqueCalls ||
             method.MethodKind != MethodKind.UserDefinedOperator || !method.IsStatic || method.IsAbstract || method.IsVirtual ||
             !method.DeclaringSyntaxReferences.IsEmpty || IsSharpProofApi(method.ContainingNamespace) ||
-            method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Length != 2 ||
+            ReturnsByRefOrReadonly(method) || method.Parameters.Length != 2 ||
             method.Parameters.Any(parameter => parameter.Type.IsRefLikeType || !CSharpOperationSemantics.IsValueDomain(parameter.Type)) ||
             method.ReturnType.IsRefLikeType || !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
             !TryMetadataReadOnlyExposure(left, method.Parameters[0], out var leftExposure) ||
@@ -2202,7 +2205,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (!AllowOpaqueCalls || operation.IsLifted ||
             method.MethodKind != MethodKind.UserDefinedOperator || !method.IsStatic || method.IsAbstract || method.IsVirtual ||
             !method.DeclaringSyntaxReferences.IsEmpty || IsSharpProofApi(method.ContainingNamespace) ||
-            method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Length != 1 ||
+            ReturnsByRefOrReadonly(method) || method.Parameters.Length != 1 ||
             method.Parameters[0].Type is not { IsRefLikeType: false } parameterType ||
             method.ReturnType.IsRefLikeType ||
             operation.Operand.Type is not { IsRefLikeType: false } operandType ||
@@ -2234,7 +2237,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (!AllowOpaqueCalls ||
             method.MethodKind != MethodKind.Conversion || !method.IsStatic || method.IsAbstract || method.IsVirtual ||
             !method.DeclaringSyntaxReferences.IsEmpty || IsSharpProofApi(method.ContainingNamespace) ||
-            method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Length != 1 ||
+            ReturnsByRefOrReadonly(method) || method.Parameters.Length != 1 ||
             method.Parameters[0] is not { Type: { IsRefLikeType: false } parameterType } parameter ||
             method.ReturnType.IsRefLikeType ||
             operation.Operand.Type is not { IsRefLikeType: false } operandType ||
@@ -2252,7 +2255,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             if (!TryMetadataReadOnlyExposure(operation.Operand, parameter, out exposure))
             { return null; }
         }
-        else if (parameter.RefKind != RefKind.None && !parameter.RefKind.IsReadOnlyParameter())
+        else if (IsWritableRefParameter(parameter.RefKind))
         { return null; }
         var lowered = LowerBodyValue(operation.Operand, block, depth + 1);
         if (!lowered.Classification.IsExact)
@@ -2531,7 +2534,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 _factory.GetTypeInfo(_context.Type(type)).Kind != IrTypeKind.Reference) ||
             IsSharpProofApi(constructor.ContainingNamespace) ||
             constructor.Parameters.Any(parameter => parameter.RefKind != RefKind.None && parameter.Ordinal != condition?.Parameter?.Ordinal &&
-                (references.IsDefaultOrEmpty || !allowSource && !parameter.RefKind.IsReadOnlyParameter())))
+                (references.IsDefaultOrEmpty || !allowSource && IsWritableRefParameter(parameter.RefKind))))
         { return null; }
         var deferAllocation = !allowSource && constructor.IsImplicitlyDeclared && !constructor.ContainingType.DeclaringSyntaxReferences.IsEmpty;
         // The opaque constructor includes an explicit static constructor at
@@ -2582,7 +2585,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 continue;
             }
             if (!references.IsDefaultOrEmpty &&
-                argument.Parameter.RefKind is RefKind.Ref or RefKind.In or RefKind.RefReadOnlyParameter &&
+                IsRefOrReadOnlyParameter(argument.Parameter.RefKind) &&
                 FindOutputLocal(references, argument.Parameter.Ordinal) is { } variable)
             {
                 values[index] = _factory.Variable(variable);
@@ -4117,7 +4120,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             operation.InConversion is { Exists: true, IsIdentity: false } ||
             operation.OutConversion is { Exists: true, IsIdentity: false } ||
             method.MethodKind != MethodKind.UserDefinedOperator || !method.IsStatic || method.IsAbstract || method.IsVirtual ||
-            method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Length != 2 ||
+            ReturnsByRefOrReadonly(method) || method.Parameters.Length != 2 ||
             method.Parameters.Any(static parameter => parameter.RefKind is not (RefKind.None or RefKind.In)) ||
             !SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, operation.Target.Type) ||
             !SymbolEqualityComparer.Default.Equals(method.Parameters[1].Type, operation.Value.Type) ||
