@@ -366,6 +366,13 @@ internal static partial class CSharpOperationSemantics
         return ReturnedField(property, getter, BackingField(property), admits);
     }
 
+    // A property whose value is a pure stored field: a supported getter
+    // field, or the backing field of an unmodeled struct auto-property.
+    internal static bool HasPureBackingField(IPropertySymbol property)
+    {
+        return GetterField(property) != null || UnmodeledStructAutoPropertyField(property) != null;
+    }
+
     private static IFieldSymbol? BackingField(IPropertySymbol property)
     {
         var map = s_typeBackingFields.GetValue(property.ContainingType, static type =>
