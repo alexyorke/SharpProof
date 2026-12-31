@@ -3260,10 +3260,23 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 CSharpOperationSemantics.IsNestedVectorField(field) || CSharpOperationSemantics.IsModeledStruct(field.Type));
     }
 
+    // Opaque member reads project one field from an opaque receiver, so
+    // they do not need the containing struct modeled whole (see
+    // CSharpOperationSemantics.IsReadableStructStorage). Stores keep
+    // HasModeledFieldStorage above.
+    private static bool HasReadableFieldStorage(IFieldSymbol field)
+    {
+        return !field.IsStatic && !field.IsVolatile && !field.IsFixedSizeBuffer &&
+            CSharpOperationSemantics.IsReadableStructStorage(field.ContainingType) &&
+            CSharpOperationSemantics.HasIndependentFieldStorage(field) &&
+            (CSharpOperationSemantics.IsScalar(field.Type) || CSharpOperationSemantics.IsReferenceDomain(field.Type) ||
+                CSharpOperationSemantics.IsNestedVectorField(field) || CSharpOperationSemantics.IsModeledStruct(field.Type));
+    }
+
     private IrMemberId? FieldMember(IFieldSymbol field)
     {
         field = BoundField(field);
-        if (!HasModeledFieldStorage(field))
+        if (!HasModeledFieldStorage(field) && !HasReadableFieldStorage(field))
         { return null; }
         var definition = field.OriginalDefinition;
         return _factory.GetOrCreateMember(CompilerIdentityBridge.InternSymbol(_factory, definition), _factory.ObjectType,
