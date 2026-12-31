@@ -120,6 +120,7 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("object result = null; sink(() => { result ??= new object(); return 0; }); return result == null ? 0 : 1;", "result")]
     [TestCase("object o = n; int One() => 1; System.Func<int> f = () => o.GetHashCode(); sink(f); return o.GetHashCode() + One();", "o")]
     [TestCase("object o = n; int Local(int y) => o == null ? y : 0; System.Func<int, int> f = Local; sink(() => f(1)); return o.GetHashCode();", "o,f")]
+    [TestCase("var a = new int[1]; int Read() { a = null; return 0; } sink(Read); return a.Length;", "a")]
     public async Task AnEscapedDelegateForgetsCapturedReferences(string body, string expected)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -151,7 +152,6 @@ public sealed class CapturedStorageLoweringTests
     }
 
     [TestCase("var a = new int[1]; int Read() => a[0]; sink(Read); System.Array.Resize(ref a, 2); return a.Length;")]
-    [TestCase("var a = new int[1]; int Read() { a = null; return 0; } sink(Read); return a.Length;")]
     [TestCase("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); System.Array.Resize(ref a, 2); return a.Length;")]
     [TestCase("object o = n; int Bump() { o = null; return 1; } System.Func<int> f = () => o.GetHashCode(); sink(f); return o.GetHashCode() + Bump();")]
     [TestCase("Counter c = default; sink(() => { ref int r = ref c.Value; return ++r; }); return c.Value;")]
