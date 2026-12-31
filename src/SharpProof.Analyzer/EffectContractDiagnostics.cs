@@ -197,13 +197,7 @@ internal static class EffectContractDiagnostics
     {
         RepositoryParameterGuard.ThrowIfInvalid(attributes.IsDefault, nameof(attributes));
         return EffectContractArguments.DecodeCapabilities(attributes,
-            (attribute, contract, reason) =>
-            {
-                attribute = ArgumentNullGuard.NotNull(attribute, nameof(attribute));
-                contract = ArgumentNullGuard.NotNull(contract, nameof(contract));
-                reason = ArgumentNullGuard.NotNull(reason, nameof(reason));
-                ReportInvalidOnce(attribute, contract, reason, fallbackLocation, session, reportDiagnostic);
-            });
+            CreateInvalidOnceReporter(fallbackLocation, session, reportDiagnostic));
     }
 
     private static (ImmutableArray<INamedTypeSymbol> Types, bool IsValid) DecodeAllowedExceptions(
@@ -212,13 +206,19 @@ internal static class EffectContractDiagnostics
     {
         RepositoryParameterGuard.RequireInitialized(attributes.IsDefault, nameof(attributes), "Array must be initialized.");
         return EffectContractArguments.DecodeAllowedExceptions(attributes, compilation,
-            (attribute, contract, reason) =>
-            {
-                attribute = ArgumentNullGuard.NotNull(attribute, nameof(attribute));
-                contract = ArgumentNullGuard.NotNull(contract, nameof(contract));
-                reason = ArgumentNullGuard.NotNull(reason, nameof(reason));
-                ReportInvalidOnce(attribute, contract, reason, fallbackLocation, session, reportDiagnostic);
-            });
+            CreateInvalidOnceReporter(fallbackLocation, session, reportDiagnostic));
+    }
+
+    private static Action<AttributeData, string, string> CreateInvalidOnceReporter(
+        Location fallbackLocation, AnalyzerSession session, Action<Diagnostic> reportDiagnostic)
+    {
+        return (attribute, contract, reason) =>
+        {
+            attribute = ArgumentNullGuard.NotNull(attribute, nameof(attribute));
+            contract = ArgumentNullGuard.NotNull(contract, nameof(contract));
+            reason = ArgumentNullGuard.NotNull(reason, nameof(reason));
+            ReportInvalidOnce(attribute, contract, reason, fallbackLocation, session, reportDiagnostic);
+        };
     }
 
     private static void ReportInvalidOnce(
