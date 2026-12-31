@@ -374,6 +374,180 @@ public sealed class SourceClassConstructionAndCallLoweringTests
         }
     }
 
+    [TestCase("{ var n = id.Length; return new Calendar(id); }", true, "explicit")]
+    [TestCase("{ var n = id.Length; return new Calendar(id); }", false, "implicit")]
+    [TestCase("{ foreach (var item in Calendar.Ids) { if (item != null) return new Calendar(id); } return new Calendar(id); }", true, "explicit")]
+    // A by-reference construction argument keeps the opaque-constructor
+    // boundary refused (references must be null there), so this stays refused
+    // even though the plain construction above is admitted.
+    [TestCase("{ var n = id.Length; return new Calendar(ref id); }", false, "explicit")]
+    [TestCase("{ var n = id.Length; return new Calendar(id); }", false, "explicit", true)]
+    public void LambdaConstructionsKeepExplicitInitializationAtTheConstructionSite(
+        string body, bool admitted, string initializerKind, bool guarded = false)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var initializer = initializerKind == "implicit"
+            ? "private static readonly int Seed = System.Console.Read();"
+            : "private static readonly int Seed; static Calendar() { Seed = System.Console.Read(); }";
+        var source = $$"""
+            public sealed class Calendar
+            {
+                {{initializer}}
+                public static System.Collections.Generic.IEnumerable<string> Ids => new[] { "one" };
+                public string Id { get; }
+                public Calendar(string id) { Id = id; }
+                public Calendar(ref string id) { Id = id; }
+                public static int Read(ref string id) => id.Length + Seed;
+            }
+            public static class Host
+            {
+                public static System.Func<string, Calendar> Make = id => {{body}};
+            }
+            """;
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
+        var compilation = CSharpCompilation.Create("CalendarLambdaConstruction", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var lambda = tree.GetRoot(token).DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();
+        var method = (IMethodSymbol)model.GetSymbolInfo(lambda, token).Symbol!;
+        var context = new TotalLoweringContext(new IrFactory(), method) { AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, standaloneContext: context)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, callee =>
+        {
+            if (guarded && callee.Target.MethodKind == MethodKind.Constructor &&
+                callee.Target.ContainingType.Name == "Calendar")
+            {
+                callee.SourceCallPreconditions =
+                [
+                    new(callee.Factory.Boolean(true), callee.Factory.Boolean(true), callee.Factory.CreateOperation("requires")),
+                ];
+            }
+            return true;
+        }, null, token, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+        }
+    }
+
+    [TestCase("id => Calendar.Read(ref id)", false)]
+    public void LambdaStaticRefOutCallStaysRefused(string expression, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var source = $$"""
+            public sealed class Calendar
+            {
+                private static readonly int Seed; static Calendar() { Seed = System.Console.Read(); }
+                public static int Read(ref string id) => id.Length + Seed;
+            }
+            public static class Host
+            {
+                public static System.Func<string, int> Measure = {{expression}};
+            }
+            """;
+        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
+        var compilation = CSharpCompilation.Create("CalendarLambdaRefOut", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var lambda = tree.GetRoot(token).DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();
+        var method = (IMethodSymbol)model.GetSymbolInfo(lambda, token).Symbol!;
+        var context = new TotalLoweringContext(new IrFactory(), method) { AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, standaloneContext: context)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void LambdaStructConstructionWithExplicitInitializerStaysRefused()
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        const string source = """
+            public struct StructBox
+            {
+                static StructBox() { System.Console.WriteLine(); }
+                public string Id { get; }
+                public StructBox(string id) { Id = id; }
+            }
+            public static class Host
+            {
+                public static System.Func<string, StructBox> Make = id => { var n = id.Length; return new StructBox(id); };
+            }
+            """;
+        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
+        var compilation = CSharpCompilation.Create("StructBoxLambdaConstruction", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var lambda = tree.GetRoot(token).DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();
+        var method = (IMethodSymbol)model.GetSymbolInfo(lambda, token).Symbol!;
+        var context = new TotalLoweringContext(new IrFactory(), method) { AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, standaloneContext: context)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.False, lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void NonLeadingConstructionInOrdinaryMethodStaysRefusedWithoutUnknownInitializerAdmission()
+    {
+        const string types = """
+            public sealed class Calendar
+            {
+                private static readonly int Seed; static Calendar() { Seed = System.Console.Read(); }
+                public string Id { get; }
+                public Calendar(string id) { Id = id; }
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(
+            "Calendar Target(string id) { var n = id.Length; return new Calendar(id); }",
+            types, languageVersion: LanguageVersion.CSharp13);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.False, lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void LambdaConstructionOverUncheckedBaseInitializerStaysRefused()
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        const string source = """
+            public class Base
+            {
+                public static readonly int Seed = System.Console.Read();
+                public string Id { get; }
+                protected Base(string id) { Id = id; }
+            }
+            public sealed class Derived : Base
+            {
+                static Derived() { System.Console.WriteLine(); }
+                public Derived(string id) : base(id) { }
+            }
+            public static class Host
+            {
+                public static System.Func<string, Derived> Make = id => { var n = id.Length; return new Derived(id); };
+            }
+            """;
+        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
+        var compilation = CSharpCompilation.Create("DerivedLambdaConstruction", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        CompilationAssert.NoErrors(compilation);
+        var model = compilation.GetSemanticModel(tree);
+        var lambda = tree.GetRoot(token).DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();
+        var method = (IMethodSymbol)model.GetSymbolInfo(lambda, token).Symbol!;
+        var context = new TotalLoweringContext(new IrFactory(), method) { AdmitsAnonymousFunction = true };
+        var graph = SourceBodyGraphs.CreateGraph(lambda, method, model, token, standaloneContext: context)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.False, lowered.Classification.Abstention.ToString());
+    }
+
     [Test]
     public void LambdaUnexpandedSourceClassPropertyLowersExactly()
     {
