@@ -28,7 +28,7 @@ internal sealed partial class ResourceBoundsAnalysis
             amount = value;
             checkedDeposit = add.IsChecked;
         }
-        if (credit is null || credit.RefKind != RefKind.None || credit.Type.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Int64) ||
+        if (credit is null || credit.RefKind != RefKind.None || !IsCounterInteger(credit.Type.SpecialType) ||
             _counters.ContainsKey(credit) || !_localInitialConstants.TryGetValue(credit, out var initial) || initial < 0)
         { return null; }
         IOperation last = block.Operations[block.Operations.Length - 1];
@@ -53,7 +53,7 @@ internal sealed partial class ResourceBoundsAnalysis
             IntegerConstant(subtraction.Value) == BigInteger.One && SymbolEqualityComparer.Default.Equals(subtract.Local, credit);
         if (!unit)
         { return null; }
-        var width = credit.Type.SpecialType == SpecialType.System_Int32 ? 32 : 64;
+        var width = CounterIntegerWidth(credit.Type.SpecialType);
         var maximum = (BigInteger.One << (width - 1)) - 1;
         var budget = Bound.Add(Bound.Number(initial), Bound.Multiply(count, Bound.Number(amount)));
         if (initial > maximum || amount > maximum || !checkedDeposit && (budget.Maximum is not { } bound || bound > maximum))
