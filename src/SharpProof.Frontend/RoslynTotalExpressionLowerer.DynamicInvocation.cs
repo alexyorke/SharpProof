@@ -69,9 +69,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
     }
 
     private TotalBodyValue? DynamicBinding(IOperation operation, IOperation? receiver, ImmutableArray<IOperation> arguments,
-        IOperation? assigned, IrBlockId block, int depth, string boundary)
+        IOperation? assigned, IrBlockId block, int depth, string boundary, ITypeSymbol? resultType = null,
+        bool pinArguments = true)
     {
-        if (_context.Compilation is not { } compilation)
+        var compilation = _context.Compilation;
+        if (resultType == null && compilation == null)
         { return null; }
         // Each subsequent argument and the right hand side can overwrite earlier inputs.
         var inputs = ImmutableArray.CreateBuilder<IrTerm>(arguments.Length + (receiver == null ? 0 : 1) + (assigned == null ? 0 : 1));
@@ -102,10 +104,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (!value.Classification.IsExact)
             { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
             block = value.Continuation;
-            inputs.Add(Pin(argument, value.Value, block));
+            inputs.Add(pinArguments ? Pin(argument, value.Value, block) : value.Value);
         }
-        var resultType = operation is IDynamicObjectCreationOperation ? operation.Type : compilation.ObjectType;
-        return EmitUnknownRuntimeCall(operation, inputs.MoveToImmutable(), resultType, block, boundary,
+        var resolvedResultType = operation is IDynamicObjectCreationOperation ? operation.Type
+            : resultType ?? compilation!.ObjectType;
+        return EmitUnknownRuntimeCall(operation, inputs.MoveToImmutable(), resolvedResultType, block, boundary,
             outputs == null ? default : ToExposedOutputs(outputs));
     }
 
