@@ -598,6 +598,29 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             { captureValues[captured.Id] = captured.Value; }
         }
 
+        // A local assigned exactly once from a by-value parameter carries
+        // that entry input: its Nullable<T>.HasValue/Value accesses guard
+        // and cover exactly like the parameter's own. Any second assignment
+        // disqualifies it.
+        var localComparer = (IEqualityComparer<ILocalSymbol>)SymbolEqualityComparer.Default;
+        var nullableLocalInputs = graph.Blocks.SelectMany(static block => block.Operations)
+            .SelectMany(static operation => operation.DescendantsAndSelf().OfType<ISimpleAssignmentOperation>())
+            .Where(static assignment => assignment is { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } })
+            .GroupBy(static assignment => ((ILocalReferenceOperation)assignment.Target).Local, localComparer)
+            .Where(static stores => stores.Count() == 1 &&
+                stores.First().Value is IParameterReferenceOperation { Parameter.RefKind: RefKind.None })
+            .ToDictionary(static stores => stores.Key,
+                static stores => ((IParameterReferenceOperation)stores.First().Value).Parameter, localComparer);
+
+        // Transparent wrappers keep the identity of the parameter or its copy.
+        IParameterSymbol? NullableInputOf(IOperation instance) => UnwrapEntryTransparentWrappers(instance) switch
+        {
+            IParameterReferenceOperation { Parameter.RefKind: RefKind.None } parameter => parameter.Parameter,
+            ILocalReferenceOperation { Local.RefKind: RefKind.None } local when
+                nullableLocalInputs.TryGetValue(local.Local, out var copied) => copied,
+            _ => null
+        };
+
         if (!entryOnlyFallthrough && capturedEntry == null && !benignStore && !IsGuardOperation(leading!) && !IsEntryCapture(leading!, static value => IsEntryStringRead(value)) &&
             !IsEntryCapture(leading!, static value => IsEntrySelectorRead(value)) && leading is not IInvocationOperation { Parent: IExpressionStatementOperation })
         { return []; }
@@ -649,11 +672,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                         } && ReferenceEquals(value, property))
                     { _guardedEntryProperty = property; }
                 }
-                else if (candidate is IInvocationOperation
-                    {
-                        TargetMethod: { IsAsync: false, MethodKind: MethodKind.Ordinary,
-                            ContainingType.TypeKind: TypeKind.Class }
-                    } call && _emission?.IsElided(call) == false &&
+                else if (candidate is IInvocationOperation call &&
+                    IsInitializerCoverCall(call, call.TargetMethod.ContainingType, requireStatic: false,
+                        requireClass: true, mayRunInitializer: true, argumentIsCovered: null) &&
                     // After benign stores only a this/base receiver establishes the
                     // boundary; a parameter receiver keeps the earlier refusal.
                     (!benignStore || call.Instance is IInstanceReferenceOperation) &&
@@ -661,13 +682,12 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     // an initialization boundary for the declaring type.
                     (!call.IsVirtual || SymbolEqualityComparer.Default.Equals(call.TargetMethod,
                         ExactVirtualTarget(call.TargetMethod, call.Instance, baseCall: false))) &&
-                    _calls?.MayRunLeadingCallInitializer(call.TargetMethod.ContainingType) == true &&
                     // Static calls normally require joined entry paths; the nullable
                     // branch special case covers the eager initializer before the split,
                     // and a split whose every path first observes the same type
                     // establishes initialization on each arm and at the join.
                     (!call.TargetMethod.IsStatic || pending.Count == 1 && pending.Contains(block) ||
-                        TryCoverNullableBranch(first, leading!, block, call) ||
+                        TryCoverNullableBranch(first, leading!, block, call, NullableInputOf) ||
                         TryCoverBranchCalls(first, call.TargetMethod.ContainingType)))
                 {
                     guarded.Add(call);
@@ -727,11 +747,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             return IsEntryInput(operation) || IsEntrySelectorGuard(operation) ||
                 operation is IBinaryOperation { OperatorMethod: not null } && IsEntryValueComparison(operation) ||
                 operation is IIsNullOperation test && IsEntryInput(test.Operand) ||
-                operation is IInvocationOperation { Arguments.Length: 1 } call && call.Arguments[0].InConversion.IsIdentity &&
+                operation is IInvocationOperation { Arguments.Length: 1 } call && IsIdentityByValueArgument(call.Arguments[0]) &&
                     CSharpOperationSemantics.IsStringNullOrEmptyCall(call.TargetMethod) && IsEntryInput(call.Arguments[0].Value) ||
                 operation is IIsPatternOperation pattern &&
                     RoslynTotalExpressionLowerer.NullPatternPolarity(pattern.Pattern) != null && IsEntryInput(pattern.Value) ||
-                IsNullableEntryGuard(operation) ||
+                NullableAccessorInput(operation, "HasValue", NullableInputOf) != null ||
                 operation is ISwitchOperation switchOperation && ResolvesToEntryInput(switchOperation.Value) ||
                 operation is IBinaryOperation
                 {
@@ -917,14 +937,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 var (_, isPrefix, candidate) = FirstCandidate(current);
                 if (!isPrefix)
                 {
-                    if (candidate is IInvocationOperation
-                        {
-                            TargetMethod: { IsAsync: false, MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false,
-                                ContainingType.TypeKind: TypeKind.Class }
-                        } covering && SymbolEqualityComparer.Default.Equals(covering.TargetMethod.ContainingType, owner) &&
-                        _emission?.IsElided(covering) == false &&
-                        _calls?.MayRunLeadingCallInitializer(owner) == true &&
-                        covering.Arguments.All(static argument => IsIdentityByValueArgument(argument)))
+                    if (candidate is IInvocationOperation covering &&
+                        IsInitializerCoverCall(covering, owner, requireStatic: true, requireClass: true,
+                            mayRunInitializer: true, argumentIsCovered: IsIdentityByValueArgument))
                     { continue; }
                     return false;
                 }
@@ -953,8 +968,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
     // Parentheses and implicit identity/nullable conversions (for example
     // ((int?)x).HasValue) are transparent wrappers around the entry
-    // parameter: they run no user code and cannot observe initializers, so
-    // the underlying parameter keeps its identity through them.
+    // parameter or its copy: they run no user code and cannot observe
+    // initializers, so the underlying input keeps its identity through them.
     private static IOperation UnwrapEntryTransparentWrappers(IOperation instance)
     {
         var depth = 0;
@@ -988,27 +1003,53 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         }
     }
 
-    private static bool IsNullableEntryGuard(IOperation operation)
+    // The entry parameter whose Nullable<T> accessor of this name is read,
+    // directly or through a copy the resolver recognizes.
+    private static IParameterSymbol? NullableAccessorInput(IOperation? operation, string accessor,
+        Func<IOperation, IParameterSymbol?> nullableInputOf)
     {
-        return operation is IPropertyReferenceOperation property &&
-            property.Instance is { } instance &&
-            UnwrapEntryTransparentWrappers(instance) is
-                IParameterReferenceOperation { Parameter.RefKind: RefKind.None } &&
-            property.Property.Name == "HasValue" &&
-            IsNullableSelectorProperty(property.Property);
+        return operation is IPropertyReferenceOperation { Instance: { } instance } property &&
+            property.Property.Name == accessor && IsNullableSelectorProperty(property.Property)
+            ? nullableInputOf(instance) : null;
     }
 
     private (IOperation Guard, INamedTypeSymbol Owner)? _nullableInitializer;
 
+    // The shared cover-call core: an ordinary, non-async call the emission
+    // has not elided, to the owner type, whose initializer may run at the
+    // call. Call sites add their per-arm conditions (benign-store/virtual
+    // and the static-coverage alternatives on the main walk, the join-owner
+    // check on the nullable arm); the flags select the exact conjuncts each
+    // arm checks today. All checks are pure, so their order cannot matter.
+    private bool IsInitializerCoverCall(
+        IInvocationOperation call,
+        INamedTypeSymbol owner,
+        bool requireStatic,
+        bool requireClass,
+        bool mayRunInitializer,
+        Func<IArgumentOperation, bool>? argumentIsCovered)
+    {
+        var method = call.TargetMethod;
+        return !method.IsAsync && method.MethodKind == MethodKind.Ordinary &&
+            (!requireStatic || method.IsStatic && !method.IsExtern) &&
+            (!requireClass || method.ContainingType.TypeKind == TypeKind.Class) &&
+            SymbolEqualityComparer.Default.Equals(method.ContainingType, owner) &&
+            _emission?.IsElided(call) == false &&
+            (!mayRunInitializer || _calls?.MayRunLeadingCallInitializer(owner) == true) &&
+            (argumentIsCovered == null || call.Arguments.All(argumentIsCovered));
+    }
+
     // The value arm can observe an eager initializer in the caller's own helper.
     // Cover that possibility before the split, without marking the owner initialized
     // on either arm. A plain return or a prior observation still blocks the call.
-    private bool TryCoverNullableBranch(BasicBlock first, IOperation guard, BasicBlock block, IInvocationOperation call)
+    private bool TryCoverNullableBranch(BasicBlock first, IOperation guard, BasicBlock block, IInvocationOperation call,
+        Func<IOperation, IParameterSymbol?> nullableInputOf)
     {
+        // Entry stores are never the leading operation, so the guard is the
+        // branch itself even when it reads a copy of the parameter.
         if (_regionGraph != null || _frame != null || _preserveSourceCall != null ||
-            _context.Target.MethodKind != MethodKind.Ordinary || !IsNullableEntryGuard(guard) ||
-            guard is not IPropertyReferenceOperation { Instance: { } guardInstance } ||
-            UnwrapEntryTransparentWrappers(guardInstance) is not IParameterReferenceOperation input ||
+            _context.Target.MethodKind != MethodKind.Ordinary ||
+            NullableAccessorInput(guard, "HasValue", nullableInputOf) is not { } input ||
             first.BranchValue != guard || !block.Operations.IsEmpty ||
             block.FallThroughSuccessor?.Semantics != ControlFlowBranchSemantics.Return ||
             block.BranchValue is not IInvocationOperation || _calls == null)
@@ -1020,18 +1061,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         if (absent?.Destination != block || present?.Destination is not { } sibling ||
             !sibling.IsReachable || sibling.Predecessors.Length != 1 || !IsUnprotectedRegion(sibling.EnclosingRegion) ||
             !sibling.Operations.IsEmpty || sibling.FallThroughSuccessor?.Semantics != ControlFlowBranchSemantics.Return ||
-            sibling.BranchValue is not IInvocationOperation
-            {
-                TargetMethod: { IsStatic: true, MethodKind: MethodKind.Ordinary, IsAsync: false, IsExtern: false }
-            } own || _emission?.IsElided(own) != false ||
-            !SymbolEqualityComparer.Default.Equals(own.TargetMethod.ContainingType, _context.Target.ContainingType) ||
-            !own.Arguments.All(argument => IsIdentityByValueArgument(argument) &&
-                (IsEntryInput(argument.Value) || argument.Value is IPropertyReferenceOperation valueRead &&
-                    valueRead.Instance is { } valueInstance &&
-                    UnwrapEntryTransparentWrappers(valueInstance) is IParameterReferenceOperation valueParameter &&
-                    valueRead.Property.Name == "Value" &&
-                    IsNullableSelectorProperty(valueRead.Property) &&
-                    SymbolEqualityComparer.Default.Equals(valueParameter.Parameter, input.Parameter))))
+            sibling.BranchValue is not IInvocationOperation own ||
+            !IsInitializerCoverCall(own, _context.Target.ContainingType, requireStatic: true, requireClass: false,
+                mayRunInitializer: false, argumentIsCovered: argument => IsIdentityByValueArgument(argument) &&
+                (IsEntryInput(argument.Value) || SymbolEqualityComparer.Default.Equals(
+                    NullableAccessorInput(argument.Value, "Value", nullableInputOf), input))))
         { return false; }
 
         var owner = call.TargetMethod.ContainingType;
@@ -2097,7 +2131,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             MetadataCallee = _preserveSourceCall == null ? PrepareMetadataCallee : null,
             HasNoPreconditions = (method, caller) => _calls?.HasNoPreconditions(caller, method) == true,
             MetadataPreconditions = RecordMetadataCallPreconditions,
-            OutArgumentStorage = ReferenceArguments,
+            OutArgumentStorage = OwnedReferenceArguments,
             ReceiverAfterArguments = ReceiverAfterArguments,
             ApproximateElementReads = _calls?.ApproximateElementReads == true,
             PinElementReads = _calls?.PinElementReads == true,
@@ -2123,6 +2157,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 Return(block, structural, ImpossibleResult(source), unreachable: true);
                 continue;
             }
+            var initializedBefore = _expressions.InitializedAtEntry;
             foreach (var operation in source.Operations)
             {
                 block = Statement(operation, block);
@@ -2183,6 +2218,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             {
                 _builder.Goto(block, site, _blocks[branch!.Destination!]);
             }
+            // Only this arm ran the initializer; the other arm and the join did not.
+            if (source == _conditionalArm)
+            { _expressions.InitializedAtEntry = initializedBefore; }
         }
         if (graph.OriginalOperation.Language == LanguageNames.VisualBasic)
         {

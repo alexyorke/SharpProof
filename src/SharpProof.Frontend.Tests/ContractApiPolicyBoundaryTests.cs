@@ -167,7 +167,7 @@ public sealed class ContractApiPolicyBoundaryTests
     private static ContractApiShapeValidator ShapeValidator(Compilation compilation)
     {
         ArgumentNullException.ThrowIfNull(compilation);
-        return new(compilation.GetTypeByMetadataName(ContractApiMetadata.ConditionalAttribute), new ContractApiMetadataNameMatcher(), null);
+        return new(compilation.GetTypeByMetadataName(ContractApiMetadata.ConditionalAttribute), null);
     }
 
     private static void AssertShape(string result, string old, string requires, bool accepted)

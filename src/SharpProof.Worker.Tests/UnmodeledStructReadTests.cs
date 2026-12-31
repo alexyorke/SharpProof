@@ -162,6 +162,65 @@ public sealed class UnmodeledStructReadTests
         );
     }
 
+    // A contract reads one field of the opaque value. The value is never a
+    // null reference, so the read itself cannot make the contract undefined.
+    [TestCase("Box<int> p", "", true)]
+    [TestCase("Box<int> p", "var q = p; q.Value = 9;", true)]
+    [TestCase("Box<int> p", "p.Count = 9;", false)]
+    [TestCase("ref Box<int> p", "p = default;", false)]
+    [TestCase("Point p", "", true)]
+    public async Task APostconditionReadsItsFieldAtBothStates(string parameters, string body, bool proven)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
+
+        var field = parameters.StartsWith("Point", StringComparison.Ordinal) ? "X" : "Count";
+        var claim = await VerifyClaimAsync(
+            $"public static class Subject {{ public static void Target({parameters}) {{ "
+                + $"Contract.Ensures(p.{field} == Contract.Old(p.{field})); {body} }} }}",
+            WorkerClaimKind.Postcondition
+        );
+
+        Assert.That(claim.Outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown), claim.Reason.ToString());
+    }
+
+    // Storing into a with-expression copy must reach the copy, not the
+    // variable it was copied from: otherwise the copy keeps the old field.
+    [TestCase("Box<int> p", "Need(p);", true)]
+    [TestCase("Box<int> p", "p.Value = 9; Need(p);", false)]
+    [TestCase("Box<int> p", "p = p with { Value = 9 }; Need(p);", false)]
+    [TestCase("Box<int> p", "Need(p with { Value = 9 });", false)]
+    [TestCase("Box<int> p", "var q = p with { Value = 9 }; Need(p);", true)]
+    [TestCase("Modeled p", "Need(p);", true)]
+    [TestCase("Modeled p", "p = p with { Value = 9 }; Need(p);", false)]
+    [TestCase("Modeled p", "Need(p with { Value = 1 });", true)]
+    [TestCase("Modeled p", "Need((p with { Value = 9 }) with { Value = 1 });", true)]
+    [TestCase("Modeled p", "var q = p with { Value = 9 }; Need(p);", true)]
+    public async Task AFieldPreconditionFollowsTheCopyThatWasStored(string parameters, string body, bool proven)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
+
+        var claim = await VerifyClaimAsync(
+            "public struct Modeled { public int Value; } public static class Subject { "
+                + $"static void Need({parameters}) {{ Contract.Requires(p.Value == 1); }} "
+                + $"public static void Caller({parameters}) {{ Contract.Requires(p.Value == 1); {body} }} }}",
+            WorkerClaimKind.CallPrecondition
+        );
+
+        Assert.That(claim.Outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown), claim.Reason.ToString());
+    }
+
+    private static async Task<WorkerClaimResult> VerifyClaimAsync(string source, WorkerClaimKind kind)
+    {
+        using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + Types + source);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        var claim = response.Manifest.Claims.Single(claim => claim.Kind == kind);
+        return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
+    }
+
     private static async Task<WorkerClaimResult> VerifyAsync(string parameters, string body)
     {
         using var project = await ShadowTestProject.CreateAsync(

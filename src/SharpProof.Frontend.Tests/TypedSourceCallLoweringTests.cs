@@ -806,12 +806,26 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("int Target(int x) { H(ref x, out x); return x; }")]
     [TestCase("int Target(int x) { H(ref x, out s_field); return x; } static int s_field;")]
+    [TestCase("int Target(int x) { G(ref x, out x); return x; } static void G<T>(ref T a, out T b) { b = a; }")]
+    [TestCase("int Target(int x) { G(out f); return x; } static int f; static void G<T>(out T n) { n = default; }")]
+    public void UnknownReferenceCallsAcceptStaticAndRepeatedPlaces(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(
+            member + " static void H(ref int n, out int v) { n++; v = 2; var a = __makeref(n); }"
+        );
+        var lowered = LowerClaim(subject);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
     [TestCase("int Target(int x) { ref int y = ref x; H(ref y, out _); return x; }")]
     [TestCase(
         "int Target(int x) { G(ref x, default); return x; } static void G(ref int n, System.Span<int> s) { n++; var v = __makeref(n); }"
     )]
-    [TestCase("int Target(int x) { G(ref x, out x); return x; } static void G<T>(ref T a, out T b) { b = a; }")]
-    [TestCase("int Target(int x) { G(out f); return x; } static int f; static void G<T>(out T n) { n = default; }")]
     [TestCase("int Target(System.Span<int> s) { G(ref s); return 1; } static void G(ref System.Span<int> s) { s = default; }")]
     public void UnknownReferenceCallsStillRequireIsolatedStorage(string member)
     {
@@ -1799,9 +1813,23 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("int Target() { try { Fill(out f); return f; } catch { return 0; } } static int f;")]
-    [TestCase("int Target(int[,] a) { try { Fill(out a[0, 0]); return 1; } catch { return 0; } }")]
     [TestCase("int Target(int x) { try { Both(out x, out x); return x; } catch { return 0; } }")]
-    public void ProtectedOutputsRejectUnsupportedStorageAndRepeatedLocals(string member)
+    public void ProtectedStaticAndRepeatedOutputsRunAsUnknownCalls(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(
+            member + " static void Fill(out int n) => n = 1; static void Both(out int x, out int y) { x = 1; y = 2; }"
+        );
+        var lowered = LowerClaim(subject);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
+    [TestCase("int Target(int[,] a) { try { Fill(out a[0, 0]); return 1; } catch { return 0; } }")]
+    public void ProtectedOutputsRejectUnsupportedStorage(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
@@ -2160,7 +2188,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Read(ref int n) { decimal? d = 2m; d++; n++; return x; } return Read(ref x);", false)]
     [TestCase("int Read(ref int n) { decimal? d = 2m; d++; n++; return N; } return Read(ref x);", false)]
     [TestCase("int Other() => N; int Read(ref int n) => n + Other(); return Read(ref x);", false)]
-    [TestCase("int Read(ref int n, ref int m) => n + m; return Read(ref x, ref x);", false)]
+    [TestCase("int Read(ref int n, ref int m) => n + m; return Read(ref x, ref x);", true)]
     public async Task OpaqueLocalReferenceCallsRequireAnIndependentFrame(string body, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -2528,17 +2556,17 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("class", "try { Change(ref n); } catch { }", true)]
     [TestCase("class", "Change(ref other.n);", true)]
     [TestCase("class", "Fill(out n);", true)]
-    [TestCase("class", "Fill(out shared);", false)]
+    [TestCase("class", "Fill(out shared);", true)]
     [TestCase("class", "Fill(out other.n);", true)]
     [TestCase("class", "int[] a = new int[1]; try { Fill(out a[0]); } catch { }", true)]
-    [TestCase("class", "Change(ref shared);", false)]
+    [TestCase("class", "Change(ref shared);", true)]
     [TestCase("class", "Both(ref n, ref n);", true)]
     [TestCase("class", "other.ChangeVirtual(ref n);", false)]
     [TestCase("struct", "Change(ref n);", true)]
     [TestCase("struct", "try { Fill(out this.n); } catch { }", true)]
     [TestCase("struct", "Change(ref other.n);", true)]
-    [TestCase("struct", "Both(ref n, ref n);", false)]
-    [TestCase("struct", "Change(ref shared);", false)]
+    [TestCase("struct", "Both(ref n, ref n);", true)]
+    [TestCase("struct", "Change(ref shared);", true)]
     public async Task ReferenceArgumentsCheckFieldAndElementStorage(string kind, string statement, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(kind);
@@ -2749,37 +2777,31 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase(
-        "void Target<T>(byte[] buffer, T value) where T : unmanaged { System.Runtime.InteropServices.MemoryMarshal.Write(System.MemoryExtensions.AsSpan(buffer), in value); }",
-        true
+        "void Target<T>(byte[] buffer, T value) where T : unmanaged { System.Runtime.InteropServices.MemoryMarshal.Write(System.MemoryExtensions.AsSpan(buffer), in value); }"
     )]
     [TestCase(
-        "void Target(System.Span<byte> destination, System.Runtime.Intrinsics.Vector128<byte> value) { var widened = System.Runtime.Intrinsics.Vector256.AsByte(System.Runtime.Intrinsics.X86.Avx2.ConvertToVector256Int16(value)); System.Runtime.InteropServices.MemoryMarshal.Write(destination, ref widened); }",
-        true
+        "void Target(System.Span<byte> destination, System.Runtime.Intrinsics.Vector128<byte> value) { var widened = System.Runtime.Intrinsics.Vector256.AsByte(System.Runtime.Intrinsics.X86.Avx2.ConvertToVector256Int16(value)); System.Runtime.InteropServices.MemoryMarshal.Write(destination, ref widened); }"
     )]
     [TestCase(
-        "bool Target(System.Span<byte> destination, int value) => System.Runtime.InteropServices.MemoryMarshal.TryWrite(destination, in value);",
-        true
+        "bool Target(System.Span<byte> destination, int value) => System.Runtime.InteropServices.MemoryMarshal.TryWrite(destination, in value);"
     )]
     [TestCase(
-        "void Target(System.Span<byte> destination, decimal value) { System.Runtime.InteropServices.MemoryMarshal.Write(destination, in value); }",
-        true
+        "void Target(System.Span<byte> destination, decimal value) { System.Runtime.InteropServices.MemoryMarshal.Write(destination, in value); }"
     )]
     [TestCase(
-        "void Target<T>(System.Span<byte> destination, T value) where T : struct { System.Runtime.InteropServices.MemoryMarshal.Write(destination, in value); }",
-        false
+        "void Target<T>(System.Span<byte> destination, T value) where T : struct { System.Runtime.InteropServices.MemoryMarshal.Write(destination, in value); }"
     )]
     [TestCase(
-        "void Target(System.Span<byte> destination, int[] values) { System.Runtime.InteropServices.MemoryMarshal.Write(destination, in values[0]); }",
-        true
+        "void Target(System.Span<byte> destination, int[] values) { System.Runtime.InteropServices.MemoryMarshal.Write(destination, in values[0]); }"
     )]
-    public void WritingUnmanagedValuesRequiresValidatedInputStorage(string member, bool admitted)
+    public void WritingValuesUsesValidatedInputStorage(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member);
         var lowered = LowerClaim(subject);
 
-        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
     [TestCase("byte[] Target(System.Buffers.ReadOnlySequence<byte> source) => System.Buffers.BuffersExtensions.ToArray(in source);")]
@@ -2920,7 +2942,7 @@ public sealed class TypedSourceCallLoweringTests
     )]
     [TestCase(
         "bool Target(System.ReadOnlySpan<byte> source, out int value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out value);",
-        false
+        true
     )]
     [TestCase(
         "bool Target(System.ReadOnlySpan<byte> source, int[] counts, out long value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out counts[0]);",
@@ -2935,7 +2957,7 @@ public sealed class TypedSourceCallLoweringTests
         "bool Target(System.Buffers.SequenceReader<byte> reader) { try { return reader.TryPeek(out _); } catch { return false; } }",
         true
     )]
-    [TestCase("bool Target(ref System.Buffers.SequenceReader<byte> reader, out byte value) => reader.TryRead(out value);", false)]
+    [TestCase("bool Target(ref System.Buffers.SequenceReader<byte> reader, out byte value) => reader.TryRead(out value);", true)]
     [TestCase("bool Target(ref System.Buffers.SequenceReader<char> reader, out char value) => reader.TryPeek(out value);", true)]
     [TestCase("bool Target(ref System.Buffers.SequenceReader<byte> reader, byte[] values) => reader.TryPeek(out values[0]);", true)]
     [TestCase(
@@ -2962,7 +2984,7 @@ public sealed class TypedSourceCallLoweringTests
     )]
     [TestCase(
         "int Target(System.Collections.Generic.Dictionary<string, int> d, string k) { try { return d.TryGetValue(k, out s_field) ? 1 : 0; } catch { return 2; } } static int s_field;",
-        false
+        true
     )]
     [TestCase(
         "int Target(System.Collections.Generic.Dictionary<string, int> d, string k) { int v = 0; ref int r = ref v; try { return d.TryGetValue(k, out r) ? 1 : 0; } catch { return 2; } }",
@@ -3172,7 +3194,7 @@ public sealed class TypedSourceCallLoweringTests
     )]
     [TestCase(
         "System.Buffers.OperationStatus Target(System.IO.Compression.BrotliEncoder encoder, byte[] data, byte[] output, out int count) => encoder.Compress(data, output, out count, out count, true);",
-        false
+        true
     )]
     [TestCase(
         "System.Buffers.OperationStatus Target(System.IO.Compression.BrotliEncoder[] encoders, byte[] data, out int count) => encoders[0].Flush(data, out count);",
@@ -3194,7 +3216,7 @@ public sealed class TypedSourceCallLoweringTests
     )]
     [TestCase(
         "System.Buffers.OperationStatus Target(System.ReadOnlySpan<byte> input, System.Span<byte> output, out int count) => System.Buffers.Text.Base64.EncodeToUtf8(input, output, out count, out count);",
-        false
+        true
     )]
     [TestCase(
         "System.Buffers.OperationStatus Target(System.Span<byte> buffer, int length, out int count) => System.Buffers.Text.Base64.EncodeToUtf8InPlace(buffer, length, out count);",
@@ -3291,7 +3313,7 @@ public sealed class TypedSourceCallLoweringTests
     )]
     [TestCase(
         "void Target(System.Text.Decoder decoder, System.ReadOnlySpan<byte> bytes, System.Span<char> chars, out int count) => decoder.Convert(bytes, chars, true, out count, out count, out _);",
-        false
+        true
     )]
     [TestCase(
         """
@@ -3337,7 +3359,7 @@ public sealed class TypedSourceCallLoweringTests
         """,
         true
     )]
-    public void TextConversionRequiresDistinctOutputStorage(string member, bool admitted)
+    public void TextConversionUsesValidatedOutputStorage(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
 
@@ -3559,8 +3581,8 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("Dv Target(double p) { var created = new Dv(p); return created; }", true)]
     [TestCase("Cfg Target(double p) => new Cfg(in p);", true)]
     [TestCase("Cfg Target(double p) => new Cfg(p);", true)]
-    [TestCase("Cfg Target(double p) { try { return new Cfg(in p); } catch { return default; } }", false)]
-    [TestCase("Cfg Target(double[] a) => new Cfg(in a[0]);", false)]
+    [TestCase("Cfg Target(double p) { try { return new Cfg(in p); } catch { return default; } }", true)]
+    [TestCase("Cfg Target(double[] a) => new Cfg(in a[0]);", true)]
     [TestCase("Late Target(double p) => new Late(p);", false)]
     [TestCase("Pt Target(double p) => new Pt(p) { X = 1 };", false)]
     [TestCase("double Target(double p) => new Dv(p).V;", true)]

@@ -57,15 +57,15 @@ public sealed class ReadonlyStructConstructorArgumentTests
     }
 
     [Test]
-    public void AFieldOnAMutableReceiverKeepsTheRefusal()
+    public void AFieldOnAMutableReceiverReachesAnUnknownConstructor()
     {
         var lowered = Lower(Source.Replace("public readonly struct Cell", "public struct Cell", StringComparison.Ordinal));
 
-        Assert.That(lowered.IsExact, Is.False);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
     [Test]
-    public void AFieldOnAnotherStructKeepsTheRefusal()
+    public void AFieldOnAnotherStructReachesAnUnknownConstructor()
     {
         var lowered = Lower(Source.Replace(
             "Target(in Color? ink) => new Cell(Value.WithInk(ink), Input)",
@@ -73,7 +73,7 @@ public sealed class ReadonlyStructConstructorArgumentTests
             StringComparison.Ordinal
         ));
 
-        Assert.That(lowered.IsExact, Is.False);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
     private static FrontendProgramLoweringResult Lower(string source)

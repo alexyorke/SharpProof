@@ -209,7 +209,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 : null;
         }
         var receiver = LowerClause(owner, state, depth + 1);
-        if (CSharpOperationSemantics.IsModeledStruct(owner.Type))
+        if (CSharpOperationSemantics.IsReadableStructStorage(owner.Type))
         {
             return receiver.Classification.IsExact
                 ? new(StructGuardedRead(owner.Type, member, receiver.Value), receiver.SafeCondition, receiver.Classification)
@@ -2998,13 +2998,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             block = lowered.Continuation;
         }
         if (FieldReadOwner(receiver, implicitThis, captured) is { } structOwner && !ApproximateElementReads &&
-            CSharpOperationSemantics.IsModeledStruct(field.ContainingType) && FieldMember(field) is { } structMember)
+            CSharpOperationSemantics.IsReadableStructStorage(field.ContainingType) && FieldMember(field) is { } structMember)
         {
             var structRead = new TotalBodyValue(StructGuardedRead(field.ContainingType, structMember, structOwner), block,
                 FrontendSubsetClassification.Exact);
             return PinElementReads ? Pin(operation, structRead) : structRead;
         }
-        if (CSharpOperationSemantics.IsModeledStruct(field.ContainingType))
+        // A struct value is never a null reference, so its read cannot fault.
+        if (CSharpOperationSemantics.IsReadableStructStorage(field.ContainingType))
         { receiver = null; }
         if (FieldReadOwner(receiver, implicitThis, captured) is { } owner && !ApproximateElementReads &&
             !SymbolEqualityComparer.Default.Equals(UnorderedInitializerReceiver, field.OriginalDefinition) &&
@@ -3276,7 +3277,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         RepositoryParameterGuard.ThrowIfInvalid(member.IsDefault, nameof(member));
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
         var read = _factory.PureOpaque(member, AsObject(value));
-        return !CSharpOperationSemantics.IsModeledStruct(owner) ? read : _factory.Conditional(
+        return !CSharpOperationSemantics.IsReadableStructStorage(owner) ? read : _factory.Conditional(
             _factory.Binary(IrBinaryOperator.Equal, value, _factory.Null(value.Type)),
             CSharpOperationSemantics.DefaultValue(_factory, read.Type), read);
     }
@@ -3363,10 +3364,23 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 CSharpOperationSemantics.IsNestedVectorField(field) || CSharpOperationSemantics.IsModeledStruct(field.Type));
     }
 
+    // Opaque member reads project one field from an opaque receiver, so
+    // they do not need the containing struct modeled whole (see
+    // CSharpOperationSemantics.IsReadableStructStorage). Stores keep
+    // HasModeledFieldStorage above.
+    private static bool HasReadableFieldStorage(IFieldSymbol field)
+    {
+        return !field.IsStatic && !field.IsVolatile && !field.IsFixedSizeBuffer &&
+            CSharpOperationSemantics.IsReadableStructStorage(field.ContainingType) &&
+            CSharpOperationSemantics.HasIndependentFieldStorage(field) &&
+            (CSharpOperationSemantics.IsScalar(field.Type) || CSharpOperationSemantics.IsReferenceDomain(field.Type) ||
+                CSharpOperationSemantics.IsNestedVectorField(field) || CSharpOperationSemantics.IsModeledStruct(field.Type));
+    }
+
     private IrMemberId? FieldMember(IFieldSymbol field)
     {
         field = BoundField(field);
-        if (!HasModeledFieldStorage(field))
+        if (!HasModeledFieldStorage(field) && !HasReadableFieldStorage(field))
         { return null; }
         var definition = field.OriginalDefinition;
         return _factory.GetOrCreateMember(CompilerIdentityBridge.InternSymbol(_factory, definition), _factory.ObjectType,

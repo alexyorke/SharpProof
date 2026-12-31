@@ -295,6 +295,51 @@ public sealed class RefOutSourceCallSoundnessTests
             ["LocalAfterCall", "ReceiverAfterCall"]);
     }
 
+    // Statics have no slot, and one slot can back several arguments. Every place must
+    // be forgotten on both exits, while locals that no argument exposes stay known.
+    [Test]
+    public async Task PassingStaticAndOverlappingPlacesLeavesNoStaleValue()
+    {
+        const string ensures = "() { Contract.Ensures(Contract.Result<int>() == 1); ";
+        const string points = ensures + "Point p = default, q = default; p.X = 1; q.X = 1; ";
+        const string source = "using SharpProof.Attributes; public struct Point { public int X; public int Y; } "
+            + "public static class Store { public static int Count; } "
+            + "public sealed class Sink { public Sink(ref int n) { n = 0; } public Sink(ref int n, in int m) { n = m - 1; } "
+            + "public Sink(in int n, int[] a) { a[0] = n - 1; throw new System.InvalidOperationException(); } } "
+            + "public static class Calls { public static void Zero(ref int n) { n = 0; } "
+            + "public static void Fail(ref int n) { n = 0; throw new System.InvalidOperationException(); } "
+            + "public static void Lower(ref int n, in int m) { n = m - 1; } "
+            + "public static int First(ref int a, ref int b) { a = 1; b = 0; return a; } "
+            + "public static void Clear(ref int a, ref int b) { a = 0; b = 0; } } public static class Subject { "
+            + "public static int DistinctResult" + ensures + "int n = 1, m = 1; return Calls.First(ref n, ref m); } "
+            + "public static int RepeatedLocalResult" + ensures + "int n = 1; return Calls.First(ref n, ref n); } "
+            + "public static int ProtectedInputKeepsLocal" + ensures + "int n = 1, copy = 1; var a = new int[1]; "
+            + "try { new Sink(in n, a); } catch (System.InvalidOperationException) { return copy; } return copy; } "
+            + "public static int ElementAfterProtectedInput" + ensures + "int n = 1; var a = new int[1]; a[0] = 1; "
+            + "try { new Sink(in n, a); } catch (System.InvalidOperationException) { return a[0]; } return 1; } "
+            + "public static int RepeatedStaticResult" + ensures + "return Calls.First(ref Store.Count, ref Store.Count); } "
+            + "public static int StaticCallKeepsLocal" + ensures + "int copy = 1; Calls.Zero(ref Store.Count); return copy; } "
+            + "public static int StaticConstructorKeepsLocal" + ensures + "int copy = 1; new Sink(ref Store.Count); return copy; } "
+            + "public static int ComponentsCopy" + points + "int copy = q.X; Calls.Clear(ref p.X, ref q.X); return copy; } "
+            + "public static int AliasedInputCopy" + ensures + "int n = 1; int copy = n; Calls.Lower(ref n, in n); return copy; } "
+            + "public static int AliasedConstructorInputCopy" + ensures + "int n = 1; int copy = n; new Sink(ref n, in n); return copy; } "
+            + "public static int StaticAfterCall" + ensures + "Store.Count = 1; Calls.Zero(ref Store.Count); return Store.Count; } "
+            + "public static int StaticAfterThrow" + ensures
+            + "Store.Count = 1; try { Calls.Fail(ref Store.Count); } catch (System.InvalidOperationException) { return Store.Count; } return 1; } "
+            + "public static int StaticAfterConstructor" + ensures + "Store.Count = 1; new Sink(ref Store.Count); return Store.Count; } "
+            + "public static int FirstComponentAfterCall" + points + "Calls.Clear(ref p.X, ref q.X); return p.X; } "
+            + "public static int SecondComponentAfterCall" + points + "Calls.Clear(ref p.X, ref q.X); return q.X; } "
+            + "public static int RepeatedComponentAfterCall" + points + "Calls.Clear(ref p.X, ref p.X); return p.X; } "
+            + "public static int AliasedInputAfterCall" + ensures + "int n = 1; Calls.Lower(ref n, in n); return n; } "
+            + "public static int AliasedInputAfterConstructor" + ensures + "int n = 1; new Sink(ref n, in n); return n; } }";
+
+        await AssertPostconditions(source,
+            ["DistinctResult", "ProtectedInputKeepsLocal", "StaticCallKeepsLocal", "StaticConstructorKeepsLocal", "ComponentsCopy", "AliasedInputCopy", "AliasedConstructorInputCopy"],
+            ["StaticAfterCall", "StaticAfterThrow", "StaticAfterConstructor", "FirstComponentAfterCall", "SecondComponentAfterCall",
+                "RepeatedComponentAfterCall", "AliasedInputAfterCall", "AliasedInputAfterConstructor",
+                "RepeatedLocalResult", "RepeatedStaticResult", "ElementAfterProtectedInput"]);
+    }
+
     private static async Task AssertPostconditions(string source, string[] proven, string[] stale)
     {
         using var project = await ShadowTestProject.CreateAsync(source);
