@@ -25,6 +25,16 @@ internal static partial class CSharpOperationSemantics
         return kind is RefKind.In or RefKind.RefReadOnlyParameter;
     }
 
+    internal static bool ReturnsByReference(this IMethodSymbol method)
+    {
+        return method.ReturnsByRef || method.ReturnsByRefReadonly;
+    }
+
+    internal static bool ReturnsByReference(this IPropertySymbol property)
+    {
+        return property.ReturnsByRef || property.ReturnsByRefReadonly;
+    }
+
     internal static bool IsScalar(ITypeSymbol? type)
     {
         return type != null && (type.SpecialType == SpecialType.System_Boolean || TryGetScalarInteger(ScalarSpecialType(type), out _));

@@ -30,11 +30,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         var parent = read.Parent;
         if (parent == null)
-        { return !_context.Target.ReturnsByRef && !_context.Target.ReturnsByRefReadonly; }
+        { return !_context.Target.ReturnsByReference(); }
         return !(parent is IAssignmentOperation assignment && (assignment.Target == read || assignment is ISimpleAssignmentOperation { IsRef: true })) &&
             parent is not (IIncrementOrDecrementOperation or IAddressOfOperation or ITupleOperation or IConditionalOperation { IsRef: true }) &&
             !(parent is IArgumentOperation argument && argument.Parameter is not { RefKind: RefKind.None }) &&
             !(parent is IVariableInitializerOperation initializer && initializer.Parent is not IVariableDeclaratorOperation { Symbol.RefKind: RefKind.None }) &&
-            !(parent is IReturnOperation && (_context.Target.ReturnsByRef || _context.Target.ReturnsByRefReadonly));
+            !(parent is IReturnOperation && _context.Target.ReturnsByReference());
     }
 }

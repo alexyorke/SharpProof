@@ -58,7 +58,7 @@ internal static partial class CSharpOperationSemantics
         {
             IsStatic: true, MethodKind: MethodKind.Ordinary, IsVararg: false,
             DeclaringSyntaxReferences.IsEmpty: true
-        } && (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
+        } && method.ReturnsByReference() &&
             (IsFrameworkUnsafe(method.ContainingType, compilation) ||
                 IsBoundFrameworkType(method.ContainingType, "System.Runtime.InteropServices.MemoryMarshal", compilation) ||
                 IsBoundFrameworkType(method.ContainingType, "System.Runtime.InteropServices.CollectionsMarshal", compilation));

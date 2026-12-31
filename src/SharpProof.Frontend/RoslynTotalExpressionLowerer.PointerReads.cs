@@ -336,7 +336,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             parent is IVariableInitializerOperation { Parent: IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None } } ||
             operation.Syntax.Parent is RefExpressionSyntax)
         { return true; }
-        if (parent is null or IReturnOperation && (_context.Target.ReturnsByRef || _context.Target.ReturnsByRefReadonly))
+        if (parent is null or IReturnOperation && _context.Target.ReturnsByReference())
         { return true; }
         if (parent is IFieldReferenceOperation field && field.Instance == operation &&
             IsPointerReadRefOrWriteTarget(field))

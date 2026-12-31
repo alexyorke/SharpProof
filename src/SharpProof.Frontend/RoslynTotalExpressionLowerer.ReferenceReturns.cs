@@ -53,7 +53,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 { return LowerSpanElement(property, block, depth); }
                 if (IsAdmittedSpanEnumeratorCurrent(property))
                 { return LowerSpanEnumeratorCurrent(property, block, depth); }
-                if (property.Property.GetMethod is { } getter && (getter.ReturnsByRef || getter.ReturnsByRefReadonly))
+                if (property.Property.GetMethod is { } getter && getter.ReturnsByReference())
                 {
                     if (SourceReferenceReturn?.Invoke(property, getter, property.Instance, property.Arguments, block, depth) is { } source)
                     { return source; }
@@ -62,7 +62,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 }
                 return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
             case IInvocationOperation invocation:
-                if (invocation.TargetMethod.ReturnsByRef || invocation.TargetMethod.ReturnsByRefReadonly)
+                if (invocation.TargetMethod.ReturnsByReference())
                 {
                     if (IsUnsafeNullRef(invocation.TargetMethod) && MetadataCallee?.Invoke(invocation.TargetMethod) == null)
                     { return new(_factory.Boolean(true), block, FrontendSubsetClassification.Exact); }

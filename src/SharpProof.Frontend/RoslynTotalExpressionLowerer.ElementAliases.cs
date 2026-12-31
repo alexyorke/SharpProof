@@ -40,7 +40,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var owner = context.Target;
         var bound = ImmutableDictionary.CreateBuilder<ILocalSymbol, RefLocalBinding>(SymbolEqualityComparer.Default);
         var refused = ImmutableHashSet.CreateBuilder<ILocalSymbol>(SymbolEqualityComparer.Default);
-        if ((owner.ReturnsByRef || owner.ReturnsByRefReadonly) && !context.ProjectsReferenceReturn || !DeclaresRefLocal(graph.Root))
+        if (owner.ReturnsByReference() && !context.ProjectsReferenceReturn || !DeclaresRefLocal(graph.Root))
         { return bound.ToImmutable(); }
 
         var compilation = context.Compilation ?? graph.OriginalOperation.SemanticModel?.Compilation;
@@ -323,7 +323,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private static bool IsOpaqueRefReturnMethod(IMethodSymbol method, ITypeSymbol expectedType)
     {
-        if (!method.ReturnsByRef && !method.ReturnsByRefReadonly ||
+        if (!method.ReturnsByReference() ||
             IsSharpProofApi(method.ContainingNamespace) ||
             !SymbolEqualityComparer.Default.Equals(method.ReturnType, expectedType) ||
             !CSharpOperationSemantics.IsValueDomainOrDynamic(expectedType))

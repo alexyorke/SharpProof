@@ -488,7 +488,7 @@ internal sealed partial class TotalLoweringContext
         (Target.Arity == 0 && (!Target.ContainingType.IsGenericType || _allowGenericContainer) ||
             SymbolEqualityComparer.Default.Equals(Target, Target.OriginalDefinition)) &&
         Target.PartialImplementationPart == null &&
-        (ProjectsReferenceAddress || CopiesReferenceResult || !Target.ReturnsByRef && !Target.ReturnsByRefReadonly) &&
+        (ProjectsReferenceAddress || CopiesReferenceResult || !Target.ReturnsByReference()) &&
         Parameters.All(binding => (binding.Parameter.RefKind == RefKind.None || IsReadOnlyReference(binding.Parameter) ||
                 ForgetsReferenceOutputs && binding.Parameter.RefKind.IsReadOnlyParameter() ||
                 WritesBackReferences && binding.Parameter.RefKind is RefKind.Ref or RefKind.Out &&
@@ -662,7 +662,7 @@ internal sealed partial class TotalLoweringContext
 
     internal void ProjectReferenceReturn()
     {
-        if (!Target.ReturnsByRef && !Target.ReturnsByRefReadonly ||
+        if (!Target.ReturnsByReference() ||
             !CSharpOperationSemantics.IsAdmittedReferenceReturnType(Target.ReturnType))
         { return; }
         ProjectsReferenceReturn = true;

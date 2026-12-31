@@ -5,7 +5,7 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsArrayCollectionDeclaration(IPropertySymbol property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
-        if (property.IsStatic || property.ReturnsByRef || property.ReturnsByRefReadonly ||
+        if (property.IsStatic || property.ReturnsByReference() ||
             property.ContainingType.TypeKind != TypeKind.Interface || property.ContainingType.TypeArguments.Length != 1 ||
             property.GetMethod is not { } getter || !IsFrameworkCollectionMember(getter))
         { return false; }

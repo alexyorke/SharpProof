@@ -66,7 +66,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             {
                 Instance: not null, Arguments.IsEmpty: true,
                 Property: { IsIndexer: false, IsStatic: false, Name: "Current", Parameters.IsEmpty: true, GetMethod: { } getter }
-            } && (getter.ReturnsByRef || getter.ReturnsByRefReadonly) &&
+            } && getter.ReturnsByReference() &&
             CSharpOperationSemantics.IsAdmittedReferenceReturnType(element.Type) &&
             element.Property.ContainingType is INamedTypeSymbol { Name: "Enumerator", Arity: 0, ContainingType: { } owner } &&
             (CSharpOperationSemantics.IsBoundFrameworkType(owner, "System.Span`1", compilation) ||
@@ -94,7 +94,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 IConditionalOperation { IsRef: true } or
                 IAddressOfOperation ||
             parent is IFlowCaptureOperation capture && _context.IsStoreTargetCapture(capture.Id) && !IsAdmittedSpanElement(element) ||
-            parent is null or IReturnOperation && (_context.Target.ReturnsByRef || _context.Target.ReturnsByRefReadonly);
+            parent is null or IReturnOperation && _context.Target.ReturnsByReference();
         if (keepsReference)
         { return false; }
         if (parent is ISimpleAssignmentOperation simple && simple.Target == current ||

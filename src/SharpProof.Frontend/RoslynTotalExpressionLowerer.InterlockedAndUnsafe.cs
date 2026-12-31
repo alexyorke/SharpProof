@@ -18,7 +18,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var isUnsafe = !isInterlocked && CSharpOperationSemantics.IsFrameworkUnsafe(method.ContainingType, compilation);
         if (!isInterlocked && !isUnsafe)
         { return null; }
-        var returnsByRef = method.ReturnsByRef || method.ReturnsByRefReadonly;
+        var returnsByRef = method.ReturnsByReference();
         var hasRefParameter = method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None);
         if (!hasRefParameter && !(isUnsafe && returnsByRef))
         { return null; }
@@ -129,7 +129,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         var parent = invocation.Parent;
         if (parent == null)
-        { return !_context.Target.ReturnsByRef && !_context.Target.ReturnsByRefReadonly; }
+        { return !_context.Target.ReturnsByReference(); }
         if (parent is IAssignmentOperation assignment &&
             (assignment.Target == invocation || assignment is ISimpleAssignmentOperation { IsRef: true }))
         { return false; }
@@ -140,7 +140,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (parent is IVariableInitializerOperation initializer &&
             initializer.Parent is not IVariableDeclaratorOperation { Symbol.RefKind: RefKind.None })
         { return false; }
-        if (parent is IReturnOperation && (_context.Target.ReturnsByRef || _context.Target.ReturnsByRefReadonly))
+        if (parent is IReturnOperation && _context.Target.ReturnsByReference())
         { return false; }
         if (parent is ITupleOperation tuple && IsDeconstructionTarget(tuple))
         { return false; }

@@ -202,7 +202,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 if (candidate.IsStatic != isStatic)
                 { continue; }
                 if (candidate is not IMethodSymbol { MethodKind: MethodKind.Ordinary } method ||
-                    method.ReturnsByRef || method.ReturnsByRefReadonly || !CanBindDynamically(method))
+                    method.ReturnsByReference() || !CanBindDynamically(method))
                 { return false; }
                 found = true;
             }

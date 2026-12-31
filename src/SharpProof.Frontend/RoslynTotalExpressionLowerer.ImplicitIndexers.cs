@@ -23,7 +23,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             IMethodSymbol { IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false, Parameters.Length: 2 } sliceMethod => sliceMethod,
             IPropertySymbol { IsStatic: false, Parameters.Length: 1, GetMethod: { } indexerGetter }
-                when !(indexerGetter.ReturnsByRef || indexerGetter.ReturnsByRefReadonly) || IsElementValueUse(access) => indexerGetter,
+                when !indexerGetter.ReturnsByReference() || IsElementValueUse(access) => indexerGetter,
             _ => null
         };
         if (indexerMethod == null || IsSharpProofApi(indexerMethod.ContainingNamespace) ||
@@ -304,7 +304,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var parent = access.Parent;
         var keepsReference = parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } or
                 ISimpleAssignmentOperation { IsRef: true } or IAddressOfOperation ||
-            parent is null or IReturnOperation && (_context.Target.ReturnsByRef || _context.Target.ReturnsByRefReadonly);
+            parent is null or IReturnOperation && _context.Target.ReturnsByReference();
         return !keepsReference && (access.Type!.IsReferenceType || CSharpOperationSemantics.IsScalar(access.Type) ||
             CSharpOperationSemantics.IsFloatingPoint(access.Type) ||
             parent is null or IArgumentOperation or IReturnOperation ||

@@ -958,7 +958,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             operation is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } ||
             method.MethodKind != MethodKind.UserDefinedOperator || !method.IsStatic || method.IsAbstract || method.IsVirtual ||
             IsSharpProofApi(method.ContainingNamespace) ||
-            method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Length != operands.Length ||
+            method.ReturnsByReference() || method.Parameters.Length != operands.Length ||
             method.Parameters.Any(parameter => (parameter.RefKind != RefKind.None && !parameter.RefKind.IsReadOnlyParameter()) ||
                 parameter.Type.IsRefLikeType || !CSharpOperationSemantics.IsValueDomain(parameter.Type)) ||
             method.ReturnType.IsRefLikeType || !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
