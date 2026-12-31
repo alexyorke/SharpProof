@@ -1319,6 +1319,43 @@ public sealed class StaticFieldLoweringTests
         }
     }
 
+    // An indexer access evaluates its receiver and arguments before invoking
+    // the getter, so an argument that is itself a single observation (as in
+    // the invocation arm) makes the whole access a single observation that a
+    // later beforefieldinit read is planned after. A user-defined conversion
+    // around the argument, or a non-entry receiver, stays refused.
+    [TestCase("int Target(IndexerBox box, int[] a) => box[a[0]] + BeforeFieldInit.Value;", true)]
+    [TestCase("int Target(IndexerBox box, int[] a) => box[(long)a[0]] + BeforeFieldInit.Value;", true)]
+    [TestCase("int Target(IndexerBox box, Holder h) => box[h.Stored] + BeforeFieldInit.Value;", true)]
+    [TestCase("int Target(IndexerBox box, int n) => box[n] + BeforeFieldInit.Value;", true)]
+    [TestCase("int Target(int[] a) => new IndexerBox()[a[0]] + BeforeFieldInit.Value;", false)]
+    [TestCase("int Target(IndexerBox box, Wrap[] a) => box[(int)a[0]] + BeforeFieldInit.Value;", false)]
+    public void InstancePropertyObservationArgumentsMayBeObservations(string member, bool admitted)
+    {
+        const string types = """
+            public sealed class IndexerBox
+            {
+                public int Number;
+                public int this[int i] { get { System.Console.WriteLine(i); return Number + i; } }
+                public int this[long i] { get { System.Console.WriteLine(i); return Number + (int)i; } }
+            }
+            public sealed class Holder
+            {
+                public readonly int Stored;
+                public Holder(int v) { Stored = v; }
+            }
+            public readonly struct Wrap
+            {
+                private readonly int value;
+                public Wrap(int v) { value = v; }
+                public static implicit operator int(Wrap w) => w.value;
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(member, ExtraTypes + types, admitsUnknownCalls: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public void NativeInitializationCanChangeTheValueObservedBeforeTheFieldRead(bool initializeEarly)
@@ -1391,8 +1428,8 @@ public sealed class StaticFieldLoweringTests
 
     [TestCase("int Target(bool flag) => flag ? Cache<int>.Value : 0;", false)]
     [TestCase("int Target(bool flag) => flag ? Cache<int>.Computed : 0;", false)]
-    [TestCase("int Target(bool flag) { if (flag) System.Console.WriteLine(); return Cache<int>.Value; }", true)]
-    [TestCase("int Target(bool flag) { if (flag) return Cache<int>.Value; System.Console.WriteLine(); return Cache<int>.Repeated; }", true, false, false)]
+    [TestCase("int Target(bool flag) { if (flag) System.Console.WriteLine(); return Cache<int>.Value; }", true, true, false)]
+    [TestCase("int Target(bool flag) { if (flag) return Cache<int>.Value; System.Console.WriteLine(); return Cache<int>.Repeated; }", true, true, false)]
     [TestCase("int Target(bool flag) { if (flag) return Selector.Property; return Selector.Get(); }", true, false, false)]
     [TestCase("int Target(bool flag) { if (flag) _ = Selector.Property; return Selector.Get(); }", true, false, false)]
     [TestCase("int Target() => System.Environment.UserInteractive ? Cache<int>.Value : 0;", true)]

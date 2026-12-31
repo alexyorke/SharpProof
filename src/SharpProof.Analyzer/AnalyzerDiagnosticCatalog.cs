@@ -24,6 +24,16 @@ internal static class AnalyzerDiagnosticCatalog
         };
     }
 
+    internal static Diagnostic CreateSelectedAnalysisIncomplete(
+        Location location, string name, object reason)
+    {
+        return Diagnostic.Create(
+            GeneratedDiagnosticDescriptors.SelectedAnalysisIncompleteRule,
+            location,
+            name,
+            reason);
+    }
+
     internal static string DescribePlacement(ContractClausePlacement placement)
     {
         return placement switch

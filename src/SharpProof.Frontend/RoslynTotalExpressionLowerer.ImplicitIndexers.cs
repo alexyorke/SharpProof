@@ -68,7 +68,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null,
                     Operand.ConstantValue: { HasValue: true, Value: int offset }
                 },
-                LengthSymbol: IPropertySymbol { Name: "Length", GetMethod: { } length },
+                // LengthSymbol is the named role for the receiver length
+                // (metadata name Length on System.Text.StringBuilder in
+                // System.Private.CoreLib); the StringBuilder gate below pins it.
+                LengthSymbol: IPropertySymbol { GetMethod: { } length },
                 IndexerSymbol: IPropertySymbol { IsIndexer: true, SetMethod: { } setter }
             } || offset < 0 || !CSharpOperationSemantics.IsBoundFrameworkType(target.Instance.Type, "System.Text.StringBuilder",
                 _context.Compilation ?? target.SemanticModel?.Compilation))
