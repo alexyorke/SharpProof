@@ -870,9 +870,10 @@ internal static partial class CSharpOperationSemantics
             {
                 Method: { MethodKind: MethodKind.Ordinary, Arity: 0, ContainingType.Arity: 0 }
             } target &&
-            (target is { Instance: null, Method: { IsStatic: true, IsAbstract: false, IsVirtual: false } } &&
-                IsUnboundMethodGroup(creation, target.Method) ||
-                target is { Instance.Type.IsReferenceType: true, Method: { IsStatic: false, IsVirtual: false, IsOverride: false, IsAbstract: false } });
+            (target is { Instance: null, Method: { IsStatic: true } } &&
+                !IsDispatched(target.Method) && IsUnboundMethodGroup(creation, target.Method) ||
+                target is { Instance.Type.IsReferenceType: true, Method: { IsStatic: false } } &&
+                !IsDispatched(target.Method));
     }
 
     private static bool IsUnboundMethodGroup(IDelegateCreationOperation creation, IMethodSymbol method)
