@@ -312,11 +312,14 @@ internal static partial class CSharpOperationSemantics
 
     private static bool IsBoundRegex(ITypeSymbol? type, Compilation? compilation)
     {
-        return type is INamedTypeSymbol named &&
-            compilation?.GetTypeByMetadataName("System.Text.RegularExpressions.Regex") is { DeclaringSyntaxReferences.IsEmpty: true } bound &&
-            SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, bound) &&
-            (IsFrameworkSymbol(bound) || bound.ContainingAssembly.Identity is { Name: "System.Text.RegularExpressions" } identity &&
-                identity.PublicKeyToken.SequenceEqual(MicrosoftToken));
+        return IsBoundNamedType(type, "System.Text.RegularExpressions.Regex", compilation, IsFrameworkOrRegexSymbol);
+    }
+
+    private static bool IsFrameworkOrRegexSymbol(INamedTypeSymbol bound)
+    {
+        return IsFrameworkSymbol(bound) ||
+            bound.ContainingAssembly.Identity is { Name: "System.Text.RegularExpressions" } identity &&
+            identity.PublicKeyToken.SequenceEqual(MicrosoftToken);
     }
 
     private static bool IsAcceptedMatchTimeout(IOperation value, Compilation? compilation)
@@ -408,8 +411,16 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsBoundFrameworkType(ITypeSymbol? type, string metadataName, Compilation? compilation)
     {
         metadataName = RepositoryParameterGuard.NotNull(metadataName, nameof(metadataName));
-        return type is INamedTypeSymbol named && compilation?.GetTypeByMetadataName(metadataName) is { } bound &&
-            SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, bound) && IsFrameworkSymbol(bound);
+        return IsBoundNamedType(type, metadataName, compilation, IsFrameworkSymbol);
+    }
+
+    private static bool IsBoundNamedType(ITypeSymbol? type, string metadataName, Compilation? compilation,
+        Func<INamedTypeSymbol, bool> boundPredicate)
+    {
+        return type is INamedTypeSymbol named &&
+            compilation?.GetTypeByMetadataName(metadataName) is { DeclaringSyntaxReferences.IsEmpty: true } bound &&
+            SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, bound) &&
+            boundPredicate(bound);
     }
 
     private static string MetadataFullName(INamedTypeSymbol type)

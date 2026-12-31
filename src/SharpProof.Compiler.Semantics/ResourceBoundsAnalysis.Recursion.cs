@@ -35,7 +35,7 @@ internal sealed partial class ResourceBoundsAnalysis
             !EmptyReturn(guard.WhenTrue) ||
             guard.Condition is not IBinaryOperation { OperatorKind: BinaryOperatorKind.LessThanOrEqual, OperatorMethod: null } condition ||
             condition.LeftOperand is not IParameterReferenceOperation rank ||
-            rank.Parameter.Type.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Int64) ||
+            !IsCounterInteger(rank.Parameter.Type.SpecialType) ||
             IntegerConstant(condition.RightOperand) != 0 ||
             block.Operations[block.Operations.Length - 1] is not IExpressionStatementOperation { Operation: IInvocationOperation tail } ||
             !SymbolEqualityComparer.Default.Equals(tail.TargetMethod, method))
@@ -61,8 +61,7 @@ internal sealed partial class ResourceBoundsAnalysis
                 !SymbolEqualityComparer.Default.Equals(current.Parameter, parameter) ||
                 IntegerConstant(progress.RightOperand) is not { } amount || amount <= 0)
             { return Unknown("UnprovedRecursiveProgress"); }
-            var maximum = rank.Parameter.Type.SpecialType == SpecialType.System_Int32
-                ? new BigInteger(int.MaxValue) : new BigInteger(long.MaxValue);
+            var maximum = CounterIntegerMaximum(rank.Parameter.Type.SpecialType);
             if (amount > maximum || !SymbolEqualityComparer.Default.Equals(progress.Type, rank.Parameter.Type))
             { return Unknown("UnprovedRecursiveProgress"); }
             activations = progress.OperatorKind switch
@@ -74,7 +73,7 @@ internal sealed partial class ResourceBoundsAnalysis
             rankProof = new ResourceLoopRank(progress.OperatorKind == BinaryOperatorKind.Subtract
                 ? ResourceLoopKind.DecreasingSubtract : ResourceLoopKind.DecreasingDivide,
                 size.Expression, ResourceExpression.Zero, amount,
-                rank.Parameter.Type.SpecialType == SpecialType.System_Int32 ? 32 : 64, progress.IsChecked);
+                CounterIntegerWidth(rank.Parameter.Type.SpecialType), progress.IsChecked);
         }
         if (activations is null || rankProof is null)
         { return Unknown("UnprovedRecursiveProgress"); }

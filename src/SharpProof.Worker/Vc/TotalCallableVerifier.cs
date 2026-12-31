@@ -181,8 +181,7 @@ internal static class TotalCallableVerifier
             { PublishUnchecked(ordinal, false, WorkerClaimReason.UnsupportedExpression); }
             return;
         }
-        var deep = candidate.Ensures.Select(clause => IrTermAnalysis.GetDepth(clause.Value) > budgets.MaximumExpressionDepth ||
-            IrTermAnalysis.GetDepth(clause.Safe) > budgets.MaximumExpressionDepth).ToImmutableArray();
+        var deep = candidate.Ensures.Select(clause => ExceedsDepth(clause.Value, clause.Safe, budgets.MaximumExpressionDepth)).ToImmutableArray();
         if (deep.Any(value => value))
         {
             candidate = new(candidate.CallableId, candidate.Program, candidate.Parameters, candidate.Result,
@@ -254,7 +253,7 @@ internal static class TotalCallableVerifier
         }
     }
 
-    private static bool ExceedsDepth(IrTerm value, IrTerm safe, int maximumDepth)
+    internal static bool ExceedsDepth(IrTerm value, IrTerm safe, int maximumDepth)
     {
         return IrTermAnalysis.GetDepth(value) > maximumDepth || IrTermAnalysis.GetDepth(safe) > maximumDepth;
     }
