@@ -36,7 +36,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         var declaredHere = !method.DeclaringSyntaxReferences.IsEmpty;
         if (declaredHere
-                ? TypeInitializationFree?.Invoke(method.ContainingType) != true || HasNoPreconditions?.Invoke(method, _context) != true
+                ? (TypeInitializationFree?.Invoke(method.ContainingType) != true && Calls?.HasNoNestedFieldInitialization(method.ContainingType) != true) || HasNoPreconditions?.Invoke(method, _context) != true
                 : MetadataCallee?.Invoke(method) != null)
         { return null; }
         var lowered = LowerBodyValue(operation.Value, block, depth + 1);
