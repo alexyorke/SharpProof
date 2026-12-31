@@ -1091,7 +1091,7 @@ internal static class TypeInitialization
                         : InitializationEffect.Effectful;
                 }
                 if (syntax is not ConstructorDeclarationSyntax declaration ||
-                    declaration.Initializer is { } chained && (!chained.IsKind(SyntaxKind.BaseConstructorInitializer) ||
+                    declaration.Initializer is { } chained && (!CSharpOperationSemantics.HasBaseConstructorInitializer(declaration) ||
                         !sourceBase && chained.ArgumentList.Arguments.Count != 0) ||
                     Body(constructor) is not { } body)
                 { return InitializationEffect.Effectful; }
