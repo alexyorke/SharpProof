@@ -7,17 +7,19 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// Local-function groups whose captured forgettable-cell struct is changed
-// by a receiver instance call: the per-use Forgettable verdict the lambda
-// classifier admits. Every changing use of a written capture must classify
-// Scalar or Forgettable under that classifier (the pre-existing direct-write
-// shapes included); the owner tracks the cell and forgets it at callback
-// boundaries exactly as for a lambda body write. Ref/out source helpers
-// stay refused here (the shared helper shape requires anonymous-function
-// containment), as do mutating getters (their lambda twins are refused
-// today), mutable-reference-field structs, framework ref/out targets, and
-// type-parameter cells (no unread-reference channel on the method-group
-// path).
+// Local-function groups whose captured cell is changed by a receiver
+// instance call, a direct write, or a coalesce assignment: the per-use
+// Forgettable verdict the lambda classifier admits. Every changing use of
+// a written capture must classify Scalar or Forgettable under that
+// classifier (no storage-kind pre-gate: reference and type-parameter cells
+// written directly classify Forgettable in the classifier's fallback
+// branch and are forgotten by the owner scan, which treats local method
+// groups like lambdas); the owner tracks the cell and forgets it at
+// callback boundaries exactly as for a lambda body write. Ref/out source
+// helpers stay refused here (the shared helper shape requires
+// anonymous-function containment), as do mutating getters (their lambda
+// twins are refused today), mutable-reference-field structs, framework
+// ref/out targets, and string cells (Unread in the classifier itself).
 [TestFixture]
 public sealed class LocalFunctionGroupForgettableWriteLoweringTests
 {
@@ -44,7 +46,27 @@ public sealed class LocalFunctionGroupForgettableWriteLoweringTests
         Assert.That(lowered, Is.True, abstention + " [" + shape + "]");
     }
 
+    [TestCase("object o = new object(); int Inner() { o = new object(); return 1; } System.Func<int> f = Inner; sink(f); return o == null ? 0 : 1;", "reference direct write forgotten")]
+    public async Task ReferenceDirectWriteInLocalFunctionGroupLowers(string body, string shape)
+    {
+        var (lowered, forgotten, abstention) = await LowerAsync(body);
+
+        Assert.That(lowered, Is.True, abstention);
+        Assert.That(forgotten, Is.EquivalentTo(new[] { "o" }), shape);
+    }
+
+    [TestCase("object o = null; int Inner() { o ??= new object(); return 1; } System.Func<int> f = Inner; sink(f); return o == null ? 0 : 1;", "reference coalesce forgotten")]
+    [TestCase("int x = 0; object o = null; int Inner() { x++; o = new object(); return x; } System.Func<int> f = Inner; sink(f); return x + (o == null ? 0 : 1);", "mixed scalar and reference forgotten")]
+    public async Task ReferenceCoalesceAndMixedWritesInLocalFunctionGroupLower(string body, string shape)
+    {
+        var (lowered, forgotten, abstention) = await LowerAsync(body);
+
+        Assert.That(lowered, Is.True, abstention + " [" + shape + "]");
+        Assert.That(forgotten, Is.EquivalentTo(shape.StartsWith("mixed", StringComparison.Ordinal) ? new[] { "x", "o" } : new[] { "o" }), shape);
+    }
+
     [TestCase("Managed m = default; int Inner() { H.Bump(ref m); return m.Value; } System.Func<int> f = Inner; sink(f); return m.Value;", "ref helper")]
+    [TestCase("string s = \"a\"; int Inner() { s = \"b\"; return s.Length; } System.Func<int> f = Inner; sink(f); return s.Length;", "string direct write")]
     [TestCase("GetterStruct m = default; int Inner() => m.Count; System.Func<int> f = Inner; sink(f); return m.Count;", "mutating getter")]
     [TestCase("ManagedHolder m = default; int Inner() => m.Bump(); System.Func<int> f = Inner; sink(f); return m.Value;", "mutable reference field")]
     [TestCase("Managed m = default; int Inner() { int.TryParse(\"1\", out m.Value); return m.Value; } System.Func<int> f = Inner; sink(f); return m.Value;", "framework out")]
@@ -59,14 +81,16 @@ public sealed class LocalFunctionGroupForgettableWriteLoweringTests
     }
 
     [TestCase("int Inner() { cell = default; return 1; } System.Func<int> f = Inner; sink(f); return cell.Bump();", "type-parameter direct write")]
-    public async Task TypeParameterDirectWriteInLocalFunctionGroupStaysRefused(string body, string shape)
+    [TestCase("async System.Threading.Tasks.Task<int> Inner() { await System.Threading.Tasks.Task.Yield(); cell = default; return 1; } System.Func<System.Threading.Tasks.Task<int>> f = Inner; System.GC.KeepAlive(f); return cell.Bump();", "type-parameter direct write after await")]
+    public async Task TypeParameterDirectWriteInLocalFunctionGroupLowers(string body, string shape)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(shape);
 
-        var (lowered, _, abstention) = await LowerGenericAsync(body);
+        var (lowered, forgotten, abstention) = await LowerGenericAsync(body);
 
-        Assert.That(lowered, Is.False, abstention + " [" + shape + "]");
+        Assert.That(lowered, Is.True, abstention + " [" + shape + "]");
+        Assert.That(forgotten, Is.EquivalentTo(new[] { "cell" }), shape);
     }
 
     private static Task<(bool Lowered, string[] Forgotten, string Abstention)> LowerAsync(string body)
