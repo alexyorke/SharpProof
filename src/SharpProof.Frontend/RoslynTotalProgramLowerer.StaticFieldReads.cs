@@ -135,17 +135,15 @@ internal sealed partial class RoslynTotalProgramLowerer
                 { _expressions.PlanFieldInitialization(member, observations, entry); }
                 else if (read is IInvocationOperation
                     {
-                        TargetMethod: { IsStatic: false, ContainingType: { TypeKind: TypeKind.Struct, IsRefLikeType: false } owner },
-                        Instance: IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
-                            ILocalReferenceOperation { Local.RefKind: RefKind.None }
-                    } structCall && IsDeferredEstablishingCall(structCall))
+                        TargetMethod: { IsStatic: false, ContainingType: { TypeKind: TypeKind.Struct, IsRefLikeType: false } owner }
+                    } structCall && IsPlainEntryReceiver(structCall.Instance) && IsDeferredEstablishingCall(structCall))
                 { _expressions.PlanDeferredInitialization(structCall, owner, observations, entry); }
                 else if (read is IInvocationOperation { TargetMethod: { } targetMethod } establishingCall &&
                     // A beforefieldinit initializer may run before a heap-field
                     // observation, so only array-element observations of entry
                     // inputs may precede the deferred initializer here.
                     observations.All(static observation => observation is IArrayElementReferenceOperation) &&
-                    establishingCall.Parent is ISimpleAssignmentOperation { IsRef: false, Target: IDiscardOperation } &&
+                    IsAssignedToDiscard(establishingCall) &&
                     IsDeferredEstablishingCall(establishingCall))
                 { _expressions.PlanDeferredInitialization(establishingCall, targetMethod.ContainingType, observations, entry); }
             }
@@ -158,9 +156,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     // whose body reads the owner's static storage.
     private bool IsDeferredEstablishingCall(IInvocationOperation call)
     {
-        return (call.Instance == null ||
-                call.Instance is IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
-                    ILocalReferenceOperation { Local.RefKind: RefKind.None }) &&
+        return (call.Instance == null || IsPlainEntryReceiver(call.Instance)) &&
             _emission?.IsInvocationElided(call) == false &&
             ReadsOwnStaticStorage(call);
     }
@@ -312,12 +308,12 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             IArrayElementReferenceOperation element => IsEntryArrayElementRead(element),
             IFieldReferenceOperation field when CSharpOperationSemantics.IsSupportedFieldRead(field.Field) =>
-                field.Instance == null || IsEntryInput(field.Instance),
+                IsNullOrEntryInput(field.Instance),
             IPropertyReferenceOperation { Property.IsStatic: true, Property.GetMethod: { } getter, Arguments.IsEmpty: true } =>
                 getter.DeclaringSyntaxReferences.IsEmpty && getter.RefKind == RefKind.None,
             IPropertyReferenceOperation { Property.IsStatic: false, Property.RefKind: RefKind.None, Property.GetMethod: not null } property =>
                 property.Instance != null && IsEntryInput(property.Instance) &&
-                property.Arguments.All(static argument => argument.Parameter?.RefKind == RefKind.None && IsEntryInput(argument.Value)),
+                property.Arguments.All(static argument => IsByValueArgument(argument) && IsEntryInput(argument.Value)),
             IInvocationOperation invocation => IsObservationInvocation(invocation),
             _ => false
         };
@@ -333,20 +329,17 @@ internal sealed partial class RoslynTotalProgramLowerer
         // planned by the deferred struct-call path below, not as an observation.
         if (invocation is
             {
-                TargetMethod: { IsStatic: false, ContainingType: { TypeKind: TypeKind.Struct, IsRefLikeType: false } },
-                Instance: IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
-                    ILocalReferenceOperation { Local.RefKind: RefKind.None }
-            } && ReadsOwnStaticStorage(invocation))
+                TargetMethod: { IsStatic: false, ContainingType: { TypeKind: TypeKind.Struct, IsRefLikeType: false } }
+            } && IsPlainEntryReceiver(invocation.Instance) && ReadsOwnStaticStorage(invocation))
         { return false; }
         // A discarded establishing call that reads its owner's own storage
         // is planned by the deferred establishing-call path, not consumed here.
-        if (invocation.Parent is ISimpleAssignmentOperation { IsRef: false, Target: IDiscardOperation } &&
-            ReadsOwnStaticStorage(invocation))
+        if (IsAssignedToDiscard(invocation) && ReadsOwnStaticStorage(invocation))
         { return false; }
         return invocation.TargetMethod is { MethodKind: MethodKind.Ordinary, IsAsync: false, RefKind: RefKind.None } &&
             _emission?.IsInvocationElided(invocation) == false &&
-            (invocation.Instance == null || IsEntryInput(invocation.Instance)) &&
-            invocation.Arguments.All(argument => argument.Parameter?.RefKind == RefKind.None &&
+            IsNullOrEntryInput(invocation.Instance) &&
+            invocation.Arguments.All(argument => IsByValueArgument(argument) &&
                 (IsEntryInput(argument.Value) || SingleObservation(UnwrapConversion(argument.Value))));
     }
 
@@ -355,11 +348,35 @@ internal sealed partial class RoslynTotalProgramLowerer
         return _context.Compilation is { } compilation && ReadsStaticStorage(invocation, compilation);
     }
 
+    // A direct parameter or local reference passed by value: the receiver
+    // is already held by the caller, with no conversion or member access
+    // in between (unlike IsEntryInput, which also admits those).
+    private static bool IsPlainEntryReceiver(IOperation? instance)
+    {
+        return instance is IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
+            ILocalReferenceOperation { Local.RefKind: RefKind.None };
+    }
+
+    private static bool IsAssignedToDiscard(IInvocationOperation call)
+    {
+        return call.Parent is ISimpleAssignmentOperation { IsRef: false, Target: IDiscardOperation };
+    }
+
+    private static bool IsNullOrEntryInput(IOperation? instance)
+    {
+        return instance == null || IsEntryInput(instance);
+    }
+
+    private static bool IsByValueArgument(IArgumentOperation argument)
+    {
+        return argument.Parameter?.RefKind == RefKind.None;
+    }
+
     // A plain value argument: no ref/out/in passing and no conversion, so
     // evaluating it cannot hide an initializer-triggering operation.
     private static bool IsPlainIdentityArgument(IArgumentOperation argument)
     {
-        return argument.Parameter?.RefKind == RefKind.None && argument.InConversion.IsIdentity;
+        return IsByValueArgument(argument) && argument.InConversion.IsIdentity;
     }
 
     private static IOperation UnwrapConversion(IOperation operation)
