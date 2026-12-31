@@ -618,14 +618,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     OperatorKind: UnaryOperatorKind.Plus or UnaryOperatorKind.Minus or UnaryOperatorKind.Not or UnaryOperatorKind.BitwiseNegation,
                     OperatorMethod: null, IsLifted: false, Type.TypeKind: TypeKind.Dynamic, Operand.Type.TypeKind: TypeKind.Dynamic
                 } dynamicUnary)
-            { return DynamicBinding(operation, null, [dynamicUnary.Operand], null, block, depth, "dynamic-unary"); }
+            { return DynamicBinding(operation, null, [dynamicUnary.Operand], null, block, depth, DynamicUnaryBoundary); }
             // Only eager operators evaluate both operands before the binder runs.
             if (operation is IBinaryOperation
                 {
                     OperatorMethod: null, Type.TypeKind: TypeKind.Dynamic, IsLifted: false,
                     OperatorKind: not (BinaryOperatorKind.None or BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr)
                 } dynamicBinary)
-            { return DynamicBinding(operation, null, [dynamicBinary.LeftOperand, dynamicBinary.RightOperand], null, block, depth, "dynamic-binary"); }
+            { return DynamicBinding(operation, null, [dynamicBinary.LeftOperand, dynamicBinary.RightOperand], null, block, depth, DynamicBinaryBoundary); }
             if (operation is IDynamicObjectCreationOperation construction)
             { return LowerDynamicConstruction(construction, block, depth); }
             if (operation is IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation or
@@ -636,7 +636,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     OperatorKind: UnaryOperatorKind.True or UnaryOperatorKind.False, OperatorMethod: null,
                     Operand.Type.TypeKind: TypeKind.Dynamic, Type.SpecialType: SpecialType.System_Boolean
                 } truth)
-            { return DynamicBinding(truth, null, [truth.Operand], null, block, depth, "dynamic-truth", truth.Type, pinArguments: false); }
+            { return DynamicBinding(truth, null, [truth.Operand], null, block, depth, DynamicTruthBoundary, truth.Type, pinArguments: false); }
         }
         if (depth < 256 && AllowOpaqueCalls && operation is IConversionOperation
             {
@@ -646,7 +646,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(conversion).IsDynamic)
         {
             // The runtime binder may invoke user code, even for a cast to a primitive.
-            return DynamicBinding(conversion, null, [conversion.Operand], null, block, depth, "dynamic-conversion", target, pinArguments: false);
+            return DynamicBinding(conversion, null, [conversion.Operand], null, block, depth, DynamicConversionBoundary, target, pinArguments: false);
         }
         if (depth < 256 && operation is IConversionOperation
             {
@@ -3279,9 +3279,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     // Shared backing-field admission for auto-property increment and
     // compound mutations dispatched to FieldMutation: an auto getter, a
-    // mutable backing field, and any receiver instance for class
-    // containers (the usual implicit/parameter/local receivers for
-    // struct containers). Lifted increments pass simpleAssignment
+    // mutable backing field, and any receiver instance for reference-type
+    // containers. The reference-type formulation replaces the former
+    // `TypeKind != TypeKind.Struct` check: SetterField admits an instance
+    // backing field only for a reference-type containing type (pinned
+    // CSharpOperationSemantics.Fields.cs SetterField guard, Roslyn 4.14),
+    // so the two formulations agree on every reachable backing, and a
+    // static backing takes IsMutableField's static arm, where
+    // allowAnyInstance is unused. Lifted increments pass simpleAssignment
     // through IsMutableField exactly as the field increment dispatch does.
     private IFieldSymbol? BackingPropertyMutationField(IPropertyReferenceOperation target, bool liftedIncrement = false)
     {
@@ -3289,7 +3294,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             IsMutableField(backing, target.Instance,
                 allowUnknownInitializer: HasNoPropertyAttributes(target.Property),
                 liftedIncrement: liftedIncrement, access: target,
-                allowAnyInstance: backing.ContainingType.TypeKind != TypeKind.Struct)
+                allowAnyInstance: backing.ContainingType.IsReferenceType)
             ? backing : null;
     }
 
@@ -3305,9 +3310,18 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     (IsInitializedStaticWrite(field) ||
                         allowUnknownInitializer && (MayWriteUnknownInitializedStatic(field) || MayWriteLeadingStatic(access, field))));
         }
+        // The any-instance conjunct uses the general reference-type rule
+        // rather than enumerating the struct exclusion: this arm is only
+        // evaluated after the write conjunct above, which for an instance
+        // field already requires a reference-type containing type (pinned
+        // CSharpOperationSemantics.Fields.cs IsSupportedFieldWrite
+        // instance arm, Roslyn 4.14), and a struct containing type is
+        // never a reference type, so the two formulations agree on every
+        // evaluation that reaches this conjunct. Struct places therefore
+        // keep falling through to the modeled-struct place arms.
         return CSharpOperationSemantics.IsSupportedFieldRead(field) &&
             CSharpOperationSemantics.IsSupportedFieldWrite(field, _context.Target.ContainingAssembly, simpleAssignment: liftedIncrement) &&
-            (allowAnyInstance ? field.ContainingType.TypeKind != TypeKind.Struct :
+            (allowAnyInstance ? field.ContainingType.IsReferenceType :
                 IsImplicitThis(instance) || instance is IParameterReferenceOperation or ILocalReferenceOperation ||
                 liftedIncrement && instance is IPropertyReferenceOperation { Type.IsReferenceType: true });
     }
