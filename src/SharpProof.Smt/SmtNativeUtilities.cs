@@ -75,11 +75,16 @@ internal static class SmtNativeUtilities
         internal ulong Bits => number is null ? literalBits : number.UInt64;
     }
 
+    internal static bool IsSupportedBitVectorWidth(int width)
+    {
+        return width is 8 or 16 or 32 or 64;
+    }
+
     internal static NativeIntegerNumeral? ReadBitVectorNumeral(BitVecNum number)
     {
         number = RepositoryParameterGuard.NotNull(number, nameof(number));
         using var sort = number.Sort;
-        return sort is BitVecSort bitVector && bitVector.Size is 8 or 16 or 32 or 64
+        return sort is BitVecSort bitVector && IsSupportedBitVectorWidth((int)bitVector.Size)
             ? new NativeIntegerNumeral(number, (int)bitVector.Size, 0) : null;
     }
 
