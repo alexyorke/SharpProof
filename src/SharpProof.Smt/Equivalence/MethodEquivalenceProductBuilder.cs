@@ -694,7 +694,7 @@ internal sealed class MethodEquivalenceProductBuilder
                 mapped = _productFactory.BooleanType;
                 return true;
 
-            case IrTypeKind.Integer when info.Width is 8 or 16 or 32 or 64:
+            case IrTypeKind.Integer when SmtNativeUtilities.IsSupportedBitVectorWidth(info.Width):
                 mapped = _productFactory.GetOrCreateIntegerType(info.Width, info.Signed);
                 return true;
 

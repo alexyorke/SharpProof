@@ -28,7 +28,7 @@ internal sealed partial class BvEncoder
         foreach (var variable in query.ModelVariables)
         {
             meter.Consume();
-            if (factory.GetTypeInfo(factory.GetVariableInfo(variable).Type).Kind is IrTypeKind.String or IrTypeKind.Sequence)
+            if (IsStringOrSequence(factory.GetTypeInfo(factory.GetVariableInfo(variable).Type)))
             {
                 bounds.Add(owner.Own(context.MkBVULE((BitVecExpr)EncodeLength(GetVariable(variable, meter), meter),
                     owner.Own(context.MkBV(MaximumSmallReference, 32)))));
@@ -249,8 +249,8 @@ internal sealed partial class BvEncoder
         var first = factory.GetTypeInfo(left).ElementType ?? throw new UnsupportedIrEncodingException();
         var second = factory.GetTypeInfo(right).ElementType ?? throw new UnsupportedIrEncodingException();
         return first != second &&
-            factory.GetTypeInfo(first).Kind is IrTypeKind.Boolean or IrTypeKind.Integer or IrTypeKind.String &&
-            factory.GetTypeInfo(second).Kind is IrTypeKind.Boolean or IrTypeKind.Integer or IrTypeKind.String;
+            IsBooleanIntegerOrString(factory.GetTypeInfo(first)) &&
+            IsBooleanIntegerOrString(factory.GetTypeInfo(second));
     }
 
     private void AddDistinctReferenceFact(Expr left, Expr right)
@@ -260,6 +260,16 @@ internal sealed partial class BvEncoder
 
     private Sort ReferenceSort => _referenceSort ??= context.MkUninterpretedSort("Ref");
     private Expr NullReference => _nullReference ??= owner.Own(context.MkConst("nullRef", ReferenceSort));
+
+    private static bool IsBooleanIntegerOrString(IrTypeInfo type)
+    {
+        return type.Kind is IrTypeKind.Boolean or IrTypeKind.Integer or IrTypeKind.String;
+    }
+
+    private static bool IsStringOrSequence(IrTypeInfo type)
+    {
+        return type.Kind is IrTypeKind.String or IrTypeKind.Sequence;
+    }
 
     private static bool IsReference(IrTypeInfo type)
     {
@@ -486,7 +496,7 @@ internal sealed partial class BvEncoder
             }
             if (info.Kind == IrTypeKind.Reference && type != factory.ObjectType &&
                 certifiedTypes.TryGetValue(token, out var runtimeType) &&
-                factory.GetTypeInfo(runtimeType).Kind is IrTypeKind.String or IrTypeKind.Sequence &&
+                IsStringOrSequence(factory.GetTypeInfo(runtimeType)) &&
                 !(factory.TryGetRuntimeConversion(runtimeType, type, out var converts) && converts))
             { token = "nominal:" + token; }
             if (factory.IsClosedSealedReferenceType(type))
@@ -544,12 +554,13 @@ internal sealed partial class BvEncoder
                 using var length = model.Evaluate(EncodeLength(evaluated, meter), true);
                 var count = SmtNativeUtilities.ReadNonnegativeInt32(length)!.Value;
                 meter.Consume(count + 1L);
-                var distinctEmpty = info.Kind == IrTypeKind.String && count == 0 &&
+                var isString = info.Kind == IrTypeKind.String;
+                var distinctEmpty = isString && count == 0 &&
                     emptyStringToken != null && emptyStringToken != token;
-                if (info.Kind == IrTypeKind.String && count == 0 && !distinctEmpty)
+                if (isString && count == 0 && !distinctEmpty)
                 { emptyStringToken = token; }
-                var text = info.Kind == IrTypeKind.String ? DecodeText(evaluated, model, meter) : null;
-                value = info.Kind == IrTypeKind.String
+                var text = isString ? DecodeText(evaluated, model, meter) : null;
+                value = isString
                     ? factory.CreateStringValue(distinctEmpty ? DistinctEmptyString()
                         : text?.Length == count ? text : new string('\0', count))
                     : DecodeArrayWitness(type, count, token, observations);
@@ -558,7 +569,7 @@ internal sealed partial class BvEncoder
                     IrArrayStorage.CompatibleIntegerViews(factory, array.Type, type))
                 { value = IrValue.WithSequenceIdentity(value, array); }
                 if (!shared.ContainsKey(token))
-                { shared.Add(token, info.Kind == IrTypeKind.String ? value.String : value); }
+                { shared.Add(token, isString ? value.String : value); }
             }
             aliases[(type, token)] = value;
             return value;
