@@ -159,6 +159,18 @@ internal static partial class CSharpOperationSemantics
             s_modeledStructs.GetValue(named, static asked => new(IsModeledStruct(asked, 0))).Value;
     }
 
+    // A field read through an opaque member does not need the containing
+    // struct modeled whole: the receiver passes through opaquely and only
+    // the named field is projected (independent storage is checked per
+    // field by callers). Superset of IsModeledStruct. Ref-like structs
+    // stay excluded (no object cast); metadata structs keep the framework
+    // guards.
+    internal static bool IsReadableStructStorage(ITypeSymbol? type)
+    {
+        return type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false } named &&
+            !named.DeclaringSyntaxReferences.IsEmpty;
+    }
+
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<INamedTypeSymbol, System.Runtime.CompilerServices.StrongBox<bool>>
         s_modeledStructs = new();
 
@@ -256,7 +268,7 @@ internal static partial class CSharpOperationSemantics
         return HasIndependentFieldStorage(field) && !field.IsVolatile && !field.HasConstantValue &&
             (IsValueDomain(field.Type) || IsNestedVectorField(field) || field.IsStatic && IsNestedVector(field.Type)) &&
             (field.IsStatic ? HasNoStaticConstructors(field)
-                : field.ContainingType.IsReferenceType || IsModeledStruct(field.ContainingType));
+                : field.ContainingType.IsReferenceType || IsReadableStructStorage(field.ContainingType));
     }
 
     internal static bool IsStaticFieldReadAfterInitialization(IFieldSymbol field)
@@ -346,7 +358,7 @@ internal static partial class CSharpOperationSemantics
         return !property.IsIndexer && !property.IsVirtual && !property.IsOverride && !property.IsAbstract;
     }
 
-    // GetterField additionally admits a modeled-struct instance.
+    // GetterField additionally admits a readable source-struct instance.
     private static bool IsStaticOrReferenceTypeProperty(IPropertySymbol property)
     { return property.IsStatic || property.ContainingType.IsReferenceType; }
 
@@ -377,7 +389,7 @@ internal static partial class CSharpOperationSemantics
         admits ??= IsSupportedFieldRead;
         if ((nonVirtual ? property.IsIndexer || property.IsAbstract : !IsPlainProperty(property)) ||
             property.GetMethod is not { } getter || HasSynchronizedEntry(getter) ||
-            !IsStaticOrReferenceTypeProperty(property) && !IsModeledStruct(property.ContainingType))
+            !IsStaticOrReferenceTypeProperty(property) && !IsReadableStructStorage(property.ContainingType))
         { return null; }
         return ReturnedField(property, getter, BackingField(property), admits);
     }
