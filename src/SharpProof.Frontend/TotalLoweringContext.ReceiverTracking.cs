@@ -322,11 +322,7 @@ internal sealed partial class TotalLoweringContext
                 { Exclude(reference); }
             }
             else if (operation is IAssignmentOperation assignment && Symbol(assignment.Target) is { } target)
-            {
-                if (!definitions.TryGetValue(target, out var values))
-                { definitions.Add(target, values = ImmutableArray.CreateBuilder<IOperation>()); definitionOrder.Add(target); }
-                values.Add(assignment.Value);
-            }
+            { AddDefinition(target, assignment.Value); }
             if (excludeRefDeclarators &&
                 operation is IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None, Initializer: { } initializer })
             { Exclude(initializer.Value); }
@@ -344,17 +340,9 @@ internal sealed partial class TotalLoweringContext
         foreach (var operation in facts.Flow)
         {
             if (operation is ISimpleAssignmentOperation assignment && Symbol(assignment.Target) is { } target)
-            {
-                if (!definitions.TryGetValue(target, out var values))
-                { definitions.Add(target, values = ImmutableArray.CreateBuilder<IOperation>()); definitionOrder.Add(target); }
-                values.Add(assignment.Value);
-            }
+            { AddDefinition(target, assignment.Value); }
             if (operation is IFlowCaptureOperation capture)
-            {
-                if (!captures.TryGetValue(capture.Id, out var values))
-                { captures.Add(capture.Id, values = ImmutableArray.CreateBuilder<IOperation>()); captureOrder.Add(capture.Id); }
-                values.Add(capture.Value);
-            }
+            { AddCapture(capture.Id, capture.Value); }
         }
         return inventory;
 
