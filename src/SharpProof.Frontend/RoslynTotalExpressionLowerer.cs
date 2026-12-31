@@ -1720,7 +1720,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             IArgumentOperation { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None } argument =>
                 ReferenceEquals(argument.Value, current),
             IReturnOperation returned => ReferenceEquals(returned.ReturnedValue, current) &&
-                !_context.Target.ReturnsByRef && !_context.Target.ReturnsByRefReadonly,
+                !ReturnsByRefOrReadonly(_context.Target),
             IBinaryOperation or IUnaryOperation or IConversionOperation or IIsNullOperation or
                 IIsTypeOperation or IIsPatternOperation or IDiscardOperation => true,
             IConditionalOperation { IsRef: false } => true,
@@ -1740,10 +1740,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return null; }
         var dispatched = method.IsVirtual || method.IsAbstract || method.IsOverride || method.ContainingType.TypeKind == TypeKind.Interface;
         var unknownCall = dispatched || sourceAccessor || IsSynthesizedRecordCall(method);
-        var copiedRefReturn = assigned == null && (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
+        var returnsByRef = ReturnsByRefOrReadonly(method);
+        var copiedRefReturn = assigned == null && returnsByRef &&
             method.ContainingType.TypeKind is TypeKind.Class or TypeKind.Interface &&
             !method.ReturnType.IsRefLikeType && IsValueCopyUse(operation);
-        var byRefPropertyRead = (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
+        var byRefPropertyRead = returnsByRef &&
             assigned == null && method.DeclaringSyntaxReferences.IsEmpty &&
             operation is IPropertyReferenceOperation propertyReference &&
             SymbolEqualityComparer.Default.Equals(propertyReference.Property.GetMethod, method) &&
@@ -1753,11 +1754,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             method.MethodKind == MethodKind.Constructor &&
                 SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _context.Target.ContainingAssembly) ||
             IsSharpProofApi(method.ContainingNamespace) ||
-            !allowReferenceReturn && !copiedRefReturn && !byRefPropertyRead && (method.ReturnsByRef || method.ReturnsByRefReadonly) || method.IsStatic != (instance == null) ||
+            !allowReferenceReturn && !copiedRefReturn && !byRefPropertyRead && returnsByRef || method.IsStatic != (instance == null) ||
             instance != null && !CSharpOperationSemantics.IsValueDomain(instance.Type) &&
                 !(instance.Type is IArrayTypeSymbol { IsSZArray: false } && CSharpOperationSemantics.IsAdmittedArray(instance.Type)) ||
             !method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomainOrDynamic(method.ReturnType) &&
-                !(allowReferenceReturn && (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
+                !(allowReferenceReturn && returnsByRef &&
                     CSharpOperationSemantics.IsAdmittedArray(method.ReturnType)) &&
                 !(operation is IInvocationOperation or IPropertyReferenceOperation && _context.SupportsArray(operation)) ||
             assigned != null && !CSharpOperationSemantics.IsValueDomainOrDynamic(assigned.Type) &&
@@ -2149,7 +2150,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (!AllowOpaqueCalls ||
             method.MethodKind != MethodKind.UserDefinedOperator || !method.IsStatic || method.IsAbstract || method.IsVirtual ||
             !method.DeclaringSyntaxReferences.IsEmpty || IsSharpProofApi(method.ContainingNamespace) ||
-            method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Length != 2 ||
+            ReturnsByRefOrReadonly(method) || method.Parameters.Length != 2 ||
             method.Parameters.Any(parameter => parameter.Type.IsRefLikeType || !CSharpOperationSemantics.IsValueDomain(parameter.Type)) ||
             method.ReturnType.IsRefLikeType || !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
             !TryMetadataReadOnlyExposure(left, method.Parameters[0], out var leftExposure) ||
@@ -2184,7 +2185,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (!AllowOpaqueCalls || operation.IsLifted ||
             method.MethodKind != MethodKind.UserDefinedOperator || !method.IsStatic || method.IsAbstract || method.IsVirtual ||
             !method.DeclaringSyntaxReferences.IsEmpty || IsSharpProofApi(method.ContainingNamespace) ||
-            method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Length != 1 ||
+            ReturnsByRefOrReadonly(method) || method.Parameters.Length != 1 ||
             method.Parameters[0].Type is not { IsRefLikeType: false } parameterType ||
             method.ReturnType.IsRefLikeType ||
             operation.Operand.Type is not { IsRefLikeType: false } operandType ||
@@ -2216,7 +2217,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (!AllowOpaqueCalls ||
             method.MethodKind != MethodKind.Conversion || !method.IsStatic || method.IsAbstract || method.IsVirtual ||
             !method.DeclaringSyntaxReferences.IsEmpty || IsSharpProofApi(method.ContainingNamespace) ||
-            method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Length != 1 ||
+            ReturnsByRefOrReadonly(method) || method.Parameters.Length != 1 ||
             method.Parameters[0] is not { Type: { IsRefLikeType: false } parameterType } parameter ||
             method.ReturnType.IsRefLikeType ||
             operation.Operand.Type is not { IsRefLikeType: false } operandType ||
@@ -3979,7 +3980,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             operation.InConversion is { Exists: true, IsIdentity: false } ||
             operation.OutConversion is { Exists: true, IsIdentity: false } ||
             method.MethodKind != MethodKind.UserDefinedOperator || !method.IsStatic || method.IsAbstract || method.IsVirtual ||
-            method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Length != 2 ||
+            ReturnsByRefOrReadonly(method) || method.Parameters.Length != 2 ||
             method.Parameters.Any(static parameter => parameter.RefKind is not (RefKind.None or RefKind.In)) ||
             !SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, operation.Target.Type) ||
             !SymbolEqualityComparer.Default.Equals(method.Parameters[1].Type, operation.Value.Type) ||
