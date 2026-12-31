@@ -59,6 +59,53 @@ public sealed class RuntimeTypeIdentityTests
         Assert.That(CompilerIdentityBridge.InternType(factory, left), Is.Not.EqualTo(CompilerIdentityBridge.InternType(factory, right)));
     }
 
+    [TestCase("delegate*<int>", "delegate*<int>", true)]
+    [TestCase("delegate*<int>", "delegate*<long>", false)]
+    [TestCase("delegate*<int, string>", "delegate*<int, string>", true)]
+    [TestCase("delegate*<int*, int>", "delegate*<int*, int>", true)]
+    [TestCase("delegate*<in int, int>", "delegate*<int, int>", false)]
+    [TestCase("delegate* unmanaged[Cdecl]<int, int>", "delegate* unmanaged[Cdecl]<int, int>", true)]
+    [TestCase("delegate* unmanaged[Cdecl, SuppressGCTransition]<int, int>", "delegate* unmanaged[SuppressGCTransition, Cdecl]<int, int>", true)]
+    [TestCase("delegate*<int>", "int*", false)]
+    public async Task FunctionPointerRuntimeTypesCompareBySignatureAcrossCompilations(string first, string second, bool same)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+
+        var left = await FieldTypeAcrossCompilationAsync(first);
+        var right = await FieldTypeAcrossCompilationAsync(second);
+        var factory = new IrFactory();
+
+        Assert.That(CompilerIdentityBridge.SameRuntimeType(left, right), Is.EqualTo(same), first + " vs " + second);
+        Assert.That(CompilerIdentityBridge.InternType(factory, right) == CompilerIdentityBridge.InternType(factory, left), Is.EqualTo(same));
+    }
+
+    private static async Task<ITypeSymbol> FieldTypeAcrossCompilationAsync(string typeSpelling)
+    {
+        ArgumentNullException.ThrowIfNull(typeSpelling);
+
+        var tree = CSharpSyntaxTree.ParseText(
+            "public unsafe class Subject { public " + typeSpelling + " Field; }",
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        var compilation = CSharpCompilation.Create(
+            "RuntimeIdentityFunctionPointer",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var field = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<FieldDeclarationSyntax>()
+            .Single()
+            .Declaration
+            .Variables
+            .Single();
+        var model = compilation.GetSemanticModel(tree);
+        return ((IFieldSymbol)model.GetDeclaredSymbol(field, TestContext.CurrentContext.CancellationToken)!).Type;
+    }
+
     [Test]
     public async Task RuntimeIdentityComparerRetainsItsDefensiveNullableContract()
     {

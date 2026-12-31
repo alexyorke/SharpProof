@@ -77,6 +77,11 @@ public sealed class PointerSignatureLoweringTests
     [TestCase("public static int*[] Target(int n) => n >= 0 ? new int*[n] : new int*[] { null };")]
     [TestCase("public static int* Target(int*[] items, int index) => items != null && index >= 0 && index < items.Length ? items[index] : null;")]
     [TestCase("public static void Target(int*[] items, int* value) { if (items != null && items.Length > 0) items[0] = value; }")]
+    [TestCase("public static void Target(int* value) { *value = 1; }")]
+    [TestCase("public static void Target(int* value, int index) { value[index] = 1; }")]
+    [TestCase("public static void Target(UnmanagedPair* value) { value->Left = 1; }")]
+    [TestCase("public static int Target(delegate*<int> callback) => callback();")]
+    [TestCase("public static int Target(delegate* unmanaged[Cdecl]<int, int> callback, int x) => callback(x);")]
     public async Task PointerAndFunctionPointerSignaturesLowerExactly(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -239,13 +244,8 @@ public sealed class PointerSignatureLoweringTests
         await Task.CompletedTask;
     }
 
-    [TestCase("public static void Target(int* value) { *value = 1; }")]
-    [TestCase("public static void Target(int* value, int index) { value[index] = 1; }")]
-    [TestCase("public static void Target(UnmanagedPair* value) { value->Left = 1; }")]
     [TestCase("public static int* Target(int value) => &value;")]
     [TestCase("public static delegate*<int> Target() => &Sample; private static int Sample() => 0;")]
-    [TestCase("public static int Target(delegate*<int> callback) => callback();")]
-    [TestCase("public static int Target(delegate* unmanaged[Cdecl]<int, int> callback, int x) => callback(x);")]
     [TestCase("public static int* Target(int* value) => value + 1;")]
     [TestCase("public static int* Target(int* value) => value - 1;")]
     [TestCase("public static long Target(int* a, int* b) => a - b;")]

@@ -855,7 +855,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             ArrayCollectionBody(arrayCompound, operation, null, block, depth) is { } arrayCompounded)
         { return arrayCompounded; }
         if (depth < 256 && operation is ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation &&
-            StructMutation(operation, block, depth) is { } structMutated)
+            (PointerWriteStore(operation, block, depth) ?? StructMutation(operation, block, depth)) is { } structMutated)
         { return structMutated; }
         if (depth < 256 && UnmodeledStructConstructorStore(operation, block, depth) is { } unmodeledConstructed)
         { return unmodeledConstructed; }

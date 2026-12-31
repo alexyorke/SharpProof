@@ -2687,6 +2687,8 @@ public sealed partial class BlockerCensusTests
     [TestCase("public static void M(out delegate*<int> callback) { callback = null; }")]
     [TestCase("public static void* M(int* value) => value;")]
     [TestCase("public static bool M(int* a, byte* b) => a == b;")]
+    [TestCase("public static int M(int* value) => *value;")]
+    [TestCase("public static int M(delegate*<int> callback) => callback();")]
     public void PointerAndFunctionPointerSignaturesLowerExactly(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -2698,8 +2700,6 @@ public sealed partial class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
-    [TestCase("public static int M(int* value) => *value;")]
-    [TestCase("public static int M(delegate*<int> callback) => callback();")]
     [TestCase("public static int* M(int* value) => value + 1;")]
     public void UnsafePointerBodyOperationsStillFailClosedWithoutSignatureBlocking(string member)
     {

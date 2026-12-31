@@ -52,6 +52,18 @@ public sealed class PointerReadAndWorkBudgetTests
     [TestCase(
         "public static unsafe int M(int[] a, Point s) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; var v = (&s)->X; return a[0]; }"
     )]
+    [TestCase(
+        "public static unsafe int M(int[] a, int* p) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; *p = 2; return 1; }"
+    )]
+    [TestCase(
+        "public static unsafe int M(int* p, int i) { Contract.Ensures(Contract.Result<int>() == 1); p[i] = 3; return 1; }"
+    )]
+    [TestCase(
+        "public static unsafe int M(Point* p) { Contract.Ensures(Contract.Result<int>() == 1); p->X = 3; return 1; }"
+    )]
+    [TestCase(
+        "public static unsafe int M(Packet p, int i) { Contract.Ensures(Contract.Result<int>() == 1); p.Bytes[i] = 1; return 1; }"
+    )]
     public async Task SoundClaimsOnPointerAndFixedBufferReadsAreProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -72,6 +84,14 @@ public sealed class PointerReadAndWorkBudgetTests
     [TestCase("[DoesNotThrow] public static unsafe int M(nint addr, int i) => ((int*)addr)[i];")]
     [TestCase("[DoesNotThrow] public static unsafe void M(nint addr) { if (*(int*)addr != 0) throw new InvalidOperationException(); }")]
     [TestCase("[DoesNotThrow] public static unsafe void M(Packet p) { if (p.Bytes[0] != 0) throw new InvalidOperationException(); }")]
+    [TestCase("[EnforcePure] public static unsafe void M(int* p) { *p = 1; }")]
+    [TestCase("[DoesNotThrow] public static unsafe void M(int* p) { *p = 1; }")]
+    [TestCase(
+        "public static unsafe int M(int[] a, int* p) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; *p = 2; return a[0]; }"
+    )]
+    [TestCase(
+        "public static unsafe int M(int x) { Contract.Ensures(Contract.Result<int>() == 1); *&x = 2; return x; }"
+    )]
     public async Task UnsoundClaimsOnPointerAndUncheckedFixedBufferReadsAreNotProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

@@ -5,10 +5,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? LowerFunctionPointerInvocation(
         IFunctionPointerInvocationOperation invocation, IrBlockId block, int depth)
     {
-        if (!CSharpOperationSemantics.IsEnum(invocation.Type) ||
+        // Any function-pointer signature whose result is void or an admitted
+        // non-ref-like call type dispatches as an unknown call with all
+        // effects (the callee address is opaque, and managed/unmanaged
+        // conventions only govern the native transfer). Ref-returning
+        // signatures stay refused: a by-ref result aliases callee storage
+        // that the havoc result cannot represent.
+        if ((invocation.Type == null || invocation.Type.SpecialType != SpecialType.System_Void) &&
+            (invocation.Type == null || invocation.Type.IsRefLikeType || !IsAdmittedCallType(invocation.Type)) ||
             (invocation.Target?.Type as IFunctionPointerTypeSymbol)?.Signature is not { } signature ||
             signature.ReturnsByRef ||
-            signature.ReturnType is not { TypeKind: TypeKind.Enum } ||
             invocation.Syntax is not Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax syntax ||
             syntax.ArgumentList.Arguments.Count != invocation.Arguments.Length ||
             invocation.Arguments.Length != signature.Parameters.Length ||
@@ -49,7 +55,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             inputs.Add(Pin(argument.Value, value.Value, block));
         }
 
-        return EmitUnknownRuntimeCall(invocation, inputs.MoveToImmutable(), invocation.Type, block,
+        return EmitUnknownRuntimeCall(invocation, inputs.MoveToImmutable(),
+            signature.ReturnsVoid ? null : invocation.Type, block,
             "function-pointer-dispatch", outputs == null ? default : ToExposedOutputs(outputs));
     }
 }
