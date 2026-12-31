@@ -43,7 +43,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         model = Host.CompilationModelProvider.GetSemanticModel(compilation, expression.SyntaxTree);
         return model.GetOperation(expression, _cancellationToken) is IInvocationOperation call &&
             _emission?.IsElided(call) == false && call.Arguments.Any(argument =>
-                argument.Parameter?.RefKind == RefKind.None && argument.InConversion.IsIdentity &&
+                IsPlainIdentityArgument(argument) &&
                 argument.Value is IPropertyReferenceOperation { Property: var storage } &&
                 SymbolEqualityComparer.Default.Equals(storage.ContainingType, owner) && IsReadOnlyStorage(storage));
 
@@ -171,7 +171,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         foreach (var argument in creation.Arguments)
         {
-            if (argument.Parameter?.RefKind != RefKind.None || !argument.InConversion.IsIdentity)
+            if (!IsPlainIdentityArgument(argument))
             { return; }
             if (argument.Value is IPropertyReferenceOperation
                 {
@@ -214,7 +214,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             !SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly) ||
             !CSharpOperationSemantics.IsModeledStruct(type) || CSharpOperationSemantics.HasSynchronizedEntry(constructor) ||
             CSharpOperationSemantics.HasInstanceMemberInitializer(type, _cancellationToken) ||
-            creation.Arguments.Any(argument => argument.Parameter?.RefKind != RefKind.None || !argument.InConversion.IsIdentity ||
+            creation.Arguments.Any(argument => !IsPlainIdentityArgument(argument) ||
                 !IsValuePrefix(argument.Value, observations, depth + 1)))
         { return false; }
 
@@ -263,7 +263,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         IPropertyReferenceOperation? first = null;
         foreach (var argument in call.Arguments)
         {
-            if (argument.Parameter?.RefKind != RefKind.None || !argument.InConversion.IsIdentity)
+            if (!IsPlainIdentityArgument(argument))
             { return; }
             if (IsEntryInput(argument.Value))
             { continue; }
@@ -353,6 +353,13 @@ internal sealed partial class RoslynTotalProgramLowerer
     private bool ReadsOwnStaticStorage(IInvocationOperation invocation)
     {
         return _context.Compilation is { } compilation && ReadsStaticStorage(invocation, compilation);
+    }
+
+    // A plain value argument: no ref/out/in passing and no conversion, so
+    // evaluating it cannot hide an initializer-triggering operation.
+    private static bool IsPlainIdentityArgument(IArgumentOperation argument)
+    {
+        return argument.Parameter?.RefKind == RefKind.None && argument.InConversion.IsIdentity;
     }
 
     private static IOperation UnwrapConversion(IOperation operation)
