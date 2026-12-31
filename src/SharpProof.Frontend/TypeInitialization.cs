@@ -289,6 +289,30 @@ internal static class TypeInitialization
                 (property.SetMethod == null || !CSharpOperationSemantics.HasSynchronizedEntry(property.SetMethod));
         }
 
+        // The per-reference step shared by StaticInitializers and
+        // InstanceInitializers: partial syntax fails, a member without an
+        // initializer clause is skipped (rejected = false), and a member whose
+        // clause must not be consumed (rejectWithClause: unadmitted statics,
+        // instance events) fails without consulting the semantic model, as
+        // does a clause that does not bind to ISymbolInitializerOperation.
+        // Budget accounting (Spend per reference vs per member), Value
+        // classification, and effect accumulation stay with the callers.
+        private (bool Rejected, ISymbolInitializerOperation? Initializer) InitializerOperation(
+            SyntaxReference reference, bool rejectWithClause)
+        {
+            var syntax = reference.GetSyntax(cancellationToken);
+            if (InstanceInitializerClauses.IsPartialPropertyDeclaration(syntax))
+            { return (true, null); }
+            var clause = InstanceInitializerClauses.MemberInitializerClause(syntax);
+            if (clause == null)
+            { return (false, null); }
+            if (rejectWithClause)
+            { return (true, null); }
+            var initializer = Host.CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree)
+                .GetOperation(clause, cancellationToken) as ISymbolInitializerOperation;
+            return (initializer == null, initializer);
+        }
+
         private InitializationEffect StaticInitializers(ISymbol member, INamedTypeSymbol owner, bool admitted, bool mutable)
         {
             var effect = InitializationEffect.None;
@@ -296,17 +320,14 @@ internal static class TypeInitialization
             {
                 if (!Spend())
                 { return InitializationEffect.Effectful; }
-                var syntax = reference.GetSyntax(cancellationToken);
-                if (InstanceInitializerClauses.IsPartialPropertyDeclaration(syntax))
-                { return InitializationEffect.Effectful; }
-                var clause = InstanceInitializerClauses.MemberInitializerClause(syntax);
-                if (clause == null)
-                { continue; }
-                if (!admitted)
-                { return InitializationEffect.Effectful; }
-                var model = Host.CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree);
-                effect = Max(effect, model.GetOperation(clause, cancellationToken) is ISymbolInitializerOperation initializer
-                    ? Value(initializer.Value, owner, constructor: null) : InitializationEffect.Effectful);
+                var (rejected, initializer) = InitializerOperation(reference, !admitted);
+                if (initializer == null)
+                {
+                    if (rejected)
+                    { return InitializationEffect.Effectful; }
+                    continue;
+                }
+                effect = Max(effect, Value(initializer.Value, owner, constructor: null));
                 if (mutable)
                 { effect = Max(effect, InitializationEffect.FreshValues); }
                 if (effect == InitializationEffect.Effectful)
@@ -1146,15 +1167,13 @@ internal static class TypeInitialization
                 { continue; }
                 foreach (var reference in member.DeclaringSyntaxReferences)
                 {
-                    var syntax = reference.GetSyntax(cancellationToken);
-                    if (InstanceInitializerClauses.IsPartialPropertyDeclaration(syntax))
-                    { return InitializationEffect.Effectful; }
-                    var clause = InstanceInitializerClauses.MemberInitializerClause(syntax);
-                    if (clause == null)
-                    { continue; }
-                    if (member is IEventSymbol || Host.CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree)
-                        .GetOperation(clause, cancellationToken) is not ISymbolInitializerOperation initializer)
-                    { return InitializationEffect.Effectful; }
+                    var (rejected, initializer) = InitializerOperation(reference, member is IEventSymbol);
+                    if (initializer == null)
+                    {
+                        if (rejected)
+                        { return InitializationEffect.Effectful; }
+                        continue;
+                    }
                     var value = initializer.Value;
                     if (value is ICoalesceOperation { Value: IParameterReferenceOperation input, ValueConversion.IsIdentity: true } &&
                         SymbolEqualityComparer.Default.Equals(input.Parameter, nonNullParameter))
