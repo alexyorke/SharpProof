@@ -460,8 +460,8 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsFrameworkTaskFacade(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        return type is { Name: "Task", TypeKind: TypeKind.Class, ContainingAssembly.Name: "System.Threading.Tasks" } &&
-            IsFrameworkSymbol(type);
+        return type is { Name: "Task", TypeKind: TypeKind.Class, ContainingType: null, ContainingAssembly.Name: "System.Threading.Tasks" } &&
+            MetadataTypeName.IsNamespace(type.ContainingNamespace, "System.Threading.Tasks") && IsFrameworkSymbol(type);
     }
 
     internal static bool IsFrameworkAsyncVoidBuilder(INamedTypeSymbol type)
@@ -473,13 +473,8 @@ internal static partial class CSharpOperationSemantics
             Arity: 0,
             TypeKind: TypeKind.Struct,
             ContainingType: null,
-            ContainingAssembly.Name: "System.Threading.Tasks",
-            ContainingNamespace:
-            {
-                Name: "CompilerServices",
-                ContainingNamespace: { Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
-            }
-        } && IsFrameworkSymbol(type);
+            ContainingAssembly.Name: "System.Threading.Tasks"
+        } && MetadataTypeName.IsNamespace(type.ContainingNamespace, "System.Runtime.CompilerServices") && IsFrameworkSymbol(type);
     }
 
     internal static bool IsFrameworkSymbol(ISymbol symbol)
@@ -501,12 +496,7 @@ internal static partial class CSharpOperationSemantics
                 "System.Text.Encoding.Extensions" =>
                 identity.PublicKeyToken.SequenceEqual(MicrosoftToken),
             "System.Memory" or "System.Net.Mail" or "System.Text.Json" or "netstandard" => identity.PublicKeyToken.SequenceEqual(NetStandardToken),
-            "System.ValueTuple" when symbol is INamedTypeSymbol
-            {
-                Name: "ValueTuple",
-                ContainingType: null,
-                ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
-            } => identity.PublicKeyToken.SequenceEqual(NetStandardToken),
+            "System.ValueTuple" when symbol is INamedTypeSymbol tuple && IsValueTupleShape(tuple) => identity.PublicKeyToken.SequenceEqual(NetStandardToken),
             _ => false
         };
     }

@@ -20,25 +20,12 @@ internal static partial class CSharpOperationSemantics
             identity.PublicKeyToken.SequenceEqual(MicrosoftToken);
     }
 
-    internal static bool IsSystemCollectionsGenericNamespace(INamespaceSymbol? ns)
-    {
-        return ns is
-        {
-            Name: "Generic",
-            ContainingNamespace:
-            {
-                Name: "Collections",
-                ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
-            }
-        };
-    }
-
     internal static bool IsFrameworkGenericInterface(ITypeSymbol? type, string metadataName, int arity)
     {
         return type is INamedTypeSymbol { TypeKind: TypeKind.Interface } named &&
             named.Arity == arity &&
             named.MetadataName == metadataName &&
-            IsSystemCollectionsGenericNamespace(named.ContainingNamespace) &&
+            MetadataTypeName.IsNamespace(named.ContainingNamespace, "System.Collections.Generic") &&
             IsFrameworkAssembly(named.ContainingAssembly);
     }
 
