@@ -108,16 +108,8 @@ internal static partial class AnalyzerFeaturePipeline
             ContractSelectionFeatures.None;
         var rejectedCallableApi = rejectedCallableFeatures !=
             ContractSelectionFeatures.None;
-        if (rejectedCallableApi &&
-            session.TryMarkRejectedContractApiReported(method))
-        {
-            SharpProofControlAttributePolicy.ReportRejectedContractApi(
-                method.Name,
-                AnalyzerSyntaxHelpers.GetCallableDeclarationLocation(
-                    method,
-                    context.CancellationToken),
-                context.ReportDiagnostic);
-        }
+        ReportRejectedContractApiOnce(
+            rejectedCallableApi, method, session, context.ReportDiagnostic, context.CancellationToken);
         var selection = GetSelection(
             method, session, context.ReportDiagnostic, context.CancellationToken);
         if (IsConcreteSemicolonAccessor(method, context.CancellationToken) &&
@@ -407,16 +399,8 @@ internal static partial class AnalyzerFeaturePipeline
             method,
             session,
             context.ReportDiagnostic);
-        if (rejectedContractApi &&
-            session.TryMarkRejectedContractApiReported(method))
-        {
-            SharpProofControlAttributePolicy.ReportRejectedContractApi(
-                method.Name,
-                AnalyzerSyntaxHelpers.GetCallableDeclarationLocation(
-                    method,
-                    context.CancellationToken),
-                context.ReportDiagnostic);
-        }
+        ReportRejectedContractApiOnce(
+            rejectedContractApi, method, session, context.ReportDiagnostic, context.CancellationToken);
 
         if (!selection.Effects ||
             !session.TryBeginExecutableAnalysis(method))
@@ -649,16 +633,8 @@ internal static partial class AnalyzerFeaturePipeline
         CancellationToken cancellationToken)
     {
         var inventory = session.GetContractClauses(method);
-        if (inventory.HasRejectedContractApiUsage &&
-            session.TryMarkRejectedContractApiReported(method))
-        {
-            SharpProofControlAttributePolicy.ReportRejectedContractApi(
-                method.Name,
-                AnalyzerSyntaxHelpers.GetCallableDeclarationLocation(
-                    method,
-                    cancellationToken),
-                reportDiagnostic);
-        }
+        ReportRejectedContractApiOnce(
+            inventory.HasRejectedContractApiUsage, method, session, reportDiagnostic, cancellationToken);
         var intrinsicViolations =
             session.GetContractIntrinsicViolations(inventory);
         ReportInvalidIntrinsics(intrinsicViolations, session, reportDiagnostic);
@@ -749,7 +725,26 @@ internal static partial class AnalyzerFeaturePipeline
         report(AnalyzerDiagnosticCatalog.CreateSelectedAnalysisIncomplete(location, methodName, reason));
     }
 
-    private static bool IsAbstractOrExtern(IMethodSymbol method)
+    private static void ReportRejectedContractApiOnce(
+        bool rejected,
+        IMethodSymbol method,
+        AnalyzerSession session,
+        Action<Diagnostic> reportDiagnostic,
+        CancellationToken cancellationToken)
+    {
+        if (rejected &&
+            session.TryMarkRejectedContractApiReported(method))
+        {
+            SharpProofControlAttributePolicy.ReportRejectedContractApi(
+                method.Name,
+                AnalyzerSyntaxHelpers.GetCallableDeclarationLocation(
+                    method,
+                    cancellationToken),
+                reportDiagnostic);
+        }
+    }
+
+    internal static bool IsAbstractOrExtern(IMethodSymbol method)
     {
         return method.IsAbstract || method.IsExtern;
     }

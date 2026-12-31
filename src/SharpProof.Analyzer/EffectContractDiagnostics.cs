@@ -107,7 +107,7 @@ internal static class EffectContractDiagnostics
             session.Compilation is not CSharpCompilation compilation ||
             method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(cancellationToken) is not { } declaration)
         { return evaluations; }
-        if (method is { IsAbstract: true } or { IsExtern: true })
+        if (AnalyzerFeaturePipeline.IsAbstractOrExtern(method))
         {
             return [.. evaluations.Select(evaluation => IsUnproven(evaluation) &&
                 evaluation.Certainty == EffectEvaluationCertainty.TrustedCompleteBoundary

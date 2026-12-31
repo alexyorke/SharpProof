@@ -82,4 +82,19 @@ internal static class AnalyzerSyntaxHelpers
         var reference = attribute.ApplicationSyntaxReference;
         return reference?.SyntaxTree.GetLocation(reference.Span) ?? fallback;
     }
+
+    internal static Location GetAttributeLocation(
+        AttributeData attribute,
+        Compilation compilation,
+        Location fallback,
+        CancellationToken cancellationToken)
+    {
+        var location = attribute.ApplicationSyntaxReference?
+            .GetSyntax(cancellationToken)
+            .GetLocation();
+        return location?.SourceTree is { } tree &&
+               compilation.ContainsSyntaxTree(tree)
+            ? location
+            : fallback;
+    }
 }
