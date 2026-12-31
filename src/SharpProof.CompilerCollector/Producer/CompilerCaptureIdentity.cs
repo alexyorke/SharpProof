@@ -14,6 +14,11 @@ internal static class CompilerCaptureIdentity
         return Path.GetFullPath(path);
     }
 
+    internal static string RootProjectPath(string projectDirectory, string path)
+    {
+        return Path.IsPathRooted(path) ? path : Path.Combine(projectDirectory, path);
+    }
+
     internal static string CaptureVersion(Type type)
     {
         var value = type.Assembly.GetName().Version ??

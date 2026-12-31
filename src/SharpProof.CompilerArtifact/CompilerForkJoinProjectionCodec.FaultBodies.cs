@@ -72,7 +72,7 @@ internal static partial class CompilerForkJoinProjectionCodec
         if (encoded.ValueKind == JsonValueKind.Null)
         {
             var reason = Text(unknown);
-            Require(!string.IsNullOrWhiteSpace(reason) && reason.Length <= 512, "Emitted fault body Unknown reason is invalid.");
+            Require(IsBoundedText(reason, 512), "Emitted fault body Unknown reason is invalid.");
             return new(null, reason);
         }
         Properties(encoded, ["root", "module", "compiler", "framework", "bodies"]);

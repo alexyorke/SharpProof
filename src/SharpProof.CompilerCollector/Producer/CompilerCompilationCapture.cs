@@ -552,7 +552,7 @@ RepositoryParameterGuard.RequireInitialized(line.Equals(default(Microsoft.CodeAn
     {
         cancellationToken.ThrowIfCancellationRequested();
         file = ArgumentNullGuard.NotNull(file, nameof(file));
-        var path = Path.IsPathRooted(file.Path) ? file.Path : Path.Combine(projectDirectory, file.Path);
+        var path = CompilerCaptureIdentity.RootProjectPath(projectDirectory, file.Path);
         var text = GetStableAdditionalText(file, cancellationToken);
         return new CompilerAdditionalFileSnapshot
         {
