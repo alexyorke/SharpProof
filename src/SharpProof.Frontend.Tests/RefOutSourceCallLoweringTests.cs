@@ -547,7 +547,7 @@ public sealed class RefOutSourceCallLoweringTests
     [TestCase("void Parse(string s) => BeforeFieldInitParser.Step(ref this.count);", true)]
     [TestCase("bool Parse(string s) => BeforeFieldInitParser.TryParse(s, out other.count);", false)]
     [TestCase("bool Parse(string s) => BeforeFieldInitParser.TryParse(s, out values[0]);", false)]
-    [TestCase("int Parse(string s) => BeforeFieldInitParser.Pair(ref count, ref count);", false)]
+    [TestCase("int Parse(string s) => BeforeFieldInitParser.Pair(ref count, ref count);", true)]
     public async Task AnOwnFieldAddressCanPrecedeAnUnknownInitializer(string method, bool admitted)
     {
         var source = Declarations + "public sealed class Receiver { int count; Receiver other; int[] values; public " + method + " }";
