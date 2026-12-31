@@ -124,7 +124,7 @@ internal static partial class AnonymousFunctionCreation
             else
             {
                 var target = StructStorageUse(operation);
-                if (target.Parent is IArgumentOperation || !IsDirectLambdaWrite(target, body))
+                if (!IsDirectForgettableCellWrite(target, body))
                 { return false; }
             }
             writes = true;
