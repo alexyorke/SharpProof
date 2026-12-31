@@ -706,6 +706,15 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         "static readonly System.Net.Mime.ContentType Ct = new(\"not a media type\"); static readonly int Done = 1;"
     )]
     [TestCase("static readonly System.Threading.AsyncLocal<System.Uri> Current = new(); static readonly int Done = 1;")]
+    [TestCase(
+        "public class SetterProp { int p; public int P { get => p; set { p = value; } } public SetterProp() { } } static readonly SetterProp X = new SetterProp { P = 1 }; static readonly int Done = 1;"
+    )]
+    [TestCase(
+        "static T Make<T>(string s) => default; static readonly object F = Make<int>(\"x\"); static readonly int Done = 1;"
+    )]
+    [TestCase(
+        "public class Gen<T> { } static readonly Gen<int> G = new(); static readonly int Done = 1;"
+    )]
     public void TheEvaluatorGivesUpOnDeclarations(string members)
     {
         Assert.That(Finishes(members), Is.False);
@@ -721,6 +730,23 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         "static readonly System.Net.Mime.ContentType Ct = new(\"text/plain\"); public static System.Net.Mime.ContentType P => Ct; static readonly int Done = 1;"
     )]
     public void FrameworkValueCreationsInInitializersAreModelled(string members)
+    {
+        Assert.That(Finishes(members), Is.True);
+    }
+
+    [TestCase(
+        "public class Holder2 { public int V; public Holder2() { } } static readonly Holder2 H = new Holder2 { V = 3 }; static readonly int Done = 1;"
+    )]
+    [TestCase(
+        "public class Props2 { public int P { get; set; } public int Q { get; init; } public Props2() { } } static readonly Props2 X = new Props2 { P = 1, Q = 2 }; public static int ReadQ => X.Q; static readonly int Done = 1;"
+    )]
+    [TestCase(
+        "public class Inner2 { public int V; public Inner2() { } } public class Outer2 { public Inner2 Inner; public Outer2() { } } static readonly Outer2 O = new Outer2 { Inner = new Inner2 { V = 3 } }; public static int ReadV => O.Inner.V; static readonly int Done = 1;"
+    )]
+    [TestCase(
+        "public struct S2 { public int A; } static readonly S2 S = new S2 { A = 3 }; public static int ReadA => S.A; static readonly int Done = 1;"
+    )]
+    public void ObjectInitializerCreationsInInitializersAreModelled(string members)
     {
         Assert.That(Finishes(members), Is.True);
     }
