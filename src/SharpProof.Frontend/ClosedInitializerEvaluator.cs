@@ -1262,7 +1262,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             return true;
         }
         if (CSharpOperationSemantics.IsFrameworkValueCreation(creation, _compilation, out var frameworkType, out _) &&
-            frameworkType is { } framework)
+            frameworkType is { TypeArguments.IsEmpty: true } framework)
         {
             Current.Allocates = true;
             value = framework.IsReferenceType ? new ObjectValue(framework, Current.Id) : new Opaque(framework);
