@@ -1775,11 +1775,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             if (parameter.RefKind == RefKind.None)
             { continue; }
-            if (parameter.RefKind == RefKind.Out)
+            var isOut = parameter.RefKind == RefKind.Out;
+            if (isOut)
             { hasOutParameter = true; }
             var refOrIn = parameter.RefKind is RefKind.Ref or RefKind.In;
             var readOnlyParameter = parameter.RefKind.IsReadOnlyParameter();
-            var admittedRef = parameter.RefKind == RefKind.Out ||
+            var admittedRef = isOut ||
                 refOrIn && !validatedReferences.IsDefault ||
                 readOnlyParameter && arguments.Any(argument =>
                     argument.Parameter?.Ordinal == parameter.Ordinal && argument.ArgumentKind == ArgumentKind.DefaultValue) ||
@@ -2105,7 +2106,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         exposure = null;
         if (parameter.RefKind == RefKind.None)
         { return true; }
-        if (!parameter.RefKind.IsReadOnlyParameter() || parameter.Type.IsRefLikeType || ShadowCallSkeleton)
+        if (IsWritableRefParameter(parameter.RefKind) || parameter.Type.IsRefLikeType || ShadowCallSkeleton)
         { return false; }
         if (operand is ILocalReferenceOperation or IParameterReferenceOperation)
         {
@@ -2522,7 +2523,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 _factory.GetTypeInfo(_context.Type(type)).Kind != IrTypeKind.Reference) ||
             IsSharpProofApi(constructor.ContainingNamespace) ||
             constructor.Parameters.Any(parameter => parameter.RefKind != RefKind.None && parameter.Ordinal != condition?.Parameter?.Ordinal &&
-                (references.IsDefaultOrEmpty || !allowSource && !parameter.RefKind.IsReadOnlyParameter())))
+                (references.IsDefaultOrEmpty || !allowSource && IsWritableRefParameter(parameter.RefKind))))
         { return null; }
         var deferAllocation = !allowSource && constructor.IsImplicitlyDeclared && !constructor.ContainingType.DeclaringSyntaxReferences.IsEmpty;
         // The opaque constructor includes an explicit static constructor at
