@@ -882,8 +882,9 @@ internal static class TypeInitialization
                 foreach (var node in reference.GetSyntax(cancellationToken).DescendantNodes())
                 {
                     if (!Spend() || node is RefExpressionSyntax or RefTypeSyntax or FixedStatementSyntax or UnsafeStatementSyntax or
-                        PointerTypeSyntax or FunctionPointerTypeSyntax or MakeRefExpressionSyntax or RefValueExpressionSyntax or
+                        MakeRefExpressionSyntax or RefValueExpressionSyntax or
                         ThisExpressionSyntax { Parent: not MemberAccessExpressionSyntax } ||
+                        CSharpOperationSemantics.IsPointerTypeSyntax(node) ||
                         node is MemberDeclarationSyntax member && member.Modifiers.Any(SyntaxKind.ExternKeyword) ||
                         node.IsKind(SyntaxKind.AddressOfExpression))
                     { return false; }
