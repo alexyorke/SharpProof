@@ -68,7 +68,7 @@ public sealed class InitializerBoundaryTests
     }
 
     [Test]
-    public void AConstructorChainPastTheWalkedDepthIsAssumedToDispatch()
+    public void AConstructorChainIsFollowedToItsEndPastTheFormerDepthBound()
     {
         var chain = string.Concat(
             Enumerable
@@ -87,9 +87,11 @@ public sealed class InitializerBoundaryTests
             .InstanceConstructors.OrderByDescending(static constructor => constructor.Parameters.Length)
             .First();
 
+        // The 16-hop chain ends at the empty parameterless constructor,
+        // which does not dispatch; the former depth bound assumed dispatch.
         Assert.That(
             CSharpOperationSemantics.ConstructorDispatchesOnThis(longest, compilation, TestContext.CurrentContext.CancellationToken),
-            Is.True
+            Is.False
         );
     }
 
