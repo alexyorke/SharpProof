@@ -9,9 +9,8 @@ internal static partial class LauncherPresentation
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(variable);
-        const string prefix = "parameter:";
-        if (result.Presentation is { } presentation && variable.StartsWith(prefix, StringComparison.Ordinal) &&
-            int.TryParse(variable.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var ordinal) &&
+        if (result.Presentation is { } presentation && variable.StartsWith(CallableClaimResultAssembler.ParameterVariablePrefix, StringComparison.Ordinal) &&
+            int.TryParse(variable.AsSpan(CallableClaimResultAssembler.ParameterVariablePrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var ordinal) &&
             ordinal >= 0 && ordinal < presentation.ParameterNames.Length)
         {
             return presentation.ParameterNames[ordinal];
