@@ -106,6 +106,18 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return hasImplicit;
     }
 
+    // The one call shape whose callee frame may take a beforefieldinit
+    // initializer at its storage accesses: a non-extern static ordinary
+    // method on a type whose implicit initializer may run at the access.
+    // The protected-region condition stays at the Calls.cs gate; this
+    // predicate is shared with the AdmitsStorageInitializer frame flag.
+    internal bool MayAdmitStorageInitializerCall(IMethodSymbol method)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        return method is { IsStatic: true, IsExtern: false, MethodKind: MethodKind.Ordinary } &&
+            MayRunStorageInitializer(method.ContainingType);
+    }
+
     internal IMethodSymbol? TryTakeUnknownInitializer(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
@@ -1422,9 +1434,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         frame = caller.CreateFrame(method.OriginalDefinition);
         frame.UncheckedTypeInitialization = beforeFieldInitInstance || beforeFieldInitStatic;
         frame.AdmitsStorageInitializer = caller.AdmitsStorageInitializer ||
-            (unknownInitializer &&
-             method is { IsStatic: true, MethodKind: MethodKind.Ordinary } &&
-             MayRunStorageInitializer(method.ContainingType)) ||
+            (unknownInitializer && MayAdmitStorageInitializerCall(method)) ||
             beforeFieldInitInstance && ReceiverIsFreshAllocation(instance, caller, method.ContainingType);
         frame.AwaitsAsync = awaited;
         frame.DetachesAsync = detached;
