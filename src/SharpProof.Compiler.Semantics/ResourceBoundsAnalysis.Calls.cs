@@ -29,9 +29,14 @@ internal sealed partial class ResourceBoundsAnalysis
         { return constant.Value is string text ? Bound.Number(text.Length) : constant.Value is null ? Bound.Zero : null; }
         if (charged && operation is IObjectCreationOperation creation && CSharpOperationSemantics.IsRepeatedCharacterStringCreation(creation))
         {
-            return Size(creation.Arguments.Single(static argument => argument.Parameter!.Ordinal == 1).Value, charged);
+            return Size(RepeatedStringCount(creation), charged);
         }
         return null;
+    }
+
+    private static IOperation RepeatedStringCount(IObjectCreationOperation creation)
+    {
+        return creation.Arguments.Single(static argument => argument.Parameter!.Ordinal == 1).Value;
     }
 
     private Cost Call(IInvocationOperation invocation, int depth)
