@@ -57,12 +57,18 @@ internal static partial class CSharpOperationSemantics
         } ? conversion.Operand : hole.Expression;
     }
 
+    internal static bool IsShapedHole(IOperation part)
+    {
+        part = RepositoryParameterGuard.NotNull(part, nameof(part));
+        return part is IInterpolationOperation { Alignment: not null } or IInterpolationOperation { FormatString: not null };
+    }
+
     internal static ImmutableArray<IOperation> StringOnlyInterpolationOperands(IInterpolatedStringOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         var parts = InterpolationParts(operation);
         if (parts.IsDefault || !parts.All(static part => part is InterpolationPart.Text or InterpolationPart.String) ||
-            operation.Parts.Any(static part => part is IInterpolationOperation { Alignment: not null } or IInterpolationOperation { FormatString: not null }))
+            operation.Parts.Any(IsShapedHole))
         { return default; }
         var operands = ImmutableArray.CreateBuilder<IOperation>(operation.Parts.Length);
         foreach (var part in operation.Parts)
