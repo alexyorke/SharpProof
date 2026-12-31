@@ -493,7 +493,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             if (hasObjectInitializer || !type.DeclaringSyntaxReferences.IsEmpty || type.IsRefLikeType ||
                 type.TypeKind == TypeKind.Struct && !CSharpOperationSemantics.IsOpaqueStructCreation(creation) ||
-                !OutsideProtectedRegions() || _expressions.MetadataCallee?.Invoke(constructor) != null ||
+                _expressions.MetadataCallee?.Invoke(constructor) != null ||
                 !constructor.Parameters.Any(static parameter => parameter.RefKind is RefKind.In or RefKind.RefReadOnlyParameter) ||
                 constructor.Parameters.Any(static parameter =>
                     parameter.RefKind is not (RefKind.None or RefKind.In or RefKind.RefReadOnlyParameter) ||
@@ -538,7 +538,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             var inputs = ReadOnlyArguments(creation.Arguments, outputs, [], ref mutatedStorage, out _);
             if (hasOutputs && (outputs == null || type.TypeKind != TypeKind.Class || !ReferencesEndWithCall(constructor) ||
                     HasCapturedReferenceArgument(creation.Arguments, creation)) ||
-                hasReadOnly && (inputs == null || !OutsideProtectedRegions()))
+                hasReadOnly && inputs == null)
             { return null; }
             references = CombineExposedOutputs(outputs, inputs, null, mutatedStorage);
         }
@@ -2753,6 +2753,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     private bool IsUnchangingPlace(IOperation value)
     {
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
+        value = value is IFlowCaptureReferenceOperation ? WrittenOperation(value) ?? value : value;
         return value is IFieldReferenceOperation { Field: { IsReadOnly: true } field } &&
             (field.IsStatic || field.ContainingType.IsReferenceType) &&
             _context.Target.MethodKind is not (MethodKind.Constructor or MethodKind.StaticConstructor) && !_context.Target.IsInitOnly ||
@@ -2775,14 +2776,16 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
         SpendRegion();
-        var written = _context.Compilation is { } compilation
-            ? CompilationModelProvider.GetSemanticModel(compilation, invocation.Syntax.SyntaxTree)
-                .GetOperation(invocation.Syntax, _cancellationToken) as IInvocationOperation
-            : null;
-        return written is not { Instance: { } receiver } ? default
+        return WrittenOperation(invocation) is not IInvocationOperation { Instance: { } receiver } written ? default
             : receiver is IParameterReferenceOperation or ILocalReferenceOperation { Local.RefKind: RefKind.None }
             ? (receiver, false)
             : (null, IsUnchangingPlace(receiver) || written.Arguments.All(argument => CannotStore(argument.Value)));
+    }
+
+    private IOperation? WrittenOperation(IOperation value)
+    {
+        return _context.Compilation is { } compilation
+            ? CompilationModelProvider.GetSemanticModel(compilation, value.Syntax.SyntaxTree).GetOperation(value.Syntax, _cancellationToken) : null;
     }
 
     private bool CannotStore(IOperation value)
@@ -2791,9 +2794,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         SpendRegion();
         if (value is IFlowCaptureReferenceOperation)
         {
-            var written = _context.Compilation is { } compilation
-                ? CompilationModelProvider.GetSemanticModel(compilation, value.Syntax.SyntaxTree).GetOperation(value.Syntax, _cancellationToken)
-                : null;
+            var written = WrittenOperation(value);
             var applied = written?.Parent as IConversionOperation;
             while (applied is { OperatorMethod: null })
             { applied = applied.Parent as IConversionOperation; }

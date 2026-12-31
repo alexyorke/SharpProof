@@ -3581,7 +3581,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("Dv Target(double p) { var created = new Dv(p); return created; }", true)]
     [TestCase("Cfg Target(double p) => new Cfg(in p);", true)]
     [TestCase("Cfg Target(double p) => new Cfg(p);", true)]
-    [TestCase("Cfg Target(double p) { try { return new Cfg(in p); } catch { return default; } }", false)]
+    [TestCase("Cfg Target(double p) { try { return new Cfg(in p); } catch { return default; } }", true)]
     [TestCase("Cfg Target(double[] a) => new Cfg(in a[0]);", true)]
     [TestCase("Late Target(double p) => new Late(p);", false)]
     [TestCase("Pt Target(double p) => new Pt(p) { X = 1 };", false)]

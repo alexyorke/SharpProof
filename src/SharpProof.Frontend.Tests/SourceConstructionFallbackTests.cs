@@ -70,7 +70,7 @@ public sealed class SourceConstructionFallbackTests
     [TestCase("int Target(int x) { var f = new FloatInitializerWithIn(in x); return x; }", true)]
     [TestCase(
         "int Target(int x) { try { var f = new FloatInitializerWithIn(in x); return x; } catch (System.Exception) { return 0; } }",
-        false
+        true
     )]
     [TestCase("int Target(int x) { var l = new Loud(x); return x; }", false)]
     [TestCase("int Target(int x) { var l = new LoudPrimary(x); return x; }", false)]

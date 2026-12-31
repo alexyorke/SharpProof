@@ -17,7 +17,7 @@ public sealed class UntrackedReferencePlaceLoweringTests
         public struct Point { public int X; public int Y; }
         public class Owner { public int Value; public Point P; public Point[] Ps; public Owner Next; }
         public class Sink { public Sink(ref int value) { value = 0; } public Sink(ref int value, in int input) { value = input - 1; } }
-        public class Reader { public int Copy; public Reader(in int input) { Copy = input; } }
+        public class Reader { public int Copy; public Reader(in int input) { Copy = input; } public Reader(in int first, in int last) { Copy = first; } }
         public static class Store
         {
             public static int Count; public static int Other; public static volatile int Shared;
@@ -54,6 +54,7 @@ public sealed class UntrackedReferencePlaceLoweringTests
     [TestCase("static object Run() => new Reader(in Store.Count);")]
     [TestCase("static object Run(Owner o) => new Reader(in o.P.X);")]
     [TestCase("static object Run(int[] a) => new Reader(in a[0]);")]
+    [TestCase("static object Run(Owner o, int n) { try { return new Reader(in n, o.Value); } catch { return null; } }")]
     public void PlacesWithoutASlotNeedOnlyTheOpaqueCall(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -94,6 +95,24 @@ public sealed class UntrackedReferencePlaceLoweringTests
     public void StaticsWithoutOrdinaryStorageStayRejected(string place)
     {
         var (lowered, _) = Lower(Support + "public static class Subject { public static void Run() => Calls.Zero(ref " + place + "); }");
+
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [Test]
+    public void ACapturedTemporaryNeedsNoStorage()
+    {
+        var (lowered, _) = Lower(Support + "public static class Subject { public static object Run(Owner o) => new Reader(o?.Value ?? 0, o?.P.X ?? Store.Count); }");
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    // The later argument stores to the captured variable, so the capture is not a temporary.
+    [TestCase("int n, bool b", "new Reader(in n, b ? 1 : 2)")]
+    [TestCase("int[] a, bool b", "new Reader(in a[0], b ? a[0] = 1 : 2)")]
+    public void ACapturedVariableIsNotATemporary(string parameters, string creation)
+    {
+        var (lowered, _) = Lower(Support + "public static class Subject { public static object Run(" + parameters + ") => " + creation + "; }");
 
         Assert.That(lowered.IsExact, Is.False);
     }

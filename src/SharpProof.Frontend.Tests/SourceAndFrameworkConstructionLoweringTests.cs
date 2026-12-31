@@ -702,7 +702,7 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
     [TestCase("MetaParamsStruct Target(string a, string b) => new MetaParamsStruct(\"head\", a, b);", true, 1)]
     [TestCase("MetaSuppressor Target() => new MetaSuppressor();", true, 0)]
     [TestCase("MetaSuppressor Target(System.ReadOnlySpan<byte> s) => new MetaSuppressor(s);", true, 0)]
-    [TestCase("object Target(MetaTarget t) { try { return new MetaOrder(\"id\", in t, true); } catch { return null!; } }", false, 0)]
+    [TestCase("object Target(MetaTarget t) { try { return new MetaOrder(\"id\", in t, true); } catch { return null!; } }", true, 1)]
     [TestCase("object Target(MetaTarget[] arr) => new MetaOrder(\"id\", in arr[0], true);", true, 1)]
     [TestCase("object Target(int x) => new MetaRefOrder(ref x);", false, 0)]
     [TestCase("object Target(int x, int[][] bad) => new MetaInBadParam(in x, bad);", false, 0)]

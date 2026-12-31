@@ -51,6 +51,7 @@ public sealed class MetadataBaseInArgumentConstructorLoweringTests
     [TestCase(Counter, "object Target(in int x) => new P(x);")]
     [TestCase(Counter + " public static class Holder { public static int F; }", "object Target() => new P(Holder.F);")]
     [TestCase(Counter, "object Target(int[] a) => new P(a[0]);")]
+    [TestCase(Counter, "object Target(int x) { try { return new P(x); } catch (System.Exception) { return null!; } }")]
     public void AnyReadablePlaceReachesAnUnknownConstructor(string declaration, string member)
     {
         ArgumentNullException.ThrowIfNull(declaration);
@@ -64,18 +65,6 @@ public sealed class MetadataBaseInArgumentConstructorLoweringTests
             lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Count(),
             Is.EqualTo(1)
         );
-    }
-
-    [TestCase(Counter, "object Target(int x) { try { return new P(x); } catch (System.Exception) { return null!; } }")]
-    public void AProtectedConstructionKeepsTheRefusal(string declaration, string member)
-    {
-        ArgumentNullException.ThrowIfNull(declaration);
-        ArgumentNullException.ThrowIfNull(member);
-
-        using var subject = TypedProgramSubject.Create(member, declaration);
-        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
-
-        Assert.That(lowering.IsExact, Is.False);
     }
 
     [Test]

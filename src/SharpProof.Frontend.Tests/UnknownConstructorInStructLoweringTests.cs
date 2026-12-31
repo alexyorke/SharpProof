@@ -49,6 +49,7 @@ public sealed class UnknownConstructorInStructLoweringTests
     [TestCase(Modeled + " public static class Holder { public static S F; }", "object Target() => new P(in Holder.F);")]
     [TestCase(Modeled + " public sealed class Box { public S F; }", "object Target(Box b) => new P(in b.F);")]
     [TestCase(Modeled, "object Target(S[] a) => new P(in a[0]);")]
+    [TestCase(Modeled, "object Target(S s) { try { return new P(in s); } catch (System.Exception) { return null!; } }")]
     public void APlaceThatMayChangeReachesAnUnknownConstructor(string declaration, string member)
     {
         ArgumentNullException.ThrowIfNull(declaration);
@@ -60,17 +61,6 @@ public sealed class UnknownConstructorInStructLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
-    }
-
-    [TestCase(Modeled, "object Target(S s) { try { return new P(in s); } catch (System.Exception) { return null!; } }")]
-    public void AProtectedConstructionKeepsTheRefusal(string declaration, string member)
-    {
-        ArgumentNullException.ThrowIfNull(declaration);
-        ArgumentNullException.ThrowIfNull(member);
-
-        using var subject = TypedProgramSubject.Create(member, declaration);
-
-        Assert.That(Lower(subject).IsExact, Is.False);
     }
 
     [Test]

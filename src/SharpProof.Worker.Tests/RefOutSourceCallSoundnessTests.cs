@@ -304,7 +304,8 @@ public sealed class RefOutSourceCallSoundnessTests
         const string points = ensures + "Point p = default, q = default; p.X = 1; q.X = 1; ";
         const string source = "using SharpProof.Attributes; public struct Point { public int X; public int Y; } "
             + "public static class Store { public static int Count; } "
-            + "public sealed class Sink { public Sink(ref int n) { n = 0; } public Sink(ref int n, in int m) { n = m - 1; } } "
+            + "public sealed class Sink { public Sink(ref int n) { n = 0; } public Sink(ref int n, in int m) { n = m - 1; } "
+            + "public Sink(in int n, int[] a) { a[0] = n - 1; throw new System.InvalidOperationException(); } } "
             + "public static class Calls { public static void Zero(ref int n) { n = 0; } "
             + "public static void Fail(ref int n) { n = 0; throw new System.InvalidOperationException(); } "
             + "public static void Lower(ref int n, in int m) { n = m - 1; } "
@@ -312,6 +313,10 @@ public sealed class RefOutSourceCallSoundnessTests
             + "public static void Clear(ref int a, ref int b) { a = 0; b = 0; } } public static class Subject { "
             + "public static int DistinctResult" + ensures + "int n = 1, m = 1; return Calls.First(ref n, ref m); } "
             + "public static int RepeatedLocalResult" + ensures + "int n = 1; return Calls.First(ref n, ref n); } "
+            + "public static int ProtectedInputKeepsLocal" + ensures + "int n = 1, copy = 1; var a = new int[1]; "
+            + "try { new Sink(in n, a); } catch (System.InvalidOperationException) { return copy; } return copy; } "
+            + "public static int ElementAfterProtectedInput" + ensures + "int n = 1; var a = new int[1]; a[0] = 1; "
+            + "try { new Sink(in n, a); } catch (System.InvalidOperationException) { return a[0]; } return 1; } "
             + "public static int RepeatedStaticResult" + ensures + "return Calls.First(ref Store.Count, ref Store.Count); } "
             + "public static int StaticCallKeepsLocal" + ensures + "int copy = 1; Calls.Zero(ref Store.Count); return copy; } "
             + "public static int StaticConstructorKeepsLocal" + ensures + "int copy = 1; new Sink(ref Store.Count); return copy; } "
@@ -329,10 +334,10 @@ public sealed class RefOutSourceCallSoundnessTests
             + "public static int AliasedInputAfterConstructor" + ensures + "int n = 1; new Sink(ref n, in n); return n; } }";
 
         await AssertPostconditions(source,
-            ["DistinctResult", "StaticCallKeepsLocal", "StaticConstructorKeepsLocal", "ComponentsCopy", "AliasedInputCopy", "AliasedConstructorInputCopy"],
+            ["DistinctResult", "ProtectedInputKeepsLocal", "StaticCallKeepsLocal", "StaticConstructorKeepsLocal", "ComponentsCopy", "AliasedInputCopy", "AliasedConstructorInputCopy"],
             ["StaticAfterCall", "StaticAfterThrow", "StaticAfterConstructor", "FirstComponentAfterCall", "SecondComponentAfterCall",
                 "RepeatedComponentAfterCall", "AliasedInputAfterCall", "AliasedInputAfterConstructor",
-                "RepeatedLocalResult", "RepeatedStaticResult"]);
+                "RepeatedLocalResult", "RepeatedStaticResult", "ElementAfterProtectedInput"]);
     }
 
     private static async Task AssertPostconditions(string source, string[] proven, string[] stale)
