@@ -530,7 +530,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             if (hasObjectInitializer || !type.DeclaringSyntaxReferences.IsEmpty || type.IsRefLikeType ||
                 type.TypeKind == TypeKind.Struct && !CSharpOperationSemantics.IsOpaqueStructCreation(creation) ||
-                !OutsideProtectedRegions() || _expressions.MetadataCallee?.Invoke(constructor) != null ||
+                InsideProtectedRegions() || _expressions.MetadataCallee?.Invoke(constructor) != null ||
                 !constructor.Parameters.Any(static parameter => parameter.RefKind is RefKind.In or RefKind.RefReadOnlyParameter) ||
                 constructor.Parameters.Any(static parameter =>
                     parameter.RefKind is not (RefKind.None or RefKind.In or RefKind.RefReadOnlyParameter) ||
@@ -579,7 +579,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         if (hasReadOnly)
         {
-            if (!OutsideProtectedRegions() ||
+            if (InsideProtectedRegions() ||
                 ReadOnlyArguments(creation.Arguments, hasOutputs ? references : null, [],
                     allowOpaqueReceiverField: CSharpOperationSemantics.IsUnmodeledStruct(type)) is not { } admitted)
             { return null; }
@@ -1689,7 +1689,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         // admission site below; sites that admit a detached or awaited
         // async call keep their own narrower terms.
         var synchronousCall = !awaited && !detached;
-        var insideProtectedRegion = !OutsideProtectedRegions();
+        var insideProtectedRegion = InsideProtectedRegions();
         var shared = new HashSet<int>();
         List<IrVarId>? mutatedStorage = null;
         var allowSourceOpaqueRefs = _expressions.AllowOpaqueCalls &&
@@ -1966,7 +1966,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 !callee.UsesCallSiteArguments && !callee.AwaitsAsync && !callee.DetachesAsync &&
                 !callee.BindsOpaqueAsyncCall && !callee.CopiesReferenceResult && !callee.ProjectsReferenceAddress &&
                 !callee.UncheckedTypeInitialization &&
-                !externalFilterSearch && !detached && !awaited &&
+                !externalFilterSearch && synchronousCall &&
                 references == null && readOnly == null && writeBack == null;
             if (canMemoizeUnlowerable && _calls.IsKnownUnlowerable(callee.Target, callee.Receiver != null))
             {
@@ -2416,7 +2416,7 @@ internal sealed partial class RoslynTotalProgramLowerer
 
         void Resumed(IrBlockId continued)
         {
-            if ((awaited || detached) && MaySuspend(callee.Target.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken)))
+            if (!synchronousCall && MaySuspend(callee.Target.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken)))
             { EmitAsyncResume(continued, invocation); }
         }
 
@@ -2574,6 +2574,14 @@ internal sealed partial class RoslynTotalProgramLowerer
         return IsUnprotectedRegion(_regionGraph == null ? null : _regionSource.EnclosingRegion);
     }
 
+    // The one complementary spelling of the region test above: every
+    // protected-region admission site tests this form or its complement,
+    // never a negated OutsideProtectedRegions() call of its own.
+    private bool InsideProtectedRegions()
+    {
+        return !OutsideProtectedRegions();
+    }
+
     private bool IsCapturedVariable(IOperation? value, IOperation call)
     {
         ISymbol? symbol = (value is IDeclarationExpressionOperation { Expression: var declared } ? declared : value) switch
@@ -2615,7 +2623,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (argument.Parameter is not { } parameter ||
                 parameter.RefKind is not (RefKind.Ref or RefKind.Out) && !(includeReadOnly && parameter.RefKind is RefKind.In or RefKind.RefReadOnlyParameter))
             { continue; }
-            if (!allowOpaqueStorage && !OutsideProtectedRegions())
+            if (!allowOpaqueStorage && InsideProtectedRegions())
             { return null; }
             var value = argument.Value is IDeclarationExpressionOperation { Expression: var declared } ? declared : argument.Value;
             if (value is IDiscardOperation && parameter.RefKind == RefKind.Out)
@@ -3053,7 +3061,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             var writesBack = mutating && !method.IsAsync;
             if (references?.Any(reference => reference.Local == storage) == true ||
-                writesBack && !OutsideProtectedRegions())
+                writesBack && InsideProtectedRegions())
             { return false; }
             live = storage;
             writeBack = writesBack ? storage : null;

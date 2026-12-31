@@ -1042,13 +1042,17 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         var effectiveMethod = method.PartialImplementationPart ?? method;
-        var opaqueAsync = contractOnly && (unexpanded || unknownInitializer) && (detached || awaited) && effectiveMethod.IsAsync &&
-            (CanBindOpaqueAsync(effectiveMethod) || opaqueTask && (awaited || detached) && CanBindOpaqueTask(effectiveMethod) ||
+        // awaited/detached are normalized below; until then every
+        // entry term reads this one pre-normalization async shape, and the
+        // iterator test is its complement.
+        var asyncCall = awaited || detached;
+        var opaqueAsync = contractOnly && (unexpanded || unknownInitializer) && asyncCall && effectiveMethod.IsAsync &&
+            (CanBindOpaqueAsync(effectiveMethod) || opaqueTask && asyncCall && CanBindOpaqueTask(effectiveMethod) ||
                 (!awaited || opaqueTask) && effectiveMethod.MethodKind == MethodKind.LocalFunction && IsAdmittedLocalAsync(effectiveMethod, allowPooling: awaited && opaqueTask) ||
                 unknownInitializer && TotalLoweringContext.IsAdmittedAsync(effectiveMethod.OriginalDefinition));
         var opaqueAwait = opaqueAsync && awaited;
-        var asyncLocalIterator = !contractOnly && !awaited && !detached && TotalLoweringContext.IsStaticLocalAsyncIterator(method);
-        var asynchronous = (awaited || detached) && method.IsAsync && !contractOnly && TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition);
+        var asyncLocalIterator = !contractOnly && !asyncCall && TotalLoweringContext.IsStaticLocalAsyncIterator(method);
+        var asynchronous = asyncCall && method.IsAsync && !contractOnly && TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition);
         detached = asynchronous && !awaited;
         awaited = asynchronous && awaited;
         if (arguments.IsDefault)
