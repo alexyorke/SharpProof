@@ -3262,16 +3262,13 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     // A field place rooted in modeled struct storage has a tracked slot the
     // opaque call cannot forget, so only class-instance field chains qualify.
+    // The shared walk stops at the first field its predicate rejects, so
+    // reaching a non-field root means every field in the chain qualified.
     private static bool IsClassInstanceFieldPlace(IFieldReferenceOperation field)
     {
-        if (field.Field is not { IsStatic: false, IsVolatile: false, RefKind: RefKind.None, ContainingType.TypeKind: TypeKind.Class })
-        { return false; }
-        for (IOperation? current = field.Instance; current is IFieldReferenceOperation nested; current = nested.Instance)
-        {
-            if (nested.Field is not { IsStatic: false, IsVolatile: false, RefKind: RefKind.None, ContainingType.TypeKind: TypeKind.Class })
-            { return false; }
-        }
-        return true;
+        return StructFieldChainRoot(field, static reference =>
+            reference.Field is { IsStatic: false, IsVolatile: false, RefKind: RefKind.None, ContainingType.TypeKind: TypeKind.Class })
+            is not IFieldReferenceOperation;
     }
 
     private static bool HasHeapReferenceArgument(ImmutableArray<IArgumentOperation> arguments)
