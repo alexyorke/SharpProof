@@ -17,9 +17,11 @@ jobs:
     uses: ./.github/workflows/release.yml
 
   # Each platform installs the packed packages, proves one contract, refutes its
-  # broken twin, then runs the test projects. FreeBSD has no GitHub runner.
+  # broken twin, then runs the test projects, split into core/worker/layout
+  # groups that run as parallel legs with the same total coverage.
+  # FreeBSD has no GitHub runner.
   native:
-    name: ${{ matrix.rid }}
+    name: ${{ matrix.rid }} (${{ matrix.group }})
     needs: packages
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -27,12 +29,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { rid: linux-arm64, os: ubuntu-24.04-arm }
-          - { rid: win-x64, os: windows-latest }
-          - { rid: win-arm64, os: windows-11-arm }
-          - { rid: win-x86, os: windows-latest, arch: x86 }
-          - { rid: osx-arm64, os: macos-26 }
-          - { rid: osx-x64, os: macos-26-intel }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm, group: core }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm, group: worker }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm, group: layout }
+          - { rid: win-x64, os: windows-latest, group: core }
+          - { rid: win-x64, os: windows-latest, group: worker }
+          - { rid: win-x64, os: windows-latest, group: layout }
+          - { rid: win-arm64, os: windows-11-arm, group: core }
+          - { rid: win-arm64, os: windows-11-arm, group: worker }
+          - { rid: win-arm64, os: windows-11-arm, group: layout }
+          - { rid: win-x86, os: windows-latest, arch: x86, group: core }
+          - { rid: win-x86, os: windows-latest, arch: x86, group: worker }
+          - { rid: win-x86, os: windows-latest, arch: x86, group: layout }
+          - { rid: osx-arm64, os: macos-26, group: core }
+          - { rid: osx-arm64, os: macos-26, group: worker }
+          - { rid: osx-arm64, os: macos-26, group: layout }
+          - { rid: osx-x64, os: macos-26-intel, group: core }
+          - { rid: osx-x64, os: macos-26-intel, group: worker }
+          - { rid: osx-x64, os: macos-26-intel, group: layout }
     steps:
       - name: Check out files with their own line endings
         run: git config --global core.autocrlf false
@@ -56,18 +70,18 @@ jobs:
       - name: Run the tests
         if: ${{ !cancelled() }}
         shell: bash
-        run: bash eng/platform-tests/run.sh "$PWD/nupkgs" ${{ matrix.rid }}
+        run: bash eng/platform-tests/run.sh "$PWD/nupkgs" ${{ matrix.rid }} ${{ matrix.group }}
       - name: Keep the logs of a failed run
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: logs-${{ matrix.rid }}
+          name: logs-${{ matrix.rid }}-${{ matrix.group }}
           path: |
             artifacts/platform-tests/*.log
             artifacts/platform-tests/results/*/*.trx
 
   musl:
-    name: ${{ matrix.rid }}
+    name: ${{ matrix.rid }} (${{ matrix.group }})
     needs: packages
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -75,8 +89,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { rid: linux-musl-x64, os: ubuntu-latest }
-          - { rid: linux-musl-arm64, os: ubuntu-24.04-arm }
+          - { rid: linux-musl-x64, os: ubuntu-latest, group: core }
+          - { rid: linux-musl-x64, os: ubuntu-latest, group: worker }
+          - { rid: linux-musl-x64, os: ubuntu-latest, group: layout }
+          - { rid: linux-musl-arm64, os: ubuntu-24.04-arm, group: core }
+          - { rid: linux-musl-arm64, os: ubuntu-24.04-arm, group: worker }
+          - { rid: linux-musl-arm64, os: ubuntu-24.04-arm, group: layout }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,12 +112,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: >
           docker run --rm -v "$PWD:/workspace" sharpproof-alpine
-          bash eng/platform-tests/run.sh /workspace/nupkgs ${{ matrix.rid }}
+          bash eng/platform-tests/run.sh /workspace/nupkgs ${{ matrix.rid }} ${{ matrix.group }}
       - name: Keep the logs of a failed run
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: logs-${{ matrix.rid }}
+          name: logs-${{ matrix.rid }}-${{ matrix.group }}
           path: |
             artifacts/platform-tests/*.log
             artifacts/platform-tests/results/*/*.trx

@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Runs the tests natively on this platform, against the packed SharpProof packages.
-# Usage: run.sh <package folder> <runtime identifier>
+# Usage: run.sh <package folder> <runtime identifier> [group]
+# Group is core (13 projects), worker (Worker only), or layout (Gates and
+# Package integration, which read other projects' build output). The nightly
+# workflow runs the groups as parallel legs; the default is all groups.
 # Every project runs even if an earlier one fails; check-results.py decides the result.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -60,18 +63,36 @@ run_from_package_layout() {
   run "$name" "$tools/net10/$name.dll" "$@"
 }
 
-for project in \
-  src/SharpProof.{Attributes,Dataflow,CodeFixes,Compiler.Semantics,Ir,Specs,Analyzer,Frontend,DeveloperExperience,Tool}.Tests \
-  tests/SharpProof.Testing.Tests; do
-  if build "$project"; then run "$(basename "$project")" "$project" -c Release --no-build; fi
-done
+group="${3:-all}"
+case "$group" in core | worker | layout | all) ;; *) echo "unknown group: $group" >&2; exit 2 ;; esac
 
-run_from_package_layout src/SharpProof.Smt.Tests
-run_from_package_layout tests/SharpProof.Fuzz.Tests --filter "FullyQualifiedName!~FuzzConsoleCancellationTests"
-run_from_package_layout src/SharpProof.Worker.Tests
+if [[ "$group" = all || "$group" = core ]]; then
+  for project in \
+    src/SharpProof.{Attributes,Dataflow,CodeFixes,Compiler.Semantics,Ir,Specs,Analyzer,Frontend,DeveloperExperience,Tool}.Tests \
+    tests/SharpProof.Testing.Tests; do
+    if build "$project"; then run "$(basename "$project")" "$project" -c Release --no-build; fi
+  done
+  run_from_package_layout src/SharpProof.Smt.Tests
+  run_from_package_layout tests/SharpProof.Fuzz.Tests --filter "FullyQualifiedName!~FuzzConsoleCancellationTests"
+fi
+
+if [[ "$group" = all || "$group" = worker ]]; then
+  run_from_package_layout src/SharpProof.Worker.Tests
+fi
+
+if [[ "$group" = layout ]]; then
+  # This leg runs alone, so build (without running) everything the copies below
+  # need, in the same projects the other groups build and run.
+  for project in \
+    src/SharpProof.{Attributes,Dataflow,CodeFixes,Compiler.Semantics,Ir,Specs,Analyzer,Frontend,DeveloperExperience,Tool,Worker}.Tests \
+    src/SharpProof.Smt.Tests tests/SharpProof.{Fuzz,Testing}.Tests; do
+    build "$project"
+  done
+fi
 
 # These read other projects' build output from bin/<folder above net10>, which
 # is bin/tools when they run from the package layout.
+if [[ "$group" = all || "$group" = layout ]]; then
 for project in src/SharpProof.{Attributes,Verifier}/*.csproj tests/SharpProof.Gates.Tests src/SharpProof.Package.IntegrationTests; do
   build "$project"
 done
@@ -93,5 +114,12 @@ for folder in src/*/bin tests/*/bin; do
 done
 run_from_package_layout tests/SharpProof.Gates.Tests
 run_from_package_layout src/SharpProof.Package.IntegrationTests
+fi
 
-"$python" eng/platform-tests/check-results.py "$work" "$2"
+case "$group" in
+  core) expected="SharpProof.Attributes.Tests,SharpProof.Dataflow.Tests,SharpProof.CodeFixes.Tests,SharpProof.Compiler.Semantics.Tests,SharpProof.Ir.Tests,SharpProof.Specs.Tests,SharpProof.Analyzer.Tests,SharpProof.Frontend.Tests,SharpProof.DeveloperExperience.Tests,SharpProof.Tool.Tests,SharpProof.Testing.Tests,SharpProof.Smt.Tests,SharpProof.Fuzz.Tests" ;;
+  worker) expected="SharpProof.Worker.Tests" ;;
+  layout) expected="SharpProof.Gates.Tests,SharpProof.Package.IntegrationTests" ;;
+  all) expected="" ;;
+esac
+"$python" eng/platform-tests/check-results.py "$work" "$2" "$expected"
