@@ -322,6 +322,7 @@ public sealed class MethodGroupRefusalRegressionTests
     [TestCase("System.Action Target(System.Action d) { return new System.Action(d.Invoke); }")]
     [TestCase("System.Func<System.Delegate[]> Target(System.Action d) { return d.GetInvocationList; }")]
     [TestCase("System.Func<System.Type> Target(object o) { return o.GetType; }")]
+    [TestCase("System.Action Target(SelfCounter c) { return c.MakeBump(); }")]
     [TestCase("System.Func<double, double> Target() { return System.Math.Sin; }")]
     [TestCase("System.Func<System.Collections.Generic.IEnumerable<int>, bool> Target() { return System.Linq.Enumerable.Any<int>; }")]
     public void InstanceMethodGroupConversionLowers(string members)
@@ -377,7 +378,8 @@ public sealed class MethodGroupRefusalRegressionTests
         + " public sealed class Box { public Box Self = null; public int Twice(int y) { return y; } public T Identity<T>(T y) { return y; } }"
         + " public interface IShape { int Area(int y); } public struct Shape { public int Twice(int y) { return y; } }"
         + " public sealed class Generic<T> { public int Twice(int y) { return y; } public T Echo(T y) { return y; } } public sealed class GenericDerived<T> : Base { }"
-        + " public class GenericBase<T> { public virtual int Virtual(int y) { return y; } } public interface IGeneric<T> { int Twice(int y); T Echo(T y); }";
+        + " public class GenericBase<T> { public virtual int Virtual(int y) { return y; } } public interface IGeneric<T> { int Twice(int y); T Echo(T y); }"
+        + " public sealed class SelfCounter { public int Count; public void BumpOnSelf() { Count++; } public System.Action MakeBump() => BumpOnSelf; }";
 
     [TestCase(
         "int Target(int x) { int before = Holder.Count; Holder.Bump(); return Holder.Count == before ? 1 : 0; } sealed class Holder { public static int Count; public static void Bump() { Count++; } }",
