@@ -88,14 +88,15 @@ internal static class NativeTaskIrFaultOriginVerifier
                                     kinds.Add(IrExceptionKind.IndexOutOfRange);
                                     break;
                                 case IrCastTerm cast:
-                                    var target = program.Factory.GetTypeInfo(cast.Type).Kind;
+                                    var targetInfo = program.Factory.GetTypeInfo(cast.Type);
+                                    var target = targetInfo.Kind;
                                     var operand = program.Factory.GetTypeInfo(cast.Operand.Type).Kind;
                                     if (target is IrTypeKind.Integer or IrTypeKind.Boolean && operand == IrTypeKind.Reference)
                                     {
                                         kinds.Add(IrExceptionKind.NullReference);
                                         kinds.Add(IrExceptionKind.InvalidCast);
                                     }
-                                    else if (target is IrTypeKind.Reference or IrTypeKind.Sequence or IrTypeKind.String &&
+                                    else if (BvEncoder.IsReference(targetInfo) &&
                                         cast.Type != program.Factory.ObjectType && cast.Type != cast.Operand.Type)
                                     { kinds.Add(IrExceptionKind.InvalidCast); }
                                     break;
