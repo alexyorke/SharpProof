@@ -981,18 +981,18 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 : ElementAccess(capturedElement, null, block, depth);
         }
         if (depth < 256 && AllowOpaqueCalls && operation is ISimpleAssignmentOperation { IsRef: false } indexStore &&
-            (indexStore.Target as IArrayElementReferenceOperation ?? _context.CapturedArrayElement(indexStore.Target)) is { } indexedTarget &&
+            _context.ResolvedArrayElement(indexStore.Target) is { } indexedTarget &&
             ArrayIndexStore(indexStore, indexedTarget, block, depth) is { } indexStored)
         { return indexStored; }
         if (depth < 256 && AllowOpaqueCalls && operation is ISimpleAssignmentOperation { IsRef: false } store &&
-            (store.Target as IArrayElementReferenceOperation ?? _context.CapturedArrayElement(store.Target)) is { } stored &&
+            _context.ResolvedArrayElement(store.Target) is { } stored &&
             CSharpOperationSemantics.IsModeledElementAccess(stored))
         { return ElementAccess(stored, store, block, depth); }
         if (depth < 256 && AllowOpaqueCalls && operation is IIncrementOrDecrementOperation { Target: IArrayElementReferenceOperation incremented } &&
             CSharpOperationSemantics.IsModeledElementAccess(incremented) && incremented.Type?.IsValueType == true)
         { return ElementAccess(incremented, operation, block, depth); }
         if (depth < 256 && AllowOpaqueCalls && operation is ICompoundAssignmentOperation compoundStore &&
-            (compoundStore.Target as IArrayElementReferenceOperation ?? _context.CapturedArrayElement(compoundStore.Target)) is { } compounded &&
+            _context.ResolvedArrayElement(compoundStore.Target) is { } compounded &&
             CSharpOperationSemantics.IsModeledElementAccess(compounded) &&
             (compounded.Type?.IsValueType == true || compounded.Type?.SpecialType == SpecialType.System_String))
         { return ElementAccess(compounded, operation, block, depth); }

@@ -2609,8 +2609,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                     continue;
                 }
                 if (parameter.RefKind == RefKind.Out &&
-                    (value is IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true } } outElement &&
-                        CSharpOperationSemantics.IsModeledElementAccess(outElement) ||
+                    (value is IArrayElementReferenceOperation outElement &&
+                        CSharpOperationSemantics.IsModeledVectorElementAccess(outElement) ||
                      value is IFieldReferenceOperation
                      {
                          Instance: ILocalReferenceOperation or IParameterReferenceOperation,
@@ -2639,8 +2639,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             }
             if (allowHeapOutputs && parameter.RefKind == RefKind.Out && CSharpOperationSemantics.IsScalar(parameter.Type) &&
                 SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
-                (value is IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true } } element &&
-                    CSharpOperationSemantics.IsModeledElementAccess(element) ||
+                (value is IArrayElementReferenceOperation element &&
+                    CSharpOperationSemantics.IsModeledVectorElementAccess(element) ||
                  value is IFieldReferenceOperation
                  {
                      Instance: ILocalReferenceOperation or IParameterReferenceOperation,
@@ -2664,8 +2664,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (allowOpaqueStorage && parameter.RefKind == RefKind.Ref &&
                 SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
                 (parameter.Type.TypeKind is TypeKind.Class or TypeKind.Interface &&
-                    value is IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true } } access &&
-                    CSharpOperationSemantics.IsModeledElementAccess(access) ||
+                    value is IArrayElementReferenceOperation access &&
+                    CSharpOperationSemantics.IsModeledVectorElementAccess(access) ||
                  value is IFieldReferenceOperation reference && CanAddressOpaqueField(reference, allowImmutableArrayStorage) &&
                     (variables ??= EmptySymbolSet.Default.ToBuilder()).Add(reference.Field)))
             {
