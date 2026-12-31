@@ -10,6 +10,11 @@ internal sealed record DeclaredValidation(
 
     internal static DeclaredValidation Opaque => new(NonNull: false, Lower: null, Upper: null, Unknown: true);
 
+    internal static DeclaredValidation Between(long? lower, long? upper)
+    {
+        return new(NonNull: false, Lower: lower, Upper: upper, Unknown: false);
+    }
+
     internal DeclaredValidation And(DeclaredValidation other)
     {
         other = RepositoryParameterGuard.NotNull(other, nameof(other));
@@ -226,13 +231,13 @@ internal sealed class DeclaredValidationReader
         var kind = subjectOnLeft ? comparison.OperatorKind : Mirror(comparison.OperatorKind);
         return kind switch
         {
-            BinaryOperatorKind.Equals => new(NonNull: false, Lower: constant, Upper: constant, Unknown: false),
-            BinaryOperatorKind.GreaterThanOrEqual => new(NonNull: false, Lower: constant, Upper: null, Unknown: false),
+            BinaryOperatorKind.Equals => DeclaredValidation.Between(constant, constant),
+            BinaryOperatorKind.GreaterThanOrEqual => DeclaredValidation.Between(constant, null),
             BinaryOperatorKind.GreaterThan when constant < long.MaxValue =>
-                new(NonNull: false, Lower: constant + 1, Upper: null, Unknown: false),
-            BinaryOperatorKind.LessThanOrEqual => new(NonNull: false, Lower: null, Upper: constant, Unknown: false),
+                DeclaredValidation.Between(constant + 1, null),
+            BinaryOperatorKind.LessThanOrEqual => DeclaredValidation.Between(null, constant),
             BinaryOperatorKind.LessThan when constant > long.MinValue =>
-                new(NonNull: false, Lower: null, Upper: constant - 1, Unknown: false),
+                DeclaredValidation.Between(null, constant - 1),
             _ => null
         };
     }
