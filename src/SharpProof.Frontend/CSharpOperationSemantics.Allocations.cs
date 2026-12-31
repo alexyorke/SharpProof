@@ -947,7 +947,7 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsInstanceMethodGroupConversion(IDelegateCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return creation.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } &&
+        return IsNamedDelegateType(creation.Type) &&
             creation.Target is IMethodReferenceOperation
             {
                 Instance: { Type: { IsReferenceType: true } receiverType } receiver,
@@ -963,7 +963,7 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsValueTypeMethodGroupConversion(IDelegateCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return creation.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } &&
+        return IsNamedDelegateType(creation.Type) &&
             creation.Target is IMethodReferenceOperation
             {
                 Instance: { Type: { IsValueType: true, IsRefLikeType: false } receiverType },
@@ -977,13 +977,29 @@ internal static partial class CSharpOperationSemantics
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         return !IsExplicitDelegateCreation(creation) &&
-            creation.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } &&
+            IsNamedDelegateType(creation.Type) &&
             creation.Target is IMethodReferenceOperation
             {
                 Instance: null,
                 Method: { MethodKind: MethodKind.Ordinary or MethodKind.LocalFunction, IsStatic: true, ReducedFrom: null } method
             } &&
             IsUnboundMethodGroup(creation, method);
+    }
+
+    internal static bool IsNamedDelegateType(ITypeSymbol? type)
+    {
+        return type is INamedTypeSymbol { TypeKind: TypeKind.Delegate };
+    }
+
+    internal static bool IsObjectCreationDelegateConversion(IDelegateCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation is
+            {
+                Type: { TypeKind: TypeKind.Delegate },
+                Syntax: Microsoft.CodeAnalysis.CSharp.Syntax.BaseObjectCreationExpressionSyntax
+            } &&
+            SymbolEqualityComparer.Default.Equals(creation.Type, creation.Target.Type);
     }
 
     internal static TotalScalarRule DelegateReceiver(IrFactory factory, IrTerm receiver, IrExceptionKind exception, IrTerm? mayCheckNull = null)
