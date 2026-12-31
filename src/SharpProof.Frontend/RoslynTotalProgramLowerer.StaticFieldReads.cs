@@ -162,7 +162,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 call.Instance is IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
                     ILocalReferenceOperation { Local.RefKind: RefKind.None }) &&
             _emission?.IsInvocationElided(call) == false &&
-            _context.Compilation is { } compilation && ReadsStaticStorage(call, compilation);
+            ReadsOwnStaticStorage(call);
     }
 
     private IInvocationOperation? _valuePrefixHelper;
