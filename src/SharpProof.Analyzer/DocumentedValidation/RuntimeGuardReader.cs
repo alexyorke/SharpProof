@@ -451,14 +451,7 @@ internal static class RuntimeGuardReader
 
     private static BinaryOperatorKind Mirror(BinaryOperatorKind kind)
     {
-        return kind switch
-        {
-            BinaryOperatorKind.LessThan => BinaryOperatorKind.GreaterThan,
-            BinaryOperatorKind.LessThanOrEqual => BinaryOperatorKind.GreaterThanOrEqual,
-            BinaryOperatorKind.GreaterThan => BinaryOperatorKind.LessThan,
-            BinaryOperatorKind.GreaterThanOrEqual => BinaryOperatorKind.LessThanOrEqual,
-            _ => kind
-        };
+        return DeclaredValidationReader.Mirror(kind);
     }
 
     private static ImmutableArray<IOperation> Disjuncts(IOperation condition)
@@ -554,30 +547,12 @@ internal static class RuntimeGuardReader
 
     private static bool IsNullLiteral(IOperation operation)
     {
-        return Strip(operation) is ILiteralOperation literal &&
-            (literal.Type is null || literal.ConstantValue is { HasValue: true, Value: null });
+        return DeclaredValidationReader.IsNullLiteral(operation);
     }
 
     private static bool TryConstant(IOperation operation, out long value)
     {
-        var constant = Strip(operation).ConstantValue;
-        value = 0;
-        if (!constant.HasValue || constant.Value is null)
-        {
-            return false;
-        }
-
-        switch (constant.Value)
-        {
-            case sbyte or byte or short or ushort or int or uint or long:
-                value = Convert.ToInt64(constant.Value, CultureInfo.InvariantCulture);
-                return true;
-            case ulong unsigned when unsigned <= long.MaxValue:
-                value = (long)unsigned;
-                return true;
-            default:
-                return false;
-        }
+        return DeclaredValidationReader.TryConstant(operation, out value);
     }
 
     private static IOperation Strip(IOperation operation)
