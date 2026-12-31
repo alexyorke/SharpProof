@@ -1423,7 +1423,7 @@ public sealed class StaticFieldLoweringTests
     [TestCase("int Target() { System.Console.WriteLine(); return Cache<int>.Computed; }", true, true, false)]
     [TestCase("int Target() { System.Console.WriteLine(); return Cache<int>.Attributed; }", true)]
     [TestCase("int Target() { try { return Cache<int>.Computed; } catch { return -1; } }", true)]
-    [TestCase("int Target(bool flag) { System.Console.WriteLine(); return flag ? StructCache<int>.Value : 0; }", true)]
+    [TestCase("int Target(bool flag) { System.Console.WriteLine(); return flag ? StructCache<int>.Value : 0; }", true, true, false)]
     [TestCase("int Target() { try { System.Console.WriteLine(); return StructCache<int>.Value; } catch { return 0; } }", true)]
     [TestCase("int Target() { System.Console.WriteLine(); return StructCache<int>.Computed; }", true, true, false)]
     [TestCase("int Target() { System.Console.WriteLine(); return StructCache<int>.Attributed; }", true)]

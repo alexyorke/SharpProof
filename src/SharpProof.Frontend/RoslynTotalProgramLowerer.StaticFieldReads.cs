@@ -70,7 +70,11 @@ internal sealed partial class RoslynTotalProgramLowerer
             SpendRegion();
             var operation = i == first.Operations.Length ? first.BranchValue : first.Operations[i];
             if (operation == null)
-            { break; }
+            {
+                if (observations != null)
+                { TryPlanConditionalArmRead(graph, first, observations, entry); }
+                break;
+            }
             if (operation is IExpressionStatementOperation statement)
             { operation = statement.Operation; }
             if (_context.IsSpecificationOperation(operation))
@@ -81,7 +85,15 @@ internal sealed partial class RoslynTotalProgramLowerer
                 } assignment)
             { operation = assignment.Value; }
             if (IsEntryInput(operation))
-            { continue; }
+            {
+                // The branch value can itself be the condition block of a
+                // conditional (statement form), where a pure entry-input
+                // condition is flattened into this block instead of
+                // falling through to a separate condition block.
+                if (i == first.Operations.Length && observations != null)
+                { TryPlanConditionalArmRead(graph, first, observations, entry); }
+                continue;
+            }
 
             if (operation is IObjectCreationOperation { Type: { TypeKind: TypeKind.Struct, IsReadOnly: true } } creation &&
                 (observations == null || valuePrefix))
@@ -129,7 +141,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                 { break; }
                 operation = binary.LeftOperand;
             }
-            if (observations != null && LeadingInitialization(operation) is { } read && read != _expressions.LeadingInitialization)
+            var read = LeadingInitialization(operation);
+            if (observations != null && read is { } && read != _expressions.LeadingInitialization)
             {
                 if (read is IMemberReferenceOperation member)
                 { _expressions.PlanFieldInitialization(member, observations, entry); }
@@ -148,7 +161,194 @@ internal sealed partial class RoslynTotalProgramLowerer
                     IsDeferredEstablishingCall(establishingCall))
                 { _expressions.PlanDeferredInitialization(establishingCall, targetMethod.ContainingType, observations, entry); }
             }
+            else if (observations != null && read == null)
+            { TryPlanConditionalArmRead(graph, first, observations, entry); }
             break;
+        }
+    }
+
+    // LeadingInitialization descends a conditional to its condition only, so
+    // a static read in one arm is never planned after a heap observation.
+    // The CFG decomposes the conditional into a condition block and arm
+    // blocks, so walk the fallthrough chain from the first block to that
+    // condition block and plan the arm read through the same deferred
+    // mechanism as a straight-line read. Only when the completion cannot
+    // leak onto another path: the condition is pure entry input, exactly
+    // one arm leads to an initialized static read, and that read is the
+    // body's only access to its owner. Both-arm reads and later
+    // same-owner reads therefore stay refused, as do arm reads of
+    // another owner, which the deferred plan for this owner cannot cover
+    // and which keep their existing refusal. This matches the runtime
+    // contract for a beforefieldinit type (ECMA-335, 6th edition, Part I
+    // section 8.9.5 and Part II section 10.5.3.2): its initializer runs
+    // at, or sometime before, the first access to a static field on each
+    // path, so the deferred completion belongs on the arm path only.
+    private void TryPlanConditionalArmRead(ControlFlowGraph graph, BasicBlock first,
+        HashSet<IOperation> observations, IrBlockId entry)
+    {
+        var block = first;
+        var prefix = new HashSet<BasicBlock> { first };
+        while (block.BranchValue == null &&
+            block.FallThroughSuccessor is
+            {
+                Semantics: ControlFlowBranchSemantics.Regular, FinallyRegions.IsEmpty: true,
+                Destination: { Predecessors.Length: 1 } next
+            } && IsUnprotectedRegion(next.EnclosingRegion))
+        {
+            SpendRegion();
+            block = next;
+            prefix.Add(block);
+        }
+        if (block.BranchValue is not { } condition ||
+            block.ConditionKind is not (ControlFlowConditionKind.WhenTrue or ControlFlowConditionKind.WhenFalse) ||
+            !IsPureEntryCondition(condition) ||
+            block.ConditionalSuccessor is not
+            {
+                Semantics: ControlFlowBranchSemantics.Regular, FinallyRegions.IsEmpty: true,
+                Destination: { Predecessors.Length: 1 } conditionalDestination
+            } ||
+            block.FallThroughSuccessor is not
+            {
+                Semantics: ControlFlowBranchSemantics.Regular, FinallyRegions.IsEmpty: true,
+                Destination: { Predecessors.Length: 1 } fallThroughDestination
+            } ||
+            !IsUnprotectedRegion(conditionalDestination.EnclosingRegion) ||
+            !IsUnprotectedRegion(fallThroughDestination.EnclosingRegion))
+        { return; }
+        var whenTrueBlock = block.ConditionKind == ControlFlowConditionKind.WhenTrue
+            ? conditionalDestination : fallThroughDestination;
+        var whenFalseBlock = block.ConditionKind == ControlFlowConditionKind.WhenTrue
+            ? fallThroughDestination : conditionalDestination;
+        var whenTrue = ConditionalArmCandidate(whenTrueBlock);
+        var whenFalse = ConditionalArmCandidate(whenFalseBlock);
+        IMemberReferenceOperation? candidate;
+        BasicBlock candidateArm;
+        if (whenTrue != null && whenFalse == null)
+        { candidate = whenTrue; candidateArm = whenTrueBlock; }
+        else if (whenFalse != null && whenTrue == null)
+        { candidate = whenFalse; candidateArm = whenFalseBlock; }
+        else
+        { return; }
+        if (candidate == _expressions.LeadingInitialization || !IsOnlyOwnerAccess(graph, candidate) ||
+            HasDeferredMetaLeakRisk(graph, prefix, candidateArm))
+        { return; }
+        _expressions.PlanFieldInitialization(candidate, observations, entry);
+    }
+
+    // Completing the deferred read in one arm clears the deferred state
+    // and marks the owner initialized for the rest of the lowering
+    // traversal, which visits that arm before the other arm and the join
+    // (Conditional lowers when-true first). A call, creation, or
+    // anonymous function lowered after the candidate arm could consult
+    // that state on a path where the initializer never ran, so only the
+    // already-lowered prefix chain and the candidate arm itself may
+    // contain a call or creation, and no part of the body may contain an
+    // anonymous function.
+    private bool HasDeferredMetaLeakRisk(ControlFlowGraph graph, HashSet<BasicBlock> prefix, BasicBlock candidateArm)
+    {
+        foreach (var block in graph.Blocks)
+        {
+            SpendRegion();
+            var eligible = prefix.Contains(block) || block == candidateArm;
+            foreach (var root in block.Operations.Append(block.BranchValue))
+            {
+                if (root == null)
+                { continue; }
+                foreach (var operation in root.DescendantsAndSelf())
+                {
+                    if (operation is IAnonymousFunctionOperation ||
+                        !eligible && (operation is IInvocationOperation || operation is IObjectCreationOperation))
+                    { return true; }
+                }
+            }
+        }
+        return false;
+    }
+
+    private IMemberReferenceOperation? ConditionalArmCandidate(BasicBlock arm)
+    {
+        foreach (var operation in arm.Operations.Append(arm.BranchValue))
+        {
+            if (operation == null)
+            { continue; }
+            SpendRegion();
+            var value = operation switch
+            {
+                IExpressionStatementOperation statement => statement.Operation,
+                ISimpleAssignmentOperation
+                {
+                    IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } or IDiscardOperation
+                } assignment => assignment.Value,
+                IFlowCaptureOperation capture => capture.Value,
+                _ => operation
+            };
+            if (IsEntryInput(value))
+            { continue; }
+            return LeadingInitialization(value) as IMemberReferenceOperation;
+        }
+        return null;
+    }
+
+    private static bool IsPureEntryCondition(IOperation condition)
+    {
+        foreach (var operation in condition.DescendantsAndSelf())
+        {
+            if (operation is not (IBinaryOperation { OperatorMethod: null } or
+                IUnaryOperation { OperatorMethod: null } or
+                IConversionOperation { OperatorMethod: null } or
+                IParenthesizedOperation or IFlowCaptureReferenceOperation or
+                ILocalReferenceOperation { Local.RefKind: RefKind.None } or
+                IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
+                ILiteralOperation or IDefaultValueOperation or IInstanceReferenceOperation))
+            { return false; }
+        }
+        return true;
+    }
+
+    private bool IsOnlyOwnerAccess(ControlFlowGraph graph, IOperation candidate)
+    {
+        var owner = ((IMemberReferenceOperation)candidate).Member.ContainingType;
+        if (owner == null)
+        { return false; }
+        var seen = false;
+        foreach (var block in graph.Blocks)
+        {
+            SpendRegion();
+            foreach (var root in block.Operations.Append(block.BranchValue))
+            {
+                if (root == null)
+                { continue; }
+                foreach (var operation in root.DescendantsAndSelf())
+                {
+                    if (!ReferencesOwner(operation, owner))
+                    { continue; }
+                    if (operation != candidate || seen)
+                    { return false; }
+                    seen = true;
+                }
+            }
+        }
+        return seen;
+
+        static bool ReferencesOwner(IOperation operation, INamedTypeSymbol owner)
+        {
+            return operation switch
+            {
+                IMemberReferenceOperation member => ContainsOwner(member.Member.ContainingType, owner),
+                IInvocationOperation invocation => ContainsOwner(invocation.TargetMethod.ContainingType, owner),
+                IObjectCreationOperation creation => creation.Type is INamedTypeSymbol created && ContainsOwner(created, owner),
+                _ => false
+            };
+        }
+
+        static bool ContainsOwner(INamedTypeSymbol? type, INamedTypeSymbol owner)
+        {
+            for (var current = type; current != null; current = current.ContainingType)
+            {
+                if (SymbolEqualityComparer.Default.Equals(current, owner))
+                { return true; }
+            }
+            return false;
         }
     }
 
