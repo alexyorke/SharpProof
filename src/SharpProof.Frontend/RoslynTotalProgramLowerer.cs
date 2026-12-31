@@ -706,12 +706,50 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         }
     }
 
+    // Parentheses and implicit identity/nullable conversions (for example
+    // ((int?)x).HasValue) are transparent wrappers around the entry
+    // parameter: they run no user code and cannot observe initializers, so
+    // the underlying parameter keeps its identity through them.
+    private static IOperation UnwrapEntryTransparentWrappers(IOperation instance)
+    {
+        var depth = 0;
+        while (true)
+        {
+            if (instance is IParenthesizedOperation parenthesized)
+            {
+                if (++depth > 8) { return instance; }
+                instance = parenthesized.Operand;
+            }
+            else if (instance is IConversionOperation
+            {
+                OperatorMethod: null, IsTryCast: false, IsChecked: false,
+                Conversion: { IsUserDefined: false, IsImplicit: true, IsIdentity: true }
+            } identity)
+            {
+                if (++depth > 8) { return instance; }
+                instance = identity.Operand;
+            }
+            else if (instance is IConversionOperation
+            {
+                OperatorMethod: null, IsTryCast: false, IsChecked: false,
+                Conversion: { IsUserDefined: false, IsImplicit: true, IsNullable: true }
+            } nullable && nullable.Type is { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T })
+            {
+                if (++depth > 8) { return instance; }
+                instance = nullable.Operand;
+            }
+            else
+            { return instance; }
+        }
+    }
+
     private static bool IsNullableEntryGuard(IOperation operation)
     {
-        return operation is IPropertyReferenceOperation
-        {
-            Instance: IParameterReferenceOperation { Parameter.RefKind: RefKind.None }
-        } property && property.Property.Name == "HasValue" &&
+        return operation is IPropertyReferenceOperation property &&
+            property.Instance is { } instance &&
+            UnwrapEntryTransparentWrappers(instance) is
+                IParameterReferenceOperation { Parameter.RefKind: RefKind.None } &&
+            property.Property.Name == "HasValue" &&
             IsNullableSelectorProperty(property.Property);
     }
 
@@ -724,7 +762,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     {
         if (_regionGraph != null || _frame != null || _preserveSourceCall != null ||
             _context.Target.MethodKind != MethodKind.Ordinary || !IsNullableEntryGuard(guard) ||
-            guard is not IPropertyReferenceOperation { Instance: IParameterReferenceOperation input } ||
+            guard is not IPropertyReferenceOperation { Instance: { } guardInstance } ||
+            UnwrapEntryTransparentWrappers(guardInstance) is not IParameterReferenceOperation input ||
             first.BranchValue != guard || !block.Operations.IsEmpty ||
             block.FallThroughSuccessor?.Semantics != ControlFlowBranchSemantics.Return ||
             block.BranchValue is not IInvocationOperation || _calls == null)
@@ -742,10 +781,10 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             } own || _emission?.IsElided(own) != false ||
             !SymbolEqualityComparer.Default.Equals(own.TargetMethod.ContainingType, _context.Target.ContainingType) ||
             !own.Arguments.All(argument => IsIdentityByValueArgument(argument) &&
-                (IsEntryInput(argument.Value) || argument.Value is IPropertyReferenceOperation
-                {
-                    Instance: IParameterReferenceOperation valueParameter
-                } valueRead && valueRead.Property.Name == "Value" &&
+                (IsEntryInput(argument.Value) || argument.Value is IPropertyReferenceOperation valueRead &&
+                    valueRead.Instance is { } valueInstance &&
+                    UnwrapEntryTransparentWrappers(valueInstance) is IParameterReferenceOperation valueParameter &&
+                    valueRead.Property.Name == "Value" &&
                     IsNullableSelectorProperty(valueRead.Property) &&
                     SymbolEqualityComparer.Default.Equals(valueParameter.Parameter, input.Parameter))))
         { return false; }

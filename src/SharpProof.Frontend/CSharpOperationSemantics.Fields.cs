@@ -626,6 +626,7 @@ internal static partial class CSharpOperationSemantics
             CompilerIdentityBridge.IsIntrinsicSequenceLength(property);
     }
 
+
     private static bool ReturnsItsBackingField(IMethodSymbol getter)
     {
         return getter.DeclaringSyntaxReferences.All(static reference => reference.GetSyntax() switch
