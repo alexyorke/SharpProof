@@ -878,13 +878,51 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         }
     }
 
+    // Parentheses and implicit identity/nullable conversions (for example
+    // ((int?)x).HasValue) are transparent wrappers around the entry
+    // parameter: they run no user code and cannot observe initializers, so
+    // the underlying parameter keeps its identity through them.
+    private static IOperation UnwrapEntryTransparentWrappers(IOperation instance)
+    {
+        var depth = 0;
+        while (true)
+        {
+            if (instance is IParenthesizedOperation parenthesized)
+            {
+                if (++depth > 8) { return instance; }
+                instance = parenthesized.Operand;
+            }
+            else if (instance is IConversionOperation
+            {
+                OperatorMethod: null, IsTryCast: false, IsChecked: false,
+                Conversion: { IsUserDefined: false, IsImplicit: true, IsIdentity: true }
+            } identity)
+            {
+                if (++depth > 8) { return instance; }
+                instance = identity.Operand;
+            }
+            else if (instance is IConversionOperation
+            {
+                OperatorMethod: null, IsTryCast: false, IsChecked: false,
+                Conversion: { IsUserDefined: false, IsImplicit: true, IsNullable: true }
+            } nullable && nullable.Type is { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T })
+            {
+                if (++depth > 8) { return instance; }
+                instance = nullable.Operand;
+            }
+            else
+            { return instance; }
+        }
+    }
+
     private static bool IsNullableEntryGuard(IOperation operation)
     {
-        return operation is IPropertyReferenceOperation
-        {
-            Property: { Name: "HasValue", ContainingType.OriginalDefinition.SpecialType: SpecialType.System_Nullable_T },
-            Instance: IParameterReferenceOperation { Parameter.RefKind: RefKind.None }
-        };
+        return operation is IPropertyReferenceOperation property &&
+            property.Instance is { } instance &&
+            UnwrapEntryTransparentWrappers(instance) is
+                IParameterReferenceOperation { Parameter.RefKind: RefKind.None } &&
+            property.Property.Name == "HasValue" &&
+            IsNullableSelectorProperty(property.Property);
     }
 
     private (IOperation Guard, INamedTypeSymbol Owner)? _nullableInitializer;
@@ -896,7 +934,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     {
         if (_regionGraph != null || _frame != null || _preserveSourceCall != null ||
             _context.Target.MethodKind != MethodKind.Ordinary || !IsNullableEntryGuard(guard) ||
-            guard is not IPropertyReferenceOperation { Instance: IParameterReferenceOperation input } ||
+            guard is not IPropertyReferenceOperation { Instance: { } guardInstance } ||
+            UnwrapEntryTransparentWrappers(guardInstance) is not IParameterReferenceOperation input ||
             first.BranchValue != guard || !block.Operations.IsEmpty ||
             block.FallThroughSuccessor?.Semantics != ControlFlowBranchSemantics.Return ||
             block.BranchValue is not IInvocationOperation || _calls == null)
@@ -914,11 +953,12 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             } own || _emission?.IsElided(own) != false ||
             !SymbolEqualityComparer.Default.Equals(own.TargetMethod.ContainingType, _context.Target.ContainingType) ||
             !own.Arguments.All(argument => IsIdentityByValueArgument(argument) &&
-                (IsEntryInput(argument.Value) || argument.Value is IPropertyReferenceOperation
-                {
-                    Property: { Name: "Value", ContainingType.OriginalDefinition.SpecialType: SpecialType.System_Nullable_T },
-                    Instance: IParameterReferenceOperation value
-                } && SymbolEqualityComparer.Default.Equals(value.Parameter, input.Parameter))))
+                (IsEntryInput(argument.Value) || argument.Value is IPropertyReferenceOperation valueRead &&
+                    valueRead.Instance is { } valueInstance &&
+                    UnwrapEntryTransparentWrappers(valueInstance) is IParameterReferenceOperation valueParameter &&
+                    valueRead.Property.Name == "Value" &&
+                    IsNullableSelectorProperty(valueRead.Property) &&
+                    SymbolEqualityComparer.Default.Equals(valueParameter.Parameter, input.Parameter))))
         { return false; }
 
         var owner = call.TargetMethod.ContainingType;
@@ -948,11 +988,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     {
         return operation is IPropertyReferenceOperation { Instance: { } receiver } property &&
             IsEntryInput(receiver) &&
-            (property.Property is
-                {
-                    ContainingType.SpecialType: SpecialType.System_String,
-                    IsStatic: false, Type.SpecialType: SpecialType.System_Int32, Parameters.IsEmpty: true
-                } ||
+            (CSharpOperationSemantics.IsIntrinsicStringLength(property) ||
                 CSharpOperationSemantics.IsStringCharsIndexer(property.Property) &&
                     property.Arguments.Length == 1 && IsEntryInput(property.Arguments[0].Value));
     }
@@ -979,8 +1015,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 Property: { IsStatic: false, IsIndexer: false, GetMethod: not null },
                 Arguments.IsEmpty: true, Instance: { } receiver
             } property => IsEntryInput(receiver) &&
-                    property.Property.ContainingType is { SpecialType: SpecialType.System_Array } &&
-                    property.Property.Name is "Length" or "LongLength" ||
+                    CSharpOperationSemantics.IsIntrinsicArrayLength(property) ||
                 receiver.Type is { IsValueType: true } && IsEntryHeldValue(receiver, depth) &&
                     (IsNullableSelectorProperty(property.Property) ||
                         CSharpOperationSemantics.HasPureBackingField(property.Property) ||
