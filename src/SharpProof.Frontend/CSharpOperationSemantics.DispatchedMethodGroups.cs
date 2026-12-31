@@ -16,6 +16,13 @@ internal static partial class CSharpOperationSemantics
             TypeKind.TypeParameter or TypeKind.Delegate;
     }
 
+    // The method-side core shared by the instance method-group conversions:
+    // a non-static ordinary method. Dispatch and receiver gates differ per site.
+    internal static bool IsOrdinaryInstanceMethod(IMethodSymbol method)
+    {
+        return method.MethodKind == MethodKind.Ordinary && !method.IsStatic;
+    }
+
     internal static bool IsDispatchedMethodGroupConversion(IDelegateCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
@@ -23,9 +30,10 @@ internal static partial class CSharpOperationSemantics
             creation.Target is IMethodReferenceOperation
             {
                 Instance: { Type: { } receiverType },
-                Method: { MethodKind: MethodKind.Ordinary, IsStatic: false } method
+                Method: { } method
             } &&
             IsMethodGroupReceiverKind(receiverType) &&
+            IsOrdinaryInstanceMethod(method) &&
             IsDispatched(method);
     }
 
