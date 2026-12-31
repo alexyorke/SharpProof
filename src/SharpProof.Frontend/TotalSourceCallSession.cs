@@ -139,7 +139,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     // unknown initializers for a same-assembly class or struct type.
     private bool IsOpaqueSameAssemblyType(INamedTypeSymbol type)
     {
-        return OpaqueCalls && UnknownInitializerCalls &&
+        // Leading accesses take the initializer in anonymous roots too:
+        // the leading initialization is computed there (see LeadingOperation).
+        return OpaqueCalls && (UnknownInitializerCalls || Root?.MethodKind == MethodKind.AnonymousFunction) &&
             type.TypeKind is TypeKind.Class or TypeKind.Struct &&
             SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _compilation.Assembly);
     }
@@ -1395,7 +1397,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             SymbolEqualityComparer.Default.Equals(initializedOwner, method.ContainingType);
         var mayInitialize = !sameType && !HasNoTypeInitialization(method.ContainingType);
         var coversInitializer = unexpanded && CSharpOperationSemantics.IsComputingFieldGetter(method);
-        var beforeFieldInitInstance = mayInitialize && !unknownInitializer && !coversInitializer &&
+        var mayTakeUncheckedInitializer = mayInitialize && !unknownInitializer && !coversInitializer;
+        var beforeFieldInitInstance = mayTakeUncheckedInitializer &&
             !method.IsStatic && !extension &&
             (method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet &&
                 method.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) &&
@@ -1409,13 +1412,13 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 (!contractOnly || CSharpOperationSemantics.IsDirectObjectConstructor(method, false, cancellationToken, allowSourceBase: true) &&
                     !CSharpOperationSemantics.ConstructorDispatchesOnThis(method, _compilation, cancellationToken) &&
                     HasNoBeforeFieldInitStaticAccess(method, declaration)));
-        var beforeFieldInitStatic = mayInitialize && !unknownInitializer && !coversInitializer && UnknownInitializerCalls &&
+        var beforeFieldInitStatic = mayTakeUncheckedInitializer && UnknownInitializerCalls &&
             (method.IsStatic && method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet &&
                 (!method.IsAsync || opaqueAwait || detached) && (!contractOnly || unexpanded) &&
                 HasNoExplicitStaticConstructor(method.ContainingType) &&
                 (iterator || HasNoBeforeFieldInitStaticAccess(method, declaration)) ||
              staticFreeConstruction && !contractOnly && CanConstructWithoutStaticAccess(method));
-        var beforeFieldInitChainedConstructor = mayInitialize && !unknownInitializer && !coversInitializer &&
+        var beforeFieldInitChainedConstructor = mayTakeUncheckedInitializer &&
             UnknownInitializerCalls && contractOnly && chainedConstructor && IsRoot(caller.Target) &&
             method.MethodKind == MethodKind.Constructor && method.ContainingType.TypeKind == TypeKind.Class &&
             HasNoExplicitStaticConstructor(method.ContainingType);
@@ -1448,26 +1451,25 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             (unexpanded || method.MethodKind == MethodKind.Constructor);
         if (sharesOwner || capturesReceiver)
         { frame.CaptureOwner = caller; }
+        void BindTypeArguments(TotalLoweringContext boundFrame, ImmutableArray<ITypeParameterSymbol> parameters, ImmutableArray<ITypeSymbol> arguments)
+        {
+            for (var ordinal = 0; ordinal < arguments.Length; ordinal++)
+            {
+                boundFrame.BindRuntimeTypeArgument(parameters[ordinal], caller.RuntimeType(arguments[ordinal]));
+                if (KnownSourceValue(arguments[ordinal]) is { } scalar)
+                { boundFrame.SpecializeTypeParameter(parameters[ordinal], scalar); }
+            }
+        }
         if (!Spend(method.TypeArguments.Length))
         { frame = null; return false; }
-        for (var ordinal = 0; ordinal < method.TypeArguments.Length; ordinal++)
-        {
-            frame.BindRuntimeTypeArgument(method.OriginalDefinition.TypeParameters[ordinal], caller.RuntimeType(method.TypeArguments[ordinal]));
-            if (KnownSourceValue(method.TypeArguments[ordinal]) is { } scalar)
-            { frame.SpecializeTypeParameter(method.OriginalDefinition.TypeParameters[ordinal], scalar); }
-        }
+        BindTypeArguments(frame!, method.OriginalDefinition.TypeParameters, method.TypeArguments);
         for (var owner = method.ContainingType; owner != null; owner = owner.ContainingType)
         {
             frame.SpecializeSourceReferenceType(owner.OriginalDefinition, instance != null && !extension
                 ? caller.RuntimeType(owner) : caller.SpecializeSourceType(owner)!);
             if (!Spend(owner.TypeArguments.Length + 1))
             { frame = null; return false; }
-            for (var ordinal = 0; ordinal < owner.TypeArguments.Length; ordinal++)
-            {
-                frame.BindRuntimeTypeArgument(owner.OriginalDefinition.TypeParameters[ordinal], caller.RuntimeType(owner.TypeArguments[ordinal]));
-                if (KnownSourceValue(owner.TypeArguments[ordinal]) is { } scalar)
-                { frame.SpecializeTypeParameter(owner.OriginalDefinition.TypeParameters[ordinal], scalar); }
-            }
+            BindTypeArguments(frame!, owner.OriginalDefinition.TypeParameters, owner.TypeArguments);
         }
         foreach (var argument in arguments)
         {

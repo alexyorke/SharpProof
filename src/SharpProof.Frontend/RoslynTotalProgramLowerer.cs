@@ -109,7 +109,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     // This runs on the entry path, outside protected regions and inlined callees.
     private IOperation? LeadingOperation(ControlFlowGraph graph)
     {
-        if (_calls?.UnknownInitializerCalls != true || !IsRootBody() ||
+        if ((_calls?.UnknownInitializerCalls != true && _calls?.Root?.MethodKind != MethodKind.AnonymousFunction) || !IsRootBody() ||
             CSharpOperationSemantics.HasSynchronizedEntry(_context.Target) ||
             _context.Target.MethodKind == MethodKind.StaticConstructor ||
             _context.Target.MethodKind == MethodKind.Constructor &&
