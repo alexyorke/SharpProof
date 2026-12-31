@@ -31,16 +31,18 @@ internal sealed partial class TotalLoweringContext
         var remaining = 4096;
         foreach (var definitionKey in definitionOrder)
         {
-            var pair = new KeyValuePair<ISymbol, ImmutableArray<IOperation>.Builder>(definitionKey, definitions[definitionKey]);
-            if (pair.Key is ILocalSymbol { RefKind: RefKind.None } local && IsArrayInterface(local.Type) &&
-                !excluded.Contains(local) && ResolveDefinitions(pair.Value, 0) is { } array)
+            if (!TryGetStoredValue(definitions, definitionKey, out var values))
+            { continue; }
+            if (definitionKey is ILocalSymbol { RefKind: RefKind.None } local && IsArrayInterface(local.Type) &&
+                !Contains(excluded, local) && ResolveDefinitions(values, 0) is { } array)
             { (_arrayReceivers ??= new Dictionary<ISymbol, IArrayTypeSymbol>(SymbolEqualityComparer.Default))[local] = array; }
         }
         foreach (var captureKey in captureOrder)
         {
-            var pair = new KeyValuePair<CaptureId, ImmutableArray<IOperation>.Builder>(captureKey, captures[captureKey]);
-            if (ResolveDefinitions(pair.Value, 0) is { } array)
-            { (_arrayCaptures ??= [])[pair.Key] = array; }
+            if (!TryGetStoredValue(captures, captureKey, out var capturedValues))
+            { continue; }
+            if (ResolveDefinitions(capturedValues, 0) is { } array)
+            { (_arrayCaptures ??= [])[captureKey] = array; }
         }
 
         IArrayTypeSymbol? ResolveDefinitions(ImmutableArray<IOperation>.Builder values, int depth)
@@ -68,7 +70,7 @@ internal sealed partial class TotalLoweringContext
             }
             if (Symbol(operation) is { } symbol)
             {
-                if (excluded.Contains(symbol))
+                if (Contains(excluded, symbol))
                 { return null; }
                 if (symbol is IParameterSymbol)
                 { return ConcreteArray(operation); }
@@ -100,16 +102,18 @@ internal sealed partial class TotalLoweringContext
         var remaining = 4096;
         foreach (var definitionKey in definitionOrder)
         {
-            var pair = new KeyValuePair<ISymbol, ImmutableArray<IOperation>.Builder>(definitionKey, definitions[definitionKey]);
-            if (pair.Key is ILocalSymbol { RefKind: RefKind.None } local &&
-                !excluded.Contains(local) && ResolveDefinitions(pair.Value, 0))
+            if (!TryGetStoredValue(definitions, definitionKey, out var values))
+            { continue; }
+            if (definitionKey is ILocalSymbol { RefKind: RefKind.None } local &&
+                !Contains(excluded, local) && ResolveDefinitions(values, 0))
             { (_defaultComparers ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(local); }
         }
         foreach (var captureKey in captureOrder)
         {
-            var pair = new KeyValuePair<CaptureId, ImmutableArray<IOperation>.Builder>(captureKey, captures[captureKey]);
-            if (ResolveDefinitions(pair.Value, 0))
-            { (_defaultComparerCaptures ??= []).Add(pair.Key); }
+            if (!TryGetStoredValue(captures, captureKey, out var capturedValues))
+            { continue; }
+            if (ResolveDefinitions(capturedValues, 0))
+            { (_defaultComparerCaptures ??= []).Add(captureKey); }
         }
 
         var resolvingNullable = EmptySymbolSet.Default.ToBuilder();
@@ -123,21 +127,23 @@ internal sealed partial class TotalLoweringContext
         }
         foreach (var definitionKey in definitionOrder)
         {
-            var pair = new KeyValuePair<ISymbol, ImmutableArray<IOperation>.Builder>(definitionKey, definitions[definitionKey]);
-            if (pair.Key is ILocalSymbol { RefKind: RefKind.None } local && IsIntegerComparerType(local.Type) &&
+            if (!TryGetStoredValue(definitions, definitionKey, out var values))
+            { continue; }
+            if (definitionKey is ILocalSymbol { RefKind: RefKind.None } local && IsIntegerComparerType(local.Type) &&
                 ResolveNullableSymbol(local, 0))
             { (_nullableDefaultComparers ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(local); }
         }
         foreach (var captureKey in captureOrder)
         {
-            var pair = new KeyValuePair<CaptureId, ImmutableArray<IOperation>.Builder>(captureKey, captures[captureKey]);
-            if (ResolveNullableDefinitions(pair.Value, 0))
-            { (_nullableDefaultComparerCaptures ??= []).Add(pair.Key); }
+            if (!TryGetStoredValue(captures, captureKey, out var capturedValues))
+            { continue; }
+            if (ResolveNullableDefinitions(capturedValues, 0))
+            { (_nullableDefaultComparerCaptures ??= []).Add(captureKey); }
         }
 
         bool ResolveNullableSymbol(ISymbol symbol, int depth)
         {
-            if (depth > 64 || --remaining < 0 || excluded.Contains(symbol))
+            if (depth > 64 || --remaining < 0 || Contains(excluded, symbol))
             { return false; }
             var entryKnown = Contains(_entryNullableDefaultComparers, symbol);
             if (symbol is IParameterSymbol && !entryKnown)
@@ -196,7 +202,7 @@ internal sealed partial class TotalLoweringContext
             { return Resolve(conversion.Operand, depth + 1); }
             if (Symbol(operation) is { } symbol)
             {
-                if (excluded.Contains(symbol))
+                if (Contains(excluded, symbol))
                 { return false; }
                 if (symbol is IParameterSymbol)
                 { return IsDefaultIntegerComparer(operation); }
@@ -563,14 +569,15 @@ internal sealed partial class TotalLoweringContext
         { return type; }
         foreach (var receiverType in _receiverElementOrder)
         {
-            var pair = new KeyValuePair<ITypeSymbol, ITypeSymbol>(receiverType, _receiverElements[receiverType]);
-            if (pair.Key is ITypeParameterSymbol declared && declared.Ordinal == parameter.Ordinal &&
+            if (!TryGetStoredValue(_receiverElements, receiverType, out var stored))
+            { continue; }
+            if (receiverType is ITypeParameterSymbol declared && declared.Ordinal == parameter.Ordinal &&
                 declared.TypeParameterKind == parameter.TypeParameterKind &&
                 declared.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.LocalFunction, DeclaringSyntaxReferences.Length: 1 } original &&
                 SymbolEqualityComparer.Default.Equals(parameter.ContainingAssembly, declared.ContainingAssembly) &&
                 ReferenceEquals(owner.DeclaringSyntaxReferences[0].SyntaxTree, original.DeclaringSyntaxReferences[0].SyntaxTree) &&
                 owner.DeclaringSyntaxReferences[0].Span == original.DeclaringSyntaxReferences[0].Span)
-            { return pair.Value; }
+            { return stored; }
         }
         return type;
     }
@@ -619,7 +626,7 @@ internal sealed partial class TotalLoweringContext
         scalar = RepositoryParameterGuard.NotNull(scalar, nameof(scalar));
         HasCallerSpecialization = true;
         var elements = _receiverElements ??= new Dictionary<ITypeSymbol, ITypeSymbol>(SymbolEqualityComparer.Default);
-        if (!elements.ContainsKey(parameter))
+        if (!TryGetStoredValue(elements, parameter, out _))
         { (_receiverElementOrder ??= []).Add(parameter); }
         elements[parameter] = scalar;
         _types.TypeSpecializer = SpecializeReceiverElement;

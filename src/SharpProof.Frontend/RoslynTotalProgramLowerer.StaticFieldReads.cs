@@ -311,7 +311,16 @@ internal sealed partial class RoslynTotalProgramLowerer
                 getter.DeclaringSyntaxReferences.IsEmpty && getter.RefKind == RefKind.None,
             IPropertyReferenceOperation { Property.IsStatic: false, Property.RefKind: RefKind.None, Property.GetMethod: not null } property =>
                 property.Instance != null && IsEntryInput(property.Instance) &&
-                property.Arguments.All(static argument => IsByValueArgument(argument) && IsEntryInput(argument.Value)),
+                // An indexer/parameterized property access evaluates its
+                // receiver and arguments before invoking the getter, exactly
+                // as an invocation evaluates its receiver and arguments
+                // before invoking the method. Mirror IsObservationInvocation:
+                // an argument may itself be a single observation, optionally
+                // behind a non-user-defined conversion (which runs no user
+                // code), and the whole access is then the observation the
+                // deferred initializer is planned after.
+                property.Arguments.All(argument => IsByValueArgument(argument) &&
+                    (IsEntryInput(argument.Value) || SingleObservation(UnwrapConversion(argument.Value)))),
             IInvocationOperation invocation => IsObservationInvocation(invocation),
             _ => false
         };

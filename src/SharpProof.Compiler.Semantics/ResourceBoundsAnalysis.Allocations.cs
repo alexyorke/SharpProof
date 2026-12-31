@@ -6,19 +6,19 @@ internal sealed partial class ResourceBoundsAnalysis
     {
         creation = ArgumentNullGuard.NotNull(creation, nameof(creation));
         if (_rootClosures.Values.Any(closure => closure.Matches(creation)))
-        { return new(Bound.Zero, Bound.Zero, Bound.Zero, ResourceProgram.Managed(ResourceAllocationShape.Delegate())); }
+        { return Cost.ProgramOnly(ResourceProgram.Managed(ResourceAllocationShape.Delegate())); }
         if (!CSharpOperationSemantics.IsExplicitDelegateCreation(creation))
         { return Unknown("UnsupportedDelegateAllocation"); }
         var target = (IMethodReferenceOperation)creation.Target;
         var receiver = target.Instance is { } instance ? Visit(instance, depth + 1) : Cost.Zero;
         if (CSharpOperationSemantics.DelegateValueIsErased(creation, _compilation))
         { return receiver; }
-        if (!target.Method.ContainingType.StaticConstructors.IsEmpty)
+        if (HasStaticConstructors(target.Method.ContainingType))
         { return Unknown("DelegateTypeInitializationUnknown"); }
         if (target.Method.IsExtern || target.Method.DeclaringSyntaxReferences.IsEmpty || _compilation is null ||
             target.Method.DeclaringSyntaxReferences.Any(reference => !_compilation.ContainsSyntaxTree(reference.SyntaxTree)))
         { return Unknown("DelegateTargetBindingUnknown"); }
-        return receiver.Add(new(Bound.Zero, Bound.Zero, Bound.Zero, ResourceProgram.Managed(ResourceAllocationShape.Delegate())));
+        return receiver.Add(Cost.ProgramOnly(ResourceProgram.Managed(ResourceAllocationShape.Delegate())));
     }
 
     private Cost ObjectCreation(IObjectCreationOperation creation, int depth)
@@ -34,16 +34,16 @@ internal sealed partial class ResourceBoundsAnalysis
             var allocation = count.ConstantValue is { HasValue: true, Value: int constant } && constant <= 0
                 ? ResourceProgram.Zero
                 : ResourceProgram.Choice(ResourceProgram.Zero, ResourceProgram.Managed(ResourceAllocationShape.String(size.Expression)));
-            return stringArguments.Add(new(Bound.Zero, Bound.Zero, Bound.Zero, allocation));
+            return stringArguments.Add(Cost.ProgramOnly(allocation));
         }
         if (CSharpOperationSemantics.IsCoreObjectCreation(creation))
-        { return new(Bound.Zero, Bound.Zero, Bound.Zero, ResourceProgram.Managed(ResourceAllocationShape.Object([]))); }
+        { return Cost.ProgramOnly(ResourceProgram.Managed(ResourceAllocationShape.Object([]))); }
         if (_compilation is null || creation.Type is not INamedTypeSymbol { TypeKind: TypeKind.Class } type ||
             type.IsRecord || type.IsAnonymousType || type.IsGenericType || type.IsComImport || type.BaseType?.SpecialType != SpecialType.System_Object ||
             type.DeclaringSyntaxReferences.IsEmpty || creation.Constructor is not { } constructor ||
             constructor.Parameters.Any(static parameter => parameter.RefKind != RefKind.None || !SupportedType(parameter.Type)))
         { return Unknown("UnsupportedManagedConstructor"); }
-        if (!type.StaticConstructors.IsEmpty)
+        if (HasStaticConstructors(type))
         { return Unknown("ConstructorTypeInitializationUnknown"); }
         if (_activeMethods.Contains(constructor))
         { return Unknown("RecursiveConstructorCostUnknown"); }
@@ -107,14 +107,12 @@ internal sealed partial class ResourceBoundsAnalysis
         {
             if (argument.Parameter is not { } parameter)
             { return Unknown("UnboundConstructorArgument"); }
-            _scalarArguments.Add(parameter, Size(argument.Value, charged: true));
-            _arrayArguments.Add(parameter, ArraySize(argument.Value, charged: true));
-            _stringArguments.Add(parameter, StringSize(argument.Value, charged: true));
+            BindArgumentBounds(parameter, argument.Value);
         }
         _activeMethods.Add(constructor);
         try
         {
-            var allocation = new Cost(Bound.Zero, Bound.Zero, Bound.Zero, ResourceProgram.Managed(ResourceAllocationShape.Object(fields.ToImmutable())));
+            var allocation = Cost.ProgramOnly(ResourceProgram.Managed(ResourceAllocationShape.Object(fields.ToImmutable())));
             var effects = Sequence(initializers, depth + 1);
             IOperation? constructorBody = null;
             if (!constructor.IsImplicitlyDeclared)
@@ -142,9 +140,7 @@ internal sealed partial class ResourceBoundsAnalysis
             _activeMethods.Remove(constructor);
             foreach (var parameter in constructor.Parameters)
             {
-                _scalarArguments.Remove(parameter);
-                _arrayArguments.Remove(parameter);
-                _stringArguments.Remove(parameter);
+                RemoveArgumentBounds(parameter);
             }
         }
 

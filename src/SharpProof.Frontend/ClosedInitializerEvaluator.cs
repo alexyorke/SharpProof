@@ -229,13 +229,8 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             if (!TryAddInitializerClauses(member, initializers))
             { return false; }
         }
-        if (initializers.Select(static clause => clause.SyntaxTree).Distinct().Count() > 1)
+        if (!ExecuteInitializerClauses(initializers, static () => new Frame(null, null)))
         { return false; }
-        foreach (var clause in initializers.OrderBy(static clause => clause.SpanStart))
-        {
-            if (Graph(clause) is not { } graph || !Execute(graph, new Frame(null, null), out _))
-            { return false; }
-        }
         if (staticConstructor == null)
         { return true; }
         if (staticConstructor.DeclaringSyntaxReferences.Length != 1 ||
@@ -520,16 +515,9 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             try
             {
                 var fields = new Dictionary<IFieldSymbol, object?>(SymbolEqualityComparer.Default);
-                foreach (var field in structure.GetMembers().OfType<IFieldSymbol>())
-                {
-                    if (field.IsStatic || field.IsConst)
-                    { continue; }
-                    if (HasUnsupportedFieldStorage(field))
-                    { ok = false; return null; }
-                    fields[field] = DefaultOf(field.Type, out ok);
-                    if (!ok)
-                    { return null; }
-                }
+                if (!TryInitializeFields(fields,
+                    structure.GetMembers().OfType<IFieldSymbol>().Where(static field => !field.IsStatic && !field.IsConst)))
+                { ok = false; return null; }
                 return new StructValue(structure, fields);
             }
             finally
@@ -561,6 +549,31 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
 
     private static bool HasUnsupportedFieldStorage(IFieldSymbol field)
     { return field.IsFixedSizeBuffer || !CSharpOperationSemantics.HasIndependentFieldStorage(field); }
+
+    private bool TryInitializeFields(Dictionary<IFieldSymbol, object?> fields, IEnumerable<IFieldSymbol> candidates)
+    {
+        foreach (var field in candidates)
+        {
+            if (HasUnsupportedFieldStorage(field))
+            { return false; }
+            fields[field] = DefaultOf(field.Type, out var ok);
+            if (!ok)
+            { return false; }
+        }
+        return true;
+    }
+
+    private bool ExecuteInitializerClauses(List<SyntaxNode> clauses, Func<Frame> frame)
+    {
+        if (clauses.Select(static clause => clause.SyntaxTree).Distinct().Count() > 1)
+        { return false; }
+        foreach (var clause in clauses.OrderBy(static clause => clause.SpanStart))
+        {
+            if (Graph(clause) is not { } graph || !Execute(graph, frame(), out _))
+            { return false; }
+        }
+        return true;
+    }
 
 
     private bool Convert(IConversionOperation conversion, Frame frame, out object? value)
@@ -887,13 +900,35 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         value = null;
         if (StaticOwner(field) is not { } owner)
         { return false; }
-        if (owner.Statics.TryGetValue(field, out value))
-        {
-            value = Copy(value);
-            return true;
-        }
+        if (TryReadFieldValue(owner.Statics, field, out value))
+        { return true; }
         value = DefaultOf(field.Type, out var ok);
         return ok;
+    }
+
+    private static bool TryReadFieldValue(Dictionary<IFieldSymbol, object?> fields, IFieldSymbol field, out object? value)
+    {
+        if (!fields.TryGetValue(field, out value))
+        { return false; }
+        value = Copy(value);
+        return true;
+    }
+
+    private bool TryReadInstanceField(IFieldSymbol field, object? instance, bool requireInitializedStruct, out object? value)
+    {
+        value = null;
+        switch (instance)
+        {
+            case StructValue structure when (!requireInitializedStruct || Initialized(structure.Type)) &&
+                TryReadFieldValue(structure.Fields, field, out value):
+                return true;
+            case ObjectValue target when (field.IsReadOnly || target.Run == Current.Id) &&
+                TryReadFieldValue(target.Fields, field, out value):
+                return true;
+            default:
+                value = null;
+                return false;
+        }
     }
 
     private bool ReadField(IFieldReferenceOperation reference, Frame frame, out object? value)
@@ -912,17 +947,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         { return ReadStatic(field, out value); }
         if (reference.Instance == null || !Evaluate(reference.Instance, frame, out var instance))
         { return false; }
-        switch (instance)
-        {
-            case StructValue structure when structure.Fields.TryGetValue(field, out value):
-                value = Copy(value);
-                return true;
-            case ObjectValue target when (field.IsReadOnly || target.Run == Current.Id) && target.Fields.TryGetValue(field, out value):
-                value = Copy(value);
-                return true;
-            default:
-                return false;
-        }
+        return TryReadInstanceField(field, instance, requireInitializedStruct: false, out value);
     }
 
     private bool ReadProperty(IPropertyReferenceOperation reference, Frame frame, out object? value)
@@ -973,13 +998,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             { return ReadStatic(backing, out value); }
             if (reference.Instance == null || !Evaluate(reference.Instance, frame, out var instance))
             { return false; }
-            if (instance is StructValue structure && Initialized(structure.Type) && structure.Fields.TryGetValue(backing, out value) ||
-                instance is ObjectValue target && (backing.IsReadOnly || target.Run == Current.Id) && target.Fields.TryGetValue(backing, out value))
-            {
-                value = Copy(value);
-                return true;
-            }
-            return false;
+            return TryReadInstanceField(backing, instance, requireInitializedStruct: true, out value);
         }
         var getter = property.GetMethod;
         object? receiver = null;
@@ -1088,6 +1107,19 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             Current.Statics[field] = value;
             return true;
         }
+        if (instance is IFlowCaptureReferenceOperation capture &&
+            frame.Captures.TryGetValue(capture.Id, out var captured))
+        {
+            switch (captured)
+            {
+                case ObjectValue capturedTarget when capturedTarget.Run == Current.Id:
+                    capturedTarget.Fields[field] = value;
+                    return true;
+                case StructValue capturedStruct when capturedStruct.Fields.ContainsKey(field):
+                    capturedStruct.Fields[field] = value;
+                    return true;
+            }
+        }
         if (instance is not IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
         { return false; }
         switch (frame.Instance)
@@ -1143,8 +1175,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
                 { return invocation.Arguments.IsEmpty; }
                 var sameOwner = frame.Method is { MethodKind: MethodKind.Constructor } current &&
                     SymbolEqualityComparer.Default.Equals(method.ContainingType.OriginalDefinition, current.ContainingType.OriginalDefinition);
-                if (!sameOwner && !SymbolEqualityComparer.Default.Equals(method.ContainingType.OriginalDefinition, Current.Type) &&
-                    Initialize(method.ContainingType) == null)
+                if (!sameOwner && !IsCurrentOrInitialize(method.ContainingType))
                 { return false; }
                 return Arguments(invocation.Arguments, frame, out var chained) && Construct(method, frame.Instance, chained);
             }
@@ -1211,8 +1242,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             method.DeclaringSyntaxReferences.Length != 1 ||
             CSharpOperationSemantics.HasSynchronizedEntry(method))
         { return false; }
-        if (method.IsStatic && !SymbolEqualityComparer.Default.Equals(method.ContainingType.OriginalDefinition, Current.Type) &&
-            Initialize(method.ContainingType) == null)
+        if (method.IsStatic && !IsCurrentOrInitialize(method.ContainingType))
         { return false; }
         if (receiver is StructValue structure)
         {
@@ -1242,6 +1272,12 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             Initialize(type) != null;
     }
 
+    private bool IsCurrentOrInitialize(INamedTypeSymbol type)
+    {
+        return SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, Current.Type) ||
+            Initialize(type) != null;
+    }
+
     private bool Create(IObjectCreationOperation creation, Frame frame, out object? value)
     {
         value = null;
@@ -1254,12 +1290,19 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             value = new ObjectValue(type, Current.Id);
             return true;
         }
+        if (CSharpOperationSemantics.IsFrameworkValueCreation(creation, _compilation, out var frameworkType, out _) &&
+            frameworkType is { TypeArguments.IsEmpty: true } framework)
+        {
+            Current.Allocates = true;
+            value = framework.IsReferenceType ? new ObjectValue(framework, Current.Id) : new Opaque(framework);
+            return true;
+        }
         if (type.TypeKind is not (TypeKind.Struct or TypeKind.Class) ||
             type.IsGenericType || !IsSource(type) || type.IsAbstract || type.IsRecord ||
             type.TypeKind == TypeKind.Class && type.BaseType?.SpecialType != SpecialType.System_Object &&
                 !CSharpOperationSemantics.HasSourceBaseChain(type, cancellationToken) ||
             type.GetMembers().Any(static member => member is IMethodSymbol { MethodKind: MethodKind.Destructor }) ||
-            !SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, Current.Type) && Initialize(type) == null)
+            !IsCurrentOrInitialize(type))
         { return false; }
         object? instance;
         if (type.TypeKind == TypeKind.Struct)
@@ -1279,14 +1322,9 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             var target = new ObjectValue(type, Current.Id);
             for (INamedTypeSymbol? level = type; level != null && level.SpecialType != SpecialType.System_Object; level = level.BaseType)
             {
-                foreach (var field in level.GetMembers().OfType<IFieldSymbol>().Where(static field => !field.IsStatic && !field.IsConst))
-                {
-                    if (HasUnsupportedFieldStorage(field))
-                    { return false; }
-                    target.Fields[field] = DefaultOf(field.Type, out var ok);
-                    if (!ok)
-                    { return false; }
-                }
+                if (!TryInitializeFields(target.Fields,
+                    level.GetMembers().OfType<IFieldSymbol>().Where(static field => !field.IsStatic && !field.IsConst)))
+                { return false; }
             }
             instance = target;
         }
@@ -1328,8 +1366,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             {
                 if (!CSharpOperationSemantics.TryImplicitBaseConstructor(type, cancellationToken, out var implicitBase) || implicitBase == null)
                 { return false; }
-                if (!SymbolEqualityComparer.Default.Equals(implicitBase.ContainingType.OriginalDefinition, Current.Type) &&
-                    Initialize(implicitBase.ContainingType) == null)
+                if (!IsCurrentOrInitialize(implicitBase.ContainingType))
                 { return false; }
                 return Construct(implicitBase, instance, []);
             }
@@ -1360,14 +1397,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             if (!TryAddInitializerClauses(member, clauses))
             { return false; }
         }
-        if (clauses.Select(static clause => clause.SyntaxTree).Distinct().Count() > 1)
-        { return false; }
-        foreach (var clause in clauses.OrderBy(static clause => clause.SpanStart))
-        {
-            if (Graph(clause) is not { } graph || !Execute(graph, new Frame(type.InstanceConstructors.FirstOrDefault(), instance), out _))
-            { return false; }
-        }
-        return true;
+        return ExecuteInitializerClauses(clauses, () => new Frame(type.InstanceConstructors.FirstOrDefault(), instance));
     }
 
     private bool CreateArray(IArrayCreationOperation array, Frame frame, out object? value)

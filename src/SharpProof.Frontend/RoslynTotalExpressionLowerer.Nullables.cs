@@ -970,7 +970,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { return null; }
         }
         else if (!allowSource ||
-            (TypeInitializationFree?.Invoke(method.ContainingType) != true && !IsInitializedOwnType(method.ContainingType)) ||
+            (TypeInitializationFree?.Invoke(method.ContainingType) != true && !IsInitializedOwnType(method.ContainingType) &&
+            Calls?.HasNoNestedFieldInitialization(method.ContainingType) != true) ||
             HasNoPreconditions?.Invoke(method, _context) != true)
         { return null; }
         foreach (var operand in operands)

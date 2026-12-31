@@ -12,15 +12,15 @@ internal sealed class NativeResourceMetadataBinding
     {
         reference = ArgumentNullGuard.NotNull(reference, nameof(reference));
         if (!ResourceMetadataCatalog.IsReviewed(reference) ||
-            !(_target.Compilation.TargetFramework == "net8.0" || (_target.Compilation.TargetFramework?.StartsWith("net8.0-", StringComparison.Ordinal) ?? false)))
+            !WorkerKindPredicates.IsNet8TargetFramework(_target.Compilation.TargetFramework))
         { return false; }
         var id = ResourceMetadataCatalog.AssumptionId(_target.Entry.CallableId, reference);
         if (!_target.Entry.Assumptions.Any(assumption => PassiveCallableArtifactAdapter.IsTrustedBoundaryAssumption(assumption, id)))
         { return false; }
         if (_target.Compilation.ResourceMetadataReferences.IsDefault || _target.Compilation.ResourceMetadataReferences.Any(static candidate => candidate is null))
         { return false; }
-        var references = _target.Compilation.ResourceMetadataReferences.Where(candidate => candidate.Kind == "Assembly" && candidate.Identity == reference.AssemblyIdentity).ToArray();
-        if (references.Length == 0 || references.Any(static candidate => candidate.Modules is not { Length: 1 } || candidate.Modules[0] is null || !WorkerProtocolJson.IsSha256(candidate.Modules[0].Sha256)))
+        var references = _target.Compilation.ResourceMetadataReferences.Where(candidate => WorkerKindPredicates.IsAssemblyReferenceKind(candidate.Kind) && candidate.Identity == reference.AssemblyIdentity).ToArray();
+        if (references.Length == 0 || references.Any(static candidate => !WorkerKindPredicates.HasSingleHashedModule(candidate.Modules)))
         { return false; }
         var hashes = references.Select(static candidate => candidate.Modules[0].Sha256)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -42,7 +42,7 @@ internal sealed class NativeResourceMetadataBinding
     internal WorkerClaimResult Project(WorkerClaimResult result)
     {
         result = ArgumentNullGuard.NotNull(result, nameof(result));
-        if (result.ResourceBound is null || result.Outcome is not (WorkerClaimOutcome.Proven or WorkerClaimOutcome.Refuted))
+        if (result.ResourceBound is null || !WorkerKindPredicates.IsDecidedOutcome(result.Outcome))
         { throw new ArgumentException("Metadata dependencies require a decided owned resource claim.", nameof(result)); }
         result = result with { ResourceBound = result.ResourceBound! with { MetadataAssumptions = [.. _bound.Values] } };
         result.Assumptions = CallableClaimResultAssembler.MarkAssumptionsUsed(_target, _bound.Keys.ToImmutableHashSet(StringComparer.Ordinal));
