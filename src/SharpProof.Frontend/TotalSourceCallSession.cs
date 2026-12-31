@@ -557,9 +557,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 if (!Spend() || node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or QueryExpressionSyntax or
                     UsingStatementSyntax or TryStatementSyntax or LockStatementSyntax or FixedStatementSyntax or UnsafeStatementSyntax or
                     AwaitExpressionSyntax or YieldStatementSyntax or GotoStatementSyntax or LabeledStatementSyntax or
-                    RefExpressionSyntax or RefTypeSyntax or PointerTypeSyntax or FunctionPointerTypeSyntax or MakeRefExpressionSyntax or
+                    RefExpressionSyntax or RefTypeSyntax or MakeRefExpressionSyntax or
                     RefValueExpressionSyntax or RefTypeExpressionSyntax or StackAllocArrayCreationExpressionSyntax or
                     ImplicitStackAllocArrayCreationExpressionSyntax or ArgumentSyntax { RefKindKeyword.RawKind: not 0 } ||
+                    CSharpOperationSemantics.IsPointerTypeSyntax(node) ||
                     node.IsKind(SyntaxKind.AddressOfExpression) ||
                     node is IdentifierNameSyntax name && functions.Contains(name.Identifier.ValueText))
                 { return false; }
