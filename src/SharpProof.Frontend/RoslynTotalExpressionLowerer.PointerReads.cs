@@ -243,7 +243,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             case IFieldReferenceOperation { Field: { IsStatic: true, RefKind: RefKind.None } staticField, Instance: null } staticRef:
                 {
                     var ownerType = staticField.ContainingType;
-                    if (TypeInitializationFree?.Invoke(ownerType) == true || IsInitializedOwnType(ownerType))
+                    if (FieldInitializationFree(staticRef, ownerType) || IsInitializedOwnType(ownerType))
                     { return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact); }
                     if (TakeUnknownOrLeadingInitializer(ownerType, null, includeGuarded: false) is { } initializer)
                     {
