@@ -724,16 +724,12 @@ internal static partial class CSharpOperationSemantics
             constructor = chained;
         }
         return true;
-
         static bool IsVirtualThisDispatch(IOperation operation)
         {
             return operation is
                 IInvocationOperation { Instance: IInstanceReferenceOperation, IsVirtual: true } or
                 IMethodReferenceOperation { Instance: IInstanceReferenceOperation, IsVirtual: true };
         }
-
-        static bool IsBaseAccess(IOperation receiver)
-        { return receiver.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.BaseExpressionSyntax; }
     }
 
     // Syntactic chain classification for callers that already hold the single
@@ -744,14 +740,21 @@ internal static partial class CSharpOperationSemantics
         Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax declaration)
     {
         declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
-        return declaration.Initializer?.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.ThisConstructorInitializer) == true;
+        return HasConstructorInitializer(declaration, Microsoft.CodeAnalysis.CSharp.SyntaxKind.ThisConstructorInitializer);
     }
 
     internal static bool HasBaseConstructorInitializer(
         Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax declaration)
     {
         declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
-        return declaration.Initializer?.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.BaseConstructorInitializer) == true;
+        return HasConstructorInitializer(declaration, Microsoft.CodeAnalysis.CSharp.SyntaxKind.BaseConstructorInitializer);
+    }
+
+    private static bool HasConstructorInitializer(
+        Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax declaration,
+        Microsoft.CodeAnalysis.CSharp.SyntaxKind kind)
+    {
+        return declaration.Initializer?.IsKind(kind) == true;
     }
 
     internal static bool ChainsToThis(IMethodSymbol constructor, CancellationToken cancellationToken)
