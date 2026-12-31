@@ -28,6 +28,11 @@ public sealed class GenericMethodGroupCaptureLoweringTests
             public int Count;
             public virtual void Bump() { Count++; }
         }
+        public class PlainCounter
+        {
+            public int Count;
+            public void Bump() { Count++; }
+        }
         public static class Helper
         {
             public static void RunAction(System.Action a) => a();
@@ -52,6 +57,9 @@ public sealed class GenericMethodGroupCaptureLoweringTests
     [TestCase("int Target<T>(T value) where T : CounterBase { System.Action f = value.Bump; f(); return value.Count; }")]
     [TestCase("int Target<T>(T value) where T : ICounter { var local = value; System.Action f = local.Bump; f(); return local.Count; }")]
     [TestCase("System.Action Target<T>(T value) where T : ICounter => value.Bump;")]
+    [TestCase("int Target<T>(T value) where T : ICounter { System.Action f = new System.Action(value.Bump); f(); return value.Count; }")]
+    [TestCase("int Target<T>(T value) where T : PlainCounter { System.Action f = new System.Action(value.Bump); f(); return value.Count; }")]
+    [TestCase("int Target(PlainCounter value) { System.Action f = new System.Action(value.Bump); f(); return value.Count; }")]
     public void AMethodGroupOnAGenericValueReceiverLowersExactly(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

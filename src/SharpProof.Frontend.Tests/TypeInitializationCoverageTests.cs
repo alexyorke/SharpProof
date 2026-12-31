@@ -121,6 +121,39 @@ internal sealed class TypeInitializationCoverageTests
         );
     }
 
+    [Test]
+    public void ASourceDefinedStructLayoutAttributeHasNoRuntimeLayoutEffect()
+    {
+        var (compilation, type) = Compile(
+            "static readonly System.Type R = typeof(Offsets);",
+            "namespace System.Runtime.InteropServices { public sealed class StructLayoutAttribute : System.Attribute "
+                + "{ public StructLayoutAttribute(int kind) { } public int Size { get; set; } } } "
+                + "class Offsets { [System.Runtime.InteropServices.StructLayoutAttribute(1)] public int V; }"
+        );
+
+        Assert.That(
+            TypeInitialization.Classify(compilation, type, TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo(InitializationEffect.FreshValues)
+        );
+    }
+
+    [Test]
+    public void ASourceMethodInTheReflectionNamespaceIsNotUntrackedStorage()
+    {
+        var (compilation, type) = Compile(
+            "static readonly Box R = new Box(1);",
+            "sealed class Box { private readonly int _v; public Box(int v) { _v = v; } "
+                + "public int Probe() => System.Reflection.Helper.M(); } "
+                + "namespace System.Reflection { public static class Helper { public static int M() => 1; } }"
+        );
+        var field = type.GetMembers("R").OfType<IFieldSymbol>().Single();
+
+        Assert.That(
+            TypeInitialization.HoldsImmutableValue(compilation, field, TestContext.CurrentContext.CancellationToken),
+            Is.True
+        );
+    }
+
     private static (CSharpCompilation Compilation, INamedTypeSymbol Type) Compile(string members, string types = "")
     {
         var token = TestContext.CurrentContext.CancellationToken;
