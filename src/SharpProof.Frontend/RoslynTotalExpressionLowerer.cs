@@ -1119,8 +1119,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is ICompoundAssignmentOperation compoundedField &&
             (compoundedField.Target as IFieldReferenceOperation ?? _context.CapturedField(compoundedField.Target)) is { } compoundTarget &&
             IsMutableField(compoundTarget, allowUnknownInitializer: true,
-                allowAnyInstance: compoundedField.Target is IFieldReferenceOperation))
-        { return FieldMutation(operation, compoundTarget, block, depth, captured: compoundedField.Target is not IFieldReferenceOperation); }
+                allowAnyInstance: compoundedField.Target is IFieldReferenceOperation ||
+                    compoundTarget.Instance is { } capturedReceiver && _context.PinnedOperand(capturedReceiver) != null))
+        { return FieldMutation(operation, compoundTarget, block, depth, captured: compoundedField.Target is not IFieldReferenceOperation,
+            capturedId: (compoundedField.Target as IFlowCaptureReferenceOperation)?.Id); }
         if (depth < 256 && operation is ICompoundAssignmentOperation compoundedPlace &&
             (compoundedPlace.Target as IFieldReferenceOperation ?? _context.CapturedField(compoundedPlace.Target)) is { } placeCompoundTarget &&
             CSharpOperationSemantics.IsMutableModeledStruct(placeCompoundTarget.Field.ContainingType) &&
@@ -3424,11 +3426,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     }
 
     private TotalBodyValue FieldMutation(IOperation operation, IFieldReferenceOperation field, IrBlockId block, int depth,
-        bool captured = false)
-    { RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block)); return FieldMutation(operation, field, field.Field, field.Instance, block, depth, captured); }
+        bool captured = false, CaptureId? capturedId = null)
+    { RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block)); return FieldMutation(operation, field, field.Field, field.Instance, block, depth, captured, capturedId); }
 
     private TotalBodyValue FieldMutation(IOperation operation, IOperation access, IFieldSymbol field, IOperation? instance,
-        IrBlockId block, int depth, bool captured = false)
+        IrBlockId block, int depth, bool captured = false, CaptureId? capturedId = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (field.IsStatic && !ShadowCallSkeleton && !CSharpOperationSemantics.IsSupportedFieldRead(field) &&
@@ -3442,7 +3444,22 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
             block = EmitOpaqueCall(operation, initializer, [], block, null, IrOpaqueCallEffects.All).Continuation;
         }
-        var old = FieldRead(access, field, instance, block, depth, captured, out var receiver);
+        TotalBodyValue old;
+        IrTerm? receiver;
+        if (captured && capturedId is { } captureId && instance is { } receiverOperation &&
+            _context.PinnedOperand(receiverOperation) is { } pinnedReceiver)
+        {
+            // The capture definition already pinned the receiver and read the
+            // old value into the capture variable before the RHS ran. Reuse
+            // both instead of re-evaluating the receiver (mirrors the
+            // captured-read threading in PropertyMutation).
+            receiver = pinnedReceiver;
+            old = new(_factory.Variable(_context.Capture(captureId, field.Type)), block, FrontendSubsetClassification.Exact);
+        }
+        else
+        {
+            old = FieldRead(access, field, instance, block, depth, captured, out receiver);
+        }
         if (!old.Classification.IsExact)
         { return Approximate(operation, old.Continuation, old.Classification.Abstention); }
         TotalBodyValue next;
