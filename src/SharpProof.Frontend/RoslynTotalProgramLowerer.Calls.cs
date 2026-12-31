@@ -2847,9 +2847,17 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return false; }
         if (field.Type.TypeKind is TypeKind.Class or TypeKind.Interface)
         { return reference.Instance is ILocalReferenceOperation or IParameterReferenceOperation; }
+        // One further field hop through a local/parameter owner
+        // (other.owner.observers) addresses the same slot kind as the
+        // direct and through-this forms: forming the address evaluates
+        // the same modelled field hops, and the immutable callee only
+        // reads/writes the slot through the reference.
         return allowImmutableArrayStorage &&
             reference.Instance is ILocalReferenceOperation or IParameterReferenceOperation or
-                IFieldReferenceOperation { Instance: IInstanceReferenceOperation } &&
+                IFieldReferenceOperation
+                {
+                    Instance: IInstanceReferenceOperation or ILocalReferenceOperation or IParameterReferenceOperation
+                } &&
             CSharpOperationSemantics.IsBoundImmutableType(field.Type, "System.Collections.Immutable.ImmutableArray`1", _context.Compilation);
     }
 
