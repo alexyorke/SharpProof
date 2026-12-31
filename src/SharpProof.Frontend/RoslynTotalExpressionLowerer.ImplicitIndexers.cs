@@ -90,11 +90,22 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         access = RepositoryParameterGuard.NotNull(access, nameof(access));
         var compilation = _context.Compilation ?? access.SemanticModel?.Compilation;
-        return AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
+        return IsSzArrayIndexShape(access, requireExplicitRootBody: false) &&
+            CSharpOperationSemantics.IsBoundFrameworkType(access.Indices[0].Type, "System.Index", compilation);
+    }
+
+    // Shared SZ-array index gate. requireExplicitRootBody distinguishes the
+    // bounded-wide-index read (root body must be present) from the admitted
+    // index read/store (an absent root-body probe is admitted).
+    private bool IsSzArrayIndexShape(IArrayElementReferenceOperation access, bool requireExplicitRootBody)
+    {
+        access = RepositoryParameterGuard.NotNull(access, nameof(access));
+        return AllowOpaqueCalls &&
+            (requireExplicitRootBody ? RootBody?.Invoke() == true : RootBody?.Invoke() != false) &&
+            InConstructionInitializer?.Invoke() != true &&
             access.Indices.Length == 1 &&
             access.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true } arrayType &&
-            CSharpOperationSemantics.IsValueDomain(arrayType.ElementType) &&
-            CSharpOperationSemantics.IsBoundFrameworkType(access.Indices[0].Type, "System.Index", compilation);
+            CSharpOperationSemantics.IsValueDomain(arrayType.ElementType);
     }
 
     private TotalBodyValue? ArrayIndexStore(ISimpleAssignmentOperation store, IArrayElementReferenceOperation access,
@@ -181,12 +192,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var compilation = _context.Compilation ?? access.SemanticModel?.Compilation;
-        if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
-            access.Indices.Length != 1 ||
-            access.ArrayReference.Type is not IArrayTypeSymbol { IsSZArray: true } arrayType ||
-            !CSharpOperationSemantics.IsValueDomain(arrayType.ElementType) ||
-            !IsElementValueUse(access))
+        if (!IsSzArrayIndexShape(access, requireExplicitRootBody: false) || !IsElementValueUse(access))
         { return null; }
+        var arrayType = (IArrayTypeSymbol)access.ArrayReference.Type!;
 
         var argument = access.Indices[0];
         var longIndex = arrayType.ElementType.SpecialType == SpecialType.System_String &&
@@ -282,10 +290,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private bool IsBoundedWideIndexRead(IArrayElementReferenceOperation access)
     {
         access = RepositoryParameterGuard.NotNull(access, nameof(access));
-        return AllowOpaqueCalls && RootBody?.Invoke() == true && InConstructionInitializer?.Invoke() != true &&
-            access.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true } array &&
-            CSharpOperationSemantics.IsValueDomain(array.ElementType) &&
-            access.Indices.Length == 1 && access.Indices[0] is IBinaryOperation { OperatorMethod: null } index &&
+        return IsSzArrayIndexShape(access, requireExplicitRootBody: true) &&
+            access.Indices[0] is IBinaryOperation { OperatorMethod: null } index &&
             index is
         {
             OperatorKind: BinaryOperatorKind.Remainder, Type.SpecialType: SpecialType.System_Int64,

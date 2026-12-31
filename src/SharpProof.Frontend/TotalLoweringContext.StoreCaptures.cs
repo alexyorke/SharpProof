@@ -229,6 +229,13 @@ internal sealed partial class TotalLoweringContext
     internal IArrayElementReferenceOperation? CapturedArrayElement(IOperation operation)
     { return CapturedStore<IArrayElementReferenceOperation>(operation); }
 
+    // A direct array element, or the element its flow capture was recorded from.
+    internal IArrayElementReferenceOperation? ResolvedArrayElement(IOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        return operation as IArrayElementReferenceOperation ?? CapturedArrayElement(operation);
+    }
+
     private Dictionary<IOperation, IrTerm>? _pinnedOperands;
 
     internal void PinOperand(IOperation operand, IrTerm value)
