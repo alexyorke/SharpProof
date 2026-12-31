@@ -1018,6 +1018,21 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     private static string IlKey(IMethodSymbol method)
     { return method.ContainingAssembly.Identity + "/" + method.ContainingModule.Name + "/" + method.MetadataToken; }
 
+    // A local function called from a sibling local function is declared by
+    // the same enclosing function as its caller. That enclosing frame is
+    // reachable through the caller's CaptureOwner chain exactly when the
+    // caller itself shared the enclosing storage, which is also the only
+    // case in which the callee's captured cells resolve to that frame.
+    private static bool DeclaredByCaptureAncestor(IMethodSymbol method, TotalLoweringContext caller)
+    {
+        for (TotalLoweringContext? frame = caller; frame != null; frame = frame.CaptureOwner)
+        {
+            if (SymbolEqualityComparer.Default.Equals(method.OriginalDefinition.ContainingSymbol, frame.Target))
+            { return true; }
+        }
+        return false;
+    }
+
     internal bool TryPrepare(TotalLoweringContext caller, IMethodSymbol method, IOperation? instance,
         ImmutableArray<IArgumentOperation> arguments, out TotalLoweringContext? frame, out ControlFlowGraph? graph,
         bool assigned = false, bool contractOnly = false, bool constructorInitializers = false, ImmutableArray<IOperation> operands = default,
@@ -1340,7 +1355,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             cancellationToken.ThrowIfCancellationRequested();
             var model = CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree);
             localGraph = SourceBodyGraphs.CreateGraph(declaration, method.OriginalDefinition, model, cancellationToken);
-            if (localGraph == null && SymbolEqualityComparer.Default.Equals(method.OriginalDefinition.ContainingSymbol, caller.Target))
+            if (localGraph == null && DeclaredByCaptureAncestor(method.OriginalDefinition, caller))
             {
                 sharesOwner = !SourceBodyGraphs.SharedOwnerStorage(localFunction, method.OriginalDefinition, caller.Target, model, cancellationToken).IsDefault;
                 if (!sharesOwner && OpaqueCalls && UnknownInitializerCalls && !method.IsStatic && caller.Receiver != null &&

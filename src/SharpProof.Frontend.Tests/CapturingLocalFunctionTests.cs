@@ -33,6 +33,8 @@ public sealed class CapturingLocalFunctionTests
     [TestCase("int Target(int x) { int y; Set(); return y; void Set() { y = x + 1; } }", 3, 4)]
     [TestCase("int Target(int x) { bool enabled = false; Set(); return enabled ? x : 0; void Set() { enabled = true; } }", 3, 3)]
     [TestCase("int Target(int x) { string y = \"a\"; Set(); return y.Length; void Set() => y = \"bc\"; }", 3, 2)]
+    [TestCase("int Target(int x) { var y = x; Bump(); return y; void Bump() { void Nested() { y++; } Nested(); } }", 3, 4)]
+    [TestCase("int Target(int x) { return Outer(); int Outer() => Inner() + 1; int Inner() => x; }", 3, 4)]
     public void CapturesReplayLikeTheRuntime(string members, int input, int expected)
     {
         ArgumentNullException.ThrowIfNull(members);
@@ -55,8 +57,6 @@ public sealed class CapturingLocalFunctionTests
     [TestCase("int Target(int x) { var y = x; Bump(); return y; void Bump() { ref int alias = ref y; alias++; } }")]
     [TestCase("int Target(int x) { var y = x; System.Action f = Bump; f(); return y; void Bump() { y++; } }")]
     [TestCase("int Target(int x) { return Read(); int Read() { System.Action f = System.Console.Beep; return x; } }")]
-    [TestCase("int Target(int x) { var y = x; Bump(); return y; void Bump() { void Nested() { y++; } Nested(); } }")]
-    [TestCase("int Target(int x) { return Outer(); int Outer() => Inner() + 1; int Inner() => x; }")]
     [TestCase("int Target(int x) { return Make()(); System.Func<int> Make() => () => x; }")]
     [TestCase("int Target(int x) { var y = x; return Set(ref y); int Set(ref int z) { z = 7; return y; } }")]
     [TestCase("int Target(int x) { var y = x; return Read(in y); int Read(in int z) => z + y; }")]
