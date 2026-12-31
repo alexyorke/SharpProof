@@ -435,7 +435,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         return value is IInvocationOperation
             {
                 IsVirtual: false, Instance: { Type.IsValueType: true } instance,
-                TargetMethod: { Name: "Equals", IsReadOnly: true } target,
+                TargetMethod: { IsReadOnly: true } target,
                 Arguments.Length: 1
             } call && IsEntryValueComparison(instance, depth + 1) &&
             IsEntryValueComparison(call.Arguments[0].Value, depth + 1) && IsComparisonMethod(target);
@@ -778,7 +778,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             IsEntryInput(receiver) &&
             (property.Property is
                 {
-                    ContainingType.SpecialType: SpecialType.System_String, MetadataName: "Length",
+                    ContainingType.SpecialType: SpecialType.System_String,
                     IsStatic: false, Type.SpecialType: SpecialType.System_Int32, Parameters.IsEmpty: true
                 } ||
                 CSharpOperationSemantics.IsStringCharsIndexer(property.Property) &&
@@ -875,11 +875,14 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
     private static bool IsNullableSelectorProperty(IPropertySymbol property)
     {
-        return property is
-        {
-            Name: "HasValue" or "Value",
-            ContainingType.OriginalDefinition.SpecialType: SpecialType.System_Nullable_T
-        };
+        // Nullable<T> has exactly two instance properties: HasValue (bool)
+        // and Value (T). Identify them by type, not name; for Nullable<bool>
+        // both are bool and both qualify.
+        return property.ContainingType is { } containing &&
+            containing.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T &&
+            (property.Type.SpecialType == SpecialType.System_Boolean ||
+                containing.TypeArguments is { Length: 1 } typeArguments &&
+                SymbolEqualityComparer.Default.Equals(property.Type, typeArguments[0]));
     }
 
     // Every predecessor must be in the entry prefix, where the only captures
