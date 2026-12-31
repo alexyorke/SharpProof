@@ -17,6 +17,7 @@ public sealed class VolatileFieldReadLoweringTests
     [TestCase("int Target(Cell c) { return c.V + c.V; }", 2)]
     [TestCase("string Target(Cell c) { return c.Name; }", 1)]
     [TestCase("int? Target(Cell c) { return c?.V; }", 1)]
+    [TestCase("int Target(Cell c) { int F() => c.V; return F(); }", 1)]
     public void EachReadSynchronizes(string members, int reads)
     {
         ArgumentNullException.ThrowIfNull(members);
@@ -42,6 +43,27 @@ public sealed class VolatileFieldReadLoweringTests
                 Is.All.EqualTo(IrOpaqueCallEffects.Synchronizes)
             );
         }
+    }
+
+    // A lambda body is not lowered into the outer program: returned delegates
+    // allocate opaquely and invocations are opaque All-effects calls, which
+    // subsume the volatile read's effects. No synchronization snapshot is
+    // emitted (or needed) at this level.
+    [Test]
+    public void InvokedLambdaVolatileReadIsAnOpaqueAllEffectsCall()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(Cell c) { var f = (System.Func<int>)(() => c.V); return f(); }", Types);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var calls = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToImmutableArray();
+        Assert.That(
+            calls.Where(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All).ToImmutableArray(),
+            Has.Length.EqualTo(1));
+        Assert.That(
+            calls.Where(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.Synchronizes).ToImmutableArray(),
+            Is.Empty);
     }
 
     [Test]
