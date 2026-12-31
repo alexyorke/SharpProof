@@ -271,12 +271,10 @@ internal sealed partial class TotalLoweringContext
     internal static bool IsAsyncIterator(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        // Top-level only: the framework types are System.Collections.Generic.
-        // IAsyncEnumerable`1/IAsyncEnumerator`1 (pinned: dotnet/runtime
-        // 9d5a6a9aa463d6d10b0b0ba6d5982cc82f363dc3,
-        // src/libraries/System.Private.CoreLib/src/System/Collections/Generic/IAsyncEnumerable.cs),
-        // recognized by full metadata name; no core-assembly anchor, so
-        // metadata polyfill assemblies defining the same full name still match.
+        // Top-level only (full metadata name; no core anchor, so polyfill
+        // assemblies defining the same full name still match). Pinned:
+        // dotnet/runtime 9d5a6a9aa463d6d10b0b0ba6d5982cc82f363dc3,
+        // System.Private.CoreLib/src/System/Collections/Generic/IAsyncEnumerable.cs
         return method.IsAsync && method.ReturnType is INamedTypeSymbol
         {
             Name: "IAsyncEnumerable" or "IAsyncEnumerator", Arity: 1, TypeKind: TypeKind.Interface, DeclaringSyntaxReferences.IsEmpty: true,
@@ -294,16 +292,11 @@ internal sealed partial class TotalLoweringContext
     private static bool IsMethodBuilderAttribute(AttributeData attribute)
     {
         attribute = RepositoryParameterGuard.NotNull(attribute, nameof(attribute));
-        // Top-level only: the framework type is System.Runtime.CompilerServices.
-        // AsyncMethodBuilderAttribute (pinned: dotnet/runtime
-        // 9d5a6a9aa463d6d10b0b0ba6d5982cc82f363dc3,
-        // src/libraries/System.Private.CoreLib/src/System/Runtime/CompilerServices/AsyncMethodBuilderAttribute.cs),
-        // recognized by full metadata name, so a nested same-name lookalike
-        // (metadata name Outer+AsyncMethodBuilderAttribute) is not it. No
-        // core-assembly anchor here: the compiler also honors a top-level
-        // source-defined attribute of this full name (polyfill shapes), and
-        // the selected attribute is anchored to the core type downstream in
-        // HasSupportedTaskBuilder/TryGetTaskLikeBuilder.
+        // Top-level only (full metadata name; nested Outer+... lookalike is
+        // not it). No core anchor: compiler honors top-level source/polyfill
+        // definitions of this full name; selected attribute is core-anchored
+        // downstream. Pinned: dotnet/runtime 9d5a6a9aa463d6d10b0b0ba6d5982cc82f363dc3,
+        // System.Private.CoreLib/src/System/Runtime/CompilerServices/AsyncMethodBuilderAttribute.cs
         return attribute.AttributeClass is
         {
             Name: "AsyncMethodBuilderAttribute", ContainingType: null,

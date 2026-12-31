@@ -287,20 +287,18 @@ internal sealed partial class TotalLoweringContext
         {
             if (!TryGetStoredValue(definitions, key, out var values))
             { continue; }
-            var pair = new KeyValuePair<ISymbol, ImmutableArray<IOperation>.Builder>(key, values);
-            if (pair.Key is ILocalSymbol { RefKind: RefKind.None } && !Contains(excluded, pair.Key) && All(pair.Value, 0))
+            if (key is ILocalSymbol { RefKind: RefKind.None } && !Contains(excluded, key) && All(values, 0))
             {
-                tracked.Add(pair.Key);
+                tracked.Add(key);
             }
         }
         foreach (var key in captureOrder)
         {
             if (!TryGetStoredValue(captures, key, out var capturedValues))
             { continue; }
-            var pair = new KeyValuePair<CaptureId, ImmutableArray<IOperation>.Builder>(key, capturedValues);
-            if (!Contains(excludedCaptures, pair.Key) && All(pair.Value, 0))
+            if (!Contains(excludedCaptures, key) && All(capturedValues, 0))
             {
-                trackedCaptures.Add(pair.Key);
+                trackedCaptures.Add(key);
             }
         }
 
