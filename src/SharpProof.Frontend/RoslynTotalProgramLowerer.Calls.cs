@@ -1082,34 +1082,34 @@ internal sealed partial class RoslynTotalProgramLowerer
     // initializer (for example framework statics) keep the allocation refused.
     private bool HasLeadingStaticArgument(IOperation value)
     {
-        foreach (var operation in value.DescendantsAndSelf())
-        {
-            SpendRegion();
-            if (!_expressions.IsLeadingInitialization(operation) && !_expressions.IsDeferredInitialization(operation))
-            { continue; }
-            if (operation is IFieldReferenceOperation { Field.IsStatic: true } field &&
-                (_calls?.CanTakeLeadingInitializer(field.Field.ContainingType) == true ||
-                 _calls?.MayRunUnknownInitializer(field.Field.ContainingType) == true) ||
-                operation is IPropertyReferenceOperation { Property.IsStatic: true } property &&
-                _calls?.CanTakeLeadingInitializer(property.Property.ContainingType) == true ||
-                operation is IInvocationOperation { TargetMethod.IsStatic: true } call &&
-                _calls?.MayRunLeadingCallInitializer(call.TargetMethod.ContainingType) == true)
-            { return true; }
-        }
-        return false;
+        return HasLeadingStaticAccessIn(value, includeDeferred: true, owner: null);
     }
 
     private bool HasLeadingStaticReadOf(IOperation value, INamedTypeSymbol owner)
     {
+        return HasLeadingStaticAccessIn(value, includeDeferred: false, owner);
+    }
+
+    private bool HasLeadingStaticAccessIn(IOperation value, bool includeDeferred, INamedTypeSymbol? owner)
+    {
         foreach (var operation in value.DescendantsAndSelf())
         {
             SpendRegion();
-            if (!_expressions.IsLeadingInitialization(operation))
+            if (!_expressions.IsLeadingInitialization(operation) &&
+                !(includeDeferred && _expressions.IsDeferredInitialization(operation)))
             { continue; }
             if (operation is IFieldReferenceOperation { Field.IsStatic: true } field &&
-                SymbolEqualityComparer.Default.Equals(field.Field.ContainingType, owner) ||
+                (owner == null
+                    ? _calls?.CanTakeLeadingInitializer(field.Field.ContainingType) == true ||
+                      _calls?.MayRunUnknownInitializer(field.Field.ContainingType) == true
+                    : SymbolEqualityComparer.Default.Equals(field.Field.ContainingType, owner)) ||
                 operation is IPropertyReferenceOperation { Property.IsStatic: true } property &&
-                SymbolEqualityComparer.Default.Equals(property.Property.ContainingType, owner))
+                (owner == null
+                    ? _calls?.CanTakeLeadingInitializer(property.Property.ContainingType) == true
+                    : SymbolEqualityComparer.Default.Equals(property.Property.ContainingType, owner)) ||
+                owner == null &&
+                operation is IInvocationOperation { TargetMethod.IsStatic: true } call &&
+                _calls?.MayRunLeadingCallInitializer(call.TargetMethod.ContainingType) == true)
             { return true; }
         }
         return false;
