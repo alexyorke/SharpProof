@@ -105,7 +105,7 @@ internal static partial class AnonymousFunctionCreation
             compilation.ContainsSyntaxTree(method.DeclaringSyntaxReferences[0].SyntaxTree) &&
             !method.ReturnType.IsRefLikeType && method.ReturnType is not ITypeParameterSymbol { AllowsRefLikeType: true } &&
             !CSharpOperationSemantics.IsPointerType(method.ReturnType) &&
-            WithinAnonymousFunction(use, body) && IsSynchronousLambdaUse(use, body))
+            IsSynchronousLambdaUse(use, body, requireAnonymousFunction: true))
         {
             call = invocation;
             return true;
