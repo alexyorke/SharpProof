@@ -54,10 +54,11 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
              leadingConstruction && type.TypeKind == TypeKind.Class && !type.StaticConstructors.IsEmpty && HasNoExplicitStaticConstructor(type));
     }
 
-    internal bool MarkUncheckedBeforeFieldInit(INamedTypeSymbol type)
+    internal bool MarkUncheckedBeforeFieldInit(INamedTypeSymbol type, bool anonymousCall = false)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        if (!OpaqueCalls || !UnknownInitializerCalls || !HasNoExplicitStaticConstructor(type))
+        if (!OpaqueCalls || !(UnknownInitializerCalls || anonymousCall && Root?.MethodKind == MethodKind.AnonymousFunction) ||
+            !HasNoExplicitStaticConstructor(type))
         { return false; }
         MarkInitializerTaken(markUnchecked: true);
         return true;
@@ -137,17 +138,17 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
 
     // Both leading-initializer predicates gate on the session admitting
     // unknown initializers for a same-assembly class or struct type.
-    private bool IsOpaqueSameAssemblyType(INamedTypeSymbol type)
+    private bool IsOpaqueSameAssemblyType(INamedTypeSymbol type, bool anonymousCall = false)
     {
-        return OpaqueCalls && UnknownInitializerCalls &&
+        return OpaqueCalls && (UnknownInitializerCalls || anonymousCall && Root?.MethodKind == MethodKind.AnonymousFunction) &&
             type.TypeKind is TypeKind.Class or TypeKind.Struct &&
             SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _compilation.Assembly);
     }
 
-    internal bool CanTakeLeadingInitializer(INamedTypeSymbol type)
+    internal bool CanTakeLeadingInitializer(INamedTypeSymbol type, bool anonymousCall = false)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        return IsOpaqueSameAssemblyType(type) &&
+        return IsOpaqueSameAssemblyType(type, anonymousCall) &&
             type.StaticConstructors.Length == 1 && type.StaticConstructors[0].IsImplicitlyDeclared;
     }
 
@@ -1633,11 +1634,11 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     // An allocation alone does not trigger a beforefieldinit initializer. A
     // plain constructor can run in an unchecked frame if it never reads static
     // state. Exclude instance initializers and base calls outside its body.
-    internal bool CanConstructWithoutStaticAccess(IMethodSymbol constructor)
+    internal bool CanConstructWithoutStaticAccess(IMethodSymbol constructor, bool anonymousCall = false)
     {
         var type = constructor.ContainingType;
         var result = type is { TypeKind: TypeKind.Class, IsRecord: false } &&
-            CanTakeLeadingInitializer(type) && HasNoExplicitStaticConstructor(type) &&
+            CanTakeLeadingInitializer(type, anonymousCall) && HasNoExplicitStaticConstructor(type) &&
             ((type.BaseType is { SpecialType: SpecialType.System_Object } &&
                 ((CSharpOperationSemantics.IsPlainConstructor(constructor, cancellationToken) &&
                     (constructor.IsImplicitlyDeclared || constructor.DeclaringSyntaxReferences.Length == 1 &&
