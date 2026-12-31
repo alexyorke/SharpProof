@@ -14,6 +14,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
             storage = self.Current;
             return true;
         }
+        if (IsStructWithClone(instance))
+        {
+            storage = _context.Capture(((IFlowCaptureReferenceOperation)instance).Id, instance.Type);
+            return true;
+        }
         var symbol = instance switch
         {
             ILocalReferenceOperation { Local.RefKind: RefKind.Ref } refLocal => AliasedLocalStorage(refLocal),
@@ -33,6 +38,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return false; }
         storage = _context.Variable(symbol!);
         return true;
+    }
+
+    // The operand of a struct with-expression is captured by value: member
+    // stores change that copy, never the variable it was copied from.
+    private static bool IsStructWithClone(IOperation instance)
+    {
+        if (instance is not IFlowCaptureReferenceOperation { Type.IsValueType: true })
+        { return false; }
+        var operand = instance.Syntax;
+        while (operand.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax parenthesized)
+        { operand = parenthesized; }
+        return operand.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.WithExpressionSyntax with && with.Expression == operand;
     }
 
     internal bool IsCopiedStructReceiver(IOperation instance)
