@@ -223,8 +223,7 @@ internal static class CompilerIdentityBridge
         {
             return false;
         }
-        if (type.TypeKind is TypeKind.Pointer or
-            TypeKind.FunctionPointer or TypeKind.TypeParameter)
+        if (type.TypeKind is TypeKind.TypeParameter || CSharpOperationSemantics.IsPointerType(type))
         {
             return false;
         }
@@ -369,7 +368,7 @@ internal static class CompilerIdentityBridge
     {
         return type switch
         {
-            IPointerTypeSymbol or IFunctionPointerTypeSymbol => true,
+            _ when CSharpOperationSemantics.IsPointerType(type) => true,
             IArrayTypeSymbol array => ContainsPointerOrFunctionPointer(array.ElementType),
             INamedTypeSymbol named => named.TypeArguments.Any(ContainsPointerOrFunctionPointer) ||
                 named.ContainingType != null && ContainsPointerOrFunctionPointer(named.ContainingType),
