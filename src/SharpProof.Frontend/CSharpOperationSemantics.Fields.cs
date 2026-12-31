@@ -199,12 +199,11 @@ internal static partial class CSharpOperationSemantics
     internal static IFieldSymbol? GetOnlyAutoPropertyField(IPropertySymbol property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
-        if (property.IsStatic || property.IsIndexer || property.IsVirtual || property.IsOverride || property.IsAbstract ||
+        if (property.IsStatic || !IsPlainProperty(property) ||
             property.SetMethod != null || property.GetMethod is not { } getter ||
             !IsBodyFreeAccessor(getter))
         { return null; }
-        return property.ContainingType.GetMembers().OfType<IFieldSymbol>()
-            .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
+        return BackingField(property);
     }
 
     internal static IFieldSymbol? StructAutoPropertyField(IPropertySymbol property)
@@ -216,8 +215,7 @@ internal static partial class CSharpOperationSemantics
             HasSynchronizedEntry(getter) || HasSynchronizedEntry(setter) ||
             !IsBodyFreeAccessor(getter) || !IsBodyFreeAccessor(setter))
         { return null; }
-        return property.ContainingType.GetMembers().OfType<IFieldSymbol>()
-            .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
+        return BackingField(property);
     }
 
     internal static IFieldSymbol? UnmodeledStructAutoPropertyField(IPropertySymbol property)
@@ -240,8 +238,7 @@ internal static partial class CSharpOperationSemantics
             property.SetMethod != null || property.GetMethod is not { } getter || HasSynchronizedEntry(getter) ||
             !IsBodyFreeAccessor(getter))
         { return null; }
-        return property.ContainingType.GetMembers().OfType<IFieldSymbol>()
-            .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
+        return BackingField(property);
     }
 
     internal static bool IsNestedVectorField(IFieldSymbol field)
@@ -332,22 +329,28 @@ internal static partial class CSharpOperationSemantics
         return getter is { } method && !HasSynchronizedEntry(method) && IsBodyFreeAccessor(method);
     }
 
+    // Indexers and dispatchable (virtual, override, abstract) properties have
+    // no single backing field a caller may read or store through directly.
+    private static bool IsPlainProperty(IPropertySymbol property)
+    {
+        return !property.IsIndexer && !property.IsVirtual && !property.IsOverride && !property.IsAbstract;
+    }
+
     internal static IFieldSymbol? SetterField(IPropertySymbol property, bool readsValue = false)
     {
-        if (property.IsIndexer || property.IsVirtual || property.IsOverride || property.IsAbstract ||
+        if (!IsPlainProperty(property) ||
             property.SetMethod is not { IsInitOnly: false } setter || HasSynchronizedEntry(setter) ||
             readsValue && !IsAutoGetter(property.GetMethod) ||
             !property.IsStatic && !property.ContainingType.IsReferenceType ||
             !IsBodyFreeAccessor(setter))
         { return null; }
-        return property.ContainingType.GetMembers().OfType<IFieldSymbol>()
-            .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
+        return BackingField(property);
     }
 
     internal static IFieldSymbol? InitSetterField(IPropertySymbol property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
-        if (property.IsIndexer || property.IsStatic || property.IsVirtual || property.IsOverride || property.IsAbstract ||
+        if (!IsPlainProperty(property) || property.IsStatic ||
             property.SetMethod is not { IsInitOnly: true } setter || HasSynchronizedEntry(setter) ||
             !property.ContainingType.IsReferenceType || setter.DeclaringSyntaxReferences.Length != 1 ||
             setter.DeclaringSyntaxReferences[0].GetSyntax() is not (Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax { Body: null, ExpressionBody: null } or
