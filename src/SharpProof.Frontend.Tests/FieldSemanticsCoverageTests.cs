@@ -128,6 +128,47 @@ internal sealed class FieldSemanticsCoverageTests
         Assert.That(CSharpOperationSemantics.IsMutableModeledStruct(type), Is.EqualTo(mutable));
     }
 
+    // A StructLayoutAttribute nested in a type named InteropServices (inside
+    // System.Runtime) is not the well-known top-level attribute, so
+    // IsModeledStruct's identity check alone would not disqualify this struct.
+    // HasIndependentFieldStorage keeps its containing-symbol walk instead:
+    // Roslyn's source layout recognition matches that shape (the emitted-PE
+    // audit in ExplicitLayoutFieldAdmissionTests pins Explicit layout for
+    // the "source-nested-attribute" scenario), so independent storage — and,
+    // through it, modeled storage — is denied.
+    [Test]
+    public void AStructLayoutAttributeNestedInAnInteropServicesNamedTypeHasNoIndependentOrModeledStorage()
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var source = """
+            namespace System.Runtime
+            {
+                public static class InteropServices
+                {
+                    public sealed class StructLayoutAttribute : System.Attribute { public StructLayoutAttribute(int kind) { } }
+                }
+            }
+            [System.Runtime.InteropServices.StructLayoutAttribute(2)] public struct NestedLayout { public int F; }
+            """;
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), cancellationToken: token);
+        var compilation = CSharpCompilation.Create(
+            "NestedLayout",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        Assert.That(
+            compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
+            Is.Empty
+        );
+
+        var type = compilation.GetTypeByMetadataName("NestedLayout")!;
+        var field = type.GetMembers("F").OfType<IFieldSymbol>().Single();
+
+        Assert.That(CSharpOperationSemantics.HasIndependentFieldStorage(field), Is.False);
+        Assert.That(CSharpOperationSemantics.IsModeledStruct(type), Is.False);
+    }
+
     private static (CSharpCompilation Compilation, SyntaxTree Tree) Compile()
     {
         var token = TestContext.CurrentContext.CancellationToken;
