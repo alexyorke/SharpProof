@@ -2,6 +2,20 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class RoslynTotalExpressionLowerer
 {
+    // Opaque-boundary names for every runtime-binder site funnelled through
+    // DynamicBinding, plus the function-pointer dispatch that shares its loop.
+    private const string DynamicDispatchBoundary = "dynamic-dispatch";
+    private const string DynamicConstructionBoundary = "dynamic-construction";
+    private const string DynamicGetBoundary = "dynamic-get";
+    private const string DynamicSetBoundary = "dynamic-set";
+    private const string DynamicIndexGetBoundary = "dynamic-index-get";
+    private const string DynamicIndexSetBoundary = "dynamic-index-set";
+    private const string DynamicUnaryBoundary = "dynamic-unary";
+    private const string DynamicBinaryBoundary = "dynamic-binary";
+    private const string DynamicTruthBoundary = "dynamic-truth";
+    private const string DynamicConversionBoundary = "dynamic-conversion";
+    private const string FunctionPointerDispatchBoundary = "function-pointer-dispatch";
+
     private TotalBodyValue? LowerDynamicInvocation(IDynamicInvocationOperation invocation, IrBlockId block, int depth)
     {
         if (invocation.Type?.TypeKind != TypeKind.Dynamic ||
@@ -34,7 +48,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         else
         { return null; }
 
-        return DynamicBinding(invocation, receiver, invocation.Arguments, null, block, depth, "dynamic-dispatch");
+        return DynamicBinding(invocation, receiver, invocation.Arguments, null, block, depth, DynamicDispatchBoundary);
     }
 
     private TotalBodyValue? LowerDynamicConstruction(IDynamicObjectCreationOperation creation, IrBlockId block, int depth)
@@ -45,7 +59,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             arguments.Arguments.Count != creation.Arguments.Length ||
             owner.InstanceConstructors.IsEmpty || owner.InstanceConstructors.Any(constructor => !CanBindDynamically(constructor)))
         { return null; }
-        var constructed = DynamicBinding(creation, null, creation.Arguments, null, block, depth, "dynamic-construction");
+        var constructed = DynamicBinding(creation, null, creation.Arguments, null, block, depth, DynamicConstructionBoundary);
         // The CFG emits initializer operations separately after capturing the
         // result. Direct member initializers retain them on the creation.
         return creation.Initializer is { } initializer && constructed is { Classification.IsExact: true } value
@@ -61,21 +75,32 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return (store?.Target ?? operation) switch
         {
             IDynamicMemberReferenceOperation { Instance: { Type.TypeKind: TypeKind.Dynamic } receiver, TypeArguments.IsEmpty: true } =>
-                DynamicBinding(operation, receiver, [], store?.Value, block, depth, store == null ? "dynamic-get" : "dynamic-set"),
+                DynamicBinding(operation, receiver, [], store?.Value, block, depth, store == null ? DynamicGetBoundary : DynamicSetBoundary),
             IDynamicIndexerAccessOperation { Operation: { Type.TypeKind: TypeKind.Dynamic } receiver } indexer =>
-                DynamicBinding(operation, receiver, indexer.Arguments, store?.Value, block, depth, store == null ? "dynamic-index-get" : "dynamic-index-set"),
+                DynamicBinding(operation, receiver, indexer.Arguments, store?.Value, block, depth, store == null ? DynamicIndexGetBoundary : DynamicIndexSetBoundary),
             _ => null
         };
     }
 
+    // Shared tail for every site where the Microsoft.CSharp runtime binder
+    // may run user code (dotnet/runtime v10.0.0, RuntimeBinder/Binder.cs):
+    // InvokeMember:160 / Invoke:131 (dynamic-dispatch), InvokeConstructor:199
+    // (dynamic-construction), GetMember:110 / SetMember:259 (dynamic-get/set),
+    // GetIndex:90 / SetIndex:237 (dynamic-index-get/set), UnaryOperation:282
+    // (dynamic-unary), BinaryOperation:33 (dynamic-binary), Convert:62
+    // (dynamic-conversion, and the bool conversion behind dynamic-truth).
     // An explicit result type preserves the former single-operand dynamic
     // truth/conversion tail: no compilation requirement and no pin, as no
     // later input can overwrite the sole argument. Defaults preserve the
-    // compilation gate, pinning and object/construction result of all other
-    // callers.
+    // compilation gate, pinning, object/construction result and the
+    // operation-based dynamic ref-kind source of all other callers; the
+    // resolver/validator hooks let the function-pointer dispatch (whose
+    // ref-kinds come from its signature and whose explicit-argument check
+    // aborts mid-loop) share this loop without changing its gates.
     private TotalBodyValue? DynamicBinding(IOperation operation, IOperation? receiver, ImmutableArray<IOperation> arguments,
         IOperation? assigned, IrBlockId block, int depth, string boundary, ITypeSymbol? explicitResultType = null,
-        bool pinArguments = true)
+        bool pinArguments = true, Func<int, RefKind?>? argumentRefKind = null,
+        Func<int, bool>? argumentValidator = null)
     {
         var compilation = _context.Compilation;
         if (explicitResultType == null && compilation == null)
@@ -92,8 +117,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         List<IrVarId>? outputs = null;
         for (var index = 0; index < arguments.Length + (assigned == null ? 0 : 1); index++)
         {
+            if (argumentValidator != null && !argumentValidator(index))
+            { return null; }
             var argument = index < arguments.Length ? arguments[index] : assigned!;
-            if (TotalLoweringContext.DynamicArgumentRefKind(operation, index) is { } kind && kind != RefKind.None)
+            if ((argumentRefKind?.Invoke(index) ?? TotalLoweringContext.DynamicArgumentRefKind(operation, index)) is { } kind && kind != RefKind.None)
             {
                 if (kind is not (RefKind.Ref or RefKind.Out) ||
                     LowerDynamicReferenceArgument(argument, kind, block, depth + 1, outputs ??= []) is not { } reference)
