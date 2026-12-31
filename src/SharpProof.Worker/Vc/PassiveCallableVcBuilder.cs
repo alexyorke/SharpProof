@@ -430,7 +430,7 @@ internal sealed class PassiveCallableVcBuilder
                                 }
                             }
                             for (var index = 0; !stringAllocation && index < allocation.InitialValues.Length &&
-                                IsBooleanOrInteger(_factory.GetTypeInfo(allocation.InitialValues[index].Type)); index++)
+                                BvEncoder.IsBooleanOrInteger(_factory.GetTypeInfo(allocation.InitialValues[index].Type)); index++)
                             {
                                 Spend();
                                 Fact(Guard(reach, Equal(_factory.SequenceAccess(allocated, _factory.Integer(index)),
@@ -953,7 +953,7 @@ internal sealed class PassiveCallableVcBuilder
             return !_factory.IsTotalValueType(term.Type) || term is not (IrBooleanTerm or IrIntegerTerm or IrStringTerm or IrVariableTerm or IrNullTerm or IrEmptyArrayTerm or IrLengthTerm or IrSequenceAccessTerm or IrUnaryTerm or IrBinaryTerm or IrConditionalTerm or IrCastTerm or IrOpaqueTerm or IrTypeTestTerm) ||
                 term is IrOpaqueTerm opaque && !IrFieldSites.IsFieldRead(_factory, term) && !IrInvariantRelations.IsRelation(_factory, term) &&
                     IrOpaqueCallSite.DefaultComparerValueKind(_factory, opaque) == null ||
-                term is IrSequenceAccessTerm && !IsBooleanOrInteger(_factory.GetTypeInfo(term.Type)) ||
+                term is IrSequenceAccessTerm && !BvEncoder.IsBooleanOrInteger(_factory.GetTypeInfo(term.Type)) ||
                 term is IrCastTerm cast && _factory.GetTypeInfo(cast.Operand.Type).Kind != IrTypeKind.Integer &&
                     !(cast.Type == _factory.ObjectType && BvEncoder.IsReference(_factory.GetTypeInfo(cast.Operand.Type)) ||
                         _factory.GetTypeInfo(cast.Operand.Type).Kind == IrTypeKind.Reference && _factory.GetTypeInfo(cast.Type).Kind is IrTypeKind.Reference or IrTypeKind.String) ||
@@ -1079,11 +1079,6 @@ internal sealed class PassiveCallableVcBuilder
         RepositoryParameterGuard.ThrowIfInvalid(first.IsDefault, nameof(first));
         RepositoryParameterGuard.ThrowIfInvalid(second.IsDefault, nameof(second));
         return first == second || !IsClosedElement(first) || !IsClosedElement(second);
-    }
-
-    private static bool IsBooleanOrInteger(IrTypeInfo type)
-    {
-        return type.Kind is IrTypeKind.Boolean or IrTypeKind.Integer;
     }
 
     private static bool IsReferenceOrSequence(IrTypeInfo type)

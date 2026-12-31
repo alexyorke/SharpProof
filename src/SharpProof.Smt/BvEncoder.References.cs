@@ -266,6 +266,11 @@ internal sealed partial class BvEncoder
         return type.Kind is IrTypeKind.Boolean or IrTypeKind.Integer or IrTypeKind.String;
     }
 
+    internal static bool IsBooleanOrInteger(IrTypeInfo type)
+    {
+        return type.Kind is IrTypeKind.Boolean or IrTypeKind.Integer;
+    }
+
     private static bool IsStringOrSequence(IrTypeInfo type)
     {
         return type.Kind is IrTypeKind.String or IrTypeKind.Sequence;

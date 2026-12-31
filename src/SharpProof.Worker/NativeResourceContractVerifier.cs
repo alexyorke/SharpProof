@@ -154,7 +154,7 @@ internal static class NativeResourceContractVerifier
                 if (allocation.ConditionalUpperBound is not { } cumulativeUpper)
                 { return Unknown(allocation.UnknownReason ?? "ResourceAllocationProofUnavailable", WorkerClaimReason.UnsupportedBody); }
                 var scalarOutput = owner.Result is not { } output ||
-                    owner.Program.Factory.GetTypeInfo(owner.Program.Factory.GetVariableInfo(output).Type).Kind is IrTypeKind.Integer or IrTypeKind.Boolean;
+                    BvEncoder.IsBooleanOrInteger(owner.Program.Factory.GetTypeInfo(owner.Program.Factory.GetVariableInfo(output).Type));
                 memoryUpper = _constraint.Metric == WorkerResourceMetric.RetainedBytes && scalarOutput ? ResourceExpression.Zero : cumulativeUpper;
             }
             if (!ResourceBoundOrder.Proves(memoryUpper, limit, _cancellation))
