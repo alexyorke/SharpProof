@@ -710,9 +710,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     {
         return operation is IPropertyReferenceOperation
         {
-            Property: { Name: "HasValue", ContainingType.OriginalDefinition.SpecialType: SpecialType.System_Nullable_T },
             Instance: IParameterReferenceOperation { Parameter.RefKind: RefKind.None }
-        };
+        } property && property.Property.Name == "HasValue" &&
+            IsNullableSelectorProperty(property.Property);
     }
 
     private (IOperation Guard, INamedTypeSymbol Owner)? _nullableInitializer;
@@ -744,9 +744,10 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             !own.Arguments.All(argument => IsIdentityByValueArgument(argument) &&
                 (IsEntryInput(argument.Value) || argument.Value is IPropertyReferenceOperation
                 {
-                    Property: { Name: "Value", ContainingType.OriginalDefinition.SpecialType: SpecialType.System_Nullable_T },
-                    Instance: IParameterReferenceOperation value
-                } && SymbolEqualityComparer.Default.Equals(value.Parameter, input.Parameter))))
+                    Instance: IParameterReferenceOperation valueParameter
+                } valueRead && valueRead.Property.Name == "Value" &&
+                    IsNullableSelectorProperty(valueRead.Property) &&
+                    SymbolEqualityComparer.Default.Equals(valueParameter.Parameter, input.Parameter))))
         { return false; }
 
         var owner = call.TargetMethod.ContainingType;
@@ -776,11 +777,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     {
         return operation is IPropertyReferenceOperation { Instance: { } receiver } property &&
             IsEntryInput(receiver) &&
-            (property.Property is
-                {
-                    ContainingType.SpecialType: SpecialType.System_String, MetadataName: "Length",
-                    IsStatic: false, Type.SpecialType: SpecialType.System_Int32, Parameters.IsEmpty: true
-                } ||
+            (CSharpOperationSemantics.IsIntrinsicStringLength(property) ||
                 CSharpOperationSemantics.IsStringCharsIndexer(property.Property) &&
                     property.Arguments.Length == 1 && IsEntryInput(property.Arguments[0].Value));
     }
@@ -812,8 +809,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 Property: { IsStatic: false, IsIndexer: false, GetMethod: not null },
                 Arguments.IsEmpty: true, Instance: { } receiver
             } property => IsEntryInput(receiver) &&
-                    property.Property.ContainingType is { SpecialType: SpecialType.System_Array } &&
-                    property.Property.Name is "Length" or "LongLength" ||
+                    CSharpOperationSemantics.IsIntrinsicArrayLength(property) ||
                 receiver.Type is { IsValueType: true } && IsEntryHeldValue(receiver, depth) &&
                     (IsNullableSelectorProperty(property.Property) ||
                         CSharpOperationSemantics.GetterField(property.Property) != null ||
