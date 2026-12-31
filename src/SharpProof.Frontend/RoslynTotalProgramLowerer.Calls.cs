@@ -453,8 +453,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (!_calls.HasNoTypeInitialization(constructor.ContainingType) &&
                 !(_context.UncheckedTypeInitialization && _calls.IsStaticFreeConstruction(_context.Target, constructor)))
             {
-                uncheckedAdmission = _calls.CanConstructWithoutStaticAccess(constructor,
-                    anonymousCall: IsAnonymousInitializerCall(creation, constructor)) &&
+                uncheckedAdmission = _calls.CanConstructWithoutStaticAccess(constructor) &&
                     _calls.MarkUncheckedBeforeFieldInit(constructor.ContainingType,
                         anonymousCall: IsAnonymousInitializerCall(creation, constructor));
                 if (!uncheckedAdmission &&

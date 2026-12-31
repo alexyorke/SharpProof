@@ -129,7 +129,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     {
         // Anonymous-function roots cannot take unknown initializers through the
         // session flag, but their leading operation still identifies the first
-        // access for the anonymous-call initializer allowance.
+        // access for the leading-initializer allowance.
         if ((_calls?.UnknownInitializerCalls != true &&
                 _context.Target.MethodKind != MethodKind.AnonymousFunction) || !IsRootBody() ||
             CSharpOperationSemantics.HasSynchronizedEntry(_context.Target) ||
