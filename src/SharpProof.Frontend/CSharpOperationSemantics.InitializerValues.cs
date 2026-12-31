@@ -40,6 +40,7 @@ internal static partial class CSharpOperationSemantics
         "M:System.Version.#ctor(System.String)",
         "M:System.Net.Http.HttpMethod.#ctor(System.String)",
         "M:System.Net.Http.HttpRequestOptionsKey`1.#ctor(System.String)",
+        "M:System.Net.Mime.ContentType.#ctor(System.String)",
         "M:System.Text.RegularExpressions.Regex.#ctor(System.String)",
         "M:System.Text.RegularExpressions.Regex.#ctor(System.String,System.Text.RegularExpressions.RegexOptions)",
         "M:System.Text.RegularExpressions.Regex.#ctor(System.String,System.Text.RegularExpressions.RegexOptions,System.TimeSpan)");
@@ -186,16 +187,21 @@ internal static partial class CSharpOperationSemantics
 
     internal static bool IsFrameworkValueCreation(IObjectCreationOperation creation, out INamedTypeSymbol? type,
         out ImmutableArray<IOperation> delegates)
+    { return IsFrameworkValueCreation(creation, creation.SemanticModel?.Compilation, out type, out delegates); }
+
+    internal static bool IsFrameworkValueCreation(IObjectCreationOperation creation, Compilation? compilation,
+        out INamedTypeSymbol? type, out ImmutableArray<IOperation> delegates)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        compilation ??= creation.SemanticModel?.Compilation;
         type = creation.Type as INamedTypeSymbol;
         delegates = ImmutableArray<IOperation>.Empty;
         if (creation.Initializer != null || creation.Constructor is not { } constructor || type == null ||
             constructor.OriginalDefinition.GetDocumentationCommentId() is not { } id || !InitializerValueConstructors.Contains(id))
         { return false; }
         if (id.StartsWith("M:System.Text.RegularExpressions.Regex.", StringComparison.Ordinal))
-        { return IsBoundRegex(type, creation.SemanticModel?.Compilation) && IsConstantRegex(creation); }
-        if (!IsBoundFrameworkType(type, MetadataFullName(type.OriginalDefinition), creation.SemanticModel?.Compilation) ||
+        { return IsBoundRegex(type, compilation) && IsConstantRegex(creation); }
+        if (!IsBoundFrameworkType(type, MetadataFullName(type.OriginalDefinition), compilation) ||
             !creation.Arguments.All(static argument => argument is { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None }))
         { return false; }
         var stored = ImmutableArray.CreateBuilder<IOperation>();
@@ -286,7 +292,27 @@ internal static partial class CSharpOperationSemantics
         { return Guid.TryParse(texts[0], out _); }
         if (id.StartsWith("M:System.Net.Http.HttpMethod.", StringComparison.Ordinal))
         { return texts[0].Length > 0 && texts[0].All(static c => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' || "!#$%&'*+-.^_`|~".IndexOf(c) >= 0); }
+        if (id.StartsWith("M:System.Net.Mime.ContentType.", StringComparison.Ordinal))
+        { return IsMediaTypeText(texts[0]); }
         return true;
+    }
+
+    private static bool IsMediaTypeText(string text)
+    {
+        var parts = text.Split(';');
+        var essence = parts[0].Trim().Split('/');
+        if (essence.Length != 2 || essence.Any(static part => !IsToken(part.Trim())))
+        { return false; }
+        return parts.Skip(1).All(static part =>
+        {
+            var separator = part.IndexOf('=');
+            return separator > 0 && IsToken(part.Substring(0, separator).Trim()) && part.Substring(separator + 1).Trim().Length > 0;
+        });
+
+        static bool IsToken(string value)
+        {
+            return value.Length > 0 && value.All(static c => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' || "!#$%&'*+-.^_`|~".IndexOf(c) >= 0);
+        }
     }
 
     private const long MaximumDateTimeTicks = 3155378975999999999L;
@@ -481,7 +507,7 @@ internal static partial class CSharpOperationSemantics
                 "System.Net.Primitives" or "System.Threading.Tasks" or
                 "System.Text.Encoding.Extensions" =>
                 identity.PublicKeyToken.SequenceEqual(MicrosoftToken),
-            "System.Memory" or "System.Text.Json" or "netstandard" => identity.PublicKeyToken.SequenceEqual(NetStandardToken),
+            "System.Memory" or "System.Net.Mail" or "System.Text.Json" or "netstandard" => identity.PublicKeyToken.SequenceEqual(NetStandardToken),
             "System.ValueTuple" when symbol is INamedTypeSymbol
             {
                 Name: "ValueTuple",
