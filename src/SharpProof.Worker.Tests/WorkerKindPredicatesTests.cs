@@ -1,5 +1,8 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
+using SharpProof.CompilerArtifact;
 using SharpProof.Ir;
+using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
@@ -40,6 +43,49 @@ public sealed class WorkerKindPredicatesTests
     public void AssemblyReferenceKindMatchesRoslynKindName(string? kind, bool expected)
     {
         Assert.That(WorkerKindPredicates.IsAssemblyReferenceKind(kind), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void AllocatedBytesMetricMatchesOnlyAllocatedBytes()
+    {
+        foreach (var metric in Enum.GetValues<WorkerResourceMetric>())
+        {
+            Assert.That(
+                WorkerKindPredicates.IsAllocatedBytesMetric(metric),
+                Is.EqualTo(metric == WorkerResourceMetric.AllocatedBytes),
+                metric.ToString());
+        }
+        Assert.That(WorkerKindPredicates.IsAllocatedBytesMetric((WorkerResourceMetric)999), Is.False);
+    }
+
+    [Test]
+    public void DecidedOutcomeMatchesProvenAndRefutedOnly()
+    {
+        foreach (var outcome in Enum.GetValues<WorkerClaimOutcome>())
+        {
+            Assert.That(
+                WorkerKindPredicates.IsDecidedOutcome(outcome),
+                Is.EqualTo(outcome is WorkerClaimOutcome.Proven or WorkerClaimOutcome.Refuted),
+                outcome.ToString());
+        }
+        Assert.That(WorkerKindPredicates.IsDecidedOutcome((WorkerClaimOutcome)999), Is.False);
+    }
+
+    [Test]
+    public void SingleHashedModuleRequiresExactlyOneModuleWithSha256()
+    {
+        var hashed = new CompilerReferenceModuleSnapshot { Sha256 = new string('a', 64) };
+        var unhashed = new CompilerReferenceModuleSnapshot { Sha256 = "bad" };
+        ImmutableArray<CompilerReferenceModuleSnapshot> empty = [];
+        ImmutableArray<CompilerReferenceModuleSnapshot> singleHashed = [hashed];
+        ImmutableArray<CompilerReferenceModuleSnapshot> singleUnhashed = [unhashed];
+        ImmutableArray<CompilerReferenceModuleSnapshot> twoHashed = [hashed, hashed];
+        ImmutableArray<CompilerReferenceModuleSnapshot> singleNull = [null!];
+        Assert.That(WorkerKindPredicates.HasSingleHashedModule(empty), Is.False);
+        Assert.That(WorkerKindPredicates.HasSingleHashedModule(singleHashed), Is.True);
+        Assert.That(WorkerKindPredicates.HasSingleHashedModule(singleUnhashed), Is.False);
+        Assert.That(WorkerKindPredicates.HasSingleHashedModule(twoHashed), Is.False);
+        Assert.That(WorkerKindPredicates.HasSingleHashedModule(singleNull), Is.False);
     }
 
     [Test]

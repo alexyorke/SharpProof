@@ -35,10 +35,9 @@ internal static class NativeResourceTaskBinding
             cancellation.ThrowIfCancellationRequested();
             if (reference.Identity != projection.FrameworkAssemblyIdentity)
             { continue; }
-            if (!WorkerKindPredicates.IsAssemblyReferenceKind(reference.Kind) || reference.Modules is not { Length: 1 } || reference.Modules[0] is not { } module ||
-                !WorkerProtocolJson.IsSha256(module.Sha256))
+            if (!WorkerKindPredicates.IsAssemblyReferenceKind(reference.Kind) || !WorkerKindPredicates.HasSingleHashedModule(reference.Modules))
             { return null; }
-            hashes.Add(module.Sha256);
+            hashes.Add(reference.Modules[0].Sha256);
         }
         if (hashes.Count != 1)
         { return null; }

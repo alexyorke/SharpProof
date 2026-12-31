@@ -22,7 +22,7 @@ internal sealed class NativeResourceLayoutBinding
         { return null; }
         var identities = candidates.Select(static reference => reference.Identity)
             .Distinct(StringComparer.Ordinal).ToArray();
-        if (identities.Length != 1 || candidates.Any(static reference => reference.Modules is not { Length: 1 } || reference.Modules[0] is null || !WorkerProtocolJson.IsSha256(reference.Modules[0].Sha256)))
+        if (identities.Length != 1 || candidates.Any(static reference => !WorkerKindPredicates.HasSingleHashedModule(reference.Modules)))
         { return null; }
         var hashes = candidates.Select(static reference => reference.Modules[0].Sha256)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -46,7 +46,7 @@ internal sealed class NativeResourceLayoutBinding
     internal WorkerClaimResult Project(WorkerClaimResult result)
     {
         result = ArgumentNullGuard.NotNull(result, nameof(result));
-        if (_bound is not { } dependency || result.ResourceBound is null || result.Outcome is not (WorkerClaimOutcome.Proven or WorkerClaimOutcome.Refuted))
+        if (_bound is not { } dependency || result.ResourceBound is null || !WorkerKindPredicates.IsDecidedOutcome(result.Outcome))
         { throw new ArgumentException("A byte proof requires its owned layout dependency.", nameof(result)); }
         var used = new HashSet<string>(result.Assumptions.Where(static assumption => assumption is not null && assumption.Used)
             .Select(static assumption => assumption.Id), StringComparer.Ordinal)

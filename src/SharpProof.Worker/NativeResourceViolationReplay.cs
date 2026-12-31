@@ -18,7 +18,7 @@ internal static class NativeResourceViolationReplay
         var lifetime = constraint.Metric is WorkerResourceMetric.PeakAuxiliaryBytes or WorkerResourceMetric.RetainedBytes;
         if (constraint.Metric is not (WorkerResourceMetric.LoopBodyEntries or WorkerResourceMetric.ArrayAllocations or WorkerResourceMetric.AllocatedElements or WorkerResourceMetric.AllocatedBytes) && !lifetime)
         { return null; }
-        var needsLayout = lifetime || constraint.Metric == WorkerResourceMetric.AllocatedBytes;
+        var needsLayout = lifetime || WorkerKindPredicates.IsAllocatedBytesMetric(constraint.Metric);
         var layout = needsLayout ? new NativeResourceLayoutBinding(target).Bind() : null;
         if (needsLayout && layout is null)
         { return null; }
@@ -103,7 +103,7 @@ internal static class NativeResourceViolationReplay
                 plan!.ReplayResources(inputs, (instruction, elements, approximation) =>
                 {
                     ArgumentNullException.ThrowIfNull(instruction);
-                    if (constraint.Metric == WorkerResourceMetric.AllocatedBytes)
+                    if (WorkerKindPredicates.IsAllocatedBytesMetric(constraint.Metric))
                     {
                         if (approximation || site is not null)
                         { return; }
@@ -118,7 +118,7 @@ internal static class NativeResourceViolationReplay
                 }, (instruction, characters, approximation) =>
                 {
                     ArgumentNullException.ThrowIfNull(instruction);
-                    if (constraint.Metric != WorkerResourceMetric.AllocatedBytes || approximation || site is not null)
+                    if (!WorkerKindPredicates.IsAllocatedBytesMetric(constraint.Metric) || approximation || site is not null)
                     { return; }
                     var shape = ResourceAllocationShape.String(ResourceExpression.Literal(characters));
                     var bound = ResourceRuntimeLayout.Bound(shape, layout!, cancellation);
@@ -128,7 +128,7 @@ internal static class NativeResourceViolationReplay
                 }, (instruction, approximation) =>
                 {
                     ArgumentNullException.ThrowIfNull(instruction);
-                    if (constraint.Metric != WorkerResourceMetric.AllocatedBytes || instruction.Length is not null || approximation || site is not null)
+                    if (!WorkerKindPredicates.IsAllocatedBytesMetric(constraint.Metric) || instruction.Length is not null || approximation || site is not null)
                     { return; }
                     if (instruction.Target is null || factory.GetTypeInfo(instruction.AllocatedType).Kind != IrTypeKind.Reference)
                     { unsupportedByteStorage = true; return; }

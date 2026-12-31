@@ -20,7 +20,7 @@ internal sealed class NativeResourceMetadataBinding
         if (_target.Compilation.ResourceMetadataReferences.IsDefault || _target.Compilation.ResourceMetadataReferences.Any(static candidate => candidate is null))
         { return false; }
         var references = _target.Compilation.ResourceMetadataReferences.Where(candidate => WorkerKindPredicates.IsAssemblyReferenceKind(candidate.Kind) && candidate.Identity == reference.AssemblyIdentity).ToArray();
-        if (references.Length == 0 || references.Any(static candidate => candidate.Modules is not { Length: 1 } || candidate.Modules[0] is null || !WorkerProtocolJson.IsSha256(candidate.Modules[0].Sha256)))
+        if (references.Length == 0 || references.Any(static candidate => !WorkerKindPredicates.HasSingleHashedModule(candidate.Modules)))
         { return false; }
         var hashes = references.Select(static candidate => candidate.Modules[0].Sha256)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -42,7 +42,7 @@ internal sealed class NativeResourceMetadataBinding
     internal WorkerClaimResult Project(WorkerClaimResult result)
     {
         result = ArgumentNullGuard.NotNull(result, nameof(result));
-        if (result.ResourceBound is null || result.Outcome is not (WorkerClaimOutcome.Proven or WorkerClaimOutcome.Refuted))
+        if (result.ResourceBound is null || !WorkerKindPredicates.IsDecidedOutcome(result.Outcome))
         { throw new ArgumentException("Metadata dependencies require a decided owned resource claim.", nameof(result)); }
         result = result with { ResourceBound = result.ResourceBound! with { MetadataAssumptions = [.. _bound.Values] } };
         result.Assumptions = CallableClaimResultAssembler.MarkAssumptionsUsed(_target, _bound.Keys.ToImmutableHashSet(StringComparer.Ordinal));

@@ -66,10 +66,10 @@ internal static class NativeResourceContractVerifier
         if (!check.Verified)
         { return fallback; }
         var layout = new NativeResourceLayoutBinding(target);
-        if (claim.Constraint.ResourceUpperBound!.Metric == WorkerResourceMetric.AllocatedBytes && layout.Bind() is null)
+        if (WorkerKindPredicates.IsAllocatedBytesMetric(claim.Constraint.ResourceUpperBound!.Metric) && layout.Bind() is null)
         { return fallback; }
         violation = metadata.Project(violation);
-        if (claim.Constraint.ResourceUpperBound.Metric == WorkerResourceMetric.AllocatedBytes)
+        if (WorkerKindPredicates.IsAllocatedBytesMetric(claim.Constraint.ResourceUpperBound.Metric))
         { violation = layout.Project(violation); }
         return violation;
     }
@@ -202,7 +202,7 @@ internal static class NativeResourceContractVerifier
             var layout = new NativeResourceLayoutBinding(_target);
             ResourceExpression? bytes = null;
             ResourceRuntimeLayoutContext? expectedLayout = null;
-            if (_constraint.Metric == WorkerResourceMetric.AllocatedBytes)
+            if (WorkerKindPredicates.IsAllocatedBytesMetric(_constraint.Metric))
             {
                 var context = layout.Bind();
                 if (context is null)
@@ -265,14 +265,14 @@ internal static class NativeResourceContractVerifier
             { result.ProofCore = [.. result.ProofCore, "resource-normal-domain:" + NativeResourceNormalDomain.ModelId]; }
             result.ProofCore = [.. result.ProofCore, "resource-asymptotic-model:" + WorkerResourceModels.Asymptotic];
             result = metadata.Project(result);
-            if (_constraint.Metric == WorkerResourceMetric.AllocatedBytes)
+            if (WorkerKindPredicates.IsAllocatedBytesMetric(_constraint.Metric))
             { result = layout.Project(result); }
             return result;
         }
 
         private WorkerClaimResult VerifyTaskJoin()
         {
-            if (_constraint.Metric == WorkerResourceMetric.AllocatedBytes)
+            if (WorkerKindPredicates.IsAllocatedBytesMetric(_constraint.Metric))
             {
                 var runtimeDependency = NativeResourceTaskBinding.Bind(_target, _cancellation);
                 if (runtimeDependency is null)
