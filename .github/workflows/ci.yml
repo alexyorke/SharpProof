@@ -199,8 +199,18 @@ jobs:
                 core-rest-tests)
                   dotnet build SharpProof.slnx -c Release $build_flags
                   # One of these tests waits 30 seconds for a timeout, so run them alongside the rest.
+                  # Analyzer.Tests is likewise latency-bound, and running Tool, Analyzer
+                  # and DeveloperExperience concurrently measured 255s versus 469s
+                  # sequential at cpus=4 (4 GiB cap), with identical pass counts.
+                  # Each project has its own testhost process, outputs and TRX file and
+                  # GUID-unique temp roots, so the concurrent runs do not collide.
+                  # Capture all three exit codes so any failure fails the lane.
                   run_tests src/SharpProof.Tool.Tests &
                   tool_tests=$!
+                  run_tests src/SharpProof.Analyzer.Tests &
+                  analyzer_tests=$!
+                  run_tests src/SharpProof.DeveloperExperience.Tests &
+                  dx_tests=$!
                   for proj in \
                     src/SharpProof.Attributes.Tests \
                     src/SharpProof.Dataflow.Tests \
@@ -208,13 +218,20 @@ jobs:
                     src/SharpProof.Compiler.Semantics.Tests \
                     src/SharpProof.Ir.Tests \
                     src/SharpProof.Specs.Tests \
-                    src/SharpProof.Analyzer.Tests \
                     src/SharpProof.Smt.Tests \
-                    src/SharpProof.DeveloperExperience.Tests \
                     tests/SharpProof.Testing.Tests; do
                     run_tests "$proj"
                   done
-                  wait "$tool_tests"
+                  tool_status=0
+                  wait "$tool_tests" || tool_status=$?
+                  analyzer_status=0
+                  wait "$analyzer_tests" || analyzer_status=$?
+                  dx_status=0
+                  wait "$dx_tests" || dx_status=$?
+                  if [ "$tool_status" -ne 0 ] || [ "$analyzer_status" -ne 0 ] || [ "$dx_status" -ne 0 ]; then
+                    echo "core-rest-tests failed: tool=$tool_status analyzer=$analyzer_status dx=$dx_status" >&2
+                    exit 1
+                  fi
                   ;;
                 worker-tests)
                   dotnet build src/SharpProof.Worker.Tests -c Release $build_flags
