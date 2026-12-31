@@ -11,7 +11,7 @@ internal static partial class CSharpOperationSemantics
         return type.AllInterfaces.Any(static candidate => candidate is
         {
             MetadataName: "IDynamicInterfaceCastable",
-            ContainingNamespace: { Name: "InteropServices", ContainingNamespace: { Name: "Runtime", ContainingNamespace.Name: "System" } }
+            ContainingNamespace: { Name: "InteropServices", ContainingNamespace: { Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } }
         });
     }
 
