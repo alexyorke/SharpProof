@@ -237,8 +237,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             MetadataName: "UnscopedRefAttribute", ContainingType: null,
             ContainingNamespace:
             {
-                Name: "CompilerServices",
-                ContainingNamespace: { Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+                Name: "CodeAnalysis",
+                ContainingNamespace: { Name: "Diagnostics", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
             }
         };
     }

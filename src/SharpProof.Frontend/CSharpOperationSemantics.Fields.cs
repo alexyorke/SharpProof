@@ -60,8 +60,7 @@ internal static partial class CSharpOperationSemantics
         var interop = type.ContainingSymbol;
         var runtime = interop.ContainingSymbol;
         var system = runtime?.ContainingSymbol;
-        return interop is INamespaceSymbol && runtime is INamespaceSymbol && system is INamespaceSymbol &&
-            interop.Name == "InteropServices" && runtime?.Name == "Runtime" && system?.Name == "System" &&
+        return interop.Name == "InteropServices" && runtime?.Name == "Runtime" && system?.Name == "System" &&
             system.ContainingSymbol is INamespaceSymbol { IsGlobalNamespace: true };
     }
 
