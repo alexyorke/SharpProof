@@ -44,10 +44,26 @@ internal sealed record CoreIrAdvisoryResult(ImmutableArray<CoreIrAdvisoryState> 
 internal sealed class CoreIrAdvisoryDomain(IrFactory factory, ImmutableArray<IrVarId> variables) : IAbstractDomain<CoreIrAdvisoryState>
 {
     private readonly IrFactory _guarded_factory = variables.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(variables)) : factory ?? throw new System.ArgumentNullException(nameof(factory));
+    private readonly Lazy<Dictionary<IrVarId, IrTypeKind>> _kinds = new(() => new Dictionary<IrVarId, IrTypeKind>());
+    private readonly Lazy<Dictionary<IrVarId, IntervalValue>> _ranges = new(() => new Dictionary<IrVarId, IntervalValue>());
+    private IrTypeKind KindOf(IrVarId variable)
+    {
+        var kinds = _kinds.Value;
+        if (kinds.TryGetValue(variable, out var kind))
+        { return kind; }
+        kind = _guarded_factory.GetTypeInfo(_guarded_factory.GetVariableInfo(variable).Type).Kind;
+        kinds.Add(variable, kind);
+        return kind;
+    }
     internal IntervalValue Range(IrVarId variable)
     {
         RepositoryParameterGuard.ThrowIfInvalid(variable.IsDefault, nameof(variable));
-        return RangeType(_guarded_factory.GetVariableInfo(variable).Type);
+        var ranges = _ranges.Value;
+        if (ranges.TryGetValue(variable, out var range))
+        { return range; }
+        range = RangeType(_guarded_factory.GetVariableInfo(variable).Type);
+        ranges.Add(variable, range);
+        return range;
     }
 
     internal IntervalValue RangeType(IrTypeId type)
@@ -76,9 +92,50 @@ internal sealed class CoreIrAdvisoryDomain(IrFactory factory, ImmutableArray<IrV
     {
         left = RepositoryParameterGuard.NotNull(left, nameof(left));
         right = RepositoryParameterGuard.NotNull(right, nameof(right));
-        return !left.Reachable || right.Reachable && (!left.HasGap || right.HasGap) &&
-            right.Origins.All(pair => left.Origins.TryGetValue(pair.Key, out var origin) && ReferenceEquals(origin, pair.Value)) &&
-            variables.All(v => v.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(v)) : (IntervalDomain.Instance.LessThanOrEqual(Get(left, v), Get(right, v)) && NullnessDomain.Instance.LessThanOrEqual(GetNull(left, v), GetNull(right, v)) && SequenceCardinalityDomain.Instance.LessThanOrEqual(GetCard(left, v), GetCard(right, v))));
+        if (!left.Reachable)
+        { return true; }
+        if (!right.Reachable || (left.HasGap && !right.HasGap))
+        { return false; }
+        foreach (var pair in right.Origins)
+        {
+            if (!left.Origins.TryGetValue(pair.Key, out var origin) || !ReferenceEquals(origin, pair.Value))
+            { return false; }
+        }
+        var skipNullness = left.Nullness.Count == 0 && right.Nullness.Count == 0;
+        var skipCardinality = left.Cardinality.Count == 0 && right.Cardinality.Count == 0;
+        foreach (var v in variables)
+        {
+            if (v.IsDefault)
+            { throw new System.ArgumentOutOfRangeException(nameof(v)); }
+            var hasLeft = left.Values.TryGetValue(v, out var foundLeft);
+            var hasRight = right.Values.TryGetValue(v, out var foundRight);
+            if (hasLeft || hasRight)
+            {
+                var leftValue = hasLeft ? foundLeft : Range(v);
+                var rightValue = hasRight ? foundRight : Range(v);
+                if (!IntervalDomain.Instance.LessThanOrEqual(leftValue, rightValue))
+                { return false; }
+            }
+            else
+            {
+                _ = Range(v);
+            }
+            if (!skipNullness)
+            {
+                var leftNull = left.Nullness.TryGetValue(v, out var foundLeftNull) ? foundLeftNull : NullnessValue.MaybeNull;
+                var rightNull = right.Nullness.TryGetValue(v, out var foundRightNull) ? foundRightNull : NullnessValue.MaybeNull;
+                if (!NullnessDomain.Instance.LessThanOrEqual(leftNull, rightNull))
+                { return false; }
+            }
+            if (!skipCardinality)
+            {
+                var leftCard = left.Cardinality.TryGetValue(v, out var foundLeftCard) ? foundLeftCard : SequenceCardinalityDomain.Instance.Top;
+                var rightCard = right.Cardinality.TryGetValue(v, out var foundRightCard) ? foundRightCard : SequenceCardinalityDomain.Instance.Top;
+                if (!SequenceCardinalityDomain.Instance.LessThanOrEqual(leftCard, rightCard))
+                { return false; }
+            }
+        }
+        return true;
     }
 
     public bool AreEquivalent(CoreIrAdvisoryState left, CoreIrAdvisoryState right)
@@ -122,7 +179,7 @@ internal sealed class CoreIrAdvisoryDomain(IrFactory factory, ImmutableArray<IrV
             return Bottom;
         }
 
-        var kind = _guarded_factory.GetTypeInfo(_guarded_factory.GetVariableInfo(variable).Type).Kind;
+        var kind = KindOf(variable);
         if (kind is IrTypeKind.String or IrTypeKind.Sequence)
         {
             if (nullness == NullnessValue.Null)
@@ -147,7 +204,7 @@ internal sealed class CoreIrAdvisoryDomain(IrFactory factory, ImmutableArray<IrV
         };
         foreach (var variable in variables)
         {
-            var kind = _guarded_factory.GetTypeInfo(_guarded_factory.GetVariableInfo(variable).Type).Kind;
+            var kind = KindOf(variable);
             if (kind is not (IrTypeKind.String or IrTypeKind.Sequence or IrTypeKind.Reference))
             {
                 continue;
@@ -176,6 +233,7 @@ internal sealed class CoreIrAdvisoryInterpreter
     private readonly IrFactory _factory;
     private readonly CoreIrAdvisoryDomain _domain;
     private readonly ImmutableArray<IrVarId> _variables;
+    private readonly HashSet<IrVarId> _variableSet;
     private ImmutableHashSet<string>.Builder _gaps = ImmutableHashSet.CreateBuilder<string>();
     private CancellationToken _token;
     private int _termWorkRemaining;
@@ -198,6 +256,7 @@ internal sealed class CoreIrAdvisoryInterpreter
         _factory = program.Factory;
         _domain = new(_factory, variables);
         _variables = variables;
+        _variableSet = new HashSet<IrVarId>(variables);
     }
     internal CoreIrAdvisoryResult Run(ImmutableDictionary<IrVarId, IntervalValue> initial,
         int maxIterations = DefaultMaximumIterations, int maximumTermWork = DefaultMaximumTermWork,
@@ -284,7 +343,7 @@ internal sealed class CoreIrAdvisoryInterpreter
                     return Incomplete("unsupported integer type");
                 }
             }
-            if (initial.Keys.Any(v => v.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(v)) : (!_variables.Contains(v))))
+            if (initial.Keys.Any(v => v.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(v)) : (!_variableSet.Contains(v))))
             {
                 return Incomplete("initial variable ownership");
             }
@@ -420,29 +479,34 @@ internal sealed class CoreIrAdvisoryInterpreter
     }
     private static bool ReadsVariable(IrTerm term, IrVarId variable)
     {
-        var pending = ImmutableStack<IrTerm>.Empty;
-        pending = pending.Push(term);
-        while (!pending.IsEmpty)
+        if (term is IrVariableTerm leaf)
+        { return leaf.Variable == variable; }
+        if (term is IrBooleanTerm or IrIntegerTerm or IrStringTerm or IrNullTerm or IrEmptyArrayTerm)
+        { return false; }
+        var pending = new Stack<IrTerm>();
+        pending.Push(term);
+        while (pending.Count != 0)
         {
-            var current = pending.Peek();
-            pending = pending.Pop();
+            var current = pending.Pop();
             if (current is IrVariableTerm read && read.Variable == variable)
             { return true; }
-            pending = IrTraversal.PushChildren(current, pending);
+            IrTraversal.PushChildren(current, pending);
         }
         return false;
     }
     private static CoreIrAdvisoryState ForgetOrigins(CoreIrAdvisoryState state, IrVarId target)
     {
         RepositoryParameterGuard.ThrowIfInvalid(target.IsDefault, nameof(target));
-        var origins = state.Origins.ToBuilder();
-        origins.Remove(target);
+        ImmutableDictionary<IrVarId, IrTerm>.Builder? origins = null;
         foreach (var pair in state.Origins)
         {
-            if (ReadsVariable(pair.Value, target))
-            { origins.Remove(pair.Key); }
+            if (pair.Key == target || ReadsVariable(pair.Value, target))
+            {
+                origins ??= state.Origins.ToBuilder();
+                origins.Remove(pair.Key);
+            }
         }
-        return state with { Origins = origins.ToImmutable() };
+        return origins == null ? state : state with { Origins = origins.ToImmutable() };
     }
     private static CoreIrAdvisoryState CaptureOrigin(CoreIrAdvisoryState state, IrVarId target, IrTerm value)
     {
@@ -466,7 +530,7 @@ internal sealed class CoreIrAdvisoryInterpreter
             _token.ThrowIfCancellationRequested();
             if (instruction is IrAssignInstruction assign)
             {
-                if (!_variables.Contains(assign.Target))
+                if (!_variableSet.Contains(assign.Target))
                 { AddGap("target ownership"); state = _domain.Top; continue; }
                 var kind = _factory.GetTypeInfo(assign.Value.Type).Kind;
                 if (kind is IrTypeKind.String or IrTypeKind.Sequence or IrTypeKind.Reference)
@@ -568,7 +632,7 @@ internal sealed class CoreIrAdvisoryInterpreter
         }
 
         if (term is IrVariableTerm variable)
-        { if (!_variables.Contains(variable.Variable)) { AddGap("read ownership"); } return (CoreIrAdvisoryDomain.GetNull(state, variable.Variable), CoreIrAdvisoryDomain.GetCard(state, variable.Variable)); }
+        { if (!_variableSet.Contains(variable.Variable)) { AddGap("read ownership"); } return (CoreIrAdvisoryDomain.GetNull(state, variable.Variable), CoreIrAdvisoryDomain.GetCard(state, variable.Variable)); }
         if (term is IrConditionalTerm conditional)
         {
             var condition = Eval(conditional.Condition, state, depth + 1);
@@ -633,7 +697,7 @@ internal sealed class CoreIrAdvisoryInterpreter
         }
 
         if (term is IrVariableTerm variable)
-        { if (!_variables.Contains(variable.Variable)) { AddGap("read ownership"); } return _domain.Get(state, variable.Variable); }
+        { if (!_variableSet.Contains(variable.Variable)) { AddGap("read ownership"); } return _domain.Get(state, variable.Variable); }
         if (term is IrUnaryTerm unary)
         {
             var value = Eval(unary.Operand, state, depth + 1);
