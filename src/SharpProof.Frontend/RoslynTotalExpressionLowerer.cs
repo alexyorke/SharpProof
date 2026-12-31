@@ -3172,7 +3172,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var owner = property.Property.ContainingType;
         return field == null || property.Property.IsStatic || !CSharpOperationSemantics.IsModeledStruct(owner) ||
             owner.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) ||
-            SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, owner) || TypeInitializationFree?.Invoke(owner) == true
+            SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, owner) || FieldInitializationFree(property, owner)
             ? field : null;
     }
 
