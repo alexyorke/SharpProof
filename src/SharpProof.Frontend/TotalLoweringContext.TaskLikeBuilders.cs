@@ -23,7 +23,7 @@ internal sealed partial class TotalLoweringContext
             selected = attribute;
         }
         if (selected is not { AttributeClass: { ContainingAssembly: { } core } attributeClass, ConstructorArguments.Length: 1 } ||
-            !SymbolEqualityComparer.Default.Equals(core, core.GetTypeByMetadataName("System.Object")?.ContainingAssembly) ||
+            !IsCoreAssembly(core) ||
             !SymbolEqualityComparer.Default.Equals(attributeClass, core.GetTypeByMetadataName("System.Runtime.CompilerServices.AsyncMethodBuilderAttribute")) ||
             selected.ConstructorArguments[0].Value is not INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct } definition ||
             definition.Arity != task.Arity || task.Arity == 1 && !definition.IsUnboundGenericType)
@@ -48,9 +48,19 @@ internal sealed partial class TotalLoweringContext
             start.TypeParameters[0] is not { ConstraintTypes.Length: 1 } state ||
             state.ConstraintTypes[0] is not INamedTypeSymbol { ContainingAssembly: { } core } constraint ||
             !SymbolEqualityComparer.Default.Equals(parameter.Type, state) ||
-            !SymbolEqualityComparer.Default.Equals(core, core.GetTypeByMetadataName("System.Object")?.ContainingAssembly) ||
+            !IsCoreAssembly(core) ||
             !SymbolEqualityComparer.Default.Equals(constraint, core.GetTypeByMetadataName("System.Runtime.CompilerServices.IAsyncStateMachine")) ||
-            start.GetAttributes().Any(static attribute => attribute.AttributeClass?.Name == "ConditionalAttribute") ||
+            // Only the framework conditional attribute suppresses the call:
+            // System.Diagnostics.ConditionalAttribute (pinned: dotnet/runtime
+            // 9d5a6a9aa463d6d10b0b0ba6d5982cc82f363dc3,
+            // src/libraries/System.Private.CoreLib/src/System/Diagnostics/ConditionalAttribute.cs),
+            // recognized by the compiler by full metadata name in the core
+            // assembly, not by leaf name or a source-defined lookalike.
+            start.GetAttributes().Any(static attribute => attribute.AttributeClass is
+            {
+                MetadataName: "ConditionalAttribute", ContainingType: null,
+                ContainingNamespace: { Name: "Diagnostics", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+            } conditional && IsCoreAssembly(conditional.ContainingAssembly)) ||
             start.DeclaringSyntaxReferences[0].GetSyntax() is not MethodDeclarationSyntax syntax)
         { return false; }
 
