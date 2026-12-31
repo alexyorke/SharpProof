@@ -34,9 +34,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var @event = reference.Event;
         var accessor = (assignment.Adds ? @event.AddMethod : @event.RemoveMethod)!;
         var sourceAccessor = !@event.DeclaringSyntaxReferences.IsEmpty &&
-            @event.PartialImplementationPart == null &&
             (accessor.IsImplicitlyDeclared ||
-                IsClassOwnedEvent(@event) && IsPlainSourceAccessor(accessor) &&
+                IsClassOrStructOwnedEvent(@event) && IsPlainSourceAccessor(accessor) &&
                 TypeInitializationFree?.Invoke(@event.ContainingType) == true &&
                 HasNoPreconditions?.Invoke(accessor, _context) == true);
         if (!TryStaticEventInitializer(@event, metadataExempt: true, out _))
@@ -65,6 +64,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private static bool IsClassOwnedEvent(IEventSymbol @event)
     { return @event.ContainingType.TypeKind == TypeKind.Class; }
+
+    private static bool IsClassOrStructOwnedEvent(IEventSymbol @event)
+    { return @event.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct; }
 
     private static bool IsPlainSourceAccessor(IMethodSymbol accessor)
     {
