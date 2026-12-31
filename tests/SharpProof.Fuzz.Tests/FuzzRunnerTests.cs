@@ -6,6 +6,7 @@ using SharpProof.Smt;
 namespace SharpProof.Fuzz.Test;
 
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public sealed class FuzzRunnerTests
 {
     [Test]
