@@ -1042,7 +1042,7 @@ public sealed partial class BlockerCensusTests
     [TestCase("int F(ref int z) => z + n; return F(ref n);", "UnsupportedCallable: captures state or nests a function")]
     [TestCase(
         "int F() { void Inner() { n++; } Inner(); return n; } return F();",
-        "UnsupportedCallable: captures state or nests a function"
+        "(lowers exactly)"
     )]
     [TestCase(
         "async System.Threading.Tasks.Task<int> F() { await System.Threading.Tasks.Task.Yield(); return n++; } return 0;",
@@ -1111,6 +1111,22 @@ public sealed partial class BlockerCensusTests
     )]
     [TestCase(
         "public static class C { public static void M(string text) { while (int.TryParse(text, out var parsed)) { System.Func<int> f = () => parsed; System.GC.KeepAlive(f); break; } } }",
+        "UnsupportedCallable: captures state or nests a function"
+    )]
+    [TestCase(
+        "public static class C { public static void M(string text) { if (int.TryParse(text, out var parsed)) { System.Func<int> f = () => parsed; System.GC.KeepAlive(f); } } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class C { public static void M(string text) { if (int.TryParse(text, out var parsed)) { System.Func<int> f = () => ++parsed; System.GC.KeepAlive(f); } } }",
+        "UnsupportedCallable: captures state or nests a function"
+    )]
+    [TestCase(
+        "public static class C { public static void M(int[] items) { foreach (var x in items) { System.Func<int> f = () => x; System.GC.KeepAlive(f); } } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class C { public static void M() { for (int i = 0; i < 3; i++) { System.Func<int> f = () => i; System.GC.KeepAlive(f); } } }",
         "UnsupportedCallable: captures state or nests a function"
     )]
     public void AuditBindsExpandedStableLambdaCaptures(string source, string expected, bool first = false)
@@ -2687,6 +2703,12 @@ public sealed partial class BlockerCensusTests
     [TestCase("public static void M(out delegate*<int> callback) { callback = null; }")]
     [TestCase("public static void* M(int* value) => value;")]
     [TestCase("public static bool M(int* a, byte* b) => a == b;")]
+    [TestCase("public static int M(int* value) => *value;")]
+    [TestCase("public static int* M(int* value) => value + 1;")]
+    [TestCase("public static long M(int* a, int* b) => a - b;")]
+    [TestCase("public static bool M(int* a, int* b) => a < b;")]
+    [TestCase("public static long M(int* value) => (long)value;")]
+    [TestCase("public static int M(delegate*<int> callback) => callback();")]
     public void PointerAndFunctionPointerSignaturesLowerExactly(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -2698,9 +2720,7 @@ public sealed partial class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
-    [TestCase("public static int M(int* value) => *value;")]
-    [TestCase("public static int M(delegate*<int> callback) => callback();")]
-    [TestCase("public static int* M(int* value) => value + 1;")]
+    [TestCase("public static int* M() { int* p = stackalloc int[4]; return p; }")]
     public void UnsafePointerBodyOperationsStillFailClosedWithoutSignatureBlocking(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

@@ -26,6 +26,10 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly string[] Texts = [string.Empty, \"a\"];", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.Type Key = typeof(C);", InitializationEffect.FreshValues)]
     [TestCase("public static System.Resources.ResourceManager Resources { get; } = new(typeof(C).FullName!, typeof(C).Assembly);", InitializationEffect.FreshValues)]
+    [TestCase("public static System.Resources.ResourceManager Resources { get; } = new(typeof(C).Name!, typeof(C).Assembly);", InitializationEffect.FreshValues)]
+    [TestCase("public static System.Resources.ResourceManager Resources { get; } = new(typeof(C).Name, typeof(C).Assembly);", InitializationEffect.FreshValues)]
+    [TestCase("public static System.Resources.ResourceManager Resources { get; } = new(typeof(C).Namespace!, typeof(C).Assembly);", InitializationEffect.FreshValues)]
+    [TestCase("public static System.Resources.ResourceManager Resources { get; } = new(typeof(C).AssemblyQualifiedName!, typeof(C).Assembly);", InitializationEffect.FreshValues)]
     [TestCase("public static System.Resources.ResourceManager Resources { get; } = new(null!, typeof(C).Assembly);", InitializationEffect.Effectful)]
     [TestCase("public static System.Resources.ResourceManager Resources { get; } = new(typeof(C).FullName!, typeof(string).Assembly);", InitializationEffect.Effectful)]
     [TestCase("public static System.Resources.ResourceManager Resources { get; } = new(typeof(C).FullName!, typeof(C).Assembly, null);", InitializationEffect.Effectful)]
@@ -362,6 +366,18 @@ internal sealed class TypeInitializerAdmissionTests
         InitializationEffect.FreshValues
     )]
     [TestCase(
+        "private static readonly bool Subclass = typeof(object).IsSubclassOf(typeof(string));",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "private static readonly bool Equivalent = typeof(object).IsEquivalentTo(typeof(object));",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
+        "private static readonly bool SameType = typeof(object).Equals(typeof(string));",
+        InitializationEffect.FreshValues
+    )]
+    [TestCase(
         "private static readonly bool IsRef = System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<string>();",
         InitializationEffect.None
     )]
@@ -538,6 +554,7 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly string Name = typeof(System.Uri).Name;")]
     [TestCase("private static readonly string Full = typeof(int).FullName;")]
     [TestCase("private static readonly string Name = typeof(int).Assembly.FullName;")]
+    [TestCase("private static readonly bool Instance = typeof(object).IsInstanceOfType(typeof(string));")]
     [TestCase("private static readonly System.Threading.AsyncLocal<int> Current = new(static args => { });")]
     [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"(\");")]
     [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"\\\\q\");")]

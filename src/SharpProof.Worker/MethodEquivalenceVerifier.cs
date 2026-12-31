@@ -158,9 +158,7 @@ internal static class MethodEquivalenceVerifier
 
             var formatted = WorkerProjections.FormatTotalValue(value);
             var isReceiver = rightTotal.HasReceiver && index == rightTotal.Parameters.Length - 1;
-            var variableKey = isReceiver
-                ? "this"
-                : "parameter:" + index.ToString(CultureInfo.InvariantCulture);
+            var variableKey = CallableClaimResultAssembler.VariableDisplayName(rightTotal.HasReceiver, index, rightTotal.Parameters.Length);
             var modelValue = new WorkerModelValue
             {
                 Variable = variableKey,
@@ -170,7 +168,7 @@ internal static class MethodEquivalenceVerifier
             modelBuilder.Add(modelValue);
 
             var displayName = isReceiver
-                ? "this"
+                ? CallableClaimResultAssembler.ReceiverVariableName
                 : index < parameterNames.Length && !string.IsNullOrWhiteSpace(parameterNames[index])
                     ? parameterNames[index]
                     : "arg" + index.ToString(CultureInfo.InvariantCulture);
