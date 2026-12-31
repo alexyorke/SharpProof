@@ -669,12 +669,17 @@ internal sealed partial class TotalLoweringContext
         Result = null;
     }
 
+    // Nullable-set membership: a lazily-created set that has not been
+    // allocated yet contains nothing.
+    private static bool Contains<T>(HashSet<T>? set, T value) where T : notnull
+    { return set?.Contains(value) == true; }
+
     private HashSet<IParameterSymbol>? _sharedReferences;
 
     internal bool IsSharedReference(IParameterSymbol parameter)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        return _sharedReferences != null && _sharedReferences.Contains(parameter);
+        return Contains(_sharedReferences, parameter);
     }
 
     internal bool IsCallerStorageReference(IParameterSymbol parameter)
