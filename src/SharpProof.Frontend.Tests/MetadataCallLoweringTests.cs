@@ -127,7 +127,7 @@ public sealed class MetadataCallLoweringTests
     [TestCase(
         "public ref struct Cursor { public ref int Slot; } public static void Bind(ref int n, out Cursor cursor) => cursor = new Cursor { Slot = ref n };",
         "void Target(int n) => External.Bind(ref n, out _);",
-        false
+        true
     )]
     [TestCase(
         "public ref struct Cursor { public int Position; public void Move(scoped ref int n) => Position = n; }",
@@ -137,7 +137,7 @@ public sealed class MetadataCallLoweringTests
     [TestCase(
         "public ref struct Cursor { public int Position; public void Move([System.Diagnostics.CodeAnalysis.UnscopedRef] ref int n) => Position = n; }",
         "void Target(int n) { scoped External.Cursor cursor = default; cursor.Move(ref n); }",
-        false
+        true
     )]
     [TestCase("public static ref int Same(ref int n) => ref n;", "void Target(int n) => External.Same(ref n) = 1;", false)]
     [TestCase(

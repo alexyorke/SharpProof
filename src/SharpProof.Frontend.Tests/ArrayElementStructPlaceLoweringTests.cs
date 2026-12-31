@@ -51,6 +51,7 @@ public sealed class ArrayElementStructPlaceLoweringTests
     [TestCase("int Target(Counter[] a) { return a[0].Count--; }")]
     [TestCase("int Target(Counter[] a) { a[0].Count += 2; return a[0].Count; }")]
     [TestCase("int Target(Counter[] a, int i, int v) { a[i].Count = v; return a[i].Count; }")]
+    [TestCase("int Target(Counter[] a) { ref var r = ref At(a); r.Count = 3; return r.Count; } static ref Counter At(Counter[] a) => ref a[0];")]
     public void AModeledStructLeafPlaceOnAParameterArrayIsAdmitted(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -74,12 +75,10 @@ public sealed class ArrayElementStructPlaceLoweringTests
     }
 
     // Neighbours that must stay refused: only a leaf field directly on the
-    // element is admitted. A further field hop from the element, a nested
-    // local struct leaf, and a ref-return leaf keep their previous
-    // UnsupportedOperationKind abstention.
+    // element is admitted. A further field hop from the element and a nested
+    // local struct leaf keep their previous UnsupportedOperationKind abstention.
     [TestCase("int Target(Pair[] a) { a[0].Left.Count = 3; return a[0].Left.Count; }")]
     [TestCase("int Target() { Pair p = default; p.Left.Count = 3; return p.Left.Count; }")]
-    [TestCase("int Target(Counter[] a) { ref var r = ref At(a); r.Count = 3; return r.Count; } static ref Counter At(Counter[] a) => ref a[0];")]
     public void NonLeafStructPlacesOnArrayElementsStayRefused(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

@@ -1889,6 +1889,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             values[values.Count - 1] = preconditions == null ? lowered.Value : Pin(assigned, lowered.Value, lowered.Continuation);
             block = lowered.Continuation;
         }
+        MarkRetainedReferences(method, arguments, referenceResult: allowReferenceReturn && method.ReturnsByRef);
         if (receiver != null && _context.SpecializeSourceType(instance!.Type) is { } receiverType &&
             (receiverType.IsReferenceType || validatedReferences.IsDefault && receiverType is ITypeParameterSymbol { IsValueType: false }))
         { block = CheckReceiver(operation, receiver, block); }
