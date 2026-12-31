@@ -58,6 +58,80 @@ public sealed class LostEntryAllocationLoweringTests
         Assert.That(lowered.IsExact, Is.True, member + " => " + lowered.Classification.Abstention);
     }
 
+    // benchmarkdotnet shard100 lost entry: GcModeExtensions.WithCore
+    // (GcModeExtensions.cs:74) assigns `new GcMode()` (implicit ctor over a
+    // source base chain with call-initialized statics) to its parameter.
+    private const string WithCoreSupporting = """
+        public class CharLike
+        {
+            public CharLike(string id) { System.ArgumentException.ThrowIfNullOrEmpty(id); }
+            public static CharLike Create(string id) => new CharLike(id);
+        }
+        public class CharacteristicObj
+        {
+            public static readonly CharLike IdChar = CharLike.Create("Id");
+            private object shared;
+            protected CharacteristicObj() { shared = new object(); }
+            public CharacteristicObj ApplyCore(CharacteristicObj other) => this;
+            public int Touch() => shared.GetHashCode();
+        }
+        public class JobMode<T> : CharacteristicObj where T : JobMode<T>, new()
+        {
+            public static readonly T Default = new T();
+            protected JobMode() { }
+            public new T Apply(CharacteristicObj other) => (T)ApplyCore(other);
+        }
+        public class GcModeLike : JobMode<GcModeLike>
+        {
+            public static readonly CharLike ServerChar = CharLike.Create("Server");
+            public bool Server { get; set; }
+        }
+        public class BadBase
+        {
+            public static readonly CharLike Seed = CharLike.Create("Seed");
+            public int F;
+            protected BadBase() { F = Seed.GetHashCode(); }
+        }
+        public class BadDerived : BadBase
+        {
+            public static readonly CharLike Seed2 = CharLike.Create("Seed2");
+            public bool Server { get; set; }
+        }
+        public class BadInitBase
+        {
+            public static readonly CharLike Seed = CharLike.Create("Seed");
+            public int F = Seed.GetHashCode();
+        }
+        public class BadInitDerived : BadInitBase
+        {
+            public static readonly CharLike Seed2 = CharLike.Create("Seed2");
+            public bool Server { get; set; } }
+        """;
+
+    [TestCase("GcModeLike Target(GcModeLike mode) { mode = new GcModeLike(); return mode; }")]
+    [TestCase("GcModeLike Target(GcModeLike mode) { mode = new GcModeLike().Apply(mode); return mode; }")]
+    [TestCase("GcModeLike Target(GcModeLike mode, System.Action<GcModeLike> updateCallback) { mode = new GcModeLike().Apply(mode); updateCallback(mode); return mode; }")]
+    public void ImplicitConstructorAllocationsWithSourceBaseChainLowerExactly(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, WithCoreSupporting, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, member + " => " + lowered.Classification.Abstention);
+    }
+
+    [TestCase("BadDerived Target(BadDerived mode) { mode = new BadDerived(); return mode; }")]
+    [TestCase("BadInitDerived Target(BadInitDerived mode) { mode = new BadInitDerived(); return mode; }")]
+    public void SourceBaseChainWithStaticAccessRemainsRejected(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, WithCoreSupporting, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.False, member);
+        Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedOperationKind), member);
+    }
+
     [TestCase("int Target(int x) { int y = Sink.Touch(x); var v = new ExplicitValidator(); return v.Count() + y; }")]
     public void UnsafeOrNonLeadingAllocationsRemainRejected(string member)
     {
