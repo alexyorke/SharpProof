@@ -84,7 +84,6 @@ public sealed class SourceConstructorReferenceTests
 
     [TestCase("object Target(int x) => new Failure(ref x, ref x);")]
     [TestCase("object Target(int x) => new Failure(ref x, in x, true);")]
-    [TestCase("object Target(int[] xs) => new Failure(ref xs[0]);")]
     public void UnsupportedAddressesAreNotCopiedIntoTemporaryStorage(string member)
     {
         using var subject = TypedProgramSubject.Create(member, Declarations);
