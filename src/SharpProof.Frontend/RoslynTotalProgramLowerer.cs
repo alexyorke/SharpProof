@@ -816,8 +816,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     property.Property.Name is "Length" or "LongLength" ||
                 receiver.Type is { IsValueType: true } && IsEntryHeldValue(receiver, depth) &&
                     (IsNullableSelectorProperty(property.Property) ||
-                        CSharpOperationSemantics.GetterField(property.Property) != null ||
-                        CSharpOperationSemantics.UnmodeledStructAutoPropertyField(property.Property) != null ||
+                        CSharpOperationSemantics.HasPureBackingField(property.Property) ||
                         IsSingleMemberReturnProperty(property.Property)),
             _ => false
         };
@@ -864,8 +863,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 case IPropertySymbol inner
                     when !inner.IsStatic && !SymbolEqualityComparer.Default.Equals(inner, property) &&
                         SymbolEqualityComparer.Default.Equals(inner.Type, property.Type) &&
-                        (CSharpOperationSemantics.GetterField(inner) != null ||
-                            CSharpOperationSemantics.UnmodeledStructAutoPropertyField(inner) != null ||
+                        (CSharpOperationSemantics.HasPureBackingField(inner) ||
                             IsSingleMemberReturnProperty(inner, depth + 1)):
                     return true;
             }
