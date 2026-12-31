@@ -44,7 +44,7 @@ internal static class SourceBodyGraphs
             {
                 foreach (var reference in source.DeclaringSyntaxReferences)
                 {
-                    var clause = MemberInitializer(reference.GetSyntax(cancellationToken));
+                    var clause = InstanceInitializerClauses.MemberInitializerClause(reference.GetSyntax(cancellationToken));
                     if (clause == null)
                     { continue; }
                     if (partialImplementation != null && found)
@@ -60,13 +60,6 @@ internal static class SourceBodyGraphs
         }
         return [.. clauses.OrderBy(static item => item.Part).ThenBy(static item => item.Clause.SpanStart)
             .Select(static item => (item.Property, item.Clause))];
-
-        static EqualsValueClauseSyntax? MemberInitializer(SyntaxNode node) => node switch
-        {
-            VariableDeclaratorSyntax variable => variable.Initializer,
-            PropertyDeclarationSyntax property => property.Initializer,
-            _ => null
-        };
     }
 
     internal static bool IsBodyDeclaration(SyntaxNode? declaration)
@@ -178,10 +171,7 @@ internal static class SourceBodyGraphs
                                 local.DescendantNodes().Any(static node => node is YieldStatementSyntax) ||
                                 !BindStableInputs(operation, method, model, standaloneContext, cancellationToken)))
                     { return null; }
-                    IOperation localRoot = operation;
-                    while (localRoot.Parent is { } localParent)
-                    { localRoot = localParent; }
-                    return FindLocalFunctionGraph(ControlFlowGraph.Create(localRoot.Syntax, model, cancellationToken), method, cancellationToken);
+                    return FindLocalFunctionGraph(ControlFlowGraph.Create(RootOperation(operation).Syntax, model, cancellationToken), method, cancellationToken);
                 case AnonymousFunctionExpressionSyntax anonymous:
                     return CreateAnonymousFunctionGraph(anonymous, model, checkExpressionTree, standaloneContext, cancellationToken);
                 default:
@@ -190,6 +180,14 @@ internal static class SourceBodyGraphs
         }
         catch (ArgumentException)
         { return null; }
+    }
+
+    private static IOperation RootOperation(IOperation operation)
+    {
+        var root = operation;
+        while (root.Parent is { } parent)
+        { root = parent; }
+        return root;
     }
 
     private static ControlFlowGraph? CreateAnonymousFunctionGraph(AnonymousFunctionExpressionSyntax anonymous,
@@ -204,10 +202,7 @@ internal static class SourceBodyGraphs
             (context is not { AdmitsAnonymousFunction: true } ||
                 !BindStableInputs(operation, operation.Symbol, model, context, cancellationToken, quoted)))
         { return null; }
-        IOperation root = operation;
-        while (root.Parent is { } parent)
-        { root = parent; }
-        return FindAnonymousFunctionGraph(ControlFlowGraph.Create(root.Syntax, model, cancellationToken), anonymous, cancellationToken);
+        return FindAnonymousFunctionGraph(ControlFlowGraph.Create(RootOperation(operation).Syntax, model, cancellationToken), anonymous, cancellationToken);
     }
 
     // This is a standalone analysis. Inlined calls use the caller's actual frame
@@ -421,16 +416,6 @@ internal static class SourceBodyGraphs
             return true;
         }
 
-        static SyntaxNode? OwnerBodySyntax(SyntaxNode declaration) => declaration switch
-        {
-            BaseMethodDeclarationSyntax method => (SyntaxNode?)method.Body ?? method.ExpressionBody?.Expression,
-            LocalFunctionStatementSyntax local => (SyntaxNode?)local.Body ?? local.ExpressionBody?.Expression,
-            AccessorDeclarationSyntax accessor => (SyntaxNode?)accessor.Body ?? accessor.ExpressionBody?.Expression,
-            ArrowExpressionClauseSyntax arrow => arrow.Expression,
-            AnonymousFunctionExpressionSyntax lambda => lambda.Body,
-            _ => null
-        };
-
         static bool IsInLoopHeader(SyntaxNode designation)
         {
             for (var current = designation.Parent; current != null; current = current.Parent)
@@ -461,6 +446,16 @@ internal static class SourceBodyGraphs
                     IsInputType(nullable.TypeArguments[0]);
         }
     }
+
+    private static SyntaxNode? OwnerBodySyntax(SyntaxNode declaration) => declaration switch
+    {
+        BaseMethodDeclarationSyntax method => (SyntaxNode?)method.Body ?? method.ExpressionBody?.Expression,
+        LocalFunctionStatementSyntax local => (SyntaxNode?)local.Body ?? local.ExpressionBody?.Expression,
+        AccessorDeclarationSyntax accessor => (SyntaxNode?)accessor.Body ?? accessor.ExpressionBody?.Expression,
+        ArrowExpressionClauseSyntax arrow => arrow.Expression,
+        AnonymousFunctionExpressionSyntax lambda => lambda.Body,
+        _ => null
+    };
 
     internal static bool IsInExpressionTree(SyntaxNode node, SemanticModel model, CancellationToken cancellationToken)
     {
@@ -499,17 +494,12 @@ internal static class SourceBodyGraphs
     private static ControlFlowGraph? FindAnonymousFunctionGraph(ControlFlowGraph? graph, SyntaxNode anonymous,
         CancellationToken cancellationToken)
     {
-        foreach (var block in graph?.Blocks ?? [])
+        foreach (var flow in FlowAnonymousFunctions(graph, cancellationToken))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            IEnumerable<IOperation> operations = block.BranchValue is { } value ? block.Operations.Append(value) : block.Operations;
-            foreach (var flow in operations.SelectMany(static operation => operation.DescendantsAndSelf()).OfType<IFlowAnonymousFunctionOperation>())
-            {
-                if (!flow.Syntax.Span.Contains(anonymous.Span))
-                { continue; }
-                var nested = graph!.GetAnonymousFunctionControlFlowGraph(flow, cancellationToken);
-                return flow.Syntax == anonymous ? nested : FindAnonymousFunctionGraph(nested, anonymous, cancellationToken);
-            }
+            if (!flow.Syntax.Span.Contains(anonymous.Span))
+            { continue; }
+            var nested = graph!.GetAnonymousFunctionControlFlowGraph(flow, cancellationToken);
+            return flow.Syntax == anonymous ? nested : FindAnonymousFunctionGraph(nested, anonymous, cancellationToken);
         }
         var owner = graph?.LocalFunctions.FirstOrDefault(local => local.DeclaringSyntaxReferences.Any(reference =>
             reference.SyntaxTree == anonymous.SyntaxTree && reference.Span.Contains(anonymous.Span)));
@@ -535,17 +525,27 @@ internal static class SourceBodyGraphs
         }
         if (span == null)
         { return null; }
+        foreach (var flow in FlowAnonymousFunctions(graph, cancellationToken))
+        {
+            if (flow.Syntax.SyntaxTree == span.SyntaxTree && flow.Syntax.Span.Contains(span.Span))
+            { return FindLocalFunctionGraph(graph.GetAnonymousFunctionControlFlowGraph(flow, cancellationToken), method, cancellationToken); }
+        }
+        return null;
+    }
+
+    private static IEnumerable<IFlowAnonymousFunctionOperation> FlowAnonymousFunctions(ControlFlowGraph? graph,
+        CancellationToken cancellationToken)
+    {
+        if (graph == null)
+        { yield break; }
+
         foreach (var block in graph.Blocks)
         {
             cancellationToken.ThrowIfCancellationRequested();
             IEnumerable<IOperation> operations = block.BranchValue is { } value ? block.Operations.Append(value) : block.Operations;
             foreach (var flow in operations.SelectMany(static operation => operation.DescendantsAndSelf()).OfType<IFlowAnonymousFunctionOperation>())
-            {
-                if (flow.Syntax.SyntaxTree == span.SyntaxTree && flow.Syntax.Span.Contains(span.Span))
-                { return FindLocalFunctionGraph(graph.GetAnonymousFunctionControlFlowGraph(flow, cancellationToken), method, cancellationToken); }
-            }
+            { yield return flow; }
         }
-        return null;
     }
 
     private static bool Captures(IOperation body, IMethodSymbol method, CancellationToken cancellationToken,
@@ -678,7 +678,7 @@ internal static class SourceBodyGraphs
                     break;
             }
         }
-        SyntaxNode? region = local.Body ?? (SyntaxNode?)local.ExpressionBody?.Expression;
+        SyntaxNode? region = OwnerBodySyntax(local);
         if (!owned || !receiver && captured.Count == 0 || region == null ||
             RegionDataFlow.Analyze(model, region) is not { Succeeded: true } flow)
         { return default; }
