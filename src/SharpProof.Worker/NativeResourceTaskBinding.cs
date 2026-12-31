@@ -21,7 +21,7 @@ internal static class NativeResourceTaskBinding
         if (target.ForkJoinProjection is not { } projection || target.TotalEntry is not { } entry || target.Total != null ||
             entry.CallableId != target.Entry.CallableId || projection.RootCallableId != entry.CallableId ||
             !ResourceTaskCatalog.IsReviewedReference(projection.FrameworkAssemblyIdentity) ||
-            !(target.Compilation.TargetFramework == "net8.0" || (target.Compilation.TargetFramework?.StartsWith("net8.0-", StringComparison.Ordinal) ?? false)))
+            !WorkerKindPredicates.IsNet8TargetFramework(target.Compilation.TargetFramework))
         { return null; }
         var id = storage ? ResourceTaskStorageCatalog.AssumptionId(entry.CallableId, projection.FrameworkAssemblyIdentity, projection.ConfiguredAwait) :
             ResourceTaskCatalog.AssumptionId(entry.CallableId, projection.FrameworkAssemblyIdentity, projection.ConfiguredAwait);
@@ -35,7 +35,7 @@ internal static class NativeResourceTaskBinding
             cancellation.ThrowIfCancellationRequested();
             if (reference.Identity != projection.FrameworkAssemblyIdentity)
             { continue; }
-            if (reference.Kind != "Assembly" || reference.Modules is not { Length: 1 } || reference.Modules[0] is not { } module ||
+            if (!WorkerKindPredicates.IsAssemblyReferenceKind(reference.Kind) || reference.Modules is not { Length: 1 } || reference.Modules[0] is not { } module ||
                 !WorkerProtocolJson.IsSha256(module.Sha256))
             { return null; }
             hashes.Add(module.Sha256);

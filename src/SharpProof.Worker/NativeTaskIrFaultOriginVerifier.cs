@@ -90,7 +90,7 @@ internal static class NativeTaskIrFaultOriginVerifier
                                 case IrCastTerm cast:
                                     var target = program.Factory.GetTypeInfo(cast.Type).Kind;
                                     var operand = program.Factory.GetTypeInfo(cast.Operand.Type).Kind;
-                                    if (target is IrTypeKind.Integer or IrTypeKind.Boolean && operand == IrTypeKind.Reference)
+                                    if (WorkerKindPredicates.IsBooleanOrInteger(target) && operand == IrTypeKind.Reference)
                                     {
                                         kinds.Add(IrExceptionKind.NullReference);
                                         kinds.Add(IrExceptionKind.InvalidCast);
