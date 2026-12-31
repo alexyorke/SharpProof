@@ -237,7 +237,7 @@ internal sealed class DeclaredValidationReader
         };
     }
 
-    private static BinaryOperatorKind Mirror(BinaryOperatorKind kind)
+    internal static BinaryOperatorKind Mirror(BinaryOperatorKind kind)
     {
         return kind switch
         {
@@ -249,7 +249,7 @@ internal sealed class DeclaredValidationReader
         };
     }
 
-    private static bool TryConstant(IOperation operand, out long value)
+    internal static bool TryConstant(IOperation operand, out long value)
     {
         var constant = Strip(operand).ConstantValue;
         value = 0;
@@ -272,7 +272,7 @@ internal sealed class DeclaredValidationReader
             isSubject(comparison.RightOperand) && IsNullLiteral(comparison.LeftOperand);
     }
 
-    private static bool IsNullLiteral(IOperation operand)
+    internal static bool IsNullLiteral(IOperation operand)
     {
         return Strip(operand) is ILiteralOperation literal &&
             (literal.Type is null || literal.ConstantValue is { HasValue: true, Value: null });
