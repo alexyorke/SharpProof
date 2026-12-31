@@ -3396,7 +3396,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(field);
         }
         return CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, _context.Target.ContainingAssembly, simpleAssignment) &&
-            (TypeInitializationFree?.Invoke(field.ContainingType) == true || IsInitializedOwnType(field.ContainingType));
+            (TypeInitializationFree?.Invoke(field.ContainingType) == true || IsInitializedOwnType(field.ContainingType) ||
+                Calls?.HasNoNestedFieldInitialization(field.ContainingType) == true);
     }
 
     private bool MayWriteUnknownInitializedStatic(IFieldSymbol field, bool simpleAssignment = false)

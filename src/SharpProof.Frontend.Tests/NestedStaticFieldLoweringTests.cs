@@ -56,10 +56,39 @@ public sealed class NestedStaticFieldLoweringTests
         }
     }
 
+    [TestCase("int Target(int x) { Outer.Inner.Shared = x; return Outer.Inner.Shared; }",
+        EffectfulOuter + "public static class Inner { public static int Shared = 3; } }")]
+    [TestCase("int Target(int x) { Outer.Inner.Shared += x; return x; }",
+        EffectfulOuter + "public static class Inner { public static int Shared = 3; } }")]
+    [TestCase("int Target(int x) { Outer.Inner.Shared++; return x; }",
+        EffectfulOuter + "public static class Inner { public static int Shared = 3; } }")]
+    [TestCase("int Target(int x) { Outer<int>.Inner.Shared = x; return Outer<int>.Inner.Shared; }",
+        "public static class Outer<T> { static Outer() { System.Console.WriteLine(); } "
+            + "public static class Inner { public static int Shared = 3; } }")]
+    [TestCase("int Target(int x) { Outer.Middle.Deep.Shared += x; return x; }",
+        EffectfulOuter + "public static class Middle { public static class Deep { public static int Shared = 3; } } }")]
+    [TestCase("int Target(int x) { Outer.Inner.Shared = x; return Outer.Inner.Shared; }",
+        "public struct Outer { static Outer() { System.Console.WriteLine(); } "
+            + "public static class Inner { public static int Shared = 3; } }")]
+    public void NestedStaticFieldWritesLowerExactly(string members, string types)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(types);
+
+        using var subject = TypedProgramSubject.Create(members, types, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
     [TestCase("int Target(int[] items) { int n = items[0]; return Outer.Inner.Flag; }",
         EffectfulOuter + "public static class Inner { public static volatile int Flag = System.Console.Read(); } }")]
     [TestCase("int Target(int[] items) { int n = items[0]; return Outer.Inner.Local; }",
         EffectfulOuter + "public static class Inner { [System.ThreadStatic] public static int Local = System.Console.Read(); } }")]
+    [TestCase("int Target(int[] items) { int n = items[0]; Outer.Inner.Shared = n; return n; }",
+        EffectfulOuter + "public static class Inner { public static int Shared = System.Console.Read(); } }")]
+    [TestCase("int Target(int[] items) { int n = items[0]; Outer.Inner.Shared += n; return n; }",
+        EffectfulOuter + "public static class Inner { public static int Shared = System.Console.Read(); } }")]
     public void NestedAccessesWithEffectfulOwnInitializersStayRefused(string members, string types)
     {
         ArgumentNullException.ThrowIfNull(members);
