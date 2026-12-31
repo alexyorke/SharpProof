@@ -71,7 +71,7 @@ internal static partial class AnonymousFunctionCreation
             if (target.Parent is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out })
             { return IsDirectRefHelperCall(target, body, compilation, (cell, type) => IsTrackedRefCell(cell, type, captured))
                 ? LambdaCaptureWriteVerdict.Forgettable : LambdaCaptureWriteVerdict.Unread; }
-            return target.Parent is not IArgumentOperation && IsDirectLambdaWrite(target, body)
+            return IsDirectForgettableCellWrite(target, body)
                 ? LambdaCaptureWriteVerdict.Forgettable : LambdaCaptureWriteVerdict.Unread;
         }
         return !CSharpOperationSemantics.IsScalar(type) && type.SpecialType != SpecialType.System_String &&
@@ -184,20 +184,32 @@ internal static partial class AnonymousFunctionCreation
         return IsDirectWrite(use) && IsSynchronousLambdaUse(use, body);
     }
 
+    // Direct write to a forgettable struct cell through its storage path,
+    // not as an argument: the ref/out helper shape is admitted separately.
+    private static bool IsDirectForgettableCellWrite(IOperation target, IOperation body)
+    {
+        return target.Parent is not IArgumentOperation && IsDirectLambdaWrite(target, body);
+    }
+
     // A direct write anywhere in a lambda body (async continuations included)
     // changes the captured cell when the delegate runs; the owner forgets the
     // cell at the same escape/call boundaries as for a synchronous lambda.
-    private static bool IsSynchronousLambdaUse(IOperation use, IOperation body)
+    // requireAnonymousFunction folds the containment walk into this pass for
+    // the shared ref-helper shape, whose callers have no containment
+    // guarantee; other callers pre-check containment or must not require it.
+    private static bool IsSynchronousLambdaUse(IOperation use, IOperation body, bool requireAnonymousFunction = false)
     {
         if (use.Syntax.Parent is RefExpressionSyntax)
         { return false; }
+        var withinAnonymousFunction = false;
         for (var parent = use.Parent; parent != null && !ReferenceEquals(parent, body); parent = parent.Parent)
         {
             if (parent is ILocalFunctionOperation ||
                 parent is IAnonymousFunctionOperation { Symbol: var function } && function.RefKind != RefKind.None)
             { return false; }
+            withinAnonymousFunction |= parent is IAnonymousFunctionOperation;
         }
-        return true;
+        return !requireAnonymousFunction || withinAnonymousFunction;
     }
 
     private static bool IsDirectWrite(IOperation use)
