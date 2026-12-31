@@ -16,6 +16,22 @@ internal static partial class AnonymousFunctionCreation
         return CSharpOperationSemantics.IsScalar(StorageType(variable)) && IsDirectLambdaWrite(use, body);
     }
 
+    // Synchronous receiver uses are forgotten at callback boundaries; uses
+    // reachable only from asynchronous continuations stay unread.
+    private static LambdaCaptureWriteVerdict SynchronousOrUnread(IOperation use, IOperation body)
+    {
+        return IsSynchronousLambdaUse(use, body) ? LambdaCaptureWriteVerdict.Forgettable : LambdaCaptureWriteVerdict.Unread;
+    }
+
+    // By-value parameters only, under the caller's ref-like predicate: the
+    // constrained-call site admits type parameters that may be ref-like,
+    // while the synchronous-getter site admits only non-ref-like types, so
+    // the two predicates are deliberately not identified.
+    private static bool HasOnlyByValueParameters(IMethodSymbol method, Func<ITypeSymbol, bool> mayBeRefLike)
+    {
+        return method.Parameters.All(parameter => parameter.RefKind == RefKind.None && !mayBeRefLike(parameter.Type));
+    }
+
     private enum LambdaCaptureWriteVerdict { Scalar, Forgettable, Unread }
 
     // One classifier for a changing use of a captured cell inside an
@@ -41,9 +57,8 @@ internal static partial class AnonymousFunctionCreation
                     ContainingType.TypeKind: TypeKind.Interface } constrainedMethod
             } invocation && ReferenceEquals(invocation.Instance, use) &&
             !TotalSourceCallSession.MayBeRefLike(constrainedMethod.ReturnType) &&
-            constrainedMethod.Parameters.All(static parameter => parameter.RefKind == RefKind.None &&
-                !TotalSourceCallSession.MayBeRefLike(parameter.Type)))
-        { return IsSynchronousLambdaUse(use, body) ? LambdaCaptureWriteVerdict.Forgettable : LambdaCaptureWriteVerdict.Unread; }
+            HasOnlyByValueParameters(constrainedMethod, TotalSourceCallSession.MayBeRefLike))
+        { return SynchronousOrUnread(use, body); }
         // A synchronous property read on a captured value-type receiver can
         // mutate the cell through a non-readonly getter. Forgetting the cell
         // at the callback boundary covers it, as for a constrained call.
@@ -52,9 +67,9 @@ internal static partial class AnonymousFunctionCreation
                 Property.GetMethod: { RefKind: RefKind.None } getter, Instance: { } propertyInstance
             } property && ReferenceEquals(propertyInstance, use) &&
             !getter.ReturnType.IsRefLikeType &&
-            getter.Parameters.All(static parameter => parameter.RefKind == RefKind.None && !parameter.Type.IsRefLikeType) &&
+            HasOnlyByValueParameters(getter, static parameterType => parameterType.IsRefLikeType) &&
             (type is ITypeParameterSymbol { AllowsRefLikeType: false } || IsForgettableCellStruct(type)))
-        { return IsSynchronousLambdaUse(use, body) ? LambdaCaptureWriteVerdict.Forgettable : LambdaCaptureWriteVerdict.Unread; }
+        { return SynchronousOrUnread(use, body); }
         if (IsScalarLambdaWrite(use, variable, body))
         { return LambdaCaptureWriteVerdict.Scalar; }
         if (IsForgettableCellStruct(type))
@@ -64,7 +79,7 @@ internal static partial class AnonymousFunctionCreation
                 ReferenceEquals(call.Instance, target) && !method.ReturnType.IsRefLikeType &&
                 (SymbolEqualityComparer.Default.Equals(method.ContainingType, target.Type) ||
                     method.ContainingType.TypeKind == TypeKind.Interface))
-            { return IsSynchronousLambdaUse(target, body) ? LambdaCaptureWriteVerdict.Forgettable : LambdaCaptureWriteVerdict.Unread; }
+            { return SynchronousOrUnread(target, body); }
             // A synchronous source helper taking the cell by ref/out updates
             // the same tracked cell; invalidation at callback boundaries
             // covers it, unlike an opaque framework ref/out target.
@@ -131,6 +146,13 @@ internal static partial class AnonymousFunctionCreation
         if (depth > 8 || type.IsUnmanagedType || type is not INamedTypeSymbol named ||
             !CSharpOperationSemantics.IsModeledStruct(named))
         { return false; }
+        return AllFieldsValueCopy(named, depth);
+    }
+
+    // Both value-copy walks refuse on the first field that is not itself
+    // copied by value; only their entry guards differ.
+    private static bool AllFieldsValueCopy(INamedTypeSymbol named, int depth)
+    {
         foreach (var member in named.GetMembers())
         {
             if (member is IFieldSymbol { IsStatic: false, IsConst: false, IsVolatile: false, IsFixedSizeBuffer: false } field &&
@@ -150,13 +172,7 @@ internal static partial class AnonymousFunctionCreation
         { return false; }
         if (named.IsUnmanagedType)
         { return true; }
-        foreach (var member in named.GetMembers())
-        {
-            if (member is IFieldSymbol { IsStatic: false, IsConst: false, IsVolatile: false, IsFixedSizeBuffer: false } field &&
-                !IsValueCopyField(field.Type, depth + 1))
-            { return false; }
-        }
-        return true;
+        return AllFieldsValueCopy(named, depth);
     }
 
     internal static bool IsForgettableCellStruct(ITypeSymbol type)
