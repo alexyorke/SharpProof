@@ -82,6 +82,7 @@ public sealed class RetainedReferenceTests
     [TestCase("ref int alias = ref First(a); a[0] = 0; alias = 1; return a[0]; static ref int First(int[] v) => ref v[0];")]
     [TestCase("var slot = new Slot(); ref int alias = ref slot.Value; slot.F = 0; alias = 1; return slot.F;")]
     [TestCase("ref int alias = ref Slot.Shared(); Slot.S = 0; alias = 1; return Slot.S;")]
+    [TestCase("_ = new Keeper(ref x, out var alias); x = 0; alias[0] = 1; return x;")]
     [TestCase("Own own = default; ref int alias = ref own.Self(); own.F = 0; alias = 1; return own.F;")]
     public async Task AStoreThroughASourceReferenceIsNotProven(string body)
     {
@@ -156,6 +157,7 @@ public sealed class RetainedReferenceTests
             using System.Runtime.InteropServices;
             using SharpProof.Attributes;
             public struct Own { public int F; [UnscopedRef] public ref int Self() => ref F; }
+            public sealed class Keeper { public Keeper([UnscopedRef] ref int n, out Span<int> view) => view = new Span<int>(ref n); }
             public sealed class Slot
             {
                 public static int S;
