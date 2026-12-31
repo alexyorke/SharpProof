@@ -636,12 +636,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     OperatorKind: UnaryOperatorKind.True or UnaryOperatorKind.False, OperatorMethod: null,
                     Operand.Type.TypeKind: TypeKind.Dynamic, Type.SpecialType: SpecialType.System_Boolean
                 } truth)
-            {
-                var operand = LowerBodyValue(truth.Operand, block, depth + 1);
-                return operand.Classification.IsExact
-                    ? EmitUnknownRuntimeCall(truth, operand.Value, truth.Type, operand.Continuation, "dynamic-truth")
-                    : Approximate(truth, operand.Continuation, operand.Classification.Abstention);
-            }
+            { return DynamicBinding(truth, null, [truth.Operand], null, block, depth, "dynamic-truth", truth.Type, pinArguments: false); }
         }
         if (depth < 256 && AllowOpaqueCalls && operation is IConversionOperation
             {
@@ -651,10 +646,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(conversion).IsDynamic)
         {
             // The runtime binder may invoke user code, even for a cast to a primitive.
-            var input = LowerBodyValue(conversion.Operand, block, depth + 1);
-            return input.Classification.IsExact
-                ? EmitUnknownRuntimeCall(conversion, input.Value, target, input.Continuation, "dynamic-conversion")
-                : Approximate(conversion, input.Continuation, input.Classification.Abstention);
+            return DynamicBinding(conversion, null, [conversion.Operand], null, block, depth, "dynamic-conversion", target, pinArguments: false);
         }
         if (depth < 256 && operation is IConversionOperation
             {
