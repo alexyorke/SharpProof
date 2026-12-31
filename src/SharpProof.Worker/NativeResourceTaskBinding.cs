@@ -26,7 +26,7 @@ internal static class NativeResourceTaskBinding
         var id = storage ? ResourceTaskStorageCatalog.AssumptionId(entry.CallableId, projection.FrameworkAssemblyIdentity, projection.ConfiguredAwait) :
             ResourceTaskCatalog.AssumptionId(entry.CallableId, projection.FrameworkAssemblyIdentity, projection.ConfiguredAwait);
         if (target.Entry.Assumptions.IsDefault || target.Entry.Assumptions.Count(assumption => assumption is not null &&
-                assumption.Id == id && assumption.Kind == WorkerAssumptionKind.TrustedBoundary) != 1 ||
+                PassiveCallableArtifactAdapter.IsTrustedBoundaryAssumption(assumption, id)) != 1 ||
             target.Compilation.ResourceMetadataReferences is not { Length: > 0 } references || references.Any(static reference => reference is null))
         { return null; }
         var hashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
