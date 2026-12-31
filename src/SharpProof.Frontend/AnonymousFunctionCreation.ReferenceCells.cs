@@ -67,12 +67,7 @@ internal static partial class AnonymousFunctionCreation
         foreach (var operation in root.DescendantsAndSelf())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var variable = operation switch
-            {
-                ILocalReferenceOperation local => (ISymbol)local.Local,
-                IParameterReferenceOperation parameter => parameter.Parameter,
-                _ => null
-            };
+            var variable = ReferencedStorage(operation);
             if (--remaining < 0)
             { return null; }
             if (variable == null || !references.Contains(variable))
