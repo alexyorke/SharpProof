@@ -872,8 +872,8 @@ internal static partial class CSharpOperationSemantics
             } target &&
             (target is { Instance: null, Method: { IsStatic: true } } &&
                 !IsDispatched(target.Method) && IsUnboundMethodGroup(creation, target.Method) ||
-                target is { Instance.Type.IsReferenceType: true, Method: { IsStatic: false } } &&
-                !IsDispatched(target.Method));
+                target is { Instance.Type.IsReferenceType: true } &&
+                IsOrdinaryInstanceMethod(target.Method) && !IsDispatched(target.Method));
     }
 
     private static bool IsUnboundMethodGroup(IDelegateCreationOperation creation, IMethodSymbol method)
@@ -933,10 +933,11 @@ internal static partial class CSharpOperationSemantics
             creation.Target is IMethodReferenceOperation
             {
                 Instance: { Type: { IsReferenceType: true } receiverType } receiver,
-                Method: { IsStatic: false } method
+                Method: { } method
             } &&
+            !method.IsStatic &&
             (method.MethodKind == MethodKind.DelegateInvoke && receiverType.TypeKind == TypeKind.Delegate ||
-                method.MethodKind == MethodKind.Ordinary && !IsDispatched(method) &&
+                IsOrdinaryInstanceMethod(method) && !IsDispatched(method) &&
                     (receiver is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } ||
                         IsMethodGroupReceiverKind(receiverType)));
     }
@@ -948,8 +949,9 @@ internal static partial class CSharpOperationSemantics
             creation.Target is IMethodReferenceOperation
             {
                 Instance: { Type: { IsValueType: true, IsRefLikeType: false } receiverType },
-                Method: { MethodKind: MethodKind.Ordinary, IsStatic: false }
+                Method: { } method
             } &&
+            IsOrdinaryInstanceMethod(method) &&
             receiverType.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
     }
 
