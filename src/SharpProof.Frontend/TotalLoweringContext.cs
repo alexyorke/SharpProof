@@ -850,7 +850,7 @@ internal sealed partial class TotalLoweringContext
 
     private bool HasCapturedValueStorage(ISymbol symbol)
     {
-        return _capturedValueStorage?.Contains(symbol) == true || CaptureOwner?.HasCapturedValueStorage(symbol) == true;
+        return Contains(_capturedValueStorage, symbol) || CaptureOwner?.HasCapturedValueStorage(symbol) == true;
     }
 
     internal bool HasAnyForgottenCells =>
@@ -928,7 +928,7 @@ internal sealed partial class TotalLoweringContext
     internal void RecordThisCapture(CaptureId capture)
     { (_thisCaptures ??= []).Add(capture); }
     internal bool IsThisCapture(CaptureId capture)
-    { return _thisCaptures != null && _thisCaptures.Contains(capture); }
+    { return Contains(_thisCaptures, capture); }
 
     internal void RecordFieldCapture(CaptureId capture, IFieldReferenceOperation field)
     { field = RepositoryParameterGuard.NotNull(field, nameof(field)); RecordCaptureStore(capture, field); }

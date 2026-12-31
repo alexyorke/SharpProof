@@ -139,7 +139,7 @@ internal sealed partial class TotalLoweringContext
         {
             if (depth > 64 || --remaining < 0 || excluded.Contains(symbol))
             { return false; }
-            var entryKnown = _entryNullableDefaultComparers != null && _entryNullableDefaultComparers.Contains(symbol);
+            var entryKnown = Contains(_entryNullableDefaultComparers, symbol);
             if (symbol is IParameterSymbol && !entryKnown)
             { return false; }
             if (!resolvingNullable.Add(symbol))
@@ -395,8 +395,8 @@ internal sealed partial class TotalLoweringContext
         { return IsDefaultIntegerComparer(conversion.Operand, depth + 1); }
         return CSharpOperationSemantics.DefaultComparerElement(operation) is { } element &&
             CSharpOperationSemantics.IsComparisonIntegerType(SpecializeReceiverElement(element)) ||
-            _defaultComparers != null && Symbol(operation) is { } symbol && _defaultComparers.Contains(symbol) ||
-            _defaultComparerCaptures != null && operation is IFlowCaptureReferenceOperation capture && _defaultComparerCaptures.Contains(capture.Id);
+            Symbol(operation) is { } symbol && Contains(_defaultComparers, symbol) ||
+            operation is IFlowCaptureReferenceOperation capture && Contains(_defaultComparerCaptures, capture.Id);
     }
 
     internal bool IsConstrainedIntegerComparable(IInvocationOperation invocation)
@@ -423,8 +423,8 @@ internal sealed partial class TotalLoweringContext
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         return operation.ConstantValue is { HasValue: true, Value: null } || IsDefaultIntegerComparer(operation) ||
-            _nullableDefaultComparers != null && Symbol(operation) is { } symbol && _nullableDefaultComparers.Contains(symbol) ||
-            _nullableDefaultComparerCaptures != null && operation is IFlowCaptureReferenceOperation capture && _nullableDefaultComparerCaptures.Contains(capture.Id);
+            Symbol(operation) is { } symbol && Contains(_nullableDefaultComparers, symbol) ||
+            operation is IFlowCaptureReferenceOperation capture && Contains(_nullableDefaultComparerCaptures, capture.Id);
     }
 
     internal void SpecializeNullableDefaultComparerParameter(IParameterSymbol parameter)
