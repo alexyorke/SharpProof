@@ -1,0 +1,8 @@
+merge_queue:
+  max_parallel_checks: 10
+
+defaults:
+  queue_rule:
+    batch_size:
+      min: 1
+      max: 10
