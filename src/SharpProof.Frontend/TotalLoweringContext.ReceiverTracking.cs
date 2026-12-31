@@ -72,10 +72,10 @@ internal sealed partial class TotalLoweringContext
                 { return null; }
                 if (symbol is IParameterSymbol)
                 { return ConcreteArray(operation); }
-                if (definitions.TryGetValue(symbol, out var values))
+                if (TryGetStoredValue(definitions, symbol, out var values))
                 { return ResolveDefinitions(values, depth + 1); }
             }
-            if (operation is IFlowCaptureReferenceOperation capture && captures.TryGetValue(capture.Id, out var captured))
+            if (operation is IFlowCaptureReferenceOperation capture && TryGetStoredValue(captures, capture.Id, out var captured))
             { return ResolveDefinitions(captured, depth + 1); }
             return ConcreteArray(operation);
         }
@@ -144,7 +144,7 @@ internal sealed partial class TotalLoweringContext
             { return false; }
             if (!resolvingNullable.Add(symbol))
             { return entryKnown; }
-            var result = definitions.TryGetValue(symbol, out var writes)
+            var result = TryGetStoredValue(definitions, symbol, out var writes)
                 ? ResolveNullableDefinitions(writes, depth + 1) : entryKnown;
             resolvingNullable.Remove(symbol);
             return result;
@@ -170,7 +170,7 @@ internal sealed partial class TotalLoweringContext
             { return ResolveNullable(conditional.WhenTrue, depth + 1) && ResolveNullable(otherwise, depth + 1); }
             if (Symbol(operation) is { } symbol)
             { return ResolveNullableSymbol(symbol, depth + 1); }
-            if (operation is IFlowCaptureReferenceOperation capture && captures.TryGetValue(capture.Id, out var values))
+            if (operation is IFlowCaptureReferenceOperation capture && TryGetStoredValue(captures, capture.Id, out var values))
             { return ResolveNullableDefinitions(values, depth + 1); }
             return IsDefaultIntegerComparer(operation);
         }
@@ -200,10 +200,10 @@ internal sealed partial class TotalLoweringContext
                 { return false; }
                 if (symbol is IParameterSymbol)
                 { return IsDefaultIntegerComparer(operation); }
-                if (definitions.TryGetValue(symbol, out var values))
+                if (TryGetStoredValue(definitions, symbol, out var values))
                 { return ResolveDefinitions(values, depth + 1); }
             }
-            if (operation is IFlowCaptureReferenceOperation capture && captures.TryGetValue(capture.Id, out var captured))
+            if (operation is IFlowCaptureReferenceOperation capture && TryGetStoredValue(captures, capture.Id, out var captured))
             { return ResolveDefinitions(captured, depth + 1); }
             return IsDefaultIntegerComparer(operation);
         }
@@ -291,7 +291,7 @@ internal sealed partial class TotalLoweringContext
                 if (!escapedSymbols.IsEmpty)
                 {
                     escapedSymbols = escapedSymbols.Dequeue(out var symbol);
-                    if (definitions.TryGetValue(symbol, out var values))
+                    if (TryGetStoredValue(definitions, symbol, out var values))
                     {
                         foreach (var value in values)
                         { ExcludeDeep(value); }
@@ -300,7 +300,7 @@ internal sealed partial class TotalLoweringContext
                 else
                 {
                     escapedCaptures = escapedCaptures.Dequeue(out var capture);
-                    if (captures.TryGetValue(capture, out var values))
+                    if (TryGetStoredValue(captures, capture, out var values))
                     {
                         foreach (var value in values)
                         { ExcludeDeep(value); }
@@ -373,14 +373,14 @@ internal sealed partial class TotalLoweringContext
 
         void AddDefinition(ISymbol target, IOperation value)
         {
-            if (!definitions.TryGetValue(target, out var values))
+            if (!TryGetStoredValue(definitions, target, out var values))
             { definitions.Add(target, values = ImmutableArray.CreateBuilder<IOperation>()); definitionOrder.Add(target); }
             values.Add(value);
         }
 
         void AddCapture(CaptureId id, IOperation value)
         {
-            if (!captures.TryGetValue(id, out var values))
+            if (!TryGetStoredValue(captures, id, out var values))
             { captures.Add(id, values = ImmutableArray.CreateBuilder<IOperation>()); captureOrder.Add(id); }
             values.Add(value);
         }
@@ -395,8 +395,7 @@ internal sealed partial class TotalLoweringContext
         { return IsDefaultIntegerComparer(conversion.Operand, depth + 1); }
         return CSharpOperationSemantics.DefaultComparerElement(operation) is { } element &&
             CSharpOperationSemantics.IsComparisonIntegerType(SpecializeReceiverElement(element)) ||
-            Symbol(operation) is { } symbol && Contains(_defaultComparers, symbol) ||
-            operation is IFlowCaptureReferenceOperation capture && Contains(_defaultComparerCaptures, capture.Id);
+            IsTrackedSymbolOrCapture(operation, _defaultComparers, _defaultComparerCaptures);
     }
 
     internal bool IsConstrainedIntegerComparable(IInvocationOperation invocation)
@@ -423,8 +422,7 @@ internal sealed partial class TotalLoweringContext
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         return operation.ConstantValue is { HasValue: true, Value: null } || IsDefaultIntegerComparer(operation) ||
-            Symbol(operation) is { } symbol && Contains(_nullableDefaultComparers, symbol) ||
-            operation is IFlowCaptureReferenceOperation capture && Contains(_nullableDefaultComparerCaptures, capture.Id);
+            IsTrackedSymbolOrCapture(operation, _nullableDefaultComparers, _nullableDefaultComparerCaptures);
     }
 
     internal void SpecializeNullableDefaultComparerParameter(IParameterSymbol parameter)
@@ -643,8 +641,8 @@ internal sealed partial class TotalLoweringContext
         (_receiverElements ??= new Dictionary<ITypeSymbol, ITypeSymbol>(SymbolEqualityComparer.Default))[declared] = actual;
         _types.TypeSpecializer = SpecializeReceiverElement;
         var type = Type(actual);
-        Parameters = [.. Parameters.Select(binding => SymbolEqualityComparer.Default.Equals(binding.Parameter.Type, declared) && Factory.GetVariableInfo(binding.Entry).Type != type
-                ? FreshParameterBinding(binding.Parameter, binding.Parameter.Ordinal, type) : binding)];
+        ReplaceParameters(binding => SymbolEqualityComparer.Default.Equals(binding.Parameter.Type, declared) && Factory.GetVariableInfo(binding.Entry).Type != type
+                ? FreshParameterBinding(binding.Parameter, binding.Parameter.Ordinal, type) : binding);
         if (SymbolEqualityComparer.Default.Equals(ReturnedType(), declared) && Result is { } result && Factory.GetVariableInfo(result).Type != type)
         { Result = Factory.CreateVariable("result", type); }
     }
@@ -653,13 +651,13 @@ internal sealed partial class TotalLoweringContext
     {
         if (!HasCallerSpecialization && _runtimeTypeArguments == null && (_arrayReceivers == null || _arrayReceivers.Count == 0))
         { return; }
-        Parameters = [.. Parameters.Select(binding =>
+        ReplaceParameters(binding =>
         {
             binding = RepositoryParameterGuard.NotNull(binding, nameof(binding));
             var type = Type(TryGetStoredValue(_arrayReceivers, binding.Parameter, out var array) ? array : binding.Parameter.Type);
             return Factory.GetVariableInfo(binding.Entry).Type == type ? binding :
                 FreshParameterBinding(binding.Parameter, binding.Parameter.Ordinal, type);
-        })];
+        });
         if (Result is { } result && ReturnedType() is { } returned && Factory.GetVariableInfo(result).Type != Type(returned))
         { Result = Factory.CreateVariable("result", Type(returned)); }
     }
@@ -669,8 +667,8 @@ internal sealed partial class TotalLoweringContext
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
         scalar = RepositoryParameterGuard.NotNull(scalar, nameof(scalar));
         SpecializeTypeParameter((ITypeParameterSymbol)parameter.Type, scalar);
-        Parameters = [.. Parameters.Select(binding => SymbolEqualityComparer.Default.Equals(binding.Parameter, parameter)
-                ? FreshParameterBinding(parameter, parameter.Ordinal, Type(scalar)) : binding)];
+        ReplaceParameters(binding => SymbolEqualityComparer.Default.Equals(binding.Parameter, parameter)
+                ? FreshParameterBinding(parameter, parameter.Ordinal, Type(scalar)) : binding);
     }
     internal void SpecializeArrayParameter(IParameterSymbol parameter, IArrayTypeSymbol array)
     {
@@ -685,8 +683,8 @@ internal sealed partial class TotalLoweringContext
             SpecializeTypeParameter(element, array.ElementType);
 
         }
-        Parameters = [.. Parameters.Select(binding => SymbolEqualityComparer.Default.Equals(binding.Parameter, parameter)
-            ? FreshParameterBinding(parameter, parameter.Ordinal, Type(array)) : binding)];
+        ReplaceParameters(binding => SymbolEqualityComparer.Default.Equals(binding.Parameter, parameter)
+            ? FreshParameterBinding(parameter, parameter.Ordinal, Type(array)) : binding);
     }
 
     internal IOperation? ArrayCollectionReceiver(IPropertyReferenceOperation property)
@@ -753,6 +751,14 @@ internal sealed partial class TotalLoweringContext
             (CSharpOperationSemantics.IsFrameworkGenericInterface(named, "IList`1", 1) ||
                 CSharpOperationSemantics.IsFrameworkGenericInterface(named, "ICollection`1", 1)) &&
             named.GetMembers().OfType<IPropertySymbol>().Any(CSharpOperationSemantics.IsArrayCollectionDeclaration);
+    }
+
+    // Tracked storage reached either as a symbol reference or through the
+    // flow capture that carried it; symbol form is tested first, as before.
+    private static bool IsTrackedSymbolOrCapture(IOperation operation, HashSet<ISymbol>? symbols, HashSet<CaptureId>? captures)
+    {
+        return Symbol(operation) is { } symbol && Contains(symbols, symbol) ||
+            operation is IFlowCaptureReferenceOperation capture && Contains(captures, capture.Id);
     }
 
     private static ISymbol? Symbol(IOperation operation)
