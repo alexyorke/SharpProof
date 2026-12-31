@@ -1779,10 +1779,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             if (isOut)
             { hasOutParameter = true; }
             var refOrIn = parameter.RefKind is RefKind.Ref or RefKind.In;
-            var readOnlyParameter = parameter.RefKind.IsReadOnlyParameter();
             var admittedRef = isOut ||
                 refOrIn && !validatedReferences.IsDefault ||
-                readOnlyParameter && arguments.Any(argument =>
+                parameter.RefKind.IsReadOnlyParameter() && arguments.Any(argument =>
                     argument.Parameter?.Ordinal == parameter.Ordinal && argument.ArgumentKind == ArgumentKind.DefaultValue) ||
                 refOrIn && CSharpOperationSemantics.IsInterpolatedStringHandler(parameter.Type) &&
                     parameter.Type.DeclaringSyntaxReferences.IsEmpty &&
