@@ -208,11 +208,44 @@ jobs:
                       ;;
                     package-tests-other)
                       pkg_filter="FullyQualifiedName!~WorkerMsBuildIntegrationTests&(FullyQualifiedName!~PackageLayoutSmokeTests|FullyQualifiedName~PackageLayoutSmokeTests.MainPackageChecks|FullyQualifiedName~PackageLayoutSmokeTests.MainPackagePublishes)"
+                      # The two halves below partition pkg_filter disjointly: the
+                      # MainPackageChecks/Publishes tests (89 executed tests, ~72% of TRX duration)
+                      # and everything else (366 tests). Union == pkg_filter, intersection empty.
+                      pkg_filter_main="FullyQualifiedName~PackageLayoutSmokeTests.MainPackageChecks|FullyQualifiedName~PackageLayoutSmokeTests.MainPackagePublishes"
+                      pkg_filter_rest="FullyQualifiedName!~WorkerMsBuildIntegrationTests&FullyQualifiedName!~PackageLayoutSmokeTests"
                       ;;
                   esac
-                  SHARPPROOF_PACKAGE_SOURCE="$pkg_dir" \
-                  SHARPPROOF_CI_LINUX_ONLY_FEED=1 \
-                    run_tests src/SharpProof.Package.IntegrationTests --blame-hang-timeout 3m --filter "$pkg_filter"
+                  if [ "$LANE" = "package-tests-other" ]; then
+                    # Run the other-lane halves concurrently in this container against the
+                    # same read-only packed feed, with distinct TRX file names in the shared
+                    # results directory. The MainPackage half is parallel-by-children and
+                    # process-wait heavy, and the rest is largely sequential fixtures, so the
+                    # two processes use otherwise-idle capacity instead of waiting on each other.
+                    SHARPPROOF_PACKAGE_SOURCE="$pkg_dir" \
+                    SHARPPROOF_CI_LINUX_ONLY_FEED=1 \
+                      dotnet test src/SharpProof.Package.IntegrationTests -c Release --no-build \
+                        --results-directory /workspace/artifacts/test-results \
+                        --logger "trx;LogFileName=SharpProof.Package.IntegrationTests-other-main.trx" \
+                        --blame-hang-timeout 3m --filter "$pkg_filter_main" -- RunConfiguration.TreatNoTestsAsError=true &
+                    other_main=$!
+                    SHARPPROOF_PACKAGE_SOURCE="$pkg_dir" \
+                    SHARPPROOF_CI_LINUX_ONLY_FEED=1 \
+                      dotnet test src/SharpProof.Package.IntegrationTests -c Release --no-build \
+                        --results-directory /workspace/artifacts/test-results \
+                        --logger "trx;LogFileName=SharpProof.Package.IntegrationTests-other-rest.trx" \
+                        --blame-hang-timeout 3m --filter "$pkg_filter_rest" -- RunConfiguration.TreatNoTestsAsError=true &
+                    other_rest=$!
+                    other_status=0
+                    wait "$other_main" || other_status=1
+                    wait "$other_rest" || other_status=1
+                    if [ "$other_status" -ne 0 ]; then
+                      exit 1
+                    fi
+                  else
+                    SHARPPROOF_PACKAGE_SOURCE="$pkg_dir" \
+                    SHARPPROOF_CI_LINUX_ONLY_FEED=1 \
+                      run_tests src/SharpProof.Package.IntegrationTests --blame-hang-timeout 3m --filter "$pkg_filter"
+                  fi
                   if [ "$LANE" = "package-tests-layout" ]; then
                     run_gates "$oracle_gates"
                   fi
