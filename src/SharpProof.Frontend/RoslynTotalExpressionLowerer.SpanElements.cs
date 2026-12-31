@@ -200,6 +200,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (operation is ISimpleAssignmentOperation { IsRef: false, Target: IFlowCaptureReferenceOperation target } captured &&
             _context.CapturedProperty(target) is { } capturedElement && IsAdmittedSpanElement(capturedElement))
         { return SpanElementWrite(captured, capturedElement.Property.GetMethod!, captured.Value, block, depth); }
+        if (operation is ICompoundAssignmentOperation { Target: IFlowCaptureReferenceOperation compoundTarget } capturedCompound &&
+            _context.CapturedProperty(compoundTarget) is { } compoundElement &&
+            (IsAdmittedSpanElement(compoundElement) ||
+                (IsAdmittedSpanEnumeratorCurrent(compoundElement) && compoundElement.Property.GetMethod!.ReturnsByRef)))
+        { return SpanElementUpdate(capturedCompound, compoundElement.Property.GetMethod!,
+            new(_factory.Variable(_context.Capture(compoundTarget.Id, compoundElement.Type)), block, FrontendSubsetClassification.Exact), depth); }
         var element = operation switch
         {
             IPropertyReferenceOperation access => access,

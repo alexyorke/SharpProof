@@ -456,6 +456,16 @@ internal sealed class PassiveCallableVcPlan
         return factory.CreateBooleanValue(false);
     }
 
+    private static bool HasInvariantCulture()
+    {
+        var ui = System.Globalization.CultureInfo.CurrentUICulture;
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        return ui.GetType() == typeof(System.Globalization.CultureInfo) && culture.GetType() == typeof(System.Globalization.CultureInfo) &&
+            ui.Name.Length == 0 && culture.Name.Length == 0;
+    }
+
+    // Runtime source: "MathAbsInt32" is the IR scalar-exception-initialization kind tag
+    // produced by IrOpaqueCallSite.ScalarExceptionInitializationKind (SharpProof.Ir).
     internal static bool ProbeScalarExceptionInitialization(string kind)
     {
         ArgumentNullException.ThrowIfNull(kind);
@@ -468,10 +478,7 @@ internal sealed class PassiveCallableVcPlan
         }
 #endif
         
-        var ui = System.Globalization.CultureInfo.CurrentUICulture;
-        var culture = System.Globalization.CultureInfo.CurrentCulture;
-        if (ui.GetType() != typeof(System.Globalization.CultureInfo) || culture.GetType() != typeof(System.Globalization.CultureInfo) ||
-            ui.Name.Length != 0 || culture.Name.Length != 0)
+        if (!HasInvariantCulture())
         { return false; }
         try
         { return Math.Abs(int.MinValue) == 0; }
@@ -525,6 +532,8 @@ internal sealed class PassiveCallableVcPlan
         { return null; }
         return new(ObserveResourceLockModule(typeof(Exception).Assembly.ManifestModule.ModuleVersionId, static () =>
         {
+            // Runtime source: System.SR internal fields of System.Private.CoreLib, reached
+            // only for the reviewed module versions in ReviewedCoreLibraries below.
             var resources = typeof(Exception).Assembly.GetType("System.SR", throwOnError: true)!;
             const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
             return (bool)resources.GetField("s_usingResourceKeys", flags)!.GetValue(null)!
@@ -571,10 +580,7 @@ internal sealed class PassiveCallableVcPlan
         ArgumentNullException.ThrowIfNull(kind);
         if (!IrOpaqueCallSite.IsExceptionInitializationKind(kind))
         { throw new ArgumentOutOfRangeException(nameof(kind)); }
-        var ui = System.Globalization.CultureInfo.CurrentUICulture;
-        var culture = System.Globalization.CultureInfo.CurrentCulture;
-        if (ui.GetType() != typeof(System.Globalization.CultureInfo) || culture.GetType() != typeof(System.Globalization.CultureInfo) ||
-            ui.Name.Length != 0 || culture.Name.Length != 0)
+        if (!HasInvariantCulture())
         { return false; }
         Exception probe = kind switch
         {
@@ -615,6 +621,10 @@ internal sealed class PassiveCallableVcPlan
         return factory.CreateBooleanValue(false);
     }
 
+    // Runtime source: primitive tags are produced by IrOpaqueCallSite (SharpProof.Ir
+    // IrOpaqueCallEffects: IsDefaultComparerPrimitive / IntegralConvertInitializationPrimitive /
+    // DictionaryInitializationPrimitive / DefaultComparerValuePrimitive); the switches below
+    // (and in WarmDefaultDictionary / ReadDefaultComparer) must track that producer's set.
     internal static bool WarmIntegralConvert(string primitive)
     {
         ArgumentNullException.ThrowIfNull(primitive);

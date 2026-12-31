@@ -11,16 +11,18 @@ internal sealed class NativeResourceLayoutBinding
     internal ResourceRuntimeLayoutContext? Bind()
     {
         _bound = null;
+        // Runtime source: Roslyn CompilationOptions.Platform.ToString() captured by the
+        // artifact producer; the "X64" row is the Roslyn Platform.X64 enum name.
         if (_target.Entry.Assumptions.IsDefault || _target.Compilation.ResourceTargetPlatform != "X64" ||
-            !(_target.Compilation.TargetFramework == "net8.0" || (_target.Compilation.TargetFramework?.StartsWith("net8.0-", StringComparison.Ordinal) ?? false)) ||
+            !WorkerKindPredicates.IsNet8TargetFramework(_target.Compilation.TargetFramework) ||
             _target.Compilation.ResourceMetadataReferences is not { Length: > 0 } references || references.Any(static reference => reference is null))
         { return null; }
-        var candidates = references.Where(static reference => reference.Kind == "Assembly" && reference.Identity is { } identity && ResourceLayoutCatalog.IsReviewedReference(identity)).ToArray();
+        var candidates = references.Where(static reference => WorkerKindPredicates.IsAssemblyReferenceKind(reference.Kind) && reference.Identity is { } identity && ResourceLayoutCatalog.IsReviewedReference(identity)).ToArray();
         if (candidates.Length == 0)
         { return null; }
         var identities = candidates.Select(static reference => reference.Identity)
             .Distinct(StringComparer.Ordinal).ToArray();
-        if (identities.Length != 1 || candidates.Any(static reference => reference.Modules is not { Length: 1 } || reference.Modules[0] is null || !WorkerProtocolJson.IsSha256(reference.Modules[0].Sha256)))
+        if (identities.Length != 1 || candidates.Any(static reference => !WorkerKindPredicates.HasSingleHashedModule(reference.Modules)))
         { return null; }
         var hashes = candidates.Select(static reference => reference.Modules[0].Sha256)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -44,7 +46,7 @@ internal sealed class NativeResourceLayoutBinding
     internal WorkerClaimResult Project(WorkerClaimResult result)
     {
         result = ArgumentNullGuard.NotNull(result, nameof(result));
-        if (_bound is not { } dependency || result.ResourceBound is null || result.Outcome is not (WorkerClaimOutcome.Proven or WorkerClaimOutcome.Refuted))
+        if (_bound is not { } dependency || result.ResourceBound is null || !WorkerKindPredicates.IsDecidedOutcome(result.Outcome))
         { throw new ArgumentException("A byte proof requires its owned layout dependency.", nameof(result)); }
         var used = new HashSet<string>(result.Assumptions.Where(static assumption => assumption is not null && assumption.Used)
             .Select(static assumption => assumption.Id), StringComparer.Ordinal)

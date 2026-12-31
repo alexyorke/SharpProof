@@ -23,13 +23,13 @@ internal sealed partial class ResourceBoundsAnalysis
             _rootClosures.Add(method, closure);
             try
             {
-                var frame = new Cost(Bound.Zero, Bound.Zero, Bound.Zero, ResourceProgram.Managed(ResourceAllocationShape.Object(closure.Fields)));
+                var frame = Cost.ProgramOnly(ResourceProgram.Managed(ResourceAllocationShape.Object(closure.Fields)));
                 return frame.Add(Visit(body, depth));
             }
             finally { _rootClosures.Remove(method); }
         }
         if (!method.IsStatic || !method.ReturnsVoid || method.IsGenericMethod || method.ContainingType.IsGenericType ||
-            !method.ContainingType.StaticConstructors.IsEmpty ||
+            HasStaticConstructors(method.ContainingType) ||
             body is not IBlockOperation block || block.Operations.Length < 2 ||
             block.Operations[0] is not IConditionalOperation { WhenFalse: null } guard ||
             !EmptyReturn(guard.WhenTrue) ||
@@ -77,7 +77,7 @@ internal sealed partial class ResourceBoundsAnalysis
         }
         if (activations is null || rankProof is null)
         { return Unknown("UnprovedRecursiveProgress"); }
-        if (--_remaining < 0 || depth > 128)
+        if (BudgetExhausted(depth))
         { return Unknown("AnalysisBudgetExceeded"); }
         var prefix = Sequence(block.Operations.Skip(1).Take(block.Operations.Length - 2), depth + 1);
         return prefix.Scale(activations, rankProof, ResourceRepeatKind.TailRecurrence);

@@ -147,6 +147,11 @@ internal sealed class SequenceCardinalityDomain : CanonicalAbstractDomain<Sequen
 
     private static void Validate(SequenceCardinalityKind kind)
     {
-        _ = ArgumentNullGuard.RequireDefined(kind, nameof(kind));
+        // Explicit membership test: identical acceptance to Enum.IsDefined over the four
+        // SequenceCardinalityKind members (keep in sync if a member is ever added).
+        if (kind is not (SequenceCardinalityKind.Bottom or SequenceCardinalityKind.Empty or SequenceCardinalityKind.NonEmpty or SequenceCardinalityKind.Top))
+        {
+            throw new ArgumentOutOfRangeException(nameof(kind));
+        }
     }
 }

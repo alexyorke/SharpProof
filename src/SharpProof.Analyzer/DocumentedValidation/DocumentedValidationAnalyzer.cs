@@ -184,7 +184,7 @@ internal static class DocumentedValidationAnalyzer
             var evidence = runtime
                 .And(annotated ? HttpEntryCatalog.DataAnnotationValidation(HttpEntryCatalog.PropertyAnnotations(property), includeRequired: true) : DeclaredValidation.None)
                 .And(rules.ForProperty(property.Name));
-            var location = FirstLocation(property.Locations);
+            var location = AnalyzerSyntaxHelpers.FirstLocationOrNone(property.Locations);
             CompareOpenApi(
                 scope == DeclarationScope.Parameters ? HttpEntryCatalog.RequestBinding(property, bound) : (property.Name, null),
                 property.Type,
@@ -193,7 +193,7 @@ internal static class DocumentedValidationAnalyzer
                 evidence,
                 openApi,
                 scope,
-                location.SourceTree is { } tree && compilation.ContainsSyntaxTree(tree) ? location : FirstLocation(bound.Locations),
+                location.SourceTree is { } tree && compilation.ContainsSyntaxTree(tree) ? location : AnalyzerSyntaxHelpers.FirstLocationOrNone(bound.Locations),
                 report);
         }
     }
@@ -238,7 +238,7 @@ internal static class DocumentedValidationAnalyzer
                 evidence,
                 openApi,
                 DeclarationScope.Parameters,
-                FirstLocation(parameter.Locations),
+                AnalyzerSyntaxHelpers.FirstLocationOrNone(parameter.Locations),
                 report);
         }
     }
@@ -269,7 +269,7 @@ internal static class DocumentedValidationAnalyzer
                 $"Parameter '{parameter.Name}'",
                 parameter.Name,
                 text,
-                FirstLocation(parameter.Locations),
+                AnalyzerSyntaxHelpers.FirstLocationOrNone(parameter.Locations),
                 report);
             if (!accepted.IsEmpty)
             {
@@ -285,7 +285,7 @@ internal static class DocumentedValidationAnalyzer
                 $"The return value of '{method.Name}'",
                 DocumentationText.ReturnKey,
                 returnText,
-                FirstLocation(method.Locations),
+                AnalyzerSyntaxHelpers.FirstLocationOrNone(method.Locations),
                 report);
             if (!accepted.IsEmpty)
             {
@@ -360,7 +360,7 @@ internal static class DocumentedValidationAnalyzer
                 ? found
                 : ImmutableArray<DocumentedClaim>.Empty;
             var runtime = guards.TryGetValue(parameter, out var guard) ? guard : DeclaredValidation.None;
-            var location = FirstLocation(parameter.Locations);
+            var location = AnalyzerSyntaxHelpers.FirstLocationOrNone(parameter.Locations);
             if (isEntry)
             {
                 var bounds = annotated
@@ -424,7 +424,7 @@ internal static class DocumentedValidationAnalyzer
                 method.ReturnType,
                 returnClaims,
                 declared!.ForReturn(),
-                FirstLocation(method.Locations),
+                AnalyzerSyntaxHelpers.FirstLocationOrNone(method.Locations),
                 report,
                 ReturnReasons);
         }
@@ -443,7 +443,7 @@ internal static class DocumentedValidationAnalyzer
         }
 
         var subject = $"Property '{property.Name}'";
-        var location = FirstLocation(property.Locations);
+        var location = AnalyzerSyntaxHelpers.FirstLocationOrNone(property.Locations);
         var hasBounds = range.Lower is not null || range.Upper is not null;
         if (!sidecar.IsEmpty &&
             property.GetDocumentationCommentXml(cancellationToken: cancellationToken) is { } documentation &&
@@ -770,8 +770,4 @@ internal static class DocumentedValidationAnalyzer
             !method.DeclaringSyntaxReferences.IsDefaultOrEmpty;
     }
 
-    private static Location FirstLocation(ImmutableArray<Location> locations)
-    {
-        return locations.IsDefaultOrEmpty ? Location.None : locations[0];
-    }
 }

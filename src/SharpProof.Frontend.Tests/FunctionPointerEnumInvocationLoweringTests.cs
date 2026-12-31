@@ -25,6 +25,10 @@ public sealed class FunctionPointerEnumInvocationLoweringTests
     [TestCase("public static SmallColors Target(delegate*<int, SmallColors> callback, int x) => callback(x);")]
     [TestCase("public static Colors Target(delegate*<in int, Colors> callback, int x) => callback(in x);")]
     [TestCase("public static int Target(delegate*<Colors> callback) { Colors shade = callback(); return shade == Colors.Blue ? 4 : 0; }")]
+    [TestCase("public static int Target(delegate*<int> callback) => callback();")]
+    [TestCase("public static void Target(delegate*<void> callback) => callback();")]
+    [TestCase("public static long Target(delegate*<int, long> callback) => callback(1);")]
+    [TestCase("public static string Target(delegate*<string> callback) => callback();")]
     public async Task FunctionPointerInvocationReturningEnumLowersExactly(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -39,9 +43,8 @@ public sealed class FunctionPointerEnumInvocationLoweringTests
         Assert.That(instructions.OfType<IrThrowInstruction>().Select(static item => item.ExceptionKind), Does.Contain(IrExceptionKind.Unknown));
     }
 
-    [TestCase("public static int Target(delegate*<int> callback) => callback();")]
-    [TestCase("public static void Target(delegate*<void> callback) => callback();")]
-    public async Task FunctionPointerInvocationReturningNonEnumRemainsRejected(string member)
+    [TestCase("public static System.Span<int> Target(delegate*<System.Span<int>> callback) => callback();")]
+    public async Task FunctionPointerInvocationReturningByRefRemainsRejected(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 

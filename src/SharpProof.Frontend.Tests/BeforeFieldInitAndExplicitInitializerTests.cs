@@ -486,6 +486,13 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target(int?[] values) { if (values[0].HasValue) return Local(values[0].Value); return Lookup.Read(); }", false)]
     [TestCase("int Target(Box box) { if (box.Value.HasValue) return Local(box.Value.Value); return Lookup.Read(); }", false)]
     [TestCase("int Target(Fake value) { if (value.HasValue) return Local(1); return Lookup.Read(); }", false)]
+    [TestCase("int Target(int? value) { if ((value).HasValue) return Local((value).Value); return Lookup.Read(); }", true)]
+    [TestCase("int Target(int? value) { if (((value)).HasValue) return Local(value.Value); return Lookup.Read(); }", true)]
+    [TestCase("int Target(int x) { if (((int?)x).HasValue) return Local(((int?)x).Value); return Lookup.Read(); }", true)]
+    [TestCase("int Target(int first, int second) { if (((int?)first).HasValue) return Local(((int?)second).Value); return Lookup.Read(); }", false)]
+    [TestCase("int Target(int x) { int? copy = x; if (((int?)copy).HasValue) return Local(((int?)copy).Value); return Lookup.Read(); }", false)]
+    [TestCase("int Target(int? first, int? second) { if ((first).HasValue) return Local((second).Value); return Lookup.Read(); }", false)]
+    [TestCase("int Target(int? value) { int? copy = value; if ((copy).HasValue) return Local((copy).Value); return Lookup.Read(); }", true)]
     [TestCase("int Target(int? value) { if (value.HasValue) _ = Lookup.Read(); return Lookup.Read(); }", false)]
     [TestCase("int Target(int? value) { try { return value.HasValue ? 0 : Lookup.Read(); } catch { return 0; } }", true)]
     [TestCase("int Target(int? value, int[] data) => value.HasValue ? 0 : Lookup.With(data[0]);", false)]
@@ -541,6 +548,10 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target(int? value) { var v = value; if (v.HasValue) return Local(v.Value); return Lookup.Read(); }", true)]
     [TestCase("int Target(int? value) { var v = value; if (v.HasValue) return Local(value.Value); return Lookup.Read(); }", true)]
     [TestCase("int Target(int? value) { var v = value; if (v.HasValue) return LocalNullable(v); return Lookup.Read(); }", true)]
+    [TestCase("int Target(int? value) { var v = value; if (((int?)v).HasValue) return Local(((int?)v).Value); return Lookup.Read(); }", true)]
+    [TestCase("int Target(int? value, int? other) { var v = value; if (v.HasValue) return Local(other.Value); return Lookup.Read(); }", false)]
+    [TestCase("int Target(int? value) { var v = value; value = null; if (v.HasValue) return Local(value.Value); return Lookup.Read(); }", false)]
+    [TestCase("int Target(int? value) { var v = value; Clear(ref v); if (v.HasValue) return Local(value.Value); return Lookup.Read(); }", false)]
     [TestCase("int Target(int? value) { var v = value; v = 0; if (v.HasValue) return Local(v.Value); return Lookup.Read(); }", false)]
     [TestCase("int Target(int? value) { var v = value; if (v.HasValue) return Local(v.Value + 1); return Lookup.Read(); }", false)]
     public void StaticCallsAfterNullableGuardsOnCopiedLocalsRetainInitializerEffects(string member, bool admitted)
@@ -555,7 +566,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             """;
 
         using var subject = TypedProgramSubject.Create(
-            member + " static int Local(int x) => x; static int LocalNullable(int? x) => x ?? 0;",
+            member + " static int Local(int x) => x; static int LocalNullable(int? x) => x ?? 0; static void Clear(ref int? x) => x = 0;",
             declarations, admitsUnknownCalls: true);
         var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
 
