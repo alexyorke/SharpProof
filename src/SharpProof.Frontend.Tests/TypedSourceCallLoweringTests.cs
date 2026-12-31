@@ -1817,10 +1817,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Read(ref int i) { x++; return i++; } return Read(ref x);", false)]
     [TestCase("int Read() { int Nested() => N + ++x; return Nested(); } return Read();", true)]
     [TestCase("int Read() { System.Func<int> get = () => N; return get(); } return Read();", true)]
-    [TestCase("int Read() { int Nested() => ++x; return Nested(); } return Read();", true)]
-    [TestCase("int Read() { int Nested() => ++x; return Nested(); } int Other() => a.Length; return Read();", false)]
     [TestCase("int Read() { a = null; return 1; } return Read();", false)]
-    [TestCase("int Read() { System.Func<int> get = () => a.Length; return get(); } return Read();", false)]
     [TestCase("Counter c = default; int Read() { c.Value++; return c.Value; } return Read();", true)]
     [TestCase("Counter c = default; int Read() { c = default; return x; } return Read();", true)]
     [TestCase("Box box = default; int Read() { box.Value = null; return x; } return Read();", false)]
@@ -1842,6 +1839,45 @@ public sealed class TypedSourceCallLoweringTests
             Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
             Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
         }
+    }
+
+    // A nested local function writing the shared scalar cell, or a lambda
+    // reading a shared parameter, lets the enclosing local call expand
+    // exactly instead of going through the opaque trackability gate: the
+    // write/read goes through the shared cell directly, and a dead sibling
+    // local's capture has no runtime effect.
+    [TestCase("int Read() { int Nested() => ++x; return Nested(); } return Read();")]
+    [TestCase("int Read() { int Nested() => ++x; return Nested(); } int Other() => a.Length; return Read();")]
+    public async Task NestedWrittenCapturesExpandAnOpaqueLocalCall(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            "public struct Counter { public int Value; } public struct Box { public object Value; } "
+                + "public class B { public int N; public int Run(int x, int[] a) { " + body + " } }"
+        );
+        var lowered = await LowerMemberAsync(subject);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(
+            lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(),
+            Is.Empty);
+    }
+
+    [TestCase("int Read() { System.Func<int> get = () => a.Length; return get(); } return Read();")]
+    public async Task LambdaReadCapturesExpandAnOpaqueLocalCall(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        using var subject = TypedProgramSubject.Create(
+            "int Target() => 0;",
+            "public struct Counter { public int Value; } public struct Box { public object Value; } "
+                + "public class B { public int N; public int Run(int x, int[] a) { " + body + " } }"
+        );
+        var lowered = await LowerMemberAsync(subject);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
     [TestCase("return Core();", true)]
