@@ -182,6 +182,21 @@ internal sealed partial class ResourceBoundsAnalysis
         return Primitive(type) || type.IsReferenceType;
     }
 
+    private static bool IsCounterInteger(SpecialType type)
+    {
+        return type is SpecialType.System_Int32 or SpecialType.System_Int64;
+    }
+
+    private static int CounterIntegerWidth(SpecialType type)
+    {
+        return type == SpecialType.System_Int32 ? 32 : 64;
+    }
+
+    private static BigInteger CounterIntegerMaximum(SpecialType type)
+    {
+        return type == SpecialType.System_Int32 ? new BigInteger(int.MaxValue) : new BigInteger(long.MaxValue);
+    }
+
     private Cost Unknown(string reason)
     {
         reason = ArgumentNullGuard.NotNull(reason, nameof(reason));
@@ -212,7 +227,7 @@ internal sealed partial class ResourceBoundsAnalysis
             case IVariableDeclaratorOperation variable:
                 _localProgress.Remove(variable.Symbol);
                 _localInitialConstants.Remove(variable.Symbol);
-                if (variable.Symbol.Type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64 &&
+                if (IsCounterInteger(variable.Symbol.Type.SpecialType) &&
                     variable.Initializer is { } progressInitializer)
                 {
                     var constant = IntegerConstant(progressInitializer.Value);
@@ -391,9 +406,7 @@ internal sealed partial class ResourceBoundsAnalysis
                 Operand: ILiteralOperation, ConstantValue: { HasValue: true, Value: int value }
             } => Bound.Number(Math.Max(0, value)),
             IParameterReferenceOperation parameter when _scalarArguments.TryGetValue(parameter.Parameter, out var argument) => argument,
-            IParameterReferenceOperation parameter when parameter.Parameter.Type.SpecialType == SpecialType.System_Int32 =>
-                Bound.Parameter(parameter.Parameter, ResourceInputKind.NonNegativeScalar),
-            IParameterReferenceOperation parameter when parameter.Parameter.Type.SpecialType == SpecialType.System_Int64 =>
+            IParameterReferenceOperation parameter when IsCounterInteger(parameter.Parameter.Type.SpecialType) =>
                 Bound.Parameter(parameter.Parameter, ResourceInputKind.NonNegativeScalar),
             IPropertyReferenceOperation property when IsArrayLength(property) => ArraySize(property.Instance!, charged),
             IPropertyReferenceOperation property when IsStringLength(property) => StringSize(property.Instance!, charged),
