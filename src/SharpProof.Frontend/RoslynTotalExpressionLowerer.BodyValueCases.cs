@@ -19,7 +19,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (primitive == SpecialType.System_Decimal)
         { return _factory.Integer(16); }
         if (primitive is SpecialType.System_IntPtr or SpecialType.System_UIntPtr ||
-            operand.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer)
+            CSharpOperationSemantics.IsPointerType(operand))
         {
             return _factory.Conditional(Unknown(operation, block), _factory.Integer(4), _factory.Integer(8));
         }
