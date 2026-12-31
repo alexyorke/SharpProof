@@ -271,9 +271,11 @@ internal sealed partial class TotalLoweringContext
     internal static bool IsAsyncIterator(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        // Top-level only (full metadata name; no core anchor — polyfills match).
+        // Pinned: dotnet/runtime 9d5a6a9aa463d6d10b0b0ba6d5982cc82f363dc3, System/Collections/Generic/IAsyncEnumerable.cs
         return method.IsAsync && method.ReturnType is INamedTypeSymbol
         {
-            Name: "IAsyncEnumerable" or "IAsyncEnumerator", Arity: 1, TypeKind: TypeKind.Interface, DeclaringSyntaxReferences.IsEmpty: true,
+            Name: "IAsyncEnumerable" or "IAsyncEnumerator", Arity: 1, TypeKind: TypeKind.Interface, DeclaringSyntaxReferences.IsEmpty: true, ContainingType: null,
             ContainingNamespace: { Name: "Generic", ContainingNamespace: { Name: "Collections", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } }
         } && !HasMethodBuilder(method);
     }
@@ -287,9 +289,13 @@ internal sealed partial class TotalLoweringContext
     private static bool IsMethodBuilderAttribute(AttributeData attribute)
     {
         attribute = RepositoryParameterGuard.NotNull(attribute, nameof(attribute));
+        // Top-level only (full metadata name; nested lookalike is not it; no
+        // core anchor — top-level source/polyfill definitions count, selected
+        // attribute is core-anchored downstream). Pinned: dotnet/runtime
+        // 9d5a6a9aa463d6d10b0b0ba6d5982cc82f363dc3, System/Runtime/CompilerServices/AsyncMethodBuilderAttribute.cs
         return attribute.AttributeClass is
         {
-            Name: "AsyncMethodBuilderAttribute",
+            Name: "AsyncMethodBuilderAttribute", ContainingType: null,
             ContainingNamespace: { Name: "CompilerServices", ContainingNamespace: { Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } }
         };
     }
@@ -673,8 +679,9 @@ internal sealed partial class TotalLoweringContext
     }
 
     // Nullable-set membership: a lazily-created set that has not been
-    // allocated yet contains nothing.
-    private static bool Contains<T>(HashSet<T>? set, T value) where T : notnull
+    // allocated yet contains nothing. ICollection covers both the lazy
+    // HashSet fields and the per-scan ImmutableHashSet builders.
+    private static bool Contains<T>(ICollection<T>? set, T value) where T : notnull
     { return set?.Contains(value) == true; }
 
     private HashSet<IParameterSymbol>? _sharedReferences;
@@ -1033,11 +1040,13 @@ internal sealed partial class TotalLoweringContext
         Dictionary<CaptureId, IFlowCaptureOperation?>? definitions = null;
         foreach (var operation in flow)
         {
-            if (operation is not IFlowCaptureOperation { Value.Type.Name: "Index" } capture ||
+            // IsBoundFrameworkType anchors OriginalDefinition to the
+            // compilation's bound System.Index, subsuming any leaf-name check.
+            if (operation is not IFlowCaptureOperation capture ||
                 !CSharpOperationSemantics.IsBoundFrameworkType(capture.Value.Type, "System.Index", Compilation))
             { continue; }
             definitions ??= [];
-            definitions[capture.Id] = definitions.ContainsKey(capture.Id) ? null : capture;
+            definitions[capture.Id] = TryGetStoredValue(definitions, capture.Id, out _) ? null : capture;
         }
         if (definitions == null)
         { return; }
