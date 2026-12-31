@@ -585,7 +585,7 @@ internal static class CompilerTotalCallableArtifactCodec
         if (origin == null || ImmutableArray.Create(origin.AssemblyIdentity, origin.ModuleName, origin.AttributeIdentity, origin.ConstructorIdentity)
                 .Any(static value => string.IsNullOrWhiteSpace(value) || value.Length > 4096) ||
             !WorkerProtocolJson.IsSha256(origin.ImageSha256) ||
-            !Guid.TryParseExact(origin.ModuleMvid, "D", out var mvid) || mvid.ToString("D") != origin.ModuleMvid ||
+            !CompilerContractsExportJson.IsCanonicalGuid(origin.ModuleMvid, "D") ||
             !Token(origin.MethodToken, 0x06) || !Token(origin.ParameterToken, 0x08) || !Token(origin.AttributeToken, 0x0c) ||
             !(Token(origin.ConstructorToken, 0x06) || Token(origin.ConstructorToken, 0x0a)) ||
             origin.ParameterOrdinal is < 0 or >= 128 || origin.ParameterSequence != origin.ParameterOrdinal + 1 ||

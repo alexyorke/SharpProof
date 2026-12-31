@@ -143,8 +143,7 @@ internal static class CompilerContractsExportJson
             !stamped.Images.IsDefault && stamped.Images.Length is >= 1 and <= 2 &&
             stamped.Images.All(static image => image != null &&
                 image.Role is CompilerContractsExportVersions.ReferenceRole or CompilerContractsExportVersions.ImplementationRole &&
-                IsSha256(image.Sha256) && Guid.TryParseExact(image.Mvid, "D", out var mvid) &&
-                mvid.ToString("D") == image.Mvid) &&
+                IsSha256(image.Sha256) && IsCanonicalMvid(image.Mvid)) &&
             stamped.Images.Select(static image => image.Role).Distinct(StringComparer.Ordinal).Count() == stamped.Images.Length &&
             export is
             {
@@ -173,6 +172,16 @@ internal static class CompilerContractsExportJson
     internal static bool IsSha256(string? value)
     {
         return WorkerProtocolJson.IsSha256(value);
+    }
+
+    internal static bool IsCanonicalGuid(string? value, string format)
+    {
+        return Guid.TryParseExact(value, format, out var guid) && guid.ToString(format) == value;
+    }
+
+    private static bool IsCanonicalMvid(string? value)
+    {
+        return IsCanonicalGuid(value, "D");
     }
 
     private static bool IsLowerHex(char value)
@@ -213,7 +222,7 @@ internal static class CompilerContractsExportJson
         return origin != null && IsSha256(origin.ExportSha256) && IsSha256(origin.ImageSha256) &&
             IsSha256(origin.DeclarationSha256) &&
             !string.IsNullOrWhiteSpace(origin.AssemblyIdentity) && origin.AssemblyIdentity.Length <= 4096 &&
-            Guid.TryParseExact(origin.ModuleMvid, "D", out var mvid) && mvid.ToString("D") == origin.ModuleMvid &&
+            IsCanonicalMvid(origin.ModuleMvid) &&
             !string.IsNullOrWhiteSpace(origin.DocumentationId) && origin.DocumentationId.Length <= 4096 &&
             origin.ClauseOrdinal is >= 0 and < CompilerContractsExportVersions.MaximumClauses &&
             origin.Location != null && WorkerProtocolMetadata.IsSourceLocationValid(origin.Location) &&
