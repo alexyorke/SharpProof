@@ -90,12 +90,14 @@ public sealed class NonValueDomainSourceCallTests
 
     [TestCase("void Target(int[][] rows) => Update(ref rows, ref rows); static void Update(ref int[][] first, ref int[][] second) => first = second;")]
     [TestCase("void Target(int[][] rows) => Update(ref rows, in rows); static void Update(ref int[][] first, in int[][] second) => first = second;")]
-    public void JaggedArraySourceCallsRequireDistinctWritableSlots(string members)
+    public void JaggedArraySourceCallsWithOneRepeatedSlotStayUnexpanded(string members)
     {
         ArgumentNullException.ThrowIfNull(members);
         using var subject = TypedProgramSubject.Create(members, admitsUnknownCalls: true);
         var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: true);
-        Assert.That(lowered.IsExact, Is.False);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
     [Test]

@@ -1776,19 +1776,19 @@ public sealed partial class BlockerCensusTests
     }
 
     [TestCase(
-        "public class K { public static readonly int Seed = System.Environment.ProcessorCount; static int Leaf(ref int x, ref int y) { x = 1; return y; } public static int M(int a) { return Leaf(ref a, ref a); } }",
+        "public static class Shared { public static volatile int Flag; } public class K { public static readonly int Seed = System.Environment.ProcessorCount; static int Leaf(ref int x, ref int y) { x = 1; return y; } public static int M(int a) { return Leaf(ref a, ref Shared.Flag); } }",
         "UnsupportedOperationKind: call source class static ref/out [same-type]"
     )]
     [TestCase(
-        "public class Outer { public static readonly int Seed = System.Environment.ProcessorCount; public static int Leaf(ref int x, ref int y) { x = 1; return y; } public class Inner { public static int M(int a) { return Leaf(ref a, ref a); } } }",
+        "public static class Shared { public static volatile int Flag; } public class Outer { public static readonly int Seed = System.Environment.ProcessorCount; public static int Leaf(ref int x, ref int y) { x = 1; return y; } public class Inner { public static int M(int a) { return Leaf(ref a, ref Shared.Flag); } } }",
         "UnsupportedOperationKind: call source class static ref/out [type-initializer] [same-type]"
     )]
     [TestCase(
-        "public class Outer { public static readonly int Seed = System.Environment.ProcessorCount; public class Inner { public static int Leaf(ref int x, ref int y) { x = 1; return y; } public static int M(int a) { return Leaf(ref a, ref a); } } }",
+        "public static class Shared { public static volatile int Flag; } public class Outer { public static readonly int Seed = System.Environment.ProcessorCount; public class Inner { public static int Leaf(ref int x, ref int y) { x = 1; return y; } public static int M(int a) { return Leaf(ref a, ref Shared.Flag); } } }",
         "UnsupportedOperationKind: call source class static ref/out [same-type]"
     )]
     [TestCase(
-        "public class Outer { public static readonly int Seed = System.Environment.ProcessorCount; public class Inner { public static int Leaf(ref int x, ref int y) { x = 1; return y; } } public static int M(int a) { return Inner.Leaf(ref a, ref a); } }",
+        "public static class Shared { public static volatile int Flag; } public class Outer { public static readonly int Seed = System.Environment.ProcessorCount; public class Inner { public static int Leaf(ref int x, ref int y) { x = 1; return y; } } public static int M(int a) { return Inner.Leaf(ref a, ref Shared.Flag); } }",
         "UnsupportedOperationKind: call source class static ref/out [type-initializer]"
     )]
     public void ATypeInitializerIsNamedOnlyWhereTheVerifierChecksIt(string source, string label)

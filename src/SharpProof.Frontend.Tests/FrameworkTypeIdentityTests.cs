@@ -383,7 +383,7 @@ public sealed class FrameworkTypeIdentityTests
     )]
     [TestCase(
         "System.Buffers.OperationStatus Target(System.ReadOnlySpan<char> text, System.Span<byte> bytes, out int count) => System.Convert.FromHexString(text, bytes, out count, out count);",
-        false
+        true
     )]
     [TestCase(
         "System.Buffers.OperationStatus Target(System.ReadOnlySpan<char> text, System.Span<byte> bytes, int[] counts, out int written) => System.Convert.FromHexString(text, bytes, out counts[0], out written);",
@@ -407,7 +407,7 @@ public sealed class FrameworkTypeIdentityTests
         """,
         true
     )]
-    public async Task DecodingHexadecimalUsesDistinctCountStorage(string member, bool admitted)
+    public async Task DecodingHexadecimalUsesValidatedCountStorage(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
 

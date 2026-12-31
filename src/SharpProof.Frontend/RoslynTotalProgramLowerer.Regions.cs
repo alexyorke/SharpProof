@@ -178,7 +178,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             MetadataCallee = _preserveSourceCall == null ? PrepareMetadataCallee : null,
             HasNoPreconditions = (method, caller) => _calls?.HasNoPreconditions(caller, method) == true,
             MetadataPreconditions = RecordMetadataCallPreconditions,
-            OutArgumentStorage = ReferenceArguments,
+            OutArgumentStorage = OwnedReferenceArguments,
             ReceiverAfterArguments = ReceiverAfterArguments,
             ApproximateElementReads = _calls?.ApproximateElementReads == true,
             PinElementReads = _calls?.PinElementReads == true,
