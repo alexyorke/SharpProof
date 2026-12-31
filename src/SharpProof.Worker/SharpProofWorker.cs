@@ -488,6 +488,11 @@ internal sealed class SharpProofWorker : IDisposable
         projectBoundary.Token.ThrowIfCancellationRequested();
     }
 
+    private static bool IsRecoverableWorkerException(Exception exception)
+    {
+        return exception is not OutOfMemoryException and not OperationCanceledException and not AggregateException;
+    }
+
     private static long Elapsed(long started)
     {
 #if NET7_0_OR_GREATER
@@ -534,8 +539,7 @@ internal sealed class SharpProofWorker : IDisposable
             }
             return (WorkerRunFailureReason.None, backend, null);
         }
-        catch (Exception exception) when (exception is not OutOfMemoryException and
-            not OperationCanceledException and not AggregateException)
+        catch (Exception exception) when (IsRecoverableWorkerException(exception))
         {
             var error = WorkerHost.SingleLineMessage(exception);
             var failure = WorkerHost.IsBackendUnavailable(exception)
@@ -615,8 +619,7 @@ internal sealed class SharpProofWorker : IDisposable
         {
             (backend as IDisposable)?.Dispose();
         }
-        catch (Exception exception) when (exception is not OutOfMemoryException and
-            not OperationCanceledException and not AggregateException)
+        catch (Exception exception) when (IsRecoverableWorkerException(exception))
         {
         }
     }

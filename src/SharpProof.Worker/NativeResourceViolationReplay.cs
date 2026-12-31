@@ -26,8 +26,7 @@ internal static class NativeResourceViolationReplay
         if (lifetime && !ResourceMemoryProgram.Evaluate(owner.Program, layout!, cancellation).Verified)
         { return null; }
         var candidate = PassiveCallableArtifactAdapter.Enroll(target)!;
-        if (candidate.Requires.Any(clause => IrTermAnalysis.GetDepth(clause.Value) > budgets.MaximumExpressionDepth ||
-            IrTermAnalysis.GetDepth(clause.Safe) > budgets.MaximumExpressionDepth) ||
+        if (candidate.Requires.Any(clause => TotalCallableVerifier.ExceedsDepth(clause.Value, clause.Safe, budgets.MaximumExpressionDepth)) ||
             !PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out _, cancellation))
         { return null; }
         if (owner.Parameters.Length <= 32)
