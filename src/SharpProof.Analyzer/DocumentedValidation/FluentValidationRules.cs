@@ -247,7 +247,7 @@ internal static class FluentValidationRules
 
     private static DeclaredValidation Bounds(long? lower, long? upper)
     {
-        return new DeclaredValidation(false, lower, upper, false);
+        return DeclaredValidation.Between(lower, upper);
     }
 
     private static bool Constant(SemanticModel model, ArgumentSyntax argument, out long value)
