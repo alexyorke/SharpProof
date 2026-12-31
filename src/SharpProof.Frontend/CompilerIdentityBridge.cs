@@ -96,6 +96,11 @@ internal static class CompilerIdentityBridge
             var limited = false;
             bool Equal(ITypeSymbol? a, ITypeSymbol? b, int depth)
             {
+                // Identical instances are equal under the default comparer
+                // too; answering here keeps a bucket scan from paying a
+                // full structural comparison for a repeated intern.
+                if (ReferenceEquals(a, b))
+                { return true; }
                 if (SymbolEqualityComparer.Default.Equals(a, b))
                 { return true; }
                 if (a == null || b == null)
@@ -136,8 +141,28 @@ internal static class CompilerIdentityBridge
             { type = tuple; }
             if (type.TypeKind == TypeKind.Dynamic || type.SpecialType == SpecialType.System_Object)
             { return (int)SpecialType.System_Object; }
+            if (type is IArrayTypeSymbol array)
+            {
+                // A constant hash puts every array type in one intern
+                // bucket, so interning a deep jagged type compares it
+                // against every shallower suffix at full structural cost
+                // per pair. Mixing each level's rank/SZ flags and the leaf
+                // hash separates distinct shapes while keeping the
+                // contract: types equal under Compare share the rank/SZ
+                // sequence and the leaf (a dynamic leaf compares equal to
+                // object, and GetHashCode maps both to the same value
+                // above), so equal types hash equally.
+                var hash = (int)TypeKind.Array;
+                var current = array;
+                while (current.ElementType is IArrayTypeSymbol nested)
+                {
+                    hash = unchecked(hash * 31 + current.Rank * 2 + (current.IsSZArray ? 1 : 0));
+                    current = nested;
+                }
+                hash = unchecked(hash * 31 + current.Rank * 2 + (current.IsSZArray ? 1 : 0));
+                return unchecked(hash * 31 + GetHashCode(current.ElementType));
+            }
             return type is INamedTypeSymbol named ? SymbolEqualityComparer.Default.GetHashCode(named.OriginalDefinition) :
-                type is IArrayTypeSymbol ? (int)TypeKind.Array :
                 type is IPointerTypeSymbol ? (int)TypeKind.Pointer :
                 SymbolEqualityComparer.Default.GetHashCode(type);
         }
