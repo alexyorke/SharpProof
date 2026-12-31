@@ -40,17 +40,6 @@ internal static partial class CSharpOperationSemantics
 
     private static ITypeSymbol? NullableUnderlyingOrSelf(ITypeSymbol? type)
     {
-        return GetNullableUnderlyingType(type) ?? type;
-    }
-
-    private static ITypeSymbol? GetNullableUnderlyingType(ITypeSymbol? type)
-    {
-        return type is INamedTypeSymbol
-        {
-            OriginalDefinition.SpecialType: SpecialType.System_Nullable_T,
-            TypeArguments.Length: 1
-        } nullable
-            ? nullable.TypeArguments[0]
-            : null;
+        return CompilerIdentityBridge.GetNullableUnderlyingType(type) ?? type;
     }
 }
