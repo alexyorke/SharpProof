@@ -618,14 +618,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     OperatorKind: UnaryOperatorKind.Plus or UnaryOperatorKind.Minus or UnaryOperatorKind.Not or UnaryOperatorKind.BitwiseNegation,
                     OperatorMethod: null, IsLifted: false, Type.TypeKind: TypeKind.Dynamic, Operand.Type.TypeKind: TypeKind.Dynamic
                 } dynamicUnary)
-            { return DynamicBinding(operation, null, [dynamicUnary.Operand], null, block, depth, "dynamic-unary"); }
+            { return DynamicBinding(operation, null, [dynamicUnary.Operand], null, block, depth, DynamicUnaryBoundary); }
             // Only eager operators evaluate both operands before the binder runs.
             if (operation is IBinaryOperation
                 {
                     OperatorMethod: null, Type.TypeKind: TypeKind.Dynamic, IsLifted: false,
                     OperatorKind: not (BinaryOperatorKind.None or BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr)
                 } dynamicBinary)
-            { return DynamicBinding(operation, null, [dynamicBinary.LeftOperand, dynamicBinary.RightOperand], null, block, depth, "dynamic-binary"); }
+            { return DynamicBinding(operation, null, [dynamicBinary.LeftOperand, dynamicBinary.RightOperand], null, block, depth, DynamicBinaryBoundary); }
             if (operation is IDynamicObjectCreationOperation construction)
             { return LowerDynamicConstruction(construction, block, depth); }
             if (operation is IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation or
@@ -636,7 +636,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     OperatorKind: UnaryOperatorKind.True or UnaryOperatorKind.False, OperatorMethod: null,
                     Operand.Type.TypeKind: TypeKind.Dynamic, Type.SpecialType: SpecialType.System_Boolean
                 } truth)
-            { return DynamicBinding(truth, null, [truth.Operand], null, block, depth, "dynamic-truth", truth.Type, pinArguments: false); }
+            { return DynamicBinding(truth, null, [truth.Operand], null, block, depth, DynamicTruthBoundary, truth.Type, pinArguments: false); }
         }
         if (depth < 256 && AllowOpaqueCalls && operation is IConversionOperation
             {
@@ -646,7 +646,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(conversion).IsDynamic)
         {
             // The runtime binder may invoke user code, even for a cast to a primitive.
-            return DynamicBinding(conversion, null, [conversion.Operand], null, block, depth, "dynamic-conversion", target, pinArguments: false);
+            return DynamicBinding(conversion, null, [conversion.Operand], null, block, depth, DynamicConversionBoundary, target, pinArguments: false);
         }
         if (depth < 256 && operation is IConversionOperation
             {
