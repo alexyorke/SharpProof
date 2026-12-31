@@ -15,12 +15,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
             } target)
         { return null; }
         var backing = CSharpOperationSemantics.SetterField(property);
-        if (backing != null && (compound == null ||
-            !CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(backing), _context.Target.ContainingAssembly, simpleAssignment: true)))
-        { return null; }
-        // Auto-properties mutate through their backing field above; a static
-        // explicit property has no receiver to pin and stores through its setter.
-        if (property.IsStatic && backing != null)
+        // One admission predicate for the backing-field fast path: only a
+        // compound assignment to an instance auto-property whose backing
+        // write is supported takes it (below). Increments and unsupported
+        // writes keep their field-mutation dispatch, static auto-properties
+        // keep theirs, and everything else stores through the setter on
+        // the explicit path.
+        var useBacking = backing != null && compound != null && !property.IsStatic &&
+            CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(backing), _context.Target.ContainingAssembly, simpleAssignment: true);
+        if (backing != null && !useBacking)
         { return null; }
         var userOperator = compound?.OperatorMethod != null && !property.IsIndexer;
         var delegateUpdate = compound != null && !property.IsIndexer && IsDelegateUpdate(compound);
@@ -83,7 +86,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (!next.Classification.IsExact)
             { return next; }
             var computed = Pin(operation, next.Value, next.Continuation);
-            if (backing != null)
+            if (useBacking)
             {
                 var owner = held ? _context.PinnedOperand(receiver!) : ImplicitReceiver(receiver);
                 Store(next.Continuation, ReceiverWriteSite(operation, receiver), IrWriteRegion.Field, backing, owner, computed);
