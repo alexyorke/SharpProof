@@ -91,9 +91,9 @@ internal static partial class CSharpOperationSemantics
         }
         if (IsFormattedValue(type))
         { return InterpolationPart.Formatted; }
-        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments.Length: 1 } nullable)
+        if (CompilerIdentityBridge.GetNullableUnderlyingType(type) is { } underlying)
         {
-            return HoleKind(nullable.TypeArguments[0]) is InterpolationPart.Character or InterpolationPart.Boolean or
+            return HoleKind(underlying) is InterpolationPart.Character or InterpolationPart.Boolean or
                 InterpolationPart.Integer or InterpolationPart.Formatted
                 ? InterpolationPart.OptionalFormatted : InterpolationPart.Value;
         }
