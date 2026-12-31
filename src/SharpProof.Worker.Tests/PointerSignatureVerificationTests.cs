@@ -91,6 +91,8 @@ public sealed class PointerSignatureVerificationTests
     [TestCase("[DoesNotThrow] public static int M(int* p) => *p;")]
     [TestCase("[DoesNotThrow] public static int* M(int* p) => p + 1;")]
     [TestCase("[DoesNotThrow] public static int M(int* p) => checked((int)p);")]
+    [TestCase("[DoesNotThrow] public static long M(int* p) => (long)p;")]
+    [TestCase("[DoesNotThrow] public static bool M(int* a, int* b) => a < b;")]
     public async Task UnsafePointerBodyOperationsRemainUnknown(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

@@ -92,6 +92,12 @@ public sealed class PointerReadAndWorkBudgetTests
     [TestCase(
         "public static unsafe int M(int x) { Contract.Ensures(Contract.Result<int>() == 1); *&x = 2; return x; }"
     )]
+    [TestCase(
+        "public static unsafe long M(int* p) { Contract.Ensures(Contract.Result<long>() == 0); return (long)p; }"
+    )]
+    [TestCase(
+        "public static unsafe int M(int* p) { Contract.Ensures(Contract.Result<int>() == 1); var q = p + 1; return q == p ? 1 : 0; }"
+    )]
     public async Task UnsoundClaimsOnPointerAndUncheckedFixedBufferReadsAreNotProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

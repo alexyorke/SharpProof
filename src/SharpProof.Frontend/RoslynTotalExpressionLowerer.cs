@@ -440,6 +440,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return TryLowerCreationAndCollection(operation, block, depth)
             ?? TryLowerConversionAndCall(operation, block, depth)
             ?? TryLowerPropertyAndElement(operation, block, depth)
+            ?? PointerValue(operation, block, depth)
             ?? TryLowerStorageAndOperator(operation, block, depth)
             ?? LowerOrdinaryValue(operation, block, depth);
     }

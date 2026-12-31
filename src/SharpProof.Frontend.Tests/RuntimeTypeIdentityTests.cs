@@ -106,6 +106,39 @@ public sealed class RuntimeTypeIdentityTests
         return ((IFieldSymbol)model.GetDeclaredSymbol(field, TestContext.CurrentContext.CancellationToken)!).Type;
     }
 
+    [TestCase("int*", "int*", true)]
+    [TestCase("int*", "long*", false)]
+    [TestCase("int[]", "int[]", true)]
+    [TestCase("int[]", "long[]", false)]
+    [TestCase("int[,]", "int[]", false)]
+    [TestCase("string[]", "string[]", true)]
+    [TestCase("int*[]", "int*[]", true)]
+    [TestCase("delegate*<int>*", "delegate*<int>*", true)]
+    [TestCase("delegate*<int>*", "delegate*<long>*", false)]
+    [TestCase("delegate*<int>[]", "delegate*<int>[]", true)]
+    public async Task PointerAndArrayRuntimeTypesCompareAndHashByIdenticalSubSteps(string first, string second, bool same)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+
+        var left = await FieldTypeAcrossCompilationAsync(first);
+        var right = await FieldTypeAcrossCompilationAsync(second);
+        var factory = new IrFactory();
+        var comparerType = typeof(CompilerIdentityBridge).GetNestedType("RuntimeTypeComparer", System.Reflection.BindingFlags.NonPublic)!;
+        var comparer =
+            (IEqualityComparer<ITypeSymbol>)
+                comparerType
+                    .GetField("Instance", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+                    .GetValue(null)!;
+
+        Assert.That(CompilerIdentityBridge.SameRuntimeType(left, right), Is.EqualTo(same), first + " vs " + second);
+        Assert.That(CompilerIdentityBridge.InternType(factory, right) == CompilerIdentityBridge.InternType(factory, left), Is.EqualTo(same));
+        if (same)
+        {
+            Assert.That(comparer.GetHashCode(right), Is.EqualTo(comparer.GetHashCode(left)), first + " vs " + second);
+        }
+    }
+
     [Test]
     public async Task RuntimeIdentityComparerRetainsItsDefensiveNullableContract()
     {
