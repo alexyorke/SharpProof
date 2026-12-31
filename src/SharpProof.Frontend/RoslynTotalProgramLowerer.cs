@@ -1061,16 +1061,22 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         return OwnStorageKind.None;
     }
 
-    // The storage operation at the head of a struct field chain: steps
-    // through field references whose owner is a struct value.
-    private static IOperation StructFieldChainRoot(IOperation value, bool requirePlainField)
+    // The storage operation at the head of a field chain: steps through
+    // field references the caller's predicate admits. Each caller keeps
+    // its own per-field guards (owner kind included) as the predicate;
+    // the walk itself is shared.
+    private static IOperation StructFieldChainRoot(IOperation value, Func<IFieldReferenceOperation, bool> canStep)
     {
         var root = value;
         while (root is IFieldReferenceOperation { Field.IsStatic: false, Instance: { } owner } reference &&
-            (!requirePlainField || reference.Field.RefKind == RefKind.None) &&
-            owner.Type?.TypeKind == TypeKind.Struct)
+            canStep(reference))
         { root = owner; }
         return root;
+    }
+
+    private static bool HasStructOwner(IFieldReferenceOperation reference)
+    {
+        return reference.Instance?.Type?.TypeKind == TypeKind.Struct;
     }
 
     private static bool IsLeadingBeforeFieldInitRefOperator(IOperation operation)

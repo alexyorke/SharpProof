@@ -2746,14 +2746,10 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private IrVarId? ModeledFieldStorage(IFieldReferenceOperation field)
     {
-        IOperation root = field;
-        while (root is IFieldReferenceOperation
-            {
-                Field: { IsStatic: false, IsReadOnly: false, RefKind: RefKind.None } component,
-                Instance: { } owner
-            } && (CSharpOperationSemantics.IsMutableModeledStruct(component.ContainingType) ||
-                IsUnmodeledStructComponent(component)))
-        { root = owner; }
+        var root = StructFieldChainRoot(field, static reference =>
+            reference.Field is { IsReadOnly: false, RefKind: RefKind.None } component &&
+            (CSharpOperationSemantics.IsMutableModeledStruct(component.ContainingType) ||
+                IsUnmodeledStructComponent(component)));
         if (root is IInstanceReferenceOperation && (_context.Target.IsReadOnly || _context.Target.MethodKind == MethodKind.Constructor))
         { return null; }
         return root is ILocalReferenceOperation or IParameterReferenceOperation or IInstanceReferenceOperation
@@ -2876,7 +2872,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                     requiresUnexpanded = true;
                     if (argument.Value is IFieldReferenceOperation { Field.IsStatic: false } fieldInput)
                     {
-                        var root = StructFieldChainRoot(fieldInput, requirePlainField: false);
+                        var root = StructFieldChainRoot(fieldInput, static reference => HasStructOwner(reference));
                         if (_expressions.TryStructStorage(root, out var structStorage))
                         { (mutatedStorage ??= []).Add(structStorage); }
                     }
@@ -3072,7 +3068,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             method.ContainingType.IsReadOnly || method.IsReadOnly ||
             _expressions.IsCopiedStructReceiver(instance))
         { return null; }
-        var root = StructFieldChainRoot(instance, requirePlainField: true);
+        var root = StructFieldChainRoot(instance,
+            static reference => reference.Field.RefKind == RefKind.None && HasStructOwner(reference));
         if (_context.CapturedRefStructReceiver(root) is { } parameter)
         { return _context.Variable(parameter); }
         if (_expressions.TryStructStorage(root, out var storage))
@@ -3103,7 +3100,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         var mutating = !method.IsAsync && CSharpOperationSemantics.IsMutableModeledStruct(method.ContainingType) && !method.IsReadOnly;
         if (!mutating || _expressions.IsCopiedStructReceiver(instance))
         { return true; }
-        var root = StructFieldChainRoot(instance, requirePlainField: true);
+        var root = StructFieldChainRoot(instance,
+            static reference => reference.Field.RefKind == RefKind.None && HasStructOwner(reference));
         mutatedReceiver = OpaqueStructStorage(root);
         return mutatedReceiver != null || root is IFieldReferenceOperation { Field.RefKind: RefKind.None } or
             IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol } ||
