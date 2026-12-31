@@ -902,10 +902,18 @@ internal static partial class CSharpOperationSemantics
             {
                 Method: { MethodKind: MethodKind.Ordinary, Arity: 0, ContainingType.Arity: 0 }
             } target &&
+            !IsDispatched(target.Method) &&
             (target is { Instance: null, Method: { IsStatic: true } } &&
-                !IsDispatched(target.Method) && IsUnboundMethodGroup(creation, target.Method) ||
+                IsUnboundMethodGroup(creation, target.Method) ||
                 target is { Instance.Type.IsReferenceType: true } &&
-                IsOrdinaryInstanceMethod(target.Method) && !IsDispatched(target.Method));
+                IsOrdinaryInstanceMethod(target.Method));
+    }
+
+    internal static bool IsStaticExplicitDelegateCreation(IDelegateCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation.Target is IMethodReferenceOperation { Instance: null, Method: { IsStatic: true } } &&
+            IsExplicitDelegateCreation(creation);
     }
 
     private static bool IsUnboundMethodGroup(IDelegateCreationOperation creation, IMethodSymbol method)
@@ -1032,23 +1040,30 @@ internal static partial class CSharpOperationSemantics
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         if (compilation == null)
         { return false; }
-        SyntaxNode value = creation.Syntax;
-        while (value.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax parenthesized)
-        { value = parenthesized; }
-        return IsDropped(value, compilation);
+        return IsDropped(ErasureValue(creation.Syntax, climbWrappers: false), compilation);
     }
 
     internal static bool BoxMayBeErased(IOperation boxing, Compilation? compilation)
     {
         boxing = RepositoryParameterGuard.NotNull(boxing, nameof(boxing));
-        SyntaxNode value = boxing.Syntax;
-        while (value.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax or
-                Microsoft.CodeAnalysis.CSharp.Syntax.CastExpressionSyntax or
-                Microsoft.CodeAnalysis.CSharp.Syntax.BinaryExpressionSyntax or
-                Microsoft.CodeAnalysis.CSharp.Syntax.IsPatternExpressionSyntax ||
-            value.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ConditionalExpressionSyntax conditional && conditional.Condition != value)
-        { value = value.Parent; }
-        return compilation != null && boxing is IConversionOperation && IsDropped(value, compilation);
+        return compilation != null && boxing is IConversionOperation &&
+            IsDropped(ErasureValue(boxing.Syntax, climbWrappers: true), compilation);
+    }
+
+    // Parenthesized wrappers always climb; the wider wrappers (casts, binary
+    // and pattern expressions, and a conditional's branches) climb only for
+    // boxing erasure, never for delegate erasure.
+    private static SyntaxNode ErasureValue(SyntaxNode value, bool climbWrappers)
+    {
+        while (value.Parent is { } parent &&
+            (parent is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax ||
+                climbWrappers && (parent is Microsoft.CodeAnalysis.CSharp.Syntax.CastExpressionSyntax or
+                    Microsoft.CodeAnalysis.CSharp.Syntax.BinaryExpressionSyntax or
+                    Microsoft.CodeAnalysis.CSharp.Syntax.IsPatternExpressionSyntax ||
+                    parent is Microsoft.CodeAnalysis.CSharp.Syntax.ConditionalExpressionSyntax conditional &&
+                        conditional.Condition != value)))
+        { value = parent; }
+        return value;
     }
 
     private static bool IsDropped(SyntaxNode value, Compilation compilation)
