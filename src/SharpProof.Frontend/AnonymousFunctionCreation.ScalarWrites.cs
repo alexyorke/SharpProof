@@ -168,13 +168,9 @@ internal static partial class AnonymousFunctionCreation
     {
         if (use.Syntax.Parent is RefExpressionSyntax)
         { return false; }
-        for (var parent = use.Parent; parent != null && !ReferenceEquals(parent, body); parent = parent.Parent)
-        {
-            if (parent is ILocalFunctionOperation ||
-                parent is IAnonymousFunctionOperation { Symbol: var function } && function.RefKind != RefKind.None)
-            { return false; }
-        }
-        return true;
+        return !HasAncestorBelow(use, body, static parent =>
+            parent is ILocalFunctionOperation ||
+            parent is IAnonymousFunctionOperation { Symbol: var function } && function.RefKind != RefKind.None);
     }
 
     private static bool IsDirectWrite(IOperation use)

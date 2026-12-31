@@ -694,12 +694,7 @@ internal static partial class AnonymousFunctionCreation
 
     private static bool IsInsideNameOf(IOperation operation, IOperation root)
     {
-        for (var parent = operation.Parent; parent != null && !ReferenceEquals(parent, root); parent = parent.Parent)
-        {
-            if (parent is INameOfOperation)
-            { return true; }
-        }
-        return false;
+        return HasAncestorBelow(operation, root, static parent => parent is INameOfOperation);
     }
 
     private static bool IsAdmittedOwner(IMethodSymbol owner)
@@ -720,24 +715,28 @@ internal static partial class AnonymousFunctionCreation
         return false;
     }
 
-    private static bool WithinFunction(IOperation operation, IOperation body)
+    // One ancestor walk for the containment questions over an operation
+    // subtree: whether any ancestor strictly below body matches. Callers
+    // supply only the node predicate; iteration order and bounds are shared.
+    private static bool HasAncestorBelow(IOperation operation, IOperation body, Func<IOperation, bool> matches)
     {
         for (var parent = operation.Parent; parent != null && !ReferenceEquals(parent, body); parent = parent.Parent)
         {
-            if (parent is IAnonymousFunctionOperation or ILocalFunctionOperation)
+            if (matches(parent))
             { return true; }
         }
         return false;
     }
 
+    private static bool WithinFunction(IOperation operation, IOperation body)
+    {
+        return HasAncestorBelow(operation, body,
+            static parent => parent is IAnonymousFunctionOperation or ILocalFunctionOperation);
+    }
+
     private static bool WithinAnonymousFunction(IOperation operation, IOperation body)
     {
-        for (var parent = operation.Parent; parent != null && !ReferenceEquals(parent, body); parent = parent.Parent)
-        {
-            if (parent is IAnonymousFunctionOperation)
-            { return true; }
-        }
-        return false;
+        return HasAncestorBelow(operation, body, static parent => parent is IAnonymousFunctionOperation);
     }
 
     private static ISymbol? ReferencedStorage(IOperation operation) => operation switch
