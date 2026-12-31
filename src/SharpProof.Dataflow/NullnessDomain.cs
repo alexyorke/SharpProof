@@ -77,6 +77,11 @@ internal sealed class NullnessDomain : CanonicalAbstractDomain<NullnessValue>
 
     private static void Validate(NullnessValue value)
     {
-        _ = ArgumentNullGuard.RequireDefined(value, nameof(value));
+        // Explicit membership test: identical acceptance to Enum.IsDefined over the four
+        // NullnessValue members (keep in sync if a member is ever added).
+        if (value is not (NullnessValue.Bottom or NullnessValue.Null or NullnessValue.NonNull or NullnessValue.MaybeNull))
+        {
+            throw new ArgumentOutOfRangeException(nameof(value));
+        }
     }
 }
