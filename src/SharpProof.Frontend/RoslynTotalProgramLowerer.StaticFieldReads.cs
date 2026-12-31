@@ -94,6 +94,13 @@ internal sealed partial class RoslynTotalProgramLowerer
                 { TryPlanConditionalArmRead(graph, first, observations, entry); }
                 continue;
             }
+            // Statement form with a heap observation in the condition: the
+            // branch value is the condition, evaluated before either arm.
+            // TryPlanConditionalArmRead collects its observations under the
+            // same guards as a prefix observation.
+            if (i == first.Operations.Length && ContainsConditionObservation(operation) &&
+                TryPlanConditionalArmRead(graph, first, observations ?? [], entry))
+            { break; }
 
             if (operation is IObjectCreationOperation { Type: { TypeKind: TypeKind.Struct, IsReadOnly: true } } creation &&
                 (observations == null || valuePrefix))
@@ -142,7 +149,18 @@ internal sealed partial class RoslynTotalProgramLowerer
                 operation = binary.LeftOperand;
             }
             var read = LeadingInitialization(operation);
-            if (observations != null && read is { } && read != _expressions.LeadingInitialization)
+            // A conditional at the head of the value (return or assignment)
+            // routes to the arm planner first: LeadingInitialization only
+            // descends to its condition, so a heap observation in the
+            // condition would otherwise be mistaken for the planned read.
+            // The straight-line plan below remains the fallback when the
+            // arm planner refuses (e.g. the condition itself carries the
+            // mandatory static read).
+            var head = operation is IReturnOperation returned ? returned.ReturnedValue : operation;
+            if (head is IConditionalOperation &&
+                TryPlanConditionalArmRead(graph, first, observations ?? [], entry))
+            { /* planned; loop break below */ }
+            else if (observations != null && read is { } && read != _expressions.LeadingInitialization)
             {
                 if (read is IMemberReferenceOperation member)
                 { _expressions.PlanFieldInitialization(member, observations, entry); }
@@ -173,7 +191,9 @@ internal sealed partial class RoslynTotalProgramLowerer
     // blocks, so walk the fallthrough chain from the first block to that
     // condition block and plan the arm read through the same deferred
     // mechanism as a straight-line read. Only when the completion cannot
-    // leak onto another path: the condition is pure entry input, exactly
+    // leak onto another path: the condition is entry input apart from
+    // non-call single observations (collected into the observation set;
+    // see IsAdmissibleCondition), exactly
     // one arm leads to an initialized static read, and that read is the
     // body's only access to its owner. Both-arm reads and later
     // same-owner reads therefore stay refused, as do arm reads of
@@ -183,7 +203,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     // section 8.9.5 and Part II section 10.5.3.2): its initializer runs
     // at, or sometime before, the first access to a static field on each
     // path, so the deferred completion belongs on the arm path only.
-    private void TryPlanConditionalArmRead(ControlFlowGraph graph, BasicBlock first,
+    private bool TryPlanConditionalArmRead(ControlFlowGraph graph, BasicBlock first,
         HashSet<IOperation> observations, IrBlockId entry)
     {
         var block = first;
@@ -201,7 +221,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         if (block.BranchValue is not { } condition ||
             block.ConditionKind is not (ControlFlowConditionKind.WhenTrue or ControlFlowConditionKind.WhenFalse) ||
-            !IsPureEntryCondition(condition) ||
+            !IsAdmissibleCondition(condition, observations) ||
             block.ConditionalSuccessor is not
             {
                 Semantics: ControlFlowBranchSemantics.Regular, FinallyRegions.IsEmpty: true,
@@ -214,7 +234,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             } ||
             !IsUnprotectedRegion(conditionalDestination.EnclosingRegion) ||
             !IsUnprotectedRegion(fallThroughDestination.EnclosingRegion))
-        { return; }
+        { return false; }
         var whenTrueBlock = block.ConditionKind == ControlFlowConditionKind.WhenTrue
             ? conditionalDestination : fallThroughDestination;
         var whenFalseBlock = block.ConditionKind == ControlFlowConditionKind.WhenTrue
@@ -228,11 +248,18 @@ internal sealed partial class RoslynTotalProgramLowerer
         else if (whenFalse != null && whenTrue == null)
         { candidate = whenFalse; candidateArm = whenFalseBlock; }
         else
-        { return; }
-        if (candidate == _expressions.LeadingInitialization || !IsOnlyOwnerAccess(graph, candidate) ||
+        { return false; }
+        // The deferred completion is only admitted after an observation:
+        // prefix observations collected by the caller, or observations
+        // collected from the condition itself. The candidate must be a
+        // static read; a second conditional block's condition (&& chains
+        // decompose into further condition blocks, not arms) is not one.
+        if (candidate.Member is not { IsStatic: true } || observations.Count == 0 ||
+            candidate == _expressions.LeadingInitialization || !IsOnlyOwnerAccess(graph, candidate) ||
             HasDeferredMetaLeakRisk(graph, prefix, candidateArm))
-        { return; }
+        { return false; }
         _expressions.PlanFieldInitialization(candidate, observations, entry);
+        return true;
     }
 
     // Completing the deferred read in one arm clears the deferred state
@@ -289,20 +316,56 @@ internal sealed partial class RoslynTotalProgramLowerer
         return null;
     }
 
-    private static bool IsPureEntryCondition(IOperation condition)
+    // The condition block runs before either arm on every path, so a
+    // non-short-circuit condition may carry the same single observations
+    // a straight-line prefix may carry: they join the deferred observation
+    // set and are consumed (with the optional may-run-before branch)
+    // before the mandatory completion at the arm read, exactly as a
+    // prefix observation is. Calls stay refused in the condition: an
+    // invocation has its own initialization boundary, and a callee that
+    // reads the candidate owner is not a value observation. Conditional
+    // && / || stay refused because their right operand is not evaluated
+    // on every path through the condition block (the CFG decomposes
+    // them into further condition blocks, which this planner does not
+    // walk). ECMA-335, 6th edition, Part II section 10.5.3.2: the
+    // beforefieldinit initializer runs at, or sometime before, the first
+    // static-field access; the optional branch before each observation
+    // covers the "sometime before" timing for condition reads too.
+    private bool IsAdmissibleCondition(IOperation condition, HashSet<IOperation> observations)
     {
         foreach (var operation in condition.DescendantsAndSelf())
         {
-            if (operation is not (IBinaryOperation { OperatorMethod: null } or
+            SpendRegion();
+            if (operation is IBinaryOperation
+                {
+                    OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr
+                })
+            { return false; }
+            if (operation is IBinaryOperation { OperatorMethod: null } or
                 IUnaryOperation { OperatorMethod: null } or
                 IConversionOperation { OperatorMethod: null } or
                 IParenthesizedOperation or IFlowCaptureReferenceOperation or
                 ILocalReferenceOperation { Local.RefKind: RefKind.None } or
                 IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
-                ILiteralOperation or IDefaultValueOperation or IInstanceReferenceOperation))
+                ILiteralOperation or IDefaultValueOperation or IInstanceReferenceOperation)
+            { continue; }
+            if (operation is IInvocationOperation || IsEntryInput(operation) || !SingleObservation(operation))
             { return false; }
+            observations.Add(operation);
         }
         return true;
+    }
+
+    private bool ContainsConditionObservation(IOperation operation)
+    {
+        foreach (var descendant in operation.DescendantsAndSelf())
+        {
+            SpendRegion();
+            if (descendant is not IInvocationOperation && !IsEntryInput(descendant) &&
+                SingleObservation(descendant))
+            { return true; }
+        }
+        return false;
     }
 
     private bool IsOnlyOwnerAccess(ControlFlowGraph graph, IOperation candidate)
