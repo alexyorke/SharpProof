@@ -108,7 +108,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                             }
                         } task
                     } method || !TotalLoweringContext.IsTaskType(task) ||
-                    method.Parameters[0] is not { RefKind: RefKind.None, IsParams: false, Type.IsReferenceType: true } ||
+                    !HasPlainReferenceParameter(method) ||
                     HasNoPreconditions?.Invoke(method, _context) != true)
                 { return null; }
             }
@@ -157,7 +157,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                         }
                     } task
                 } method || !TotalLoweringContext.IsTaskType(task) ||
-                method.Parameters[0] is not { RefKind: RefKind.None, IsParams: false, Type.IsReferenceType: true } ||
+                !HasPlainReferenceParameter(method) ||
                 method.IsGenericMethod && (method.Arity != 1 || task.Arity != 1 ||
                     !SymbolEqualityComparer.Default.Equals(method.TypeParameters[0], task.TypeArguments[0])) ||
                 HasNoPreconditions?.Invoke(method, _context) != true)
@@ -173,7 +173,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return EmitUnknownAwait(operation, dispatched.Value, null, dispatched.Continuation);
     }
 
-    private TotalBodyValue? LowerAwaitedExactValue(IAwaitOperation operation, IOperation valueOperation, IrBlockId block, int depth, out TotalBodyValue value)
+    private static bool HasPlainReferenceParameter(IMethodSymbol method)
+    {
+        return method.Parameters[0] is { RefKind: RefKind.None, IsParams: false, Type.IsReferenceType: true };
+    }
+
+    private TotalBodyValue? LowerAwaitedExactValue(IOperation operation, IOperation valueOperation, IrBlockId block, int depth, out TotalBodyValue value)
     {
         value = LowerBodyValue(valueOperation, block, depth + 1);
         return value.Classification.IsExact

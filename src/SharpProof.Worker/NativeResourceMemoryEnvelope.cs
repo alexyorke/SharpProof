@@ -187,7 +187,7 @@ internal static class NativeResourceMemoryEnvelope
     }
 
     private static bool Scalar(IrFactory factory, IrTypeId type)
-    { factory = ArgumentNullGuard.NotNull(factory, nameof(factory)); return factory.GetTypeInfo(type).Kind is IrTypeKind.Integer or IrTypeKind.Boolean; }
+    { factory = ArgumentNullGuard.NotNull(factory, nameof(factory)); return BvEncoder.IsBooleanOrInteger(factory.GetTypeInfo(type)); }
 
     private static bool Reference(IrFactory factory, IrTypeId type)
     { factory = ArgumentNullGuard.NotNull(factory, nameof(factory)); return BvEncoder.IsReference(factory.GetTypeInfo(type)); }

@@ -5,6 +5,10 @@ namespace SharpProof.Frontend;
 
 internal static partial class CSharpOperationSemantics
 {
+    // System.Runtime.InteropServices.IDynamicInterfaceCastable (dotnet/runtime
+    // v10.0.0, System.Private.CoreLib/src/System/Runtime/InteropServices/
+    // IDynamicInterfaceCastable.cs): the cast-failure participation interface,
+    // not a Microsoft.CSharp runtime-binder site.
     internal static bool ImplementsDynamicCasting(ITypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));

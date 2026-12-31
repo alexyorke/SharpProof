@@ -96,6 +96,11 @@ internal static class CompilerIdentityBridge
             var limited = false;
             bool Equal(ITypeSymbol? a, ITypeSymbol? b, int depth)
             {
+                // Identical instances are equal under the default comparer
+                // too; answering here keeps a bucket scan from paying a
+                // full structural comparison for a repeated intern.
+                if (ReferenceEquals(a, b))
+                { return true; }
                 if (SymbolEqualityComparer.Default.Equals(a, b))
                 { return true; }
                 if (a == null || b == null)
@@ -113,6 +118,51 @@ internal static class CompilerIdentityBridge
                 { return firstArray.Rank == secondArray.Rank && firstArray.IsSZArray == secondArray.IsSZArray && Equal(firstArray.ElementType, secondArray.ElementType, depth + 1); }
                 if (a is IPointerTypeSymbol firstPointer && b is IPointerTypeSymbol secondPointer)
                 { return Equal(firstPointer.PointedAtType, secondPointer.PointedAtType, depth + 1); }
+                if (a is IFunctionPointerTypeSymbol firstFunctionPointer && b is IFunctionPointerTypeSymbol secondFunctionPointer)
+                {
+                    // Function pointers carry no named identity to compare by
+                    // original definition, so (like data pointers above) the
+                    // runtime type is exactly its signature: calling
+                    // convention, unmanaged convention types as a multiset,
+                    // and each parameter/return ref-kind + type. GetHashCode
+                    // below hashes these identical sub-steps.
+                    var firstSignature = firstFunctionPointer.Signature;
+                    var secondSignature = secondFunctionPointer.Signature;
+                    if (firstSignature.CallingConvention != secondSignature.CallingConvention ||
+                        firstSignature.IsVararg != secondSignature.IsVararg ||
+                        firstSignature.RefKind != secondSignature.RefKind ||
+                        firstSignature.Parameters.Length != secondSignature.Parameters.Length ||
+                        firstSignature.UnmanagedCallingConventionTypes.Length !=
+                            secondSignature.UnmanagedCallingConventionTypes.Length ||
+                        !Equal(firstSignature.ReturnType, secondSignature.ReturnType, depth + 1))
+                    { return false; }
+                    for (var index = 0; index < firstSignature.Parameters.Length; index++)
+                    {
+                        var firstParameter = firstSignature.Parameters[index];
+                        var secondParameter = secondSignature.Parameters[index];
+                        if (firstParameter.RefKind != secondParameter.RefKind ||
+                            !Equal(firstParameter.Type, secondParameter.Type, depth + 1))
+                        { return false; }
+                    }
+                    var matched = new bool[secondSignature.UnmanagedCallingConventionTypes.Length];
+                    foreach (var convention in firstSignature.UnmanagedCallingConventionTypes)
+                    {
+                        var found = false;
+                        for (var index = 0; index < secondSignature.UnmanagedCallingConventionTypes.Length; index++)
+                        {
+                            if (!matched[index] &&
+                                Equal(convention, secondSignature.UnmanagedCallingConventionTypes[index], depth + 1))
+                            {
+                                matched[index] = true;
+                                found = true;
+                                break;
+                            }
+                        }
+                        if (!found)
+                        { return false; }
+                    }
+                    return true;
+                }
                 if (a is not INamedTypeSymbol first || b is not INamedTypeSymbol second ||
                     !SymbolEqualityComparer.Default.Equals(first.OriginalDefinition, second.OriginalDefinition) ||
                     first.TypeArguments.Length != second.TypeArguments.Length || !Equal(first.ContainingType, second.ContainingType, depth + 1))
@@ -132,14 +182,89 @@ internal static class CompilerIdentityBridge
         public int GetHashCode(ITypeSymbol type)
         {
             type = ArgumentNullGuard.NotNull(type, nameof(type));
+            var remaining = 4096;
+            return HashType(type, 0, ref remaining);
+        }
+
+        // Hashes exactly the sub-steps Compare compares for every type kind:
+        // tuple unwrapping, dynamic/object equivalence, array rank + SZ-ness
+        // + element type, pointer pointee type, function-pointer signature,
+        // and named original definition + containing type + type arguments.
+        // Equal types therefore hash equally. The shared remaining-work
+        // budget mirrors Compare's, so deeply nested types cannot explode
+        // the walk; exhaustion is deterministic for structurally equal types.
+        private static int HashType(ITypeSymbol type, int depth, ref int remaining)
+        {
+            type = ArgumentNullGuard.NotNull(type, nameof(type));
+            if (depth > 64 || --remaining < 0)
+            { return (int)TypeKind.FunctionPointer; }
             if (type is INamedTypeSymbol { IsTupleType: true, TupleUnderlyingType: { } tuple })
             { type = tuple; }
             if (type.TypeKind == TypeKind.Dynamic || type.SpecialType == SpecialType.System_Object)
             { return (int)SpecialType.System_Object; }
-            return type is INamedTypeSymbol named ? SymbolEqualityComparer.Default.GetHashCode(named.OriginalDefinition) :
-                type is IArrayTypeSymbol ? (int)TypeKind.Array :
-                type is IPointerTypeSymbol ? (int)TypeKind.Pointer :
-                SymbolEqualityComparer.Default.GetHashCode(type);
+            return type switch
+            {
+                INamedTypeSymbol named => HashNamed(named, depth, ref remaining),
+                IArrayTypeSymbol array => HashArray(array, depth, ref remaining),
+                IPointerTypeSymbol pointer => unchecked(((int)TypeKind.Pointer * 31) +
+                    HashType(pointer.PointedAtType, depth + 1, ref remaining)),
+                IFunctionPointerTypeSymbol functionPointer => HashFunctionPointer(functionPointer.Signature, depth, ref remaining),
+                _ => SymbolEqualityComparer.Default.GetHashCode(type)
+            };
+        }
+
+        private static int HashNamed(INamedTypeSymbol named, int depth, ref int remaining)
+        {
+            var hash = SymbolEqualityComparer.Default.GetHashCode(named.OriginalDefinition);
+            hash = unchecked((hash * 31) +
+                (named.ContainingType == null ? 0 : HashType(named.ContainingType, depth + 1, ref remaining)));
+            foreach (var argument in named.TypeArguments)
+            {
+                hash = unchecked((hash * 31) + HashType(argument, depth + 1, ref remaining));
+            }
+            return hash;
+        }
+
+        private static int HashArray(IArrayTypeSymbol array, int depth, ref int remaining)
+        {
+            // Mix every jagged dimension iteratively, avoiding recursion for
+            // the array chain while charging each nested array to the budget.
+            var hash = (int)TypeKind.Array;
+            var current = array;
+            while (current.ElementType is IArrayTypeSymbol nested)
+            {
+                hash = unchecked(hash * 31 + current.Rank * 2 + (current.IsSZArray ? 1 : 0));
+                if (--remaining < 0)
+                { return unchecked(hash * 31 + (int)TypeKind.FunctionPointer); }
+                current = nested;
+            }
+            hash = unchecked(hash * 31 + current.Rank * 2 + (current.IsSZArray ? 1 : 0));
+            return unchecked(hash * 31 + HashType(current.ElementType, depth + 1, ref remaining));
+        }
+
+        // Hashes exactly the sub-steps Compare's function-pointer case
+        // compares: convention, vararg, return ref-kind + type, parameter
+        // ref-kinds + types, and convention types as an order-insensitive
+        // sum. Equal function pointers therefore hash equally.
+        private static int HashFunctionPointer(IMethodSymbol signature, int depth, ref int remaining)
+        {
+            var hash = (int)TypeKind.FunctionPointer;
+            hash = unchecked((hash * 31) + (int)signature.CallingConvention);
+            hash = unchecked((hash * 31) + (signature.IsVararg ? 1 : 0));
+            hash = unchecked((hash * 31) + (int)signature.RefKind);
+            hash = unchecked((hash * 31) + HashType(signature.ReturnType, depth + 1, ref remaining));
+            foreach (var parameter in signature.Parameters)
+            {
+                hash = unchecked((hash * 31) + (int)parameter.RefKind);
+                hash = unchecked((hash * 31) + HashType(parameter.Type, depth + 1, ref remaining));
+            }
+            var conventions = 0;
+            foreach (var convention in signature.UnmanagedCallingConventionTypes)
+            {
+                conventions = unchecked(conventions + HashType(convention, depth + 1, ref remaining));
+            }
+            hash = unchecked((hash * 31) + signature.UnmanagedCallingConventionTypes.Length);
+            return unchecked((hash * 31) + conventions);
         }
     }
 

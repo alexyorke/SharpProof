@@ -29,7 +29,7 @@ internal static class EquivalenceDiagnostics
 
             if (!EquivalenceGroupDiscovery.TryExtractEquivalenceId(attribute, out _))
             {
-                var location = GetAttributeLocation(attribute, fallbackLocation, cancellationToken);
+                var location = AnalyzerSyntaxHelpers.GetAttributeLocation(attribute, fallbackLocation, cancellationToken);
                 reportDiagnostic(InvalidContractArgumentDiagnostics.Create(
                     "EquivalentTo",
                     DescribeArgument(attribute),
@@ -128,7 +128,7 @@ internal static class EquivalenceDiagnostics
 
                     fallbackLocation ??= AnalyzerSyntaxHelpers.GetCallableDeclarationLocation(method, cancellationToken);
                     var callableId = DocumentationCommentId.CreateDeclarationId(method) ?? method.ToDisplayString();
-                    members.Add((method, callableId, GetAttributeLocation(attribute, fallbackLocation, cancellationToken)));
+                    members.Add((method, callableId, AnalyzerSyntaxHelpers.GetAttributeLocation(attribute, fallbackLocation, cancellationToken)));
                 }
             }
         }
@@ -163,14 +163,6 @@ internal static class EquivalenceDiagnostics
                 }
             }
         }
-    }
-
-    private static Location GetAttributeLocation(
-        AttributeData attribute,
-        Location fallback,
-        CancellationToken cancellationToken)
-    {
-        return attribute.ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation() ?? fallback;
     }
 
     private static string DescribeArgument(AttributeData attribute)

@@ -53,7 +53,7 @@ public sealed class StringMemberAppendLoweringTests
     [TestCase("void Target(V v, string s) { v.F += s; }")]
     [TestCase("void Target(V v, string s) { v.P += s; }")]
     [TestCase("void Target(Box b, bool c) { b.F += c ? \"a\" : \"b\"; }", false)]
-    [TestCase("void Target(string[] a, bool c) { a[0] += c ? \"a\" : \"b\"; }", false)]
+    [TestCase("void Target(string[] a, bool c) { a[0] += c ? \"a\" : \"b\"; }", true)]
     [TestCase("void Target(Box b, string s) { b.Inner.F += s; }")]
     [TestCase("void Target(System.Span<string> a, string s) { a[0] += s; }", false)]
     [TestCase("void Target(Box b, string s) { b[s, s] += s; }", false)]

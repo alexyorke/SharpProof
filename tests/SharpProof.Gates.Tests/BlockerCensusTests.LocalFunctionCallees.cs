@@ -14,26 +14,6 @@ public sealed partial class BlockerCensusTests
         "public static class C { public static int M(int n) { int F(ref int z) => z + n; return F(ref n); } }",
         "UnsupportedOperationKind: call source class instance ref/out [same-type]"
     )]
-    [TestCase(
-        """
-        public interface IPattern<T> { }
-        public sealed class Bucket<T> : IPattern<T> { public Bucket(string s, int m) { } }
-        public sealed class Builder<T, B> { public Builder(object o, System.Func<B> f) { } public void Parse(string s) { } public void Validate() { } public IPattern<T> Build(object o) => null; }
-        public class Info { public string ShortPattern => "d"; }
-        public sealed class Pattern<T> { private readonly string templateValue = "x"; private readonly int twoDigitYearMax = 99;
-            public IPattern<T> ParsePattern(string patternText, Info formatInfo)
-            {
-                if (patternText.Length == 1) { return patternText[0] switch { 'd' => ParseNoStandardExpansion(formatInfo.ShortPattern), _ => throw new System.Exception() }; }
-                return ParseNoStandardExpansion(patternText);
-                IPattern<T> ParseNoStandardExpansion(string p)
-                {
-                    var b = new Builder<T, Bucket<T>>(formatInfo, () => new Bucket<T>(templateValue, twoDigitYearMax));
-                    b.Parse(p); b.Validate(); return b.Build(templateValue);
-                }
-            } }
-        """,
-        "UnsupportedOperationKind: call source class instance [same-type]"
-    )]
     public void ASourceCallToALocalFunctionIsChargedToTheLocalBody(string source, string label)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -59,6 +39,25 @@ public sealed partial class BlockerCensusTests
         "using System.Collections.Generic; public static class C { public static int M(int n) { IEnumerable<int> F() { yield return n; } int s = 0; foreach (var v in F()) s += v; return s; } }"
     )]
     [TestCase("public static class C { public static int M(int x) { static int F(int y) => y + 1; return F(x); } }")]
+    [TestCase(
+        """
+        public interface IPattern<T> { }
+        public sealed class Bucket<T> : IPattern<T> { public Bucket(string s, int m) { } }
+        public sealed class Builder<T, B> { public Builder(object o, System.Func<B> f) { } public void Parse(string s) { } public void Validate() { } public IPattern<T> Build(object o) => null; }
+        public class Info { public string ShortPattern => "d"; }
+        public sealed class Pattern<T> { private readonly string templateValue = "x"; private readonly int twoDigitYearMax = 99;
+            public IPattern<T> ParsePattern(string patternText, Info formatInfo)
+            {
+                if (patternText.Length == 1) { return patternText[0] switch { 'd' => ParseNoStandardExpansion(formatInfo.ShortPattern), _ => throw new System.Exception() }; }
+                return ParseNoStandardExpansion(patternText);
+                IPattern<T> ParseNoStandardExpansion(string p)
+                {
+                    var b = new Builder<T, Bucket<T>>(formatInfo, () => new Bucket<T>(templateValue, twoDigitYearMax));
+                    b.Parse(p); b.Validate(); return b.Build(templateValue);
+                }
+            } }
+        """
+    )]
     public void CallsToLowerableLocalFunctionsLowerExactly(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
