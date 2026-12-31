@@ -84,9 +84,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var inputs = ImmutableArray.CreateBuilder<IrTerm>(arguments.Length + (receiver == null ? 0 : 1) + (assigned == null ? 0 : 1));
         if (receiver != null)
         {
-            var instance = LowerBodyValue(receiver, block, depth + 1);
-            if (!instance.Classification.IsExact)
-            { return Approximate(operation, instance.Continuation, instance.Classification.Abstention); }
+            if (LowerAwaitedExactValue(operation, receiver, block, depth, out var instance) is { } approximate)
+            { return approximate; }
             block = instance.Continuation;
             inputs.Add(Pin(receiver, instance.Value, block));
         }
@@ -105,9 +104,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 inputs.Add(reference.Value);
                 continue;
             }
-            var value = LowerBodyValue(argument, block, depth + 1);
-            if (!value.Classification.IsExact)
-            { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
+            if (LowerAwaitedExactValue(operation, argument, block, depth, out var value) is { } approximate)
+            { return approximate; }
             block = value.Continuation;
             inputs.Add(pinArguments ? Pin(argument, value.Value, block) : value.Value);
         }
