@@ -24,7 +24,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
             block = value.Continuation;
             values.Add(value.Value);
         }
-        var create = factory.GetMembers("Create").OfType<IMethodSymbol>().Single();
+        // Structural selection: the factory's single static (string, object[])
+        // creation method, identified by signature rather than by name. It is
+        // the only Create on FormattableStringFactory (dotnet/runtime f9324eef:
+        // System/Runtime/CompilerServices/FormattableStringFactory.cs:17).
+        var create = factory.GetMembers().OfType<IMethodSymbol>().Single(static method =>
+            method.IsStatic && !method.IsGenericMethod && method.Parameters.Length == 2 &&
+            method.Parameters[0].Type.SpecialType == SpecialType.System_String &&
+            method.Parameters[1].Type is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Object });
         block = EmitOpaqueCall(operation, create, values.ToImmutable(), block, null, IrOpaqueCallEffects.All).Continuation;
         var created = _context.Temporary(_context.Type(operation.Type!));
         _builder!.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, created);
