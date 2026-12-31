@@ -15,7 +15,8 @@ public sealed class ArrayElementStructPlaceLoweringTests
 {
     private const string Types =
         "public struct Counter { public int Count; public Counter(int c) { Count = c; } public void Bump() { Count++; } } "
-        + "public struct Pair2 { public int Count; public long Total; }";
+        + "public struct Pair2 { public int Count; public long Total; } "
+        + "public struct Pair { public Counter Left; public int Right; }";
 
     [TestCase("var a = new Counter[2]; a[0].Count = 3; a[1].Count = 4; return a[0].Count * 10 + a[1].Count;")]
     [TestCase("var a = new Counter[1]; a[0].Count = 10; a[0].Count += 2; return a[0].Count;")]
@@ -70,5 +71,34 @@ public sealed class ArrayElementStructPlaceLoweringTests
         );
 
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    // Neighbours that must stay refused: only a leaf field directly on the
+    // element is admitted. A further field hop from the element, a nested
+    // local struct leaf, and a ref-return leaf keep their previous
+    // UnsupportedOperationKind abstention.
+    [TestCase("int Target(Pair[] a) { a[0].Left.Count = 3; return a[0].Left.Count; }")]
+    [TestCase("int Target() { Pair p = default; p.Left.Count = 3; return p.Left.Count; }")]
+    [TestCase("int Target(Counter[] a) { ref var r = ref At(a); r.Count = 3; return r.Count; } static ref Counter At(Counter[] a) => ref a[0];")]
+    public void NonLeafStructPlacesOnArrayElementsStayRefused(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member, Types, languageVersion: LanguageVersion.CSharp13);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+        };
+        var lowered = RoslynProgramLowering.LowerCandidate(
+            subject.Graph,
+            context,
+            static _ => true,
+            null,
+            TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true
+        );
+
+        Assert.That(lowered.IsExact, Is.False, lowered.Classification.Abstention.ToString());
     }
 }
