@@ -2245,6 +2245,25 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     _context.RecordFieldCapture(otherFieldCapture.Id, otherField);
                     return pinned.Continuation;
                 }
+            case IFlowCaptureOperation
+            {
+                Value: IFieldReferenceOperation { Field.IsStatic: false, Instance: { } compoundFieldReceiver } otherCompoundField
+            } otherCompoundFieldCapture
+                when _context.IsCompoundTargetCapture(otherCompoundFieldCapture.Id) && IsPinnableStoreReceiver(compoundFieldReceiver):
+                {
+                    // Pin the receiver and read the old value before the RHS
+                    // runs, mirroring the compound property capture above:
+                    // FieldMutation must not re-evaluate either afterwards.
+                    var pinned = _expressions.PinStoreReceiver(compoundFieldReceiver, block);
+                    if (!pinned.Classification.IsExact)
+                    { Abstain(new(_context.Site(compoundFieldReceiver), pinned.Classification.Abstention)); }
+                    _context.RecordFieldCapture(otherCompoundFieldCapture.Id, otherCompoundField);
+                    var read = _expressions.LowerBodyValue(otherCompoundField, pinned.Continuation, 0);
+                    if (!read.Classification.IsExact)
+                    { Abstain(new(_context.Site(otherCompoundField), read.Classification.Abstention)); }
+                    _builder.Assign(read.Continuation, _context.Site(otherCompoundFieldCapture), _context.Capture(otherCompoundFieldCapture.Id, otherCompoundField.Type), read.Value);
+                    return read.Continuation;
+                }
             case IFlowCaptureOperation { Value: IPropertyReferenceOperation { Arguments.Length: 0, Property.IsStatic: true, Instance: null } staticProperty } staticPropertyCapture
                 when _context.IsStoreTargetCapture(staticPropertyCapture.Id) &&
                     _expressions.IsCapturableStaticPropertyStore(staticProperty):
