@@ -35,10 +35,13 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
         }
         var type = factory.GetTypeInfo(factory.GetVariableInfo(variable).Type);
         var name = "v" + _variables.Count.ToString(CultureInfo.InvariantCulture);
-        Expr expression = type.Kind == IrTypeKind.Boolean ? owner.Own(context.MkBoolConst(name))
-            : IsInteger(type) ? owner.Own(context.MkBVConst(name, (uint)type.Width))
-            : IsReference(type) ? owner.Own(context.MkConst(name, ReferenceSort))
-            : throw new UnsupportedIrEncodingException();
+        Expr expression = Classify(type) switch
+        {
+            ScalarEncodingKind.Boolean => owner.Own(context.MkBoolConst(name)),
+            ScalarEncodingKind.Integer => owner.Own(context.MkBVConst(name, (uint)type.Width)),
+            ScalarEncodingKind.Reference => owner.Own(context.MkConst(name, ReferenceSort)),
+            _ => throw new UnsupportedIrEncodingException(),
+        };
         _variables.Add(variable, expression);
         return expression;
     }
@@ -221,7 +224,7 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
         var target = factory.GetTypeInfo(cast.Type);
         if (cast.Type != factory.StringType && source.Kind == IrTypeKind.String)
         { return EncodeStringObject(cast.Operand, meter); }
-        if (cast.Type == factory.ObjectType && source.Kind is IrTypeKind.Reference or IrTypeKind.String or IrTypeKind.Sequence ||
+        if (cast.Type == factory.ObjectType && IsReference(source) ||
             source.Kind == IrTypeKind.Reference && target.Kind is IrTypeKind.Reference or IrTypeKind.String)
         { return Encode(cast.Operand, meter); }
         if (!IsInteger(source) || !IsInteger(target))
@@ -288,11 +291,12 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         var info = factory.GetTypeInfo(type);
-        if (info.Kind == IrTypeKind.Boolean)
+        var classification = Classify(info);
+        if (classification == ScalarEncodingKind.Boolean)
         {
             return SmtNativeUtilities.CreateBooleanValue(factory, expression);
         }
-        if (!IsInteger(info) || expression is not BitVecNum integer)
+        if (classification != ScalarEncodingKind.Integer || expression is not BitVecNum integer)
         {
             return null;
         }
@@ -304,6 +308,22 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
     private static bool IsInteger(IrTypeInfo type)
     {
         return type.Kind == IrTypeKind.Integer && type.Width is 8 or 16 or 32 or 64;
+    }
+
+    private enum ScalarEncodingKind
+    {
+        Boolean,
+        Integer,
+        Reference,
+        Unsupported,
+    }
+
+    private static ScalarEncodingKind Classify(IrTypeInfo type)
+    {
+        return type.Kind == IrTypeKind.Boolean ? ScalarEncodingKind.Boolean
+            : IsInteger(type) ? ScalarEncodingKind.Integer
+            : IsReference(type) ? ScalarEncodingKind.Reference
+            : ScalarEncodingKind.Unsupported;
     }
 }
 
