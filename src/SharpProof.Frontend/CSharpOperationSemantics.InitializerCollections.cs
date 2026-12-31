@@ -30,7 +30,15 @@ internal static partial class CSharpOperationSemantics
         { return false; }
         var isConcurrentNamespace = IsSystemCollectionsConcurrentNamespace(type.ContainingNamespace);
         return isConcurrentNamespace &&
-            (type.Arity == 1 && type.AllInterfaces.Any(static iface => iface.MetadataName == "IProducerConsumerCollection`1") ||
+            (type.Arity == 1 && type.AllInterfaces.Any(static iface => iface is
+                {
+                    MetadataName: "IProducerConsumerCollection`1", ContainingType: null,
+                    ContainingNamespace:
+                    {
+                        Name: "Concurrent",
+                        ContainingNamespace: { Name: "Collections", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+                    }
+                }) ||
                 type.Arity == 2 && ImplementsFrameworkGenericInterface(type, "IDictionary`2", 2));
     }
 
