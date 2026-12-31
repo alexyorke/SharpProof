@@ -27,7 +27,7 @@ internal sealed partial class ResourceBoundsAnalysis
         if (CSharpOperationSemantics.IsRepeatedCharacterStringCreation(creation))
         {
             var stringArguments = Sequence(creation.Arguments.Select(static argument => argument.Value), depth + 1);
-            var count = creation.Arguments.Single(static argument => argument.Parameter!.Ordinal == 1).Value;
+            var count = RepeatedStringCount(creation);
             var size = Size(count, charged: true);
             if (size is null)
             { return Unknown("UnsupportedStringAllocationSize"); }
@@ -74,10 +74,8 @@ internal sealed partial class ResourceBoundsAnalysis
             { return Unknown("UnsupportedManagedLayout"); }
             if (member is IFieldSymbol { IsStatic: false, IsConst: false } field)
             {
-                var storage = FieldStorage(field.Type);
-                if (field.IsFixedSizeBuffer || storage == ResourceStorageKind.Unspecified)
+                if (field.IsFixedSizeBuffer || !TryAddDeclaredStorage(field.Type, fields))
                 { return Unknown("UnsupportedManagedFieldStorage"); }
-                fields.Add(storage);
                 foreach (var reference in field.DeclaringSyntaxReferences)
                 {
                     if (Frontend.InstanceInitializerClauses.MemberInitializerClause(reference.GetSyntax(_cancellation)) is { Value: { } value })
@@ -93,10 +91,8 @@ internal sealed partial class ResourceBoundsAnalysis
                 { return Unknown("UnsupportedManagedLayout"); }
                 if (!members.OfType<IFieldSymbol>().Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property)))
                 {
-                    var storage = FieldStorage(property.Type);
-                    if (storage == ResourceStorageKind.Unspecified)
+                    if (!TryAddDeclaredStorage(property.Type, fields))
                     { return Unknown("UnsupportedManagedFieldStorage"); }
-                    fields.Add(storage);
                 }
                 if (declaration.Initializer?.Value is { } value)
                 { AddFieldInitializer(compilation, value, initializers); }
@@ -170,5 +166,16 @@ internal sealed partial class ResourceBoundsAnalysis
     {
         type = ArgumentNullGuard.NotNull(type, nameof(type));
         return Primitive(type) ? Storage(type) : type.IsReferenceType ? ResourceStorageKind.Reference : ResourceStorageKind.Unspecified;
+    }
+
+    private static bool TryAddDeclaredStorage(ITypeSymbol type, ImmutableArray<ResourceStorageKind>.Builder kinds)
+    {
+        type = ArgumentNullGuard.NotNull(type, nameof(type));
+        kinds = ArgumentNullGuard.NotNull(kinds, nameof(kinds));
+        var storage = FieldStorage(type);
+        if (storage == ResourceStorageKind.Unspecified)
+        { return false; }
+        kinds.Add(storage);
+        return true;
     }
 }

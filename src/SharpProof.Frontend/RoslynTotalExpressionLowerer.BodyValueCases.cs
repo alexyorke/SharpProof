@@ -364,7 +364,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             groupMethod.ContainingType is var groupOwner)
         {
             if (!groupMethod.IsAbstract && !groupMethod.IsVirtual &&
-                DelegateTypeInitializationAvoided(groupOwner))
+                (DelegateTypeInitializationAvoided(groupOwner) ||
+                    !ShadowCallSkeleton && Calls?.HasNoNestedFieldInitialization(groupOwner) == true))
             { return LowerAnonymousFunctionCreation(operation, creation, captures: false, block, "method-group"); }
             if (AllowOpaqueCalls && !ShadowCallSkeleton)
             { return LowerInitializingMethodGroup(operation, creation, block); }

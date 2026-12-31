@@ -51,9 +51,9 @@ internal sealed partial class ResourceBoundsAnalysis
         if (target is not ILocalReferenceOperation local ||
             !SymbolEqualityComparer.Default.Equals(local.Local, counter.Local) ||
             counter.Local.RefKind != RefKind.None ||
-            counter.Local.Type.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Int64))
+            !IsCounterInteger(counter.Local.Type.SpecialType))
         { return Unknown("UnprovedLoopProgress"); }
-        var maximum = counter.Local.Type.SpecialType == SpecialType.System_Int32 ? new BigInteger(int.MaxValue) : new BigInteger(long.MaxValue);
+        var maximum = CounterIntegerMaximum(counter.Local.Type.SpecialType);
         if (amount > maximum)
         { return Unknown("UnprovedLoopProgress"); }
         Bound count;
@@ -91,7 +91,7 @@ internal sealed partial class ResourceBoundsAnalysis
         _localProgress.Remove(counter.Local);
         _localInitialConstants.Remove(counter.Local);
         var rank = new ResourceLoopRank(rankKind, initial.Expression, comparison.Expression, amount,
-            counter.Local.Type.SpecialType == SpecialType.System_Int32 ? 32 : 64, checkedStep, initial.Lower, comparison.Lower);
+            CounterIntegerWidth(counter.Local.Type.SpecialType), checkedStep, initial.Lower, comparison.Lower);
         return body.Scale(count, rank, ResourceRepeatKind.Loop);
     }
 
@@ -167,7 +167,7 @@ internal sealed partial class ResourceBoundsAnalysis
             LeftOperand: ILocalReferenceOperation counter
         } comparison && IntegerConstant(comparison.RightOperand) == 0 &&
             counter.Local.RefKind == RefKind.None &&
-            counter.Local.Type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64
+            IsCounterInteger(counter.Local.Type.SpecialType)
             ? counter.Local : null;
     }
 
@@ -203,7 +203,7 @@ internal sealed partial class ResourceBoundsAnalysis
         }
         else
         { return null; }
-        var width = counter.Type.SpecialType == SpecialType.System_Int32 ? 32 : 64;
+        var width = CounterIntegerWidth(counter.Type.SpecialType);
         if (target is not ILocalReferenceOperation local || !SymbolEqualityComparer.Default.Equals(local.Local, counter) ||
             amount > (BigInteger.One << (width - 1)) - 1 || divide && amount <= 1)
         { return null; }
@@ -246,7 +246,7 @@ internal sealed partial class ResourceBoundsAnalysis
         if (loop.Before.Length != 1 || loop.Before[0] is not IVariableDeclarationGroupOperation group ||
             group.Declarations.Length != 1 || group.Declarations[0].Declarators.Length != 1 ||
             group.Declarations[0].Declarators[0] is not { Initializer: { } initializer } declaration ||
-            declaration.Symbol.Type.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Int64) ||
+            !IsCounterInteger(declaration.Symbol.Type.SpecialType) ||
             declaration.Symbol.RefKind != RefKind.None ||
             loop.Condition is not IBinaryOperation { OperatorMethod: null } condition ||
             condition.LeftOperand is not ILocalReferenceOperation counter ||
@@ -298,8 +298,7 @@ internal sealed partial class ResourceBoundsAnalysis
         Bound envelope;
         if (increasing && kind is BinaryOperatorKind.Add or BinaryOperatorKind.Multiply)
         {
-            var maximum = declaration.Symbol.Type.SpecialType == SpecialType.System_Int32
-                ? new BigInteger(int.MaxValue) : new BigInteger(long.MaxValue);
+            var maximum = CounterIntegerMaximum(declaration.Symbol.Type.SpecialType);
             if (!checkedStep && (comparison.Maximum is not { } limit ||
                 (kind == BinaryOperatorKind.Add ? limit - 1 + amount > maximum : (limit - 1) * amount > maximum)))
             { return Unknown("LoopCounterMayOverflow"); }
@@ -313,7 +312,7 @@ internal sealed partial class ResourceBoundsAnalysis
         {
             var lower = IntegerConstant(condition.RightOperand)!.Value;
             if (kind == BinaryOperatorKind.Subtract && !checkedStep &&
-                amount > (declaration.Symbol.Type.SpecialType == SpecialType.System_Int32 ? new BigInteger(int.MaxValue) : new BigInteger(long.MaxValue)))
+                amount > CounterIntegerMaximum(declaration.Symbol.Type.SpecialType))
             { return Unknown("LoopCounterMayOverflow"); }
             if (kind == BinaryOperatorKind.Divide && (lower != 0 || amount <= 1))
             { return Unknown("UnprovedLoopProgress"); }
@@ -331,7 +330,7 @@ internal sealed partial class ResourceBoundsAnalysis
             _ => ResourceLoopKind.DecreasingDivide
         };
         var rank = new ResourceLoopRank(rankKind, initial.Expression, comparison.Expression, amount,
-            declaration.Symbol.Type.SpecialType == SpecialType.System_Int32 ? 32 : 64, checkedStep, initial.Lower, comparison.Lower);
+            CounterIntegerWidth(declaration.Symbol.Type.SpecialType), checkedStep, initial.Lower, comparison.Lower);
         _counters.Add(declaration.Symbol, new Bound(envelope.Expression, ResourceExpression.Zero));
         try
         {

@@ -75,7 +75,7 @@ internal static partial class CallableVerificationPolicy
             }
             if (!entryPublished)
             {
-                var entry = target.Entry.Assumptions.Any(assumption => assumption.Kind == WorkerAssumptionKind.Precondition)
+                var entry = HasPreconditionAssumption(target)
                     ? await TotalCallableVerifier.VerifyEntryAsync(target, budgets, methodBoundary.Token, backend, resourceBudget).ConfigureAwait(false)
                     : CallableEntryFeasibility.Feasible;
                 PublishEntry(entry);

@@ -108,10 +108,13 @@ internal static partial class CSharpOperationSemantics
 
     private static bool IsFrameworkCollectionMember(IMethodSymbol method)
     {
-        if (!method.DeclaringSyntaxReferences.IsEmpty)
-        { return false; }
-        var identity = method.ContainingAssembly.Identity;
-        foreach (var known in s_frameworkAssemblies)
+        return method.DeclaringSyntaxReferences.IsEmpty &&
+            MatchesFrameworkAssembly(method.ContainingAssembly.Identity, s_frameworkAssemblies);
+    }
+
+    private static bool MatchesFrameworkAssembly(AssemblyIdentity identity, (string Name, byte[] Token)[] knownAssemblies)
+    {
+        foreach (var known in knownAssemblies)
         {
             if (identity.Name == known.Name && identity.PublicKeyToken.SequenceEqual(known.Token))
             { return true; }
@@ -128,6 +131,12 @@ internal static partial class CSharpOperationSemantics
     [
         ("System.Private.CoreLib", CoreLibToken), ("mscorlib", EcmaToken), ("System", EcmaToken),
         ("System.Runtime", MicrosoftToken), ("System.Collections", MicrosoftToken), ("netstandard", NetStandardToken)
+    ];
+
+    private static readonly (string Name, byte[] Token)[] s_frameworkMonitorAssemblies =
+    [
+        ("System.Private.CoreLib", CoreLibToken), ("mscorlib", EcmaToken),
+        ("System.Threading", MicrosoftToken), ("netstandard", NetStandardToken)
     ];
 
     internal static bool HasIntegerComparisonOperands(IrFactory factory, IrTerm left, IrTerm right)

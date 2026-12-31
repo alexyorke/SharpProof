@@ -15,7 +15,7 @@ internal sealed class NativeResourceMetadataBinding
             !(_target.Compilation.TargetFramework == "net8.0" || (_target.Compilation.TargetFramework?.StartsWith("net8.0-", StringComparison.Ordinal) ?? false)))
         { return false; }
         var id = ResourceMetadataCatalog.AssumptionId(_target.Entry.CallableId, reference);
-        if (!_target.Entry.Assumptions.Any(assumption => assumption.Id == id && assumption.Kind == WorkerAssumptionKind.TrustedBoundary))
+        if (!_target.Entry.Assumptions.Any(assumption => PassiveCallableArtifactAdapter.IsTrustedBoundaryAssumption(assumption, id)))
         { return false; }
         if (_target.Compilation.ResourceMetadataReferences.IsDefault || _target.Compilation.ResourceMetadataReferences.Any(static candidate => candidate is null))
         { return false; }

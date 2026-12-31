@@ -153,12 +153,18 @@ internal static partial class CSharpOperationSemantics
         return true;
     }
 
-    internal static IMethodSymbol? EmptyCollectionConstructor(IOperation operation)
+    private static IOperation UnwrapCollectionConversion(IOperation operation)
     {
-        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         if (operation is IConversionOperation { OperatorMethod: null, IsTryCast: false, Operand: ICollectionExpressionOperation converted } conversion &&
             !conversion.Conversion.IsUserDefined && SymbolEqualityComparer.Default.Equals(conversion.Type, converted.Type))
         { operation = converted; }
+        return operation;
+    }
+
+    internal static IMethodSymbol? EmptyCollectionConstructor(IOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        operation = UnwrapCollectionConversion(operation);
         return operation is ICollectionExpressionOperation
         {
             Elements.IsEmpty: true, Type: INamedTypeSymbol { TypeKind: TypeKind.Class } type,
@@ -176,9 +182,7 @@ internal static partial class CSharpOperationSemantics
     internal static ITypeSymbol? EmptyCollectionElement(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        if (operation is IConversionOperation { OperatorMethod: null, IsTryCast: false, Operand: ICollectionExpressionOperation converted } conversion &&
-            !conversion.Conversion.IsUserDefined && SymbolEqualityComparer.Default.Equals(conversion.Type, converted.Type))
-        { operation = converted; }
+        operation = UnwrapCollectionConversion(operation);
         if (operation is not ICollectionExpressionOperation { Elements.IsEmpty: true, ConstructMethod: null, Type: { } target })
         { return null; }
         return target switch
@@ -383,14 +387,23 @@ internal static partial class CSharpOperationSemantics
         return true;
     }
 
+    private static bool IsPrimaryConstructorDeclaration(Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration)
+    { return declaration.ParameterList != null; }
+
     internal static bool IsPrimaryConstructor(IMethodSymbol constructor, CancellationToken cancellationToken)
     {
         constructor = RepositoryParameterGuard.NotNull(constructor, nameof(constructor));
         return constructor is { MethodKind: MethodKind.Constructor, IsStatic: false,
             ContainingType: { TypeKind: TypeKind.Class or TypeKind.Struct },
             DeclaringSyntaxReferences.Length: 1 } &&
-            constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax
-                { ParameterList: not null };
+            constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration &&
+            IsPrimaryConstructorDeclaration(declaration);
+    }
+
+    private static bool HasOnlyConstructorDeclarations(IMethodSymbol constructor, CancellationToken cancellationToken)
+    {
+        return constructor.DeclaringSyntaxReferences.All(reference =>
+            reference.GetSyntax(cancellationToken) is Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax);
     }
 
     internal static bool IsUnmodeledStructConstructor(IMethodSymbol constructor, CancellationToken cancellationToken)
@@ -400,12 +413,7 @@ internal static partial class CSharpOperationSemantics
             constructor.ContainingType is not { TypeKind: TypeKind.Struct } type ||
             IsModeledStruct(type))
         { return false; }
-        foreach (var reference in constructor.DeclaringSyntaxReferences)
-        {
-            if (reference.GetSyntax(cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax)
-            { return false; }
-        }
-        return true;
+        return HasOnlyConstructorDeclarations(constructor, cancellationToken);
     }
 
     // Declared type syntax for admission walks that only ask whether some
@@ -429,34 +437,65 @@ internal static partial class CSharpOperationSemantics
     }
 
     private static bool HasInstanceMemberInitializer(SyntaxList<Microsoft.CodeAnalysis.CSharp.Syntax.MemberDeclarationSyntax> members)
+    { return ClassifyMemberInitializers(members).AnyInstance; }
+
+    // One walk classifies member initializers for every admission question:
+    // whether any instance initializer exists, whether any instance
+    // initializer is non-pure, and whether any static field/property
+    // initializer exists. Event-field initializers are always non-pure
+    // instance initializers; static event initializers count for neither
+    // question.
+    private static (bool AnyInstance, bool AnyNonPureInstance, bool AnyStatic) ClassifyMemberInitializers(
+        SyntaxList<Microsoft.CodeAnalysis.CSharp.Syntax.MemberDeclarationSyntax> members)
     {
+        var anyInstance = false;
+        var anyNonPureInstance = false;
+        var anyStatic = false;
         foreach (var member in members)
         {
             switch (member)
             {
-                case Microsoft.CodeAnalysis.CSharp.Syntax.FieldDeclarationSyntax field
-                    when !field.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword) &&
-                        !field.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.ConstKeyword):
-                    foreach (var variable in field.Declaration.Variables)
+                case Microsoft.CodeAnalysis.CSharp.Syntax.FieldDeclarationSyntax field:
+                    if (field.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword))
                     {
-                        if (variable.Initializer != null)
-                        { return true; }
+                        if (field.Declaration.Variables.Any(static variable => variable.Initializer != null))
+                        { anyStatic = true; }
+                    }
+                    else if (!field.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.ConstKeyword))
+                    {
+                        foreach (var variable in field.Declaration.Variables)
+                        {
+                            if (variable.Initializer is { } initializer)
+                            {
+                                anyInstance = true;
+                                if (!IsPureInitializerExpression(initializer.Value))
+                                { anyNonPureInstance = true; }
+                            }
+                        }
                     }
                     break;
                 case Microsoft.CodeAnalysis.CSharp.Syntax.PropertyDeclarationSyntax property
-                    when !property.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword) && property.Initializer != null:
-                    return true;
+                    when property.Initializer != null:
+                    if (property.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword))
+                    { anyStatic = true; }
+                    else
+                    {
+                        anyInstance = true;
+                        if (!IsPureInitializerExpression(property.Initializer.Value))
+                        { anyNonPureInstance = true; }
+                    }
+                    break;
                 case Microsoft.CodeAnalysis.CSharp.Syntax.EventFieldDeclarationSyntax eventField
                     when !eventField.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword):
                     foreach (var variable in eventField.Declaration.Variables)
                     {
                         if (variable.Initializer != null)
-                        { return true; }
+                        { anyInstance = true; anyNonPureInstance = true; }
                     }
                     break;
             }
         }
-        return false;
+        return (anyInstance, anyNonPureInstance, anyStatic);
     }
 
     // A constant instance initializer evaluates no code and reads no state,
@@ -466,37 +505,11 @@ internal static partial class CSharpOperationSemantics
     // (member reads, calls, lambdas, event stores) keeps the rejection.
     // The scoping matters: root-constructor paths also read
     // IsPlainConstructor, and they must keep harvesting every initializer.
-    private static bool HasNonPureInstanceInitializer(SyntaxList<Microsoft.CodeAnalysis.CSharp.Syntax.MemberDeclarationSyntax> members)
+    private static bool IsPureInitializerAllowanceShape(INamedTypeSymbol type, CancellationToken cancellationToken)
     {
-        foreach (var member in members)
-        {
-            switch (member)
-            {
-                case Microsoft.CodeAnalysis.CSharp.Syntax.FieldDeclarationSyntax field
-                    when !field.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword) &&
-                        !field.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.ConstKeyword):
-                    foreach (var variable in field.Declaration.Variables)
-                    {
-                        if (variable.Initializer is { } initializer && !IsPureInitializerExpression(initializer.Value))
-                        { return true; }
-                    }
-                    break;
-                case Microsoft.CodeAnalysis.CSharp.Syntax.PropertyDeclarationSyntax property
-                    when !property.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword) && property.Initializer != null:
-                    if (!IsPureInitializerExpression(property.Initializer.Value))
-                    { return true; }
-                    break;
-                case Microsoft.CodeAnalysis.CSharp.Syntax.EventFieldDeclarationSyntax eventField
-                    when !eventField.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword):
-                    foreach (var variable in eventField.Declaration.Variables)
-                    {
-                        if (variable.Initializer != null)
-                        { return true; }
-                    }
-                    break;
-            }
-        }
-        return false;
+        return type.TypeKind == TypeKind.Class &&
+            type.StaticConstructors.Length == 1 && type.StaticConstructors[0].IsImplicitlyDeclared &&
+            HasStaticFieldOrPropertyInitializer(type, cancellationToken);
     }
 
     private static bool HasStaticFieldOrPropertyInitializer(INamedTypeSymbol type, CancellationToken cancellationToken)
@@ -506,21 +519,7 @@ internal static partial class CSharpOperationSemantics
     }
 
     private static bool HasStaticFieldOrPropertyInitializer(SyntaxList<Microsoft.CodeAnalysis.CSharp.Syntax.MemberDeclarationSyntax> members)
-    {
-        foreach (var member in members)
-        {
-            switch (member)
-            {
-                case Microsoft.CodeAnalysis.CSharp.Syntax.FieldDeclarationSyntax field
-                    when field.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword) &&
-                        field.Declaration.Variables.Any(static variable => variable.Initializer != null):
-                case Microsoft.CodeAnalysis.CSharp.Syntax.PropertyDeclarationSyntax property
-                    when property.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword) && property.Initializer != null:
-                    return true;
-            }
-        }
-        return false;
-    }
+    { return ClassifyMemberInitializers(members).AnyStatic; }
 
     private static bool IsPureInitializerExpression(Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax expression)
     {
@@ -576,20 +575,22 @@ internal static partial class CSharpOperationSemantics
             constructor.ContainingType is { TypeKind: TypeKind.Struct } && !IsModeledStruct(constructor.ContainingType))
         { return false; }
         var type = constructor.ContainingType;
+        var chainsToThis = includeInitializers && ChainsToThis(constructor, cancellationToken);
+        var recordCopy = allowMetadataBase && IsUserDefinedRecordCopyConstructor(constructor);
         // A secondary constructor delegates all initializers and base
         // construction to the primary constructor on the same receiver.
-        if (includeInitializers && ChainsToThis(constructor, cancellationToken) &&
+        if (chainsToThis &&
             (type is { TypeKind: TypeKind.Class, IsRecord: false } || allowMetadataBase && type.TypeKind == TypeKind.Struct) &&
-            TypeDeclarations(type, cancellationToken).Any(static declaration => declaration.ParameterList != null))
+            TypeDeclarations(type, cancellationToken).Any(IsPrimaryConstructorDeclaration))
         { return true; }
         // A positional record's declared constructor either delegates to this(...)
         // or is a user-defined copy constructor that skips member initializers.
         if (includeInitializers && allowMetadataBase && type is { TypeKind: TypeKind.Class, IsRecord: true } &&
-            (ChainsToThis(constructor, cancellationToken) || IsUserDefinedRecordCopyConstructor(constructor)) &&
-            constructor.DeclaringSyntaxReferences.All(reference => reference.GetSyntax(cancellationToken) is
-                Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax) &&
+            (chainsToThis || recordCopy) &&
+            HasOnlyConstructorDeclarations(constructor, cancellationToken) &&
             TypeDeclarations(type, cancellationToken).Any(static declaration =>
-                declaration is Microsoft.CodeAnalysis.CSharp.Syntax.RecordDeclarationSyntax { ParameterList: not null }) &&
+                declaration is Microsoft.CodeAnalysis.CSharp.Syntax.RecordDeclarationSyntax &&
+                IsPrimaryConstructorDeclaration(declaration)) &&
             HasBaseChain(type, cancellationToken, allowMetadataBase))
         { return true; }
         var sourceBase = type.TypeKind == TypeKind.Class && type.BaseType?.SpecialType != SpecialType.System_Object;
@@ -602,24 +603,25 @@ internal static partial class CSharpOperationSemantics
         foreach (var reference in constructor.DeclaringSyntaxReferences)
         {
             var node = reference.GetSyntax(cancellationToken);
-            if (positional && node is Microsoft.CodeAnalysis.CSharp.Syntax.RecordDeclarationSyntax { ParameterList: not null })
+            if (positional && node is Microsoft.CodeAnalysis.CSharp.Syntax.RecordDeclarationSyntax record &&
+                IsPrimaryConstructorDeclaration(record))
             { continue; }
             if (node is not Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax syntax ||
                 syntax.Initializer is { } initializer && HasBaseConstructorInitializer(syntax) &&
                 initializer.ArgumentList.Arguments.Count != 0 && !sourceBase)
             { return false; }
         }
-        var recordCopy = allowMetadataBase && IsUserDefinedRecordCopyConstructor(constructor);
+        bool? pureInitializerShape = null;
         foreach (var reference in type.DeclaringSyntaxReferences)
         {
             if (reference.GetSyntax(cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration ||
-                declaration.ParameterList != null && !positional && !recordCopy ||
-                declaration.ParameterList != null && !recordCopy && HasInstanceMemberInitializer(declaration.Members) ||
-                !includeInitializers && (type.TypeKind == TypeKind.Class &&
-                    type.StaticConstructors.Length == 1 && type.StaticConstructors[0].IsImplicitlyDeclared &&
-                    HasStaticFieldOrPropertyInitializer(type, cancellationToken)
-                    ? HasNonPureInstanceInitializer(declaration.Members)
-                    : HasInstanceMemberInitializer(declaration.Members)))
+                IsPrimaryConstructorDeclaration(declaration) && !positional && !recordCopy)
+            { return false; }
+            var (anyInitializer, anyNonPureInitializer, _) = ClassifyMemberInitializers(declaration.Members);
+            if (IsPrimaryConstructorDeclaration(declaration) && !recordCopy && anyInitializer ||
+                !includeInitializers && ((pureInitializerShape ??= IsPureInitializerAllowanceShape(type, cancellationToken))
+                    ? anyNonPureInitializer
+                    : anyInitializer))
             { return false; }
         }
         return true;
@@ -652,7 +654,7 @@ internal static partial class CSharpOperationSemantics
                 // A declared constructor retains the call to the primary
                 // base in its graph. Implicit chains still need plain bases.
                 if (reference.GetSyntax(cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration ||
-                    declaration.ParameterList != null && !allowMetadataBase)
+                    IsPrimaryConstructorDeclaration(declaration) && !allowMetadataBase)
                 { return false; }
             }
         }
@@ -896,7 +898,7 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsExplicitDelegateCreation(IDelegateCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return !creation.IsImplicit && creation.Type?.TypeKind == TypeKind.Delegate &&
+        return !creation.IsImplicit && IsNamedDelegateType(creation.Type) &&
             creation.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.ObjectCreationExpressionSyntax &&
             creation.Target is IMethodReferenceOperation
             {
