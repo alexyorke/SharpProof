@@ -15,6 +15,20 @@ public sealed class GuardedJoinStaticPropertyLoweringTests
                 if (value is null) throw new System.ArgumentNullException(nameof(value));
                 return value;
             }
+            public static T CheckNamed<T>(T value, string name) where T : class
+            {
+                if (value is null) throw new System.ArgumentNullException(name);
+                return value;
+            }
+            public static T CheckCoalesce<T>(T value) where T : class =>
+                value ?? throw new System.ArgumentNullException(nameof(value));
+        }
+        public readonly struct HolderChain
+        {
+            private readonly string _calendar;
+            public HolderChain(string calendar) { _calendar = calendar; }
+            public string Direct => _calendar;
+            public string Calendar => Direct;
         }
         public static class CalendarSystem
         {
@@ -55,6 +69,12 @@ public sealed class GuardedJoinStaticPropertyLoweringTests
     [TestCase("void Target(Holder h, bool flag, System.Xml.XmlWriter writer) { Guard.Check(writer); if (h.Calendar != CalendarSystem.Iso) { if (flag) { writer.WriteString(\"x\"); } } writer.WriteString(Cache<string>.Label); }")]
     [TestCase("int Target(Holder h, System.Xml.XmlWriter writer) { Guard.Check(writer); if (h.Calendar != CalendarSystem.Iso) { writer.WriteAttributeString(\"calendar\", h.Calendar); } return Cache<int>.Value; }")]
     [TestCase("int Target(bool flag, System.Xml.XmlWriter writer) { Guard.Check(writer); if (flag) { writer.WriteString(\"x\"); } return Cache<int>.Value; }")]
+    // Faithful census shapes: the two-argument nameof guard used by the
+    // NodaTime Preconditions helper, the equivalent coalesce-throw helper,
+    // and a branch argument read through a single-member-return getter chain.
+    [TestCase("void Target(Holder h, System.Xml.XmlWriter writer) { Guard.CheckNamed(writer, nameof(writer)); if (h.Calendar != CalendarSystem.Iso) { writer.WriteAttributeString(\"calendar\", h.Calendar); } writer.WriteString(Cache<string>.Label); }")]
+    [TestCase("void Target(Holder h, System.Xml.XmlWriter writer) { Guard.CheckCoalesce(writer); if (h.Calendar != CalendarSystem.Iso) { writer.WriteAttributeString(\"calendar\", h.Calendar); } writer.WriteString(Cache<string>.Label); }")]
+    [TestCase("void Target(HolderChain h, System.Xml.XmlWriter writer) { Guard.Check(writer); if (h.Calendar != CalendarSystem.Iso) { writer.WriteAttributeString(\"calendar\", h.Calendar); } writer.WriteString(Cache<string>.Label); }")]
     public void AStaticReadAfterAGuardedBranchCallKeepsItsInitializerOnTheReadingPath(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

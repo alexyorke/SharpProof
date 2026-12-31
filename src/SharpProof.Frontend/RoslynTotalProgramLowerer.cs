@@ -380,8 +380,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { return false; }
         var syntax = method.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken);
         var model = Host.CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree);
-        if (model.GetOperation(syntax, _cancellationToken) is not IMethodBodyOperation { BlockBody.Operations: { Length: 2 } body } ||
-            body[0] is not IConditionalOperation
+        if (model.GetOperation(syntax, _cancellationToken) is not IMethodBodyOperation bodyOperation)
+        { return false; }
+        var body = (bodyOperation.BlockBody ?? bodyOperation.ExpressionBody)?.Operations ?? default;
+        if (body.Length == 2 &&
+            body[0] is IConditionalOperation
             {
                 Condition: IIsPatternOperation
                 {
@@ -390,12 +393,28 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 },
                 WhenTrue: var failure,
                 WhenFalse: null
-            } ||
-            body[1] is not IReturnOperation { ReturnedValue: IParameterReferenceOperation returned })
-        { return false; }
-        return (failure is IThrowOperation || failure is IBlockOperation { Operations.Length: 1 } block && block.Operations[0] is IThrowOperation) &&
-            SymbolEqualityComparer.Default.Equals(checkedValue.Parameter, returned.Parameter) &&
+            } &&
+            body[1] is IReturnOperation { ReturnedValue: IParameterReferenceOperation returned })
+        {
+            return IsThrowOnly(failure) &&
+                SymbolEqualityComparer.Default.Equals(checkedValue.Parameter, returned.Parameter) &&
+                _calls?.HasNoPreconditions(_context, method) == true;
+        }
+        // The coalesce form of the same guard: return the parameter unless
+        // it is null, in which case the fallback throws.
+        var result = body.Length == 1 && body[0] is IReturnOperation { ReturnedValue: var returnedValue }
+            ? returnedValue : body.Length == 1 ? body[0] : null;
+        return Unwrap(result) is ICoalesceOperation coalesce &&
+            Unwrap(coalesce.Value) is IParameterReferenceOperation && IsThrowOnly(coalesce.WhenNull) &&
             _calls?.HasNoPreconditions(_context, method) == true;
+
+        static IOperation? Unwrap(IOperation? operation) =>
+            operation is IConversionOperation { OperatorMethod: null } conversion ? conversion.Operand :
+            operation is IParenthesizedOperation parenthesized ? parenthesized.Operand : operation;
+
+        static bool IsThrowOnly(IOperation operation) =>
+            Unwrap(operation) is IThrowOperation ||
+            operation is IBlockOperation { Operations.Length: 1 } block && block.Operations[0] is IThrowOperation;
     }
 
     // An overloaded comparison can be an entry guard when all it does is
@@ -688,36 +707,13 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 IFieldReferenceOperation field when !field.Field.IsVolatile && field.Instance is { } receiver =>
                     IsBenignGuardedValue(receiver, depth + 1),
                 IPropertyReferenceOperation property when property.Arguments.IsEmpty &&
-                    IsPureSelectorGetter(property.Property) && property.Instance is { } propertyReceiver =>
+                    property.Property.RefKind == RefKind.None &&
+                    (CSharpOperationSemantics.HasPureBackingField(property.Property) ||
+                        IsSingleMemberReturnProperty(property.Property)) &&
+                    property.Instance is { } propertyReceiver =>
                     IsBenignGuardedValue(propertyReceiver, depth + 1),
                 _ => false
             };
-        }
-
-        bool IsPureSelectorGetter(IPropertySymbol property)
-        {
-            if (property.IsIndexer || property.IsStatic || property.RefKind != RefKind.None ||
-                property.IsVirtual || property.IsOverride || property.IsAbstract ||
-                property.GetMethod is not { } getter || CSharpOperationSemantics.HasSynchronizedEntry(getter) ||
-                getter.DeclaringSyntaxReferences.Length != 1)
-            { return false; }
-            if (CSharpOperationSemantics.HasPureBackingField(property))
-            { return true; }
-            var name = CSharpOperationSemantics.ReturnedExpression(
-                getter.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken)) switch
-            {
-                Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
-                Microsoft.CodeAnalysis.CSharp.Syntax.MemberAccessExpressionSyntax
-                {
-                    Expression: Microsoft.CodeAnalysis.CSharp.Syntax.ThisExpressionSyntax,
-                    Name: Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax member
-                } => member.Identifier.ValueText,
-                _ => null
-            };
-            return name != null &&
-                property.ContainingType.GetMembers(name).OfType<IFieldSymbol>().SingleOrDefault() is
-                    { IsStatic: false, IsVolatile: false } field &&
-                SymbolEqualityComparer.Default.Equals(field.Type, property.Type);
         }
 
         // A metadata call on an entry-held receiver with only benign values:
@@ -731,8 +727,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 _context.Compilation is { } compilation &&
                 !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, compilation.Assembly) &&
                 (call.Instance == null || IsBenignGuardedValue(call.Instance)) &&
-                call.Arguments.All(argument => argument.Parameter is { RefKind: RefKind.None } &&
-                    argument.InConversion.IsIdentity && IsBenignGuardedValue(argument.Value));
+                call.Arguments.All(argument => IsIdentityByValueArgument(argument) &&
+                    IsBenignGuardedValue(argument.Value));
         }
 
         bool BlockIsBenignCallOnly(BasicBlock block)
