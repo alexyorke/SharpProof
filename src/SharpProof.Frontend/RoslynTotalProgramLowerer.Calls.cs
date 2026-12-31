@@ -1682,6 +1682,14 @@ internal sealed partial class RoslynTotalProgramLowerer
         awaited = awaited && implementation.IsAsync;
         // An async iterator returns its state machine before any await in the body can run.
         var detached = !awaited && implementation.IsAsync && !TotalLoweringContext.IsStaticLocalAsyncIterator(implementation);
+        // Both are fixed for this call from here on, and the region source
+        // is fixed for the invocation: only the region loop assigns it, and
+        // that loop is suspended at the statement being lowered. One
+        // synchronous term and one protected-region snapshot serve every
+        // admission site below; sites that admit a detached or awaited
+        // async call keep their own narrower terms.
+        var synchronousCall = !awaited && !detached;
+        var insideProtectedRegion = !OutsideProtectedRegions();
         var shared = new HashSet<int>();
         List<IrVarId>? mutatedStorage = null;
         var allowSourceOpaqueRefs = _expressions.AllowOpaqueCalls &&
@@ -1695,14 +1703,14 @@ internal sealed partial class RoslynTotalProgramLowerer
             requiresUnexpanded: out var opaqueReferences,
             allowHeapFieldReferences: _expressions.AllowOpaqueCalls &&
                 method.MethodKind is MethodKind.Ordinary or MethodKind.Constructor);
-        var protectedOutputs = references != null && !OutsideProtectedRegions();
+        var protectedOutputs = references != null && insideProtectedRegion;
         var opaqueReadOnly = false;
         var readOnly = method.MethodKind is MethodKind.UserDefinedOperator or MethodKind.Conversion && !operands.IsDefault
             ? ReadOnlyOperatorOperands(invocation, method, operands, operatorOperands.Adapt != null,
                 allowHeapStorage: expansionFailed && _expressions.AllowOpaqueCalls)
             : ReadOnlyArguments(callArguments, references, shared, allowOpaqueStorage: allowSourceOpaqueRefs,
                 mutatedStorage: ref mutatedStorage, requiresUnexpanded: out opaqueReadOnly);
-        var protectedInputs = readOnly != null && !OutsideProtectedRegions();
+        var protectedInputs = readOnly != null && insideProtectedRegion;
         IrVarId? liveReceiver = null;
         IrVarId? writeBack = null;
         IrVarId? mutatedReceiver = null;
@@ -1798,22 +1806,22 @@ internal sealed partial class RoslynTotalProgramLowerer
                 !_context.Target.ReturnsByRef && !_context.Target.ReturnsByRefReadonly);
         var leadingBeforeFieldInitCall = constructedReceiver == null &&
             (method.MethodKind == MethodKind.Ordinary && (awaited ? ReferenceEquals(invocation, _leadingAwaitedCall)
-                : !detached && (_expressions.IsLeadingInitialization(invocation) ||
+                : synchronousCall && (_expressions.IsLeadingInitialization(invocation) ||
                     ReferenceEquals(invocation, _leadingVirtualArgumentCall) || ReferenceEquals(invocation, _leadingReceiverCall?.Call) ||
                     HasLeadingStaticReceiverOrArgument(invocation, method) ||
                     instance is IObjectCreationOperation temporary && CanInitializeTemporaryStruct(temporary))) ||
-                unexpanded && ReferenceEquals(invocation, _leadingRefCall) && OutsideProtectedRegions()) &&
+                unexpanded && ReferenceEquals(invocation, _leadingRefCall) && !insideProtectedRegion) &&
             _calls?.MayRunLeadingCallInitializer(method.ContainingType) == true &&
             (!IsWithinCallerTypeInitialization(method.ContainingType) ||
                 method is { MethodKind: MethodKind.Ordinary, IsStatic: true, IsGenericMethod: true, ContainingType.TypeKind: TypeKind.Class } &&
                 SymbolEqualityComparer.Default.Equals(method.ContainingType, _context.Target.ContainingType.ContainingType) &&
                 _calls.CanTakeLeadingInitializer(method.ContainingType) && _calls.ReadsOwnStaticStorageWithoutRecursion(method));
-        var laterStraightlineBeforeFieldInitCall = constructedReceiver == null && !awaited && !detached &&
+        var laterStraightlineBeforeFieldInitCall = constructedReceiver == null && synchronousCall &&
             _regionGraph == null &&
             method is { MethodKind: MethodKind.Ordinary, IsStatic: true } &&
             _calls?.MayRunLeadingCallInitializer(method.ContainingType) == true &&
             !IsWithinCallerTypeInitialization(method.ContainingType) &&
-            OutsideProtectedRegions() &&
+            !insideProtectedRegion &&
             IsStraightlineStaticCall(invocation);
         var initializedOwner = _initializedCallOwner ?? _expressions.InitializedAtEntry;
         // Allocation arguments are lowered after admission is decided, so a
@@ -1856,7 +1864,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                         constructorInitializers: constructedReceiver != null, operands: operands, exactTarget: exactTarget,
                         readOnlyArguments: unknownConstructorReads, projectReferenceReturn: projectReferenceReturn,
                         sharedReferences: unknownConstructorReads ? sharedArguments : default) ||
-                    references != null && !opaqueConstructor && !awaited && !detached && _calls.IsActive(method) &&
+                    references != null && !opaqueConstructor && synchronousCall && _calls.IsActive(method) &&
                     _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
                         contractOnly: true, constructorInitializers: constructedReceiver != null, operands: operands,
                         referenceArguments: true, exactTarget: exactTarget, readOnlyArguments: readOnly != null,
@@ -1864,7 +1872,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                         sharedReferences: sharedArguments, awaited: awaited, detached: detached, opaqueTask: opaqueTask) ||
                     (usedUnknownInitializer = _calls.MayRunUnknownInitializer(method.ContainingType,
                         anonymousCall: references == null && readOnly == null && IsAnonymousInitializerCall(invocation, method)) ||
-                        invocation is not IObjectCreationOperation && !OutsideProtectedRegions() &&
+                        invocation is not IObjectCreationOperation && insideProtectedRegion &&
                         _calls.MayAdmitStorageInitializerCall(method) ||
                         opaqueConstructor && invocation is IObjectCreationOperation creation && MayConstructWithUnknownInitializer(creation, method) ||
                         leadingBeforeFieldInitCall || laterStraightlineBeforeFieldInitCall) && (
@@ -1885,7 +1893,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                                     _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
                                         contractOnly: true, operands: operands, exactTarget: exactTarget, awaited: awaited,
                                         detached: detached, unknownInitializer: true, projectReferenceReturn: projectReferenceReturn)) ||
-                    leadingStatic && constructedReceiver == null && references == null && readOnly == null && !awaited && !detached &&
+                    leadingStatic && constructedReceiver == null && references == null && readOnly == null && synchronousCall &&
                         method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet &&
                         _calls.CanTakeLeadingInitializer(method.ContainingType) &&
                         _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
@@ -1914,7 +1922,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         // before reaching storage, or reach a differently constructed type)
         // do not establish it.
         if (usedUnknownInitializer && leadingBeforeFieldInitCall &&
-            method.IsStatic && !method.IsGenericMethod && !awaited && !detached &&
+            method.IsStatic && !method.IsGenericMethod && synchronousCall &&
             FirstObservableIsOwnStatic(method))
         { _expressions.InitializedAtEntry = method.ContainingType; }
         var callee = frame!;
@@ -2220,7 +2228,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             var localCaptures = unexpanded && method.MethodKind == MethodKind.LocalFunction && !method.IsStatic
                 ? CapturedCells() : default;
             var exposed = CombineExposedOutputs(references, readOnly, mutatedReceiver, mutatedStorage, localCaptures);
-            if (!exposed.IsEmpty && (protectedOutputs || (unexpanded || usedUnknownInitializer) && !OutsideProtectedRegions()))
+            if (!exposed.IsEmpty && (protectedOutputs || (unexpanded || usedUnknownInitializer) && insideProtectedRegion))
             {
                 return _expressions.EmitOpaqueCall(invocation, method, arguments, block, null, IrOpaqueCallEffects.All,
                     exposedOutputs: exposed);
@@ -2233,7 +2241,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             }
             // A recursive re-entry cannot be expanded again, but its ref/out
             // arguments still denote caller storage an opaque call can forget.
-            if (references != null && writeBack == null && !awaited && !detached && !externalFilterSearch &&
+            if (references != null && writeBack == null && synchronousCall && !externalFilterSearch &&
                 _calls != null && _calls.IsActive(method) && !exposed.IsEmpty &&
                 exposed.All(static output => output.Local != null))
             {

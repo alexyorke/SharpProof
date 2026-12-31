@@ -1395,7 +1395,11 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             SymbolEqualityComparer.Default.Equals(initializedOwner, method.ContainingType);
         var mayInitialize = !sameType && !HasNoTypeInitialization(method.ContainingType);
         var coversInitializer = unexpanded && CSharpOperationSemantics.IsComputingFieldGetter(method);
-        var beforeFieldInitInstance = mayInitialize && !unknownInitializer && !coversInitializer &&
+        // The three unchecked-initializer frames below share this prefix:
+        // the caller may initialize, this call does not itself take the
+        // initializer, and no computing-field getter covers it.
+        var mayTakeUncheckedInitializer = mayInitialize && !unknownInitializer && !coversInitializer;
+        var beforeFieldInitInstance = mayTakeUncheckedInitializer &&
             !method.IsStatic && !extension &&
             (method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet &&
                 method.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) &&
@@ -1409,13 +1413,13 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 (!contractOnly || CSharpOperationSemantics.IsDirectObjectConstructor(method, false, cancellationToken, allowSourceBase: true) &&
                     !CSharpOperationSemantics.ConstructorDispatchesOnThis(method, _compilation, cancellationToken) &&
                     HasNoBeforeFieldInitStaticAccess(method, declaration)));
-        var beforeFieldInitStatic = mayInitialize && !unknownInitializer && !coversInitializer && UnknownInitializerCalls &&
+        var beforeFieldInitStatic = mayTakeUncheckedInitializer && UnknownInitializerCalls &&
             (method.IsStatic && method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet &&
                 (!method.IsAsync || opaqueAwait || detached) && (!contractOnly || unexpanded) &&
                 HasNoExplicitStaticConstructor(method.ContainingType) &&
                 (iterator || HasNoBeforeFieldInitStaticAccess(method, declaration)) ||
              staticFreeConstruction && !contractOnly && CanConstructWithoutStaticAccess(method));
-        var beforeFieldInitChainedConstructor = mayInitialize && !unknownInitializer && !coversInitializer &&
+        var beforeFieldInitChainedConstructor = mayTakeUncheckedInitializer &&
             UnknownInitializerCalls && contractOnly && chainedConstructor && IsRoot(caller.Target) &&
             method.MethodKind == MethodKind.Constructor && method.ContainingType.TypeKind == TypeKind.Class &&
             HasNoExplicitStaticConstructor(method.ContainingType);
