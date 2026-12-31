@@ -85,8 +85,12 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
         return OpaqueCalls && UnknownInitializerCalls &&
-            HasNoExplicitStaticConstructor(type) && HasImplicitStaticInitializer(type) &&
-            !HasNoTypeInitialization(type);
+            HasNoExplicitWithImplicitStaticInitializer(type) && !HasNoTypeInitialization(type);
+    }
+
+    private static bool HasNoExplicitWithImplicitStaticInitializer(INamedTypeSymbol type)
+    {
+        return HasNoExplicitStaticConstructor(type) && HasImplicitStaticInitializer(type);
     }
 
     internal IMethodSymbol? TryTakeUnknownInitializer(INamedTypeSymbol type)
@@ -125,9 +129,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     internal bool MayRunLeadingCallInitializer(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        return IsOpaqueSameAssemblyType(type) &&
-            HasNoExplicitStaticConstructor(type) &&
-            HasImplicitStaticInitializer(type);
+        return IsOpaqueSameAssemblyType(type) && HasNoExplicitWithImplicitStaticInitializer(type);
     }
 
     // A nested caller can reach an enclosing generic helper before its
@@ -2049,7 +2051,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                             (CSharpOperationSemantics.StaticGetOnlyAutoPropertyField(staticProperty) ??
                                 CSharpOperationSemantics.SetterField(staticProperty)) is { } backing &&
                             CSharpOperationSemantics.HasThreadStaticAttribute(backing))
-                    { SourceInitializationEffectsComplete = false; }
+                    { MarkInitializerTaken(markUnchecked: false); }
                     else if (member is IFieldSymbol { IsReadOnly: false } or IPropertySymbol { SetMethod: not null })
                     { _allocatingInitialization.Add(type); }
                 }
