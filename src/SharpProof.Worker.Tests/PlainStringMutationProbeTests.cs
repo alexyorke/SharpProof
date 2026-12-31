@@ -8,7 +8,7 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-[TestFixture]
+[TestFixture, NonParallelizable]
 public sealed class PlainStringMutationProbeTests
 {
     private static string? s_externalString;
