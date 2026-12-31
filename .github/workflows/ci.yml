@@ -369,7 +369,7 @@ jobs:
           if-no-files-found: warn
 
   build-and-test:
-    needs: [test]
+    needs: [test, pr-coverage-gate]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -378,4 +378,24 @@ jobs:
             echo "Test lanes failed: ${{ needs.test.result }}"
             exit 1
           fi
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.pr-coverage-gate.result }}" != "success" ]; then
+            echo "PR coverage gate failed: ${{ needs.pr-coverage-gate.result }}"
+            exit 1
+          fi
           echo "All containerized test lanes passed."
+
+  pr-coverage-gate:
+    name: pr-coverage-gate
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check PR measurement table and net lines
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 eng/scripts/check-pr-coverage.py
