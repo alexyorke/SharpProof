@@ -306,8 +306,10 @@ jobs:
                   wait "$pack_verifier"
                   wait "$pack_package"
                   # The other lane runs as two matrix lanes on separate runners, split by the
-                  # two disjoint halves below: MainPackageChecks/Publishes tests in
-                  # package-tests-other, and everything else in package-tests-other-b.
+                  # two disjoint halves below: MainPackageChecks tests in
+                  # package-tests-other, and everything else (including MainPackagePublishes)
+                  # in package-tests-other-b. Publishes was moved off the saturated other lane
+                  # (151.6s summed in run 52911848018 TRX) to balance against other-b.
                   case "$LANE" in
                     package-tests-msbuild)
                       pkg_filter="FullyQualifiedName~WorkerMsBuildIntegrationTests"
@@ -316,10 +318,10 @@ jobs:
                       pkg_filter="FullyQualifiedName~PackageLayoutSmokeTests&FullyQualifiedName!~PackageLayoutSmokeTests.MainPackageChecks&FullyQualifiedName!~PackageLayoutSmokeTests.MainPackagePublishes"
                       ;;
                     package-tests-other)
-                      pkg_filter="FullyQualifiedName~PackageLayoutSmokeTests.MainPackageChecks|FullyQualifiedName~PackageLayoutSmokeTests.MainPackagePublishes"
+                      pkg_filter="FullyQualifiedName~PackageLayoutSmokeTests.MainPackageChecks"
                       ;;
                     package-tests-other-b)
-                      pkg_filter="FullyQualifiedName!~WorkerMsBuildIntegrationTests&FullyQualifiedName!~PackageLayoutSmokeTests"
+                      pkg_filter="FullyQualifiedName!~WorkerMsBuildIntegrationTests&(FullyQualifiedName!~PackageLayoutSmokeTests|FullyQualifiedName~PackageLayoutSmokeTests.MainPackagePublishes)"
                       ;;
                   esac
                   SHARPPROOF_PACKAGE_SOURCE="$pkg_dir" \
