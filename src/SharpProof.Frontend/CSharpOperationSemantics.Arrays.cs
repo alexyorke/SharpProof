@@ -270,12 +270,16 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsStringCharsIndexer(IPropertySymbol property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
+        return IsStringCharsShape(property) && property.Parameters[0].RefKind == RefKind.None;
+    }
+
+    private static bool IsStringCharsShape(IPropertySymbol property)
+    {
         return property is
         {
             IsIndexer: true, IsStatic: false, MetadataName: "Chars", Parameters.Length: 1,
             Type.SpecialType: SpecialType.System_Char, ContainingType.SpecialType: SpecialType.System_String
-        } &&
-            property.Parameters[0] is { Type.SpecialType: SpecialType.System_Int32, RefKind: RefKind.None };
+        } && property.Parameters[0].Type.SpecialType == SpecialType.System_Int32;
     }
 
     internal static bool IsLastStringIndex(IImplicitIndexerReferenceOperation indexer)
@@ -294,12 +298,7 @@ internal static partial class CSharpOperationSemantics
                 ContainingType.SpecialType: SpecialType.System_String,
                 Type.SpecialType: SpecialType.System_Int32
             } &&
-            indexer.IndexerSymbol is IPropertySymbol
-            {
-                IsStatic: false, IsIndexer: true, MetadataName: "Chars", Parameters.Length: 1,
-                ContainingType.SpecialType: SpecialType.System_String,
-                Type.SpecialType: SpecialType.System_Char
-            } chars && chars.Parameters[0].Type.SpecialType == SpecialType.System_Int32;
+            indexer.IndexerSymbol is IPropertySymbol chars && IsStringCharsShape(chars);
     }
 
     internal static bool IsModeledElementAccess(IArrayElementReferenceOperation access)
@@ -307,9 +306,33 @@ internal static partial class CSharpOperationSemantics
         access = RepositoryParameterGuard.NotNull(access, nameof(access));
         return access.ArrayReference.Type is IArrayTypeSymbol array && array.Rank == access.Indices.Length &&
             (IsValueDomainOrDynamic(array.ElementType) ||
-                IsNestedVector(array) || IsMixedArrayType(array)) && access.Indices.All(index =>
-                index.Type?.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int16 or SpecialType.System_SByte or
-                    SpecialType.System_Byte or SpecialType.System_UInt16 or SpecialType.System_Char or SpecialType.System_UInt32);
+                IsNestedVector(array) || IsMixedArrayType(array)) && access.Indices.All(static index => IsModeledIndexType(index.Type));
+    }
+
+    internal static bool IsModeledVectorElementAccess(IArrayElementReferenceOperation access)
+    {
+        access = RepositoryParameterGuard.NotNull(access, nameof(access));
+        return access.ArrayReference.Type is IArrayTypeSymbol { IsSZArray: true } && IsModeledElementAccess(access);
+    }
+
+    // Framework ref arguments additionally admit wide indices over value-domain
+    // or nested-vector elements; modeled access (narrow indices, dynamic or
+    // mixed elements) is included unchanged.
+    internal static bool IsFrameworkElementAccess(IArrayElementReferenceOperation access)
+    {
+        access = RepositoryParameterGuard.NotNull(access, nameof(access));
+        return IsModeledElementAccess(access) ||
+            access.ArrayReference.Type is IArrayTypeSymbol array && array.Rank == access.Indices.Length &&
+            (IsValueDomain(array.ElementType) || IsNestedVector(array)) &&
+            access.Indices.All(static index => IsModeledIndexType(index.Type) ||
+                index.Type?.SpecialType is SpecialType.System_Int64 or SpecialType.System_UInt64 or
+                    SpecialType.System_IntPtr or SpecialType.System_UIntPtr);
+    }
+
+    private static bool IsModeledIndexType(ITypeSymbol? type)
+    {
+        return type?.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int16 or SpecialType.System_SByte or
+            SpecialType.System_Byte or SpecialType.System_UInt16 or SpecialType.System_Char or SpecialType.System_UInt32;
     }
 
     internal static bool ArrayStoreNeedsCompatibility(ITypeSymbol element)
