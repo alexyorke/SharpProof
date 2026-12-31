@@ -196,6 +196,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
             ISimpleAssignmentOperation { IsRef: false, Target: IFlowCaptureReferenceOperation target } captured when
                 _context.CapturedProperty(target) is { } element && IsAdmittedSpanElement(element) =>
                 SpanElementWrite(captured, element.Property.GetMethod!, captured.Value, block, depth),
+            ICompoundAssignmentOperation { Target: IFlowCaptureReferenceOperation target } capturedCompound when
+                _context.CapturedProperty(target) is { } element && IsAdmittedSpanElement(element) =>
+                SpanElementUpdate(capturedCompound, element.Property.GetMethod!,
+                    new(_factory.Variable(_context.Capture(target.Id, element.Type)), block, FrontendSubsetClassification.Exact), depth),
+            ICompoundAssignmentOperation { Target: IFlowCaptureReferenceOperation target } capturedCurrent when
+                _context.CapturedProperty(target) is { } element && IsAdmittedSpanEnumeratorCurrent(element) &&
+                    element.Property.GetMethod!.ReturnsByRef =>
+                SpanElementUpdate(capturedCurrent, element.Property.GetMethod!,
+                    new(_factory.Variable(_context.Capture(target.Id, element.Type)), block, FrontendSubsetClassification.Exact), depth),
             IIncrementOrDecrementOperation { Target: IPropertyReferenceOperation element } increment when
                 IsAdmittedSpanElement(element) => SpanElementUpdate(increment, element.Property.GetMethod!, LowerSpanElement(element, block, depth), depth),
             IIncrementOrDecrementOperation { Target: IPropertyReferenceOperation element } increment when
