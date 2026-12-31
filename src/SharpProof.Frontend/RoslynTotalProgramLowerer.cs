@@ -2131,7 +2131,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             MetadataCallee = _preserveSourceCall == null ? PrepareMetadataCallee : null,
             HasNoPreconditions = (method, caller) => _calls?.HasNoPreconditions(caller, method) == true,
             MetadataPreconditions = RecordMetadataCallPreconditions,
-            OutArgumentStorage = ReferenceArguments,
+            OutArgumentStorage = OwnedReferenceArguments,
             ReceiverAfterArguments = ReceiverAfterArguments,
             ApproximateElementReads = _calls?.ApproximateElementReads == true,
             PinElementReads = _calls?.PinElementReads == true,
@@ -2157,6 +2157,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 Return(block, structural, ImpossibleResult(source), unreachable: true);
                 continue;
             }
+            var initializedBefore = _expressions.InitializedAtEntry;
             foreach (var operation in source.Operations)
             {
                 block = Statement(operation, block);
@@ -2217,6 +2218,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             {
                 _builder.Goto(block, site, _blocks[branch!.Destination!]);
             }
+            // Only this arm ran the initializer; the other arm and the join did not.
+            if (source == _conditionalArm)
+            { _expressions.InitializedAtEntry = initializedBefore; }
         }
         if (graph.OriginalOperation.Language == LanguageNames.VisualBasic)
         {

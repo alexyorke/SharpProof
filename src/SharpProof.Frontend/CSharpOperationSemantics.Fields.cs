@@ -57,21 +57,9 @@ internal static partial class CSharpOperationSemantics
 
     // Only the well-known System.Runtime.InteropServices.StructLayoutAttribute (dotnet/runtime
     // StructLayoutAttribute.cs; Roslyn WellKnownType.System_Runtime_InteropServices_StructLayoutAttribute)
-    // carries layout; same-named nested or other-namespace types do not. Same identity as in ObjectStorage.
-    private static bool IsStructLayoutAttribute(INamedTypeSymbol type)
-    {
-        return type is
-        {
-            MetadataName: "StructLayoutAttribute", ContainingType: null,
-            ContainingNamespace:
-            {
-                Name: "InteropServices", ContainingNamespace:
-                {
-                    Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
-                }
-            }
-        };
-    }
+    // carries layout; same-named nested or other-namespace types do not. ObjectStorage uses the same check.
+    private static bool IsStructLayoutAttribute(AttributeData attribute)
+    { return MetadataTypeName.Matches(attribute.AttributeClass, "System.Runtime.InteropServices.StructLayoutAttribute"); }
 
     // ContainingSymbol walk: Roslyn honors a StructLayoutAttribute nested in an InteropServices-named
     // type (ExplicitLayoutFieldAdmissionTests emitted-PE audit), so this walk must not be unified with
@@ -159,6 +147,18 @@ internal static partial class CSharpOperationSemantics
             s_modeledStructs.GetValue(named, static asked => new(IsModeledStruct(asked, 0))).Value;
     }
 
+    // A field read through an opaque member does not need the containing
+    // struct modeled whole: the receiver passes through opaquely and only
+    // the named field is projected (independent storage is checked per
+    // field by callers). Superset of IsModeledStruct. Ref-like structs
+    // stay excluded (no object cast); metadata structs keep the framework
+    // guards.
+    internal static bool IsReadableStructStorage(ITypeSymbol? type)
+    {
+        return type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false } named &&
+            !named.DeclaringSyntaxReferences.IsEmpty;
+    }
+
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<INamedTypeSymbol, System.Runtime.CompilerServices.StrongBox<bool>>
         s_modeledStructs = new();
 
@@ -172,8 +172,7 @@ internal static partial class CSharpOperationSemantics
                 TypeKind: TypeKind.Struct, IsRefLikeType: false, IsGenericType: false, SpecialType: SpecialType.None
             } named ||
             named.DeclaringSyntaxReferences.IsEmpty || named.ContainingType is { IsGenericType: true } ||
-            named.GetAttributes().Any(static attribute => attribute.AttributeClass is { } attributeClass &&
-                IsStructLayoutAttribute(attributeClass)))
+            named.GetAttributes().Any(IsStructLayoutAttribute))
         { return false; }
         if (!named.IsReadOnly && named.DeclaringSyntaxReferences.Any(static reference =>
             reference.GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax { ParameterList: null }))
@@ -256,7 +255,7 @@ internal static partial class CSharpOperationSemantics
         return HasIndependentFieldStorage(field) && !field.IsVolatile && !field.HasConstantValue &&
             (IsValueDomain(field.Type) || IsNestedVectorField(field) || field.IsStatic && IsNestedVector(field.Type)) &&
             (field.IsStatic ? HasNoStaticConstructors(field)
-                : field.ContainingType.IsReferenceType || IsModeledStruct(field.ContainingType));
+                : field.ContainingType.IsReferenceType || IsReadableStructStorage(field.ContainingType));
     }
 
     internal static bool IsStaticFieldReadAfterInitialization(IFieldSymbol field)
@@ -346,7 +345,7 @@ internal static partial class CSharpOperationSemantics
         return !property.IsIndexer && !property.IsVirtual && !property.IsOverride && !property.IsAbstract;
     }
 
-    // GetterField additionally admits a modeled-struct instance.
+    // GetterField additionally admits a readable source-struct instance.
     private static bool IsStaticOrReferenceTypeProperty(IPropertySymbol property)
     { return property.IsStatic || property.ContainingType.IsReferenceType; }
 
@@ -377,7 +376,7 @@ internal static partial class CSharpOperationSemantics
         admits ??= IsSupportedFieldRead;
         if ((nonVirtual ? property.IsIndexer || property.IsAbstract : !IsPlainProperty(property)) ||
             property.GetMethod is not { } getter || HasSynchronizedEntry(getter) ||
-            !IsStaticOrReferenceTypeProperty(property) && !IsModeledStruct(property.ContainingType))
+            !IsStaticOrReferenceTypeProperty(property) && !IsReadableStructStorage(property.ContainingType))
         { return null; }
         return ReturnedField(property, getter, BackingField(property), admits);
     }
@@ -473,15 +472,20 @@ internal static partial class CSharpOperationSemantics
 
     // Source ValueTuple copies must reproduce the runtime contract (dotnet/runtime
     // System/ValueTuple.cs: Item1..Item7, Rest, in order) to stand in for System.ValueTuple`N.
-    private static bool IsValueTupleName(INamedTypeSymbol type)
-    { return type.Name == "ValueTuple"; }
+    private static bool IsValueTupleShape(INamedTypeSymbol type)
+    {
+        return type is
+        {
+            Name: "ValueTuple", ContainingType: null,
+            ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
+        };
+    }
 
     private static bool IsSourceTupleCopy(INamedTypeSymbol type)
     {
-        if (!IsValueTupleName(type) || type is not
+        if (!IsValueTupleShape(type) || type is not
             {
                 TypeKind: TypeKind.Struct, IsRecord: false, IsRefLikeType: false,
-                ContainingType: null, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true },
                 DeclaringSyntaxReferences.Length: 1, StaticConstructors.IsEmpty: true
             } || HasSynchronizedValueTypeMember(type))
         { return false; }
@@ -527,9 +531,9 @@ internal static partial class CSharpOperationSemantics
             elementTypes = [.. named.TupleElements.Select(static element => element.Type)];
             return true;
         }
-        // Name selects ValueTuple among framework structs (e.g. Guid) of arity < 8; framework
+        // The shape selects System.ValueTuple among framework structs (e.g. Guid) of arity < 8; framework
         // identity was pinned above. Metadata name per dotnet/runtime System/ValueTuple.cs.
-        if (!IsValueTupleName(named) || named.Arity < 2 || !IsFrameworkTupleConstruction(named))
+        if (!IsValueTupleShape(named) || named.Arity < 2 || !IsFrameworkTupleConstruction(named))
         { return false; }
         var builder = ImmutableArray.CreateBuilder<ITypeSymbol>();
         var current = named;
@@ -545,7 +549,7 @@ internal static partial class CSharpOperationSemantics
                 return elementTypes.Length >= 2;
             }
             builder.AddRange(current.TypeArguments.Take(7));
-            if (current.TypeArguments[7] is not INamedTypeSymbol rest || !IsValueTupleName(rest))
+            if (current.TypeArguments[7] is not INamedTypeSymbol rest || !IsValueTupleShape(rest))
             { return false; }
             current = rest;
         }

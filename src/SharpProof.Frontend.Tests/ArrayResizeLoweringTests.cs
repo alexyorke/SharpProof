@@ -240,10 +240,8 @@ public sealed class ArrayResizeLoweringTests
         );
     }
 
-    [TestCase("void Target(int[] a) { System.Array.Resize(ref a, 1); }")]
     [TestCase("void Target() { System.Array.Resize(ref Values, 1); } [System.ThreadStatic] static int[] Values;")]
     [TestCase("void Target() { System.Array.Resize(ref Values, 1); } static volatile int[] Values;")]
-    [TestCase("void Target(B b) { System.Array.Resize(ref b.Values, 1); } public struct B { public int[] Values; }")]
     [TestCase("void Target(B b) { System.Array.Resize(ref b.Values, 1); } public class B { public volatile int[] Values; }")]
     [TestCase(
         "void Target(B b) { System.Array.Resize(ref __refvalue(__makeref(b), B).Values, 1); } public class B { public int[] Values; }"
@@ -253,8 +251,6 @@ public sealed class ArrayResizeLoweringTests
     )]
     [TestCase("void Target() { var a = new int[1]; ref var alias = ref a; System.Array.Resize(ref alias, 2); }")]
     [TestCase("void Target() { int[][] a = null; System.Array.Resize(ref a, 1); }")]
-    [TestCase("void Target() { decimal[] a = null; System.Array.Resize(ref a, 1); }")]
-    [TestCase("void Target() { int?[] a = null; System.Array.Resize(ref a, 1); }")]
     [TestCase("void Target() { int[] a = null; System.Array.Resize(ref a, 1); System.Func<int> f = () => a.Length; }")]
     [TestCase("void Target(int n) { int[] a = null; System.Array.Resize(ref a, __refvalue(__makeref(n), int)); }")]
     public void UnsupportedStorageElementsAndSizesKeepTheirRefusal(string member)
@@ -264,5 +260,25 @@ public sealed class ArrayResizeLoweringTests
         using var subject = TypedProgramSubject.Create(member);
 
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [TestCase("void Target(int[] a) { System.Array.Resize(ref a, 1); }")]
+    [TestCase("void Target(B b) { System.Array.Resize(ref b.Values, 1); } public struct B { public int[] Values; }")]
+    [TestCase("void Target() { decimal[] a = null; System.Array.Resize(ref a, 1); }")]
+    [TestCase("void Target() { int?[] a = null; System.Array.Resize(ref a, 1); }")]
+    public void UnmodeledResizesRunAsUnknownCalls(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var called = lowered
+            .Program.Blocks.SelectMany(static block => block.Instructions)
+            .SkipWhile(static instruction => instruction is not IrCallInstruction)
+            .ToArray();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, called[0].Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(called.OfType<IrWriteInstruction>().Count(static write => write.Region == IrWriteRegion.Local), Is.EqualTo(1));
     }
 }

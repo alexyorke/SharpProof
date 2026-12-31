@@ -449,9 +449,10 @@ public sealed partial class BlockerCensusTests
         "public class Buffer<T> { private static T[] data; public static void M(int n) { System.Array.Resize(ref data, n * 2); } }",
         "(lowers exactly)"
     )]
+    [TestCase("public static void M(int[] data) { System.Array.Resize(ref data, 1); }", "(lowers exactly)")]
     [TestCase(
-        "public static void M(int[] data) { System.Array.Resize(ref data, 1); }",
-        "UnsupportedOperationKind: call System.Array static ref/out generic"
+        "public static int M(int n) { return System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref n, 1).Length; }",
+        "UnsupportedOperationKind: call System.Runtime.InteropServices.MemoryMarshal static ref/out generic"
     )]
     [TestCase("public static bool M(string s, byte[] data, int i) => byte.TryParse(s, out data[i]);", "(lowers exactly)")]
     [TestCase(
@@ -1775,19 +1776,19 @@ public sealed partial class BlockerCensusTests
     }
 
     [TestCase(
-        "public class K { public static readonly int Seed = System.Environment.ProcessorCount; static int Leaf(ref int x, ref int y) { x = 1; return y; } public static int M(int a) { return Leaf(ref a, ref a); } }",
+        "public static class Shared { public static volatile int Flag; } public class K { public static readonly int Seed = System.Environment.ProcessorCount; static int Leaf(ref int x, ref int y) { x = 1; return y; } public static int M(int a) { return Leaf(ref a, ref Shared.Flag); } }",
         "UnsupportedOperationKind: call source class static ref/out [same-type]"
     )]
     [TestCase(
-        "public class Outer { public static readonly int Seed = System.Environment.ProcessorCount; public static int Leaf(ref int x, ref int y) { x = 1; return y; } public class Inner { public static int M(int a) { return Leaf(ref a, ref a); } } }",
+        "public static class Shared { public static volatile int Flag; } public class Outer { public static readonly int Seed = System.Environment.ProcessorCount; public static int Leaf(ref int x, ref int y) { x = 1; return y; } public class Inner { public static int M(int a) { return Leaf(ref a, ref Shared.Flag); } } }",
         "UnsupportedOperationKind: call source class static ref/out [type-initializer] [same-type]"
     )]
     [TestCase(
-        "public class Outer { public static readonly int Seed = System.Environment.ProcessorCount; public class Inner { public static int Leaf(ref int x, ref int y) { x = 1; return y; } public static int M(int a) { return Leaf(ref a, ref a); } } }",
+        "public static class Shared { public static volatile int Flag; } public class Outer { public static readonly int Seed = System.Environment.ProcessorCount; public class Inner { public static int Leaf(ref int x, ref int y) { x = 1; return y; } public static int M(int a) { return Leaf(ref a, ref Shared.Flag); } } }",
         "UnsupportedOperationKind: call source class static ref/out [same-type]"
     )]
     [TestCase(
-        "public class Outer { public static readonly int Seed = System.Environment.ProcessorCount; public class Inner { public static int Leaf(ref int x, ref int y) { x = 1; return y; } } public static int M(int a) { return Inner.Leaf(ref a, ref a); } }",
+        "public static class Shared { public static volatile int Flag; } public class Outer { public static readonly int Seed = System.Environment.ProcessorCount; public class Inner { public static int Leaf(ref int x, ref int y) { x = 1; return y; } } public static int M(int a) { return Inner.Leaf(ref a, ref Shared.Flag); } }",
         "UnsupportedOperationKind: call source class static ref/out [type-initializer]"
     )]
     public void ATypeInitializerIsNamedOnlyWhereTheVerifierChecksIt(string source, string label)
@@ -2897,8 +2898,14 @@ public sealed partial class BlockerCensusTests
     [TestCase("return 1 + D.Seed;", true)]
     [TestCase("System.Console.WriteLine(); return D.Seed;", true)]
     [TestCase("System.Console.WriteLine(); System.Console.WriteLine(); return D.Seed;", true)]
-    [TestCase("if (System.Environment.UserInteractive) return D.Seed; return 0;", false)]
-    public void ImplicitInitializerCanRunBeforeAnUnconditionalFieldRead(string body, bool admitted)
+    // The initializer may run before the observation, and must have run by the
+    // read in the arm. The path that skips the read does not require it.
+    [TestCase("if (System.Environment.UserInteractive) return D.Seed; return 0;", true)]
+    [TestCase("if (System.Environment.UserInteractive) return 0; return D.Seed;", true)]
+    // Reads on both paths would each have to complete the one planned initialization.
+    [TestCase("if (System.Environment.UserInteractive) return D.Seed; return D.Seed + 1;", false)]
+    [TestCase("int x = System.Environment.UserInteractive ? D.Seed : 0; return x + D.Seed;", false)]
+    public void ImplicitInitializerCanRunBeforeAFieldReadAfterAnObservation(string body, bool admitted)
     {
         var (compilation, declaration) = Compile(
             "public static class D { public static int Seed = System.Environment.ProcessorCount; } public class C { public static int M() { "
