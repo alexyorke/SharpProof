@@ -49,15 +49,20 @@ internal static partial class AnonymousFunctionCreation
             // the same tracked cell; invalidation at callback boundaries
             // covers it, unlike an opaque framework ref/out target.
             if (target.Parent is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out })
-            { return IsDirectRefHelperCall(target, body, compilation, captured); }
+            { return IsDirectRefHelperCall(target, body, compilation, (cell, type) => IsTrackedRefCell(cell, type, captured)); }
             return target.Parent is not IArgumentOperation && IsDirectLambdaWrite(target, body);
         }
         return !CSharpOperationSemantics.IsScalar(type) && type.SpecialType != SpecialType.System_String &&
             IsDirectLambdaWrite(use, body);
     }
 
+    // Shared admission for a synchronous source helper taking closure cells
+    // by ref/out: distinct, directly named cells only; each caller supplies
+    // its cell-admission rule (tracked lambda captures, or the forgettable
+    // references of the owner scan) and, where it spends a shared budget,
+    // a per-argument spend check.
     private static bool IsDirectRefHelperCall(IOperation target, IOperation body, Compilation compilation,
-        HashSet<ISymbol> captured)
+        Func<ISymbol, ITypeSymbol?, bool> admitsCell, Func<bool>? spend = null)
     {
         if (!IsDirectRefHelperInvocation(target, body, compilation, out var call))
         { return false; }
@@ -65,13 +70,15 @@ internal static partial class AnonymousFunctionCreation
         var cells = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         foreach (var input in call.Arguments)
         {
+            if (spend != null && !spend())
+            { return false; }
             if (input.Parameter?.RefKind == RefKind.None)
             { continue; }
             if (input.Parameter?.RefKind is not (RefKind.Ref or RefKind.Out) ||
                 input.Value is not (ILocalReferenceOperation { Local.RefKind: RefKind.None } or
                     IParameterReferenceOperation { Parameter.RefKind: RefKind.None }) ||
                 ReferencedStorage(input.Value) is not { } cell || !cells.Add(cell) ||
-                !IsTrackedRefCell(cell, input.Value.Type, captured))
+                !admitsCell(cell, input.Value.Type))
             { return false; }
         }
         return true;
