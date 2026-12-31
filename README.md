@@ -66,7 +66,7 @@ docker run --rm -v "$(pwd):/workspace" sharpproof-ci bash -euo pipefail -c '
 - `src/` — Shipping packages, analyzers, MSBuild tasks, worker, host, SMT backend, CLI tool, and their NUnit test projects.
 - `tests/` — Shared test infrastructure (`tests/Shared/`), golden suites, corpus/gate tooling (`SharpProof.Gates`), and differential fuzzing (`SharpProof.Fuzz`).
 - `eng/` — Z3 package sources and build scripts (`eng/z3-package/`), platform test scripts (`eng/platform-tests/`) and NuGet payload compression/optimization scripts (`eng/scripts/`).
-- `.github/workflows/ci.yml` — 9-lane containerized CI (`core-tests`, `core-rest-tests`, `worker-tests`, `worker-tests-b`, `gates-tests`, `fuzz-and-gates-tests`, `package-tests-msbuild`, `package-tests-layout`, `package-tests-other`).
+- `.github/workflows/ci.yml` — 10-lane containerized CI (`core-tests`, `core-rest-tests`, `worker-tests`, `worker-tests-b`, `gates-tests`, `fuzz-and-gates-tests`, `package-tests-msbuild`, `package-tests-layout`, `package-tests-other`, `package-tests-other-b`).
 - `.github/workflows/release.yml` — 11-RID Z3 cross-compilation, full multi-architecture NuGet + `.snupkg` packing, and package integration verification.
 - `.github/workflows/nightly-platforms.yml` — Every night, and on demand: proves a contract with the packed packages and runs the test projects on ARM64 Linux, Alpine, Windows, and macOS. Tests that cannot pass on a platform are listed in `eng/platform-tests/known-failures.txt`.
 
