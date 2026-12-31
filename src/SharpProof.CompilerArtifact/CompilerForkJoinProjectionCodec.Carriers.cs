@@ -80,7 +80,7 @@ internal static partial class CompilerForkJoinProjectionCodec
         if (shapes.ValueKind == JsonValueKind.Null)
         {
             var reason = Text(unknown);
-            Require(!string.IsNullOrWhiteSpace(reason) && reason.Length <= 512, "Carrier Unknown reason is too long.");
+            Require(IsBoundedText(reason, 512), "Carrier Unknown reason is too long.");
             return new(null, reason);
         }
         Properties(shapes, ["root", "module", "compiler", "callbacks", "frames", "state", "boundary", "activations", "bodies", "faultBodies"]);
@@ -88,7 +88,7 @@ internal static partial class CompilerForkJoinProjectionCodec
         var module = Text(shapes.GetProperty("module"));
         Require(WorkerProtocolJson.IsSha256(module), "Carrier module hash is invalid.");
         var compiler = Text(shapes.GetProperty("compiler"));
-        Require(!string.IsNullOrWhiteSpace(compiler) && compiler.Length <= 512, "Carrier compiler identity is too long.");
+        Require(IsBoundedText(compiler, 512), "Carrier compiler identity is too long.");
         var callbacks = Integer(shapes.GetProperty("callbacks"));
         Require(callbacks >= children && callbacks <= 64, "Carrier callback count is invalid.");
         var encodedFrames = shapes.GetProperty("frames");
@@ -161,7 +161,7 @@ internal static partial class CompilerForkJoinProjectionCodec
         if (encoded.ValueKind == JsonValueKind.Null)
         {
             var reason = Text(unknown);
-            Require(!string.IsNullOrWhiteSpace(reason) && reason.Length <= 512, "Source body Unknown reason is invalid.");
+            Require(IsBoundedText(reason, 512), "Source body Unknown reason is invalid.");
             return new(null, reason);
         }
         Properties(encoded, ["root", "module", "methods"]);
@@ -232,7 +232,7 @@ internal static partial class CompilerForkJoinProjectionCodec
         if (encoded.ValueKind == JsonValueKind.Null)
         {
             var reason = Text(unknown);
-            Require(!string.IsNullOrWhiteSpace(reason) && reason.Length <= 512, "Callback Unknown reason is invalid.");
+            Require(IsBoundedText(reason, 512), "Callback Unknown reason is invalid.");
             return new(null, reason);
         }
         Properties(encoded, ["root", "module", "forwarders"]);
@@ -300,7 +300,7 @@ internal static partial class CompilerForkJoinProjectionCodec
         if (encoded.ValueKind == JsonValueKind.Null)
         {
             var reason = Text(unknown);
-            Require(!string.IsNullOrWhiteSpace(reason) && reason.Length <= 512, "Boundary Unknown reason is invalid.");
+            Require(IsBoundedText(reason, 512), "Boundary Unknown reason is invalid.");
             return new(null, reason);
         }
         Properties(encoded, ["root", "module", "state", "method", "offset", "length"]);
@@ -319,7 +319,7 @@ internal static partial class CompilerForkJoinProjectionCodec
         cancellation.ThrowIfCancellationRequested();
         Properties(value, ["name", "value", "fields"]);
         var name = Text(value.GetProperty("name"));
-        Require(!string.IsNullOrWhiteSpace(name) && name.Length <= 4096, "Carrier metadata identity is too long.");
+        Require(IsBoundedText(name, 4096), "Carrier metadata identity is too long.");
         var kind = value.GetProperty("value");
         Require(kind.ValueKind is JsonValueKind.True or JsonValueKind.False, "Carrier type kind is invalid.");
         var encodedFields = value.GetProperty("fields");

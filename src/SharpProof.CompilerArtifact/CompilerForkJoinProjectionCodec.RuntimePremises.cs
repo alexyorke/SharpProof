@@ -63,7 +63,7 @@ internal static partial class CompilerForkJoinProjectionCodec
         if (encoded.ValueKind == JsonValueKind.Null)
         {
             var reason = Text(unknown);
-            Require(!string.IsNullOrWhiteSpace(reason) && reason.Length <= 512 && !reason.Any(char.IsControl), "Runtime premise Unknown is invalid.");
+            Require(IsBoundedText(reason, 512) && !reason.Any(char.IsControl), "Runtime premise Unknown is invalid.");
             return new(null, reason);
         }
         Properties(encoded, ["root", "module", "compiler", "framework", "profile", "deployment", "evidence", "quantities"]);
@@ -96,8 +96,8 @@ internal static partial class CompilerForkJoinProjectionCodec
         return projection.Carriers?.Shapes is { } shapes && inventory.RootCallableId == projection.RootCallableId &&
             inventory.RootCallableId == shapes.RootCallableId && inventory.ModuleSha256 == shapes.ModuleSha256 &&
             inventory.CompilerIdentity == shapes.CompilerIdentity && inventory.FrameworkAssemblyIdentity == projection.FrameworkAssemblyIdentity &&
-            WorkerProtocolJson.IsSha256(inventory.ModuleSha256) && !string.IsNullOrWhiteSpace(inventory.CompilerIdentity) &&
-            inventory.CompilerIdentity.Length <= 512 && inventory.Declarations is { } declarations &&
+            WorkerProtocolJson.IsSha256(inventory.ModuleSha256) && IsBoundedText(inventory.CompilerIdentity, 512) &&
+            inventory.Declarations is { } declarations &&
             declarations.RootCallableId == inventory.RootCallableId && ResourceTaskRuntimePremiseIdentity.Validate(declarations) is null;
     }
 }
