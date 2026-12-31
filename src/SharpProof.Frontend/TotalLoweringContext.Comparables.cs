@@ -52,7 +52,7 @@ internal sealed partial class TotalLoweringContext
         { return Factory.Variable(Variable(parameter.Parameter)); }
         if (receiver is ILocalReferenceOperation { Local.RefKind: RefKind.None } local)
         { return Factory.Variable(Variable(local.Local)); }
-        if (receiver is IFlowCaptureReferenceOperation capture && _managedValueCaptureLocations != null && _managedValueCaptureLocations.TryGetValue(capture.Id, out var captured))
+        if (receiver is IFlowCaptureReferenceOperation capture && TryGetStoredValue(_managedValueCaptureLocations, capture.Id, out var captured))
         { return captured; }
         return _managedValueLocations != null && _managedValueLocations.TryGetValue(receiver, out var location) ? location : null;
     }
