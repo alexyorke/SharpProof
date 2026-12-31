@@ -931,10 +931,10 @@ public sealed class AsyncLoweringTests
         Assert.That(calls.Count(static name => name == "await"), Is.EqualTo(1));
     }
 
-    [TestCase("", true)]
-    [TestCase("items = null;", false)]
-    [TestCase("Reset(ref items);", false)]
-    public void AwaitedLocalCallsPermitOnlyStableCapturedLocalBindings(string assignment, bool admitted)
+    [TestCase("")]
+    [TestCase("items = null;")]
+    [TestCase("Reset(ref items);")]
+    public void AwaitedLocalCallsMayReassignCapturedLocals(string assignment)
     {
         using var subject = TypedProgramSubject.Create(
             "async System.Threading.Tasks.Task<string> Target(string[] source) { var items = source; return await Read(); "
@@ -947,15 +947,16 @@ public sealed class AsyncLoweringTests
         );
 
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
-        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(OpaqueMembers(subject, lowering), Does.Contain("await"));
     }
 
-    [TestCase("offset++;", "", true)]
-    [TestCase("Advance(ref offset);", "", true)]
-    [TestCase("", "offset++;", false)]
-    [TestCase("", "index++;", false)]
-    [TestCase("", "Advance(ref index);", false)]
-    public void AwaitedLocalCallsDistinguishCallerUpdatesFromNestedWrites(string before, string inside, bool admitted)
+    [TestCase("offset++;", "")]
+    [TestCase("Advance(ref offset);", "")]
+    [TestCase("", "offset++;")]
+    [TestCase("", "index++;")]
+    [TestCase("", "Advance(ref index);")]
+    public void AwaitedLocalCallsAdmitCallerUpdatesAndNestedWrites(string before, string inside)
     {
         using var subject = TypedProgramSubject.Create(
             "async System.Threading.Tasks.Task<int> Target(int offset) { " + before
@@ -968,16 +969,13 @@ public sealed class AsyncLoweringTests
         );
 
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
-        Assert.That(lowering.IsExact, Is.EqualTo(admitted), lowering.Classification.Abstention.ToString());
-        if (admitted)
-        {
-            Assert.That(OpaqueMembers(subject, lowering).Any(name => name.Contains("Read", StringComparison.Ordinal)), Is.True);
-        }
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(OpaqueMembers(subject, lowering).Any(name => name.Contains("Read", StringComparison.Ordinal)), Is.True);
     }
 
     [TestCase("items = null;")]
     [TestCase("Reset();")]
-    public void AwaitedLocalCallsDeclineReassignedCaptures(string assignment)
+    public void AwaitedLocalCallsMayReassignCapturedParameters(string assignment)
     {
         using var subject = TypedProgramSubject.Create(
             "async System.Threading.Tasks.Task<string> Target(string[] items) { return await Read(); "
@@ -988,7 +986,9 @@ public sealed class AsyncLoweringTests
             admitsAsync: true,
             admitsUnknownCalls: true
         );
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(OpaqueMembers(subject, lowering), Does.Contain("await"));
     }
 
     [TestCase("ValueTask", "", true)]

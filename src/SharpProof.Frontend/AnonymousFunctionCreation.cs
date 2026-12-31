@@ -750,25 +750,20 @@ internal static partial class AnonymousFunctionCreation
             SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, owner.OriginalDefinition);
     }
 
-    internal static bool HasStableNestedCaptures(IOperation body, ImmutableArray<ISymbol> captures, Func<bool> spend,
-        CancellationToken cancellationToken)
+    internal static HashSet<ISymbol>? NestedWrites(IOperation body, Func<bool> spend, CancellationToken cancellationToken)
     {
         body = RepositoryParameterGuard.NotNull(body, nameof(body));
         spend = RepositoryParameterGuard.NotNull(spend, nameof(spend));
-        RepositoryParameterGuard.RequireInitialized(captures.IsDefault, nameof(captures), "Array must be initialized.");
-        var watched = new HashSet<ISymbol>(captures, SymbolEqualityComparer.Default);
+        var written = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         foreach (var operation in body.Descendants())
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!spend())
-            { return false; }
-            var variable = ReferencedStorage(operation);
-            // Owner updates execute in the caller's graph. Only a nested callable can
-            // overwrite a shared binding after it escapes the directly awaited call.
-            if (variable != null && watched.Contains(variable) && WithinFunction(operation, body) && MayChange(operation, 0))
-            { return false; }
+            { return null; }
+            if (ReferencedStorage(operation) is { } variable && WithinFunction(operation, body) && MayChange(operation, 0))
+            { written.Add(variable); }
         }
-        return true;
+        return written;
     }
 
     internal static bool MayChange(IOperation use, int depth)

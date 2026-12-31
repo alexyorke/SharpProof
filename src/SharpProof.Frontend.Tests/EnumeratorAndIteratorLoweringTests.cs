@@ -273,7 +273,7 @@ public sealed class EnumeratorAndIteratorLoweringTests
 
     [TestCase("int Read() { xs = null; return 1; } yield return Read();")]
     [TestCase("Func<int> read = () => { xs = null; return 1; }; yield return read();")]
-    public void LocalIteratorWithADeferredWriteToAnEnclosingCellStaysUnsupported(string body)
+    public void LocalIteratorMayDeferAWriteToAnEnclosingCell(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
 
@@ -282,7 +282,7 @@ public sealed class EnumeratorAndIteratorLoweringTests
             + body + " } } }"
         );
 
-        Assert.That(result.IsExact, Is.False);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
     }
 
     [Test]
