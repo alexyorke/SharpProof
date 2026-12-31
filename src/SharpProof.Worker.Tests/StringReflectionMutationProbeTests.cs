@@ -6,7 +6,7 @@ using NUnit.Framework;
 
 namespace SharpProof.Worker.Test;
 
-[TestFixture]
+[TestFixture, NonParallelizable]
 public sealed class StringReflectionMutationProbeTests
 {
     [Test]
