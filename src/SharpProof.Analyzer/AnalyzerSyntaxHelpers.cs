@@ -54,7 +54,32 @@ internal static class AnalyzerSyntaxHelpers
 
         var reference = method.DeclaringSyntaxReferences.FirstOrDefault();
         return reference == null
-            ? method.Locations.FirstOrDefault() ?? Location.None
+            ? FirstLocationOrNone(method.Locations)
             : GetCallableDeclarationLocation(reference.GetSyntax(cancellationToken));
+    }
+
+    internal static Location FirstLocationOrNone(ImmutableArray<Location> locations)
+    {
+        return locations.IsDefaultOrEmpty ? Location.None : locations[0];
+    }
+
+    internal static Location GetAttributeLocation(
+        AttributeData attribute, Location fallback, CancellationToken cancellationToken)
+    {
+        return attribute.ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation() ?? fallback;
+    }
+
+    internal static Location GetAttributeLocation(
+        AttributeData attribute, ISymbol symbol, CancellationToken cancellationToken)
+    {
+        return attribute.ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation() ??
+            symbol.Locations.FirstOrDefault(static candidate => candidate.IsInSource) ??
+            Location.None;
+    }
+
+    internal static Location GetAttributeLocation(AttributeData attribute, Location fallback)
+    {
+        var reference = attribute.ApplicationSyntaxReference;
+        return reference?.SyntaxTree.GetLocation(reference.Span) ?? fallback;
     }
 }

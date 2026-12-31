@@ -27,13 +27,11 @@ internal static class ClosedContractDiagnostics
                     continue;
                 }
 
-                var reference = attribute.ApplicationSyntaxReference;
                 reportDiagnostic(InvalidContractArgumentDiagnostics.Create(
                     validation.AttributeName,
                     site.Type.Name,
                     validation.InvalidReason!,
-                    reference?.SyntaxTree.GetLocation(reference.Span) ??
-                    site.Fallback));
+                    AnalyzerSyntaxHelpers.GetAttributeLocation(attribute, site.Fallback)));
             }
         }
     }

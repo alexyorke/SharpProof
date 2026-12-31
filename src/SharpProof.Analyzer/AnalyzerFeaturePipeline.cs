@@ -150,7 +150,7 @@ internal static partial class AnalyzerFeaturePipeline
 
             session.RegisterSelectedSemicolonAccessor(method);
         }
-        if ((!method.IsAbstract && !method.IsExtern) || !selection.Any)
+        if (!IsAbstractOrExtern(method) || !selection.Any)
         {
             return;
         }
@@ -167,7 +167,7 @@ internal static partial class AnalyzerFeaturePipeline
             return;
         }
         var contractSource = session.ResolveContractSource(method);
-        if ((method.IsAbstract || method.IsExtern) &&
+        if (IsAbstractOrExtern(method) &&
             contractSource.UsesCompanion &&
             contractSource.Failure == ContractBindingFailure.None &&
             !contractSource.HasValidDirectClause)
@@ -297,7 +297,7 @@ internal static partial class AnalyzerFeaturePipeline
         {
             return;
         }
-        if ((method.IsAbstract || method.IsExtern) &&
+        if (IsAbstractOrExtern(method) &&
             !selection.Contracts &&
             selection.Effects)
         {
@@ -319,7 +319,7 @@ internal static partial class AnalyzerFeaturePipeline
                 context.CancellationToken);
         }
         else if (selection.Contracts && !hasInvalidContractClauses &&
-            !method.IsAbstract && !method.IsExtern &&
+            !IsAbstractOrExtern(method) &&
             context.Compilation is CSharpCompilation compilation)
         {
             var result = AdvisoryLowering.Lower(compilation, method, declaration, context.CancellationToken);
@@ -476,8 +476,7 @@ internal static partial class AnalyzerFeaturePipeline
         IMethodSymbol method,
         CancellationToken cancellationToken)
     {
-        return !method.IsAbstract &&
-            !method.IsExtern &&
+        return !IsAbstractOrExtern(method) &&
             method.MethodKind is
                 MethodKind.PropertyGet or
                 MethodKind.PropertySet or
@@ -747,11 +746,12 @@ internal static partial class AnalyzerFeaturePipeline
         string methodName,
         object reason)
     {
-        report(Diagnostic.Create(
-            GeneratedDiagnosticDescriptors.SelectedAnalysisIncompleteRule,
-            location,
-            methodName,
-            reason));
+        report(AnalyzerDiagnosticCatalog.CreateSelectedAnalysisIncomplete(location, methodName, reason));
+    }
+
+    private static bool IsAbstractOrExtern(IMethodSymbol method)
+    {
+        return method.IsAbstract || method.IsExtern;
     }
 
     private static bool MayContainContractIntrinsicToken(SyntaxNode node)

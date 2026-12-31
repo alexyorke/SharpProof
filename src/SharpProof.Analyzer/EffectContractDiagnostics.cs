@@ -9,7 +9,7 @@ internal static class EffectContractDiagnostics
         session = ArgumentNullGuard.NotNull(session, nameof(session));
         reportDiagnostic = ArgumentNullGuard.NotNull(reportDiagnostic, nameof(reportDiagnostic));
         var attributes = ContractSelectionInventory.GetCallableAttributes(method).ToImmutableArray();
-        var location = method.Locations.FirstOrDefault() ?? Location.None;
+        var location = AnalyzerSyntaxHelpers.FirstLocationOrNone(method.Locations);
         _ = DecodeCapabilities(
             Select(attributes, session.Attributes.AllowedCapabilities), location, session, reportDiagnostic);
         _ = DecodeAllowedExceptions(
@@ -66,7 +66,7 @@ internal static class EffectContractDiagnostics
                     evaluation.DiagnosticArguments.ToArray()));
             }
 
-            if (evaluation.Outcome != EffectEvaluationOutcome.Proven)
+            if (IsUnproven(evaluation))
             {
                 allProven = false;
             }
@@ -103,44 +103,44 @@ internal static class EffectContractDiagnostics
         _ = DecodeAllowedExceptions(Select(attributes, session.Attributes.AllowedExceptions), session.Compilation, location, session,
             reportDiagnostic);
         var evaluations = Declare(method, location, session, cancellationToken);
-        if (evaluations.All(evaluation => evaluation.Outcome == EffectEvaluationOutcome.Proven) ||
+        if (evaluations.All(static evaluation => !IsUnproven(evaluation)) ||
             session.Compilation is not CSharpCompilation compilation ||
             method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(cancellationToken) is not { } declaration)
         { return evaluations; }
         if (method is { IsAbstract: true } or { IsExtern: true })
         {
-            return [.. evaluations.Select(evaluation => evaluation.Outcome != EffectEvaluationOutcome.Proven &&
+            return [.. evaluations.Select(evaluation => IsUnproven(evaluation) &&
                 evaluation.Certainty == EffectEvaluationCertainty.TrustedCompleteBoundary
                 ? Report(evaluation, method.Name, "its trusted effect contract does not establish it") : evaluation)];
         }
         var analysis = AdvisoryEffectSites.Analyze(compilation, method, declaration, cancellationToken);
         if (analysis.Gap != null)
         {
-            reportDiagnostic(Diagnostic.Create(GeneratedDiagnosticDescriptors.SelectedAnalysisIncompleteRule, location,
-                method.Name, "Advisory:" + analysis.Gap));
+            reportDiagnostic(AnalyzerDiagnosticCatalog.CreateSelectedAnalysisIncomplete(
+                location, method.Name, "Advisory:" + analysis.Gap));
             abstained = true;
             return evaluations;
         }
         ImmutableArray<EffectClaimEvaluation> reported = [.. evaluations.Select(evaluation =>
-            evaluation.Outcome != EffectEvaluationOutcome.Proven &&
+            IsUnproven(evaluation) &&
             AdvisoryEffectClaims.FindViolation(evaluation.Kind, evaluation.Constraint, analysis.Sites, compilation) is { } violation
                 ? Report(evaluation, SiteText(violation.Site.Location), violation.Detail) : evaluation)];
-        var unexplained = reported.Where(static evaluation => evaluation.Outcome != EffectEvaluationOutcome.Proven &&
-            evaluation.Diagnostic == null && RequiresCompleteEntryEffects(evaluation.Kind)).ToImmutableArray();
+        var unexplained = reported.Where(static evaluation => IsUnexplained(evaluation) &&
+            RequiresCompleteEntryEffects(evaluation.Kind)).ToImmutableArray();
         if (!unexplained.IsEmpty &&
             EntryEffectGap(compilation, method, analysis, unexplained.All(static evaluation => IgnoresAllocation(evaluation.Kind)),
                 cancellationToken) is { } entryGap)
         {
-            reportDiagnostic(Diagnostic.Create(GeneratedDiagnosticDescriptors.SelectedAnalysisIncompleteRule, location,
-                method.Name, "Advisory:EntryInitialization:" + entryGap));
+            reportDiagnostic(AnalyzerDiagnosticCatalog.CreateSelectedAnalysisIncomplete(
+                location, method.Name, "Advisory:EntryInitialization:" + entryGap));
         }
         else if (method is { IsAsync: true, MethodKind: MethodKind.AnonymousFunction } &&
-            reported.Any(static evaluation => evaluation.Outcome != EffectEvaluationOutcome.Proven && evaluation.Diagnostic == null &&
+            reported.Any(static evaluation => IsUnexplained(evaluation) &&
                 evaluation.Kind is EffectEvaluationContractKind.DoesNotThrow or EffectEvaluationContractKind.AllowedExceptions or EffectEvaluationContractKind.EffectContract) &&
             analysis.Sites.Any(static site => site.Kind == AdvisoryEffectSiteKind.Call && (site.Effects & IrOpaqueCallEffects.Throws) != 0))
         {
-            reportDiagnostic(Diagnostic.Create(GeneratedDiagnosticDescriptors.SelectedAnalysisIncompleteRule, location,
-                method.Name, "Advisory:AsyncExceptionEffects"));
+            reportDiagnostic(AnalyzerDiagnosticCatalog.CreateSelectedAnalysisIncomplete(
+                location, method.Name, "Advisory:AsyncExceptionEffects"));
         }
         return reported;
 
@@ -228,7 +228,8 @@ internal static class EffectContractDiagnostics
         if (session.TryMarkAttributeValidated(attribute))
         {
             reportDiagnostic(InvalidContractArgumentDiagnostics.Create(
-                contract, "<invalid>", reason, GetLocation(attribute, fallbackLocation)));
+                contract, "<invalid>", reason,
+                AnalyzerSyntaxHelpers.GetAttributeLocation(attribute, fallbackLocation)));
         }
     }
 
@@ -253,10 +254,14 @@ internal static class EffectContractDiagnostics
         return CompilerExceptionTypeIdentity.Encode(type);
     }
 
-    private static Location GetLocation(AttributeData attribute, Location fallback)
+    private static bool IsUnproven(EffectClaimEvaluation evaluation)
     {
-        return attribute.ApplicationSyntaxReference?.SyntaxTree.GetLocation(
-            attribute.ApplicationSyntaxReference.Span) ?? fallback;
+        return evaluation.Outcome != EffectEvaluationOutcome.Proven;
+    }
+
+    private static bool IsUnexplained(EffectClaimEvaluation evaluation)
+    {
+        return IsUnproven(evaluation) && evaluation.Diagnostic == null;
     }
 
     private static ImmutableArray<AttributeData> Select(
