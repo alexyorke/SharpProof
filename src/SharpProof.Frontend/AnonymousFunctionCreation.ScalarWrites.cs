@@ -4,10 +4,16 @@ namespace SharpProof.Frontend;
 
 internal static partial class AnonymousFunctionCreation
 {
+    // Storage cells in these formulations are locals or parameters only;
+    // the cast preserves the historical formulations exactly.
+    private static ITypeSymbol StorageType(ISymbol symbol)
+    {
+        return symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type;
+    }
+
     private static bool IsScalarLambdaWrite(IOperation use, ISymbol variable, IOperation body)
     {
-        return CSharpOperationSemantics.IsScalar(variable is ILocalSymbol local ? local.Type : ((IParameterSymbol)variable).Type) &&
-            IsDirectLambdaWrite(use, body);
+        return CSharpOperationSemantics.IsScalar(StorageType(variable)) && IsDirectLambdaWrite(use, body);
     }
 
     private enum LambdaCaptureWriteVerdict { Scalar, Forgettable, Unread }
@@ -25,7 +31,7 @@ internal static partial class AnonymousFunctionCreation
     private static LambdaCaptureWriteVerdict ClassifyLambdaCaptureWrite(IOperation use, ISymbol variable,
         IOperation body, Compilation compilation, HashSet<ISymbol> captured)
     {
-        var type = variable is ILocalSymbol local ? local.Type : ((IParameterSymbol)variable).Type;
+        var type = StorageType(variable);
         // A constrained interface call can mutate a value-type instantiation
         // in place. Track the actual closure cell across callback boundaries.
         if (type is ITypeParameterSymbol { AllowsRefLikeType: false } &&
@@ -34,9 +40,9 @@ internal static partial class AnonymousFunctionCreation
                 TargetMethod: { MethodKind: MethodKind.Ordinary, IsStatic: false, RefKind: RefKind.None,
                     ContainingType.TypeKind: TypeKind.Interface } constrainedMethod
             } invocation && ReferenceEquals(invocation.Instance, use) &&
-            !constrainedMethod.ReturnType.IsRefLikeType && constrainedMethod.ReturnType is not ITypeParameterSymbol { AllowsRefLikeType: true } &&
-            constrainedMethod.Parameters.All(static parameter => parameter.RefKind == RefKind.None && !parameter.Type.IsRefLikeType &&
-                parameter.Type is not ITypeParameterSymbol { AllowsRefLikeType: true }))
+            !TotalSourceCallSession.MayBeRefLike(constrainedMethod.ReturnType) &&
+            constrainedMethod.Parameters.All(static parameter => parameter.RefKind == RefKind.None &&
+                !TotalSourceCallSession.MayBeRefLike(parameter.Type)))
         { return IsSynchronousLambdaUse(use, body) ? LambdaCaptureWriteVerdict.Forgettable : LambdaCaptureWriteVerdict.Unread; }
         // A synchronous property read on a captured value-type receiver can
         // mutate the cell through a non-readonly getter. Forgetting the cell
