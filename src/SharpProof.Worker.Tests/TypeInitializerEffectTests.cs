@@ -418,6 +418,44 @@ internal sealed class TypeInitializerEffectTests
         Assert.That(purity.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
+    [TestCase("private static readonly object Shared = Make(); private static object Make() => Counter.Count++;")]
+    [TestCase("private static readonly object Shared = Make(); private static object Make() => Counter.Count = 1;")]
+    [TestCase("private static readonly object Shared = Make(Counter.Count++); private static object Make(int count) => new object();")]
+    [TestCase("private static readonly object Shared = Outer(); private static object Outer() => Make(Counter.Count = 1); private static object Make(int count) => count;")]
+    [TestCase("private static readonly object Shared = Make(); private static object Make() => new Counter();")]
+    public async Task ASourceFactoryThatWritesAStaticIsNeverProvenPure(string members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+
+        var unrelated = await VerifyAsync(members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync);
+        var reader = await VerifyAsync(
+            members,
+            "[EnforcePure]",
+            NativeEffectSiteVerifier.VerifyPurityAsync,
+            "public static int Target(int x) { return Shared == null ? x : Counter.Count; }"
+        );
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(unrelated.Outcome, Is.Null);
+            Assert.That(reader.Outcome, Is.Not.TypeOf<ProvenOutcome>());
+        }
+    }
+
+    [TestCase("private static readonly System.Func<int, int> Maybe = null; private static readonly Step Value = Step.Create(Maybe);")]
+    [TestCase("private static readonly System.Func<int, int> Maybe = x => x; private static readonly Step Value = new Step(Maybe);")]
+    [TestCase("private static readonly Step Value = Forward(null); private static Step Forward(System.Func<int, int> run) => new Step(run);")]
+    [TestCase("private static readonly Step Value = Step.Create(true ? null : x => x);")]
+    [TestCase("private static readonly Step Value = Step.Create(Missing()); private static System.Func<int, int> Missing() => null;")]
+    public async Task AThrowingNullCheckReachedByAPossiblyNullValueIsNotProven(string members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+
+        var purity = await VerifyAsync(Factories + members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync);
+
+        Assert.That(purity.Outcome, Is.Null);
+    }
+
     private static async Task<PassiveCallableCheckResult> VerifyAsync(
         string members,
         string attribute,
