@@ -43,7 +43,12 @@ public sealed class CoalesceAssignLeadingInitializationTests
         }
         public static class Cache<T>
         {
+            public static int Direct = System.Environment.TickCount;
             public static string Label { get; } = "label";
+        }
+        public sealed class Sink
+        {
+            public void Write(string value) { System.Console.WriteLine(Cache<int>.Direct + value); }
         }
         """;
 
@@ -79,12 +84,13 @@ public sealed class CoalesceAssignLeadingInitializationTests
 
     // The assigned value runs only when the target is null, so a static
     // read there is not a leading initialization and does not admit the
-    // surrounding guarded path.
+    // surrounding guarded path: after an unbenign branch call (Sink.Write
+    // reads Cache<int> storage) the coalesce assignment stays refused.
     [Test]
     public void CoalesceAssignedStaticReadAfterUnbenignBranchStaysRefused()
     {
         using var subject = TypedProgramSubject.Create(
-            "void Target(bool flag, System.Xml.XmlWriter writer) { Guard.Check(writer); if (flag) { writer.WriteString(\"x\"); } string? local = null; local ??= Cache<string>.Label; writer.WriteString(local); }",
+            "void Target(bool flag, Sink sink) { Guard.Check(sink); if (flag) { sink.Write(\"x\"); } string? local = null; local ??= Cache<string>.Label; sink.Write(local); }",
             ExtraTypes,
             admitsUnknownCalls: true
         );
