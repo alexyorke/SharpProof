@@ -67,7 +67,7 @@ internal sealed partial class TotalLoweringContext
         }
         foreach (var id in candidates)
         {
-            if (nonAddress == null || !nonAddress.Contains(id))
+            if (!Contains(nonAddress, id))
             { (_referenceReturnCaptures ??= []).Add(id); }
         }
 
@@ -145,7 +145,7 @@ internal sealed partial class TotalLoweringContext
             var result = ImmutableArray.CreateBuilder<CaptureId>();
             foreach (var id in targets)
             {
-                if (otherwise?.Contains(id) != true && other?.Contains(id) != true)
+                if (!Contains(otherwise, id) && !Contains(other, id))
                 { result.Add(id); }
             }
             return result.ToImmutable();
@@ -278,7 +278,7 @@ internal sealed partial class TotalLoweringContext
     }
 
     internal IrTerm? PinnedOperand(IOperation operand)
-    { return _pinnedOperands != null && _pinnedOperands.Count != 0 && _pinnedOperands.TryGetValue(operand, out var value) ? value : null; }
+    { return _pinnedOperands is { Count: > 0 } && TryGetStoredValue(_pinnedOperands, operand, out var value) ? value : null; }
 
     internal IPropertyReferenceOperation? CapturedProperty(IOperation operation)
     { return CapturedStore<IPropertyReferenceOperation>(operation); }
