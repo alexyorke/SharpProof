@@ -1418,7 +1418,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         frame.AdmitsStorageInitializer = caller.AdmitsStorageInitializer ||
             (unknownInitializer &&
              method is { IsStatic: true, MethodKind: MethodKind.Ordinary } &&
-             MayRunStorageInitializer(method.ContainingType));
+             MayRunStorageInitializer(method.ContainingType)) ||
+            beforeFieldInitInstance && ReceiverIsFreshAllocation(instance, caller, method.ContainingType);
         frame.AwaitsAsync = awaited;
         frame.DetachesAsync = detached;
         frame.BindsOpaqueAsyncCall = opaqueAsync;
@@ -1605,10 +1606,84 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var type = constructor.ContainingType;
         return type is { TypeKind: TypeKind.Class, IsRecord: false, BaseType.SpecialType: SpecialType.System_Object } &&
             CanTakeLeadingInitializer(type) && HasNoExplicitStaticConstructor(type) &&
-            CSharpOperationSemantics.IsPlainConstructor(constructor, cancellationToken) &&
-            (constructor.IsImplicitlyDeclared || constructor.DeclaringSyntaxReferences.Length == 1 &&
-                !CSharpOperationSemantics.ConstructorDispatchesOnThis(constructor, _compilation, cancellationToken) &&
-                HasNoBeforeFieldInitStaticAccess(constructor, constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken)));
+            ((CSharpOperationSemantics.IsPlainConstructor(constructor, cancellationToken) &&
+                (constructor.IsImplicitlyDeclared || constructor.DeclaringSyntaxReferences.Length == 1 &&
+                    !CSharpOperationSemantics.ConstructorDispatchesOnThis(constructor, _compilation, cancellationToken) &&
+                    HasNoBeforeFieldInitStaticAccess(constructor, constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken)))) ||
+             constructor.IsImplicitlyDeclared && HasSafeInstanceInitializersForConstruction(type));
+    }
+
+    // An implicit constructor whose instance initializers never access the
+    // type's own static storage (or allocate the type itself) runs without
+    // triggering the beforefieldinit initializer, like a plain constructor.
+    private bool HasSafeInstanceInitializersForConstruction(INamedTypeSymbol type)
+    {
+        foreach (var reference in type.DeclaringSyntaxReferences)
+        {
+            if (!Spend() || !_compilation.ContainsSyntaxTree(reference.SyntaxTree) ||
+                reference.GetSyntax(cancellationToken) is not TypeDeclarationSyntax declaration)
+            { return false; }
+            var model = CompilationModelProvider.GetSemanticModel(_compilation, declaration.SyntaxTree);
+            foreach (var member in declaration.Members)
+            {
+                IEnumerable<ExpressionSyntax> clauses = member switch
+                {
+                    FieldDeclarationSyntax field when !field.Modifiers.Any(SyntaxKind.StaticKeyword) =>
+                        field.Declaration.Variables.Select(static variable => variable.Initializer?.Value).OfType<ExpressionSyntax>(),
+                    PropertyDeclarationSyntax property when !property.Modifiers.Any(SyntaxKind.StaticKeyword) =>
+                        property.Initializer != null ? [property.Initializer.Value] : [],
+                    _ => []
+                };
+                foreach (var clause in clauses)
+                {
+                    var initializer = model.GetOperation(clause, cancellationToken);
+                    if (initializer == null)
+                    { return false; }
+                    foreach (var child in initializer.DescendantsAndSelf())
+                    {
+                        if (!Spend())
+                        { return false; }
+                        if (child is IFieldReferenceOperation { Field: { IsStatic: true } ownField } &&
+                                SymbolEqualityComparer.Default.Equals(ownField.ContainingType?.OriginalDefinition, type.OriginalDefinition) ||
+                            child is IPropertyReferenceOperation { Property: { IsStatic: true } ownProperty } &&
+                                SymbolEqualityComparer.Default.Equals(ownProperty.ContainingType?.OriginalDefinition, type.OriginalDefinition) ||
+                            child is IInvocationOperation { TargetMethod: { IsStatic: true } ownCall } &&
+                                SymbolEqualityComparer.Default.Equals(ownCall.ContainingType?.OriginalDefinition, type.OriginalDefinition) ||
+                            child is IObjectCreationOperation { Type: { } ownCreation } &&
+                                SymbolEqualityComparer.Default.Equals(ownCreation.OriginalDefinition, type.OriginalDefinition))
+                        { return false; }
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    // A receiver local initialized directly by allocating the method's
+    // containing type cannot have observed that type's statics yet: the
+    // allocation itself does not run a beforefieldinit initializer. Static
+    // reads in the callee are therefore the first accesses and may take the
+    // storage initializer at the read site.
+    private bool ReceiverIsFreshAllocation(IOperation? instance, TotalLoweringContext caller, INamedTypeSymbol owner)
+    {
+        if (instance is IObjectCreationOperation temporary)
+        {
+            return SymbolEqualityComparer.Default.Equals(temporary.Type?.OriginalDefinition, owner.OriginalDefinition);
+        }
+        var symbol = instance switch
+        {
+            ILocalReferenceOperation localReference => (ISymbol)localReference.Local,
+            IFlowCaptureReferenceOperation capture => caller.StorageCaptureSymbol(capture.Id),
+            _ => null
+        };
+        if (symbol is not ILocalSymbol { DeclaringSyntaxReferences.Length: 1 } local ||
+            !Spend() ||
+            local.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not VariableDeclaratorSyntax { Initializer: { } initializer } declarator ||
+            !_compilation.ContainsSyntaxTree(declarator.SyntaxTree))
+        { return false; }
+        var model = CompilationModelProvider.GetSemanticModel(_compilation, declarator.SyntaxTree);
+        return model.GetOperation(initializer.Value, cancellationToken) is IObjectCreationOperation creation &&
+            SymbolEqualityComparer.Default.Equals(creation.Type?.OriginalDefinition, owner.OriginalDefinition);
     }
 
     // Allocating the factory's own type need not touch static state. Require
