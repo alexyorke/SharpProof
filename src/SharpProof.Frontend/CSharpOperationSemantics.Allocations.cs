@@ -956,8 +956,9 @@ internal static partial class CSharpOperationSemantics
 
     private static bool IsUnboundMethodGroup(IDelegateCreationOperation creation, IMethodSymbol method)
     {
-        return !method.IsExtensionMethod || creation.Type is INamedTypeSymbol delegateType &&
-            delegateType.DelegateInvokeMethod?.Parameters.Length == method.Parameters.Length;
+        return !method.IsExtensionMethod ||
+            creation.Type is INamedTypeSymbol { DelegateInvokeMethod: { } invoke } &&
+            invoke.Parameters.Length == method.Parameters.Length;
     }
 
     internal static IOperation? ClosedExtensionReceiver(IDelegateCreationOperation creation, Compilation? compilation)
@@ -1004,21 +1005,22 @@ internal static partial class CSharpOperationSemantics
         };
     }
 
+    // The single receiver-kind gate below covers both branches; the ordinary
+    // branch needs no repeated receiver check (its former ContainingTypeInstance
+    // exemption is subsumed by that gate).
     internal static bool IsInstanceMethodGroupConversion(IDelegateCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         return IsNamedDelegateType(creation.Type) &&
             creation.Target is IMethodReferenceOperation
             {
-                Instance: { Type: { } receiverType } receiver,
+                Instance: { Type: { } receiverType },
                 Method: { } method
             } &&
             !method.IsStatic &&
             IsMethodGroupReceiverKind(receiverType) &&
             (method.MethodKind == MethodKind.DelegateInvoke && IsNamedDelegateType(receiverType) ||
-                IsOrdinaryInstanceMethod(method) && !IsDispatched(method) &&
-                    (receiver is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } ||
-                        IsMethodGroupReceiverKind(receiverType)));
+                IsOrdinaryInstanceMethod(method) && !IsDispatched(method));
     }
 
     internal static bool IsValueTypeMethodGroupConversion(IDelegateCreationOperation creation)
@@ -1047,9 +1049,13 @@ internal static partial class CSharpOperationSemantics
             IsUnboundMethodGroup(creation, method);
     }
 
-    // Roslyn reports TypeKind.Delegate only for named delegate types (every
-    // other type-symbol family reports its own kind), and null is false under
-    // both this pattern and the TypeKind spellings it replaces.
+    // Roslyn reports TypeKind.Delegate only for named delegate types: its
+    // TypeSymbolExtensions.GetDelegateType casts any type whose TypeKind is
+    // Delegate to NamedTypeSymbol, and every other symbol family (array,
+    // pointer, function pointer, dynamic, type parameter, error) reports its
+    // own kind. The INamedTypeSymbol pattern therefore matches exactly the
+    // types for which `Type?.TypeKind == TypeKind.Delegate` holds, and null
+    // is false under both spellings.
     internal static bool IsNamedDelegateType(ITypeSymbol? type)
     {
         return type is INamedTypeSymbol { TypeKind: TypeKind.Delegate };
