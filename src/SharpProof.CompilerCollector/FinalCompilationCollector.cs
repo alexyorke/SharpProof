@@ -45,8 +45,7 @@ internal static class FinalCompilationCollector
             var captureRequest = Get(options, CaptureRequestOption);
             var invocation = string.IsNullOrWhiteSpace(captureRequest)
                 ? null : System.IO.File.ReadAllText(captureRequest).Trim();
-            if (invocation != null &&
-                (!Guid.TryParseExact(invocation, "N", out var parsed) || parsed.ToString("N") != invocation))
+            if (invocation != null && !CompilerContractsExportJson.IsCanonicalGuid(invocation, "N"))
             {
                 throw new InvalidOperationException("compiler capture invocation is invalid");
             }

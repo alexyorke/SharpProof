@@ -788,7 +788,7 @@ internal sealed class CompilerTaskCarrierCollector
             type.GetAttributes().Any(static attribute => attribute.AttributeClass?.Name == "StructLayoutAttribute"))
         { return null; }
         var metadataName = MetadataName(type);
-        if (string.IsNullOrWhiteSpace(metadataName) || metadataName.Length > 4096 || metadataName.Any(static character => char.IsControl(character)))
+        if (!CompilerForkJoinProjectionCodec.IsBoundedText(metadataName, 4096) || metadataName.Any(static character => char.IsControl(character)))
         { return null; }
         var fields = ImmutableArray.CreateBuilder<ResourceStorageKind>();
         foreach (var field in type.GetMembers().OfType<IFieldSymbol>())

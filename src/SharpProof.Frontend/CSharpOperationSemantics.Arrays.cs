@@ -273,11 +273,15 @@ internal static partial class CSharpOperationSemantics
         return IsStringCharsShape(property) && property.Parameters[0].RefKind == RefKind.None;
     }
 
+    // Structural match for System.String's sole indexer: the pinned runtime
+    // type (System.Private.CoreLib) has exactly one indexer, whose metadata
+    // name is Chars, so containing type + char element + Int32 index already
+    // identify it without the metadata-name literal.
     private static bool IsStringCharsShape(IPropertySymbol property)
     {
         return property is
         {
-            IsIndexer: true, IsStatic: false, MetadataName: "Chars", Parameters.Length: 1,
+            IsIndexer: true, IsStatic: false, Parameters.Length: 1,
             Type.SpecialType: SpecialType.System_Char, ContainingType.SpecialType: SpecialType.System_String
         } && property.Parameters[0].Type.SpecialType == SpecialType.System_Int32;
     }
@@ -292,9 +296,12 @@ internal static partial class CSharpOperationSemantics
                 OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null,
                 Operand.ConstantValue: { HasValue: true, Value: 1 }
             } &&
+            // LengthSymbol is the named role Roslyn supplies for the string
+            // length (metadata name Length on System.String in
+            // System.Private.CoreLib); the shape below identifies it.
             indexer.LengthSymbol is IPropertySymbol
             {
-                IsStatic: false, MetadataName: "Length", Parameters.Length: 0,
+                IsStatic: false, Parameters.Length: 0,
                 ContainingType.SpecialType: SpecialType.System_String,
                 Type.SpecialType: SpecialType.System_Int32
             } &&
@@ -304,9 +311,19 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsModeledElementAccess(IArrayElementReferenceOperation access)
     {
         access = RepositoryParameterGuard.NotNull(access, nameof(access));
+        return IsElementAccessShape(access,
+            static array => IsValueDomainOrDynamic(array.ElementType) ||
+                IsNestedVector(array) || IsMixedArrayType(array),
+            static type => IsModeledIndexType(type));
+    }
+
+    // Shared array-element shape: the array type's rank matches the index
+    // count, and both the element and every index type are admitted.
+    private static bool IsElementAccessShape(IArrayElementReferenceOperation access,
+        Func<IArrayTypeSymbol, bool> admitsElement, Func<ITypeSymbol?, bool> admitsIndex)
+    {
         return access.ArrayReference.Type is IArrayTypeSymbol array && array.Rank == access.Indices.Length &&
-            (IsValueDomainOrDynamic(array.ElementType) ||
-                IsNestedVector(array) || IsMixedArrayType(array)) && access.Indices.All(static index => IsModeledIndexType(index.Type));
+            admitsElement(array) && access.Indices.All(index => admitsIndex(index.Type));
     }
 
     internal static bool IsModeledVectorElementAccess(IArrayElementReferenceOperation access)
@@ -322,11 +339,11 @@ internal static partial class CSharpOperationSemantics
     {
         access = RepositoryParameterGuard.NotNull(access, nameof(access));
         return IsModeledElementAccess(access) ||
-            access.ArrayReference.Type is IArrayTypeSymbol array && array.Rank == access.Indices.Length &&
-            (IsValueDomain(array.ElementType) || IsNestedVector(array)) &&
-            access.Indices.All(static index => IsModeledIndexType(index.Type) ||
-                index.Type?.SpecialType is SpecialType.System_Int64 or SpecialType.System_UInt64 or
-                    SpecialType.System_IntPtr or SpecialType.System_UIntPtr);
+            IsElementAccessShape(access,
+                static array => IsValueDomain(array.ElementType) || IsNestedVector(array),
+                static type => IsModeledIndexType(type) ||
+                    type?.SpecialType is SpecialType.System_Int64 or SpecialType.System_UInt64 or
+                        SpecialType.System_IntPtr or SpecialType.System_UIntPtr);
     }
 
     private static bool IsModeledIndexType(ITypeSymbol? type)

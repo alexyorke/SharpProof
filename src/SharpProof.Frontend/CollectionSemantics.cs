@@ -15,12 +15,8 @@ internal static partial class CSharpOperationSemantics
         if (assembly == null)
         { return false; }
         var identity = assembly.Identity;
-        foreach (var known in s_frameworkAssemblies)
-        {
-            if (identity.Name == known.Name && identity.PublicKeyToken.SequenceEqual(known.Token))
-            { return true; }
-        }
-        return identity.Name is "System.Collections.Concurrent" or "System.ObjectModel" &&
+        return MatchesFrameworkAssembly(identity, s_frameworkAssemblies) ||
+            identity.Name is "System.Collections.Concurrent" or "System.ObjectModel" &&
             identity.PublicKeyToken.SequenceEqual(MicrosoftToken);
     }
 

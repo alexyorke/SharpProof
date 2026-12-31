@@ -25,12 +25,20 @@ internal sealed partial class RoslynTotalExpressionLowerer
             CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(backing), _context.Target.ContainingAssembly, simpleAssignment: true);
         if (backing != null && !useBacking)
         { return null; }
-        var userOperator = compound?.OperatorMethod != null && !property.IsIndexer;
+        var userOperatorMethod = compound is { OperatorMethod: { } operatorMethod } && !property.IsIndexer
+            ? operatorMethod : null;
         var delegateUpdate = compound != null && !property.IsIndexer && IsDelegateUpdate(compound);
-        var appends = compound != null && CSharpOperationSemantics.IsStringAppend(compound);
+        var appends = AdmitStringAppend(operation);
         var lifted = increment != null && IsLiftedIncrement(increment);
-        if (!HasPlainArguments(target.Arguments) ||
-            !appends && !lifted && !userOperator && !delegateUpdate && (!IsLanguageOperator(increment, compound) ||
+        if (!HasPlainArguments(target.Arguments))
+        { return null; }
+        // The remaining gate is the language-scalar arm: every special
+        // branch above (string append, lifted increment, user operator,
+        // delegate update) bypasses it, and on that arm the operator must
+        // be a plain language operator producing an integer/boolean
+        // scalar. Guard order and short-circuiting are unchanged from the
+        // combined condition this replaces.
+        if (!appends && !lifted && userOperatorMethod == null && !delegateUpdate && (!IsLanguageOperator(increment, compound) ||
                 !CSharpOperationSemantics.IsScalar(property.Type) ||
                 _factory.GetTypeInfo(_context.Type(property.Type)).Kind is not (IrTypeKind.Integer or IrTypeKind.Boolean)))
         { return null; }
@@ -52,8 +60,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { return Approximate(operation, read.Continuation, read.Classification.Abstention); }
             var old = Pin(target, read.Value, read.Continuation);
             TotalBodyValue next;
-            if (increment is { IsLifted: true })
-            { next = LiftedMemberIncrement(increment, old, read.Continuation); }
+            // The gate vars above are the single source for branch selection:
+            // the gate only lets a lifted increment through when `lifted`
+            // holds, and only lets an indexer user-operator compound through
+            // when it does not hold, so dispatch need not re-derive either.
+            if (lifted)
+            { next = LiftedMemberIncrement(increment!, old, read.Continuation); }
             else if (increment != null)
             {
                 var rule = IncrementRule(increment, old, read.Continuation);
@@ -61,18 +73,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
             }
             else if (appends)
             { next = AppendString(compound!, old, read.Continuation, depth); }
-            else if (compound!.OperatorMethod is { } method)
+            else if (userOperatorMethod is { } method)
             {
                 // The getter ran before the RHS. Give the operator that value
                 // even if the RHS replaces the receiver or writes the property.
-                _context.PinOperand(compound.Target, old);
+                var compoundUpdate = compound!;
+                _context.PinOperand(compoundUpdate.Target, old);
                 try
                 {
-                    next = UserCompound(compound, method, read.Continuation, depth) ??
+                    next = UserCompound(compoundUpdate, method, read.Continuation, depth) ??
                         Approximate(operation, read.Continuation, FrontendAbstention.UnsupportedMutation);
                 }
                 finally
-                { _context.ReleaseOperand(compound.Target); }
+                { _context.ReleaseOperand(compoundUpdate.Target); }
             }
             else
             {
@@ -98,7 +111,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
             {
                 // A modeled collection getter needs the matching state update. The
                 // receiver, arguments and computed value are already pinned.
-                stored = (compound != null || increment != null) && property.IsIndexer
+                // Reaching here, the operation is an increment or a compound
+                // assignment: the access above was derived from one's target
+                // (or its capture), so no null re-check is needed.
+                stored = property.IsIndexer
                     ? DictionaryBody(operation, next.Continuation, depth, target) ??
                         ListBody(operation, next.Continuation, depth, target)
                     : null;
@@ -190,10 +206,22 @@ internal sealed partial class RoslynTotalExpressionLowerer
             ? OpaqueCall(store, setter, target.Instance, target.Arguments, block, depth, assigned) : null;
     }
 
+    // Pinned Roslyn 4.14 (Directory.Packages.props RoslynVersion): the
+    // unary operation behind increments exposes IsLifted/OperatorMethod
+    // but no In/OutConversion properties -- those exist only on the
+    // binary operation behind compounds -- so the conversion conjuncts
+    // below are API-driven, not an accidental asymmetry. The shared
+    // unlifted/no-user-operator core is single-sourced in IsPlainOperator;
+    // evaluation order (lifted, operator method, then conversions) is
+    // unchanged.
     private static bool IsLanguageOperator(IIncrementOrDecrementOperation? increment, ICompoundAssignmentOperation? compound)
     {
         return increment != null
-            ? increment is { IsLifted: false, OperatorMethod: null }
-            : compound is { IsLifted: false, OperatorMethod: null, InConversion.IsUserDefined: false, OutConversion.IsUserDefined: false };
+            ? IsPlainOperator(increment.IsLifted, increment.OperatorMethod)
+            : compound is { } assignment && IsPlainOperator(assignment.IsLifted, assignment.OperatorMethod) &&
+                !assignment.InConversion.IsUserDefined && !assignment.OutConversion.IsUserDefined;
     }
+
+    private static bool IsPlainOperator(bool isLifted, IMethodSymbol? operatorMethod)
+    { return !isLifted && operatorMethod == null; }
 }

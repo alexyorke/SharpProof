@@ -22,6 +22,10 @@ internal sealed partial class ResourceBoundsAnalysis
         {
             return new(ResourceExpression.Literal(value));
         }
+        internal static Bound NonNegativeNumber(BigInteger value)
+        {
+            return Number(BigInteger.Max(0, value));
+        }
         internal static Bound Parameter(IParameterSymbol parameter, ResourceInputKind kind)
         {
             parameter = ArgumentNullGuard.NotNull(parameter, nameof(parameter));
@@ -63,6 +67,11 @@ internal sealed partial class ResourceBoundsAnalysis
             Program = ArgumentNullGuard.NotNull(program, nameof(program));
         }
         internal static readonly Cost Zero = new(Bound.Zero, Bound.Zero, Bound.Zero, ResourceProgram.Zero);
+        internal static Cost ProgramOnly(ResourceProgram program)
+        {
+            program = ArgumentNullGuard.NotNull(program, nameof(program));
+            return new(Bound.Zero, Bound.Zero, Bound.Zero, program);
+        }
         internal Cost Add(Cost other)
         {
             other = ArgumentNullGuard.NotNull(other, nameof(other));
@@ -105,6 +114,7 @@ internal sealed partial class ResourceBoundsAnalysis
     private readonly Compilation? _compilation;
     private string? _unknown;
     private readonly Dictionary<IMethodSymbol, RootParameterClosurePlan> _rootClosures = new(SymbolEqualityComparer.Default);
+    private const int MaximumDepth = 128;
     private int _remaining = 4096;
 
     private ResourceBoundsAnalysis(Compilation? compilation, CancellationToken cancellation)
@@ -128,7 +138,7 @@ internal sealed partial class ResourceBoundsAnalysis
         {
             return new(null, "MissingBody");
         }
-        if (!method.ContainingType.StaticConstructors.IsEmpty)
+        if (HasStaticConstructors(method.ContainingType))
         {
             return new(null, "EntryTypeInitializationUnknown");
         }
@@ -149,7 +159,7 @@ internal sealed partial class ResourceBoundsAnalysis
         try
         {
             var cost = analysis.CallableBody(method, body, 0);
-            if (cost.LoopIterations.Text.Length + cost.Arrays.Text.Length + cost.Elements.Text.Length > 16384)
+            if (ExceedsTextBudget(cost))
             { analysis._unknown ??= "AnalysisBudgetExceeded"; }
             return analysis._unknown is { } reason ? new(null, reason) : new(cost, null)
             {
@@ -182,6 +192,38 @@ internal sealed partial class ResourceBoundsAnalysis
         return Primitive(type) || type.IsReferenceType;
     }
 
+    private static bool IsCounterInteger(SpecialType type)
+    {
+        return type is SpecialType.System_Int32 or SpecialType.System_Int64;
+    }
+
+    private static int CounterIntegerWidth(SpecialType type)
+    {
+        return type == SpecialType.System_Int32 ? 32 : 64;
+    }
+
+    private static BigInteger CounterIntegerMaximum(SpecialType type)
+    {
+        return type == SpecialType.System_Int32 ? new BigInteger(int.MaxValue) : new BigInteger(long.MaxValue);
+    }
+
+    private static bool HasStaticConstructors(INamedTypeSymbol type)
+    {
+        type = ArgumentNullGuard.NotNull(type, nameof(type));
+        return !type.StaticConstructors.IsEmpty;
+    }
+
+    private bool BudgetExhausted(int depth)
+    {
+        return --_remaining < 0 || depth > MaximumDepth;
+    }
+
+    private static bool ExceedsTextBudget(Cost cost)
+    {
+        cost = ArgumentNullGuard.NotNull(cost, nameof(cost));
+        return cost.LoopIterations.Text.Length + cost.Arrays.Text.Length + cost.Elements.Text.Length > ResourceExpression.MaximumTextLength;
+    }
+
     private Cost Unknown(string reason)
     {
         reason = ArgumentNullGuard.NotNull(reason, nameof(reason));
@@ -195,7 +237,7 @@ internal sealed partial class ResourceBoundsAnalysis
         _cancellation.ThrowIfCancellationRequested();
         if (_unknown is not null)
         { return Cost.Zero; }
-        if (--_remaining < 0 || depth > 128)
+        if (BudgetExhausted(depth))
         { return Unknown("AnalysisBudgetExceeded"); }
         Cost result;
         switch (operation)
@@ -210,15 +252,14 @@ internal sealed partial class ResourceBoundsAnalysis
                 result = Sequence(declaration.Declarators, depth);
                 break;
             case IVariableDeclaratorOperation variable:
-                _localProgress.Remove(variable.Symbol);
-                _localInitialConstants.Remove(variable.Symbol);
-                if (variable.Symbol.Type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64 &&
+                ForgetLocalProgress(variable.Symbol);
+                if (IsCounterInteger(variable.Symbol.Type.SpecialType) &&
                     variable.Initializer is { } progressInitializer)
                 {
                     var constant = IntegerConstant(progressInitializer.Value);
                     if (constant is { } exact)
                     { _localInitialConstants[variable.Symbol] = exact; }
-                    var progress = constant is { } integer ? Bound.Number(BigInteger.Max(0, integer)) : Size(progressInitializer.Value, charged: true);
+                    var progress = constant is { } integer ? Bound.NonNegativeNumber(integer) : Size(progressInitializer.Value, charged: true);
                     if (progress is not null)
                     { _localProgress[variable.Symbol] = progress; }
                 }
@@ -254,7 +295,7 @@ internal sealed partial class ResourceBoundsAnalysis
                         conditional.WhenFalse is { } alternative ? Visit(alternative, depth + 1) : Cost.Zero));
                 break;
             case IAnonymousFunctionOperation anonymous when _rootClosures.Values.Any(closure => SymbolEqualityComparer.Default.Equals(closure.Lambda, anonymous.Symbol)):
-                result = new(Bound.Zero, Bound.Zero, Bound.Zero, ResourceProgram.Managed(ResourceAllocationShape.Delegate()));
+                result = Cost.ProgramOnly(ResourceProgram.Managed(ResourceAllocationShape.Delegate()));
                 break;
             case IDelegateCreationOperation delegateCreation:
                 result = DelegateCreation(delegateCreation, depth);
@@ -301,7 +342,7 @@ internal sealed partial class ResourceBoundsAnalysis
                 result = Visit(unary.Operand, depth + 1);
                 break;
             case IConversionOperation boxing when CSharpOperationSemantics.IsScalarBoxing(boxing):
-                result = Visit(boxing.Operand, depth + 1).Add(new(Bound.Zero, Bound.Zero, Bound.Zero,
+                result = Visit(boxing.Operand, depth + 1).Add(Cost.ProgramOnly(
                     ResourceProgram.Managed(ResourceAllocationShape.Box(Storage(boxing.Operand.Type!)))));
                 break;
             case IConversionOperation conversion when !conversion.Conversion.IsUserDefined &&
@@ -329,7 +370,7 @@ internal sealed partial class ResourceBoundsAnalysis
                 result = Unknown("UnsupportedOperation:" + operation.Kind);
                 break;
         }
-        return result.LoopIterations.Text.Length + result.Arrays.Text.Length + result.Elements.Text.Length > 16384
+        return ExceedsTextBudget(result)
             ? Unknown("AnalysisBudgetExceeded") : result;
     }
 
@@ -342,10 +383,17 @@ internal sealed partial class ResourceBoundsAnalysis
             result = result.Add(Visit(operation, depth + 1));
             if (_unknown is not null)
             { break; }
-            if (result.LoopIterations.Text.Length + result.Arrays.Text.Length + result.Elements.Text.Length > 16384)
+            if (ExceedsTextBudget(result))
             { return Unknown("AnalysisBudgetExceeded"); }
         }
         return result;
+    }
+
+    private void ForgetLocalProgress(ILocalSymbol local)
+    {
+        local = ArgumentNullGuard.NotNull(local, nameof(local));
+        _localProgress.Remove(local);
+        _localInitialConstants.Remove(local);
     }
 
     private bool Writable(IOperation target)
@@ -353,8 +401,7 @@ internal sealed partial class ResourceBoundsAnalysis
         target = ArgumentNullGuard.NotNull(target, nameof(target));
         if (target is ILocalReferenceOperation written)
         {
-            _localProgress.Remove(written.Local);
-            _localInitialConstants.Remove(written.Local);
+            ForgetLocalProgress(written.Local);
         }
         return target switch
         {
@@ -383,17 +430,15 @@ internal sealed partial class ResourceBoundsAnalysis
         operation = ArgumentNullGuard.NotNull(operation, nameof(operation));
         return operation switch
         {
-            ILiteralOperation { ConstantValue: { HasValue: true, Value: int value } } => Bound.Number(Math.Max(0, value)),
-            ILiteralOperation { ConstantValue: { HasValue: true, Value: long value } } => Bound.Number(Math.Max(0, value)),
+            ILiteralOperation { ConstantValue: { HasValue: true, Value: int value } } => Bound.NonNegativeNumber(value),
+            ILiteralOperation { ConstantValue: { HasValue: true, Value: long value } } => Bound.NonNegativeNumber(value),
             IUnaryOperation
             {
                 OperatorKind: UnaryOperatorKind.Minus, OperatorMethod: null,
                 Operand: ILiteralOperation, ConstantValue: { HasValue: true, Value: int value }
-            } => Bound.Number(Math.Max(0, value)),
+            } => Bound.NonNegativeNumber(value),
             IParameterReferenceOperation parameter when _scalarArguments.TryGetValue(parameter.Parameter, out var argument) => argument,
-            IParameterReferenceOperation parameter when parameter.Parameter.Type.SpecialType == SpecialType.System_Int32 =>
-                Bound.Parameter(parameter.Parameter, ResourceInputKind.NonNegativeScalar),
-            IParameterReferenceOperation parameter when parameter.Parameter.Type.SpecialType == SpecialType.System_Int64 =>
+            IParameterReferenceOperation parameter when IsCounterInteger(parameter.Parameter.Type.SpecialType) =>
                 Bound.Parameter(parameter.Parameter, ResourceInputKind.NonNegativeScalar),
             IPropertyReferenceOperation property when IsArrayLength(property) => ArraySize(property.Instance!, charged),
             IPropertyReferenceOperation property when IsStringLength(property) => StringSize(property.Instance!, charged),

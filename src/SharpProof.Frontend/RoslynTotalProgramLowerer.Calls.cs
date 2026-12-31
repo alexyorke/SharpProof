@@ -502,8 +502,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             (type.TypeKind == TypeKind.Struct || type.TypeKind == TypeKind.Class && HasNoUncheckedBeforeFieldInitBase(type)) &&
             !_calls.HasNoTypeInitialization(type) &&
             (_calls.MayRunUnknownInitializer(type,
-                leadingConstruction: (creation == _expressions.LeadingInitialization ||
-                    IsLeadingStaticAccessOf(creation, type)) && !IsWithinCallerTypeInitialization(type)) ||
+                leadingConstruction: HasLeadingStaticAccessIn(creation, includeDeferred: false, owner: type,
+                    includeLeadingSelf: true, firstObservedOnly: true) && !IsWithinCallerTypeInitialization(type)) ||
              CanInitializeTemporaryStruct(creation));
     }
 
@@ -511,8 +511,9 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         return creation.Parent is IInvocationOperation call &&
             TotalSourceCallSession.IsTemporaryStructReceiver(call.TargetMethod, creation) &&
-            (creation == _expressions.LeadingInitialization ||
-                SymbolEqualityComparer.Default.Equals(_guardedTemporaryStructOwner, call.TargetMethod.ContainingType)) &&
+            HasLeadingStaticAccessIn(creation, includeDeferred: false, owner: call.TargetMethod.ContainingType,
+                includeLeadingSelf: true, scanDescendants: false, includeAlternativeOwner: true,
+                alternativeOwner: _guardedTemporaryStructOwner) &&
             !IsWithinCallerTypeInitialization(call.TargetMethod.ContainingType) &&
             _calls?.MayRunLeadingCallInitializer(call.TargetMethod.ContainingType) == true;
     }
@@ -984,8 +985,18 @@ internal sealed partial class RoslynTotalProgramLowerer
         for (var current = type; ;)
         {
             SpendRegion();
-            if (levels.Count >= 16 || _calls == null || !_calls.HasNoTypeInitialization(current) ||
-                current.InstanceConstructors.FirstOrDefault(static candidate => candidate.IsImplicitlyDeclared && candidate.Parameters.IsEmpty) is not { } implicitConstructor ||
+            var implicitConstructor = current.InstanceConstructors.FirstOrDefault(static candidate => candidate.IsImplicitlyDeclared && candidate.Parameters.IsEmpty);
+            var hasNoTypeInitialization = _calls != null && _calls.HasNoTypeInitialization(current);
+            // A level whose statics need an (unchecked) initializer still
+            // admits the chain when its implicit constructor can run without
+            // static access; the allocation alone triggers no initializer.
+            // Only for allocation chains: a chained implicit base call keeps
+            // its opaque boundary at the caller.
+            var uncheckedLevel = allocate != null && !hasNoTypeInitialization && _calls != null && implicitConstructor != null &&
+                _calls.CanConstructWithoutStaticAccess(implicitConstructor) &&
+                _calls.MarkUncheckedBeforeFieldInit(current);
+            if (levels.Count >= 16 || _calls == null || implicitConstructor == null ||
+                !hasNoTypeInitialization && !uncheckedLevel ||
                 !TryConstructionInitializers(implicitConstructor, out var initializers, allowMetadataBase: allowMetadataBase) ||
                 !CSharpOperationSemantics.TryImplicitBaseConstructor(current, _cancellationToken, out var next, allowMetadataBase: allowMetadataBase))
             { return null; }
@@ -1089,8 +1100,42 @@ internal sealed partial class RoslynTotalProgramLowerer
         return HasLeadingStaticAccessIn(value, includeDeferred: false, owner);
     }
 
-    private bool HasLeadingStaticAccessIn(IOperation value, bool includeDeferred, INamedTypeSymbol? owner)
+    // Allocation gates also use the leading-self, first-observed, and
+    // alternative-owner modes: a leading allocation itself, or an owner whose
+    // initializer was taken on a guarded path, needs no descendant scan.
+    private bool HasLeadingStaticAccessIn(IOperation value, bool includeDeferred, INamedTypeSymbol? owner,
+        bool includeLeadingSelf = false, bool firstObservedOnly = false, bool scanDescendants = true,
+        bool includeAlternativeOwner = false, INamedTypeSymbol? alternativeOwner = null)
     {
+        if (includeLeadingSelf && value == _expressions.LeadingInitialization)
+        { return true; }
+        if (includeAlternativeOwner &&
+            (alternativeOwner == null ? owner == null : owner != null &&
+                SymbolEqualityComparer.Default.Equals(alternativeOwner, owner)))
+        { return true; }
+        if (firstObservedOnly)
+        {
+            // The first observed input alone decides: its leading candidate's
+            // static owner, compared by original definition, is the type whose
+            // initializer the evaluation runs first.
+            if (owner == null)
+            { return false; }
+            var observed = FirstObservedInput(value);
+            if (observed == null || LeadingInitialization(observed) is not { } candidate ||
+                !_expressions.IsLeadingInitialization(candidate))
+            { return false; }
+            var accessOwner = candidate switch
+            {
+                IFieldReferenceOperation { Field: { IsStatic: true } field } => field.ContainingType,
+                IPropertyReferenceOperation { Property: { IsStatic: true } property } => property.ContainingType,
+                IInvocationOperation { Instance: null, TargetMethod: { IsStatic: true } target } => target.ContainingType,
+                _ => null
+            };
+            return accessOwner != null &&
+                SymbolEqualityComparer.Default.Equals(accessOwner.OriginalDefinition, owner.OriginalDefinition);
+        }
+        if (!scanDescendants)
+        { return false; }
         foreach (var operation in value.DescendantsAndSelf())
         {
             SpendRegion();
@@ -1633,24 +1678,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         return invocation is IInvocationOperation { IsVirtual: false } call &&
             method is { IsStatic: false, ContainingType: { TypeKind: TypeKind.Class } owner } &&
             _calls?.MayRunLeadingCallInitializer(owner) == true &&
-            IsLeadingStaticAccessOf(call, owner);
-    }
-
-    private bool IsLeadingStaticAccessOf(IOperation operation, INamedTypeSymbol owner)
-    {
-        var observed = FirstObservedInput(operation);
-        if (observed == null || LeadingInitialization(observed) is not { } candidate ||
-            !_expressions.IsLeadingInitialization(candidate))
-        { return false; }
-        var accessOwner = candidate switch
-        {
-            IFieldReferenceOperation { Field: { IsStatic: true } field } => field.ContainingType,
-            IPropertyReferenceOperation { Property: { IsStatic: true } property } => property.ContainingType,
-            IInvocationOperation { Instance: null, TargetMethod: { IsStatic: true } target } => target.ContainingType,
-            _ => null
-        };
-        return accessOwner != null &&
-            SymbolEqualityComparer.Default.Equals(accessOwner.OriginalDefinition, owner.OriginalDefinition);
+            HasLeadingStaticAccessIn(call, includeDeferred: false, owner: owner, firstObservedOnly: true);
     }
 
     private TotalBodyValue? BindSourceMember(IOperation invocation, IMethodSymbol method, IOperation? instance,
@@ -1847,8 +1875,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                     (usedUnknownInitializer = _calls.MayRunUnknownInitializer(method.ContainingType,
                         anonymousCall: references == null && readOnly == null && IsAnonymousInitializerCall(invocation, method)) ||
                         invocation is not IObjectCreationOperation && !OutsideProtectedRegions() &&
-                        method is { IsStatic: true, IsExtern: false, MethodKind: MethodKind.Ordinary } &&
-                        _calls.MayRunStorageInitializer(method.ContainingType) ||
+                        _calls.MayAdmitStorageInitializerCall(method) ||
                         opaqueConstructor && invocation is IObjectCreationOperation creation && MayConstructWithUnknownInitializer(creation, method) ||
                         leadingBeforeFieldInitCall || laterStraightlineBeforeFieldInitCall) && (
                         constructedReceiver != null
@@ -2921,13 +2948,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             { local = receiver.Current; }
             else if (allowHeapStorage && operand is IFlowCaptureReferenceOperation capture && !capture.IsInitialization)
             {
-                if (_context.CapturedStorage(capture) is { } capturedStorage)
+                if (_context.CapturedHeapStorage(capture) is { } capturedStorage)
                 { local = capturedStorage; }
-                else if (_context.IsThisCapture(capture.Id) && _context.Receiver is { } capturedReceiver)
-                { local = capturedReceiver.Current; }
-                else if (capture.Type != null && _context.CapturedField(capture) == null &&
-                    _context.CapturedArrayElement(capture) == null && _context.CapturedProperty(capture) == null)
-                { local = _context.Capture(capture.Id, capture.Type); }
                 else
                 { return null; }
             }

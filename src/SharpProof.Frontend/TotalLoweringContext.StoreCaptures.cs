@@ -67,7 +67,7 @@ internal sealed partial class TotalLoweringContext
         }
         foreach (var id in candidates)
         {
-            if (nonAddress == null || !nonAddress.Contains(id))
+            if (!Contains(nonAddress, id))
             { (_referenceReturnCaptures ??= []).Add(id); }
         }
 
@@ -145,7 +145,7 @@ internal sealed partial class TotalLoweringContext
             var result = ImmutableArray.CreateBuilder<CaptureId>();
             foreach (var id in targets)
             {
-                if (otherwise?.Contains(id) != true && other?.Contains(id) != true)
+                if (!Contains(otherwise, id) && !Contains(other, id))
                 { result.Add(id); }
             }
             return result.ToImmutable();
@@ -236,6 +236,32 @@ internal sealed partial class TotalLoweringContext
         return operation as IArrayElementReferenceOperation ?? CapturedArrayElement(operation);
     }
 
+    // The captured store operation behind a flow capture, in field, array
+    // element, then property order. Record sites assign each capture id
+    // exactly one kind, so this matches the per-site resolution chains.
+    internal IOperation? ResolvedCapturedStore(IOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        return CapturedField(operation) as IOperation ?? CapturedArrayElement(operation) as IOperation ?? CapturedProperty(operation);
+    }
+
+    // Heap storage exposed for a plain flow capture: recorded storage first,
+    // then an implicit-this receiver, then the capture's own variable when
+    // the capture is not a field, array element or property store and not an
+    // initialization capture. Callers that also reject initialization
+    // captures for the storage and receiver branches keep their outer gate.
+    internal IrVarId? CapturedHeapStorage(IFlowCaptureReferenceOperation capture)
+    {
+        capture = RepositoryParameterGuard.NotNull(capture, nameof(capture));
+        if (CapturedStorage(capture) is { } capturedStorage)
+        { return capturedStorage; }
+        if (IsThisCapture(capture.Id) && Receiver is { } receiver)
+        { return receiver.Current; }
+        return capture.Type != null && !capture.IsInitialization &&
+            CapturedField(capture) == null && CapturedArrayElement(capture) == null && CapturedProperty(capture) == null
+            ? Capture(capture.Id, capture.Type) : null;
+    }
+
     private Dictionary<IOperation, IrTerm>? _pinnedOperands;
 
     internal void PinOperand(IOperation operand, IrTerm value)
@@ -252,7 +278,7 @@ internal sealed partial class TotalLoweringContext
     }
 
     internal IrTerm? PinnedOperand(IOperation operand)
-    { return _pinnedOperands != null && _pinnedOperands.Count != 0 && _pinnedOperands.TryGetValue(operand, out var value) ? value : null; }
+    { return _pinnedOperands is { Count: > 0 } && TryGetStoredValue(_pinnedOperands, operand, out var value) ? value : null; }
 
     internal IPropertyReferenceOperation? CapturedProperty(IOperation operation)
     { return CapturedStore<IPropertyReferenceOperation>(operation); }

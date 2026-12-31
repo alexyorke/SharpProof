@@ -54,7 +54,7 @@ internal sealed partial class TotalLoweringContext
         { return Factory.Variable(Variable(local.Local)); }
         if (receiver is IFlowCaptureReferenceOperation capture && TryGetStoredValue(_managedValueCaptureLocations, capture.Id, out var captured))
         { return captured; }
-        return _managedValueLocations != null && _managedValueLocations.TryGetValue(receiver, out var location) ? location : null;
+        return TryGetStoredValue(_managedValueLocations, receiver, out var location) ? location : null;
     }
 
     internal bool IsVariableComparableReceiver(IInvocationOperation invocation)

@@ -60,8 +60,8 @@ internal static class CompilerTaskEmittedFaultBodyOwnership
         cancellation.ThrowIfCancellationRequested();
         if (inventory.RootCallableId != shapes.RootCallableId || inventory.ModuleSha256 != shapes.ModuleSha256 ||
             inventory.CompilerIdentity != shapes.CompilerIdentity || inventory.FrameworkAssemblyIdentity != framework ||
-            !WorkerProtocolJson.IsSha256(inventory.ModuleSha256) || string.IsNullOrWhiteSpace(inventory.CompilerIdentity) ||
-            inventory.CompilerIdentity.Length > 512 || string.IsNullOrWhiteSpace(framework) ||
+            !WorkerProtocolJson.IsSha256(inventory.ModuleSha256) || !CompilerForkJoinProjectionCodec.IsBoundedText(inventory.CompilerIdentity, 512) ||
+            string.IsNullOrWhiteSpace(framework) ||
             inventory.Bodies.IsDefault || inventory.Bodies.Length is < 1 or > 16)
         { return "TaskEmittedFaultBodyEvidenceInvalid"; }
         if (shapes.SourceBodies is not { UnknownReason: null, Inventory: { } source } ||
