@@ -430,7 +430,7 @@ internal sealed class PassiveCallableVcBuilder
                                 }
                             }
                             for (var index = 0; !stringAllocation && index < allocation.InitialValues.Length &&
-                                _factory.GetTypeInfo(allocation.InitialValues[index].Type).Kind is IrTypeKind.Boolean or IrTypeKind.Integer; index++)
+                                IsBooleanOrInteger(_factory.GetTypeInfo(allocation.InitialValues[index].Type)); index++)
                             {
                                 Spend();
                                 Fact(Guard(reach, Equal(_factory.SequenceAccess(allocated, _factory.Integer(index)),
@@ -438,7 +438,7 @@ internal sealed class PassiveCallableVcBuilder
                                 Spend(_heapStores.Count);
                                 _heapStores.Add(new(reach, allocated, _factory.Integer(index), null, allocation.InitialValues[index], false, blockIndex, null));
                             }
-                            var referenceObject = _factory.GetTypeInfo(allocated.Type).Kind is IrTypeKind.Reference or IrTypeKind.Sequence;
+                            var referenceObject = IsReferenceOrSequence(_factory.GetTypeInfo(allocated.Type));
                             if (referenceObject)
                             { _freshReferences.Add((reach, allocated, allocation.Operation)); }
                             if (!stringAllocation)
@@ -449,7 +449,7 @@ internal sealed class PassiveCallableVcBuilder
                                 {
                                     if (!freshSeen.Add(existing.Id) ||
                                         !(existing.Type == allocated.Type || referenceObject &&
-                                            _factory.GetTypeInfo(existing.Type).Kind is IrTypeKind.Reference or IrTypeKind.Sequence or IrTypeKind.String))
+                                            BvEncoder.IsReference(_factory.GetTypeInfo(existing.Type))))
                                     { return; }
                                     Spend();
                                     var existingOwner = referenceObject && existing.Type != _factory.ObjectType ? _factory.Cast(_factory.ObjectType, existing) : existing;
@@ -830,7 +830,7 @@ internal sealed class PassiveCallableVcBuilder
             Spend(storeCount);
             var key = field.Arguments.IsEmpty ? null : rewritten(field.Arguments[0]);
             var entry = key == null ? _factory.PureOpaque(field.Member, receiver) : _factory.PureOpaque(field.Member, receiver, key);
-            if (key == null && _factory.GetTypeInfo(entry.Type).Kind is IrTypeKind.Reference or IrTypeKind.Sequence)
+            if (key == null && IsReferenceOrSequence(_factory.GetTypeInfo(entry.Type)))
             {
                 foreach (var fresh in _freshReferences)
                 {
@@ -944,7 +944,7 @@ internal sealed class PassiveCallableVcBuilder
             System.ArgumentNullException.ThrowIfNull(term);
             Spend();
             if (entryFields && IrFieldSites.IsFieldRead(_factory, term) && term is IrOpaqueTerm { Arguments.IsEmpty: true } &&
-                _factory.GetTypeInfo(term.Type).Kind is IrTypeKind.Reference or IrTypeKind.Sequence)
+                IsReferenceOrSequence(_factory.GetTypeInfo(term.Type)))
             {
                 if (!_entryFieldReferences.ContainsKey(term.Id))
                 { _entryFieldReferenceOrder.Add(term.Id); }
@@ -953,9 +953,9 @@ internal sealed class PassiveCallableVcBuilder
             return !_factory.IsTotalValueType(term.Type) || term is not (IrBooleanTerm or IrIntegerTerm or IrStringTerm or IrVariableTerm or IrNullTerm or IrEmptyArrayTerm or IrLengthTerm or IrSequenceAccessTerm or IrUnaryTerm or IrBinaryTerm or IrConditionalTerm or IrCastTerm or IrOpaqueTerm or IrTypeTestTerm) ||
                 term is IrOpaqueTerm opaque && !IrFieldSites.IsFieldRead(_factory, term) && !IrInvariantRelations.IsRelation(_factory, term) &&
                     IrOpaqueCallSite.DefaultComparerValueKind(_factory, opaque) == null ||
-                term is IrSequenceAccessTerm && _factory.GetTypeInfo(term.Type).Kind is not (IrTypeKind.Boolean or IrTypeKind.Integer) ||
+                term is IrSequenceAccessTerm && !IsBooleanOrInteger(_factory.GetTypeInfo(term.Type)) ||
                 term is IrCastTerm cast && _factory.GetTypeInfo(cast.Operand.Type).Kind != IrTypeKind.Integer &&
-                    !(cast.Type == _factory.ObjectType && _factory.GetTypeInfo(cast.Operand.Type).Kind is IrTypeKind.Reference or IrTypeKind.String or IrTypeKind.Sequence ||
+                    !(cast.Type == _factory.ObjectType && BvEncoder.IsReference(_factory.GetTypeInfo(cast.Operand.Type)) ||
                         _factory.GetTypeInfo(cast.Operand.Type).Kind == IrTypeKind.Reference && _factory.GetTypeInfo(cast.Type).Kind is IrTypeKind.Reference or IrTypeKind.String) ||
                 term is IrBinaryTerm binary && _factory.GetTypeInfo(binary.Left.Type).Kind == IrTypeKind.String &&
                     (binary.Operator is not (IrBinaryOperator.Equal or IrBinaryOperator.NotEqual or IrBinaryOperator.StringConcat or
@@ -1081,11 +1081,21 @@ internal sealed class PassiveCallableVcBuilder
         return first == second || !IsClosedElement(first) || !IsClosedElement(second);
     }
 
+    private static bool IsBooleanOrInteger(IrTypeInfo type)
+    {
+        return type.Kind is IrTypeKind.Boolean or IrTypeKind.Integer;
+    }
+
+    private static bool IsReferenceOrSequence(IrTypeInfo type)
+    {
+        return type.Kind is IrTypeKind.Reference or IrTypeKind.Sequence;
+    }
+
     private bool IsClosedElement(IrTypeId type)
     {
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
         var info = _factory.GetTypeInfo(type);
-        return info.Kind is IrTypeKind.Boolean or IrTypeKind.Integer or IrTypeKind.String ||
+        return BvEncoder.IsBooleanIntegerOrString(info) ||
             (info.Kind == IrTypeKind.Sequence
                 ? info.ElementType is { } element && IsClosedElement(element)
                 : type != _factory.ObjectType && (_factory.IsClosedSealedReferenceType(type) ||
