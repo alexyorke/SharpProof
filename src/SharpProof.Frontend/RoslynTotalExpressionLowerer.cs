@@ -2767,7 +2767,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             if (!right.Classification.IsExact)
             { return right; }
             block = right.Continuation;
-            var replaced = ReplaceStructFieldValue(operation, containing, leaf, right.Value,
+            var replaced = CreateStructWithReplacedField(operation, containing, leaf, right.Value,
                 _factory.SequenceAccess(array.Value, index), block);
             _builder!.ElementStore(block, writeSite, array.Value, index,
                 _context.BridgeValue(replaced, _context.Type(arrayType.ElementType)));
@@ -2780,7 +2780,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (!next.Classification.IsExact)
         { return next; }
         block = next.Continuation;
-        var replacedNext = ReplaceStructFieldValue(operation, containing, leaf, next.Value,
+        var replacedNext = CreateStructWithReplacedField(operation, containing, leaf, next.Value,
             _factory.SequenceAccess(array.Value, index), block);
         _builder!.ElementStore(block, writeSite, array.Value, index,
             _context.BridgeValue(replacedNext, _context.Type(arrayType.ElementType)));

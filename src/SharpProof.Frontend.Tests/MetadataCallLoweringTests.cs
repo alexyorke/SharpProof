@@ -102,7 +102,7 @@ public sealed class MetadataCallLoweringTests
     [TestCase(
         "public static void Assign(out string text) => text = null;",
         "void Target(string[] items) => External.Assign(out items[0]);",
-        false
+        true
     )]
     [TestCase(
         "public static ref int Expose(scoped ref int n) { n++; return ref field; } private static int field;",
