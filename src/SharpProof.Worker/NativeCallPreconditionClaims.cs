@@ -37,8 +37,7 @@ internal static class NativeCallPreconditionClaims
             return;
         }
         var candidate = PassiveCallableArtifactAdapter.Enroll(target)!;
-        if (candidate.Requires.Any(clause => IrTermAnalysis.GetDepth(clause.Value) > budgets.MaximumExpressionDepth ||
-            IrTermAnalysis.GetDepth(clause.Safe) > budgets.MaximumExpressionDepth))
+        if (candidate.Requires.Any(clause => TotalCallableVerifier.ExceedsDepth(clause.Value, clause.Safe, budgets.MaximumExpressionDepth)))
         {
             PublishUnknown(WorkerClaimReason.UnsupportedExpression);
             return;
@@ -52,8 +51,7 @@ internal static class NativeCallPreconditionClaims
         foreach (var (row, ordinal) in rows)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (IrTermAnalysis.GetDepth(row.Value) > budgets.MaximumExpressionDepth ||
-                IrTermAnalysis.GetDepth(row.Safe) > budgets.MaximumExpressionDepth)
+            if (TotalCallableVerifier.ExceedsDepth(row.Value, row.Safe, budgets.MaximumExpressionDepth))
             {
                 publish(Unknown(target, row.ClaimId!, WorkerClaimReason.UnsupportedExpression));
                 continue;
@@ -70,7 +68,7 @@ internal static class NativeCallPreconditionClaims
 
     private static WorkerClaimResult Project(CompilerCallablePreparation target, string claimId, PassiveCallableCheckResult check)
     {
-        if (check.Outcome is ProvenOutcome && check.Reason == WorkerClaimReason.None)
+        if (NativeEffectClaims.IsCleanProven(check))
         {
             var proven = CallableClaimResultAssembler.Create(target, claimId, WorkerClaimOutcome.Proven, WorkerClaimReason.None,
                 WorkerEffectEvidenceCertainty.Unspecified, projectAssumptions: false);
