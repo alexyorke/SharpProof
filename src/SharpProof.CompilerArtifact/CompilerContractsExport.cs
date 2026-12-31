@@ -150,13 +150,13 @@ internal static class CompilerContractsExportJson
                 Schema: CompilerContractsExportVersions.Schema,
                 Version: CompilerContractsExportVersions.Current
             } &&
-            !string.IsNullOrWhiteSpace(export.AssemblyName) && export.AssemblyName.Length <= 1024 &&
-            !string.IsNullOrWhiteSpace(export.AssemblyIdentity) && export.AssemblyIdentity.Length <= 4096 &&
+            CompilerForkJoinProjectionCodec.IsBoundedText(export.AssemblyName, 1024) &&
+            CompilerForkJoinProjectionCodec.IsBoundedText(export.AssemblyIdentity, 4096) &&
             export.PublicKeyToken is { Length: 0 or 16 } && export.PublicKeyToken.All(IsLowerHex) &&
             export.TargetFramework != null && export.TargetFramework.Length <= 256 &&
             !export.Callables.IsDefault && export.Callables.Length <= CompilerContractsExportVersions.MaximumCallables &&
             export.Callables.All(static callable => callable != null &&
-                !string.IsNullOrWhiteSpace(callable.DocumentationId) && callable.DocumentationId.Length <= 4096 &&
+                CompilerForkJoinProjectionCodec.IsBoundedText(callable.DocumentationId, 4096) &&
                 callable.DocumentationId.StartsWith("M:", StringComparison.Ordinal) &&
                 IsSha256(callable.DeclarationSha256) && !callable.ClauseLocations.IsDefault &&
                 callable.ClauseLocations.Length <= CompilerContractsExportVersions.MaximumClauses &&
@@ -182,6 +182,13 @@ internal static class CompilerContractsExportJson
     private static bool IsCanonicalMvid(string? value)
     {
         return IsCanonicalGuid(value, "D");
+    }
+
+    internal static string ComputeSha256Hex(Stream stream)
+    {
+        stream.Position = 0;
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        return HashEncoding.ToLowerHex(sha.ComputeHash(stream));
     }
 
     private static bool IsLowerHex(char value)
@@ -211,9 +218,7 @@ internal static class CompilerContractsExportJson
             writer.Write(origin.Location.Line);
             writer.Write(origin.Location.Column);
         }
-        stream.Position = 0;
-        using var sha = System.Security.Cryptography.SHA256.Create();
-        digest = HashEncoding.ToLowerHex(sha.ComputeHash(stream));
+        digest = ComputeSha256Hex(stream);
         return true;
     }
 
@@ -221,9 +226,9 @@ internal static class CompilerContractsExportJson
     {
         return origin != null && IsSha256(origin.ExportSha256) && IsSha256(origin.ImageSha256) &&
             IsSha256(origin.DeclarationSha256) &&
-            !string.IsNullOrWhiteSpace(origin.AssemblyIdentity) && origin.AssemblyIdentity.Length <= 4096 &&
+            CompilerForkJoinProjectionCodec.IsBoundedText(origin.AssemblyIdentity, 4096) &&
             IsCanonicalMvid(origin.ModuleMvid) &&
-            !string.IsNullOrWhiteSpace(origin.DocumentationId) && origin.DocumentationId.Length <= 4096 &&
+            CompilerForkJoinProjectionCodec.IsBoundedText(origin.DocumentationId, 4096) &&
             origin.ClauseOrdinal is >= 0 and < CompilerContractsExportVersions.MaximumClauses &&
             origin.Location != null && WorkerProtocolMetadata.IsSourceLocationValid(origin.Location) &&
             origin.Location.Path.Length <= 4096;
