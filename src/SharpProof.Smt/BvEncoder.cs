@@ -307,7 +307,7 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
 
     private static bool IsInteger(IrTypeInfo type)
     {
-        return type.Kind == IrTypeKind.Integer && type.Width is 8 or 16 or 32 or 64;
+        return type.Kind == IrTypeKind.Integer && SmtNativeUtilities.IsSupportedBitVectorWidth(type.Width);
     }
 
     private enum ScalarEncodingKind
