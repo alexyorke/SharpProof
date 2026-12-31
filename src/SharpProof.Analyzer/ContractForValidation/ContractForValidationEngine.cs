@@ -213,7 +213,7 @@ internal static class ContractForValidationEngine
             if (attributes.Count != 1)
             {
                 var location = attributes.First is { } first
-                    ? GetAttributeLocation(
+                    ? AnalyzerSyntaxHelpers.GetAttributeLocation(
                         first,
                         compilation,
                         fallback,
@@ -225,7 +225,7 @@ internal static class ContractForValidationEngine
             }
             var attribute = attributes.First ?? throw new System.InvalidOperationException(
                 "A single counted contract attribute must have a first attribute.");
-            var attributeLocation = GetAttributeLocation(
+            var attributeLocation = AnalyzerSyntaxHelpers.GetAttributeLocation(
                 attribute,
                 compilation,
                 fallback,
@@ -240,21 +240,6 @@ internal static class ContractForValidationEngine
                 companion, target.Target, attributeLocation, target.IsOpen));
         }
         return result.ToImmutable();
-    }
-
-    private static Location GetAttributeLocation(
-        AttributeData attribute,
-        Compilation compilation,
-        Location fallback,
-        CancellationToken cancellationToken)
-    {
-        var location = attribute.ApplicationSyntaxReference?
-            .GetSyntax(cancellationToken)
-            .GetLocation();
-        return location?.SourceTree is { } tree &&
-               compilation.ContainsSyntaxTree(tree)
-            ? location
-            : fallback;
     }
 
 }
