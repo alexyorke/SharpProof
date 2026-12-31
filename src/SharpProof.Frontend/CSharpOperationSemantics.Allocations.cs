@@ -131,7 +131,7 @@ internal static partial class CSharpOperationSemantics
             (IsScalar(array.ElementType) || IsFloatingPoint(array.ElementType) ||
                 IsPointerType(array.ElementType) ||
                 array.ElementType.SpecialType == SpecialType.System_DateTime ||
-                GetNullableUnderlyingType(array.ElementType) is { IsUnmanagedType: true }) &&
+                CompilerIdentityBridge.GetNullableUnderlyingType(array.ElementType) is { IsUnmanagedType: true }) &&
             IsReferenceDomain(array) &&
             elements.All(element => element is not ISpreadOperation &&
                 SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType));
@@ -140,7 +140,7 @@ internal static partial class CSharpOperationSemantics
     internal static bool TryGetRectangularArrayElementWidth(ITypeSymbol element, out int bytes)
     {
         element = RepositoryParameterGuard.NotNull(element, nameof(element));
-        var underlying = GetNullableUnderlyingType(element);
+        var underlying = CompilerIdentityBridge.GetNullableUnderlyingType(element);
         var value = underlying ?? element;
         if (!value.IsReferenceType && !IsScalar(value) && !IsFloatingPoint(value) && !IsPointerType(value))
         {
