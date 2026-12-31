@@ -137,10 +137,19 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsBoundImmutableType(ITypeSymbol? type, string metadataName, Compilation? compilation)
     {
         metadataName = RepositoryParameterGuard.NotNull(metadataName, nameof(metadataName));
-        return type is INamedTypeSymbol named &&
-            compilation?.GetTypeByMetadataName(metadataName) is { DeclaringSyntaxReferences.IsEmpty: true } bound &&
-            SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, bound) &&
-            bound.ContainingAssembly.Identity is { Name: "System.Collections.Immutable" } identity &&
+        return IsBoundNamedType(type, metadataName, compilation, IsMicrosoftImmutableAssembly);
+    }
+
+    private static bool IsMicrosoftImmutableAssembly(INamedTypeSymbol bound)
+    {
+        return bound.ContainingAssembly.Identity is { Name: "System.Collections.Immutable" } identity &&
+            identity.PublicKeyToken.SequenceEqual(MicrosoftToken);
+    }
+
+    private static bool IsFrameworkOrObjectModelSymbol(INamedTypeSymbol bound)
+    {
+        return IsFrameworkSymbol(bound) ||
+            bound.ContainingAssembly.Identity is { Name: "System.ObjectModel" } identity &&
             identity.PublicKeyToken.SequenceEqual(MicrosoftToken);
     }
 
@@ -155,10 +164,7 @@ internal static partial class CSharpOperationSemantics
             _ => null
         };
         return metadataName != null &&
-            compilation?.GetTypeByMetadataName(metadataName) is { DeclaringSyntaxReferences.IsEmpty: true } bound &&
-            SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, bound) &&
-            (IsFrameworkSymbol(bound) || bound.ContainingAssembly.Identity is { Name: "System.ObjectModel" } identity &&
-                identity.PublicKeyToken.SequenceEqual(MicrosoftToken));
+            IsBoundNamedType(type, metadataName, compilation, IsFrameworkOrObjectModelSymbol);
     }
 
     internal static bool IsCallbackFreeStringSetExpression(ICollectionExpressionOperation collection)
