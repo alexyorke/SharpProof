@@ -209,47 +209,98 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         }
         return calls.ToImmutable();
 
-        void Collect(IOperation node, bool insideInvocation = false)
+        // `preceding` carries the receiver and earlier argument values of
+        // every enclosing invocation or object creation, in evaluation
+        // order. A nested call is evaluated only after all of them, so
+        // IsQualifying tests them like the call's own arguments.
+        void Collect(IOperation node, ImmutableArray<IOperation> preceding = default)
         {
+            if (preceding.IsDefault)
+            { preceding = ImmutableArray<IOperation>.Empty; }
             // Only the guaranteed operand executes on every path; the other
             // arms are not straightline observations. See GuaranteedOperand.
             if (GuaranteedOperand(node) is { } guaranteed)
             {
-                Collect(guaranteed, insideInvocation);
+                Collect(guaranteed, preceding);
                 return;
             }
             switch (node)
             {
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } binary:
-                    Collect(binary.LeftOperand, insideInvocation);
+                    Collect(binary.LeftOperand, preceding);
                     return;
                 case ISwitchExpressionOperation:
                     return;
             }
-            // A call nested in another invocation's receiver or arguments is
-            // evaluated after that receiver or an earlier argument, so the
-            // initializer ordering those observations require is not kept.
-            if (node is IInvocationOperation qualifying && !insideInvocation && IsQualifying(qualifying))
+            if (node is IInvocationOperation qualifying && IsQualifying(qualifying, preceding))
             { calls.Add(qualifying); }
-            foreach (var child in node.ChildOperations)
-            { Collect(child, insideInvocation || node is IInvocationOperation); }
+            if (node is IInvocationOperation or IObjectCreationOperation)
+            {
+                var prior = preceding;
+                foreach (var child in node.ChildOperations)
+                {
+                    Collect(child, prior);
+                    prior = prior.Add(child is IArgumentOperation argument ? argument.Value : child);
+                }
+            }
+            else
+            {
+                foreach (var child in node.ChildOperations)
+                { Collect(child, preceding); }
+            }
         }
 
-        bool IsQualifying(IInvocationOperation call)
+        bool IsQualifying(IInvocationOperation call, ImmutableArray<IOperation> preceding)
         {
             var method = call.TargetMethod;
             return method is { MethodKind: MethodKind.Ordinary, IsStatic: true, IsAsync: false, IsVirtual: false, IsAbstract: false, IsExtern: false } &&
                 !method.ContainingType.IsGenericType &&
                 !call.IsVirtual &&
                 !_context.IsSpecificationOperation(call) &&
-                // Arguments are evaluated before the call, so only entry inputs
-                // with identity conversions keep the initializer ordering of a
-                // leading call; dispatch or storage-reading arguments do not.
+                // Arguments (and every enclosing receiver or earlier argument
+                // of a nested call) are evaluated before the call. A
+                // beforefieldinit initializer may run at or sometime before
+                // the first access to its type (ECMA-335 II 10.5.3.2), and
+                // the entry cover-call already relies on that timing, so an
+                // argument keeps the leading-call ordering when it is an
+                // entry input or a plain field read rooted at one on some
+                // other type. Dispatch (invocations, virtual getters) and
+                // reads of the callee type's own storage do not.
                 call.Arguments.All(argument => IsIdentityByValueArgument(argument) &&
-                    IsEntryInput(argument.Value)) &&
+                    IsEntryRootedRead(argument.Value, method.ContainingType)) &&
+                preceding.All(precedingValue => IsEntryRootedRead(precedingValue, method.ContainingType)) &&
                 _calls!.MayRunLeadingCallInitializer(method.ContainingType) &&
                 _calls.CanTakeLeadingInitializer(method.ContainingType) &&
                 !IsWithinCallerTypeInitialization(method.ContainingType);
+        }
+
+        // An entry input, or a non-static field / getter-field property read
+        // rooted at one, on a type other than the callee's. The read resolves
+        // to a plain field value: no dispatch executes in the argument.
+        static bool IsEntryRootedRead(IOperation value, INamedTypeSymbol calleeType, int depth = 0)
+        {
+            if (depth > 8)
+            { return false; }
+            if (IsEntryInput(value))
+            { return true; }
+            return value switch
+            {
+                IParenthesizedOperation parenthesized =>
+                    IsEntryRootedRead(parenthesized.Operand, calleeType, depth + 1),
+                IConversionOperation { OperatorMethod: null, Conversion.IsImplicit: true } conversion =>
+                    IsEntryRootedRead(conversion.Operand, calleeType, depth + 1),
+                IFieldReferenceOperation { Field: { IsStatic: false, IsVolatile: false, RefKind: RefKind.None } field, Instance: { } instance }
+                    when !SymbolEqualityComparer.Default.Equals(field.ContainingType.OriginalDefinition, calleeType.OriginalDefinition) =>
+                    IsEntryRootedRead(instance, calleeType, depth + 1),
+                IPropertyReferenceOperation { Property: { IsStatic: false, RefKind: RefKind.None } property, Arguments.IsEmpty: true, Instance: { } instance }
+                    when !SymbolEqualityComparer.Default.Equals(property.ContainingType.OriginalDefinition, calleeType.OriginalDefinition) &&
+                        CSharpOperationSemantics.GetterField(property, admits: static field => !field.IsVolatile && field.RefKind == RefKind.None) is { IsReadOnly: true, AssociatedSymbol: IPropertySymbol } =>
+                    IsEntryRootedRead(instance, calleeType, depth + 1),
+                IArrayElementReferenceOperation element =>
+                    IsEntryRootedRead(element.ArrayReference, calleeType, depth + 1) &&
+                    element.Indices.All(index => IsEntryRootedRead(index, calleeType, depth + 1)),
+                _ => false
+            };
         }
     }
 

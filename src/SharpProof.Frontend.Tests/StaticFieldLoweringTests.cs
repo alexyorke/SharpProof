@@ -1408,7 +1408,7 @@ public sealed class StaticFieldLoweringTests
     [TestCase("int Target() { int n = Consume.Id(Selector.Get()); return n + Selector.Last; }", true, false, false)]
     [TestCase("int Target() { return BeforeFieldInit.Value; }", false)]
     [TestCase("int Target() => System.Math.Max(System.Environment.TickCount, Selector.Get());", true)]
-    [TestCase("void Target() { System.Console.WriteLine(); System.Console.WriteLine(Selector.Get()); }", true)]
+    [TestCase("void Target() { System.Console.WriteLine(); System.Console.WriteLine(Selector.Get()); }", true, true, false)]
     [TestCase("int Target(bool flag) => Selector.Choose(flag);", false)]
     [TestCase("bool flag; public static int Target() => Selector.Choose(flag);", true)]
     [TestCase("int Target() => Selector.Choose(System.Environment.UserInteractive);", true)]
@@ -1460,7 +1460,7 @@ public sealed class StaticFieldLoweringTests
     }
 
     [TestCase("public string Text { get; } = null!;", "Text", true)]
-    [TestCase("public string Text { get; } = null!;", "other.Text", false)]
+    [TestCase("public string Text { get; } = null!;", "other.Text", true)]
     [TestCase("public string Text { get; set; } = null!;", "Text", false)]
     [TestCase("public virtual string Text { get; } = null!;", "Text", false)]
     [TestCase("public string Text => throw new System.Exception();", "Text", false)]
