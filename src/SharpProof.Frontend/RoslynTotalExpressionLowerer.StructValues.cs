@@ -204,9 +204,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         };
         if (target == null || !TryUnmodeledConstructorTarget(target, allowReadOnly: false, out var field))
         { return null; }
-        var original = _context.Temporary(_context.Type(field!.Type));
-        _builder!.Havoc(block, _context.Site(target), IrHavocKind.Variables, IrHavocOrigin.Approximation, original);
-        var old = _factory.Variable(original);
+        var old = HavocTemporary(target, block, _context.Type(field!.Type));
         var next = StructMutationNextValue(operation, old, block, depth, AdmitStringAppend(operation));
         if (!next.Classification.IsExact)
         { return next; }
@@ -313,17 +311,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var right = LowerBodyValue(assignment.Value, block, depth + 1);
         if (!right.Classification.IsExact)
         { return right; }
-        var changed = _context.Temporary(local ? _factory.GetVariableInfo(storage).Type : _context.Type(held!.Type));
-        _builder!.Havoc(right.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, changed);
+        var changed = HavocTemporary(operation, right.Continuation, local ? _factory.GetVariableInfo(storage).Type : _context.Type(held!.Type));
         if (local)
         {
-            var assigned = _builder.Assign(right.Continuation, _context.Site(operation), storage, _factory.Variable(changed));
+            var assigned = _builder.Assign(right.Continuation, _context.Site(operation), storage, changed);
             _builder.Write(right.Continuation, assigned.Operation, IrWriteRegion.Local);
         }
         else
         {
             Store(right.Continuation, ReceiverWriteSite(assignment, held!.Instance), StructPlaceWriteRegion(held!.Instance), held.Field,
-                receiver ?? ImplicitReceiver(held.Instance), _factory.Variable(changed));
+                receiver ?? ImplicitReceiver(held.Instance), changed);
         }
         return new(right.Value, right.Continuation, FrontendSubsetClassification.Exact);
     }
@@ -349,7 +346,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (!capturedRight.Classification.IsExact)
             { return capturedRight; }
             var capturedCurrent = _context.BridgeValue(_factory.Variable(storage), _context.Type(containing));
-            var capturedReplaced = ReplaceStructFieldValue(assignment, containing, field, capturedRight.Value, capturedCurrent, capturedRight.Continuation);
+            var capturedReplaced = CreateStructWithReplacedField(assignment, containing, field, capturedRight.Value, capturedCurrent, capturedRight.Continuation);
             var assigned = _builder!.Assign(capturedRight.Continuation, _context.Site(assignment), storage,
                 _context.BridgeValue(capturedReplaced, _factory.GetVariableInfo(storage).Type));
             _builder.Write(capturedRight.Continuation, assigned.Operation, IrWriteRegion.Local);
@@ -357,13 +354,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         if (!TryParseStructFieldPlace(leafField, leafInstance, out var chain))
         { return null; }
-        if (!TryLowerStructPlaceOwner(assignment, chain[chain.Count - 1].Instance, block, depth, out var owner, out var current, out var failure))
+        var outermostLink = chain[chain.Count - 1];
+        if (!TryLowerStructPlaceOwner(assignment, outermostLink.Instance, block, depth, out var owner, out var current, out var failure))
         { return failure; }
         var right = LowerBodyValue(assignment.Value, current, depth + 1);
         if (!right.Classification.IsExact)
         { return right; }
         current = right.Continuation;
-        var outermost = StructPlaceRead(chain[chain.Count - 1].Field, owner!);
+        var outermost = StructPlaceRead(outermostLink.Field, owner!);
         var replaced = ReplaceStructPlaceValue(assignment, chain, outermost, right.Value, current);
         StoreStructPlace(assignment, chain, owner!, replaced, current);
         return new(right.Value, current, FrontendSubsetClassification.Exact);
@@ -384,9 +382,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (Reject(operation, depth) != FrontendAbstention.None ||
             !TryParseStructFieldPlace(target.Field, target.Instance, out var chain))
         { return null; }
-        if (!TryLowerStructPlaceOwner(operation, chain[chain.Count - 1].Instance, block, depth, out var owner, out var current, out var failure))
+        var outermostLink = chain[chain.Count - 1];
+        if (!TryLowerStructPlaceOwner(operation, outermostLink.Instance, block, depth, out var owner, out var current, out var failure))
         { return failure; }
-        var outermost = StructPlaceRead(chain[chain.Count - 1].Field, owner!);
+        var outermost = StructPlaceRead(outermostLink.Field, owner!);
         var old = Pin(operation, new TotalBodyValue(ReadStructPlaceLeaf(operation, chain, outermost, current), current,
             FrontendSubsetClassification.Exact)).Value;
         TotalBodyValue next;
@@ -395,14 +394,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
         else if (operation is IIncrementOrDecrementOperation or ICompoundAssignmentOperation)
         {
             next = StructMutationNextValue(operation, old, current, depth,
-                (!captured || IsImplicitThis(chain[chain.Count - 1].Instance)) && AdmitStringAppend(operation));
+                (!captured || IsImplicitThis(outermostLink.Instance)) && AdmitStringAppend(operation));
         }
         else
         { return null; }
         if (!next.Classification.IsExact)
         { return next; }
         current = next.Continuation;
-        var fresh = StructPlaceRead(chain[chain.Count - 1].Field, owner!);
+        var fresh = StructPlaceRead(outermostLink.Field, owner!);
         var replaced = ReplaceStructPlaceValue(operation, chain, fresh, next.Value, current);
         StoreStructPlace(operation, chain, owner!, replaced, current);
         return StructMutationResultValue(operation, old, next);
@@ -514,21 +513,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
             var field = chain[i].Field;
             levels.Add(StructField(operation, (INamedTypeSymbol)field.ContainingType, field, levels[levels.Count - 1], block));
         }
-        var replaced = ReplaceStructFieldValue(operation, (INamedTypeSymbol)chain[0].Field.ContainingType,
+        var replaced = CreateStructWithReplacedField(operation, (INamedTypeSymbol)chain[0].Field.ContainingType,
             chain[0].Field, leafValue, levels[levels.Count - 1], block);
         for (var i = 1; i < chain.Count - 1; i++)
         {
             var field = chain[i].Field;
-            replaced = ReplaceStructFieldValue(operation, (INamedTypeSymbol)field.ContainingType, field,
+            replaced = CreateStructWithReplacedField(operation, (INamedTypeSymbol)field.ContainingType, field,
                 replaced, levels[levels.Count - 1 - i], block);
         }
         return replaced;
-    }
-
-    private IrTerm ReplaceStructFieldValue(IOperation operation, INamedTypeSymbol type, IFieldSymbol changed,
-        IrTerm value, IrTerm current, IrBlockId block)
-    {
-        return CreateStructWithReplacedField(operation, type, changed, value, current, block);
     }
 
     private IrTerm CreateStructWithReplacedField(IOperation operation, INamedTypeSymbol type, IFieldSymbol changed,
@@ -612,9 +605,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var member = FieldMember(field) ?? throw new InvalidOperationException("A modeled struct field has no slot.");
         if (!ApproximateElementReads)
         { return StructGuardedRead(type, member, owner); }
-        var value = _context.Temporary(_factory.GetMemberInfo(member).ReturnType);
-        _builder!.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
-        return _factory.Variable(value);
+        return HavocTemporary(operation, block, _factory.GetMemberInfo(member).ReturnType);
+    }
+
+    private IrTerm HavocTemporary(IOperation operation, IrBlockId block, IrTypeId type)
+    {
+        var temporary = _context.Temporary(type);
+        _builder!.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, temporary);
+        return _factory.Variable(temporary);
     }
 
     private void ReplaceStructField(IOperation operation, IrVarId storage, INamedTypeSymbol type, IFieldSymbol changed, IrTerm value,
