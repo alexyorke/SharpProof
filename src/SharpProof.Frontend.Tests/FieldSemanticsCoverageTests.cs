@@ -34,6 +34,21 @@ internal sealed class FieldSemanticsCoverageTests
         public record struct Mutable { public int F; public Mutable(int x) { F = x; } }
         public readonly record struct Positional(int F);
         public record struct MutablePositional(int F);
+        namespace Fake.InteropServices
+        {
+            public sealed class StructLayoutAttribute : System.Attribute { public StructLayoutAttribute(int kind) { } }
+        }
+        [Fake.InteropServices.StructLayoutAttribute(2)] public struct FakeLayout { public int F; }
+        namespace System.Runtime.InteropServices
+        {
+            public static class NestedLayoutHolder
+            {
+                public sealed class StructLayoutAttribute : System.Attribute { public StructLayoutAttribute(int kind) { } }
+            }
+        }
+        [System.Runtime.InteropServices.NestedLayoutHolder.StructLayoutAttribute(2)] public struct NestedFakeLayout { public int F; }
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        public struct RealLayout { public int F; }
         """;
 
     [TestCase("Plain", true)]
@@ -98,6 +113,12 @@ internal sealed class FieldSemanticsCoverageTests
     [TestCase("Mutable", true, true)]
     [TestCase("Positional", true, false)]
     [TestCase("MutablePositional", false, false)]
+    // Only the well-known System.Runtime.InteropServices.StructLayoutAttribute affects layout;
+    // a same-named attribute in another InteropServices namespace, or nested in one, is ignored
+    // by the compiler, so the struct keeps its default layout and stays modeled.
+    [TestCase("FakeLayout", true, true)]
+    [TestCase("NestedFakeLayout", true, true)]
+    [TestCase("RealLayout", false, false)]
     public void StructStorageRequiresIndependentFieldsAndSupportedConstruction(string name, bool modeled, bool mutable)
     {
         var (compilation, _) = Compile();
@@ -105,6 +126,47 @@ internal sealed class FieldSemanticsCoverageTests
 
         Assert.That(CSharpOperationSemantics.IsModeledStruct(type), Is.EqualTo(modeled));
         Assert.That(CSharpOperationSemantics.IsMutableModeledStruct(type), Is.EqualTo(mutable));
+    }
+
+    // A StructLayoutAttribute nested in a type named InteropServices (inside
+    // System.Runtime) is not the well-known top-level attribute, so
+    // IsModeledStruct's identity check alone would not disqualify this struct.
+    // HasIndependentFieldStorage keeps its containing-symbol walk instead:
+    // Roslyn's source layout recognition matches that shape (the emitted-PE
+    // audit in ExplicitLayoutFieldAdmissionTests pins Explicit layout for
+    // the "source-nested-attribute" scenario), so independent storage — and,
+    // through it, modeled storage — is denied.
+    [Test]
+    public void AStructLayoutAttributeNestedInAnInteropServicesNamedTypeHasNoIndependentOrModeledStorage()
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var source = """
+            namespace System.Runtime
+            {
+                public static class InteropServices
+                {
+                    public sealed class StructLayoutAttribute : System.Attribute { public StructLayoutAttribute(int kind) { } }
+                }
+            }
+            [System.Runtime.InteropServices.StructLayoutAttribute(2)] public struct NestedLayout { public int F; }
+            """;
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), cancellationToken: token);
+        var compilation = CSharpCompilation.Create(
+            "NestedLayout",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        Assert.That(
+            compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
+            Is.Empty
+        );
+
+        var type = compilation.GetTypeByMetadataName("NestedLayout")!;
+        var field = type.GetMembers("F").OfType<IFieldSymbol>().Single();
+
+        Assert.That(CSharpOperationSemantics.HasIndependentFieldStorage(field), Is.False);
+        Assert.That(CSharpOperationSemantics.IsModeledStruct(type), Is.False);
     }
 
     private static (CSharpCompilation Compilation, SyntaxTree Tree) Compile()
