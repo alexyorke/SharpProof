@@ -1113,6 +1113,22 @@ public sealed partial class BlockerCensusTests
         "public static class C { public static void M(string text) { while (int.TryParse(text, out var parsed)) { System.Func<int> f = () => parsed; System.GC.KeepAlive(f); break; } } }",
         "UnsupportedCallable: captures state or nests a function"
     )]
+    [TestCase(
+        "public static class C { public static void M(string text) { if (int.TryParse(text, out var parsed)) { System.Func<int> f = () => parsed; System.GC.KeepAlive(f); } } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class C { public static void M(string text) { if (int.TryParse(text, out var parsed)) { System.Func<int> f = () => ++parsed; System.GC.KeepAlive(f); } } }",
+        "UnsupportedCallable: captures state or nests a function"
+    )]
+    [TestCase(
+        "public static class C { public static void M(int[] items) { foreach (var x in items) { System.Func<int> f = () => x; System.GC.KeepAlive(f); } } }",
+        "(lowers exactly)"
+    )]
+    [TestCase(
+        "public static class C { public static void M() { for (int i = 0; i < 3; i++) { System.Func<int> f = () => i; System.GC.KeepAlive(f); } } }",
+        "UnsupportedCallable: captures state or nests a function"
+    )]
     public void AuditBindsExpandedStableLambdaCaptures(string source, string expected, bool first = false)
     {
         ArgumentNullException.ThrowIfNull(source);
