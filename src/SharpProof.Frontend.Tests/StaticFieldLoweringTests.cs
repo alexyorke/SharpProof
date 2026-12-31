@@ -1395,7 +1395,7 @@ public sealed class StaticFieldLoweringTests
     [TestCase("int Target(bool flag) { if (flag) return Cache<int>.Value; System.Console.WriteLine(); return Cache<int>.Repeated; }", true, false, false)]
     [TestCase("int Target(bool flag) { if (flag) return Selector.Property; return Selector.Get(); }", true, false, false)]
     [TestCase("int Target(bool flag) { if (flag) _ = Selector.Property; return Selector.Get(); }", true, false, false)]
-    [TestCase("int Target() => System.Environment.UserInteractive ? Cache<int>.Value : 0;", true)]
+    [TestCase("int Target() => System.Environment.UserInteractive ? Cache<int>.Value : 0;", true, true, false)]
     [TestCase("int Target(string text) => text[System.Environment.TickCount] switch { 'a' => Cache<int>.Value, _ => 0 };", true)]
     [TestCase("int Target(string[] text) => text[0].Length == 1 ? Cache<int>.Value : 0;", true)]
     [TestCase("int Target(char[] text) => text[0] switch { 'a' => Cache<int>.Value, _ => 0 };", true)]
