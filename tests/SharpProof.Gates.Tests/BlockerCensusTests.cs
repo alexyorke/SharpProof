@@ -2897,8 +2897,14 @@ public sealed partial class BlockerCensusTests
     [TestCase("return 1 + D.Seed;", true)]
     [TestCase("System.Console.WriteLine(); return D.Seed;", true)]
     [TestCase("System.Console.WriteLine(); System.Console.WriteLine(); return D.Seed;", true)]
-    [TestCase("if (System.Environment.UserInteractive) return D.Seed; return 0;", false)]
-    public void ImplicitInitializerCanRunBeforeAnUnconditionalFieldRead(string body, bool admitted)
+    // The initializer may run before the observation, and must have run by the
+    // read in the arm. The path that skips the read does not require it.
+    [TestCase("if (System.Environment.UserInteractive) return D.Seed; return 0;", true)]
+    [TestCase("if (System.Environment.UserInteractive) return 0; return D.Seed;", true)]
+    // Reads on both paths would each have to complete the one planned initialization.
+    [TestCase("if (System.Environment.UserInteractive) return D.Seed; return D.Seed + 1;", false)]
+    [TestCase("int x = System.Environment.UserInteractive ? D.Seed : 0; return x + D.Seed;", false)]
+    public void ImplicitInitializerCanRunBeforeAFieldReadAfterAnObservation(string body, bool admitted)
     {
         var (compilation, declaration) = Compile(
             "public static class D { public static int Seed = System.Environment.ProcessorCount; } public class C { public static int M() { "

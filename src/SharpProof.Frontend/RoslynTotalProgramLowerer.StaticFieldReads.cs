@@ -256,15 +256,20 @@ internal sealed partial class RoslynTotalProgramLowerer
             HasDeferredMetaLeakRisk(graph, prefix, candidateArm))
         { return false; }
         _expressions.PlanFieldInitialization(candidate, observations, entry);
+        _conditionalArm = candidateArm;
         return true;
     }
 
-    // Completing the deferred read in one arm clears the deferred state
-    // and marks the owner initialized for the rest of the lowering
-    // traversal, which visits that arm before the other arm and the join
-    // (Conditional lowers when-true first). A call, creation, or
-    // anonymous function lowered after the candidate arm could consult
-    // that state on a path where the initializer never ran, so only the
+    // The arm whose read completes the deferred initialization. The owner
+    // counts as initialized only while this block is lowered: a member of
+    // the owner reached some other way later (a user-defined operator or
+    // conversion, for example) must not inherit that state.
+    private BasicBlock? _conditionalArm;
+
+    // Completing the deferred read in one arm clears the deferred state,
+    // and the traversal may visit that arm before the other arm and the
+    // join. The owner's initialized state ends with the arm block (see
+    // _conditionalArm). As a further restriction, only the
     // already-lowered prefix chain and the candidate arm itself may
     // contain a call or creation, and no part of the body may contain an
     // anonymous function.

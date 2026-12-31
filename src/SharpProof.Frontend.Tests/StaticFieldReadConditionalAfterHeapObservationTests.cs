@@ -101,4 +101,29 @@ public sealed class StaticFieldReadConditionalAfterHeapObservationTests
         Assert.That(lowering.IsExact, Is.EqualTo(expectedExact),
             $"{label}: expected exact={expectedExact}, abstention={lowering.Classification.Abstention}");
     }
+
+    // The arm's read initializes K on that path only. An operator or
+    // conversion of K after the join reads K's storage on both paths, so it
+    // must not be lowered as if the initializer had always run.
+    [TestCase("int Target(Box b, K k) { var v = b.Value; var x = v > 0 ? K.F : 0; return k + x; }")]
+    [TestCase("int Target(Box b, K k) { var v = b.Value; var x = v > 0 ? 0 : K.F; return k + x; }")]
+    [TestCase("int Target(Box b, K k) { var x = b.Value > 0 ? K.F : 0; return x + (int)k; }")]
+    [TestCase("int Target(Box b, K k) { var v = b.Value; return v > 0 ? K.F : k; }")]
+    [TestCase("int Target(Box b, K k) { var v = b.Value; return v > 0 ? 0 : k; }")]
+    public void OwnerOperatorsOutsideTheArmDoNotInheritItsInitialization(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        const string owner = """
+            public sealed class K
+            {
+                public static readonly int F = Create();
+                private static int Create() { System.Console.WriteLine(); return 5; }
+                public static implicit operator int(K k) => F;
+                public static int operator +(K k, int n) { return F + n; }
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(member, Types + owner, admitsUnknownCalls: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.False);
+    }
 }
