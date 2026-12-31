@@ -28,17 +28,10 @@ internal static partial class CSharpOperationSemantics
         if (type.TypeKind != TypeKind.Class || type.IsAbstract || !type.DeclaringSyntaxReferences.IsEmpty ||
             !IsFrameworkAssembly(type.ContainingAssembly))
         { return false; }
-        var isConcurrentNamespace = IsSystemCollectionsConcurrentNamespace(type.ContainingNamespace);
+        var isConcurrentNamespace = MetadataTypeName.IsNamespace(type.ContainingNamespace, "System.Collections.Concurrent");
         return isConcurrentNamespace &&
-            (type.Arity == 1 && type.AllInterfaces.Any(static iface => iface is
-                {
-                    MetadataName: "IProducerConsumerCollection`1", ContainingType: null,
-                    ContainingNamespace:
-                    {
-                        Name: "Concurrent",
-                        ContainingNamespace: { Name: "Collections", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
-                    }
-                }) ||
+            (type.Arity == 1 && type.AllInterfaces.Any(static iface =>
+                    MetadataTypeName.Matches(iface, "System.Collections.Concurrent.IProducerConsumerCollection`1")) ||
                 type.Arity == 2 && ImplementsFrameworkGenericInterface(type, "IDictionary`2", 2));
     }
 
@@ -61,7 +54,7 @@ internal static partial class CSharpOperationSemantics
         var parameters = constructor.Parameters;
         if (parameters.IsEmpty)
         { return true; }
-        var isConcurrent = IsSystemCollectionsConcurrentNamespace(type.ContainingNamespace);
+        var isConcurrent = MetadataTypeName.IsNamespace(type.ContainingNamespace, "System.Collections.Concurrent");
         if (parameters.Length == 1)
         {
             return parameters[0] is { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Int32 } && !isConcurrent ||

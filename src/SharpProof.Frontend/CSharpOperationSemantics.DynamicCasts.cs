@@ -12,11 +12,8 @@ internal static partial class CSharpOperationSemantics
     internal static bool ImplementsDynamicCasting(ITypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        return type.AllInterfaces.Any(static candidate => candidate is
-        {
-            MetadataName: "IDynamicInterfaceCastable",
-            ContainingNamespace: { Name: "InteropServices", ContainingNamespace: { Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } }
-        });
+        return type.AllInterfaces.Any(static candidate => candidate.MetadataName == "IDynamicInterfaceCastable" &&
+            MetadataTypeName.IsNamespace(candidate.ContainingNamespace, "System.Runtime.InteropServices"));
     }
 
     internal static bool MayBeInterface(ITypeSymbol type)

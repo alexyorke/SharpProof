@@ -57,21 +57,9 @@ internal static partial class CSharpOperationSemantics
 
     // Only the well-known System.Runtime.InteropServices.StructLayoutAttribute (dotnet/runtime
     // StructLayoutAttribute.cs; Roslyn WellKnownType.System_Runtime_InteropServices_StructLayoutAttribute)
-    // carries layout; same-named nested or other-namespace types do not. Same identity as in ObjectStorage.
-    private static bool IsStructLayoutAttribute(INamedTypeSymbol type)
-    {
-        return type is
-        {
-            MetadataName: "StructLayoutAttribute", ContainingType: null,
-            ContainingNamespace:
-            {
-                Name: "InteropServices", ContainingNamespace:
-                {
-                    Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
-                }
-            }
-        };
-    }
+    // carries layout; same-named nested or other-namespace types do not. ObjectStorage uses the same check.
+    private static bool IsStructLayoutAttribute(AttributeData attribute)
+    { return MetadataTypeName.Matches(attribute.AttributeClass, "System.Runtime.InteropServices.StructLayoutAttribute"); }
 
     // ContainingSymbol walk: Roslyn honors a StructLayoutAttribute nested in an InteropServices-named
     // type (ExplicitLayoutFieldAdmissionTests emitted-PE audit), so this walk must not be unified with
@@ -172,8 +160,7 @@ internal static partial class CSharpOperationSemantics
                 TypeKind: TypeKind.Struct, IsRefLikeType: false, IsGenericType: false, SpecialType: SpecialType.None
             } named ||
             named.DeclaringSyntaxReferences.IsEmpty || named.ContainingType is { IsGenericType: true } ||
-            named.GetAttributes().Any(static attribute => attribute.AttributeClass is { } attributeClass &&
-                IsStructLayoutAttribute(attributeClass)))
+            named.GetAttributes().Any(IsStructLayoutAttribute))
         { return false; }
         if (!named.IsReadOnly && named.DeclaringSyntaxReferences.Any(static reference =>
             reference.GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax { ParameterList: null }))

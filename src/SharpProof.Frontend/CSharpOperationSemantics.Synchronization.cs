@@ -60,24 +60,10 @@ internal static partial class CSharpOperationSemantics
                 IsBoundFrameworkType(method.ContainingType, "System.Runtime.InteropServices.CollectionsMarshal", compilation));
     }
 
-    internal static bool HasThreadStaticAttribute(IFieldSymbol field)
+    internal static bool HasThreadStaticAttribute(ISymbol fieldOrProperty)
     {
-        field = RepositoryParameterGuard.NotNull(field, nameof(field));
-        return field.GetAttributes().Any(static attribute => IsThreadStaticAttribute(attribute.AttributeClass));
-    }
-
-    internal static bool HasThreadStaticAttribute(IPropertySymbol property)
-    {
-        property = RepositoryParameterGuard.NotNull(property, nameof(property));
-        return property.GetAttributes().Any(static attribute => IsThreadStaticAttribute(attribute.AttributeClass));
-    }
-
-    private static bool IsThreadStaticAttribute(ITypeSymbol? attributeClass)
-    {
-        return attributeClass is
-        {
-            MetadataName: "ThreadStaticAttribute", ContainingType: null,
-            ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
-        };
+        fieldOrProperty = RepositoryParameterGuard.NotNull(fieldOrProperty, nameof(fieldOrProperty));
+        return fieldOrProperty.GetAttributes().Any(static attribute =>
+            MetadataTypeName.Matches(attribute.AttributeClass, "System.ThreadStaticAttribute"));
     }
 }

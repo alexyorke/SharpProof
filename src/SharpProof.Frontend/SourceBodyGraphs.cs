@@ -478,16 +478,8 @@ internal static class SourceBodyGraphs
     {
         for (; type != null; type = type.BaseType)
         {
-            if (type is
-                {
-                    Name: "Expression",
-                    ContainingType: null,
-                    ContainingNamespace:
-                    {
-                        Name: "Expressions",
-                        ContainingNamespace: { Name: "Linq", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
-                    }
-                })
+            if (type is { Name: "Expression", ContainingType: null } &&
+                MetadataTypeName.IsNamespace(type.ContainingNamespace, "System.Linq.Expressions"))
             { return true; }
         }
         return false;

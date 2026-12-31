@@ -22,7 +22,6 @@ internal sealed class ContractApiIdentityResolver
         ImmutableDictionary.Create<string, AttributeResolution>(StringComparer.Ordinal);
     private ImmutableDictionary<INamedTypeSymbol, string> _knownAttributeMetadataNames =
         ImmutableDictionary.Create<INamedTypeSymbol, string>(SymbolEqualityComparer.Default);
-    private readonly ContractApiMetadataNameMatcher _metadataNames = new();
 
     private ContractApiIdentityResolver(Compilation compilation)
     {
@@ -47,7 +46,6 @@ internal sealed class ContractApiIdentityResolver
             }
             var shape = new ContractApiShapeValidator(
                 _conditionalAttribute,
-                _metadataNames,
                 metadata,
                 ContractApiConditionalMetadata.ReferencedAssemblyNames(compilation))
                 .TryResolve(candidate);
@@ -143,7 +141,7 @@ internal sealed class ContractApiIdentityResolver
             ContractApiMetadata.RequiresMethodName or
             ContractApiMetadata.EnsuresMethodName or
             ContractApiMetadata.AssumeMethodName &&
-            _metadataNames.Matches(
+            MetadataTypeName.Matches(
                 definition.ContainingType,
                 ContractApiMetadata.Contract) &&
             (Contract == null ||
@@ -171,7 +169,7 @@ internal sealed class ContractApiIdentityResolver
         string metadataName)
     {
         if (candidate == null ||
-            !_metadataNames.Matches(candidate, metadataName) ||
+            !MetadataTypeName.Matches(candidate, metadataName) ||
             candidate.Locations.Any(static location => location.IsInSource) ||
             IsCompilationReference(candidate.ContainingAssembly))
         {
@@ -261,7 +259,7 @@ internal sealed class ContractApiIdentityResolver
 
         foreach (var candidate in AttributeMetadataNames)
         {
-            if (_metadataNames.Matches(type, candidate))
+            if (MetadataTypeName.Matches(type, candidate))
             {
                 metadataName = candidate;
                 ImmutableInterlocked.TryAdd(ref _knownAttributeMetadataNames, type, metadataName);
