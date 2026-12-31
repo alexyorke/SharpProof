@@ -602,7 +602,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
         bool IsGuardOperation(IOperation operation)
         {
-            return IsEntryInput(operation) || IsStringGuard(operation) || IsEntrySelectorGuard(operation) ||
+            return IsEntryInput(operation) || IsEntrySelectorGuard(operation) ||
                 operation is IBinaryOperation { OperatorMethod: not null } && IsEntryValueComparison(operation) ||
                 operation is IIsNullOperation test && IsEntryInput(test.Operand) ||
                 operation is IInvocationOperation { Arguments.Length: 1 } call && call.Arguments[0].InConversion.IsIdentity &&
@@ -772,32 +772,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 } ||
                 CSharpOperationSemantics.IsStringCharsIndexer(property.Property) &&
                     property.Arguments.Length == 1 && IsEntryInput(property.Arguments[0].Value));
-    }
-
-    private static bool IsStringGuard(IOperation operation)
-    {
-        // Every predecessor must be in the entry prefix, where the only
-        // captures allowed by FirstObservation are immutable string reads.
-        static bool Selector(IOperation value)
-        {
-            // An ordinary character comparison promotes both operands to int.
-            if (value is IConversionOperation
-                {
-                    IsImplicit: true, OperatorMethod: null, Conversion.IsNumeric: true,
-                    Type.SpecialType: SpecialType.System_Int32, Operand.Type.SpecialType: SpecialType.System_Char
-                } promotion)
-            { value = promotion.Operand; }
-            return IsEntryStringRead(value) || value is IFlowCaptureReferenceOperation
-                { Type.SpecialType: SpecialType.System_Char or SpecialType.System_Int32 };
-        }
-
-        return operation is IBinaryOperation
-            {
-                OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals, OperatorMethod: null
-            } comparison &&
-            (Selector(comparison.LeftOperand) && IsEntryInput(comparison.RightOperand) ||
-                Selector(comparison.RightOperand) && IsEntryInput(comparison.LeftOperand)) ||
-            operation is IIsPatternOperation { Pattern: IConstantPatternOperation } pattern && Selector(pattern.Value);
     }
 
     private static bool IsEntrySelectorCapture(IOperation operation)
