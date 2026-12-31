@@ -594,7 +594,7 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
     [TestCase("int Target(int x) { var r = new RefStructWithIn(in x); return x; }", false)]
     [TestCase("int Target(int x) { var r = new RefStructWithRef(ref x); return x; }", false)]
     [TestCase("ModeledFallbackWithIn Target(int x) { try { return new ModeledFallbackWithIn(in x); } catch { return default; } }", false)]
-    [TestCase("ModeledFallbackWithIn Target(int[] a) => new ModeledFallbackWithIn(in a[0]);", false)]
+    [TestCase("ModeledFallbackWithIn Target(int[] a) => new ModeledFallbackWithIn(in a[0]);", true)]
     public void DeclaredSourceStructConstructorsLowerSoundly(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -703,7 +703,7 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
     [TestCase("MetaSuppressor Target() => new MetaSuppressor();", true, 0)]
     [TestCase("MetaSuppressor Target(System.ReadOnlySpan<byte> s) => new MetaSuppressor(s);", true, 0)]
     [TestCase("object Target(MetaTarget t) { try { return new MetaOrder(\"id\", in t, true); } catch { return null!; } }", false, 0)]
-    [TestCase("object Target(MetaTarget[] arr) => new MetaOrder(\"id\", in arr[0], true);", false, 0)]
+    [TestCase("object Target(MetaTarget[] arr) => new MetaOrder(\"id\", in arr[0], true);", true, 1)]
     [TestCase("object Target(int x) => new MetaRefOrder(ref x);", false, 0)]
     [TestCase("object Target(int x, int[][] bad) => new MetaInBadParam(in x, bad);", false, 0)]
     [TestCase("int Target(int x) { var r = new MetaRefStructWithIn(in x); return x; }", false, 0)]

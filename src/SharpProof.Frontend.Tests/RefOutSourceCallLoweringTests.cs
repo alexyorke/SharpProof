@@ -291,14 +291,18 @@ public sealed class RefOutSourceCallLoweringTests
 
     [TestCase("int Target(int x) => Copy(ref x, out x); static int Copy(ref int a, out int b) { b = a; return b; }")]
     [TestCase("int Target(ref int x) => Copy(in x, out x); static int Copy(in int a, out int b) { b = 42; return a; }")]
-    public void StaticWritableAliasesAndSharedCallerStorageRemainUnsupported(string member)
+    public void OverlappingStaticArgumentsStayUnexpanded(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member, admitsUnknownCalls: true);
         subject.Context.AdmitsReferenceParameters = true;
 
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
     [Test]
@@ -349,8 +353,19 @@ public sealed class RefOutSourceCallLoweringTests
 
     [TestCase("public int Parse(int x) => Copy(ref x, out x); private int Copy(ref int a, out int b) { b = a; return b; }")]
     [TestCase("public int Parse(ref int x) => Copy(in x, out x); private int Copy(in int a, out int b) { b = 1; return a; }")]
+    public async Task OverlappingInstanceArgumentsStayUnexpanded(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var source = "public class Receiver { " + member + " }";
+        var lowered = await LowerDeclaredMemberAsync(source, "Receiver", "Parse", TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Count(), Is.EqualTo(1));
+    }
+
     [TestCase("public int Parse(int x) => Copy(in x, out x); protected virtual int Copy(in int a, out int b) { b = 1; return a; }")]
-    public async Task InstanceAliasingStillRequiresOneWritableLocalAndAnExactTarget(string member)
+    public async Task InstanceAliasingStillRequiresAnExactTarget(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
@@ -386,11 +401,12 @@ public sealed class RefOutSourceCallLoweringTests
     }
 
     [Test]
-    public async Task RepeatedWritableReceiverArgumentsRemainUnsupported()
+    public async Task RepeatedWritableReceiverArgumentsStayUnexpanded()
     {
         var lowered = await LowerDeclaredMemberAsync(Declarations, "RefParser", "Duplicate", TestContext.CurrentContext.CancellationToken);
 
-        Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedOperationKind));
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Count(), Is.EqualTo(1));
     }
 
     [TestCase("ModeledMutable")]
@@ -442,7 +458,7 @@ public sealed class RefOutSourceCallLoweringTests
     [TestCase("bool Target(object value, out int n) => BeforeFieldInitParser.TryParse((string)value, out n);", false)]
     [TestCase("bool Target(string s, Box b) => BeforeFieldInitParser.TryParse(s, out b.Count);", false)]
     [TestCase("bool Target(string s, int[] values) => BeforeFieldInitParser.TryParse(s, out values[0]);", false)]
-    [TestCase("int Target(int x) => BeforeFieldInitParser.Pair(ref x, ref x);", false)]
+    [TestCase("int Target(int x) => BeforeFieldInitParser.Pair(ref x, ref x);", true)]
     [TestCase("int Target(ref int x) { int first = x; return first + BeforeFieldInitParser.ReadIn(in x); }", false)]
     [TestCase("int Target(int x) => System.Math.Abs(x) + BeforeFieldInitParser.ReadIn(in x);", false)]
     [TestCase("int Target(int x) => BeforeFieldInitParser.Add(ref x, x);", true)]

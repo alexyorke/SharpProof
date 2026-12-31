@@ -16,13 +16,21 @@ public sealed class UntrackedReferencePlaceLoweringTests
     private const string Support = """
         public struct Point { public int X; public int Y; }
         public class Owner { public int Value; public Point P; public Point[] Ps; public Owner Next; }
-        public class Sink { public Sink(ref int value) { value = 0; } }
+        public class Sink { public Sink(ref int value) { value = 0; } public Sink(ref int value, in int input) { value = input - 1; } }
+        public class Reader { public int Copy; public Reader(in int input) { Copy = input; } }
+        public static class Store
+        {
+            public static int Count; public static int Other; public static volatile int Shared;
+            [System.ThreadStatic] public static int Local;
+        }
+        public static class Late { public static int Count = int.Parse("1"); static Late() { } }
         public sealed class Failure : System.Exception { public Failure(ref int value) : base("write") { value++; } }
         public static class Calls
         {
             public static void Zero(ref int value) { value = 0; }
             public static void Mixed(ref int left, out int right) { left++; right = 2; var reference = __makeref(left); }
             public static void Both(ref int left, ref int right) { left = 1; right = 2; }
+            public static void Lower(ref int left, in int right) { left = right - 1; }
             public static void Swap<T>(ref T left, ref T right) { var old = left; left = right; right = old; }
         }
         """;
@@ -40,6 +48,12 @@ public sealed class UntrackedReferencePlaceLoweringTests
     [TestCase("static object Run(int[] a) => new Failure(ref a[0]);")]
     [TestCase("static int Run(int x) { var a = new int[1]; Calls.Mixed(ref a[0], out x); return x; }")]
     [TestCase("static void Run(int[] a) => System.Threading.Volatile.Write(ref a[0], 1);")]
+    [TestCase("static void Run() => Calls.Zero(ref Store.Count);")]
+    [TestCase("static void Run() { try { Calls.Zero(ref Store.Count); } catch { } }")]
+    [TestCase("static object Run() => new Sink(ref Store.Count);")]
+    [TestCase("static object Run() => new Reader(in Store.Count);")]
+    [TestCase("static object Run(Owner o) => new Reader(in o.P.X);")]
+    [TestCase("static object Run(int[] a) => new Reader(in a[0]);")]
     public void PlacesWithoutASlotNeedOnlyTheOpaqueCall(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -55,6 +69,12 @@ public sealed class UntrackedReferencePlaceLoweringTests
     [TestCase("static int Run(Owner o) { Calls.Both(ref o.Value, ref o.Value); return o.Value; }")]
     [TestCase("static int Run(int[] a) { Calls.Both(ref a[0], ref a[0]); return a[0]; }")]
     [TestCase("static int Run(Owner o, Owner q) { Calls.Both(ref o.P.X, ref q.P.X); return o.P.X; }")]
+    [TestCase("static int Run() { Calls.Both(ref Store.Count, ref Store.Count); return Store.Count; }")]
+    [TestCase("static int Run(Point p) { Calls.Both(ref p.X, ref p.X); return p.X; }")]
+    [TestCase("static int Run(int n) { Calls.Lower(ref n, in n); return n; }")]
+    [TestCase("static int Run(int n) { Calls.Both(ref n, ref n); return n; }")]
+    [TestCase("static int Run(ref int n) { Calls.Both(ref n, ref n); return n; }")]
+    [TestCase("static int Run(Point p) { Calls.Mixed(ref p.X, out p.X); return p.X; }")]
     public void PossiblyAliasedPlacesNeverReachAnExpandedCallee(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -65,6 +85,28 @@ public sealed class UntrackedReferencePlaceLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         _ = SingleOpaqueCall(lowered, context);
         Assert.That(Lower(source, unknownCalls: false).Lowered.IsExact, Is.False);
+    }
+
+    // Another thread or an unfinished type initializer can own these locations.
+    [TestCase("Store.Shared")]
+    [TestCase("Store.Local")]
+    [TestCase("Late.Count")]
+    public void StaticsWithoutOrdinaryStorageStayRejected(string place)
+    {
+        var (lowered, _) = Lower(Support + "public static class Subject { public static void Run() => Calls.Zero(ref " + place + "); }");
+
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [TestCase("Calls.Both(ref p.X, ref q.X);")]
+    [TestCase("Calls.Swap(ref p.X, ref q.Y);")]
+    public void EverySlotBehindAComponentIsForgotten(string call)
+    {
+        var (lowered, context) = Lower(Support + "public static class Subject { public static int Run(Point p, Point q) { " + call + " return p.X + q.X; } }");
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        foreach (var name in new[] { "p", "q" })
+        { AssertForgottenAfterCall(lowered, context, context.Variables.Single(binding => binding.Symbol.Name == name).Variable); }
     }
 
     [TestCase("public struct Box { public int X; public double Scale; ", "Box")]

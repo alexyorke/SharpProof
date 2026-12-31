@@ -458,8 +458,22 @@ public sealed class AnonymousFunctionCreationBranchTests
         Assert.That(instructions.OfType<IrWriteInstruction>().Any(static w => w.Region == IrWriteRegion.Parameter), Is.False);
     }
 
+    [Test]
+    public async Task AnonymousRefCallWithARepeatedSlotStaysUnexpanded()
+    {
+        var (context, lowered) = await LowerAnonymousAsync("""
+            public class C {
+                public System.Action<int> Target() => value => Write(ref value, ref value);
+                private void Write(ref int x, ref int y) { }
+            }
+            """);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(context.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
     [TestCase("void Write(ref int x, in int y) { }", "Write(ref value, in value)")]
-    [TestCase("void Write(ref int x, ref int y) { }", "Write(ref value, ref value)")]
     [TestCase("ref int Write(ref int x) => ref x;", "Write(ref value)")]
     public async Task AnonymousRefCallRequiresAnUnaliasedLocalCopy(string declaration, string call)
     {

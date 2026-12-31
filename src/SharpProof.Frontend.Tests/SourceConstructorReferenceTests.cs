@@ -84,10 +84,13 @@ public sealed class SourceConstructorReferenceTests
 
     [TestCase("object Target(int x) => new Failure(ref x, ref x);")]
     [TestCase("object Target(int x) => new Failure(ref x, in x, true);")]
-    public void UnsupportedAddressesAreNotCopiedIntoTemporaryStorage(string member)
+    public void OverlappingAddressesReachOneUnknownConstructor(string member)
     {
         using var subject = TypedProgramSubject.Create(member, Declarations);
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
     [Test]
