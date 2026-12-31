@@ -4,6 +4,9 @@ namespace SharpProof.Worker;
 
 internal static class NativeResourceContractVerifier
 {
+    // Single home for the reason produced by the bound verifiers below and matched by the replay gate in VerifyAsync.
+    private const string ResourceBoundComparisonUnprovedReason = "ResourceBoundComparisonUnproved";
+
     internal static async Task<WorkerClaimResult> VerifyAsync(CompilerCallablePreparation target,
         CompilerEffectClaimArtifact claim, WorkerBudgets budgets, CancellationToken cancellation,
         MethodResourceBudget? resourceBudget = null)
@@ -13,7 +16,7 @@ internal static class NativeResourceContractVerifier
         budgets = ArgumentNullGuard.NotNull(budgets, nameof(budgets));
         var result = Verify(target, claim, cancellation);
         if (claim.Constraint.ResourceUpperBound?.Metric is WorkerResourceMetric.SourceActivationDepth or WorkerResourceMetric.SourceStackBytes ||
-            result.ResourceBound?.UnknownReason != "ResourceBoundComparisonUnproved")
+            result.ResourceBound?.UnknownReason != ResourceBoundComparisonUnprovedReason)
         { return result; }
         return await WithinReplayBudgetAsync(result, async () =>
         {
@@ -63,10 +66,10 @@ internal static class NativeResourceContractVerifier
         if (!check.Verified)
         { return fallback; }
         var layout = new NativeResourceLayoutBinding(target);
-        if (claim.Constraint.ResourceUpperBound!.Metric == WorkerResourceMetric.AllocatedBytes && layout.Bind() is null)
+        if (WorkerKindPredicates.IsAllocatedBytesMetric(claim.Constraint.ResourceUpperBound!.Metric) && layout.Bind() is null)
         { return fallback; }
         violation = metadata.Project(violation);
-        if (claim.Constraint.ResourceUpperBound.Metric == WorkerResourceMetric.AllocatedBytes)
+        if (WorkerKindPredicates.IsAllocatedBytesMetric(claim.Constraint.ResourceUpperBound.Metric))
         { violation = layout.Project(violation); }
         return violation;
     }
@@ -154,11 +157,11 @@ internal static class NativeResourceContractVerifier
                 if (allocation.ConditionalUpperBound is not { } cumulativeUpper)
                 { return Unknown(allocation.UnknownReason ?? "ResourceAllocationProofUnavailable", WorkerClaimReason.UnsupportedBody); }
                 var scalarOutput = owner.Result is not { } output ||
-                    owner.Program.Factory.GetTypeInfo(owner.Program.Factory.GetVariableInfo(output).Type).Kind is IrTypeKind.Integer or IrTypeKind.Boolean;
+                    WorkerKindPredicates.IsBooleanOrInteger(owner.Program.Factory.GetTypeInfo(owner.Program.Factory.GetVariableInfo(output).Type).Kind);
                 memoryUpper = _constraint.Metric == WorkerResourceMetric.RetainedBytes && scalarOutput ? ResourceExpression.Zero : cumulativeUpper;
             }
             if (!ResourceBoundOrder.Proves(memoryUpper, limit, _cancellation))
-            { return Unknown("ResourceBoundComparisonUnproved", WorkerClaimReason.SolverIncomplete); }
+            { return Unknown(ResourceBoundComparisonUnprovedReason, WorkerClaimReason.SolverIncomplete); }
             var memoryResult = CallableClaimResultAssembler.Create(_target, _claim.ClaimId, WorkerClaimOutcome.Proven,
                 WorkerClaimReason.None, WorkerEffectEvidenceCertainty.CompleteMayEffectSummary, projectAssumptions: false);
             memoryResult.Assumptions = CallableClaimResultAssembler.MarkAssumptionsUsed(_target, ImmutableHashSet<string>.Empty.WithComparer(StringComparer.Ordinal));
@@ -199,7 +202,7 @@ internal static class NativeResourceContractVerifier
             var layout = new NativeResourceLayoutBinding(_target);
             ResourceExpression? bytes = null;
             ResourceRuntimeLayoutContext? expectedLayout = null;
-            if (_constraint.Metric == WorkerResourceMetric.AllocatedBytes)
+            if (WorkerKindPredicates.IsAllocatedBytesMetric(_constraint.Metric))
             {
                 var context = layout.Bind();
                 if (context is null)
@@ -212,7 +215,7 @@ internal static class NativeResourceContractVerifier
             }
             var upper = SelectUpperBound(_constraint.Metric, check.Cost!, bytes, stackUpper);
             if (!ResourceBoundOrder.Proves(upper, limit, _cancellation))
-            { return Unknown("ResourceBoundComparisonUnproved", WorkerClaimReason.SolverIncomplete); }
+            { return Unknown(ResourceBoundComparisonUnprovedReason, WorkerClaimReason.SolverIncomplete); }
             var result = CallableClaimResultAssembler.Create(_target, _claim.ClaimId, WorkerClaimOutcome.Proven,
                 WorkerClaimReason.None, WorkerEffectEvidenceCertainty.CompleteMayEffectSummary, projectAssumptions: false);
             result.Assumptions = CallableClaimResultAssembler.MarkAssumptionsUsed(_target, ImmutableHashSet<string>.Empty.WithComparer(StringComparer.Ordinal));
@@ -262,14 +265,14 @@ internal static class NativeResourceContractVerifier
             { result.ProofCore = [.. result.ProofCore, "resource-normal-domain:" + NativeResourceNormalDomain.ModelId]; }
             result.ProofCore = [.. result.ProofCore, "resource-asymptotic-model:" + WorkerResourceModels.Asymptotic];
             result = metadata.Project(result);
-            if (_constraint.Metric == WorkerResourceMetric.AllocatedBytes)
+            if (WorkerKindPredicates.IsAllocatedBytesMetric(_constraint.Metric))
             { result = layout.Project(result); }
             return result;
         }
 
         private WorkerClaimResult VerifyTaskJoin()
         {
-            if (_constraint.Metric == WorkerResourceMetric.AllocatedBytes)
+            if (WorkerKindPredicates.IsAllocatedBytesMetric(_constraint.Metric))
             {
                 var runtimeDependency = NativeResourceTaskBinding.Bind(_target, _cancellation);
                 if (runtimeDependency is null)
