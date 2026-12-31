@@ -55,13 +55,13 @@ internal sealed partial class TotalLoweringContext
                 changed = false;
                 foreach (var (target, source) in chains)
                 {
-                    if (candidates.Contains(target) && candidates.Add(source))
+                    if (Contains(candidates, target) && candidates.Add(source))
                     { changed = true; }
                 }
             }
             foreach (var (target, source) in chains)
             {
-                if (!candidates.Contains(target))
+                if (!Contains(candidates, target))
                 { (nonAddress ??= []).Add(source); }
             }
         }

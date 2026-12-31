@@ -285,16 +285,20 @@ internal sealed partial class TotalLoweringContext
         var remaining = 4096;
         foreach (var key in definitionOrder)
         {
-            var pair = new KeyValuePair<ISymbol, ImmutableArray<IOperation>.Builder>(key, definitions[key]);
-            if (pair.Key is ILocalSymbol { RefKind: RefKind.None } && !excluded.Contains(pair.Key) && All(pair.Value, 0))
+            if (!TryGetStoredValue(definitions, key, out var values))
+            { continue; }
+            var pair = new KeyValuePair<ISymbol, ImmutableArray<IOperation>.Builder>(key, values);
+            if (pair.Key is ILocalSymbol { RefKind: RefKind.None } && !Contains(excluded, pair.Key) && All(pair.Value, 0))
             {
                 tracked.Add(pair.Key);
             }
         }
         foreach (var key in captureOrder)
         {
-            var pair = new KeyValuePair<CaptureId, ImmutableArray<IOperation>.Builder>(key, captures[key]);
-            if (!excludedCaptures.Contains(pair.Key) && All(pair.Value, 0))
+            if (!TryGetStoredValue(captures, key, out var capturedValues))
+            { continue; }
+            var pair = new KeyValuePair<CaptureId, ImmutableArray<IOperation>.Builder>(key, capturedValues);
+            if (!Contains(excludedCaptures, pair.Key) && All(pair.Value, 0))
             {
                 trackedCaptures.Add(pair.Key);
             }
@@ -317,10 +321,10 @@ internal sealed partial class TotalLoweringContext
             { return Resolve(assignment.Value, depth + 1); }
             if (Symbol(operation) is { } symbol)
             {
-                return !excluded.Contains(symbol) && (identityOnly && symbol is IParameterSymbol && tracked.Contains(symbol) ||
+                return !Contains(excluded, symbol) && (identityOnly && symbol is IParameterSymbol && Contains(tracked, symbol) ||
                     symbol is ILocalSymbol && TryGetStoredValue(definitions, symbol, out var values) && All(values, depth + 1));
             }
-            if (operation is IFlowCaptureReferenceOperation capture && !excludedCaptures.Contains(capture.Id) && TryGetStoredValue(captures, capture.Id, out var captured))
+            if (operation is IFlowCaptureReferenceOperation capture && !Contains(excludedCaptures, capture.Id) && TryGetStoredValue(captures, capture.Id, out var captured))
             { return All(captured, depth + 1); }
             return hashSetOrigins ? CSharpOperationSemantics.IsEmptyDefaultHashSetCreation(operation) :
                 lists ? CSharpOperationSemantics.IsEmptyListCreation(operation) || IsListRangeAllocation(operation) : CSharpOperationSemantics.IsEmptyDefaultDictionaryCreation(operation);

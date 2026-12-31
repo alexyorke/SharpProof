@@ -271,9 +271,16 @@ internal sealed partial class TotalLoweringContext
     internal static bool IsAsyncIterator(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        // Top-level only: the framework types are System.Collections.Generic.
+        // IAsyncEnumerable`1/IAsyncEnumerator`1 (pinned: dotnet/runtime
+        // 9d5a6a9aa463d6d10b0b0ba6d5982cc82f363dc3,
+        // src/libraries/System.Private.CoreLib/src/System/Collections/Generic/IAsyncEnumerable.cs),
+        // recognized by full metadata name; no core-assembly anchor, so
+        // metadata polyfill assemblies defining the same full name still match.
         return method.IsAsync && method.ReturnType is INamedTypeSymbol
         {
             Name: "IAsyncEnumerable" or "IAsyncEnumerator", Arity: 1, TypeKind: TypeKind.Interface, DeclaringSyntaxReferences.IsEmpty: true,
+            ContainingType: null,
             ContainingNamespace: { Name: "Generic", ContainingNamespace: { Name: "Collections", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } }
         } && !HasMethodBuilder(method);
     }
@@ -287,9 +294,19 @@ internal sealed partial class TotalLoweringContext
     private static bool IsMethodBuilderAttribute(AttributeData attribute)
     {
         attribute = RepositoryParameterGuard.NotNull(attribute, nameof(attribute));
+        // Top-level only: the framework type is System.Runtime.CompilerServices.
+        // AsyncMethodBuilderAttribute (pinned: dotnet/runtime
+        // 9d5a6a9aa463d6d10b0b0ba6d5982cc82f363dc3,
+        // src/libraries/System.Private.CoreLib/src/System/Runtime/CompilerServices/AsyncMethodBuilderAttribute.cs),
+        // recognized by full metadata name, so a nested same-name lookalike
+        // (metadata name Outer+AsyncMethodBuilderAttribute) is not it. No
+        // core-assembly anchor here: the compiler also honors a top-level
+        // source-defined attribute of this full name (polyfill shapes), and
+        // the selected attribute is anchored to the core type downstream in
+        // HasSupportedTaskBuilder/TryGetTaskLikeBuilder.
         return attribute.AttributeClass is
         {
-            Name: "AsyncMethodBuilderAttribute",
+            Name: "AsyncMethodBuilderAttribute", ContainingType: null,
             ContainingNamespace: { Name: "CompilerServices", ContainingNamespace: { Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } }
         };
     }
@@ -673,8 +690,9 @@ internal sealed partial class TotalLoweringContext
     }
 
     // Nullable-set membership: a lazily-created set that has not been
-    // allocated yet contains nothing.
-    private static bool Contains<T>(HashSet<T>? set, T value) where T : notnull
+    // allocated yet contains nothing. ICollection covers both the lazy
+    // HashSet fields and the per-scan ImmutableHashSet builders.
+    private static bool Contains<T>(ICollection<T>? set, T value) where T : notnull
     { return set?.Contains(value) == true; }
 
     private HashSet<IParameterSymbol>? _sharedReferences;
@@ -1033,11 +1051,13 @@ internal sealed partial class TotalLoweringContext
         Dictionary<CaptureId, IFlowCaptureOperation?>? definitions = null;
         foreach (var operation in flow)
         {
-            if (operation is not IFlowCaptureOperation { Value.Type.Name: "Index" } capture ||
+            // IsBoundFrameworkType anchors OriginalDefinition to the
+            // compilation's bound System.Index, subsuming any leaf-name check.
+            if (operation is not IFlowCaptureOperation capture ||
                 !CSharpOperationSemantics.IsBoundFrameworkType(capture.Value.Type, "System.Index", Compilation))
             { continue; }
             definitions ??= [];
-            definitions[capture.Id] = definitions.ContainsKey(capture.Id) ? null : capture;
+            definitions[capture.Id] = TryGetStoredValue(definitions, capture.Id, out _) ? null : capture;
         }
         if (definitions == null)
         { return; }
