@@ -1,0 +1,107 @@
+using NUnit.Framework;
+using SharpProof.Ir;
+
+namespace SharpProof.Frontend.Test;
+
+[TestFixture]
+public sealed class StaticPropertyEntrySelectorLoweringTests
+{
+    private const string Types = """
+        public static class Cache<T>
+        {
+            public static int Direct = System.Environment.TickCount;
+            public static int Value { get; set; }
+            public static int Computed { get { System.Console.WriteLine(); return Direct; } }
+        }
+        public static class Outer
+        {
+            public static class Inner
+            {
+                private static readonly int Seed = Create();
+                private static int Create() { System.Console.WriteLine(); return 1; }
+                public static int Value => Seed;
+            }
+        }
+        public static class GenericOuter<T>
+        {
+            public static class Inner
+            {
+                private static readonly int Seed = Create();
+                private static int Create() { System.Console.WriteLine(); return 1; }
+                public static int Value => Seed;
+            }
+        }
+        public readonly struct Pair
+        {
+            public Pair(bool flag, int count) { Flag = flag; Count = count; }
+            public bool Flag { get; }
+            public int Count { get; }
+            public bool IsReady => Flag;
+        }
+        public struct FieldPair
+        {
+            public bool Flag;
+            public InnerPair Inner;
+        }
+        public struct InnerPair
+        {
+            public bool Flag;
+        }
+        public class Holder
+        {
+            public bool Flag;
+            public bool Evil { get { System.Console.WriteLine(); return true; } }
+        }
+        public struct EvilPair
+        {
+            public bool Evil { get { System.Console.WriteLine(); return true; } }
+        }
+        """;
+
+    // Selectors read from values already held at entry: fields and pure
+    // backing-field properties of by-value parameters, tuple elements,
+    // nullable accessors, and array lengths. A beforefieldinit initializer
+    // cannot reach a by-value copy, so keeping its effects on the selected
+    // arm is sound, as with immutable string selectors (#1618).
+    [TestCase("int Target(Pair p) => p.Flag ? Cache<int>.Value : 0;", TestName = "StructParameterAutoProperty")]
+    [TestCase("int Target(FieldPair p) => p.Flag ? Cache<int>.Value : 0;", TestName = "StructParameterField")]
+    [TestCase("int Target(Pair p) => p.IsReady ? Cache<int>.Value : 0;", TestName = "StructParameterComputedProperty")]
+    [TestCase("int Target(Pair p) => p.Count == 1 ? Cache<int>.Value : 0;", TestName = "StructParameterCountComparison")]
+    [TestCase("int Target(FieldPair p) => p.Inner.Flag ? Cache<int>.Value : 0;", TestName = "NestedStructField")]
+    [TestCase("int Target((bool Flag, int Count) t) => t.Flag ? Cache<int>.Value : 0;", TestName = "TupleParameter")]
+    [TestCase("int Target(int? n) => n.HasValue && n.Value == 1 ? Cache<int>.Value : 0;", TestName = "NullableValue")]
+    [TestCase("int Target(int[] a) => a.Length == 1 ? Cache<int>.Value : 0;", TestName = "ArrayLength")]
+    [TestCase("int Target(Pair p) { var q = p; return q.Flag ? Cache<int>.Value : 0; }", TestName = "LocalStructCopy")]
+    [TestCase("int Target(Pair p) { switch (p.Count) { case 1: return Cache<int>.Value; default: return 0; } }", TestName = "SwitchOnStructCount")]
+    [TestCase("int Target(int[] a) { switch (a.Length) { case 1: return Cache<int>.Computed; default: return 0; } }", TestName = "SwitchOnArrayLength")]
+    [TestCase("int Target(Pair p) => p.Flag ? Outer.Inner.Value : 0;", TestName = "StructGuardNestedTarget")]
+    [TestCase("int Target(int[] a) => a.Length == 1 ? GenericOuter<int>.Inner.Value : 0;", TestName = "ArrayLengthGuardGenericNestedTarget")]
+    [TestCase("int Target(bool flag) => flag ? Cache<int>.Value : 0;", TestName = "BoolParameterControl")]
+    public void EntryValueSelectorsKeepInitializerEffectsOnThePropertyPath(string members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        using var subject = TypedProgramSubject.Create(members, Types, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.HasUncheckedStaticInitializer, Is.True);
+        Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+        var calls = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        Assert.That(calls, Is.Not.Empty);
+        Assert.That(calls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+    }
+
+    // Heap receivers and user getters can observe initializer effects, so
+    // selecting on them must stay refused.
+    [TestCase("int Target(Holder h) => h.Flag ? Cache<int>.Value : 0;", TestName = "ClassReceiverField")]
+    [TestCase("int Target(EvilPair p) => p.Evil ? Cache<int>.Value : 0;", TestName = "UserGetterOnStructParameter")]
+    [TestCase("int Target(char[] text) => text[0] == 'a' ? Cache<int>.Value : 0;", TestName = "MutableArrayElement")]
+    public void HeapSelectorsStayRefused(string members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        using var subject = TypedProgramSubject.Create(members, Types, admitsUnknownCalls: true);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.False, lowered.Classification.Abstention.ToString());
+    }
+}
