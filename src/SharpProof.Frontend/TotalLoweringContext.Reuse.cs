@@ -30,20 +30,21 @@ internal sealed partial class TotalLoweringContext
     {
         var variables = ImmutableArray.CreateBuilder<IrVarId>((Parameters.Length + 1) * 3 + 1);
         foreach (var parameter in Parameters)
-        {
-            variables.Add(parameter.Entry);
-            variables.Add(parameter.Current);
-            variables.Add(parameter.PreState);
-        }
+        { AddBindingVariables(variables, parameter.Input); }
         if (Receiver is { } receiver)
-        {
-            variables.Add(receiver.Entry);
-            variables.Add(receiver.Current);
-            variables.Add(receiver.PreState);
-        }
+        { AddBindingVariables(variables, receiver); }
         if (Result is { } result)
         { variables.Add(result); }
         return variables.ToImmutable();
+    }
+
+    // Entry, current, and pre-state variables of one input binding, in
+    // binding order; parameters contribute their input binding.
+    private static void AddBindingVariables(ImmutableArray<IrVarId>.Builder variables, TotalInputBinding binding)
+    {
+        variables.Add(binding.Entry);
+        variables.Add(binding.Current);
+        variables.Add(binding.PreState);
     }
 }
 

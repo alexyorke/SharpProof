@@ -193,7 +193,7 @@ internal sealed partial class TotalLoweringContext
 
     private CollectionOriginState? CollectionOriginStateOrNull(CollectionOriginKind kind)
     {
-        return _collectionOrigins != null && _collectionOrigins.TryGetValue(kind, out var state) ? state : null;
+        return TryGetStoredValue(_collectionOrigins, kind, out var state) ? state : null;
     }
 
     private CollectionOriginState GetOrCreateCollectionOriginState(CollectionOriginKind kind)
@@ -210,8 +210,7 @@ internal sealed partial class TotalLoweringContext
     {
         if (CollectionOriginStateOrNull(kind) is not { } state)
         { return false; }
-        return Symbol(operation) is { } symbol && state.Symbols.Contains(symbol) ||
-            operation is IFlowCaptureReferenceOperation capture && state.Captures.Contains(capture.Id);
+        return IsTrackedSymbolOrCapture(operation, state.Symbols, state.Captures);
     }
 
     private bool IsTrackedCollectionOrigin(IOperation operation, CollectionOriginKind kind, Func<IOperation, bool> isDirectCreation)
@@ -319,9 +318,9 @@ internal sealed partial class TotalLoweringContext
             if (Symbol(operation) is { } symbol)
             {
                 return !excluded.Contains(symbol) && (identityOnly && symbol is IParameterSymbol && tracked.Contains(symbol) ||
-                    symbol is ILocalSymbol && definitions.TryGetValue(symbol, out var values) && All(values, depth + 1));
+                    symbol is ILocalSymbol && TryGetStoredValue(definitions, symbol, out var values) && All(values, depth + 1));
             }
-            if (operation is IFlowCaptureReferenceOperation capture && !excludedCaptures.Contains(capture.Id) && captures.TryGetValue(capture.Id, out var captured))
+            if (operation is IFlowCaptureReferenceOperation capture && !excludedCaptures.Contains(capture.Id) && TryGetStoredValue(captures, capture.Id, out var captured))
             { return All(captured, depth + 1); }
             return hashSetOrigins ? CSharpOperationSemantics.IsEmptyDefaultHashSetCreation(operation) :
                 lists ? CSharpOperationSemantics.IsEmptyListCreation(operation) || IsListRangeAllocation(operation) : CSharpOperationSemantics.IsEmptyDefaultDictionaryCreation(operation);
