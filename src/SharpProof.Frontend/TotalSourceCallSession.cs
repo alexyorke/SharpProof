@@ -1626,15 +1626,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             var model = CompilationModelProvider.GetSemanticModel(_compilation, declaration.SyntaxTree);
             foreach (var member in declaration.Members)
             {
-                IEnumerable<ExpressionSyntax> clauses = member switch
-                {
-                    FieldDeclarationSyntax field when !field.Modifiers.Any(SyntaxKind.StaticKeyword) =>
-                        field.Declaration.Variables.Select(static variable => variable.Initializer?.Value).OfType<ExpressionSyntax>(),
-                    PropertyDeclarationSyntax property when !property.Modifiers.Any(SyntaxKind.StaticKeyword) =>
-                        property.Initializer != null ? [property.Initializer.Value] : [],
-                    _ => []
-                };
-                foreach (var clause in clauses)
+                foreach (var clause in InstanceInitializerClauses.InstanceInitializerExpressions(member))
                 {
                     var initializer = model.GetOperation(clause, cancellationToken);
                     if (initializer == null)
@@ -1664,11 +1656,21 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     // allocation itself does not run a beforefieldinit initializer. Static
     // reads in the callee are therefore the first accesses and may take the
     // storage initializer at the read site.
+    private static bool IsCreationOfOwner(IOperation? operation, INamedTypeSymbol owner)
+    {
+        return operation is IObjectCreationOperation creation &&
+            SymbolEqualityComparer.Default.Equals(creation.Type?.OriginalDefinition, owner.OriginalDefinition);
+    }
+
     private bool ReceiverIsFreshAllocation(IOperation? instance, TotalLoweringContext caller, INamedTypeSymbol owner)
     {
-        if (instance is IObjectCreationOperation temporary)
+        if (IsCreationOfOwner(instance, owner))
         {
-            return SymbolEqualityComparer.Default.Equals(temporary.Type?.OriginalDefinition, owner.OriginalDefinition);
+            return true;
+        }
+        if (instance is IObjectCreationOperation)
+        {
+            return false;
         }
         var symbol = instance switch
         {
@@ -1682,8 +1684,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             !_compilation.ContainsSyntaxTree(declarator.SyntaxTree))
         { return false; }
         var model = CompilationModelProvider.GetSemanticModel(_compilation, declarator.SyntaxTree);
-        return model.GetOperation(initializer.Value, cancellationToken) is IObjectCreationOperation creation &&
-            SymbolEqualityComparer.Default.Equals(creation.Type?.OriginalDefinition, owner.OriginalDefinition);
+        return IsCreationOfOwner(model.GetOperation(initializer.Value, cancellationToken), owner);
     }
 
     // Allocating the factory's own type need not touch static state. Require
@@ -2108,12 +2109,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     if (!Spend())
                     { return false; }
                     var syntax = reference.GetSyntax(cancellationToken);
-                    var value = syntax switch
-                    {
-                        VariableDeclaratorSyntax variable => variable.Initializer?.Value,
-                        PropertyDeclarationSyntax property => property.Initializer?.Value,
-                        _ => null
-                    };
+                    var value = InstanceInitializerClauses.MemberInitializerClause(syntax)?.Value;
                     if (value != null && (!CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree).GetConstantValue(value, cancellationToken).HasValue ||
                         !CSharpOperationSemantics.IsScalar(member is IFieldSymbol field ? field.Type : (member as IPropertySymbol)?.Type)))
                     { return true; }
