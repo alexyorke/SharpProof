@@ -12,10 +12,13 @@ internal sealed partial class BvEncoder
         if (!_fields.TryGetValue(read.Member, out var field))
         {
             var type = factory.GetTypeInfo(read.Type);
-            using Sort? ownedSort = IsReference(type) ? null
-                : type.Kind == IrTypeKind.Boolean ? context.MkBoolSort()
-                : IsInteger(type) ? context.MkBitVecSort((uint)type.Width)
-                : throw new UnsupportedIrEncodingException();
+            using Sort? ownedSort = Classify(type) switch
+            {
+                ScalarEncodingKind.Reference => null,
+                ScalarEncodingKind.Boolean => context.MkBoolSort(),
+                ScalarEncodingKind.Integer => context.MkBitVecSort((uint)type.Width),
+                _ => throw new UnsupportedIrEncodingException(),
+            };
             var result = ownedSort ?? ReferenceSort;
             if (read.Arguments.IsEmpty)
             { field = context.MkFuncDecl("field" + read.Member.Value.ToString(CultureInfo.InvariantCulture), ReferenceSort, result); }
