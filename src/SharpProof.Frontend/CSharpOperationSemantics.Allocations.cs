@@ -1118,4 +1118,94 @@ internal static partial class CSharpOperationSemantics
         return conversion.Type?.SpecialType == SpecialType.System_Object && IsScalar(conversion.Operand.Type) && !IsEnum(conversion.Operand.Type) &&
             conversion.OperatorMethod == null && conversion.Conversion.Exists && !conversion.IsTryCast;
     }
+
+    // A creation stored in a local that is itself returned (through the
+    // same value-conveying wrappers as a direct return) cannot be erased
+    // by Release emission either: the returned reference is a read, so
+    // the creation and its receiver check are emitted exactly like the
+    // direct-return case. References inside nested anonymous or local
+    // functions do not count (their returns are not the owner's), and a
+    // store to anything but a local (field, discard) is not a local hop.
+    internal static bool DelegateValueEscapesThroughLocal(IDelegateCreationOperation creation, Compilation? compilation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        if (compilation == null)
+        { return false; }
+        var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, creation.Syntax.SyntaxTree);
+        ILocalSymbol? local;
+        var value = creation.Syntax;
+        while (true)
+        {
+            switch (UnwrappedParent(value))
+            {
+                case Microsoft.CodeAnalysis.CSharp.Syntax.EqualsValueClauseSyntax
+                { Parent: Microsoft.CodeAnalysis.CSharp.Syntax.VariableDeclaratorSyntax declaration }:
+                    local = model.GetDeclaredSymbol(declaration) as ILocalSymbol;
+                    break;
+                case Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax assignment
+                    when assignment.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression) &&
+                        assignment.Right.Span.Contains(value.Span):
+                    local = model.GetOperation(assignment) is ISimpleAssignmentOperation { IsRef: false } store
+                        ? (store.Target as ILocalReferenceOperation)?.Local
+                        : null;
+                    break;
+                case Microsoft.CodeAnalysis.CSharp.Syntax.ConditionalExpressionSyntax conditional
+                    when !conditional.Condition.Span.Contains(value.Span):
+                case Microsoft.CodeAnalysis.CSharp.Syntax.BinaryExpressionSyntax binary
+                    when binary.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceExpression) ||
+                        binary.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.AsExpression):
+                    value = UnwrappedParent(value)!;
+                    continue;
+                default:
+                    return false;
+            }
+            break;
+        }
+        if (local is not { RefKind: RefKind.None, ContainingSymbol: IMethodSymbol owner } ||
+            owner.DeclaringSyntaxReferences.Length != 1 ||
+            model.GetOperation(owner.DeclaringSyntaxReferences[0].GetSyntax()) is not { } body)
+        { return false; }
+        foreach (var reference in body.Descendants().OfType<ILocalReferenceOperation>())
+        {
+            if (!SymbolEqualityComparer.Default.Equals(reference.Local, local))
+            { continue; }
+            if (reference.Parent is ISimpleAssignmentOperation { IsRef: false } write &&
+                ReferenceEquals(write.Target, reference))
+            { continue; }
+            var insideNestedFunction = false;
+            for (var ancestor = reference.Parent; ancestor != null && ancestor != body; ancestor = ancestor.Parent)
+            {
+                if (ancestor is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                { insideNestedFunction = true; break; }
+            }
+            if (!insideNestedFunction && SyntaxConveysValueToReturn(reference.Syntax))
+            { return true; }
+        }
+        return false;
+    }
+
+    private static bool SyntaxConveysValueToReturn(SyntaxNode value)
+    {
+        while (UnwrappedParent(value) is { } parent)
+        {
+            switch (parent)
+            {
+                case Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax or
+                    Microsoft.CodeAnalysis.CSharp.Syntax.ArrowExpressionClauseSyntax:
+                    return true;
+                case Microsoft.CodeAnalysis.CSharp.Syntax.ConditionalExpressionSyntax conditional
+                    when !conditional.Condition.Span.Contains(value.Span):
+                case Microsoft.CodeAnalysis.CSharp.Syntax.BinaryExpressionSyntax binary
+                    when binary.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceExpression) ||
+                        binary.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.AsExpression):
+                case Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax assignment
+                    when assignment.Right.Span.Contains(value.Span):
+                    value = parent;
+                    break;
+                default:
+                    return false;
+            }
+        }
+        return false;
+    }
 }

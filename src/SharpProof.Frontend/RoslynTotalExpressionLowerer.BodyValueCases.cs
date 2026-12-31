@@ -302,9 +302,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 : _context.ForgetsCapturedReferences
                     ? referenceWrites.Where(symbol => !_context.HasForgottenCell(symbol)).ToImmutableArray()
                     : referenceWrites;
-            var mustBeUnread = unreadWrites.IsEmpty ? unresolvedReferenceWrites
-                : unresolvedReferenceWrites.IsEmpty ? unreadWrites
-                : unreadWrites.AddRange(unresolvedReferenceWrites);
+            var mustBeUnread = UnionUnreadWrites(unreadWrites, unresolvedReferenceWrites);
             if (!_context.AdmitsCapturedStorageGate(storage, captures, mustBeUnread, Spend,
                 () => writesCaptures || newShape ||
                     !AnonymousFunctionCreation.IsUnexposedImmediateReturn(creation, _context.Target, Spend, default)))
@@ -341,10 +339,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         if (CSharpOperationSemantics.IsValueTypeMethodGroupConversion(creation))
         { return LowerValueTypeDelegateCreation(operation, creation, block, depth); }
-        if (CSharpOperationSemantics.IsExplicitDelegateCreation(creation) ||
-            CSharpOperationSemantics.IsInstanceMethodGroupConversion(creation) ||
-            CSharpOperationSemantics.IsDispatchedMethodGroupConversion(creation) ||
-            CSharpOperationSemantics.IsObjectCreationDelegateConversion(creation))
+        if (IsReceiverBoundDelegateCreation(creation))
         { return LowerExplicitDelegateCreation(operation, creation, block, depth); }
         if (CSharpOperationSemantics.IsStaticMethodGroupConversion(creation) &&
             ((IMethodReferenceOperation)creation.Target).Method is var groupMethod &&
@@ -357,6 +352,25 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { return LowerInitializingMethodGroup(operation, creation, block); }
         }
         return null;
+    }
+
+    private static ImmutableArray<ISymbol> UnionUnreadWrites(
+        ImmutableArray<ISymbol> unreadWrites, ImmutableArray<ISymbol> unresolvedReferenceWrites)
+    {
+        return unreadWrites.IsEmpty ? unresolvedReferenceWrites
+            : unresolvedReferenceWrites.IsEmpty ? unreadWrites
+            : unreadWrites.AddRange(unresolvedReferenceWrites);
+    }
+
+    // Receiver-bound creations share LowerExplicitDelegateCreation: an
+    // explicit creation, an instance or dispatched method-group
+    // conversion, or an object-creation delegate conversion.
+    private static bool IsReceiverBoundDelegateCreation(IDelegateCreationOperation creation)
+    {
+        return CSharpOperationSemantics.IsExplicitDelegateCreation(creation) ||
+            CSharpOperationSemantics.IsInstanceMethodGroupConversion(creation) ||
+            CSharpOperationSemantics.IsDispatchedMethodGroupConversion(creation) ||
+            CSharpOperationSemantics.IsObjectCreationDelegateConversion(creation);
     }
 
     private bool _inClosedExtensionReceiver;
@@ -412,7 +426,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (erased)
             { return new(_factory.Null(_context.Type(operation.Type)), receiver.Continuation, receiver.Classification); }
             IrTerm? mayCheckNull = null;
-            if (!CSharpOperationSemantics.DelegateValueEscapesDirectly(delegateCreation))
+            if (!CSharpOperationSemantics.DelegateValueEscapesDirectly(delegateCreation) &&
+                !CSharpOperationSemantics.DelegateValueEscapesThroughLocal(delegateCreation, _context.Compilation))
             {
                 var choice = _context.Temporary(_factory.BooleanType);
                 _builder!.Havoc(receiver.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, choice);
