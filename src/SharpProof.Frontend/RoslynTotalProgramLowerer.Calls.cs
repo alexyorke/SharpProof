@@ -1839,6 +1839,12 @@ internal sealed partial class RoslynTotalProgramLowerer
                         constructorInitializers: constructedReceiver != null, operands: operands, exactTarget: exactTarget,
                         readOnlyArguments: unknownConstructorReads, projectReferenceReturn: projectReferenceReturn,
                         sharedReferences: unknownConstructorReads ? sharedArguments : default) ||
+                    references != null && !opaqueConstructor && !awaited && !detached && _calls.IsActive(method) &&
+                    _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
+                        contractOnly: true, constructorInitializers: constructedReceiver != null, operands: operands,
+                        referenceArguments: true, exactTarget: exactTarget, readOnlyArguments: readOnly != null,
+                        copyResult: copyResult, projectReferenceReturn: projectReferenceReturn,
+                        sharedReferences: sharedArguments, awaited: awaited, detached: detached, opaqueTask: opaqueTask) ||
                     (usedUnknownInitializer = _calls.MayRunUnknownInitializer(method.ContainingType,
                         anonymousCall: references == null && readOnly == null && IsAnonymousInitializerCall(invocation, method)) ||
                         invocation is not IObjectCreationOperation && !OutsideProtectedRegions() &&
@@ -2204,6 +2210,16 @@ internal sealed partial class RoslynTotalProgramLowerer
                     exposedOutputs: exposed);
             }
             if ((unexpanded || unknownConstructorReads || usedUnknownInitializer) && !exposed.IsEmpty)
+            {
+                var called = Opaque();
+                _expressions.ForgetOutputs(invocation, called.Continuation, exposed);
+                return called;
+            }
+            // A recursive re-entry cannot be expanded again, but its ref/out
+            // arguments still denote caller storage an opaque call can forget.
+            if (references != null && writeBack == null && !awaited && !detached && !externalFilterSearch &&
+                _calls != null && _calls.IsActive(method) && !exposed.IsEmpty &&
+                exposed.All(static output => output.Local != null))
             {
                 var called = Opaque();
                 _expressions.ForgetOutputs(invocation, called.Continuation, exposed);
