@@ -377,9 +377,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 if (operation is IObjectCreationOperation constructor)
                 { _pendingConstructor = constructor; }
             }
-            else if (deferred.Read == operation && operation is not IMemberReferenceOperation)
+            else if (IsDeferredInitialization(operation) && operation is not IMemberReferenceOperation)
             {
-                if (deferred.Observations.Count != 0 || _pendingConstructor != null)
+                if (!IsConsumedDeferredInitialization(operation))
                 { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
                 block = CompleteDeferredRead(block, deferred.Initializer.ContainingType);
             }
@@ -3071,7 +3071,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             block = CompleteDeferredRead(block, owner);
             return FieldRead(operation, field, null, block, depth);
         }
-        if (_deferredRead is { } pending && pending.Read == operation)
+        if (IsDeferredInitialization(operation))
         { return null; }
         var initializer = TakeUnknownOrLeadingInitializer(owner, operation, includeGuarded: true,
             consultUnknown: operation is IFieldReferenceOperation);
