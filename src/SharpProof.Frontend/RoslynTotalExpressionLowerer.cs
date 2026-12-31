@@ -2587,7 +2587,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             if (TotalSourceCallSession.IsEmptyParamsArray(argument))
             {
                 if (Calls?.PrepareEmptyParamsArray(argument, _context) is { } prepared &&
-                    prepared.Model.Apply([]) is { Classification.IsExact: true, Throws.IsEmpty: true } empty)
+                    TotalSourceCallSession.IsExactWithNoThrows(prepared.Model, out var empty))
                 {
                     RecordScalarEffects(argument, prepared.Method, prepared.Model, [], block);
                     values[index] = empty.Value;

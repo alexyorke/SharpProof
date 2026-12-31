@@ -344,13 +344,19 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     p.Type is not ITypeParameterSymbol { AllowsRefLikeType: true }));
     }
 
+    private static bool IsStaticInterfaceMethod(IMethodSymbol method)
+    {
+        return method.IsStatic && method.ContainingType.TypeKind == TypeKind.Interface &&
+            !method.IsAbstract && !method.IsVirtual;
+    }
+
     private static bool CanBindOpaqueAsync(IMethodSymbol method)
     {
         method = method.PartialImplementationPart ?? method;
         return method.MethodKind == MethodKind.Ordinary &&
             (method.ContainingType.TypeKind == TypeKind.Class || !method.IsStatic && method.ContainingType.IsExtension ||
                 method.ContainingType is { TypeKind: TypeKind.Struct, IsRefLikeType: false } ||
-                method.IsStatic && method.ContainingType.TypeKind == TypeKind.Interface && !method.IsAbstract && !method.IsVirtual) &&
+                IsStaticInterfaceMethod(method)) &&
             (method.ReturnsVoid && (!TotalLoweringContext.HasMethodBuilder(method) ||
                 TotalLoweringContext.IsAdmittedAsync(method, allowRootBuilders: true)) ||
                 TotalLoweringContext.IsCustomTaskLike(method) ||
@@ -372,7 +378,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         if (method.MethodKind != MethodKind.Ordinary || !HasOnlyNonRefLikeByValueParameters(method))
         { return false; }
         if (method.ContainingType.TypeKind == TypeKind.Class || !method.IsStatic && method.ContainingType.IsExtension ||
-            method.IsStatic && method.ContainingType.TypeKind == TypeKind.Interface && !method.IsAbstract && !method.IsVirtual)
+            IsStaticInterfaceMethod(method))
         { return method.ReturnType.IsReferenceType && TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition); }
         return method.ContainingType is { TypeKind: TypeKind.Struct, IsRefLikeType: false } &&
             TotalLoweringContext.HasSupportedTaskBuilder(method, allowPooling: true) &&
@@ -978,6 +984,14 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var model = resolveScalarModel?.Invoke(empty);
         return model?.ParameterCount == 0 && SymbolEqualityComparer.Default.Equals(empty.ReturnType, array)
             ? (empty, model) : null;
+    }
+
+    // EmptyArrayModel gates ParameterCount == 0, so the empty-argument rule
+    // has no parameters left to admit: it is exact exactly when it throws nothing.
+    internal static bool IsExactWithNoThrows(TotalScalarCallModel model, out TotalScalarRule rule)
+    {
+        rule = model.Apply([]);
+        return rule.Classification.IsExact && rule.Throws.IsEmpty;
     }
 
     private static bool IsCapturedParameterUse(IParameterReferenceOperation use)

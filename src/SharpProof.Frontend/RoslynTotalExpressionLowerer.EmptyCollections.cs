@@ -13,7 +13,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (widened && (!(AllowObjectWidening || AllowOpaqueCalls) || !AdmitsArrayWidening ||
             RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true))
         { return null; }
-        if (PrepareEmptyArray?.Invoke(_context.RuntimeType(element)) is not { } prepared || prepared.Model.Apply([]) is not { Classification.IsExact: true, Throws.IsEmpty: true } empty)
+        if (PrepareEmptyArray?.Invoke(_context.RuntimeType(element)) is not { } prepared || !TotalSourceCallSession.IsExactWithNoThrows(prepared.Model, out var empty))
         {
             if (!widened && collection.Type is IArrayTypeSymbol { IsSZArray: true } array &&
                 CSharpOperationSemantics.IsVectorValue(array) &&

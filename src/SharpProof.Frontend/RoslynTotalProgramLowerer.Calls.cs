@@ -61,7 +61,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (TotalSourceCallSession.IsEmptyParamsArray(argument))
             {
                 if (_calls?.PrepareEmptyParamsArray(argument) is not { } prepared ||
-                    prepared.Model.Apply([]) is not { Classification.IsExact: true, Throws.IsEmpty: true } empty)
+                    !TotalSourceCallSession.IsExactWithNoThrows(prepared.Model, out var empty))
                 { return new(value, block, FrontendSubsetClassification.Abstain(FrontendAbstention.UnsupportedInvocationShape)); }
                 _expressions.RecordScalarEffects(argument, prepared.Method, prepared.Model, [], block);
                 arguments[argument.Parameter!.Ordinal] = empty.Value;
@@ -2077,7 +2077,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (TotalSourceCallSession.IsEmptyParamsArray(argument))
             {
                 if (_calls.PrepareEmptyParamsArray(argument, _context) is not { } prepared ||
-                    prepared.Model.Apply([]) is not { Classification.IsExact: true, Throws.IsEmpty: true } empty)
+                    !TotalSourceCallSession.IsExactWithNoThrows(prepared.Model, out var empty))
                 { return new(marker, block, FrontendSubsetClassification.Abstain(FrontendAbstention.UnsupportedInvocationShape)); }
                 _expressions.RecordScalarEffects(argument, prepared.Method, prepared.Model, [], block);
                 argumentBuffer[parameter.Ordinal] = empty.Value;
