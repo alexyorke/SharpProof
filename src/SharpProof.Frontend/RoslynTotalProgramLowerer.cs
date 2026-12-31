@@ -802,6 +802,10 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             { return false; }
             if (ReferenceEquals(value, candidate) || IsBenignGuardedValue(value))
             { return true; }
+            // A user-defined operator body is not structural: it can observe
+            // initializers itself, so it never keeps a dispatch on the prefix.
+            if (value is IBinaryOperation { OperatorMethod: not null } or IUnaryOperation { OperatorMethod: not null })
+            { return false; }
             if (value is IMemberReferenceOperation { Member.IsStatic: true } ||
                 value is not (IBinaryOperation or IUnaryOperation or IConversionOperation or
                     IParenthesizedOperation or IIsPatternOperation or IIsNullOperation))
