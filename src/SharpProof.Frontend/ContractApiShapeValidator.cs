@@ -5,19 +5,15 @@ namespace SharpProof.Frontend;
 internal sealed class ContractApiShapeValidator
 {
     private readonly INamedTypeSymbol? _conditionalAttribute;
-    private readonly ContractApiMetadataNameMatcher _metadataNames;
     private readonly MetadataReader? _contractMetadata;
     private readonly ImmutableHashSet<string>? _referencedAssemblyNames;
 
     internal ContractApiShapeValidator(
         INamedTypeSymbol? conditionalAttribute,
-        ContractApiMetadataNameMatcher metadataNames,
         MetadataReader? contractMetadata,
         ImmutableHashSet<string>? referencedAssemblyNames = null)
     {
-        metadataNames = RepositoryParameterGuard.NotNull(metadataNames, nameof(metadataNames));
         _conditionalAttribute = conditionalAttribute;
-        _metadataNames = metadataNames;
         _contractMetadata = contractMetadata;
         _referencedAssemblyNames = referencedAssemblyNames;
     }
@@ -92,7 +88,7 @@ internal sealed class ContractApiShapeValidator
         var count = 0;
         foreach (var candidate in method.GetAttributes())
         {
-            if (!_metadataNames.Matches(
+            if (!MetadataTypeName.Matches(
                     candidate.AttributeClass,
                     ContractApiMetadata.ConditionalAttribute))
             {
