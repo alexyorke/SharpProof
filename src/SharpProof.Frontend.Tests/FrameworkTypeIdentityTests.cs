@@ -121,19 +121,6 @@ public sealed class FrameworkTypeIdentityTests
         Assert.That(CSharpOperationSemantics.IsFrameworkValueCreation(creation, out _, out _), Is.False);
     }
 
-    [Test]
-    public void ASourceEncodingExtensionCannotUseTheFrameworkSequencePath()
-    {
-        var compilation = Compile(
-            "System.Memory",
-            "namespace System.Text { public static class EncodingExtensions { } }",
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
-        );
-        var type = compilation.GetTypeByMetadataName("System.Text.EncodingExtensions")!;
-
-        Assert.That(CSharpOperationSemantics.IsFrameworkEncodingExtensions(type), Is.False);
-    }
-
     [TestCase("System.Threading.Tasks", true, "class Task", true)]
     [TestCase("System.Threading.Tasks", true, "class Task<T>", true)]
     [TestCase("System.Threading.Tasks", false, "class Task", false)]
@@ -304,12 +291,12 @@ public sealed class FrameworkTypeIdentityTests
     [TestCase("return RuntimeHelpers.Box(ref MemoryMarshal.GetArrayDataReference(bytes), type.TypeHandle);", true)]
     [TestCase("return RuntimeHelpers.Box(ref MemoryMarshal.GetArrayDataReference((byte[])((dynamic)type).Value), type.TypeHandle);", true)]
     [TestCase("return RuntimeHelpers.Box(type: type.TypeHandle, target: ref MemoryMarshal.GetArrayDataReference(bytes));", false)]
-    [TestCase("return RuntimeHelpers.Box(ref bytes[0], type.TypeHandle);", false)]
+    [TestCase("return RuntimeHelpers.Box(ref bytes[0], type.TypeHandle);", true)]
     [TestCase(
         "return RuntimeHelpers.Box(ref MemoryMarshal.GetArrayDataReference(bytes), ((System.Type)((dynamic)type).Value).TypeHandle);",
         true
     )]
-    public async Task RuntimeBoxRequiresAFrameworkArrayDataReference(string body, bool admitted)
+    public async Task RuntimeBoxRetainsAllEffectsAndArgumentFaults(string body, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(body);
 

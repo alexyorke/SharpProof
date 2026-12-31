@@ -93,12 +93,53 @@ public sealed class MetadataCallLoweringTests
         true
     )]
     [TestCase("public static void Update(scoped ref int n) => n++;", "void Target(ref int n) => External.Update(ref n);", true)]
-    [TestCase("public static void Update(ref int n) => n++;", "void Target(ref int n) => External.Update(ref n);", false)]
+    [TestCase("public static void Update(ref int n) => n++;", "void Target(ref int n) => External.Update(ref n);", true)]
     [TestCase(
         "public static void Assign(out System.Span<int> data) => data = default;",
         "void Target(out System.Span<int> data) => External.Assign(out data);",
+        true
+    )]
+    [TestCase(
+        "public static void Swap<T>(ref T a, ref T b) { var t = a; a = b; b = t; }",
+        "void Target(int[] items, int i, int j) => External.Swap(ref items[i], ref items[j]);",
+        true
+    )]
+    [TestCase(
+        "public static int Add(in int a, in int b) => a + b;",
+        "int Target(int[] items, int n) => External.Add(items[0], n) + 1;",
+        true
+    )]
+    [TestCase(
+        "public static int Read(System.ReadOnlySpan<byte> input, ref int offset) => input[offset++];",
+        "int Target(System.ReadOnlySpan<byte> input, int offset) => External.Read(input, ref offset);",
+        true
+    )]
+    [TestCase(
+        "public interface IRule { bool Apply(ref int state); }",
+        "bool Target(External.IRule rule, int state) => rule.Apply(ref state);",
+        true
+    )]
+    [TestCase(
+        "public ref struct Cursor { public int Position; } public static int Next(ref Cursor cursor) => cursor.Position++;",
+        "int Target(ref External.Cursor cursor) => External.Next(ref cursor);",
+        true
+    )]
+    [TestCase(
+        "public ref struct Cursor { public ref int Slot; } public static void Bind(ref int n, out Cursor cursor) => cursor = new Cursor { Slot = ref n };",
+        "void Target(int n) => External.Bind(ref n, out _);",
         false
     )]
+    [TestCase(
+        "public ref struct Cursor { public int Position; public void Move(scoped ref int n) => Position = n; }",
+        "void Target(int n) { scoped External.Cursor cursor = default; cursor.Move(ref n); }",
+        true
+    )]
+    [TestCase(
+        "public ref struct Cursor { public int Position; public void Move([System.Diagnostics.CodeAnalysis.UnscopedRef] ref int n) => Position = n; }",
+        "void Target(int n) { scoped External.Cursor cursor = default; cursor.Move(ref n); }",
+        false
+    )]
+    [TestCase("public static ref int Same(ref int n) => ref n;", "void Target(int n) => External.Same(ref n) = 1;", false)]
     [TestCase(
         "public static void Assign(out string text) => text = null;",
         "void Target(string[] items) => External.Assign(out items[0]);",

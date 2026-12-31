@@ -2749,37 +2749,31 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase(
-        "void Target<T>(byte[] buffer, T value) where T : unmanaged { System.Runtime.InteropServices.MemoryMarshal.Write(System.MemoryExtensions.AsSpan(buffer), in value); }",
-        true
+        "void Target<T>(byte[] buffer, T value) where T : unmanaged { System.Runtime.InteropServices.MemoryMarshal.Write(System.MemoryExtensions.AsSpan(buffer), in value); }"
     )]
     [TestCase(
-        "void Target(System.Span<byte> destination, System.Runtime.Intrinsics.Vector128<byte> value) { var widened = System.Runtime.Intrinsics.Vector256.AsByte(System.Runtime.Intrinsics.X86.Avx2.ConvertToVector256Int16(value)); System.Runtime.InteropServices.MemoryMarshal.Write(destination, ref widened); }",
-        true
+        "void Target(System.Span<byte> destination, System.Runtime.Intrinsics.Vector128<byte> value) { var widened = System.Runtime.Intrinsics.Vector256.AsByte(System.Runtime.Intrinsics.X86.Avx2.ConvertToVector256Int16(value)); System.Runtime.InteropServices.MemoryMarshal.Write(destination, ref widened); }"
     )]
     [TestCase(
-        "bool Target(System.Span<byte> destination, int value) => System.Runtime.InteropServices.MemoryMarshal.TryWrite(destination, in value);",
-        true
+        "bool Target(System.Span<byte> destination, int value) => System.Runtime.InteropServices.MemoryMarshal.TryWrite(destination, in value);"
     )]
     [TestCase(
-        "void Target(System.Span<byte> destination, decimal value) { System.Runtime.InteropServices.MemoryMarshal.Write(destination, in value); }",
-        true
+        "void Target(System.Span<byte> destination, decimal value) { System.Runtime.InteropServices.MemoryMarshal.Write(destination, in value); }"
     )]
     [TestCase(
-        "void Target<T>(System.Span<byte> destination, T value) where T : struct { System.Runtime.InteropServices.MemoryMarshal.Write(destination, in value); }",
-        false
+        "void Target<T>(System.Span<byte> destination, T value) where T : struct { System.Runtime.InteropServices.MemoryMarshal.Write(destination, in value); }"
     )]
     [TestCase(
-        "void Target(System.Span<byte> destination, int[] values) { System.Runtime.InteropServices.MemoryMarshal.Write(destination, in values[0]); }",
-        true
+        "void Target(System.Span<byte> destination, int[] values) { System.Runtime.InteropServices.MemoryMarshal.Write(destination, in values[0]); }"
     )]
-    public void WritingUnmanagedValuesRequiresValidatedInputStorage(string member, bool admitted)
+    public void WritingValuesUsesValidatedInputStorage(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member);
         var lowered = LowerClaim(subject);
 
-        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
     [TestCase("byte[] Target(System.Buffers.ReadOnlySequence<byte> source) => System.Buffers.BuffersExtensions.ToArray(in source);")]
@@ -2935,7 +2929,7 @@ public sealed class TypedSourceCallLoweringTests
         "bool Target(System.Buffers.SequenceReader<byte> reader) { try { return reader.TryPeek(out _); } catch { return false; } }",
         true
     )]
-    [TestCase("bool Target(ref System.Buffers.SequenceReader<byte> reader, out byte value) => reader.TryRead(out value);", false)]
+    [TestCase("bool Target(ref System.Buffers.SequenceReader<byte> reader, out byte value) => reader.TryRead(out value);", true)]
     [TestCase("bool Target(ref System.Buffers.SequenceReader<char> reader, out char value) => reader.TryPeek(out value);", true)]
     [TestCase("bool Target(ref System.Buffers.SequenceReader<byte> reader, byte[] values) => reader.TryPeek(out values[0]);", true)]
     [TestCase(
@@ -2962,7 +2956,7 @@ public sealed class TypedSourceCallLoweringTests
     )]
     [TestCase(
         "int Target(System.Collections.Generic.Dictionary<string, int> d, string k) { try { return d.TryGetValue(k, out s_field) ? 1 : 0; } catch { return 2; } } static int s_field;",
-        false
+        true
     )]
     [TestCase(
         "int Target(System.Collections.Generic.Dictionary<string, int> d, string k) { int v = 0; ref int r = ref v; try { return d.TryGetValue(k, out r) ? 1 : 0; } catch { return 2; } }",

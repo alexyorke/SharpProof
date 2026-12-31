@@ -93,9 +93,6 @@ public sealed class RefStructArrayMiscLoweringTests
     }
 
     [TestCase(
-        "string Target(System.Text.StringBuilder sb, int x) { var h = new System.Text.StringBuilder.AppendInterpolatedStringHandler(0, 1, sb); sb.Append(ref h); return sb.ToString(); }"
-    )]
-    [TestCase(
         "string Target(System.Text.StringBuilder sb, object x) { var h = new System.Text.StringBuilder.AppendInterpolatedStringHandler(0, ((int[][])x)[0][0], sb); return sb.ToString(); }"
     )]
     [TestCase("string Target(System.Text.StringBuilder sb, object x) { sb.Append($\"{((int[][])x)[0][0]}\"); return sb.ToString(); }")]
@@ -108,6 +105,17 @@ public sealed class RefStructArrayMiscLoweringTests
         using var subject = TypedProgramSubject.Create(members, admitsUnknownCalls: true);
 
         Assert.That(Lower(subject).IsExact, Is.False);
+    }
+
+    [Test]
+    public void StringBuilderAcceptsAnExplicitHandlerByReference()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "string Target(System.Text.StringBuilder sb, int x) { var h = new System.Text.StringBuilder.AppendInterpolatedStringHandler(0, 1, sb); sb.Append(ref h); return sb.ToString(); }",
+            admitsUnknownCalls: true
+        );
+
+        Assert.That(Lower(subject).IsExact, Is.True);
     }
 
     [Test]
