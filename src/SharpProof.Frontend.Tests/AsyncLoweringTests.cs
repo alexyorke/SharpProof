@@ -14,6 +14,10 @@ public sealed class AsyncLoweringTests
             public static async System.Threading.Tasks.Task<int> Next(int x) { return x + 1; }
             public static async System.Threading.Tasks.Task Wait(System.Threading.Tasks.Task t) { await t; }
         }
+        public static class FakeCounter
+        {
+            public static int Increment(ref int x) => ++x;
+        }
         public struct Counter
         {
             public int N;
@@ -306,6 +310,10 @@ public sealed class AsyncLoweringTests
     }
 
     [TestCase("System.Threading.Interlocked.Decrement(ref pending)", true)]
+    [TestCase("System.Threading.Interlocked.Increment(ref pending)", true)]
+    [TestCase("System.Threading.Interlocked.Add(ref pending, -1)", true)]
+    [TestCase("System.Threading.Interlocked.Exchange(ref pending, 0)", true)]
+    [TestCase("System.Threading.Interlocked.CompareExchange(ref pending, 0, 1)", true)]
     [TestCase("--pending", false)]
     public void ContinuationsCanCallLocalFunctionsWithAtomicCounters(string update, bool exact)
     {
@@ -344,6 +352,59 @@ public sealed class AsyncLoweringTests
                 Is.True
             );
         }
+    }
+
+    [Test]
+    public void ContinuationLocalFunctionWithSourceDefinedAtomicLookalikeStaysRefused()
+    {
+        using var subject = TypedProgramSubject.Create(
+            """
+            async System.Threading.Tasks.Task Target(System.Threading.Tasks.Task task, System.Action onEnd)
+            {
+                int pending = 1;
+                void Finish()
+                {
+                    if (FakeCounter.Increment(ref pending) == 0)
+                        onEnd();
+                }
+
+                await System.Threading.Tasks.Task.CompletedTask;
+                _ = task.ContinueWith(t => Finish());
+                Finish();
+            }
+            """,
+            Helpers,
+            admitsAsync: true
+        );
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.False, lowering.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void ContinuationsCanCallLocalFunctionsWithAtomicUIntCounters()
+    {
+        using var subject = TypedProgramSubject.Create(
+            """
+            async System.Threading.Tasks.Task Target(System.Threading.Tasks.Task task, System.Action onEnd)
+            {
+                uint pending = 1;
+                void Finish()
+                {
+                    if (System.Threading.Interlocked.Decrement(ref pending) == 0)
+                        onEnd();
+                }
+
+                await System.Threading.Tasks.Task.CompletedTask;
+                _ = task.ContinueWith(t => Finish());
+                Finish();
+            }
+            """,
+            admitsAsync: true
+        );
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
     [TestCase("async void Target(int x) { if (x == 0) return; await System.Threading.Tasks.Task.CompletedTask; }")]
