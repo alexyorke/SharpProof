@@ -153,8 +153,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 IsVirtual: false,
                 TargetMethod: { MethodKind: MethodKind.Ordinary, IsStatic: false, IsAsync: false, ContainingType.TypeKind: TypeKind.Class }
             } call && EntryReceiverStorage(call.Instance) is { } field &&
-            call.Arguments.All(static argument => argument.Parameter?.RefKind == RefKind.None &&
-                argument.InConversion.IsIdentity && IsEntryInput(argument.Value)) &&
+            call.Arguments.All(static argument => IsIdentityByValueArgument(argument) &&
+                IsEntryInput(argument.Value)) &&
             _emission?.IsElided(call) == false)
         { _leadingReceiverCall = (call, field); }
         return current;
@@ -211,16 +211,15 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
         void Collect(IOperation node, bool insideInvocation = false)
         {
+            // Only the guaranteed operand executes on every path; the other
+            // arms are not straightline observations. See GuaranteedOperand.
+            if (GuaranteedOperand(node) is { } guaranteed)
+            {
+                Collect(guaranteed, insideInvocation);
+                return;
+            }
             switch (node)
             {
-                // Only the condition is guaranteed to execute; the arms are not
-                // straightline observations.
-                case IConditionalOperation conditional:
-                    Collect(conditional.Condition, insideInvocation);
-                    return;
-                case ICoalesceOperation coalesce:
-                    Collect(coalesce.Value, insideInvocation);
-                    return;
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } binary:
                     Collect(binary.LeftOperand, insideInvocation);
                     return;
@@ -246,8 +245,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 // Arguments are evaluated before the call, so only entry inputs
                 // with identity conversions keep the initializer ordering of a
                 // leading call; dispatch or storage-reading arguments do not.
-                call.Arguments.All(argument => argument.Parameter?.RefKind == RefKind.None &&
-                    argument.InConversion.IsIdentity && IsEntryInput(argument.Value)) &&
+                call.Arguments.All(argument => IsIdentityByValueArgument(argument) &&
+                    IsEntryInput(argument.Value)) &&
                 _calls!.MayRunLeadingCallInitializer(method.ContainingType) &&
                 _calls.CanTakeLeadingInitializer(method.ContainingType) &&
                 !IsWithinCallerTypeInitialization(method.ContainingType);
@@ -318,7 +317,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             if (_context.IsSpecificationOperation(expression) ||
                 _context.Target.MethodKind == MethodKind.Constructor && CSharpOperationSemantics.IsObjectConstructorCall(expression) ||
                 skipEntryGuards && (IsEntryCapture(operation, static value => IsEntryStringRead(value)) || IsEntryCapture(operation, static value => IsEntrySelectorRead(value)) ||
-                    IsEntryCapture(operation, static value => IsEntryInput(value)) ||
+                    CapturedEntryId(operation) != null ||
                     operation is IExpressionStatementOperation { Operation: IInvocationOperation guard } && IsEntryNullGuard(guard)) ||
                 expression is ISimpleAssignmentOperation { IsRef: false } assignment && IsEntryStore(assignment, skipEntryGuards))
             { continue; }
@@ -462,6 +461,12 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
     private IPropertyReferenceOperation? _guardedEntryProperty;
 
+    // The single captured-entry rule: a capture of an entry input (a
+    // conditional-access receiver or a switch governing value). The guarded
+    // prefix and the entry-guard skip in FirstObservation share it.
+    private static CaptureId? CapturedEntryId(IOperation? operation) =>
+        operation is IFlowCaptureOperation capture && IsEntryInput(capture.Value) ? capture.Id : null;
+
     // A branch on entry values cannot observe an implicit initializer. Keep
     // the effects on the path that reaches the first read or call. A guarded
     // operation cannot establish initialization on another path or at a join.
@@ -490,8 +495,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         // A conditional-access receiver or switch governing value is captured
         // from an entry input before any branch can observe an initializer.
         // Only this capture can stand in for an entry value on the guarded path.
-        CaptureId? capturedEntry = leading is IFlowCaptureOperation capture && IsEntryInput(capture.Value)
-            ? capture.Id : null;
+        CaptureId? capturedEntry = CapturedEntryId(leading);
         // A switch discriminant is captured once before the case tests. Resolve
         // those references to their definitions so a test on an entry value is
         // recognized below even though the capture reference itself is not one.
@@ -851,8 +855,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                         } covering && SymbolEqualityComparer.Default.Equals(covering.TargetMethod.ContainingType, owner) &&
                         _emission?.IsElided(covering) == false &&
                         _calls?.MayRunLeadingCallInitializer(owner) == true &&
-                        covering.Arguments.All(static argument => argument.Parameter?.RefKind == RefKind.None &&
-                            argument.InConversion.IsIdentity))
+                        covering.Arguments.All(static argument => IsIdentityByValueArgument(argument)))
                     { continue; }
                     return false;
                 }
@@ -1193,41 +1196,29 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { value = parenthesized.Operand; }
         if (value is not IFieldReferenceOperation fieldReference)
         { return OwnStorageKind.None; }
-        var outermost = true;
-        while (fieldReference is IFieldReferenceOperation reference)
+        // Only the outermost field is the address taken, so only its
+        // readonly-ness rejects a ref/out address. A this instance can only
+        // be the innermost field's owner, so the predicate's this exception
+        // applies exactly to that innermost field; a rejected field stops
+        // the walk at itself and classifies as None below.
+        if (refKind is RefKind.Ref or RefKind.Out && fieldReference.Field.IsReadOnly)
+        { return OwnStorageKind.None; }
+        var root = StructFieldChainRoot(fieldReference, static reference =>
+            reference.Field is { RefKind: RefKind.None, IsFixedSizeBuffer: false, IsVolatile: false } &&
+            (reference.Field.ContainingType.TypeKind == TypeKind.Struct ||
+                reference.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }));
+        // The root holds the struct value itself, or is this storage
+        // whose innermost field was just checked above.
+        return root switch
         {
-            var field = reference.Field;
-            var instance = reference.Instance;
-            if (field.IsStatic || field.RefKind != RefKind.None || field.IsFixedSizeBuffer || field.IsVolatile ||
-                instance == null)
-            { return OwnStorageKind.None; }
-            var isInnermost = instance is not IFieldReferenceOperation;
-            if (isInnermost
-                ? field.ContainingType.TypeKind != TypeKind.Struct &&
-                    instance is not IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
-                : field.ContainingType.TypeKind != TypeKind.Struct)
-            { return OwnStorageKind.None; }
-            if (outermost && refKind is RefKind.Ref or RefKind.Out && field.IsReadOnly)
-            { return OwnStorageKind.None; }
-            outermost = false;
-            if (instance is not IFieldReferenceOperation next)
-            {
-                // The root holds the struct value itself, or is this storage
-                // whose innermost field was just checked above.
-                return instance switch
-                {
-                    ILocalReferenceOperation { Local.RefKind: RefKind.None } =>
-                        instance.Type?.IsValueType == true ? OwnStorageKind.Local : OwnStorageKind.None,
-                    IParameterReferenceOperation =>
-                        instance.Type?.IsValueType == true ? OwnStorageKind.Parameter : OwnStorageKind.None,
-                    IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } =>
-                        OwnStorageKind.This,
-                    _ => OwnStorageKind.None
-                };
-            }
-            fieldReference = next;
-        }
-        return OwnStorageKind.None;
+            ILocalReferenceOperation { Local.RefKind: RefKind.None } when root.Type?.IsValueType == true =>
+                OwnStorageKind.Local,
+            IParameterReferenceOperation when root.Type?.IsValueType == true =>
+                OwnStorageKind.Parameter,
+            IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } =>
+                OwnStorageKind.This,
+            _ => OwnStorageKind.None
+        };
     }
 
     // The storage operation at the head of a field chain: steps through
@@ -1276,6 +1267,20 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         return true;
     }
 
+    // The operand evaluated on every path through a conditional or a
+    // coalesce: the condition, resp. the left value. The other arms run on
+    // one path only, so the entry traversals (LeadingInitialization and
+    // straightline static-call collection) descend here, never into an arm.
+    // Conditional-and/or is deliberately excluded: the traversals classify
+    // its left operand differently (see StraightlineStaticCalls).
+    private static IOperation? GuaranteedOperand(IOperation operation) =>
+        operation switch
+        {
+            IConditionalOperation conditional => conditional.Condition,
+            ICoalesceOperation coalesce => coalesce.Value,
+            _ => null
+        };
+
     private static IOperation? LeadingInitialization(
         IOperation? current,
         bool includeInstanceGetter = false,
@@ -1310,6 +1315,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 { current = observed; continue; }
                 return invocation;
             }
+            if (GuaranteedOperand(current) is { } guaranteed)
+            { current = guaranteed; continue; }
             current = current switch
             {
                 ISimpleAssignmentOperation
@@ -1328,8 +1335,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 IUnaryOperation { OperatorMethod: null } unary => unary.Operand,
                 IIsNullOperation test => test.Operand,
                 IIsPatternOperation pattern => pattern.Value,
-                IConditionalOperation conditional => conditional.Condition,
-                ICoalesceOperation coalesce => coalesce.Value,
                 ITupleOperation tuple => FirstObservedInput(tuple),
                 IArrayElementReferenceOperation element => IsEntryInput(element.ArrayReference)
                     ? FirstObservedInput(element) : element.ArrayReference,
@@ -1506,9 +1511,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 ContainingType.TypeKind: TypeKind.Class, DeclaringSyntaxReferences.Length: 1
             } method || outer.Arguments[0] != firstArgument ||
             _emission?.IsElided(dispatch) != false || _emission.IsElided(outer) ||
-            !dispatch.Arguments.All(static argument => argument.Parameter?.RefKind == RefKind.None &&
-                argument.InConversion.IsIdentity && IsEntryInput(argument.Value)) ||
-            !outer.Arguments.All(argument => argument.Parameter?.RefKind == RefKind.None && argument.InConversion.IsIdentity &&
+            !dispatch.Arguments.All(static argument => IsIdentityByValueArgument(argument) &&
+                IsEntryInput(argument.Value)) ||
+            !outer.Arguments.All(argument => IsIdentityByValueArgument(argument) &&
                 (argument == firstArgument || IsEntryInput(argument.Value) || argument.Value is IFieldReferenceOperation
                 {
                     Field: { IsStatic: false, IsReadOnly: true, IsVolatile: false, RefKind: RefKind.None },
@@ -1618,7 +1623,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             method.PartialDefinitionPart != null || method.PartialImplementationPart != null ||
             method.DeclaringSyntaxReferences.Length != 1 || CSharpOperationSemantics.HasSynchronizedEntry(method) ||
             !method.GetAttributes().IsEmpty || call.Arguments.Any(argument =>
-                argument.Parameter?.RefKind != RefKind.None || !argument.InConversion.IsIdentity ||
+                !IsIdentityByValueArgument(argument) ||
                 !(method.ContainingType.TypeKind == TypeKind.Struct
                     ? IsEntryInput(argument.Value) : EntryInput(argument.Value))))
         { return false; }

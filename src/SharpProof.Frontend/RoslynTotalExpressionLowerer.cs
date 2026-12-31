@@ -170,19 +170,27 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     private IPropertyReferenceOperation? StoredProperty(ISimpleAssignmentOperation assignment)
     { return assignment.Target as IPropertyReferenceOperation ?? _context.CapturedProperty(assignment.Target); }
 
-    internal bool IsImplicitThis(IOperation? instance)
+    // A direct field reference, or the field its flow capture was recorded from.
+    // Mirrors TotalLoweringContext.ResolvedArrayElement for field places.
+    private IFieldReferenceOperation? DirectOrCapturedField(IOperation target)
+    { return target as IFieldReferenceOperation ?? _context.CapturedField(target); }
+
+    private bool IsThisInstance(IOperation? instance)
     {
         return (instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } ||
                 instance is IFlowCaptureReferenceOperation capture && _context.IsThisCapture(capture.Id)) &&
-            !_context.Target.IsStatic &&
+            !_context.Target.IsStatic;
+    }
+
+    internal bool IsImplicitThis(IOperation? instance)
+    {
+        return IsThisInstance(instance) &&
             (_context.Target.ContainingType.IsReferenceType || CSharpOperationSemantics.IsModeledStruct(_context.Target.ContainingType));
     }
 
     internal bool IsUnmodeledStructThis(IOperation? instance)
     {
-        return (instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } ||
-                instance is IFlowCaptureReferenceOperation capture && _context.IsThisCapture(capture.Id)) &&
-            !_context.Target.IsStatic &&
+        return IsThisInstance(instance) &&
             _context.Target.ContainingType.TypeKind == TypeKind.Struct &&
             !CSharpOperationSemantics.IsModeledStruct(_context.Target.ContainingType);
     }
@@ -377,9 +385,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 if (operation is IObjectCreationOperation constructor)
                 { _pendingConstructor = constructor; }
             }
-            else if (deferred.Read == operation && operation is not IMemberReferenceOperation)
+            else if (IsDeferredInitialization(operation) && operation is not IMemberReferenceOperation)
             {
-                if (deferred.Observations.Count != 0 || _pendingConstructor != null)
+                if (!IsConsumedDeferredInitialization(operation))
                 { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
                 block = CompleteDeferredRead(block, deferred.Initializer.ContainingType);
             }
@@ -1013,6 +1021,23 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return null;
     }
 
+    // The modeled-struct place gate shared by the increment and compound
+    // dispatch arms: a direct or captured field target on a mutable modeled
+    // struct. The place walk itself lives in the StructValues partial.
+    private TotalBodyValue? TryModeledStructPlaceMutation(IOperation operation, IrBlockId block, int depth)
+    {
+        var target = operation switch
+        {
+            IIncrementOrDecrementOperation increment => increment.Target,
+            ICompoundAssignmentOperation compound => compound.Target,
+            _ => null
+        };
+        if (target == null || DirectOrCapturedField(target) is not { } placeTarget ||
+            !CSharpOperationSemantics.IsMutableModeledStruct(placeTarget.Field.ContainingType))
+        { return null; }
+        return ModeledStructPlaceMutation(operation, placeTarget, block, depth);
+    }
+
     private TotalBodyValue? TryLowerStorageAndOperator(IOperation operation, IrBlockId block, int depth)
     {
         if (operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver } &&
@@ -1050,7 +1075,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && _context.CapturedProperty(operation) is { } capturedPropertyRead)
         { return LowerBodyValue(capturedPropertyRead, block, depth + 1); }
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } volatileStore &&
-            (volatileStore.Target as IFieldReferenceOperation ?? _context.CapturedField(volatileStore.Target)) is { Field.IsVolatile: true } volatileTarget &&
+            DirectOrCapturedField(volatileStore.Target) is { Field.IsVolatile: true } volatileTarget &&
             VolatileFieldWrite(volatileStore, volatileTarget, block, depth, captured: volatileStore.Target is not IFieldReferenceOperation) is { } volatileWritten)
         { return volatileWritten; }
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } capturedStore &&
@@ -1065,15 +1090,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 MayWriteLeadingStatic(capturedTarget, capturedTarget.Field, simpleAssignment: true)))
         { return FieldWrite(capturedStore, capturedTarget, block, depth, captured: true); }
         if (depth < 256 && operation is IIncrementOrDecrementOperation incrementedField &&
-            (incrementedField.Target as IFieldReferenceOperation ?? _context.CapturedField(incrementedField.Target)) is { } incrementTarget &&
+            DirectOrCapturedField(incrementedField.Target) is { } incrementTarget &&
             IsMutableField(incrementTarget.Field, incrementTarget.Instance, allowUnknownInitializer: true,
                 liftedIncrement: incrementedField.Target is IFieldReferenceOperation && IsLiftedIncrement(incrementedField),
                 access: incrementTarget, allowAnyInstance: incrementedField.Target is IFieldReferenceOperation))
         { return FieldMutation(operation, incrementTarget, block, depth, captured: incrementedField.Target is not IFieldReferenceOperation); }
-        if (depth < 256 && operation is IIncrementOrDecrementOperation incrementedPlace &&
-            (incrementedPlace.Target as IFieldReferenceOperation ?? _context.CapturedField(incrementedPlace.Target)) is { } placeIncrementTarget &&
-            CSharpOperationSemantics.IsMutableModeledStruct(placeIncrementTarget.Field.ContainingType) &&
-            ModeledStructPlaceMutation(operation, placeIncrementTarget, block, depth) is { } placeIncremented)
+        if (depth < 256 && operation is IIncrementOrDecrementOperation &&
+            TryModeledStructPlaceMutation(operation, block, depth) is { } placeIncremented)
         { return placeIncremented; }
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } propertyStore &&
             StoredProperty(propertyStore) is { Arguments.Length: 0 } setProperty &&
@@ -1089,19 +1112,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     : default) is { Valid: true, Field: var resolvedSetField })
         { return FieldWrite(propertyStore, resolvedSetField, setProperty.Instance, block, depth, targetAccess: setProperty); }
         if (depth < 256 && operation is IIncrementOrDecrementOperation { Target: IPropertyReferenceOperation { Arguments.Length: 0 } incrementedProperty } propertyIncrement &&
-            CSharpOperationSemantics.SetterField(incrementedProperty.Property, readsValue: true) is { } incrementedBacking &&
-            IsMutableField(incrementedBacking, incrementedProperty.Instance,
-                allowUnknownInitializer: HasNoPropertyAttributes(incrementedProperty.Property),
-                liftedIncrement: IsLiftedIncrement(propertyIncrement), access: incrementedProperty,
-                allowAnyInstance: incrementedBacking.ContainingType.TypeKind != TypeKind.Struct))
+            BackingPropertyMutationField(incrementedProperty, IsLiftedIncrement(propertyIncrement)) is { } incrementedBacking)
         { return FieldMutation(operation, incrementedProperty, incrementedBacking, incrementedProperty.Instance, block, depth); }
         if (depth < 256 && operation is ICompoundAssignmentOperation
             { OperatorMethod: null, Target: IPropertyReferenceOperation { Arguments.Length: 0 } compoundedProperty } propertyCompound &&
             !IsDelegateUpdate(propertyCompound) &&
-            CSharpOperationSemantics.SetterField(compoundedProperty.Property, readsValue: true) is { } compoundedBacking &&
-            IsMutableField(compoundedBacking, compoundedProperty.Instance,
-                allowUnknownInitializer: HasNoPropertyAttributes(compoundedProperty.Property), access: compoundedProperty,
-                allowAnyInstance: compoundedBacking.ContainingType.TypeKind != TypeKind.Struct))
+            BackingPropertyMutationField(compoundedProperty) is { } compoundedBacking)
         { return FieldMutation(operation, compoundedProperty, compoundedBacking, compoundedProperty.Instance, block, depth); }
         if (depth < 256 && operation is ICompoundAssignmentOperation
             { OperatorMethod: { } fieldOperator, Target: IFieldReferenceOperation { Field.Type.TypeKind: TypeKind.Struct } target } fieldCompound &&
@@ -1117,16 +1133,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             return computed;
         }
         if (depth < 256 && operation is ICompoundAssignmentOperation compoundedField &&
-            (compoundedField.Target as IFieldReferenceOperation ?? _context.CapturedField(compoundedField.Target)) is { } compoundTarget &&
+            DirectOrCapturedField(compoundedField.Target) is { } compoundTarget &&
             IsMutableField(compoundTarget, allowUnknownInitializer: true,
                 allowAnyInstance: compoundedField.Target is IFieldReferenceOperation ||
                     compoundTarget.Instance is { } capturedReceiver && _context.PinnedOperand(capturedReceiver) != null))
         { return FieldMutation(operation, compoundTarget, block, depth, captured: compoundedField.Target is not IFieldReferenceOperation,
             capturedId: (compoundedField.Target as IFlowCaptureReferenceOperation)?.Id); }
-        if (depth < 256 && operation is ICompoundAssignmentOperation compoundedPlace &&
-            (compoundedPlace.Target as IFieldReferenceOperation ?? _context.CapturedField(compoundedPlace.Target)) is { } placeCompoundTarget &&
-            CSharpOperationSemantics.IsMutableModeledStruct(placeCompoundTarget.Field.ContainingType) &&
-            ModeledStructPlaceMutation(operation, placeCompoundTarget, block, depth) is { } placeCompounded)
+        if (depth < 256 && operation is ICompoundAssignmentOperation &&
+            TryModeledStructPlaceMutation(operation, block, depth) is { } placeCompounded)
         { return placeCompounded; }
         if (depth < 256 && operation is IIncrementOrDecrementOperation or ICompoundAssignmentOperation &&
             PropertyMutation(operation, block, depth) is { } mutatedProperty)
@@ -1342,10 +1356,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         var type = _context.Type(operation.Type);
         var target = _context.Temporary(type);
-        var site = operation is IDelegateCreationOperation
-        {
-            Target: IMethodReferenceOperation { Instance: null, Method.IsStatic: true }
-        } creation && CSharpOperationSemantics.IsExplicitDelegateCreation(creation) &&
+        var site = operation is IDelegateCreationOperation creation &&
+            CSharpOperationSemantics.IsStaticExplicitDelegateCreation(creation) &&
             DelegateBinding?.Invoke(((IMethodReferenceOperation)creation.Target).Method) == true
             ? _context.StaticDelegateAllocationSite(operation) : _context.Site(operation);
         _builder!.Allocate(block, site, type, target);
@@ -2114,21 +2126,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         if (operand is IFlowCaptureReferenceOperation capture)
         {
-            if (_context.CapturedStorage(capture) is { } capturedStorage)
+            if (_context.CapturedHeapStorage(capture) is { } capturedStorage)
             {
                 exposure = (parameter.Ordinal, capturedStorage);
-                return true;
-            }
-            if (_context.IsThisCapture(capture.Id) && _context.Receiver is { } capturedReceiver)
-            {
-                exposure = (parameter.Ordinal, capturedReceiver.Current);
-                return true;
-            }
-            if (capture.Type != null && _context.CapturedField(capture) == null &&
-                _context.CapturedArrayElement(capture) == null && _context.CapturedProperty(capture) == null &&
-                !capture.IsInitialization)
-            {
-                exposure = (parameter.Ordinal, _context.Capture(capture.Id, capture.Type));
                 return true;
             }
             return false;
@@ -3071,7 +3071,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             block = CompleteDeferredRead(block, owner);
             return FieldRead(operation, field, null, block, depth);
         }
-        if (_deferredRead is { } pending && pending.Read == operation)
+        if (IsDeferredInitialization(operation))
         { return null; }
         var initializer = TakeUnknownOrLeadingInitializer(owner, operation, includeGuarded: true,
             consultUnknown: operation is IFieldReferenceOperation);
@@ -3172,7 +3172,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var owner = property.Property.ContainingType;
         return field == null || property.Property.IsStatic || !CSharpOperationSemantics.IsModeledStruct(owner) ||
             owner.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) ||
-            SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, owner) || TypeInitializationFree?.Invoke(owner) == true
+            SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, owner) || FieldInitializationFree(property, owner)
             ? field : null;
     }
 
@@ -3284,6 +3284,22 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private bool IsMutableField(IFieldReferenceOperation field, bool allowUnknownInitializer = false, bool allowAnyInstance = false)
     { return IsMutableField(field.Field, field.Instance, allowUnknownInitializer, access: field, allowAnyInstance: allowAnyInstance); }
+
+    // Shared backing-field admission for auto-property increment and
+    // compound mutations dispatched to FieldMutation: an auto getter, a
+    // mutable backing field, and any receiver instance for class
+    // containers (the usual implicit/parameter/local receivers for
+    // struct containers). Lifted increments pass simpleAssignment
+    // through IsMutableField exactly as the field increment dispatch does.
+    private IFieldSymbol? BackingPropertyMutationField(IPropertyReferenceOperation target, bool liftedIncrement = false)
+    {
+        return CSharpOperationSemantics.SetterField(target.Property, readsValue: true) is { } backing &&
+            IsMutableField(backing, target.Instance,
+                allowUnknownInitializer: HasNoPropertyAttributes(target.Property),
+                liftedIncrement: liftedIncrement, access: target,
+                allowAnyInstance: backing.ContainingType.TypeKind != TypeKind.Struct)
+            ? backing : null;
+    }
 
     private bool IsMutableField(IFieldSymbol field, IOperation? instance, bool allowUnknownInitializer = false, bool liftedIncrement = false,
         IOperation? access = null, bool allowAnyInstance = false)

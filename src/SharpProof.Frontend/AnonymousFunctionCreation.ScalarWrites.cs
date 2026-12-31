@@ -4,10 +4,16 @@ namespace SharpProof.Frontend;
 
 internal static partial class AnonymousFunctionCreation
 {
+    // Storage cells in these formulations are locals or parameters only;
+    // the cast preserves the historical formulations exactly.
+    private static ITypeSymbol StorageType(ISymbol symbol)
+    {
+        return symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type;
+    }
+
     private static bool IsScalarLambdaWrite(IOperation use, ISymbol variable, IOperation body)
     {
-        return CSharpOperationSemantics.IsScalar(variable is ILocalSymbol local ? local.Type : ((IParameterSymbol)variable).Type) &&
-            IsDirectLambdaWrite(use, body);
+        return CSharpOperationSemantics.IsScalar(StorageType(variable)) && IsDirectLambdaWrite(use, body);
     }
 
     private enum LambdaCaptureWriteVerdict { Scalar, Forgettable, Unread }
@@ -25,7 +31,7 @@ internal static partial class AnonymousFunctionCreation
     private static LambdaCaptureWriteVerdict ClassifyLambdaCaptureWrite(IOperation use, ISymbol variable,
         IOperation body, Compilation compilation, HashSet<ISymbol> captured)
     {
-        var type = variable is ILocalSymbol local ? local.Type : ((IParameterSymbol)variable).Type;
+        var type = StorageType(variable);
         // A constrained interface call can mutate a value-type instantiation
         // in place. Track the actual closure cell across callback boundaries.
         if (type is ITypeParameterSymbol { AllowsRefLikeType: false } &&
@@ -34,9 +40,9 @@ internal static partial class AnonymousFunctionCreation
                 TargetMethod: { MethodKind: MethodKind.Ordinary, IsStatic: false, RefKind: RefKind.None,
                     ContainingType.TypeKind: TypeKind.Interface } constrainedMethod
             } invocation && ReferenceEquals(invocation.Instance, use) &&
-            !constrainedMethod.ReturnType.IsRefLikeType && constrainedMethod.ReturnType is not ITypeParameterSymbol { AllowsRefLikeType: true } &&
-            constrainedMethod.Parameters.All(static parameter => parameter.RefKind == RefKind.None && !parameter.Type.IsRefLikeType &&
-                parameter.Type is not ITypeParameterSymbol { AllowsRefLikeType: true }))
+            !TotalSourceCallSession.MayBeRefLike(constrainedMethod.ReturnType) &&
+            constrainedMethod.Parameters.All(static parameter => parameter.RefKind == RefKind.None &&
+                !TotalSourceCallSession.MayBeRefLike(parameter.Type)))
         { return IsSynchronousLambdaUse(use, body) ? LambdaCaptureWriteVerdict.Forgettable : LambdaCaptureWriteVerdict.Unread; }
         // A synchronous property read on a captured value-type receiver can
         // mutate the cell through a non-readonly getter. Forgetting the cell
@@ -65,7 +71,7 @@ internal static partial class AnonymousFunctionCreation
             if (target.Parent is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out })
             { return IsDirectRefHelperCall(target, body, compilation, (cell, type) => IsTrackedRefCell(cell, type, captured))
                 ? LambdaCaptureWriteVerdict.Forgettable : LambdaCaptureWriteVerdict.Unread; }
-            return target.Parent is not IArgumentOperation && IsDirectLambdaWrite(target, body)
+            return IsDirectForgettableCellWrite(target, body)
                 ? LambdaCaptureWriteVerdict.Forgettable : LambdaCaptureWriteVerdict.Unread;
         }
         return !CSharpOperationSemantics.IsScalar(type) && type.SpecialType != SpecialType.System_String &&
@@ -178,20 +184,32 @@ internal static partial class AnonymousFunctionCreation
         return IsDirectWrite(use) && IsSynchronousLambdaUse(use, body);
     }
 
+    // Direct write to a forgettable struct cell through its storage path,
+    // not as an argument: the ref/out helper shape is admitted separately.
+    private static bool IsDirectForgettableCellWrite(IOperation target, IOperation body)
+    {
+        return target.Parent is not IArgumentOperation && IsDirectLambdaWrite(target, body);
+    }
+
     // A direct write anywhere in a lambda body (async continuations included)
     // changes the captured cell when the delegate runs; the owner forgets the
     // cell at the same escape/call boundaries as for a synchronous lambda.
-    private static bool IsSynchronousLambdaUse(IOperation use, IOperation body)
+    // requireAnonymousFunction folds the containment walk into this pass for
+    // the shared ref-helper shape, whose callers have no containment
+    // guarantee; other callers pre-check containment or must not require it.
+    private static bool IsSynchronousLambdaUse(IOperation use, IOperation body, bool requireAnonymousFunction = false)
     {
         if (use.Syntax.Parent is RefExpressionSyntax)
         { return false; }
+        var withinAnonymousFunction = false;
         for (var parent = use.Parent; parent != null && !ReferenceEquals(parent, body); parent = parent.Parent)
         {
             if (parent is ILocalFunctionOperation ||
                 parent is IAnonymousFunctionOperation { Symbol: var function } && function.RefKind != RefKind.None)
             { return false; }
+            withinAnonymousFunction |= parent is IAnonymousFunctionOperation;
         }
-        return true;
+        return !requireAnonymousFunction || withinAnonymousFunction;
     }
 
     private static bool IsDirectWrite(IOperation use)
