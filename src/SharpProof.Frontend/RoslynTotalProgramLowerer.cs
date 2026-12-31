@@ -153,8 +153,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 IsVirtual: false,
                 TargetMethod: { MethodKind: MethodKind.Ordinary, IsStatic: false, IsAsync: false, ContainingType.TypeKind: TypeKind.Class }
             } call && EntryReceiverStorage(call.Instance) is { } field &&
-            call.Arguments.All(static argument => argument.Parameter?.RefKind == RefKind.None &&
-                argument.InConversion.IsIdentity && IsEntryInput(argument.Value)) &&
+            call.Arguments.All(static argument => IsIdentityByValueArgument(argument) &&
+                IsEntryInput(argument.Value)) &&
             _emission?.IsElided(call) == false)
         { _leadingReceiverCall = (call, field); }
         return current;
@@ -246,8 +246,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 // Arguments are evaluated before the call, so only entry inputs
                 // with identity conversions keep the initializer ordering of a
                 // leading call; dispatch or storage-reading arguments do not.
-                call.Arguments.All(argument => argument.Parameter?.RefKind == RefKind.None &&
-                    argument.InConversion.IsIdentity && IsEntryInput(argument.Value)) &&
+                call.Arguments.All(argument => IsIdentityByValueArgument(argument) &&
+                    IsEntryInput(argument.Value)) &&
                 _calls!.MayRunLeadingCallInitializer(method.ContainingType) &&
                 _calls.CanTakeLeadingInitializer(method.ContainingType) &&
                 !IsWithinCallerTypeInitialization(method.ContainingType);
@@ -1336,9 +1336,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 ContainingType.TypeKind: TypeKind.Class, DeclaringSyntaxReferences.Length: 1
             } method || outer.Arguments[0] != firstArgument ||
             _emission?.IsElided(dispatch) != false || _emission.IsElided(outer) ||
-            !dispatch.Arguments.All(static argument => argument.Parameter?.RefKind == RefKind.None &&
-                argument.InConversion.IsIdentity && IsEntryInput(argument.Value)) ||
-            !outer.Arguments.All(argument => argument.Parameter?.RefKind == RefKind.None && argument.InConversion.IsIdentity &&
+            !dispatch.Arguments.All(static argument => IsIdentityByValueArgument(argument) &&
+                IsEntryInput(argument.Value)) ||
+            !outer.Arguments.All(argument => IsIdentityByValueArgument(argument) &&
                 (argument == firstArgument || IsEntryInput(argument.Value) || argument.Value is IFieldReferenceOperation
                 {
                     Field: { IsStatic: false, IsReadOnly: true, IsVolatile: false, RefKind: RefKind.None },
@@ -1448,7 +1448,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             method.PartialDefinitionPart != null || method.PartialImplementationPart != null ||
             method.DeclaringSyntaxReferences.Length != 1 || CSharpOperationSemantics.HasSynchronizedEntry(method) ||
             !method.GetAttributes().IsEmpty || call.Arguments.Any(argument =>
-                argument.Parameter?.RefKind != RefKind.None || !argument.InConversion.IsIdentity ||
+                !IsIdentityByValueArgument(argument) ||
                 !(method.ContainingType.TypeKind == TypeKind.Struct
                     ? IsEntryInput(argument.Value) : EntryInput(argument.Value))))
         { return false; }
