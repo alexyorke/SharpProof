@@ -161,7 +161,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var compilation = _context.Compilation ?? hole.SemanticModel?.Compilation;
-        var shaped = hole.Alignment != null || hole.FormatString != null;
+        var shaped = CSharpOperationSemantics.IsShapedHole(hole);
         IMethodSymbol? method = null;
         if (kind is InterpolationPart.Integer or InterpolationPart.OptionalFormatted or InterpolationPart.CharSpan ||
             shaped && kind is InterpolationPart.Character or InterpolationPart.Boolean)
@@ -455,8 +455,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private static bool IsFormattingPart(IInterpolatedStringOperation operation, ImmutableArray<InterpolationPart> parts, int index)
     {
-        return IsFormatting(parts[index]) ||
-            operation.Parts[index] is IInterpolationOperation { Alignment: not null } or IInterpolationOperation { FormatString: not null };
+        return IsFormatting(parts[index]) || CSharpOperationSemantics.IsShapedHole(operation.Parts[index]);
     }
 
     private IrBlockId FormatHole(IInterpolationOperation hole, IMethodSymbol format, IrTerm value, IrBlockId block,
