@@ -101,7 +101,7 @@ internal static class ContractForValidationEngine
                     !SymbolEqualityComparer.Default.Equals(type, selections.ResourceUpperBound))
                 { continue; }
                 report(Diagnostic.Create(ContractForDiagnosticDescriptors.UnsupportedCompanionAttribute,
-                    attribute.ApplicationSyntaxReference?.GetSyntax().GetLocation() ?? companion.AttributeLocation,
+                    AnalyzerSyntaxHelpers.GetAttributeLocation(attribute, companion.AttributeLocation),
                     member.Name, type.Name));
             }
         }
