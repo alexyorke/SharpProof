@@ -9,15 +9,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var owner = @event.ContainingType;
         if (!AllowOpaqueCalls || !IsValueUse(read) || !@event.IsStatic && owner.TypeKind != TypeKind.Class)
         { return null; }
-        if (@event.IsStatic && !MayUseStaticEvent(owner))
-        {
-            if (ShadowCallSkeleton)
-            { return null; }
-            var initializer = TakeUnknownOrLeadingInitializer(owner, null, includeGuarded: false);
-            if (initializer == null)
-            { return null; }
-            block = EmitOpaqueCall(read, initializer, [], block, null, IrOpaqueCallEffects.All).Continuation;
-        }
+        if (!TryStaticEventInitializer(@event, metadataExempt: false, out var initializer))
+        { return null; }
+        if (initializer != null)
+        { block = EmitOpaqueCall(read, initializer, [], block, null, IrOpaqueCallEffects.All).Continuation; }
         IrTerm? receiver = null;
         if (read.Instance != null && !IsImplicitThis(read.Instance))
         {
@@ -46,11 +41,22 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 accessor is { IsVirtual: false, IsOverride: false, IsAbstract: false, IsExtern: false, DeclaringSyntaxReferences.Length: 1 } &&
                 TypeInitializationFree?.Invoke(@event.ContainingType) == true &&
                 HasNoPreconditions?.Invoke(accessor, _context) == true);
-        if (@event.IsStatic && !@event.DeclaringSyntaxReferences.IsEmpty && !MayUseStaticEvent(@event.ContainingType) &&
-            (ShadowCallSkeleton || TakeUnknownOrLeadingInitializer(@event.ContainingType, null, includeGuarded: false) == null))
+        if (!TryStaticEventInitializer(@event, metadataExempt: true, out _))
         { return null; }
         return OpaqueCall(assignment, accessor, reference.Instance, [], block, depth, assignment.HandlerValue,
             sourceAccessor: sourceAccessor);
+    }
+
+    private bool TryStaticEventInitializer(IEventSymbol @event, bool metadataExempt, out IMethodSymbol? initializer)
+    {
+        initializer = null;
+        if (!@event.IsStatic || metadataExempt && @event.DeclaringSyntaxReferences.IsEmpty ||
+            MayUseStaticEvent(@event.ContainingType))
+        { return true; }
+        if (ShadowCallSkeleton)
+        { return false; }
+        initializer = TakeUnknownOrLeadingInitializer(@event.ContainingType, null, includeGuarded: false);
+        return initializer != null;
     }
 
     private bool MayUseStaticEvent(INamedTypeSymbol owner)
