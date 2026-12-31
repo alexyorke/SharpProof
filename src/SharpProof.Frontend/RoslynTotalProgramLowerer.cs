@@ -510,9 +510,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             { continue; }
 
             var operation = FirstObservation(block, skipEntryGuards: true);
-            if (operation == null || IsEntryGuard(block, operation) || block == first && capturedEntry != null)
+            if (IsPrefixObservation(block, operation) || block == first && capturedEntry != null)
             { ExtendPrefix(block); }
-            else if (operation != leading && LeadingInitialization(operation, includeInstanceGetter: true, capturedReceiver: capturedEntry) is { } candidate)
+            else if (operation != leading && GuardedCandidate(operation) is { } candidate)
             {
                 if (candidate is IFieldReferenceOperation fieldRead &&
                     CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(fieldRead.Field) &&
@@ -581,6 +581,12 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             { pending.Add(branch); }
         }
 
+        bool IsPrefixObservation(BasicBlock block, IOperation? operation) =>
+            operation == null || IsEntryGuard(block, operation);
+
+        IOperation? GuardedCandidate(IOperation? operation) =>
+            LeadingInitialization(operation, includeInstanceGetter: true, capturedReceiver: capturedEntry);
+
         bool IsEntryGuard(BasicBlock block, IOperation operation)
         {
             return block.ConditionKind != ControlFlowConditionKind.None && block.BranchValue == operation &&
@@ -644,9 +650,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     !IsUnprotectedRegion(current.EnclosingRegion))
                 { return false; }
                 var observation = FirstObservation(current, skipEntryGuards: true);
-                if (observation != null && !IsEntryGuard(current, observation))
+                if (!IsPrefixObservation(current, observation))
                 {
-                    var candidate = LeadingInitialization(observation, includeInstanceGetter: true, capturedReceiver: capturedEntry);
+                    var candidate = GuardedCandidate(observation);
                     if (candidate is IInvocationOperation
                         {
                             TargetMethod: { IsAsync: false, MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false,
