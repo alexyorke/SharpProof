@@ -57,11 +57,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             CSharpOperationSemantics.HasIndependentFieldStorage(field) &&
             CSharpOperationSemantics.IsValueDomain(field.Type) &&
             (field.IsStatic
-                ? !field.GetAttributes().Any(static attribute => attribute.AttributeClass is
-                {
-                    Name: "ThreadStaticAttribute",
-                    ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
-                })
+                ? !CSharpOperationSemantics.HasThreadStaticAttribute(field)
                 : field.ContainingType.IsReferenceType);
     }
 
