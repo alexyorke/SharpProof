@@ -381,9 +381,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             {
                 if (deferred.Observations.Count != 0 || _pendingConstructor != null)
                 { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
-                block = InitializeDeferredRead(block, optional: false);
-                _deferredRead = null;
-                _initializedAtEntry = deferred.Initializer.ContainingType;
+                block = CompleteDeferredRead(block, deferred.Initializer.ContainingType);
             }
         }
 
@@ -3006,6 +3004,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return done;
     }
 
+    private IrBlockId CompleteDeferredRead(IrBlockId block, INamedTypeSymbol initializedOwner)
+    {
+        var completed = InitializeDeferredRead(block, optional: false);
+        _deferredRead = null;
+        _initializedAtEntry = initializedOwner;
+        return completed;
+    }
+
     private IFieldSymbol? InitializedGetterField(IPropertyReferenceOperation property)
     {
         return BodyFreeGetterField(property, CSharpOperationSemantics.IsStaticFieldReadAfterInitialization);
@@ -3058,15 +3064,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return null; }
         if (IsInitializedAtEntry(owner))
         { return FieldRead(operation, field, null, block, depth); }
-        if (_deferredRead is { } deferred && deferred.Read == operation)
+        if (IsConsumedDeferredInitialization(operation))
         {
-            if (deferred.Observations.Count != 0 || _pendingConstructor != null)
-            { return null; }
-            block = InitializeDeferredRead(block, optional: false);
-            _deferredRead = null;
-            _initializedAtEntry = owner;
+            block = CompleteDeferredRead(block, owner);
             return FieldRead(operation, field, null, block, depth);
         }
+        if (_deferredRead is { } pending && pending.Read == operation)
+        { return null; }
         var initializer = TakeUnknownOrLeadingInitializer(owner, operation, includeGuarded: true,
             consultUnknown: operation is IFieldReferenceOperation);
         if (initializer == null)
