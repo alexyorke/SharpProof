@@ -30,8 +30,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var delegateUpdate = compound != null && !property.IsIndexer && IsDelegateUpdate(compound);
         var appends = AdmitStringAppend(operation);
         var lifted = increment != null && IsLiftedIncrement(increment);
-        if (!HasPlainArguments(target.Arguments) ||
-            !appends && !lifted && userOperatorMethod == null && !delegateUpdate && (!IsLanguageOperator(increment, compound) ||
+        if (!HasPlainArguments(target.Arguments))
+        { return null; }
+        // The remaining gate is the language-scalar arm: every special
+        // branch above (string append, lifted increment, user operator,
+        // delegate update) bypasses it, and on that arm the operator must
+        // be a plain language operator producing an integer/boolean
+        // scalar. Guard order and short-circuiting are unchanged from the
+        // combined condition this replaces.
+        if (!appends && !lifted && userOperatorMethod == null && !delegateUpdate && (!IsLanguageOperator(increment, compound) ||
                 !CSharpOperationSemantics.IsScalar(property.Type) ||
                 _factory.GetTypeInfo(_context.Type(property.Type)).Kind is not (IrTypeKind.Integer or IrTypeKind.Boolean)))
         { return null; }
@@ -104,7 +111,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
             {
                 // A modeled collection getter needs the matching state update. The
                 // receiver, arguments and computed value are already pinned.
-                stored = (compound != null || increment != null) && property.IsIndexer
+                // Reaching here, the operation is an increment or a compound
+                // assignment: the access above was derived from one's target
+                // (or its capture), so no null re-check is needed.
+                stored = property.IsIndexer
                     ? DictionaryBody(operation, next.Continuation, depth, target) ??
                         ListBody(operation, next.Continuation, depth, target)
                     : null;
@@ -196,10 +206,22 @@ internal sealed partial class RoslynTotalExpressionLowerer
             ? OpaqueCall(store, setter, target.Instance, target.Arguments, block, depth, assigned) : null;
     }
 
+    // Pinned Roslyn 4.14 (Directory.Packages.props RoslynVersion): the
+    // unary operation behind increments exposes IsLifted/OperatorMethod
+    // but no In/OutConversion properties -- those exist only on the
+    // binary operation behind compounds -- so the conversion conjuncts
+    // below are API-driven, not an accidental asymmetry. The shared
+    // unlifted/no-user-operator core is single-sourced in IsPlainOperator;
+    // evaluation order (lifted, operator method, then conversions) is
+    // unchanged.
     private static bool IsLanguageOperator(IIncrementOrDecrementOperation? increment, ICompoundAssignmentOperation? compound)
     {
         return increment != null
-            ? increment is { IsLifted: false, OperatorMethod: null }
-            : compound is { IsLifted: false, OperatorMethod: null, InConversion.IsUserDefined: false, OutConversion.IsUserDefined: false };
+            ? IsPlainOperator(increment.IsLifted, increment.OperatorMethod)
+            : compound is { } assignment && IsPlainOperator(assignment.IsLifted, assignment.OperatorMethod) &&
+                !assignment.InConversion.IsUserDefined && !assignment.OutConversion.IsUserDefined;
     }
+
+    private static bool IsPlainOperator(bool isLifted, IMethodSymbol? operatorMethod)
+    { return !isLifted && operatorMethod == null; }
 }
