@@ -70,6 +70,86 @@ public sealed class RuntimeTypeIdentityTests
         Assert.That(CompilerIdentityBridge.InternType(factory, left), Is.Not.EqualTo(CompilerIdentityBridge.InternType(factory, right)));
     }
 
+    [TestCase("delegate*<int>", "delegate*<int>", true)]
+    [TestCase("delegate*<int>", "delegate*<long>", false)]
+    [TestCase("delegate*<int, string>", "delegate*<int, string>", true)]
+    [TestCase("delegate*<int*, int>", "delegate*<int*, int>", true)]
+    [TestCase("delegate*<in int, int>", "delegate*<int, int>", false)]
+    [TestCase("delegate* unmanaged[Cdecl]<int, int>", "delegate* unmanaged[Cdecl]<int, int>", true)]
+    [TestCase("delegate* unmanaged[Cdecl, SuppressGCTransition]<int, int>", "delegate* unmanaged[SuppressGCTransition, Cdecl]<int, int>", true)]
+    [TestCase("delegate*<int>", "int*", false)]
+    public async Task FunctionPointerRuntimeTypesCompareBySignatureAcrossCompilations(string first, string second, bool same)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+
+        var left = await FieldTypeAcrossCompilationAsync(first);
+        var right = await FieldTypeAcrossCompilationAsync(second);
+        var factory = new IrFactory();
+
+        Assert.That(CompilerIdentityBridge.SameRuntimeType(left, right), Is.EqualTo(same), first + " vs " + second);
+        Assert.That(CompilerIdentityBridge.InternType(factory, right) == CompilerIdentityBridge.InternType(factory, left), Is.EqualTo(same));
+    }
+
+    private static async Task<ITypeSymbol> FieldTypeAcrossCompilationAsync(string typeSpelling)
+    {
+        ArgumentNullException.ThrowIfNull(typeSpelling);
+
+        var tree = CSharpSyntaxTree.ParseText(
+            "public unsafe class Subject { public " + typeSpelling + " Field; }",
+            cancellationToken: TestContext.CurrentContext.CancellationToken
+        );
+        var compilation = CSharpCompilation.Create(
+            "RuntimeIdentityFunctionPointer",
+            [tree],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true)
+        );
+        CompilationAssert.NoErrors(compilation);
+        var field = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
+            .DescendantNodes()
+            .OfType<FieldDeclarationSyntax>()
+            .Single()
+            .Declaration
+            .Variables
+            .Single();
+        var model = compilation.GetSemanticModel(tree);
+        return ((IFieldSymbol)model.GetDeclaredSymbol(field, TestContext.CurrentContext.CancellationToken)!).Type;
+    }
+
+    [TestCase("int*", "int*", true)]
+    [TestCase("int*", "long*", false)]
+    [TestCase("int[]", "int[]", true)]
+    [TestCase("int[]", "long[]", false)]
+    [TestCase("int[,]", "int[]", false)]
+    [TestCase("string[]", "string[]", true)]
+    [TestCase("int*[]", "int*[]", true)]
+    [TestCase("delegate*<int>*", "delegate*<int>*", true)]
+    [TestCase("delegate*<int>*", "delegate*<long>*", false)]
+    [TestCase("delegate*<int>[]", "delegate*<int>[]", true)]
+    public async Task PointerAndArrayRuntimeTypesCompareAndHashByIdenticalSubSteps(string first, string second, bool same)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+
+        var left = await FieldTypeAcrossCompilationAsync(first);
+        var right = await FieldTypeAcrossCompilationAsync(second);
+        var factory = new IrFactory();
+        var comparerType = typeof(CompilerIdentityBridge).GetNestedType("RuntimeTypeComparer", System.Reflection.BindingFlags.NonPublic)!;
+        var comparer =
+            (IEqualityComparer<ITypeSymbol>)
+                comparerType
+                    .GetField("Instance", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+                    .GetValue(null)!;
+
+        Assert.That(CompilerIdentityBridge.SameRuntimeType(left, right), Is.EqualTo(same), first + " vs " + second);
+        Assert.That(CompilerIdentityBridge.InternType(factory, right) == CompilerIdentityBridge.InternType(factory, left), Is.EqualTo(same));
+        if (same)
+        {
+            Assert.That(comparer.GetHashCode(right), Is.EqualTo(comparer.GetHashCode(left)), first + " vs " + second);
+        }
+    }
+
     // Direct hash-contract assertion for the array arm, including the
     // dynamic/object leaf pair that the structural hash must map alike.
     [TestCase("dynamic[]", "object[]")]

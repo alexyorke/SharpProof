@@ -137,7 +137,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             inputs.Add(pinArguments ? Pin(argument, value.Value, block) : value.Value);
         }
         var resultType = operation is IDynamicObjectCreationOperation ? operation.Type : explicitResultType ?? compilation!.ObjectType;
-        return EmitUnknownRuntimeCall(operation, inputs.MoveToImmutable(), resultType, block, boundary,
+        return EmitUnknownRuntimeCall(operation, inputs.MoveToImmutable(),
+            resultType?.SpecialType == SpecialType.System_Void ? null : resultType, block, boundary,
             outputs == null ? default : ToExposedOutputs(outputs));
     }
 

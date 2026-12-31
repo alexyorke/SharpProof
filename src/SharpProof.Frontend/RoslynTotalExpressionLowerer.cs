@@ -452,6 +452,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return TryLowerCreationAndCollection(operation, block, depth)
             ?? TryLowerConversionAndCall(operation, block, depth)
             ?? TryLowerPropertyAndElement(operation, block, depth)
+            ?? PointerValue(operation, block, depth)
             ?? TryLowerStorageAndOperator(operation, block, depth)
             ?? LowerOrdinaryValue(operation, block, depth);
     }
@@ -865,7 +866,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             ArrayCollectionBody(arrayCompound, operation, null, block, depth) is { } arrayCompounded)
         { return arrayCompounded; }
         if (depth < 256 && operation is ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation &&
-            StructMutation(operation, block, depth) is { } structMutated)
+            (PointerWriteStore(operation, block, depth) ?? StructMutation(operation, block, depth)) is { } structMutated)
         { return structMutated; }
         if (depth < 256 && UnmodeledStructConstructorStore(operation, block, depth) is { } unmodeledConstructed)
         { return unmodeledConstructed; }
