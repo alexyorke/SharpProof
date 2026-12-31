@@ -1030,6 +1030,21 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     private static string IlKey(IMethodSymbol method)
     { return method.ContainingAssembly.Identity + "/" + method.ContainingModule.Name + "/" + method.MetadataToken; }
 
+    // A local function called from a sibling local function is declared by
+    // the same enclosing function as its caller. That enclosing frame is
+    // reachable through the caller's CaptureOwner chain exactly when the
+    // caller itself shared the enclosing storage, which is also the only
+    // case in which the callee's captured cells resolve to that frame.
+    private static bool DeclaredByCaptureAncestor(IMethodSymbol method, TotalLoweringContext caller)
+    {
+        for (TotalLoweringContext? frame = caller; frame != null; frame = frame.CaptureOwner)
+        {
+            if (SymbolEqualityComparer.Default.Equals(method.OriginalDefinition.ContainingSymbol, frame.Target))
+            { return true; }
+        }
+        return false;
+    }
+
     internal bool TryPrepare(TotalLoweringContext caller, IMethodSymbol method, IOperation? instance,
         ImmutableArray<IArgumentOperation> arguments, out TotalLoweringContext? frame, out ControlFlowGraph? graph,
         bool assigned = false, bool contractOnly = false, bool constructorInitializers = false, ImmutableArray<IOperation> operands = default,
@@ -1352,7 +1367,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             cancellationToken.ThrowIfCancellationRequested();
             var model = CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree);
             localGraph = SourceBodyGraphs.CreateGraph(declaration, method.OriginalDefinition, model, cancellationToken);
-            if (localGraph == null && SymbolEqualityComparer.Default.Equals(method.OriginalDefinition.ContainingSymbol, caller.Target))
+            if (localGraph == null && DeclaredByCaptureAncestor(method.OriginalDefinition, caller))
             {
                 sharesOwner = !SourceBodyGraphs.SharedOwnerStorage(localFunction, method.OriginalDefinition, caller.Target, model, cancellationToken).IsDefault;
                 if (!sharesOwner && OpaqueCalls && UnknownInitializerCalls && !method.IsStatic && caller.Receiver != null &&
@@ -1393,7 +1408,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             !caller.UncheckedTypeInitialization &&
             (method.IsStatic || method.MethodKind is MethodKind.Ordinary or MethodKind.Constructor && method.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct) &&
             SymbolEqualityComparer.Default.Equals(initializedOwner, method.ContainingType);
-        var mayInitialize = !sameType && !HasNoTypeInitialization(method.ContainingType);
+        var mayInitialize = !sameType && !HasNoTypeInitialization(method.ContainingType) &&
+            !HasNoNestedFieldInitialization(method.ContainingType);
         var coversInitializer = unexpanded && CSharpOperationSemantics.IsComputingFieldGetter(method);
         var beforeFieldInitInstance = mayInitialize && !unknownInitializer && !coversInitializer &&
             !method.IsStatic && !extension &&
@@ -1641,7 +1657,11 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     // the chain is static-free (no this-chaining, no base-call arguments).
     // The first level uses the given constructor when supplied (explicit
     // top-level admission) and otherwise its implicit parameterless one.
-    // Metadata or record levels keep the refusal conservative.
+    // Record levels keep the refusal conservative. A single terminal
+    // metadata level is admitted: source levels (and the allocation itself)
+    // never trigger the derived beforefieldinit initializer, while the
+    // metadata parameterless base constructor stays an opaque call whose
+    // own initializer effects that call models.
     private bool HasStaticFreeBaseChain(INamedTypeSymbol type, IMethodSymbol? firstConstructor)
     {
         if (type.SpecialType == SpecialType.System_Object || type.BaseType is { SpecialType: SpecialType.System_Object })
@@ -1649,9 +1669,17 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var first = true;
         for (var level = type; level != null && level.SpecialType != SpecialType.System_Object; level = level.BaseType)
         {
-            if (!Spend() || level.TypeKind != TypeKind.Class || level.IsRecord ||
-                !SymbolEqualityComparer.Default.Equals(level.OriginalDefinition.ContainingAssembly, _compilation.Assembly) ||
-                !HasNoExplicitStaticConstructor(level) || !HasSafeInstanceInitializersForConstruction(level))
+            if (!Spend() || level.TypeKind != TypeKind.Class || level.IsRecord)
+            { return false; }
+            if (!SymbolEqualityComparer.Default.Equals(level.OriginalDefinition.ContainingAssembly, _compilation.Assembly))
+            {
+                if (first || level.DeclaringSyntaxReferences.Length != 0)
+                { return false; }
+                return level.InstanceConstructors.Count(static constructor => constructor.Parameters.IsEmpty) == 1 &&
+                    level.InstanceConstructors.FirstOrDefault(static constructor => constructor.Parameters.IsEmpty)
+                        is { DeclaredAccessibility: not Accessibility.Private };
+            }
+            if (!HasNoExplicitStaticConstructor(level) || !HasSafeInstanceInitializersForConstruction(level))
             { return false; }
             var levelConstructor = first && firstConstructor != null ? firstConstructor :
                 level.InstanceConstructors.FirstOrDefault(static constructor => constructor.Parameters.IsEmpty);
@@ -2085,7 +2113,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     // matters only if the declaring type's own initializer actually accesses it.
     internal bool HasNoNestedFieldInitialization(INamedTypeSymbol type)
     {
-        if (type is not { TypeKind: TypeKind.Class, ContainingType: not null } ||
+        if (type is not { TypeKind: TypeKind.Class or TypeKind.Struct, ContainingType: not null } ||
             type.StaticConstructors.Length != 1 || !type.StaticConstructors[0].IsImplicitlyDeclared ||
             _compilation is not CSharpCompilation compilation || !Spend())
         { return false; }

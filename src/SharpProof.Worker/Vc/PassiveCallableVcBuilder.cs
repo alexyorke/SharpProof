@@ -430,7 +430,7 @@ internal sealed class PassiveCallableVcBuilder
                                 }
                             }
                             for (var index = 0; !stringAllocation && index < allocation.InitialValues.Length &&
-                                IsBooleanOrInteger(_factory.GetTypeInfo(allocation.InitialValues[index].Type)); index++)
+                                BvEncoder.IsBooleanOrInteger(_factory.GetTypeInfo(allocation.InitialValues[index].Type)); index++)
                             {
                                 Spend();
                                 Fact(Guard(reach, Equal(_factory.SequenceAccess(allocated, _factory.Integer(index)),
@@ -438,7 +438,7 @@ internal sealed class PassiveCallableVcBuilder
                                 Spend(_heapStores.Count);
                                 _heapStores.Add(new(reach, allocated, _factory.Integer(index), null, allocation.InitialValues[index], false, blockIndex, null));
                             }
-                            var referenceObject = IsReferenceOrSequence(_factory.GetTypeInfo(allocated.Type));
+                            var referenceObject = BvEncoder.IsReferenceOrSequence(_factory.GetTypeInfo(allocated.Type));
                             if (referenceObject)
                             { _freshReferences.Add((reach, allocated, allocation.Operation)); }
                             if (!stringAllocation)
@@ -830,7 +830,7 @@ internal sealed class PassiveCallableVcBuilder
             Spend(storeCount);
             var key = field.Arguments.IsEmpty ? null : rewritten(field.Arguments[0]);
             var entry = key == null ? _factory.PureOpaque(field.Member, receiver) : _factory.PureOpaque(field.Member, receiver, key);
-            if (key == null && IsReferenceOrSequence(_factory.GetTypeInfo(entry.Type)))
+            if (key == null && BvEncoder.IsReferenceOrSequence(_factory.GetTypeInfo(entry.Type)))
             {
                 foreach (var fresh in _freshReferences)
                 {
@@ -944,7 +944,7 @@ internal sealed class PassiveCallableVcBuilder
             System.ArgumentNullException.ThrowIfNull(term);
             Spend();
             if (entryFields && IrFieldSites.IsFieldRead(_factory, term) && term is IrOpaqueTerm { Arguments.IsEmpty: true } &&
-                IsReferenceOrSequence(_factory.GetTypeInfo(term.Type)))
+                BvEncoder.IsReferenceOrSequence(_factory.GetTypeInfo(term.Type)))
             {
                 if (!_entryFieldReferences.ContainsKey(term.Id))
                 { _entryFieldReferenceOrder.Add(term.Id); }
@@ -953,7 +953,7 @@ internal sealed class PassiveCallableVcBuilder
             return !_factory.IsTotalValueType(term.Type) || term is not (IrBooleanTerm or IrIntegerTerm or IrStringTerm or IrVariableTerm or IrNullTerm or IrEmptyArrayTerm or IrLengthTerm or IrSequenceAccessTerm or IrUnaryTerm or IrBinaryTerm or IrConditionalTerm or IrCastTerm or IrOpaqueTerm or IrTypeTestTerm) ||
                 term is IrOpaqueTerm opaque && !IrFieldSites.IsFieldRead(_factory, term) && !IrInvariantRelations.IsRelation(_factory, term) &&
                     IrOpaqueCallSite.DefaultComparerValueKind(_factory, opaque) == null ||
-                term is IrSequenceAccessTerm && !IsBooleanOrInteger(_factory.GetTypeInfo(term.Type)) ||
+                term is IrSequenceAccessTerm && !BvEncoder.IsBooleanOrInteger(_factory.GetTypeInfo(term.Type)) ||
                 term is IrCastTerm cast && _factory.GetTypeInfo(cast.Operand.Type).Kind != IrTypeKind.Integer &&
                     !(cast.Type == _factory.ObjectType && BvEncoder.IsReference(_factory.GetTypeInfo(cast.Operand.Type)) ||
                         _factory.GetTypeInfo(cast.Operand.Type).Kind == IrTypeKind.Reference && _factory.GetTypeInfo(cast.Type).Kind is IrTypeKind.Reference or IrTypeKind.String) ||
@@ -1079,16 +1079,6 @@ internal sealed class PassiveCallableVcBuilder
         RepositoryParameterGuard.ThrowIfInvalid(first.IsDefault, nameof(first));
         RepositoryParameterGuard.ThrowIfInvalid(second.IsDefault, nameof(second));
         return first == second || !IsClosedElement(first) || !IsClosedElement(second);
-    }
-
-    private static bool IsBooleanOrInteger(IrTypeInfo type)
-    {
-        return type.Kind is IrTypeKind.Boolean or IrTypeKind.Integer;
-    }
-
-    private static bool IsReferenceOrSequence(IrTypeInfo type)
-    {
-        return type.Kind is IrTypeKind.Reference or IrTypeKind.Sequence;
     }
 
     private bool IsClosedElement(IrTypeId type)

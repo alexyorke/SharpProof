@@ -23,6 +23,17 @@ public sealed class RuntimeTypeIdentityTests
     [TestCase("int[,]", "int[]", false)]
     [TestCase("Box<(int x, int y)[]>", "Box<(int a, int b)[]>", true)]
     [TestCase("Outer<int>.Inner<string>", "Outer<long>.Inner<string>", false)]
+    // Array-arm hash contract: equal-under-Compare array shapes (rank/SZ
+    // sequence, dynamic leaf read as object, tuple element unwrapping,
+    // nullable annotation on the element) must intern identically, which
+    // fails if their hashes differ.
+    [TestCase("dynamic[]", "object[]", true)]
+    [TestCase("dynamic[][]", "object[][]", true)]
+    [TestCase("(int x, int y)[]", "System.ValueTuple<int, int>[]", true)]
+    [TestCase("(int x, int y)[,]", "System.ValueTuple<int, int>[,]", true)]
+    [TestCase("string?[]", "string[]", true)]
+    [TestCase("int[,,]", "int[,,]", true)]
+    [TestCase("int[,][][]", "int[][][,]", false)]
     public async Task RuntimeTypeInterningErasesSpellingWithoutErasingDistinctTypes(string first, string second, bool same)
     {
         ArgumentNullException.ThrowIfNull(first);
@@ -137,6 +148,29 @@ public sealed class RuntimeTypeIdentityTests
         {
             Assert.That(comparer.GetHashCode(right), Is.EqualTo(comparer.GetHashCode(left)), first + " vs " + second);
         }
+    }
+
+    // Direct hash-contract assertion for the array arm, including the
+    // dynamic/object leaf pair that the structural hash must map alike.
+    [TestCase("dynamic[]", "object[]")]
+    [TestCase("dynamic[][][]", "object[][][]")]
+    [TestCase("(int x, int y)[]", "System.ValueTuple<int, int>[]")]
+    [TestCase("string?[]", "string[]")]
+    public async Task RuntimeComparerArrayHashAgreesWithEquality(string first, string second)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+
+        var (left, right) = await TypesAsync(first, second);
+        var comparerType = typeof(CompilerIdentityBridge).GetNestedType("RuntimeTypeComparer", System.Reflection.BindingFlags.NonPublic)!;
+        var comparer =
+            (IEqualityComparer<ITypeSymbol>)
+                comparerType
+                    .GetField("Instance", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+                    .GetValue(null)!;
+
+        Assert.That(comparer.Equals(left, right), Is.True);
+        Assert.That(comparer.GetHashCode(left), Is.EqualTo(comparer.GetHashCode(right)));
     }
 
     [Test]

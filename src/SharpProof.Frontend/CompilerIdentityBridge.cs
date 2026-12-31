@@ -96,6 +96,11 @@ internal static class CompilerIdentityBridge
             var limited = false;
             bool Equal(ITypeSymbol? a, ITypeSymbol? b, int depth)
             {
+                // Identical instances are equal under the default comparer
+                // too; answering here keeps a bucket scan from paying a
+                // full structural comparison for a repeated intern.
+                if (ReferenceEquals(a, b))
+                { return true; }
                 if (SymbolEqualityComparer.Default.Equals(a, b))
                 { return true; }
                 if (a == null || b == null)
@@ -222,10 +227,19 @@ internal static class CompilerIdentityBridge
 
         private static int HashArray(IArrayTypeSymbol array, int depth, ref int remaining)
         {
+            // Mix every jagged dimension iteratively, avoiding recursion for
+            // the array chain while charging each nested array to the budget.
             var hash = (int)TypeKind.Array;
-            hash = unchecked((hash * 31) + array.Rank);
-            hash = unchecked((hash * 31) + (array.IsSZArray ? 1 : 0));
-            return unchecked((hash * 31) + HashType(array.ElementType, depth + 1, ref remaining));
+            var current = array;
+            while (current.ElementType is IArrayTypeSymbol nested)
+            {
+                hash = unchecked(hash * 31 + current.Rank * 2 + (current.IsSZArray ? 1 : 0));
+                if (--remaining < 0)
+                { return unchecked(hash * 31 + (int)TypeKind.FunctionPointer); }
+                current = nested;
+            }
+            hash = unchecked(hash * 31 + current.Rank * 2 + (current.IsSZArray ? 1 : 0));
+            return unchecked(hash * 31 + HashType(current.ElementType, depth + 1, ref remaining));
         }
 
         // Hashes exactly the sub-steps Compare's function-pointer case
