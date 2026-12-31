@@ -127,22 +127,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private bool IsUnsafeRefValueUse(IInvocationOperation invocation)
     {
-        var parent = invocation.Parent;
-        if (parent == null)
-        { return !_context.Target.ReturnsByRef && !_context.Target.ReturnsByRefReadonly; }
-        if (parent is IAssignmentOperation assignment &&
-            (assignment.Target == invocation || assignment is ISimpleAssignmentOperation { IsRef: true }))
+        if (!IsValueUse(invocation, rejectAnyTupleParent: false))
         { return false; }
-        if (parent is IIncrementOrDecrementOperation or IAddressOfOperation or IConditionalOperation { IsRef: true })
-        { return false; }
-        if (parent is IArgumentOperation argument && argument.Parameter is not { RefKind: RefKind.None })
-        { return false; }
-        if (parent is IVariableInitializerOperation initializer &&
-            initializer.Parent is not IVariableDeclaratorOperation { Symbol.RefKind: RefKind.None })
-        { return false; }
-        if (parent is IReturnOperation && (_context.Target.ReturnsByRef || _context.Target.ReturnsByRefReadonly))
-        { return false; }
-        if (parent is ITupleOperation tuple && IsDeconstructionTarget(tuple))
+        if (invocation.Parent is ITupleOperation tuple && IsDeconstructionTarget(tuple))
         { return false; }
         return true;
 
