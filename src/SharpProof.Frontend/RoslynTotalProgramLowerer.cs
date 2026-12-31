@@ -897,24 +897,29 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         };
     }
 
+    // Every predecessor must be in the entry prefix, where the only captures
+    // allowed by FirstObservation are immutable string reads and entry
+    // selector reads, so a value-typed or string capture reference is already
+    // admitted entry state.
+    private static bool IsAdmittedEntryCaptureReference(IOperation operation)
+    {
+        return operation is IFlowCaptureReferenceOperation { Type: { } captureType } &&
+            (captureType.IsValueType || captureType.SpecialType == SpecialType.System_String);
+    }
+
     private static bool IsEntrySelectorGuard(IOperation operation)
     {
-        // Every predecessor must be in the entry prefix, where the only
-        // captures allowed by FirstObservation are immutable string reads and
-        // entry selector reads, so a capture reference is already admitted.
         static bool Selector(IOperation value)
         {
             while (value is IConversionOperation
                 { IsImplicit: true, OperatorMethod: null, Conversion.IsNumeric: true } promotion)
             { value = promotion.Operand; }
             return IsEntryStringRead(value) || IsEntrySelectorRead(value) ||
-                value is IFlowCaptureReferenceOperation { Type: { } captureType } &&
-                    (captureType.IsValueType || captureType.SpecialType == SpecialType.System_String);
+                IsAdmittedEntryCaptureReference(value);
         }
 
         return IsEntrySelectorRead(operation) ||
-            operation is IFlowCaptureReferenceOperation { Type: { } captureType } &&
-                (captureType.IsValueType || captureType.SpecialType == SpecialType.System_String) ||
+            IsAdmittedEntryCaptureReference(operation) ||
             operation is IBinaryOperation
             {
                 OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals or
