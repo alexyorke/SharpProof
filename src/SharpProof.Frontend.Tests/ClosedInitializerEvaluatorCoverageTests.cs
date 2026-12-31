@@ -702,9 +702,26 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
     [TestCase(
         "static readonly int Done = 1; static readonly object R = Gen(); static System.Collections.Generic.IEnumerable<int> Gen() { yield return 1; }"
     )]
+    [TestCase(
+        "static readonly System.Net.Mime.ContentType Ct = new(\"not a media type\"); static readonly int Done = 1;"
+    )]
     public void TheEvaluatorGivesUpOnDeclarations(string members)
     {
         Assert.That(Finishes(members), Is.False);
+    }
+
+    [TestCase("static readonly System.Version V = new(1, 2); static readonly int Done = 1;")]
+    [TestCase("static readonly System.Guid G = new(\"00000000-0000-0000-0000-000000000000\"); static readonly int Done = 1;")]
+    [TestCase("static readonly System.Net.Mime.ContentType Ct = new(\"text/plain\"); static readonly int Done = 1;")]
+    [TestCase(
+        "static readonly System.Net.Mime.ContentType Ct = new(\"text/plain; charset=utf-8\"); static readonly int Done = 1;"
+    )]
+    [TestCase(
+        "static readonly System.Net.Mime.ContentType Ct = new(\"text/plain\"); public static System.Net.Mime.ContentType P => Ct; static readonly int Done = 1;"
+    )]
+    public void FrameworkValueCreationsInInitializersAreModelled(string members)
+    {
+        Assert.That(Finishes(members), Is.True);
     }
 
     [TestCase(
