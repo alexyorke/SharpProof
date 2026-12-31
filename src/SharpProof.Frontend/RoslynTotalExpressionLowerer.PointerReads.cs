@@ -252,6 +252,33 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     }
                     return null;
                 }
+            case ILocalReferenceOperation { Local.RefKind: RefKind.None }:
+            case IParameterReferenceOperation { Parameter.RefKind: RefKind.None }:
+            case IFlowCaptureReferenceOperation:
+                {
+                    // The pointer value itself is not modeled (the caller emits
+                    // an unknown read); evaluating the reference has no effects
+                    // beyond the read that LowerBodyValue already models.
+                    var operand = LowerBodyValue(pointer, block, depth + 1);
+                    if (!operand.Classification.IsExact)
+                    { return operand; }
+                    return new(_factory.Boolean(false), operand.Continuation, FrontendSubsetClassification.Exact);
+                }
+            case IAddressOfOperation addressOf:
+                {
+                    // Address-of evaluates its operand location; modeling that
+                    // evaluation (receiver/index effects included) and discarding
+                    // the resulting address is exact for the unknown read that
+                    // follows. Non-value-domain operands stay refused.
+                    var children = addressOf.ChildOperations.ToArray();
+                    if (children.Length != 1 ||
+                        !CSharpOperationSemantics.IsValueDomain(children[0].Type))
+                    { return null; }
+                    var operand = LowerBodyValue(children[0], block, depth + 1);
+                    if (!operand.Classification.IsExact)
+                    { return operand; }
+                    return new(_factory.Boolean(false), operand.Continuation, FrontendSubsetClassification.Exact);
+                }
             default:
                 return null;
         }
