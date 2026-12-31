@@ -106,7 +106,7 @@ internal static partial class AnonymousFunctionCreation
     // writes to the capture keep the group refused.
     private static bool IsAdmissibleCapturedLocalFunctionWrite(ISymbol capture, IOperation body)
     {
-        var type = capture is ILocalSymbol local ? local.Type : ((IParameterSymbol)capture).Type;
+        var type = StorageType(capture);
         var scalar = CSharpOperationSemantics.IsScalar(type);
         if (!scalar && !IsForgettableCellStruct(type))
         { return false; }
