@@ -51,7 +51,7 @@ dotnet test src/SharpProof.Attributes.Tests -c Release --no-build
 
 ### Containerized (Docker)
 
-The repository includes a self-contained [`Dockerfile`](Dockerfile) (with .NET 8, 9, and 10 SDKs, PowerShell 7, and pinned Linux `libz3.so` / `Microsoft.Z3.dll`) used by CI so builds and test runs can execute in isolation without conflicting with one another:
+The repository includes a self-contained [`Dockerfile`](Dockerfile) (with .NET 8, 9, and 10 SDKs, PowerShell 7, and pinned Linux `libz3.so` / `Microsoft.Z3.dll`) used by CI so builds and test runs can execute in isolation without conflicting with one another. CI builds the Dockerfile's `ci` target, which keeps the .NET 8/9 runtimes and reference packs but not their SDKs (SDK 10 builds every target), making the cached image roughly a third smaller to restore and load per lane:
 
 ```bash
 docker build -t sharpproof-ci .
