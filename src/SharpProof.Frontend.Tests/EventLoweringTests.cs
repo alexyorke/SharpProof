@@ -25,6 +25,18 @@ public sealed class EventLoweringTests
         "void Target(Box b, System.Action h) { b.E -= h; } public sealed class Box { public event System.Action E { add { } remove { } } }"
     )]
     [TestCase(
+        "void Target(System.Action h) { Box.E += h; } public sealed class Box { public static event System.Action E { add { } remove { } } }"
+    )]
+    [TestCase(
+        "void Target(System.Action h) { Box.E -= h; } public sealed class Box { public static event System.Action E { add { } remove { } } }"
+    )]
+    [TestCase(
+        "void Target(System.Action h) { Box.E += h; } public struct Box { public static event System.Action E { add { } remove { } } }"
+    )]
+    [TestCase(
+        "void Target(System.Func<Box> f, System.Action h) { f().E += h; } public struct Box { public event System.Action E { add { } remove { } } }"
+    )]
+    [TestCase(
         "void Target(Box b, System.Action h, bool f) { b.E += f ? h : null; } public sealed class Box { public event System.Action E; }"
     )]
     [TestCase("void Target(System.AppDomain d, System.EventHandler h) { d.ProcessExit += h; }")]
@@ -51,10 +63,13 @@ public sealed class EventLoweringTests
     [TestCase("void Target() { System.Threading.Interlocked.Exchange(ref S, null); } public static event System.Action S;")]
     [TestCase("void Target() { ref System.Action r = ref S; r = null; } public static event System.Action S;")]
     [TestCase(
-        "void Target(System.Action h) { Box.E += h; } public sealed class Box { public static event System.Action E { add { } remove { } } }"
+        "void Target(System.Action h) { Box.E += h; } public sealed class Box { static Box() { System.Console.WriteLine(); } public static event System.Action E { add { } remove { } } }"
     )]
     [TestCase(
         "void Target(Box b, System.Action h) { b.E += h; } public sealed class Box { static Box() { System.Console.WriteLine(); } public event System.Action E { add { } remove { } } }"
+    )]
+    [TestCase(
+        "void Target(Box b, System.Action h) { b.E += h; } public struct Box { public event System.Action E { add { } remove { } } }"
     )]
     [TestCase(
         "void Target(System.Action h) { Box.S += h; } public sealed class Box { public static event System.Action S; static Box() { System.Console.WriteLine(); } }"
@@ -114,6 +129,22 @@ public sealed class EventLoweringTests
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
         Assert.That(
             instructions.OfType<IrThrowInstruction>().Any(static instruction => instruction.ExceptionKind == IrExceptionKind.NullReference),
+            Is.True
+        );
+    }
+
+    [Test]
+    public void PartialEventExplicitAccessorLowersExactly()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "void Target(Box b, System.Action h) { b.E += h; } "
+                + "public partial class Box { public partial event System.Action E; } "
+                + "public partial class Box { public partial event System.Action E { add { } remove { } } }",
+            languageVersion: Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview
+        );
+
+        Assert.That(
+            subject.LowerSourceCalls(false, opaqueCalls: true).IsExact,
             Is.True
         );
     }
