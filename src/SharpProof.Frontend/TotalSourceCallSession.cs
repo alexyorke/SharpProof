@@ -1400,8 +1400,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         frame = caller.CreateFrame(method.OriginalDefinition);
         frame.UncheckedTypeInitialization = beforeFieldInitInstance || beforeFieldInitStatic;
         frame.AdmitsStorageInitializer = caller.AdmitsStorageInitializer ||
-            (unknownInitializer && !awaited && !detached &&
-             method is { IsStatic: true, IsAsync: false, MethodKind: MethodKind.Ordinary } &&
+            (unknownInitializer &&
+             method is { IsStatic: true, MethodKind: MethodKind.Ordinary } &&
              MayRunStorageInitializer(method.ContainingType));
         frame.AwaitsAsync = awaited;
         frame.DetachesAsync = detached;
