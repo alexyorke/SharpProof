@@ -34,6 +34,21 @@ internal sealed class FieldSemanticsCoverageTests
         public record struct Mutable { public int F; public Mutable(int x) { F = x; } }
         public readonly record struct Positional(int F);
         public record struct MutablePositional(int F);
+        namespace Fake.InteropServices
+        {
+            public sealed class StructLayoutAttribute : System.Attribute { public StructLayoutAttribute(int kind) { } }
+        }
+        [Fake.InteropServices.StructLayoutAttribute(2)] public struct FakeLayout { public int F; }
+        namespace System.Runtime.InteropServices
+        {
+            public static class NestedLayoutHolder
+            {
+                public sealed class StructLayoutAttribute : System.Attribute { public StructLayoutAttribute(int kind) { } }
+            }
+        }
+        [System.Runtime.InteropServices.NestedLayoutHolder.StructLayoutAttribute(2)] public struct NestedFakeLayout { public int F; }
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        public struct RealLayout { public int F; }
         """;
 
     [TestCase("Plain", true)]
@@ -98,6 +113,12 @@ internal sealed class FieldSemanticsCoverageTests
     [TestCase("Mutable", true, true)]
     [TestCase("Positional", true, false)]
     [TestCase("MutablePositional", false, false)]
+    // Only the well-known System.Runtime.InteropServices.StructLayoutAttribute affects layout;
+    // a same-named attribute in another InteropServices namespace, or nested in one, is ignored
+    // by the compiler, so the struct keeps its default layout and stays modeled.
+    [TestCase("FakeLayout", true, true)]
+    [TestCase("NestedFakeLayout", true, true)]
+    [TestCase("RealLayout", false, false)]
     public void StructStorageRequiresIndependentFieldsAndSupportedConstruction(string name, bool modeled, bool mutable)
     {
         var (compilation, _) = Compile();
