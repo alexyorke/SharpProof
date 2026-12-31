@@ -335,7 +335,12 @@ internal sealed partial class RoslynTotalProgramLowerer
     private TotalBodyValue? InlineSourceConstructionCore(IObjectCreationOperation creation, IMethodSymbol constructor,
         IrBlockId block, int depth)
     {
-        var directConstructor = CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken);
+        // A static-free implicit/explicit parameterless constructor over a
+        // terminal metadata base is direct for allocation purposes: its
+        // source levels are inlined static-free and the metadata base
+        // constructor is reached through the opaque base call below.
+        var directConstructor = CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken,
+            allowMetadataBase: _calls?.CanConstructWithoutStaticAccess(constructor) == true);
         var opaqueStruct = _expressions.AllowOpaqueCalls && !constructor.IsImplicitlyDeclared &&
             CSharpOperationSemantics.IsUnmodeledStructConstruction(creation);
         var unknownInitializerConstructor = MayConstructWithUnknownInitializer(creation, constructor);
@@ -441,13 +446,17 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         if (constructor.IsImplicitlyDeclared)
         {
-            if (!creation.Arguments.IsEmpty || _calls == null ||
-                !_calls.HasNoTypeInitialization(constructor.ContainingType) &&
-                    !(_context.UncheckedTypeInitialization && _calls.IsStaticFreeConstruction(_context.Target, constructor)) &&
-                    !(_calls.CanConstructWithoutStaticAccess(constructor) &&
-                        _calls.MarkUncheckedBeforeFieldInit(constructor.ContainingType)) &&
+            if (!creation.Arguments.IsEmpty || _calls == null) { return null; }
+            var uncheckedAdmission = false;
+            if (!_calls.HasNoTypeInitialization(constructor.ContainingType) &&
+                !(_context.UncheckedTypeInitialization && _calls.IsStaticFreeConstruction(_context.Target, constructor)))
+            {
+                uncheckedAdmission = _calls.CanConstructWithoutStaticAccess(constructor) &&
+                    _calls.MarkUncheckedBeforeFieldInit(constructor.ContainingType);
+                if (!uncheckedAdmission &&
                     !SymbolEqualityComparer.Default.Equals(_initializedCallOwner ?? _expressions.InitializedAtEntry, constructor.ContainingType))
-            { return null; }
+                { return null; }
+            }
             if (constructor.ContainingType.BaseType?.SpecialType == SpecialType.System_Object)
             {
                 if (_expressions.AllowOpaqueCalls && creation.Initializer == null &&
@@ -457,20 +466,30 @@ internal sealed partial class RoslynTotalProgramLowerer
                 return Complete(block);
             }
             var baseInitializers = ImmutableArray<(IFieldSymbol Field, IOperation Value)>.Empty;
-            if (!CSharpOperationSemantics.TryImplicitBaseConstructor(constructor.ContainingType, _cancellationToken, out var baseConstructor) ||
+            // A metadata base constructor (admitted only through the unchecked
+            // gate above) has no source initializers to harvest and is invoked
+            // as an opaque call below, so the declared-initializer requirement
+            // applies to source base constructors only.
+            if (!CSharpOperationSemantics.TryImplicitBaseConstructor(constructor.ContainingType, _cancellationToken, out var baseConstructor, allowMetadataBase: uncheckedAdmission) ||
                 baseConstructor == null ||
-                !baseConstructor.IsImplicitlyDeclared && !TryDeclaredBaseInitializers(baseConstructor, out baseInitializers))
+                !baseConstructor.IsImplicitlyDeclared && baseConstructor.DeclaringSyntaxReferences.Length != 0 &&
+                    !TryDeclaredBaseInitializers(baseConstructor, out baseInitializers, allowMetadataBase: uncheckedAdmission))
             { return null; }
             if (!baseConstructor.IsImplicitlyDeclared && _expressions.AllowOpaqueCalls && creation.Initializer == null &&
                 _calls.HasNoPreconditions(_context, baseConstructor) &&
                 (!CanLowerConstructionInitializers(initializers, creation.Type!, depth) ||
                  !CanLowerConstructionInitializers(baseInitializers, creation.Type!, depth)))
             { return null; }
+            // A metadata base constructor has no source body to bind; invoke
+            // it as an opaque call (as in InlineImplicitConstruction).
             var based = baseConstructor.IsImplicitlyDeclared
                 ? InlineImplicitConstruction(creation, baseConstructor.ContainingType, () => created, block, depth, fresh: true, allocate: Allocate, derivedInitializers: initializers)
-                : InlineSourceMember(creation, baseConstructor, null, [], block, depth,
-                    prelude: InitializeBase,
-                    constructedReceiver: () => created);
+                : baseConstructor.DeclaringSyntaxReferences.IsEmpty
+                    ? _expressions.EmitOpaqueCall(creation, baseConstructor, [], InitializeBase(block), null,
+                        _calls.OpaqueEffects?.Invoke(baseConstructor) ?? IrOpaqueCallEffects.All)
+                    : InlineSourceMember(creation, baseConstructor, null, [], block, depth,
+                        prelude: InitializeBase,
+                        constructedReceiver: () => created);
             if (based is not { } ran)
             { return null; }
             return ran.Classification.IsExact ? Complete(ran.Continuation) : new(created!, ran.Continuation, ran.Classification);
