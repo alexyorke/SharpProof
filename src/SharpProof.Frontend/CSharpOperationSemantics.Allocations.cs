@@ -722,6 +722,24 @@ internal static partial class CSharpOperationSemantics
         { return receiver.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.BaseExpressionSyntax; }
     }
 
+    // Syntactic chain classification for callers that already hold the single
+    // declared constructor syntax. Unlike ChainsToThis, these carry no struct
+    // guard: a struct : this() delegating to the implicit parameterless
+    // constructor still counts as a this-chain here.
+    internal static bool HasThisConstructorInitializer(
+        Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax declaration)
+    {
+        declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
+        return declaration.Initializer?.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.ThisConstructorInitializer) == true;
+    }
+
+    internal static bool HasBaseConstructorInitializer(
+        Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax declaration)
+    {
+        declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
+        return declaration.Initializer?.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.BaseConstructorInitializer) == true;
+    }
+
     internal static bool ChainsToThis(IMethodSymbol constructor, CancellationToken cancellationToken)
     {
         constructor = RepositoryParameterGuard.NotNull(constructor, nameof(constructor));
