@@ -109,7 +109,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (field.Field.IsStatic)
         {
             var owner = field.Field.ContainingType;
-            if (TypeInitializationFree?.Invoke(owner) == true || IsInitializedOwnType(owner) ||
+            if (FieldInitializationFree(field, owner) || IsInitializedOwnType(owner) ||
                 IsInitializedAtEntry(owner))
             { return new(_factory.Boolean(true), block, FrontendSubsetClassification.Exact); }
             var initializer = TakeUnknownOrLeadingInitializer(owner, field, includeGuarded: false);
