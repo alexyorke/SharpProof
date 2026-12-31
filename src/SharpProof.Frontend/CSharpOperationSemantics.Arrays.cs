@@ -273,11 +273,15 @@ internal static partial class CSharpOperationSemantics
         return IsStringCharsShape(property) && property.Parameters[0].RefKind == RefKind.None;
     }
 
+    // Structural match for System.String's sole indexer: the pinned runtime
+    // type (System.Private.CoreLib) has exactly one indexer, whose metadata
+    // name is Chars, so containing type + char element + Int32 index already
+    // identify it without the metadata-name literal.
     private static bool IsStringCharsShape(IPropertySymbol property)
     {
         return property is
         {
-            IsIndexer: true, IsStatic: false, MetadataName: "Chars", Parameters.Length: 1,
+            IsIndexer: true, IsStatic: false, Parameters.Length: 1,
             Type.SpecialType: SpecialType.System_Char, ContainingType.SpecialType: SpecialType.System_String
         } && property.Parameters[0].Type.SpecialType == SpecialType.System_Int32;
     }
@@ -292,9 +296,12 @@ internal static partial class CSharpOperationSemantics
                 OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null,
                 Operand.ConstantValue: { HasValue: true, Value: 1 }
             } &&
+            // LengthSymbol is the named role Roslyn supplies for the string
+            // length (metadata name Length on System.String in
+            // System.Private.CoreLib); the shape below identifies it.
             indexer.LengthSymbol is IPropertySymbol
             {
-                IsStatic: false, MetadataName: "Length", Parameters.Length: 0,
+                IsStatic: false, Parameters.Length: 0,
                 ContainingType.SpecialType: SpecialType.System_String,
                 Type.SpecialType: SpecialType.System_Int32
             } &&

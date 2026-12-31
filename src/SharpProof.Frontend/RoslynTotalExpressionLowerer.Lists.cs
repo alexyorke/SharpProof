@@ -48,6 +48,29 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(_factory.PureOpaque(ListField("value", _context.Type(property.Type)), owner, index.Value), safe, FrontendSubsetClassification.Exact);
     }
 
+    // List members are classified structurally where the symbol kind
+    // carries the distinction: an indexer access is the IsIndexer property
+    // (metadata name Item on List`1/IList`1 in System.Private.CoreLib).
+    // Count/Insert/GetRange/Add keep their BCL metadata names, pinned by
+    // IsListStateDeclaration in TotalLoweringContext.Lists.cs. After that
+    // gate the reachable members are exactly these (constructors have no
+    // instance and never reach the dispatch below).
+    private enum ListMember { Count, Indexer, Insert, GetRange, Add, Other }
+
+    private static ListMember ClassifyListMember(IMethodSymbol method)
+    {
+        if (method.AssociatedSymbol is IPropertySymbol { IsIndexer: true })
+        { return ListMember.Indexer; }
+        return (method.AssociatedSymbol?.Name ?? method.Name) switch
+        {
+            "Count" => ListMember.Count,
+            "Insert" => ListMember.Insert,
+            "GetRange" => ListMember.GetRange,
+            "Add" => ListMember.Add,
+            _ => ListMember.Other
+        };
+    }
+
     private TotalBodyValue? ListBody(IOperation operation, IrBlockId block, int depth, IPropertyReferenceOperation? compoundTarget = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -128,17 +151,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var owner = AsObject(receiver.Value);
         var countField = ListField("count", _factory.IntegerType);
         var count = ListCount(owner);
-        var name = method.AssociatedSymbol?.Name ?? method.Name;
-        if (name == "Count")
+        var member = ClassifyListMember(method);
+        if (member == ListMember.Count)
         { return new(count, block, FrontendSubsetClassification.Exact); }
         var valueType = _context.Type(method.ContainingType.TypeArguments[0]);
         var contents = ListField("value", valueType);
-        if (name is "Insert" or "GetRange")
+        if (member is ListMember.Insert or ListMember.GetRange)
         {
-            var result = ListRangeBody(operation, method, owner, values, name, contents, countField, count, block);
+            var result = ListRangeBody(operation, method, owner, values, member, contents, countField, count, block);
             return asksObject ? new(result.Value, AskObject(operation, values[1], result.Continuation), result.Classification) : result;
         }
-        if (name == "Add")
+        if (member == ListMember.Add)
         {
             var previous = Pin(operation, new(count, block, FrontendSubsetClassification.Exact));
             var added = _context.BridgeValue(values[0], valueType);
@@ -149,6 +172,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 _factory.Binary(IrBinaryOperator.Add, previous.Value, _factory.Integer(1)));
             return new(_factory.Boolean(false), asksObject ? AskObject(operation, values[0], block) : block, FrontendSubsetClassification.Exact);
         }
+        if (member != ListMember.Indexer)
+        { return null; }
         var itemResult = ListItem(property!.Property, operation, owner, values[0], count, contents, assigned == null ? null : values[1], block);
         return asksObject ? new(itemResult.Value, AskObject(operation, values[1], itemResult.Continuation), itemResult.Classification) : itemResult;
     }
@@ -213,7 +238,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     }
 
     private TotalBodyValue ListRangeBody(IOperation operation, IMethodSymbol method, IrTerm owner, ImmutableArray<IrTerm> values,
-        string name, IrMemberId contents, IrMemberId countField, IrTerm count, IrBlockId block)
+        ListMember member, IrMemberId contents, IrMemberId countField, IrTerm count, IrBlockId block)
     {
         RepositoryParameterGuard.RequireInitialized(values.IsDefault, nameof(values), "Array must be initialized.");
         RepositoryParameterGuard.ThrowIfInvalid(contents.IsDefault, nameof(contents));
@@ -226,7 +251,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var index = values[0];
         block = ListRangeBounds(operation, method, owner, values,
             _factory.Binary(IrBinaryOperator.LessThan, index, _factory.Integer(0)), IrExceptionKind.ArgumentOutOfRange, block);
-        if (name == "Insert")
+        if (member == ListMember.Insert)
         {
             var inserted = _context.BridgeValue(values[1], _factory.GetMemberInfo(contents).ReturnType);
             block = ListRangeBounds(operation, method, owner, values,
