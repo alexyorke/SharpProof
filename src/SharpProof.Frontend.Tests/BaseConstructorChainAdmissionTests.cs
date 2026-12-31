@@ -38,6 +38,8 @@ public sealed class BaseConstructorChainAdmissionTests
         public class OnPrimary : Primary { public OnPrimary() : base(1) { } }
         public class Optional { public Optional() { } public Optional(int x = 0) { } }
         public class OnOptional : Optional { }
+        public class OnlyOptional { public OnlyOptional(int x = 0) { } }
+        public class OnOnlyOptional : OnlyOptional { }
         public class Hidden { private Hidden() { } public Hidden(int x) { } public class Nested : Hidden { } }
         public class Twice { public Twice() { } }
         public class OnTwice : Twice { }
@@ -50,6 +52,14 @@ public sealed class BaseConstructorChainAdmissionTests
         public class D6 { public D6() : this(1) { } public D6(int x) { M(); } public virtual void M() { } }
         public class D7 { public D7() : this(1) { } public D7(int x) { N(); } public void N() { } }
         public class D8 { public D8() { _ = this.Size; } public int Size => 1; }
+        public class F3 { public F3() { _ = true ? Size : 0; } public virtual int Size => 1; }
+        public class F4Other { public virtual int Size => 1; }
+        public class F4 { public F4() : this(true ? new F4Other().Size : 0) { } public F4(int x) { } }
+        public class F6 { public F6() : this(true ? 1 : 0) { } public F6(int x) { M(); } public virtual void M() { } }
+        public class F7 { public F7() { _ = true ? M() : 0; } public virtual int M() => 1; }
+        public class F9Base { public F9Base(int x) { } }
+        public class F9 : F9Base { public F9() : base(true ? 1 : 0) { } }
+        public class F10 { public F10() : this(1) { } public F10(int x) { M(); } public virtual void M() { } }
         """;
 
     [TestCase("Leaf", true)]
@@ -91,6 +101,7 @@ public sealed class BaseConstructorChainAdmissionTests
     [TestCase("Mid", true, "Root")]
     [TestCase("Leaf", false, "")]
     [TestCase("OnOptional", false, "")]
+    [TestCase("OnOnlyOptional", false, "")]
     [TestCase("Nested", false, "")]
     [TestCase("Below", false, "")]
     [TestCase("Value", false, "")]
@@ -351,6 +362,68 @@ public sealed class BaseConstructorChainAdmissionTests
         var strict = new TotalLoweringContext(new IrFactory(), constructor);
         strict.ModelReceiver();
         Assert.That(RoslynProgramLowering.LowerCandidate(graph!, strict, static _ => true, null, token, opaqueCalls: false).IsExact, Is.False);
+    }
+
+    // P2 probes: Roslyn saves `this` in a flow capture before evaluating a
+    // branching constructor-initializer argument (pinned Roslyn 4.14.0,
+    // Directory.Packages.props: `IFlowCaptureReferenceOperation` on the
+    // chained call's Instance). A this(...) call reached through that
+    // capture must still be followed into the dispatching constructor.
+    // Shapes probed and found ill-formed (never occur): unqualified virtual
+    // member in an initializer argument (CS0120) and explicit `this.` there
+    // (CS0027) — `this` is unavailable in initializer arguments.
+    [TestCase("F3", true)]
+    [TestCase("F4", false)]
+    [TestCase("F6", true)]
+    [TestCase("F7", true)]
+    [TestCase("F9", false)]
+    [TestCase("F10", true)]
+    public void FlowCapturedThisVirtualMembersAreDispatches(string name, bool expected)
+    {
+        var constructor = Type(name).InstanceConstructors.First(static candidate => candidate.Parameters.IsEmpty);
+
+        Assert.That(
+            CSharpOperationSemantics.ConstructorDispatchesOnThis(constructor, Compilation, TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo(expected)
+        );
+    }
+
+    // P1 flips: the previous depth-16 bound refused a 32-deep source base
+    // chain and stopped following a 20-hop this(...) chain (conservatively
+    // reporting dispatch). Both walks are acyclic by construction, so both
+    // now run to their end.
+    [Test]
+    public void DeepSourceBaseChainsAreNotDepthRefused()
+    {
+        var declarations = "public class L0 { }";
+        for (var i = 1; i <= 32; i++)
+        { declarations += $" public class L{i} : L{i - 1} {{ }}"; }
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", declarations);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var leaf = subject.Compilation.GetTypeByMetadataName("L32")!;
+
+        Assert.That(CSharpOperationSemantics.HasSourceBaseChain(leaf, token), Is.True);
+        Assert.That(CSharpOperationSemantics.TryImplicitBaseConstructor(leaf, token, out var implicitBase), Is.True);
+        Assert.That(implicitBase?.ContainingType.Name, Is.EqualTo("L31"));
+    }
+
+    [Test]
+    public void LongThisConstructorChainsAreFollowedToTheirEnd()
+    {
+        var members = "public C() : this(0) { }";
+        for (var arity = 1; arity < 20; arity++)
+        {
+            var parameters = string.Join(", ", Enumerable.Range(0, arity).Select(static i => $"int x{i}"));
+            var arguments = string.Join(", ", Enumerable.Range(0, arity + 1).Select(static _ => "0"));
+            members += $" public C({parameters}) : this({arguments}) {{ }}";
+        }
+        members += $" public C({string.Join(", ", Enumerable.Range(0, 20).Select(static i => $"int x{i}"))}) {{ }}";
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", $"public class C {{ {members} }}");
+        var token = TestContext.CurrentContext.CancellationToken;
+        var constructor = subject.Compilation.GetTypeByMetadataName("C")!
+            .InstanceConstructors.Single(static candidate => candidate.Parameters.IsEmpty);
+
+        Assert.That(CSharpOperationSemantics.ConstructorDispatchesOnThis(constructor, subject.Compilation, token), Is.False);
     }
 
     [Test]
