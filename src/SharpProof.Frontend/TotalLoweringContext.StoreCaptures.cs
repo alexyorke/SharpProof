@@ -213,8 +213,8 @@ internal sealed partial class TotalLoweringContext
     private TOperation? CapturedStore<TOperation>(IOperation operation) where TOperation : class, IOperation
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return operation is IFlowCaptureReferenceOperation reference && _capturedStores != null &&
-            _capturedStores.TryGetValue(reference.Id, out var captured) ? captured as TOperation : null;
+        return operation is IFlowCaptureReferenceOperation reference &&
+            TryGetStoredValue(_capturedStores, reference.Id, out var captured) ? captured as TOperation : null;
     }
 
     internal void RecordPropertyCapture(CaptureId capture, IPropertyReferenceOperation property)

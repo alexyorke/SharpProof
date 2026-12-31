@@ -871,6 +871,20 @@ internal sealed partial class TotalLoweringContext
             CSharpOperationSemantics.IsScalar(parameter.Type) && CaptureOwner?.HasParameterStorage(parameter) == true;
     }
 
+    // A lazily-created lookup table that has not been allocated yet contains
+    // nothing; a hit returns the stored value even when it is default.
+    private static bool TryGetStoredValue<TKey, TValue>(Dictionary<TKey, TValue>? values, TKey key, out TValue value)
+        where TKey : notnull
+    {
+        if (values != null && values.TryGetValue(key, out var stored))
+        {
+            value = stored;
+            return true;
+        }
+        value = default!;
+        return false;
+    }
+
     internal IrVarId Variable(ISymbol symbol, TotalParameterState state = TotalParameterState.Current)
     {
         if (CaptureOwner is { } owner &&
@@ -890,7 +904,7 @@ internal sealed partial class TotalLoweringContext
         if (_locals == null || !_locals.TryGetValue(symbol, out var variable))
         {
             var local = symbol as ILocalSymbol ?? throw new ArgumentException("Variable symbol must be a parameter or local.", nameof(symbol));
-            var type = Type(_arrayReceivers != null && _arrayReceivers.TryGetValue(local, out var array) ? array : local.Type);
+            var type = Type(TryGetStoredValue(_arrayReceivers, local, out var array) ? array : local.Type);
             variable = string.IsNullOrEmpty(local.Name) && local.IsImplicitlyDeclared
                 ? Temporary(type) : Factory.CreateVariable(local.Name, type);
             (_locals ??= new Dictionary<ISymbol, IrVarId>(SymbolEqualityComparer.Default)).Add(symbol, variable);
@@ -900,7 +914,7 @@ internal sealed partial class TotalLoweringContext
     }
 
     internal ImmutableArray<IrTerm> ConcatenationOperands(CaptureId capture)
-    { return _concatenationOperands != null && _concatenationOperands.TryGetValue(capture, out var operands) ? operands : default; }
+    { return TryGetStoredValue(_concatenationOperands, capture, out var operands) ? operands : default; }
 
     internal void RecordConcatenationOperands(CaptureId capture, ImmutableArray<IrTerm> operands)
     {
@@ -929,12 +943,12 @@ internal sealed partial class TotalLoweringContext
     internal IrVarId? CapturedStorage(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return operation is IFlowCaptureReferenceOperation reference && _storageCaptures != null && _storageCaptures.TryGetValue(reference.Id, out var variable)
+        return operation is IFlowCaptureReferenceOperation reference && TryGetStoredValue(_storageCaptures, reference.Id, out var variable)
             ? Variable(variable) : null;
     }
 
     internal ISymbol? StorageCaptureSymbol(CaptureId capture)
-    { return _storageCaptures != null && _storageCaptures.TryGetValue(capture, out var variable) ? variable : null; }
+    { return TryGetStoredValue(_storageCaptures, capture, out var variable) ? variable : null; }
 
     internal IParameterSymbol? CapturedRefStructReceiver(IOperation? instance)
     {
@@ -997,15 +1011,15 @@ internal sealed partial class TotalLoweringContext
 
     internal (IOperation Value, bool FromEnd)? StringSliceCapture(CaptureId capture)
     {
-        return _stringSliceCaptures != null && _stringSliceCaptures.TryGetValue(capture, out var bound) ? bound : null;
+        return TryGetStoredValue(_stringSliceCaptures, capture, out var bound) ? bound : null;
     }
 
     internal IrVarId Capture(CaptureId capture, ITypeSymbol? type)
     {
-        if (_captures == null || !_captures.TryGetValue(capture, out var variable))
+        if (!TryGetStoredValue(_captures, capture, out var variable))
         {
             variable = Temporary(Type(StringSliceCapture(capture)?.Value.Type ??
-                (_arrayCaptures != null && _arrayCaptures.TryGetValue(capture, out var array) ? array : type)));
+                (TryGetStoredValue(_arrayCaptures, capture, out var array) ? array : type)));
             (_captures ??= []).Add(capture, variable);
         }
         return variable;

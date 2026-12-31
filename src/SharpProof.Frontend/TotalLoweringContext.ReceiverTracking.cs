@@ -463,9 +463,9 @@ internal sealed partial class TotalLoweringContext
             var converted = ConcreteArray(conversion.Operand, depth + 1);
             return conversion.Conversion.IsIdentity || MatchesInterface(conversion.Type, converted) ? converted : null;
         }
-        if (_arrayReceivers != null && Symbol(operation) is { } symbol && _arrayReceivers.TryGetValue(symbol, out var known))
+        if (Symbol(operation) is { } symbol && TryGetStoredValue(_arrayReceivers, symbol, out var known))
         { return known; }
-        return _arrayCaptures != null && operation is IFlowCaptureReferenceOperation capture && _arrayCaptures.TryGetValue(capture.Id, out var captured)
+        return operation is IFlowCaptureReferenceOperation capture && TryGetStoredValue(_arrayCaptures, capture.Id, out var captured)
             ? captured : null;
     }
 
@@ -657,7 +657,7 @@ internal sealed partial class TotalLoweringContext
         Parameters = [.. Parameters.Select(binding =>
         {
             binding = RepositoryParameterGuard.NotNull(binding, nameof(binding));
-            var type = Type(_arrayReceivers != null && _arrayReceivers.TryGetValue(binding.Parameter, out var array) ? array : binding.Parameter.Type);
+            var type = Type(TryGetStoredValue(_arrayReceivers, binding.Parameter, out var array) ? array : binding.Parameter.Type);
             return Factory.GetVariableInfo(binding.Entry).Type == type ? binding :
                 new TotalParameterBinding(binding.Parameter, Factory.CreateVariable(EntryName(binding.Parameter.Ordinal), type),
                     Factory.CreateVariable(CurrentName(binding.Parameter.Ordinal), type), Factory.CreateVariable(OldName(binding.Parameter.Ordinal), type));
