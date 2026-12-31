@@ -50,22 +50,7 @@ public sealed partial class BlockerCensusTests
         );
     }
 
-    [Test]
-    public void AnEscapedLocalFunctionStaysRefusedInTheCensus()
-    {
-        var (compilation, declaration) = Compile(
-            "public static class C { public static int M(int n) { int y = n; int F() { y++; return y; } System.Func<int> f = F; return f(); } }"
-        );
-        var cancellationToken = TestContext.CurrentContext.CancellationToken;
-        var labels = BlockerCensus.Blockers(compilation, declaration, cancellationToken);
-
-        Assert.That(labels, Is.EqualTo(new[] { "UnsupportedOperationKind: MethodReference" }), string.Join(" ; ", labels));
-        Assert.That(
-            BlockerCensus.RootCause(compilation, declaration, cancellationToken),
-            Is.EqualTo("UnsupportedOperationKind: MethodReference")
-        );
-    }
-
+    [TestCase("public static class C { public static int M(int n) { int y = n; int F() { y++; return y; } System.Func<int> f = F; return f(); } }")]
     [TestCase("public static class C { public static int M(int x) { int F(int y) => y + 1; return F(x); } }")]
     [TestCase("public static class C { public static int M(int n) { int F() => n; return F(); } }")]
     [TestCase("public static class C { public static int M(int x) { int F(int y) => y <= 0 ? 0 : F(y - 1); return F(x); } }")]
