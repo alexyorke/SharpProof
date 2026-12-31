@@ -135,8 +135,25 @@ jobs:
                   ;;
                 fuzz-and-gates-tests)
                   dotnet build tests/SharpProof.Fuzz.Tests -c Release $build_flags
-                  run_tests tests/SharpProof.Fuzz.Tests --filter "FullyQualifiedName!~FuzzConsoleCancellationTests"
-                  run_gates "$snapshot_update"
+                  # Build the gates projects before the test phase so both test
+                  # runs below can use --no-build concurrently without sharing
+                  # build outputs; the builds themselves stay sequential.
+                  dotnet build src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release -f netstandard2.0 $build_flags
+                  dotnet build tests/SharpProof.Gates.Tests -c Release $build_flags
+                  # The fuzz tests and the serial snapshot test write distinct
+                  # TRX files and use private temp directories, so run them
+                  # concurrently and capture both exit codes: either failure
+                  # fails the lane.
+                  run_tests tests/SharpProof.Fuzz.Tests --filter "FullyQualifiedName!~FuzzConsoleCancellationTests" &
+                  fuzz_tests=$!
+                  gates_status=0
+                  run_tests tests/SharpProof.Gates.Tests --filter "$snapshot_update" || gates_status=$?
+                  fuzz_status=0
+                  wait "$fuzz_tests" || fuzz_status=$?
+                  if [ "$gates_status" -ne 0 ] || [ "$fuzz_status" -ne 0 ]; then
+                    echo "fuzz-and-gates-tests failed: fuzz=$fuzz_status gates=$gates_status" >&2
+                    exit 1
+                  fi
                   ;;
                 package-tests-*)
                   dotnet build src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release $build_flags
