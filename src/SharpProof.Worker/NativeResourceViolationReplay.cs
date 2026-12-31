@@ -183,7 +183,7 @@ internal static class NativeResourceViolationReplay
                 var formatted = WorkerProjections.FormatTotalValue(inputs[parameter.Entry]);
                 return new WorkerModelValue
                 {
-                    Variable = owner.HasReceiver && ordinal == owner.Parameters.Length - 1 ? "this" : "parameter:" + ordinal.ToString(CultureInfo.InvariantCulture),
+                    Variable = CallableClaimResultAssembler.VariableDisplayName(owner.HasReceiver, ordinal, owner.Parameters.Length),
                     Kind = formatted.Kind,
                     Value = formatted.Value
                 };

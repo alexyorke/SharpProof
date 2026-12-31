@@ -69,10 +69,26 @@ internal static class WorkerHost
         {
             if (current is DllNotFoundException or EntryPointNotFoundException or
                 BadImageFormatException ||
-                string.Equals(current.GetType().FullName, "Microsoft.Z3.Z3Exception", StringComparison.Ordinal))
+                IsZ3Exception(current.GetType()))
             {
                 return true;
             }
+        }
+        return false;
+    }
+
+    // Runtime source: Microsoft.Z3.Z3Exception from the Microsoft.Z3 assembly. Matched by
+    // full name over the base-type chain instead of a compile-time reference so that
+    // classification still works when the Z3 assembly itself failed to load, and so that
+    // subclasses of Z3Exception count as backend failures.
+    private const string Z3ExceptionFullName = "Microsoft.Z3.Z3Exception";
+
+    private static bool IsZ3Exception(Type type)
+    {
+        for (Type? current = type; current != null; current = current.BaseType)
+        {
+            if (string.Equals(current.FullName, Z3ExceptionFullName, StringComparison.Ordinal))
+            { return true; }
         }
         return false;
     }

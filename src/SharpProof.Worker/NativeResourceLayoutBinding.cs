@@ -11,11 +11,13 @@ internal sealed class NativeResourceLayoutBinding
     internal ResourceRuntimeLayoutContext? Bind()
     {
         _bound = null;
+        // Runtime source: Roslyn CompilationOptions.Platform.ToString() captured by the
+        // artifact producer; the "X64" row is the Roslyn Platform.X64 enum name.
         if (_target.Entry.Assumptions.IsDefault || _target.Compilation.ResourceTargetPlatform != "X64" ||
-            !(_target.Compilation.TargetFramework == "net8.0" || (_target.Compilation.TargetFramework?.StartsWith("net8.0-", StringComparison.Ordinal) ?? false)) ||
+            !WorkerKindPredicates.IsNet8TargetFramework(_target.Compilation.TargetFramework) ||
             _target.Compilation.ResourceMetadataReferences is not { Length: > 0 } references || references.Any(static reference => reference is null))
         { return null; }
-        var candidates = references.Where(static reference => reference.Kind == "Assembly" && reference.Identity is { } identity && ResourceLayoutCatalog.IsReviewedReference(identity)).ToArray();
+        var candidates = references.Where(static reference => WorkerKindPredicates.IsAssemblyReferenceKind(reference.Kind) && reference.Identity is { } identity && ResourceLayoutCatalog.IsReviewedReference(identity)).ToArray();
         if (candidates.Length == 0)
         { return null; }
         var identities = candidates.Select(static reference => reference.Identity)
