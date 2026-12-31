@@ -35,7 +35,6 @@ public sealed class RetainedReferenceTests
             public static void Keep([UnscopedRef] out int n, out Span<int> view) { n = 0; view = new Span<int>(ref n); }
             public static ref int First(int[] a) => ref a[0];
             public static ref int FirstAndCount(int[] a, out int n) { n = a.Length; return ref a[0]; }
-            public static ref int FirstWithScoped(int[] a, scoped ref int n) => ref a[0];
         }
         """;
 
@@ -71,7 +70,27 @@ public sealed class RetainedReferenceTests
     [TestCase("ref int alias = ref Library.Same(ref x); x = 0; try { alias = 1; } finally { } return x;")]
     [TestCase("ref int[] alias = ref Library.Same(ref a); a = new int[0]; alias = new int[5]; return a.Length;")]
     [TestCase("return Inner(x); static int Inner(int n) { ref int alias = ref Library.Same(ref n); n = 0; alias = 1; return n; }")]
+    [TestCase("ref int alias = ref Library.Second(ref x, ref x); x = 0; alias = 1; return x;")]
+    [TestCase("ref int alias = ref Library.Same(ref a[0]); a[0] = 0; alias = 1; return a[0];")]
     public async Task AStoreThroughAReturnedReferenceIsNotProven(string body)
+    {
+        await AssertNotProvenAsync(body);
+    }
+
+    [TestCase("ref int alias = ref Same(ref x); x = 0; alias = 1; return x; static ref int Same(ref int n) => ref n;")]
+    [TestCase("ref int alias = ref Same(ref x); x = 0; alias = 1; return x; static ref int Same(ref int n) => ref Library.Same(ref n);")]
+    [TestCase("ref int alias = ref First(a); a[0] = 0; alias = 1; return a[0]; static ref int First(int[] v) => ref v[0];")]
+    [TestCase("var slot = new Slot(); ref int alias = ref slot.Value; slot.F = 0; alias = 1; return slot.F;")]
+    [TestCase("ref int alias = ref Slot.Shared(); Slot.S = 0; alias = 1; return Slot.S;")]
+    [TestCase("Own own = default; ref int alias = ref own.Self(); own.F = 0; alias = 1; return own.F;")]
+    public async Task AStoreThroughASourceReferenceIsNotProven(string body)
+    {
+        await AssertNotProvenAsync(body);
+    }
+
+    [TestCase("var alias = MemoryMarshal.CreateSpan(ref x, 1); x = 0; alias[0] = 1; return x;")]
+    [TestCase("ref int alias = ref Unsafe.AsRef(in x); x = 0; alias = 1; return x;")]
+    public async Task AParameterThatIsOnlyDeclaredScopedIsStillRetained(string body)
     {
         await AssertNotProvenAsync(body);
     }
@@ -101,7 +120,14 @@ public sealed class RetainedReferenceTests
     [TestCase("ref int alias = ref Library.First(a); int before = x; alias = before + 1; return x - before;")]
     [TestCase("ref int alias = ref MemoryMarshal.GetArrayDataReference(a); int before = x; alias = 1; return x - before;")]
     [TestCase("ref int alias = ref Library.FirstAndCount(a, out x); int before = x; alias = before + 1; return x - before;")]
-    [TestCase("ref int alias = ref Library.FirstWithScoped(a, ref x); int before = x; alias = before + 1; return x - before;")]
+    [TestCase("ref int alias = ref Library.Same(ref a[0]); int before = x; alias = before + 1; return x - before;")]
+    [TestCase("ref int alias = ref Unsafe.Add(ref a[0], 0); int before = x; alias = before + 1; return x - before;")]
+    [TestCase("ref int alias = ref First(a); int before = x; alias = before + 1; return x - before; static ref int First(int[] v) => ref v[0];")]
+    [TestCase("ref int alias = ref new Slot().Value; int before = x; alias = before + 1; return x - before;")]
+    [TestCase("var alias = MemoryMarshal.CreateSpan(ref x, 1); int before = y; alias[0] = before + 1; return y - before;")]
+    [TestCase(
+        "ref int alias = ref CollectionsMarshal.GetValueRefOrAddDefault(new Dictionary<int, int>(), x, out bool exists); exists = true; alias = 1; return exists ? 0 : 1;"
+    )]
     [TestCase("bool ok = int.TryParse(\"1\", out x); x = 0; a[0] = 1; return x;")]
     [TestCase("Cell cell = default; ref int alias = ref cell.Slot(out x); int before = x; alias = before + 1; return x - before;")]
     public async Task AnUnrelatedLocalStaysProven(string body)
@@ -124,11 +150,19 @@ public sealed class RetainedReferenceTests
         var cancellationToken = TestContext.CurrentContext.CancellationToken;
         var source = $$"""
             using System;
+            using System.Collections.Generic;
             using System.Diagnostics.CodeAnalysis;
             using System.Runtime.CompilerServices;
             using System.Runtime.InteropServices;
             using SharpProof.Attributes;
-            public struct Own { public int F; }
+            public struct Own { public int F; [UnscopedRef] public ref int Self() => ref F; }
+            public sealed class Slot
+            {
+                public static int S;
+                public int F;
+                public ref int Value => ref F;
+                public static ref int Shared() => ref S;
+            }
             public static class C
             {
                 public static int M(int x, int y, int[] a) { Contract.Ensures(Contract.Result<int>() == 0); {{body}} }
