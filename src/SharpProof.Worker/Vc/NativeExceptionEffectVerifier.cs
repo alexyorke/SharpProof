@@ -34,8 +34,7 @@ internal static class NativeExceptionEffectVerifier
         }
         if (results.Count == expected.Length)
         { return results.ToImmutable(); }
-        if (candidate.Requires.Any(clause => IrTermAnalysis.GetDepth(clause.Value) > budgets.MaximumExpressionDepth ||
-            IrTermAnalysis.GetDepth(clause.Safe) > budgets.MaximumExpressionDepth))
+        if (candidate.Requires.Any(clause => TotalCallableVerifier.ExceedsDepth(clause.Value, clause.Safe, budgets.MaximumExpressionDepth)))
         { return All(Unknown(WorkerClaimReason.UnsupportedExpression)); }
         if (!PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken))
         { return All(Unknown(failure)); }

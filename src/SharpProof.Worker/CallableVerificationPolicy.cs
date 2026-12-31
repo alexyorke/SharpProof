@@ -26,8 +26,7 @@ internal static partial class CallableVerificationPolicy
         var effectClaims = ImmutableDictionaryCapture.Create(target.EffectClaims,
             static evidence => evidence.ClaimId,
             static evidence => evidence, StringComparer.Ordinal);
-        var hasRequires = target.Entry.Assumptions.Any(static assumption =>
-            assumption.Kind == WorkerAssumptionKind.Precondition);
+        var hasRequires = HasPreconditionAssumption(target);
         var claims = target.Entry.ClaimIds.Select((claimId, index) =>
             claimId is null ? throw new System.ArgumentNullException(nameof(claimId)) : (effectClaims.TryGetValue(claimId, out var evidence) && NativeEffectClaims.IsNative(evidence.ContractKind) &&
                 evidence.Certainty != WorkerEffectEvidenceCertainty.TrustedCompleteBoundary
@@ -48,6 +47,12 @@ internal static partial class CallableVerificationPolicy
             ? WorkerCallableCoverageReason.SemanticUnknown
             : WorkerResultAssembler.ProjectCallableReason(claims);
         return Result(target, reason, claims);
+    }
+
+    private static bool HasPreconditionAssumption(CompilerCallablePreparation target)
+    {
+        return target.Entry.Assumptions.Any(static assumption =>
+            assumption.Kind == WorkerAssumptionKind.Precondition);
     }
 
     private static CallableVerificationResult Result(
