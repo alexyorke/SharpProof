@@ -33,12 +33,16 @@ RUN pwsh_url="$(jq -r .powershell.archiveUrl /tmp/toolchain.json)" \
 # CI image: SDK 10 builds every target; the .NET 8/9 shared runtimes and
 # reference packs are copied in because test hosts and tests reading
 # installed packs require them, but the .NET 8/9 SDKs themselves are not
-# needed (~35% smaller image to cache, restore, and load per lane).
+# needed (~35% smaller image to cache, restore, and load per lane). The
+# .NET 9 Roslyn compiler directory is kept because the worker contract
+# tests drive the minimum SDK's csc.dll (see toolchain.json
+# dotnet.minimumSdkVersion, which this copy must track).
 FROM base AS ci
 COPY --from=dotnet8 /usr/share/dotnet/shared /usr/share/dotnet/shared
 COPY --from=dotnet8 /usr/share/dotnet/packs /usr/share/dotnet/packs
 COPY --from=dotnet9 /usr/share/dotnet/shared /usr/share/dotnet/shared
 COPY --from=dotnet9 /usr/share/dotnet/packs /usr/share/dotnet/packs
+COPY --from=dotnet9 /usr/share/dotnet/sdk/9.0.321/Roslyn/bincore /usr/share/dotnet/sdk/9.0.321/Roslyn/bincore
 
 USER sharpproof
 
