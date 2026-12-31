@@ -210,7 +210,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (value is IFieldReferenceOperation fieldRef)
         { return CanLowerFrameworkFieldRef(fieldRef, refKind, compilation, isRoot, nesting); }
         if (value is IArrayElementReferenceOperation element)
-        { return isRoot && CanLowerFrameworkArrayElement(element); }
+        { return isRoot && CSharpOperationSemantics.IsFrameworkElementAccess(element); }
         if (value is IPropertyReferenceOperation property && IsAdmittedSpanElement(property))
         { return isRoot; }
         if (value is IInvocationOperation nested && CSharpOperationSemantics.IsFrameworkRefProducer(nested.TargetMethod, compilation))
@@ -228,19 +228,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             ILocalSymbol local => local.RefKind == RefKind.None && !local.HasConstantValue,
             _ => false
         };
-    }
-
-    private static bool CanLowerFrameworkArrayElement(IArrayElementReferenceOperation element)
-    {
-        if (CSharpOperationSemantics.IsModeledElementAccess(element))
-        { return true; }
-        return element.ArrayReference.Type is IArrayTypeSymbol array && array.Rank == element.Indices.Length &&
-            (CSharpOperationSemantics.IsValueDomain(array.ElementType) || CSharpOperationSemantics.IsNestedVector(array)) &&
-            element.Indices.All(static index => index.Type?.SpecialType is
-                SpecialType.System_Int32 or SpecialType.System_Int16 or SpecialType.System_SByte or
-                SpecialType.System_Byte or SpecialType.System_UInt16 or SpecialType.System_Char or
-                SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64 or
-                SpecialType.System_IntPtr or SpecialType.System_UIntPtr);
     }
 
     private bool CanLowerFrameworkFieldRef(IFieldReferenceOperation fieldRef, RefKind refKind, Compilation? compilation,
