@@ -114,7 +114,7 @@ internal static partial class AnonymousFunctionCreation
         if (storage.IsDefault)
         { return false; }
         var references = new HashSet<ISymbol>(storage.Where(static symbol => !CSharpOperationSemantics.IsScalar(
-            symbol switch { ILocalSymbol local => local.Type, IParameterSymbol parameter => parameter.Type, _ => null })), SymbolEqualityComparer.Default);
+            StorageType(symbol))), SymbolEqualityComparer.Default);
         return StorageUnreadAfterExposure(owner, references, storage, compilation, spend, cancellationToken, allowDelegateLocal: true);
     }
 
@@ -303,12 +303,7 @@ internal static partial class AnonymousFunctionCreation
         writesCaptures = false;
         unreadWrites = ImmutableArray<ISymbol>.Empty;
         referenceWrites = ImmutableArray<ISymbol>.Empty;
-        var (symbol, syntax, original) = creation.Target switch
-        {
-            IAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax, anonymous),
-            IFlowAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax, (IAnonymousFunctionOperation?)null),
-            _ => default
-        };
+        var (symbol, syntax, original) = AnonymousFunctionTarget(creation.Target);
         return creation.Type is { TypeKind: TypeKind.Delegate } delegateType
             ? Captures(symbol, syntax, original, delegateType, compilation, cancellationToken, ref newShape, ref writesCaptures,
                 ref unreadWrites, ref referenceWrites)
@@ -318,12 +313,7 @@ internal static partial class AnonymousFunctionCreation
     internal static bool? Captures(IConversionOperation tree, Compilation? compilation, CancellationToken cancellationToken)
     {
         tree = RepositoryParameterGuard.NotNull(tree, nameof(tree));
-        var (symbol, syntax, original) = tree.Operand switch
-        {
-            IAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax, anonymous),
-            IFlowAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax, (IAnonymousFunctionOperation?)null),
-            _ => default
-        };
+        var (symbol, syntax, original) = AnonymousFunctionTarget(tree.Operand);
         if (tree.OperatorMethod != null || !SourceBodyGraphs.IsExpressionType(tree.Type))
         { return null; }
         var newShape = false;
@@ -591,8 +581,7 @@ internal static partial class AnonymousFunctionCreation
                     { return model.GetOperation(local, cancellationToken) ?? body; }
                 }
                 var localFlow = RegionDataFlow.Analyze(model, local)!;
-                if (!localFlow.Succeeded || localFlow.CapturedInside.Any(capture => capture is ILocalSymbol or IParameterSymbol { IsThis: false } &&
-                        SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, owner.OriginalDefinition)) &&
+                if (!localFlow.Succeeded || localFlow.CapturedInside.Any(capture => IsOwnerStorageCapture(capture, owner)) &&
                     MayExposeLocalFrame())
                 { return model.GetOperation(local, cancellationToken) ?? body; }
             }
@@ -606,8 +595,7 @@ internal static partial class AnonymousFunctionCreation
             if (IsElided(expression))
             { continue; }
             if (RegionDataFlow.Analyze(model, expression) is not { Succeeded: true } flow ||
-                flow.CapturedInside.Any(capture => capture is ILocalSymbol or IParameterSymbol { IsThis: false } &&
-                    SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, owner.OriginalDefinition)))
+                flow.CapturedInside.Any(capture => IsOwnerStorageCapture(capture, owner)))
             { return function ?? body; }
         }
         return null;
@@ -752,6 +740,23 @@ internal static partial class AnonymousFunctionCreation
         IParameterReferenceOperation parameter => parameter.Parameter,
         _ => null
     };
+
+    private static (IMethodSymbol? Symbol, SyntaxNode? Syntax, IAnonymousFunctionOperation? Original) AnonymousFunctionTarget(
+        IOperation? operation)
+    {
+        return operation switch
+        {
+            IAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax, anonymous),
+            IFlowAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax, (IAnonymousFunctionOperation?)null),
+            _ => default
+        };
+    }
+
+    private static bool IsOwnerStorageCapture(ISymbol capture, IMethodSymbol owner)
+    {
+        return capture is ILocalSymbol or IParameterSymbol { IsThis: false } &&
+            SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, owner.OriginalDefinition);
+    }
 
     internal static bool HasStableNestedCaptures(IOperation body, ImmutableArray<ISymbol> captures, Func<bool> spend,
         CancellationToken cancellationToken)
