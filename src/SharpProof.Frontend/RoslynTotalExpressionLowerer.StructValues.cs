@@ -246,10 +246,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 resolvedField = leaf;
                 return true;
             }
-            if (!IsMutableStructField(fieldRef))
+            if (!IsWritableStructField(fieldRef))
             { return false; }
             var holder = fieldRef.Instance;
-            while (holder is IFieldReferenceOperation nested && IsMutableStructField(nested))
+            while (holder is IFieldReferenceOperation nested && IsWritableStructField(nested))
             {
                 Spend?.Invoke();
                 holder = nested.Instance;
@@ -258,19 +258,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { return false; }
             resolvedField = leaf;
             return true;
-
-            static bool IsMutableStructField(IFieldReferenceOperation reference)
-            {
-                return reference is
-                {
-                    Instance: not null,
-                    Field:
-                    {
-                        IsStatic: false, IsReadOnly: false, IsVolatile: false, IsFixedSizeBuffer: false,
-                        RefKind: RefKind.None, ContainingType: { TypeKind: TypeKind.Struct, IsTupleType: false }
-                    }
-                };
-            }
         }
     }
 
@@ -558,6 +545,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private IrTerm ReplaceStructFieldValue(IOperation operation, INamedTypeSymbol type, IFieldSymbol changed,
         IrTerm value, IrTerm current, IrBlockId block)
     {
+        return CreateStructWithReplacedField(operation, type, changed, value, current, block);
+    }
+
+    private IrTerm CreateStructWithReplacedField(IOperation operation, INamedTypeSymbol type, IFieldSymbol changed,
+        IrTerm value, IrTerm current, IrBlockId block)
+    {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var allocated = _context.Type(type);
         _factory.RegisterValueStructType(allocated);
@@ -648,30 +641,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         changed = RepositoryParameterGuard.NotNull(changed, nameof(changed));
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var allocated = _context.Type(type);
-        _factory.RegisterValueStructType(allocated);
-        var current = _context.BridgeValue(_factory.Variable(storage), allocated);
-        var target = _context.Temporary(allocated);
-        _builder!.Allocate(block, _context.StructUpdateSite(operation), allocated, target);
-        var created = _factory.Variable(target);
-        foreach (var member in type.GetMembers())
-        {
-            if (member is not IFieldSymbol { IsStatic: false, IsConst: false } field)
-            { continue; }
-            Spend?.Invoke();
-            var slot = FieldMember(field) ?? throw new InvalidOperationException("A modeled struct field has no slot.");
-            IrTerm stored;
-            if (SymbolEqualityComparer.Default.Equals(field, changed))
-            { stored = _context.BridgeValue(value, _factory.GetMemberInfo(slot).ReturnType); }
-            else
-            {
-                var copied = _context.Temporary(_factory.GetMemberInfo(slot).ReturnType);
-                _builder!.Assign(block, _context.Site(operation), copied, StructField(operation, type, field, current, block));
-                stored = _factory.Variable(copied);
-            }
-            RepositoryParameterGuard.ThrowIfInvalid(!StoreInitializer(field, created, operation, stored, block, fresh: true), nameof(changed));
-        }
-        var assigned = _builder.Assign(block, _context.Site(operation), storage, _context.BridgeValue(created, _factory.GetVariableInfo(storage).Type));
+        var created = CreateStructWithReplacedField(operation, type, changed, value, _factory.Variable(storage), block);
+        var assigned = _builder!.Assign(block, _context.Site(operation), storage, _context.BridgeValue(created, _factory.GetVariableInfo(storage).Type));
         _builder.Write(block, assigned.Operation, IrWriteRegion.Local);
     }
 
