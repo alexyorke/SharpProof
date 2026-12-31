@@ -1461,6 +1461,18 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { _calls?.Leave(_context.Target); }
     }
 
+    // Shared by the root and region expression-lowerer constructions: a
+    // null session is never type-initialization-free, and the storage
+    // initializer is taken only in frames that admit it.
+    private bool IsTypeInitializationFree(INamedTypeSymbol type)
+    { return _calls?.HasNoTypeInitialization(type) == true; }
+
+    private IMethodSymbol? TakeUnknownStaticInitializer(INamedTypeSymbol type)
+    {
+        return _context.AdmitsStorageInitializer
+            ? _calls?.TryTakeStorageInitializer(type) : _calls?.TryTakeUnknownInitializer(type);
+    }
+
     private void LowerCore(ControlFlowGraph graph, Func<IrBlockId, SourceCallFrame>? createFrame = null)
     {
         _cancellationToken.ThrowIfCancellationRequested();
@@ -1624,9 +1636,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             AwaitedSourceCall = InlineAwaitedSourceCall,
             SourceOperator = InlineSourceOperator,
             SourceConvertedOperator = InlineSourceConvertedOperator,
-            TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
-            UnknownStaticInitializer = type => _context.AdmitsStorageInitializer
-                ? _calls?.TryTakeStorageInitializer(type) : _calls?.TryTakeUnknownInitializer(type),
+            TypeInitializationFree = IsTypeInitializationFree,
+            UnknownStaticInitializer = TakeUnknownStaticInitializer,
             LeadingInitialization = _context.Target.IsAsync ? null : LeadingInitialization(leading),
             GuardedInitializations = GuardedInitializations(graph, leading),
             AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
