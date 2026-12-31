@@ -104,9 +104,7 @@ internal static class TypeInitialization
         CancellationToken cancellationToken)
     {
         var syntax = reference.GetSyntax(cancellationToken);
-        var clause = syntax is VariableDeclaratorSyntax variable
-            ? variable.Initializer
-            : (syntax as PropertyDeclarationSyntax)?.Initializer;
+        var clause = InstanceInitializerClauses.MemberInitializerClause(syntax);
         return clause == null ? null
             : Host.CompilationModelProvider.GetSemanticModel(compilation, reference.SyntaxTree)
                 .GetOperation(clause, cancellationToken) as ISymbolInitializerOperation;
@@ -299,14 +297,9 @@ internal static class TypeInitialization
                 if (!Spend())
                 { return InitializationEffect.Effectful; }
                 var syntax = reference.GetSyntax(cancellationToken);
-                if (syntax is PropertyDeclarationSyntax partial && partial.Modifiers.Any(SyntaxKind.PartialKeyword))
+                if (InstanceInitializerClauses.IsPartialPropertyDeclaration(syntax))
                 { return InitializationEffect.Effectful; }
-                var clause = syntax switch
-                {
-                    VariableDeclaratorSyntax variable => variable.Initializer,
-                    PropertyDeclarationSyntax property => property.Initializer,
-                    _ => null
-                };
+                var clause = InstanceInitializerClauses.MemberInitializerClause(syntax);
                 if (clause == null)
                 { continue; }
                 if (!admitted)

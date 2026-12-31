@@ -204,11 +204,9 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             foreach (var reference in member.DeclaringSyntaxReferences)
             {
                 var syntax = reference.GetSyntax(cancellationToken);
-                if (syntax is PropertyDeclarationSyntax partial && partial.Modifiers.Any(SyntaxKind.PartialKeyword))
+                if (InstanceInitializerClauses.IsPartialPropertyDeclaration(syntax))
                 { return false; }
-                var clause = syntax is VariableDeclaratorSyntax variable
-                    ? (SyntaxNode?)variable.Initializer
-                    : (syntax as PropertyDeclarationSyntax)?.Initializer;
+                var clause = InstanceInitializerClauses.MemberInitializerClause(syntax);
                 if (clause != null && !initializers.Contains(clause))
                 { initializers.Add(clause); }
             }
