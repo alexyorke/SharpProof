@@ -80,6 +80,7 @@ public sealed class MetadataOutArgumentTests
     [TestCase(
         "public static int M(System.Collections.Generic.Dictionary<string, int> d, int[] a, int seed) { Contract.Ensures(Contract.Result<int>() == seed); try { d.TryGetValue(string.Empty, out a[0]); } catch { } return seed; }"
     )]
+    [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 1); int.TryParse(s, out S.F); return 1; }")]
     public async Task OutArgumentsAreModeled(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -183,7 +184,6 @@ public sealed class MetadataOutArgumentTests
     [TestCase(
         "[DoesNotThrow] public static bool M(System.Text.Json.JsonElement e, string key, out System.Text.Json.JsonElement value) => e.TryGetProperty(key, out value);"
     )]
-    [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 1); int.TryParse(s, out S.F); return 1; }")]
     [TestCase(
         "[DoesNotThrow] public static bool M(System.Span<byte> destination, int value) => System.Runtime.InteropServices.MemoryMarshal.TryWrite(destination, in value);"
     )]

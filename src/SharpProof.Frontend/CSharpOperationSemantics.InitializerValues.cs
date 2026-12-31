@@ -457,13 +457,6 @@ internal static partial class CSharpOperationSemantics
         return name;
     }
 
-    internal static bool IsFrameworkEncodingExtensions(INamedTypeSymbol type)
-    {
-        type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        return type.ContainingAssembly?.Name == "System.Memory" &&
-            MetadataTypeName.Matches(type, "System.Text.EncodingExtensions") && IsFrameworkSymbol(type);
-    }
-
     internal static bool IsFrameworkTaskFacade(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));

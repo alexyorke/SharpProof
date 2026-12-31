@@ -207,7 +207,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     // captured writable storage, a read-only kind (in/ref-readonly) needs
     // captured read-only storage. Combinations of the two flags admit each
     // kind independently instead of enumerating flag combinations.
-    private static bool IsCoveredReferenceKind(RefKind kind, bool writesCovered, bool readsCovered)
+    internal static bool IsCoveredReferenceKind(RefKind kind, bool writesCovered, bool readsCovered)
     {
         if (kind == RefKind.None)
         { return true; }
