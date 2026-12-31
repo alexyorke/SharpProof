@@ -20,7 +20,7 @@ internal static partial class CSharpOperationSemantics
 
     private static bool IsPredefinedIncrementType(ITypeSymbol? type)
     {
-        return type?.TypeKind is TypeKind.Enum or TypeKind.Pointer ||
+        return IsDataPointerType(type) || type?.TypeKind is TypeKind.Enum ||
             type?.SpecialType is
                 SpecialType.System_SByte or
                 SpecialType.System_Byte or
