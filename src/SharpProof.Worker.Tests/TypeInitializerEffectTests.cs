@@ -362,6 +362,62 @@ internal sealed class TypeInitializerEffectTests
         }
     }
 
+    private const string Factories =
+        "private sealed class Step { private readonly System.Func<int, int> run; private static int count; "
+        + "internal Step(System.Func<int, int> run) { this.run = run ?? throw new System.ArgumentNullException(nameof(run)); } "
+        + "internal static readonly Step Same = Create(x => x); "
+        + "internal static Step Create(System.Func<int, int> run) => new Step(run); "
+        + "internal static Step Swap(System.Func<int, int> first, System.Func<int, int> second) => Create(second); "
+        + "internal static Step Loop(System.Func<int, int> run) => Loop(run); "
+        + "internal static object Counted() => count; } "
+        + "private sealed class Box<T> { private readonly T item; internal Box(T item) { this.item = item; } } "
+        + "private static Box<T> Wrap<T>(T item) => new Box<T>(item); "
+        + "private static System.Collections.Generic.List<string> One(string name) => new() { name ?? \"none\" }; ";
+
+    [TestCase("private static readonly Step Double = Step.Create(x => x * 2);")]
+    [TestCase("private static readonly Step Double = new Step(x => x * 2);")]
+    [TestCase("private static readonly Step Double = Step.Swap(null, x => x * 2);")]
+    [TestCase("private static readonly Box<Step> Double = Wrap(Step.Create(x => x * 2));")]
+    [TestCase("private static readonly System.Collections.Generic.List<string> Names = One(null);")]
+    [TestCase("private static readonly bool Wide = true; private static readonly Step Scale = Wide ? Step.Create(x => x * 2) : Step.Same;")]
+    public async Task ASourceFactoryHasTheEffectOfTheValueItReturns(string members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+
+        var purity = await VerifyAsync(Factories + members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync);
+        var allocation = await VerifyAsync(Factories + members, "[ZeroAllocations]", NativeEffectSiteVerifier.VerifyAsync);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(purity.Outcome, Is.TypeOf<ProvenOutcome>());
+            Assert.That(allocation.Outcome, Is.Null);
+        }
+    }
+
+    [TestCase("private static readonly Step Missing = Step.Create(null);")]
+    [TestCase("private static readonly Step Missing = new Step(null);")]
+    [TestCase("private static readonly Step Missing = Step.Swap(x => x, null);")]
+    [TestCase("private static readonly Step Double = Step.Create(x => x * 2); private static readonly Step Missing = Step.Create(null);")]
+    [TestCase("private static readonly Step Endless = Step.Loop(x => x);")]
+    [TestCase("private static readonly object Count = Step.Counted();")]
+    [TestCase("private static readonly Box<int> Count = Wrap(System.Environment.ProcessorCount);")]
+    [TestCase(
+        "private static readonly bool Wide = true; private static readonly Step Scale = Wide ? throw new System.Exception() : Step.Same;"
+    )]
+    [TestCase(
+        "private static readonly object Shared = Audited.Create(); private static class Audited { "
+            + "static Audited() { Counter.Count++; } internal static object Create() => new object(); }"
+    )]
+    public async Task ASourceFactoryKeepsTheEffectsOfTheValueItReturns(string members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+
+        var purity = await VerifyAsync(Factories + members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync);
+
+        Assert.That(purity.Outcome, Is.Null);
+        Assert.That(purity.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
+    }
+
     private static async Task<PassiveCallableCheckResult> VerifyAsync(
         string members,
         string attribute,
