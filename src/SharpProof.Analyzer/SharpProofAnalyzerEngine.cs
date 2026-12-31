@@ -42,6 +42,7 @@ internal sealed partial class SharpProofAnalyzerEngine
 
     private void InitializeCompilation(CompilationStartAnalysisContext context)
     {
+        ComplexityReport.Register(context);
         var configuration = CompilerConfiguration.FromOptions(context.Options);
         var configurationDiagnostics = GetConfigurationDiagnostics(
             context.Compilation,

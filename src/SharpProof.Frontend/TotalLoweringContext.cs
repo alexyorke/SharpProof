@@ -965,7 +965,7 @@ internal sealed partial class TotalLoweringContext
             method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type.IsRefLikeType ||
                 CSharpOperationSemantics.IsPointerType(p.Type) || p.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
             StorageCaptureSymbol(capture.Id) is not IParameterSymbol
-                { RefKind: RefKind.Ref, ScopedKind: ScopedKind.None, Type.IsRefLikeType: true } parameter ||
+            { RefKind: RefKind.Ref, ScopedKind: ScopedKind.None, Type.IsRefLikeType: true } parameter ||
             !SymbolEqualityComparer.Default.Equals(parameter.Type, method.ContainingType) || !IsWritableRootReference(parameter))
         { return null; }
         return parameter;
@@ -1153,7 +1153,15 @@ internal sealed partial class TotalLoweringContext
     {
         var span = syntax.Span;
         var position = syntax.SyntaxTree.GetLineSpan(span).StartLinePosition;
-        return new(_document(syntax.SyntaxTree), span.Start, span.Length,
+        var document = _document(syntax.SyntaxTree);
+        var collector = LoweringWorkCollector.Current;
+        if (collector != null)
+        {
+            collector.SetCurrentLocation(
+                string.IsNullOrEmpty(syntax.SyntaxTree.FilePath) ? document : syntax.SyntaxTree.FilePath,
+                position.Line + 1);
+        }
+        return new(document, span.Start, span.Length,
             position.Line + 1, position.Character + 1);
     }
 

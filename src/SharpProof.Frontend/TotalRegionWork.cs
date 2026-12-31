@@ -8,6 +8,8 @@ internal sealed class TotalRegionWork(CancellationToken cancellationToken, Total
     internal void Spend()
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (calls == null)
+        { LoweringWorkCollector.Current?.AddSpend(1); }
         if (calls != null ? !calls.Spend() : --_remaining < 0)
         {
             ConstructionLimitExceeded = true;

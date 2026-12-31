@@ -25,6 +25,15 @@ internal static class ToolApplication
                 Example:
                   dotnet sharpproof verify -p MyLibrary.csproj --sarif sharpproof.sarif --baseline sharpproof-baseline.json
                 """,
+            "report" => """
+                Usage:
+                  dotnet sharpproof report --project <csproj> --complexity-out <report.html> [--configuration Debug|Release] [--framework <tfm>] [--no-restore]
+                Options:
+                  -p, --project <csproj>           Target C# project to analyze (required; must reference the SharpProof analyzer).
+                  --complexity-out <path>          Write a self-contained HTML per-line lowering-work report (required).
+                Example:
+                  dotnet sharpproof report -p MyLibrary.csproj --complexity-out complexity.html
+                """,
             "baseline" => """
                 Usage:
                   dotnet sharpproof baseline [--result <result.json>] (--write <baseline.json> | --check <baseline.json>) [--sarif <path>] [--format text|json|markdown]

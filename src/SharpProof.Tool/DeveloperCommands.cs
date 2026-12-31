@@ -95,6 +95,20 @@ internal static class DeveloperCommands
                     exitCode = verified.ExitCode;
                     presentation = CommandPresentation.CreateMessage("verify", exitCode, rendered.ToString());
                     break;
+                case "report":
+                    options.Allow("project", "configuration", "framework", "no-restore", "complexity-out", "format");
+                    var reported = await ReportCommand.RunAsync(
+                        options.Required("project"),
+                        options.Get("configuration"),
+                        options.Get("framework"),
+                        options.Required("complexity-out"),
+                        options.Has("no-restore"),
+                        cancellationToken).ConfigureAwait(false);
+                    await rendered.WriteLineAsync(reported.Message.AsMemory(), cancellationToken).ConfigureAwait(false);
+                    exitCode = reported.ExitCode;
+                    presentation = CommandPresentation.CreateMessage("report", exitCode, rendered.ToString(),
+                        generatedFiles: exitCode == 0 ? [new(Path.GetFullPath(options.Required("complexity-out")))] : null);
+                    break;
                 case "baseline":
                     options.Allow("result", "request", "compiler-manifest", "write", "check", "sarif", "format");
                     var writeTarget = options.Get("write");

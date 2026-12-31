@@ -5,7 +5,7 @@ namespace SharpProof.Frontend;
 
 internal static class RoslynProgramLowering
 {
-    private const int BudgetScale = 8;
+    internal const int BudgetScale = 8;
 
     public static FrontendProgramLoweringResult LowerCandidate(ControlFlowGraph graph, TotalLoweringContext context)
     {

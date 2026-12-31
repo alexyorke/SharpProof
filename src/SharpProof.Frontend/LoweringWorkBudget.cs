@@ -32,6 +32,7 @@ internal sealed class LoweringWorkBudget(CancellationToken cancellationToken)
     internal bool Spend(int amount)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        LoweringWorkCollector.Current?.AddSpend(amount);
         if (amount < 0 || amount > _remaining || !SpendTotal(amount))
         { _remaining = 0; Exceeded = true; Refusals++; return false; }
         _remaining -= amount;
