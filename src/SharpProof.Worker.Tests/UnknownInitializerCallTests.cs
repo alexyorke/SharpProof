@@ -9,7 +9,8 @@ public sealed class UnknownInitializerCallTests
     private const string Declarations = """
         using SharpProof.Attributes;
         using System.Threading.Tasks;
-        public sealed class Box { public int Value; public static Box Shared; }
+        public sealed class Box { public int Value; public int[] Items; public static Box Shared; }
+        public static class Pick { public static int First(int first, int second) => first; }
         public class Explicit {
             static Explicit() { if (Box.Shared != null) { Box.Shared.Value++; } }
             public static int One() { Contract.Ensures(Contract.Result<int>() == 1); return 1; }
@@ -44,6 +45,9 @@ public sealed class UnknownInitializerCallTests
     [TestCase("var task = Explicit.RunAsync(); return 1;")]
     [TestCase("int before = b.Value; var x = before; Explicit.Run(); return x == before ? 1 : 0;")]
     [TestCase("int before = b.Value; FieldsOnly.Read(); return 1;")]
+    [TestCase("return Pick.First(1, FieldsOnly.Read());")]
+    [TestCase("var x = Pick.First(b.Value, FieldsOnly.Read()); return 1;")]
+    [TestCase("var x = Pick.First(b.Items[0], FieldsOnly.Read()); return 1;")]
     public async Task ACallWithNoUnmodeledStaticAccessLowers(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -89,6 +93,23 @@ public sealed class UnknownInitializerCallTests
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
+    }
+
+    // A read in an earlier argument may see the state before or after the
+    // initializer of the type a later argument calls into.
+    [TestCase("return Pick.First(b.Value, FieldsOnly.Read());")]
+    [TestCase("var first = Pick.First(b.Value, FieldsOnly.Read()); return first == b.Value ? 1 : 0;")]
+    [TestCase("return Pick.First(b.Items[0], FieldsOnly.Read());")]
+    [TestCase("var first = Pick.First(b.Items[0], FieldsOnly.Read()); return first == b.Items[0] ? 1 : 0;")]
+    public async Task AnArgumentReadBeforeANestedCallIsUnorderedWithItsInitializer(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        var result = await VerifyAsync(body, "Contract.Requires(b.Value == 1); "
+            + "Contract.Requires(b.Items != null); Contract.Requires(b.Items.Length == 1); Contract.Requires(b.Items[0] == 1); ");
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
     [TestCase("var x = Explicit.Positive(1); return 1;")]
