@@ -595,11 +595,11 @@ internal static class SourceBodyGraphs
                     { return true; }
                     break;
                 case IInvocationOperation invocation:
-                    if (LocalFunctionCaptures(body, invocation.TargetMethod, visited, cancellationToken))
+                    if (InvokesCapturingLocal(invocation.TargetMethod))
                     { return true; }
                     break;
                 case IMethodReferenceOperation reference:
-                    if (LocalFunctionCaptures(body, reference.Method, visited, cancellationToken))
+                    if (InvokesCapturingLocal(reference.Method))
                     { return true; }
                     break;
             }
@@ -607,6 +607,9 @@ internal static class SourceBodyGraphs
             { pending.Push(child); }
         }
         return false;
+
+        bool InvokesCapturingLocal(IMethodSymbol target) =>
+            LocalFunctionCaptures(body, target, visited, cancellationToken);
 
         bool NeedsFrame(IOperation reference, ISymbol variable)
         {
@@ -717,15 +720,11 @@ internal static class SourceBodyGraphs
                     { return (default, false); }
                     break;
                 case ILocalReferenceOperation reference when !OwnedByFunction(reference, reference.Local, method, body):
-                    owned &= IsSharedStorage(reference.Local, owner, method) && reference.Local.RefKind == RefKind.None;
-                    captured.Add(reference.Local);
-                    if (NestedWriteForbidden(reference, reference.Local, body))
+                    if (!Classify(reference, reference.Local, reference.Local.RefKind))
                     { return (default, false); }
                     break;
                 case IParameterReferenceOperation reference when !OwnedByFunction(reference, reference.Parameter, method, body):
-                    owned &= IsSharedStorage(reference.Parameter, owner, method) && reference.Parameter.RefKind == RefKind.None;
-                    captured.Add(reference.Parameter);
-                    if (NestedWriteForbidden(reference, reference.Parameter, body))
+                    if (!Classify(reference, reference.Parameter, reference.Parameter.RefKind))
                     { return (default, false); }
                     break;
             }
@@ -742,6 +741,13 @@ internal static class SourceBodyGraphs
             { return (default, false); }
         }
         return ([.. captured.OrderBy(static variable => variable.Locations.FirstOrDefault()?.SourceSpan.Start)], receiver);
+
+        bool Classify(IOperation reference, ISymbol variable, RefKind refKind)
+        {
+            owned &= IsSharedStorage(variable, owner, method) && refKind == RefKind.None;
+            captured.Add(variable);
+            return !NestedWriteForbidden(reference, variable, body);
+        }
 
         bool UnionLocalCaptures(IMethodSymbol target)
         {

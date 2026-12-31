@@ -20,6 +20,12 @@ public sealed class NestedAndTransitiveCaptureSharingTests
     [TestCase("int y = value; int F() { int G() { y++; return y; } return G(); } return F() + y;", 8)]
     [TestCase("int F() { int G() { value++; return value; } return G(); } return F() + value;", 8)]
     [TestCase("int F() { int z = value; int G() => z + 1; return G(); } return F();", 4)]
+    // Depth-invariance: the captured write flips the same refusal at
+    // lexical nesting depths 3 and 4 as at depth 2 (runtime values pinned
+    // by subject.Invoke below: y 3->4 through the chain, F() == 4, + y == 8).
+    [TestCase("int y = value; int F() { int G() { int H() { y++; return y; } return H(); } return G(); } return F() + y;", 8)]
+    [TestCase("int y = value; int F() { int G() { y++; int H() => y; return H(); } return G(); } return F() + y;", 8)]
+    [TestCase("int y = value; int F() { int G() { int H() { int I() { y++; return y; } return I(); } return H(); } return G(); } return F() + y;", 8)]
     [TestCase("int F() { int z = value; int G() { z++; return z; } return G(); } return F();", 4)]
     [TestCase("int y = value; int F() { int G() => y + 100; return y; } return F();", 3)]
     public void NestedAndSiblingCapturesShareOwnerStorage(string members, int expected)

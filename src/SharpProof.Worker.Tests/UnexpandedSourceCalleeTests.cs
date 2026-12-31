@@ -97,21 +97,28 @@ public sealed class UnexpandedSourceCalleeTests
         "Counter c = default; void Set() { c.Value++; throw new System.Exception(); } try { Set(); } catch { return c.Value == 0; } return true;",
         "Unknown"
     )]
-    [TestCase("int n = 1; void Set() { void Increase() { n++; } Increase(); } Set(); return n == 1;", "Unknown")]
-    [TestCase("int old = x; void Set() { void Increase() { x++; } Increase(); } Set(); return x == old;", "Unknown")]
+    // A nested Increase() denotes the same hoisted cell as Set's enclosing
+    // body (C# captures variables), so its write is tracked exactly like a
+    // direct write. Runtime: n == 1 becomes 2 before the return/throw, so
+    // the predicates below are false on the reachable path (Refuted), and
+    // the catch filter in the last case observes n != 0 then returns false.
+    [TestCase("int n = 1; void Set() { void Increase() { n++; } Increase(); } Set(); return n == 1;", "Refuted")]
+    [TestCase("int old = x; void Set() { void Increase() { x++; } Increase(); } Set(); return x == old;", "Refuted")]
     [TestCase(
         "int n = 1; void Set() { void Increase() { n++; } Increase(); throw new System.Exception(); } try { Set(); } catch { return n == 1; } return true;",
-        "Unknown"
+        "Refuted"
     )]
     [TestCase("int i = 0; void Set(int a) { void Assign() { x = a; } Assign(); } Set(i++); return i == 1;", "Proven")]
     [TestCase("int n = 1; void Set() { System.Action write = () => n++; write(); } Set(); return n == 1;", "Unknown")]
     [TestCase("int n = 1; void Set() { void Increase() { n++; } Increase(); } int keep = 2; Set(); return keep == 2;", "Proven")]
     [TestCase("int old = N; void Set() { void Increase() { x++; N++; } Increase(); } Set(); return N == old;", "Unknown")]
     [TestCase("int old = x; int Read(int i) { x++; return i == 0 ? x : Read(i - 1); } Read(1); return old == x;", "Unknown")]
-    [TestCase("void Set(int i) { Contract.Requires(i > 0); void Increase() { x++; } Increase(); } Set(0); return true;", "Unknown")]
+    // Postcondition only: the body returns the literal true; the violated
+    // Requires(0 > 0) is the separate CallPrecondition claim, not this one.
+    [TestCase("void Set(int i) { Contract.Requires(i > 0); void Increase() { x++; } Increase(); } Set(0); return true;", "Proven")]
     [TestCase(
         "int n = 0; void Set() { void Increase() { n++; } Increase(); throw new System.Exception(); } try { Set(); } catch when (n != 0) { return false; } return true;",
-        "Unknown"
+        "Refuted"
     )]
     public async Task UnknownLocalCallsInvalidateCapturedCellsOnEitherExit(string body, string outcome)
     {
