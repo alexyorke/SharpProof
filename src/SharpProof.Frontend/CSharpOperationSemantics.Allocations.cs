@@ -1124,11 +1124,36 @@ internal static partial class CSharpOperationSemantics
         return true;
     }
 
+    // Wrappers that evaluate the creation only to convey its value
+    // (transparent wrappers, a conditional or coalesce branch, an `as`
+    // conversion, or an assignment in value position) keep the creation
+    // reachable exactly like a direct return: Release emission cannot
+    // erase it there, so the receiver check stays exact.
     internal static bool DelegateValueEscapesDirectly(IDelegateCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return creation.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax or
-            Microsoft.CodeAnalysis.CSharp.Syntax.ArrowExpressionClauseSyntax;
+        var value = creation.Syntax;
+        while (UnwrappedParent(value) is { } parent)
+        {
+            switch (parent)
+            {
+                case Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax or
+                    Microsoft.CodeAnalysis.CSharp.Syntax.ArrowExpressionClauseSyntax:
+                    return true;
+                case Microsoft.CodeAnalysis.CSharp.Syntax.ConditionalExpressionSyntax conditional
+                    when !conditional.Condition.Span.Contains(value.Span):
+                case Microsoft.CodeAnalysis.CSharp.Syntax.BinaryExpressionSyntax binary
+                    when binary.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceExpression) ||
+                        binary.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.AsExpression):
+                case Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax assignment
+                    when assignment.Right.Span.Contains(value.Span):
+                    value = parent;
+                    break;
+                default:
+                    return false;
+            }
+        }
+        return false;
     }
 
     internal static bool IsScalarBoxing(IConversionOperation conversion)
