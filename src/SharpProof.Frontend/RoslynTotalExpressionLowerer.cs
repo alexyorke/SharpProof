@@ -1112,19 +1112,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     : default) is { Valid: true, Field: var resolvedSetField })
         { return FieldWrite(propertyStore, resolvedSetField, setProperty.Instance, block, depth, targetAccess: setProperty); }
         if (depth < 256 && operation is IIncrementOrDecrementOperation { Target: IPropertyReferenceOperation { Arguments.Length: 0 } incrementedProperty } propertyIncrement &&
-            CSharpOperationSemantics.SetterField(incrementedProperty.Property, readsValue: true) is { } incrementedBacking &&
-            IsMutableField(incrementedBacking, incrementedProperty.Instance,
-                allowUnknownInitializer: HasNoPropertyAttributes(incrementedProperty.Property),
-                liftedIncrement: IsLiftedIncrement(propertyIncrement), access: incrementedProperty,
-                allowAnyInstance: incrementedBacking.ContainingType.TypeKind != TypeKind.Struct))
+            BackingPropertyMutationField(incrementedProperty, IsLiftedIncrement(propertyIncrement)) is { } incrementedBacking)
         { return FieldMutation(operation, incrementedProperty, incrementedBacking, incrementedProperty.Instance, block, depth); }
         if (depth < 256 && operation is ICompoundAssignmentOperation
             { OperatorMethod: null, Target: IPropertyReferenceOperation { Arguments.Length: 0 } compoundedProperty } propertyCompound &&
             !IsDelegateUpdate(propertyCompound) &&
-            CSharpOperationSemantics.SetterField(compoundedProperty.Property, readsValue: true) is { } compoundedBacking &&
-            IsMutableField(compoundedBacking, compoundedProperty.Instance,
-                allowUnknownInitializer: HasNoPropertyAttributes(compoundedProperty.Property), access: compoundedProperty,
-                allowAnyInstance: compoundedBacking.ContainingType.TypeKind != TypeKind.Struct))
+            BackingPropertyMutationField(compoundedProperty) is { } compoundedBacking)
         { return FieldMutation(operation, compoundedProperty, compoundedBacking, compoundedProperty.Instance, block, depth); }
         if (depth < 256 && operation is ICompoundAssignmentOperation
             { OperatorMethod: { } fieldOperator, Target: IFieldReferenceOperation { Field.Type.TypeKind: TypeKind.Struct } target } fieldCompound &&
@@ -3291,6 +3284,22 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private bool IsMutableField(IFieldReferenceOperation field, bool allowUnknownInitializer = false, bool allowAnyInstance = false)
     { return IsMutableField(field.Field, field.Instance, allowUnknownInitializer, access: field, allowAnyInstance: allowAnyInstance); }
+
+    // Shared backing-field admission for auto-property increment and
+    // compound mutations dispatched to FieldMutation: an auto getter, a
+    // mutable backing field, and any receiver instance for class
+    // containers (the usual implicit/parameter/local receivers for
+    // struct containers). Lifted increments pass simpleAssignment
+    // through IsMutableField exactly as the field increment dispatch does.
+    private IFieldSymbol? BackingPropertyMutationField(IPropertyReferenceOperation target, bool liftedIncrement = false)
+    {
+        return CSharpOperationSemantics.SetterField(target.Property, readsValue: true) is { } backing &&
+            IsMutableField(backing, target.Instance,
+                allowUnknownInitializer: HasNoPropertyAttributes(target.Property),
+                liftedIncrement: liftedIncrement, access: target,
+                allowAnyInstance: backing.ContainingType.TypeKind != TypeKind.Struct)
+            ? backing : null;
+    }
 
     private bool IsMutableField(IFieldSymbol field, IOperation? instance, bool allowUnknownInitializer = false, bool liftedIncrement = false,
         IOperation? access = null, bool allowAnyInstance = false)
