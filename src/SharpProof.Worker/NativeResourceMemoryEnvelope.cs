@@ -181,13 +181,14 @@ internal static class NativeResourceMemoryEnvelope
     {
         factory = ArgumentNullGuard.NotNull(factory, nameof(factory));
         return factory.GetTypeInfo(type) is { Kind: IrTypeKind.Sequence, ElementType: { } element } &&
-            factory.GetTypeInfo(element) is { Kind: IrTypeKind.Boolean } or
-            { Kind: IrTypeKind.Integer, Width: 8 or 16 or 32 or 64 };
+            factory.GetTypeInfo(element) is { } elementInfo &&
+            (elementInfo.Kind == IrTypeKind.Boolean ||
+             elementInfo.Kind == IrTypeKind.Integer && SmtNativeUtilities.IsSupportedBitVectorWidth(elementInfo.Width));
     }
 
     private static bool Scalar(IrFactory factory, IrTypeId type)
     { factory = ArgumentNullGuard.NotNull(factory, nameof(factory)); return factory.GetTypeInfo(type).Kind is IrTypeKind.Integer or IrTypeKind.Boolean; }
 
     private static bool Reference(IrFactory factory, IrTypeId type)
-    { factory = ArgumentNullGuard.NotNull(factory, nameof(factory)); return factory.GetTypeInfo(type).Kind is IrTypeKind.Reference or IrTypeKind.Sequence or IrTypeKind.String; }
+    { factory = ArgumentNullGuard.NotNull(factory, nameof(factory)); return BvEncoder.IsReference(factory.GetTypeInfo(type)); }
 }

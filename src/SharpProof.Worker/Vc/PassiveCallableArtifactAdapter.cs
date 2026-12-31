@@ -37,10 +37,15 @@ internal static class PassiveCallableArtifactAdapter
         };
     }
 
+    internal static bool IsTrustedBoundaryAssumption(WorkerAssumptionEvidence assumption, string id)
+    {
+        return assumption.Kind == WorkerAssumptionKind.TrustedBoundary && assumption.Id == id;
+    }
+
     internal static bool TrustsExceptionMessages(WorkerCallableManifestEntry entry)
     {
         ArgumentNullGuard.NotNull(entry, nameof(entry));
         var id = ExceptionMessageTrust.AssumptionId(entry.CallableId);
-        return entry.Assumptions.Any(assumption => assumption.Kind == WorkerAssumptionKind.TrustedBoundary && assumption.Id == id);
+        return entry.Assumptions.Any(assumption => IsTrustedBoundaryAssumption(assumption, id));
     }
 }

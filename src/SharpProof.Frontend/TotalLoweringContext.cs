@@ -152,10 +152,7 @@ internal sealed partial class TotalLoweringContext
             {
                 var parameter = RepositoryParameterGuard.NotNull(sourceParameters[index], nameof(target));
                 var type = parameter.Type.TypeKind == TypeKind.Dynamic ? factory.ObjectType : _types.GetTypeId(parameter.Type);
-                bindings.Add(new TotalParameterBinding(parameter,
-                    factory.CreateVariable(EntryName(parameter.Ordinal), type),
-                    factory.CreateVariable(CurrentName(parameter.Ordinal), type),
-                    factory.CreateVariable(OldName(parameter.Ordinal), type)));
+                bindings.Add(FreshParameterBinding(parameter, parameter.Ordinal, type));
             }
             Parameters = bindings.MoveToImmutable();
         }
@@ -363,8 +360,7 @@ internal sealed partial class TotalLoweringContext
         { return; }
         var ordinal = Parameters.Length;
         var type = Type(Target.ContainingType);
-        Receiver = new(Factory.CreateVariable(EntryName(ordinal), type), Factory.CreateVariable(CurrentName(ordinal), type),
-            Factory.CreateVariable(OldName(ordinal), type));
+        Receiver = FreshInputBinding(ordinal, type);
     }
 
     internal static IParameterSymbol? ExtensionReceiver(IMethodSymbol method)
@@ -382,18 +378,12 @@ internal sealed partial class TotalLoweringContext
         { return; }
         var ordinal = Parameters.Length;
         var type = Type(receiver.Type);
-        Parameters = Parameters.Add(new TotalParameterBinding(receiver, Factory.CreateVariable(EntryName(ordinal), type),
-            Factory.CreateVariable(CurrentName(ordinal), type), Factory.CreateVariable(OldName(ordinal), type)));
+        Parameters = Parameters.Add(FreshParameterBinding(receiver, ordinal, type));
     }
 
     internal IrTerm? ReceiverValue(TotalParameterState state = TotalParameterState.Current)
     {
-        return Receiver == null ? null : Factory.Variable(state switch
-        {
-            TotalParameterState.Entry => Receiver.Entry,
-            TotalParameterState.PreState => Receiver.PreState,
-            _ => Receiver.Current
-        });
+        return Receiver == null ? null : Factory.Variable(InputVariable(Receiver, state));
     }
 
     internal IrTerm? ThisValue(TotalParameterState state = TotalParameterState.Current)
@@ -434,7 +424,7 @@ internal sealed partial class TotalLoweringContext
         var inputs = ImmutableArray.CreateBuilder<TotalInputBinding>(captures.Length);
         foreach (var capture in captures)
         {
-            var frame = capture.ContainingSymbol is IMethodSymbol containing && frames.TryGetValue(containing, out var found)
+            var frame = capture.ContainingSymbol is IMethodSymbol containing && TryGetStoredValue(frames, containing, out var found)
                 ? found : frames[owner];
             if (capture is IParameterSymbol parameter)
             {
@@ -833,13 +823,13 @@ internal sealed partial class TotalLoweringContext
     internal static bool AdmitsCapturedStorage(ImmutableArray<ISymbol> storage)
     {
         return !storage.IsDefault && storage.All(static symbol => CSharpOperationSemantics.IsScalar(
-            symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type));
+            StorageType(symbol)));
     }
 
     internal bool TryTrackOpaqueLocalCaptures(ImmutableArray<ISymbol> captures)
     {
-        if (_capturedValueStorage == null || !captures.All(symbol => _capturedValueStorage.Contains(symbol) ||
-            AnonymousFunctionCreation.IsForgettableStruct(symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type)))
+        if (_capturedValueStorage == null || !captures.All(symbol => Contains(_capturedValueStorage, symbol) ||
+            AnonymousFunctionCreation.IsForgettableStruct(StorageType(symbol))))
         { return false; }
 
         // An opaque local can replace a captured struct or pass a callback that writes it later.
@@ -885,6 +875,37 @@ internal sealed partial class TotalLoweringContext
         return false;
     }
 
+    // Entry/current/pre-state selection for one input binding; any state
+    // other than Entry or PreState reads the current variable.
+    private static IrVarId InputVariable(TotalInputBinding binding, TotalParameterState state)
+    {
+        return state switch
+        {
+            TotalParameterState.Entry => binding.Entry,
+            TotalParameterState.PreState => binding.PreState,
+            _ => binding.Current
+        };
+    }
+
+    // Declared storage type of a local or parameter capture symbol. Symbols
+    // of any other kind fail the parameter cast, as at the former call sites.
+    private static ITypeSymbol StorageType(ISymbol symbol)
+    { return symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type; }
+
+    private TotalInputBinding FreshInputBinding(int ordinal, IrTypeId type)
+    {
+        return new(Factory.CreateVariable(EntryName(ordinal), type),
+            Factory.CreateVariable(CurrentName(ordinal), type),
+            Factory.CreateVariable(OldName(ordinal), type));
+    }
+
+    private TotalParameterBinding FreshParameterBinding(IParameterSymbol parameter, int ordinal, IrTypeId type)
+    {
+        return new(parameter, Factory.CreateVariable(EntryName(ordinal), type),
+            Factory.CreateVariable(CurrentName(ordinal), type),
+            Factory.CreateVariable(OldName(ordinal), type));
+    }
+
     internal IrVarId Variable(ISymbol symbol, TotalParameterState state = TotalParameterState.Current)
     {
         if (CaptureOwner is { } owner &&
@@ -894,14 +915,9 @@ internal sealed partial class TotalLoweringContext
         if (symbol is IParameterSymbol parameter)
         {
             var binding = Parameters.Single(item => SymbolEqualityComparer.Default.Equals(item.Parameter, parameter));
-            return state switch
-            {
-                TotalParameterState.Entry => binding.Entry,
-                TotalParameterState.PreState => binding.PreState,
-                _ => binding.Current
-            };
+            return InputVariable(binding.Input, state);
         }
-        if (_locals == null || !_locals.TryGetValue(symbol, out var variable))
+        if (!TryGetStoredValue(_locals, symbol, out var variable))
         {
             var local = symbol as ILocalSymbol ?? throw new ArgumentException("Variable symbol must be a parameter or local.", nameof(symbol));
             var type = Type(TryGetStoredValue(_arrayReceivers, local, out var array) ? array : local.Type);
@@ -992,7 +1008,7 @@ internal sealed partial class TotalLoweringContext
         foreach (var operation in flow)
         {
             if (operation is not IFlowCaptureReferenceOperation reference ||
-                !definitions.TryGetValue(reference.Id, out var definition) || definition == null)
+                !TryGetStoredValue(definitions, reference.Id, out var definition) || definition == null)
             { continue; }
             if (reference.Parent is IRangeOperation { Parent: IImplicitIndexerReferenceOperation { Instance.Type.SpecialType: SpecialType.System_String } } range &&
                 (range.LeftOperand == reference || range.RightOperand == reference) &&
@@ -1204,10 +1220,7 @@ internal sealed partial class TotalLoweringContext
             _exactSpecificationGraph = graph;
             _exactSpecificationCompilation = compilation;
         }
-        if (_exactSpecificationContinuations != null)
-        { return _exactSpecificationContinuations.TryGetValue(source, out continuation); }
-        continuation = default;
-        return false;
+        return TryGetStoredValue(_exactSpecificationContinuations, source, out continuation);
     }
 
     internal void CacheExactSpecificationContinuation(ControlFlowGraph graph, Compilation? compilation,
@@ -1257,7 +1270,7 @@ internal sealed partial class TotalLoweringContext
         if (_assumptions is { Count: > 0 })
         {
             var syntax = (operation is IExpressionStatementOperation statement ? statement.Operation : operation).Syntax;
-            if (_assumptions.TryGetValue((syntax.SyntaxTree, syntax.SpanStart, syntax.Span.Length), out var assumption))
+            if (TryGetStoredValue(_assumptions, (syntax.SyntaxTree, syntax.SpanStart, syntax.Span.Length), out var assumption))
             {
                 condition = assumption.Condition;
                 site = assumption.Site;
@@ -1278,7 +1291,7 @@ internal sealed partial class TotalLoweringContext
     internal bool IsExcludedSpecificationSyntax(SyntaxNode syntax)
     {
         syntax = RepositoryParameterGuard.NotNull(syntax, nameof(syntax));
-        return _specificationCalls != null && _specificationCalls.Contains((syntax.SyntaxTree, syntax.SpanStart, syntax.Span.Length));
+        return Contains(_specificationCalls, (syntax.SyntaxTree, syntax.SpanStart, syntax.Span.Length));
     }
     internal bool IsSpecificationOperation(IOperation operation)
     {
