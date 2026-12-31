@@ -63,7 +63,7 @@ internal static partial class CompilerForkJoinProjectionCodec
         if (encoded.ValueKind == JsonValueKind.Null)
         {
             var reason = Text(unknown);
-            Require(IsBoundedText(reason, 512) && !reason.Any(char.IsControl), "Runtime premise Unknown is invalid.");
+            Require(IsBoundedTextWithoutControl(reason, 512), "Runtime premise Unknown is invalid.");
             return new(null, reason);
         }
         Properties(encoded, ["root", "module", "compiler", "framework", "profile", "deployment", "evidence", "quantities"]);

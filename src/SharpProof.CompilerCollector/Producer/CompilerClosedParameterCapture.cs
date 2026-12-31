@@ -116,7 +116,7 @@ internal static class CompilerClosedParameterCapture
                     MetadataTokens.GetToken(parameterHandle), MetadataTokens.GetToken(attributeHandle),
                     MetadataTokens.GetToken(attribute.Constructor), CompilerIdentityBridge.CreateSymbolDisplay(expected),
                     CompilerIdentityBridge.CreateSymbolDisplay(expectedConstructor),
-                    inRange ? "InRange" : typeName == "PositiveAttribute" ? "Positive" : "NonNull",
+                    inRange ? CompilerMetadataClauseOrigin.InRangeKind : typeName == "PositiveAttribute" ? CompilerMetadataClauseOrigin.PositiveKind : CompilerMetadataClauseOrigin.NonNullKind,
                     ImmutableArray.CreateRange(reader.GetBlobBytes(constructorSignature)),
                     ImmutableArray.CreateRange(reader.GetBlobBytes(attribute.Value)), minimum, maximum));
             }

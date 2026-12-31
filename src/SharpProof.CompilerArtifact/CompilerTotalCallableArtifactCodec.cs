@@ -589,8 +589,8 @@ internal static class CompilerTotalCallableArtifactCodec
             origin.ParameterOrdinal is < 0 or >= 128 || origin.ParameterSequence != origin.ParameterOrdinal + 1 ||
             origin.ConstructorSignature.IsDefault || origin.ValueBlob.IsDefault)
         { return false; }
-        var range = origin.Kind == "InRange";
-        if (origin.Kind is not ("Positive" or "NonNull" or "InRange") ||
+        var range = origin.Kind == CompilerMetadataClauseOrigin.InRangeKind;
+        if (origin.Kind is not (CompilerMetadataClauseOrigin.PositiveKind or CompilerMetadataClauseOrigin.NonNullKind or CompilerMetadataClauseOrigin.InRangeKind) ||
             !origin.ConstructorSignature.SequenceEqual(range ? ImmutableArray.Create<byte>(0x20, 2, 1, 0x0a, 0x0a) : ImmutableArray.Create<byte>(0x20, 0, 1)) ||
             origin.ValueBlob.Length != (range ? 20 : 4) || origin.ValueBlob[0] != 1 || origin.ValueBlob[1] != 0 ||
             origin.ValueBlob[origin.ValueBlob.Length - 2] != 0 || origin.ValueBlob[origin.ValueBlob.Length - 1] != 0)

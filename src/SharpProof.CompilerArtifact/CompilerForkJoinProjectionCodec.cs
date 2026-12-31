@@ -15,6 +15,11 @@ internal static partial class CompilerForkJoinProjectionCodec
         return value != null && !string.IsNullOrWhiteSpace(value) && value.Length <= maximumLength;
     }
 
+    internal static bool IsBoundedTextWithoutControl(string value, int maximumLength)
+    {
+        return IsBoundedText(value, maximumLength) && !value.Any(char.IsControl);
+    }
+
     internal static byte[] Encode(CompilerForkJoinProjection projection, CompilerTotalEntryPreparation root, CancellationToken cancellation)
     {
         projection = ArgumentNullGuard.NotNull(projection, nameof(projection));

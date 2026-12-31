@@ -183,6 +183,10 @@ internal sealed record CompilerMetadataClauseOrigin(string AssemblyIdentity, str
     string ConstructorIdentity, string Kind, long Minimum, long Maximum,
     ImmutableArray<byte> ConstructorSignature, ImmutableArray<byte> ValueBlob)
 {
+    internal const string NonNullKind = "NonNull";
+    internal const string PositiveKind = "Positive";
+    internal const string InRangeKind = "InRange";
+
     public string AssemblyIdentity { get; init; } = AssemblyIdentity ?? throw new ArgumentNullException(nameof(AssemblyIdentity));
     public string ImageSha256 { get; init; } = ImageSha256 ?? throw new ArgumentNullException(nameof(ImageSha256));
     public string ModuleName { get; init; } = ModuleName ?? throw new ArgumentNullException(nameof(ModuleName));
@@ -201,7 +205,7 @@ internal sealed record CompilerMetadataClauseOrigin(string AssemblyIdentity, str
             Assembly = AssemblyIdentity,
             Member = WorkerCallPreconditionTarget.StableCallee(calleeIdentity),
             Parameter = ParameterOrdinal,
-            Attribute = Kind == "InRange" ? FormattableString.Invariant($"InRange({Minimum}, {Maximum})") : Kind
+            Attribute = Kind == InRangeKind ? FormattableString.Invariant($"InRange({Minimum}, {Maximum})") : Kind
         };
     }
 }
