@@ -471,12 +471,17 @@ internal static partial class AnonymousFunctionCreation
                 writes = true;
                 if (!WithinAnonymousFunction(operation, body))
                 { return counters?.Contains(variable) != true || !IsAtomicCounterUpdate(operation, compilation); }
-                if (IsScalarLambdaWrite(operation, variable, body))
-                { return false; }
-                if (IsForgettableReferenceLambdaWrite(operation, variable, body, compilation, captured))
-                { (directReferences ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(variable); }
-                else
-                { (unread ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(variable); }
+                switch (ClassifyLambdaCaptureWrite(operation, variable, body, compilation, captured))
+                {
+                    case LambdaCaptureWriteVerdict.Scalar:
+                        break;
+                    case LambdaCaptureWriteVerdict.Forgettable:
+                        (directReferences ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(variable);
+                        break;
+                    default:
+                        (unread ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(variable);
+                        break;
+                }
                 return false;
             }))
             { return null; }
