@@ -551,29 +551,15 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         // that entry input: its Nullable<T>.HasValue/Value accesses guard
         // and cover exactly like the parameter's own. Any second assignment
         // disqualifies it.
-        var nullableLocalInputs = new Dictionary<ILocalSymbol, IParameterSymbol>(
-            SymbolEqualityComparer.Default as IEqualityComparer<ILocalSymbol>);
-        var localAssignments = new Dictionary<ILocalSymbol, ISimpleAssignmentOperation>(
-            SymbolEqualityComparer.Default as IEqualityComparer<ILocalSymbol>);
-        var reassignedLocals = new HashSet<ILocalSymbol>(
-            SymbolEqualityComparer.Default as IEqualityComparer<ILocalSymbol>);
-        foreach (var assignment in graph.Blocks.SelectMany(static block => block.Operations)
-            .SelectMany(static operation => operation.DescendantsAndSelf().OfType<ISimpleAssignmentOperation>()))
-        {
-            if (assignment is { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } target })
-            {
-                if (localAssignments.ContainsKey(target.Local))
-                { reassignedLocals.Add(target.Local); }
-                else
-                { localAssignments[target.Local] = assignment; }
-            }
-        }
-        foreach (var pair in localAssignments)
-        {
-            if (!reassignedLocals.Contains(pair.Key) &&
-                pair.Value.Value is IParameterReferenceOperation { Parameter.RefKind: RefKind.None } copied)
-            { nullableLocalInputs[pair.Key] = copied.Parameter; }
-        }
+        var localComparer = (IEqualityComparer<ILocalSymbol>)SymbolEqualityComparer.Default;
+        var nullableLocalInputs = graph.Blocks.SelectMany(static block => block.Operations)
+            .SelectMany(static operation => operation.DescendantsAndSelf().OfType<ISimpleAssignmentOperation>())
+            .Where(static assignment => assignment is { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } })
+            .GroupBy(static assignment => ((ILocalReferenceOperation)assignment.Target).Local, localComparer)
+            .Where(static stores => stores.Count() == 1 &&
+                stores.First().Value is IParameterReferenceOperation { Parameter.RefKind: RefKind.None })
+            .ToDictionary(static stores => stores.Key,
+                static stores => ((IParameterReferenceOperation)stores.First().Value).Parameter, localComparer);
 
         // Transparent wrappers keep the identity of the parameter or its copy.
         IParameterSymbol? NullableInputOf(IOperation instance) => UnwrapEntryTransparentWrappers(instance) switch
