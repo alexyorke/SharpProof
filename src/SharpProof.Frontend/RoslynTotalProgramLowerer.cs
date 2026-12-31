@@ -1110,6 +1110,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         {
             IConditionalOperation conditional => conditional.Condition,
             ICoalesceOperation coalesce => coalesce.Value,
+            // A coalesce assignment evaluates its target on every path
+            // (the null test); the assigned value runs only when the
+            // target is null, so only the target is guaranteed, like the
+            // left operand of a coalesce expression above.
+            ICoalesceAssignmentOperation coalesceAssign => coalesceAssign.Target,
             _ => null
         };
 
