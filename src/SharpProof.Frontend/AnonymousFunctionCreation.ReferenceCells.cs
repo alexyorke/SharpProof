@@ -79,7 +79,9 @@ internal static partial class AnonymousFunctionCreation
             var use = operation.Type is { } type && IsForgettableStruct(type) ? StructStorageUse(operation) : operation;
             if ((use.Parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } ||
                 use.Syntax.Parent is ArgumentSyntax { RefKindKeyword.RawKind: not 0 }) &&
-                (use != operation || !IsDirectCallbackRefCall(use, root, references, compilation, ref remaining)))
+                (use != operation || !IsDirectRefHelperCall(use, root, compilation,
+                    (cell, type) => references.Contains(cell) || CSharpOperationSemantics.IsScalar(type),
+                    () => --remaining >= 0)))
             { return null; }
         }
         return references;
@@ -110,32 +112,6 @@ internal static partial class AnonymousFunctionCreation
         }
         call = null!;
         return false;
-    }
-
-    // A synchronous source helper can update the closure cells by ref/out. The
-    // callback boundary invalidates each cell on both normal and fault paths.
-    // Only admit distinct, directly named cells with no escaping references.
-    private static bool IsDirectCallbackRefCall(IOperation use, IOperation body, HashSet<ISymbol> references,
-        Compilation compilation, ref int remaining)
-    {
-        if (!IsDirectRefHelperInvocation(use, body, compilation, out var call))
-        { return false; }
-
-        var cells = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-        foreach (var input in call.Arguments)
-        {
-            if (--remaining < 0)
-            { return false; }
-            if (input.Parameter?.RefKind == RefKind.None)
-            { continue; }
-            if (input.Parameter?.RefKind is not (RefKind.Ref or RefKind.Out) ||
-                input.Value is not (ILocalReferenceOperation { Local.RefKind: RefKind.None } or
-                    IParameterReferenceOperation { Parameter.RefKind: RefKind.None }) ||
-                ReferencedStorage(input.Value) is not { } cell || !cells.Add(cell) ||
-                !references.Contains(cell) && !CSharpOperationSemantics.IsScalar(input.Value.Type))
-            { return false; }
-        }
-        return true;
     }
 
     private static bool IsForgettableCell(ITypeSymbol type, ISymbol symbol, IMethodSymbol owner, SemanticModel model,
