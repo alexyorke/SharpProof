@@ -281,11 +281,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 return SymbolEqualityComparer.Default.Equals(current.Type, type) &&
                     (current.Property.ReturnsByRef || local.RefKind == RefKind.RefReadOnly);
 
-            case IInvocationOperation call when IsOpaqueRefReturnMethod(call.TargetMethod, type):
+            case IInvocationOperation call when IsRefReturnMethod(call.TargetMethod, type):
                 return true;
 
             case IPropertyReferenceOperation prop when prop.Property.GetMethod is { } getter &&
-                IsOpaqueRefReturnMethod(getter, type):
+                IsRefReturnMethod(getter, type):
                 return true;
 
             case ILocalReferenceOperation { Local: { RefKind: RefKind.None, IsConst: false, IsFixed: false, IsForEach: false, IsUsing: false } targetLocal }:
@@ -321,15 +321,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 CSharpOperationSemantics.IsBoundFrameworkType(property.Property.ContainingType, "System.ReadOnlySpan`1", compilation));
     }
 
-    private static bool IsOpaqueRefReturnMethod(IMethodSymbol method, ITypeSymbol expectedType)
+    private static bool IsRefReturnMethod(IMethodSymbol method, ITypeSymbol expectedType)
     {
-        if (!method.ReturnsByRef && !method.ReturnsByRefReadonly ||
-            IsSharpProofApi(method.ContainingNamespace) ||
-            !SymbolEqualityComparer.Default.Equals(method.ReturnType, expectedType) ||
-            !CSharpOperationSemantics.IsValueDomainOrDynamic(expectedType))
-        { return false; }
-        var dispatched = method.IsVirtual || method.IsAbstract || method.IsOverride || method.ContainingType.TypeKind == TypeKind.Interface;
-        return method.DeclaringSyntaxReferences.IsEmpty || dispatched;
+        return ReturnsByRefOrReadonly(method) && !IsSharpProofApi(method.ContainingNamespace) &&
+            SymbolEqualityComparer.Default.Equals(method.ReturnType, expectedType) &&
+            CSharpOperationSemantics.IsValueDomainOrDynamic(expectedType);
     }
 
     private static IArrayElementReferenceOperation? StructArrayElement(IFieldReferenceOperation field, bool writable = false)
@@ -592,11 +588,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             case IPropertyReferenceOperation current when IsAdmittedSpanEnumeratorCurrent(current):
                 return LowerSpanEnumeratorCurrent(current, block, depth, retain: true);
 
-            case IInvocationOperation call:
-                return BindOpaqueRefCall(operation, call, call.TargetMethod, call.Instance, call.Arguments, block, depth);
-
-            case IPropertyReferenceOperation prop when prop.Property.GetMethod is { } getter:
-                return BindOpaqueRefCall(operation, prop, getter, prop.Instance, prop.Arguments, block, depth);
+            case IInvocationOperation or IPropertyReferenceOperation:
+                return LowerReferenceAddress(target, block, readOnly: declared.RefKind == RefKind.RefReadOnly, depth + 1);
 
             case ILocalReferenceOperation or IParameterReferenceOperation:
                 return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact);
@@ -606,23 +599,39 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
     }
 
-    private TotalBodyValue BindOpaqueRefCall(IOperation operation, IOperation target,
-        IMethodSymbol method, IOperation? instance, ImmutableArray<IArgumentOperation> arguments, IrBlockId block, int depth)
+    // MemoryMarshal.CreateSpan and Unsafe.AsRef return an argument that they declare scoped,
+    // so only an out parameter can be trusted to end with the call.
+    private static bool MayRetainReference(IParameterSymbol? parameter)
     {
-        ImmutableArray<(int Ordinal, IrVarId? Local)> validated = default;
-        if (method.Parameters.Any(static parameter => parameter.RefKind is RefKind.Ref or RefKind.In or RefKind.RefReadOnlyParameter))
+        return parameter is { RefKind: not RefKind.None } and not { RefKind: RefKind.Out, ScopedKind: ScopedKind.ScopedRef };
+    }
+
+    // A reference can outlive its call in a writable reference result, or in a stack-only value
+    // that the call produces or writes. A later write through that value changes the same storage, so the
+    // slot must be forgotten at every later write. Only whole locals and parameters have such a slot:
+    // opaque writes already invalidate heap places and struct fields.
+    internal void MarkRetainedReferences(IMethodSymbol method, ImmutableArray<IArgumentOperation> arguments, bool referenceResult)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
+        if (!referenceResult && !TotalSourceCallSession.MayBeRefLike(method.ReturnType) &&
+            (method.IsStatic || method.IsReadOnly || !TotalSourceCallSession.MayBeRefLike(method.ContainingType)) &&
+            !method.Parameters.Any(static parameter => parameter.RefKind is RefKind.Ref or RefKind.Out &&
+                TotalSourceCallSession.MayBeRefLike(parameter.Type)))
+        { return; }
+        foreach (var argument in arguments)
         {
-            if (OutArgumentStorage?.Invoke(arguments) is not { } storage)
-            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
-            validated = storage;
+            if (!MayRetainReference(argument.Parameter))
+            { continue; }
+            ISymbol? symbol = UnwrapFrameworkRefArgument(argument.Value) switch
+            {
+                ILocalReferenceOperation local => local.Local,
+                IParameterReferenceOperation owned => owned.Parameter,
+                _ => null
+            };
+            if (symbol != null)
+            { _context.MarkEscapedAddress(symbol); }
         }
-        var called = OpaqueCall(target, method, instance, arguments, block, depth,
-            validatedReferences: validated, allowReferenceReturn: true);
-        if (called == null)
-        { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
-        if (!called.Value.Classification.IsExact)
-        { return Approximate(operation, called.Value.Continuation, called.Value.Classification.Abstention); }
-        return new(_factory.Boolean(false), called.Value.Continuation, FrontendSubsetClassification.Exact);
     }
 
     private TotalBodyValue LowerRefLocalUse(IOperation operation, IOperation target, bool isRead, IrBlockId block, int depth)

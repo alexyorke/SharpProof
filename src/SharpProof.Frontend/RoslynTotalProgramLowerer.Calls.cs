@@ -112,8 +112,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (!_expressions.AllowOpaqueCalls || _calls == null || !method.DeclaringSyntaxReferences.IsEmpty ||
             method.MethodKind != MethodKind.Ordinary ||
             !allowReferenceReturn && (method.ReturnsByRef || method.ReturnsByRefReadonly) ||
-            method.IsVararg || TotalSourceCallSession.MayBeRefLike(method.ReturnType) || !ReferencesEndWithCall(method) ||
-            !method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
+            method.IsVararg || !method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
             (invocation.Instance == null) != method.IsStatic)
         { return null; }
 
@@ -144,17 +143,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             method.Parameters.All(parameter => TotalSourceCallSession.IsCoveredReferenceKind(parameter.RefKind, references != null, readOnly != null))
             ? _expressions.LowerDispatchedReferenceCall(invocation,
                 CombineExposedOutputs(references, readOnly, mutatedReceiver, mutatedStorage), block, depth, allowReferenceReturn) : null;
-    }
-
-    // A managed reference cannot be stored in the heap. An unscoped one can outlive the call only through
-    // a reference result, or through another stack-only value that the callee can write.
-    private static bool ReferencesEndWithCall(IMethodSymbol method)
-    {
-        var escapes = method.ReturnsByRef || method.ReturnsByRefReadonly ||
-            !method.IsStatic && !method.IsReadOnly && TotalSourceCallSession.MayBeRefLike(method.ContainingType);
-        return method.Parameters.All(source => source.RefKind == RefKind.None || source.ScopedKind == ScopedKind.ScopedRef ||
-            !escapes && !method.Parameters.Any(sink => !ReferenceEquals(sink, source) &&
-                sink.RefKind is RefKind.Ref or RefKind.Out && TotalSourceCallSession.MayBeRefLike(sink.Type)));
     }
 
     internal static bool KeepsConstructedReceiver(IOperation body, Compilation? compilation, int depth, CancellationToken cancellationToken)
@@ -536,7 +524,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             List<IrVarId>? mutatedStorage = null;
             var outputs = ReferenceArguments(creation.Arguments, [], ref mutatedStorage, out _);
             var inputs = ReadOnlyArguments(creation.Arguments, outputs, [], ref mutatedStorage, out _);
-            if (hasOutputs && (outputs == null || type.TypeKind != TypeKind.Class || !ReferencesEndWithCall(constructor) ||
+            if (hasOutputs && (outputs == null || type.TypeKind != TypeKind.Class ||
                     HasCapturedReferenceArgument(creation.Arguments, creation)) ||
                 hasReadOnly && inputs == null)
             { return null; }
@@ -549,6 +537,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (_calls.TryTakeUnknownInitializer(type) == null && _calls.TryTakeLeadingInitializer(type) == null)
             { return null; }
         }
+        _expressions.MarkRetainedReferences(constructor, creation.Arguments, referenceResult: false);
         var created = _expressions.LowerOpaqueConstruction(creation, block, depth, allowSource: true, references: references,
             ignoreInitializer: hasObjectInitializer);
         if (created is not { Classification.IsExact: true } constructed || !hasObjectInitializer)
@@ -1887,6 +1876,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         if ((opaqueReferences || opaqueReadOnly) && !callee.SourceCallPreconditions.IsEmpty)
         { return null; }
         callee.CopiesReceiver = copiesReceiver;
+        // The callee marks only its own parameter slots, so a reference that it forwards must be marked here too.
+        _expressions.MarkRetainedReferences(method, callArguments, referenceResult: projectReferenceReturn && method.ReturnsByRef);
         var site = _context.Site(invocation);
         var callerRegion = _regionGraph == null ? null : _regionSource.EnclosingRegion;
         var callerFilter = callerRegion == null ? null : EnclosingRegionFilter(callerRegion);

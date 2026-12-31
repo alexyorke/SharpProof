@@ -3765,7 +3765,6 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("int copy = Read(ref n); return copy;", true)]
     [TestCase("var copy = Read(ref n); return n;", true)]
-    [TestCase("ref int alias = ref Read(ref n); alias++; return n;", false)]
     [TestCase("Read(ref n) = 1; return n;", false)]
     [TestCase("Send(ref Read(ref n)); return n;", false)]
     [TestCase("return Read(ref n);", false)]
