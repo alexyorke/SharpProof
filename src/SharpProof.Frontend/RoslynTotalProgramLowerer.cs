@@ -675,8 +675,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                         } covering && SymbolEqualityComparer.Default.Equals(covering.TargetMethod.ContainingType, owner) &&
                         _emission?.IsElided(covering) == false &&
                         _calls?.MayRunLeadingCallInitializer(owner) == true &&
-                        covering.Arguments.All(static argument => argument.Parameter?.RefKind == RefKind.None &&
-                            argument.InConversion.IsIdentity))
+                        covering.Arguments.All(static argument => IsIdentityByValueArgument(argument)))
                     { continue; }
                     return false;
                 }
