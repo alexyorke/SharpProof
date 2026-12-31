@@ -127,7 +127,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     // This runs on the entry path, outside protected regions and inlined callees.
     private IOperation? LeadingOperation(ControlFlowGraph graph)
     {
-        if (_calls?.UnknownInitializerCalls != true || !IsRootBody() ||
+        // Anonymous-function roots cannot take unknown initializers through the
+        // session flag, but their leading operation still identifies the first
+        // access for the anonymous-call initializer allowance.
+        if ((_calls?.UnknownInitializerCalls != true &&
+                _context.Target.MethodKind != MethodKind.AnonymousFunction) || !IsRootBody() ||
             CSharpOperationSemantics.HasSynchronizedEntry(_context.Target) ||
             _context.Target.MethodKind == MethodKind.StaticConstructor ||
             _context.Target.MethodKind == MethodKind.Constructor &&
