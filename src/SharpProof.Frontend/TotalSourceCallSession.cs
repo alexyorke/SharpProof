@@ -1642,7 +1642,11 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     // the chain is static-free (no this-chaining, no base-call arguments).
     // The first level uses the given constructor when supplied (explicit
     // top-level admission) and otherwise its implicit parameterless one.
-    // Metadata or record levels keep the refusal conservative.
+    // Record levels keep the refusal conservative. A single terminal
+    // metadata level is admitted: source levels (and the allocation itself)
+    // never trigger the derived beforefieldinit initializer, while the
+    // metadata parameterless base constructor stays an opaque call whose
+    // own initializer effects that call models.
     private bool HasStaticFreeBaseChain(INamedTypeSymbol type, IMethodSymbol? firstConstructor)
     {
         if (type.SpecialType == SpecialType.System_Object || type.BaseType is { SpecialType: SpecialType.System_Object })
@@ -1650,9 +1654,17 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var first = true;
         for (var level = type; level != null && level.SpecialType != SpecialType.System_Object; level = level.BaseType)
         {
-            if (!Spend() || level.TypeKind != TypeKind.Class || level.IsRecord ||
-                !SymbolEqualityComparer.Default.Equals(level.OriginalDefinition.ContainingAssembly, _compilation.Assembly) ||
-                !HasNoExplicitStaticConstructor(level) || !HasSafeInstanceInitializersForConstruction(level))
+            if (!Spend() || level.TypeKind != TypeKind.Class || level.IsRecord)
+            { return false; }
+            if (!SymbolEqualityComparer.Default.Equals(level.OriginalDefinition.ContainingAssembly, _compilation.Assembly))
+            {
+                if (first || level.DeclaringSyntaxReferences.Length != 0)
+                { return false; }
+                return level.InstanceConstructors.Count(static constructor => constructor.Parameters.IsEmpty) == 1 &&
+                    level.InstanceConstructors.FirstOrDefault(static constructor => constructor.Parameters.IsEmpty)
+                        is { DeclaredAccessibility: not Accessibility.Private };
+            }
+            if (!HasNoExplicitStaticConstructor(level) || !HasSafeInstanceInitializersForConstruction(level))
             { return false; }
             var levelConstructor = first && firstConstructor != null ? firstConstructor :
                 level.InstanceConstructors.FirstOrDefault(static constructor => constructor.Parameters.IsEmpty);
