@@ -317,8 +317,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             // user base call. The parameterless object constructor is inert.
             if (_context.IsSpecificationOperation(expression) ||
                 _context.Target.MethodKind == MethodKind.Constructor && CSharpOperationSemantics.IsObjectConstructorCall(expression) ||
-                skipEntryGuards && (IsEntryStringCapture(operation) || IsEntrySelectorCapture(operation) ||
-                    operation is IFlowCaptureOperation { Value: var entryCapture } && IsEntryInput(entryCapture) ||
+                skipEntryGuards && (IsEntryCapture(operation, static value => IsEntryStringRead(value)) || IsEntryCapture(operation, static value => IsEntrySelectorRead(value)) ||
+                    IsEntryCapture(operation, static value => IsEntryInput(value)) ||
                     operation is IExpressionStatementOperation { Operation: IInvocationOperation guard } && IsEntryNullGuard(guard)) ||
                 expression is ISimpleAssignmentOperation { IsRef: false } assignment && IsEntryStore(assignment, skipEntryGuards))
             { continue; }
@@ -502,8 +502,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             { captureValues[captured.Id] = captured.Value; }
         }
 
-        if (!entryOnlyFallthrough && capturedEntry == null && !benignStore && !IsGuardOperation(leading!) && !IsEntryStringCapture(leading!) &&
-            !IsEntrySelectorCapture(leading!) && leading is not IInvocationOperation { Parent: IExpressionStatementOperation })
+        if (!entryOnlyFallthrough && capturedEntry == null && !benignStore && !IsGuardOperation(leading!) && !IsEntryCapture(leading!, static value => IsEntryStringRead(value)) &&
+            !IsEntryCapture(leading!, static value => IsEntrySelectorRead(value)) && leading is not IInvocationOperation { Parent: IExpressionStatementOperation })
         { return []; }
 
         var prefix = new HashSet<BasicBlock> { graph.Blocks[0] };
@@ -519,16 +519,32 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             var (operation, isPrefix, candidate) = FirstCandidate(block, leading, capturedFirst: block == first && capturedEntry != null);
             if (isPrefix)
             { ExtendPrefix(block); }
+            else if (operation is IInvocationOperation benignCall && IsBenignGuardedCall(benignCall) && BlockIsBenignCallOnly(block) &&
+                (block != first || block.BranchValue is IBinaryOperation or IUnaryOperation or IIsPatternOperation or IIsNullOperation))
+            {
+                // A branch-local call on an entry-held receiver with only
+                // entry/selector arguments cannot trigger a source type
+                // initializer, so the join after it stays on the guarded path.
+                ExtendPrefix(block);
+                ScanForGuardedRead(block.BranchValue);
+            }
             else if (candidate != null)
             {
                 if (candidate is IFieldReferenceOperation fieldRead &&
                     CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(fieldRead.Field) &&
                     _calls?.CanTakeLeadingInitializer(fieldRead.Field.ContainingType) == true)
-                { guarded.Add(fieldRead); }
+                {
+                    guarded.Add(fieldRead);
+                    if (operation != null && operation == block.BranchValue && IsOtherwiseBenign(operation, fieldRead))
+                    { ExtendPrefix(block); }
+                }
                 else if (candidate is IPropertyReferenceOperation property &&
-                    _calls?.CanTakeLeadingInitializer(property.Property.ContainingType) == true)
+                    _calls?.CanTakeLeadingInitializer(property.Property.ContainingType) == true &&
+                    !IsThreadStaticBacked(property.Property))
                 {
                     guarded.Add(property);
+                    if (operation != null && operation == block.BranchValue && IsOtherwiseBenign(operation, property))
+                    { ExtendPrefix(block); }
                     // A read immediately after entry guards dominates all subsequent
                     // statements. Reads found on individual branches do not.
                     if (property.Property.IsStatic && block == first && operation is ISimpleAssignmentOperation
@@ -574,6 +590,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 // entry inputs (and the captured entry, skipped above) is
                 // still on the guarded prefix.
                 ExtendPrefix(block);
+                ScanForGuardedRead(operation);
             }
         }
         return guarded.ToImmutable();
@@ -640,6 +657,161 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 value = definition;
             }
             return IsEntryInput(value);
+        }
+
+        bool IsThreadStaticBacked(IPropertySymbol property) =>
+            property.ContainingType.GetMembers().OfType<IFieldSymbol>().Any(field =>
+                SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property) &&
+                CSharpOperationSemantics.HasThreadStaticAttribute(field));
+
+        // A value that cannot observe an implicit initializer: an entry
+        // input, a capture of one, or a pure selector read (instance field
+        // or single-field getter) on such a value.
+        bool IsBenignGuardedValue(IOperation value, int depth = 0)
+        {
+            if (depth > 8)
+            { return false; }
+            if (IsEntryInput(value) || ResolvesToEntryInput(value))
+            { return true; }
+            return value switch
+            {
+                IFlowCaptureReferenceOperation captureReference =>
+                    captureValues.TryGetValue(captureReference.Id, out var definition) &&
+                        IsBenignGuardedValue(definition, depth + 1),
+                IParenthesizedOperation parenthesized => IsBenignGuardedValue(parenthesized.Operand, depth + 1),
+                IConversionOperation conversion when conversion.OperatorMethod == null =>
+                    IsBenignGuardedValue(conversion.Operand, depth + 1),
+                IFieldReferenceOperation field when !field.Field.IsVolatile && field.Instance is { } receiver =>
+                    IsBenignGuardedValue(receiver, depth + 1),
+                IPropertyReferenceOperation property when property.Arguments.IsEmpty &&
+                    IsPureSelectorGetter(property.Property) && property.Instance is { } propertyReceiver =>
+                    IsBenignGuardedValue(propertyReceiver, depth + 1),
+                _ => false
+            };
+        }
+
+        bool IsPureSelectorGetter(IPropertySymbol property)
+        {
+            if (property.IsIndexer || property.IsStatic || property.RefKind != RefKind.None ||
+                property.IsVirtual || property.IsOverride || property.IsAbstract ||
+                property.GetMethod is not { } getter || CSharpOperationSemantics.HasSynchronizedEntry(getter) ||
+                getter.DeclaringSyntaxReferences.Length != 1)
+            { return false; }
+            if (CSharpOperationSemantics.HasPureBackingField(property))
+            { return true; }
+            var name = CSharpOperationSemantics.ReturnedExpression(
+                getter.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken)) switch
+            {
+                Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+                Microsoft.CodeAnalysis.CSharp.Syntax.MemberAccessExpressionSyntax
+                {
+                    Expression: Microsoft.CodeAnalysis.CSharp.Syntax.ThisExpressionSyntax,
+                    Name: Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax member
+                } => member.Identifier.ValueText,
+                _ => null
+            };
+            return name != null &&
+                property.ContainingType.GetMembers(name).OfType<IFieldSymbol>().SingleOrDefault() is
+                    { IsStatic: false, IsVolatile: false } field &&
+                SymbolEqualityComparer.Default.Equals(field.Type, property.Type);
+        }
+
+        // A metadata call on an entry-held receiver with only benign values:
+        // it cannot trigger a source type initializer, so a branch containing
+        // only such a call stays on the guarded path to its join.
+        bool IsBenignGuardedCall(IInvocationOperation call)
+        {
+            var method = call.TargetMethod;
+            return !method.IsAsync && method.RefKind == RefKind.None && method.MethodKind == MethodKind.Ordinary &&
+                !CSharpOperationSemantics.HasSynchronizedEntry(method) &&
+                _context.Compilation is { } compilation &&
+                !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, compilation.Assembly) &&
+                (call.Instance == null || IsBenignGuardedValue(call.Instance)) &&
+                call.Arguments.All(argument => argument.Parameter is { RefKind: RefKind.None } &&
+                    argument.InConversion.IsIdentity && IsBenignGuardedValue(argument.Value));
+        }
+
+        bool BlockIsBenignCallOnly(BasicBlock block)
+        {
+            var calls = 0;
+            foreach (var blockOperation in block.Operations)
+            {
+                var expression = blockOperation is IExpressionStatementOperation statement ? statement.Operation : blockOperation;
+                if (expression is IInvocationOperation call && IsBenignGuardedCall(call))
+                {
+                    if (++calls > 1) { return false; }
+                    continue;
+                }
+                if (_context.IsSpecificationOperation(expression) ||
+                    IsEntryCapture(blockOperation, static value => IsEntryStringRead(value)) ||
+                    expression is ISimpleAssignmentOperation { IsRef: false } assignment && IsEntryStore(assignment, guarded: true) ||
+                    blockOperation is IFlowCaptureOperation { Value: var capturedValue } && IsBenignGuardedValue(capturedValue) ||
+                    blockOperation is IExpressionStatementOperation { Operation: IInvocationOperation guard } && IsEntryNullGuard(guard))
+                { continue; }
+                return false;
+            }
+            return calls == 1 && (block.BranchValue == null || IsBenignGuardedValue(block.BranchValue) ||
+                FirstBenignStaticRead(block.BranchValue, 0) != null);
+        }
+
+        void ScanForGuardedRead(IOperation? root)
+        {
+            if (root == null || FirstBenignStaticRead(root, 0) is not IMemberReferenceOperation read)
+            { return; }
+            if (read is IFieldReferenceOperation { Field: var field } &&
+                    CSharpOperationSemantics.HasThreadStaticAttribute(field) ||
+                read is IPropertyReferenceOperation propertyRead &&
+                    IsThreadStaticBacked(propertyRead.Property))
+            { return; }
+            if (_calls?.CanTakeLeadingInitializer(read.Member.ContainingType) == true)
+            { guarded.Add(read); }
+        }
+
+        // The first static read in evaluation order that is preceded only by
+        // benign values inside structural operations (a selector comparison
+        // against a static property, for example).
+        IOperation? FirstBenignStaticRead(IOperation value, int depth)
+        {
+            if (depth > 16 || IsBenignGuardedValue(value))
+            { return null; }
+            if (value is IMemberReferenceOperation { Member.IsStatic: true } staticRead)
+            { return staticRead; }
+            if (value is IBinaryOperation or IUnaryOperation or IConversionOperation or
+                IParenthesizedOperation or IIsPatternOperation or IIsNullOperation)
+            {
+                foreach (var child in value.ChildOperations)
+                {
+                    if (FirstBenignStaticRead(child, depth + 1) is { } found)
+                    { return found; }
+                    if (!IsBenignGuardedValue(child) &&
+                        child is not (IBinaryOperation or IUnaryOperation or IConversionOperation or
+                            IParenthesizedOperation or IIsPatternOperation or IIsNullOperation or
+                            IPatternOperation or ILiteralOperation))
+                    { return null; }
+                }
+            }
+            return null;
+        }
+
+        // Exactly the candidate read plus benign values: a dispatch block
+        // whose condition is otherwise benign stays on the guarded path to
+        // its successors.
+        bool IsOtherwiseBenign(IOperation value, IOperation candidate, int depth = 0)
+        {
+            if (depth > 16)
+            { return false; }
+            if (ReferenceEquals(value, candidate) || IsBenignGuardedValue(value))
+            { return true; }
+            if (value is IMemberReferenceOperation { Member.IsStatic: true } ||
+                value is not (IBinaryOperation or IUnaryOperation or IConversionOperation or
+                    IParenthesizedOperation or IIsPatternOperation or IIsNullOperation))
+            { return false; }
+            foreach (var child in value.ChildOperations)
+            {
+                if (!IsOtherwiseBenign(child, candidate, depth + 1))
+                { return false; }
+            }
+            return true;
         }
 
         // Every path from the entry split must reach a static call to the
@@ -764,9 +936,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
     // A string's length and characters are immutable. Keep the original
     // null and bounds checks, but allow successful reads to select an arm.
-    private static bool IsEntryStringCapture(IOperation operation)
+    private static bool IsEntryCapture(IOperation operation, Func<IOperation, bool> read)
     {
-        return operation is IFlowCaptureOperation capture && IsEntryStringRead(capture.Value);
+        return operation is IFlowCaptureOperation capture && read(capture.Value);
     }
 
     private static bool IsEntryStringRead(IOperation operation)
@@ -780,11 +952,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 } ||
                 CSharpOperationSemantics.IsStringCharsIndexer(property.Property) &&
                     property.Arguments.Length == 1 && IsEntryInput(property.Arguments[0].Value));
-    }
-
-    private static bool IsEntrySelectorCapture(IOperation operation)
-    {
-        return operation is IFlowCaptureOperation capture && IsEntrySelectorRead(capture.Value);
     }
 
     // A by-value receiver held at entry is a copy a beforefieldinit initializer
@@ -813,8 +980,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     property.Property.Name is "Length" or "LongLength" ||
                 receiver.Type is { IsValueType: true } && IsEntryHeldValue(receiver, depth) &&
                     (IsNullableSelectorProperty(property.Property) ||
-                        CSharpOperationSemantics.GetterField(property.Property) != null ||
-                        CSharpOperationSemantics.UnmodeledStructAutoPropertyField(property.Property) != null ||
+                        CSharpOperationSemantics.HasPureBackingField(property.Property) ||
                         IsSingleMemberReturnProperty(property.Property)),
             _ => false
         };
@@ -861,8 +1027,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 case IPropertySymbol inner
                     when !inner.IsStatic && !SymbolEqualityComparer.Default.Equals(inner, property) &&
                         SymbolEqualityComparer.Default.Equals(inner.Type, property.Type) &&
-                        (CSharpOperationSemantics.GetterField(inner) != null ||
-                            CSharpOperationSemantics.UnmodeledStructAutoPropertyField(inner) != null ||
+                        (CSharpOperationSemantics.HasPureBackingField(inner) ||
                             IsSingleMemberReturnProperty(inner, depth + 1)):
                     return true;
             }
