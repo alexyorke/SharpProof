@@ -705,6 +705,7 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
     [TestCase(
         "static readonly System.Net.Mime.ContentType Ct = new(\"not a media type\"); static readonly int Done = 1;"
     )]
+    [TestCase("static readonly System.Threading.AsyncLocal<System.Uri> Current = new(); static readonly int Done = 1;")]
     public void TheEvaluatorGivesUpOnDeclarations(string members)
     {
         Assert.That(Finishes(members), Is.False);
