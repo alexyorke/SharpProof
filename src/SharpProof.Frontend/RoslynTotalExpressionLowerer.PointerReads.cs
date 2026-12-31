@@ -23,7 +23,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { return null; }
             if (UnwrapFixedBufferField(children[0]) is { } fixedBuffer)
             { return LowerFixedBufferRead(operation, fixedBuffer, children[1], block, depth); }
-            if (children[0].Type is IPointerTypeSymbol)
+            if (CSharpOperationSemantics.IsDataPointerType(children[0].Type))
             { return LowerGeneralPointerElementRead(operation, children[0], children[1], block, depth); }
             return null;
         }
@@ -32,7 +32,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             IsPointerMemberAccessReceiver(operation))
         {
             var children = operation.ChildOperations.ToArray();
-            if (children.Length != 1 || children[0].Type is not IPointerTypeSymbol)
+            if (children.Length != 1 || !CSharpOperationSemantics.IsDataPointerType(children[0].Type))
             { return null; }
             if (LowerPointerExpression(children[0], block, depth + 1) is not { } lowered)
             { return null; }
@@ -181,7 +181,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             case IConversionOperation { OperatorMethod: null } conversion:
                 if (conversion.Operand is ILiteralOperation { ConstantValue: { HasValue: true, Value: null } } or IDefaultValueOperation)
                 { return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact); }
-                if (conversion.Operand.Type is IPointerTypeSymbol)
+                if (CSharpOperationSemantics.IsDataPointerType(conversion.Operand.Type))
                 { return LowerPointerExpression(conversion.Operand, block, depth + 1); }
                 if (!CSharpOperationSemantics.IsValueDomain(conversion.Operand.Type))
                 { return null; }
@@ -199,8 +199,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 }
             case IBinaryOperation { OperatorMethod: null, OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } binary:
                 {
-                    var leftIsPointer = binary.LeftOperand.Type is IPointerTypeSymbol;
-                    var rightIsPointer = binary.RightOperand.Type is IPointerTypeSymbol;
+                    var leftIsPointer = CSharpOperationSemantics.IsDataPointerType(binary.LeftOperand.Type);
+                    var rightIsPointer = CSharpOperationSemantics.IsDataPointerType(binary.RightOperand.Type);
                     if (leftIsPointer == rightIsPointer)
                     { return null; }
                     var left = leftIsPointer
