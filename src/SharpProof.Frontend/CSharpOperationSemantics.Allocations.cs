@@ -926,7 +926,8 @@ internal static partial class CSharpOperationSemantics
             !IsDispatched(target.Method) &&
             (target is { Instance: null, Method: { IsStatic: true } } &&
                 IsUnboundMethodGroup(creation, target.Method) ||
-                target is { Instance.Type.IsReferenceType: true } &&
+                target is { Instance: { Type: { } receiverType } } &&
+                IsMethodGroupReceiverKind(receiverType) &&
                 IsOrdinaryInstanceMethod(target.Method));
     }
 
@@ -993,11 +994,12 @@ internal static partial class CSharpOperationSemantics
         return IsNamedDelegateType(creation.Type) &&
             creation.Target is IMethodReferenceOperation
             {
-                Instance: { Type: { IsReferenceType: true } receiverType } receiver,
+                Instance: { Type: { } receiverType } receiver,
                 Method: { } method
             } &&
             !method.IsStatic &&
-            (method.MethodKind == MethodKind.DelegateInvoke && receiverType.TypeKind == TypeKind.Delegate ||
+            IsMethodGroupReceiverKind(receiverType) &&
+            (method.MethodKind == MethodKind.DelegateInvoke && IsNamedDelegateType(receiverType) ||
                 IsOrdinaryInstanceMethod(method) && !IsDispatched(method) &&
                     (receiver is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } ||
                         IsMethodGroupReceiverKind(receiverType)));
@@ -1029,6 +1031,9 @@ internal static partial class CSharpOperationSemantics
             IsUnboundMethodGroup(creation, method);
     }
 
+    // Roslyn reports TypeKind.Delegate only for named delegate types (every
+    // other type-symbol family reports its own kind), and null is false under
+    // both this pattern and the TypeKind spellings it replaces.
     internal static bool IsNamedDelegateType(ITypeSymbol? type)
     {
         return type is INamedTypeSymbol { TypeKind: TypeKind.Delegate };
@@ -1037,11 +1042,8 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsObjectCreationDelegateConversion(IDelegateCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return creation is
-            {
-                Type: { TypeKind: TypeKind.Delegate },
-                Syntax: Microsoft.CodeAnalysis.CSharp.Syntax.BaseObjectCreationExpressionSyntax
-            } &&
+        return IsNamedDelegateType(creation.Type) &&
+            creation.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.BaseObjectCreationExpressionSyntax &&
             SymbolEqualityComparer.Default.Equals(creation.Type, creation.Target.Type);
     }
 
