@@ -25,13 +25,28 @@ internal sealed partial class RoslynTotalExpressionLowerer
             CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(backing), _context.Target.ContainingAssembly, simpleAssignment: true);
         if (backing != null && !useBacking)
         { return null; }
-        var userOperatorMethod = compound is { OperatorMethod: { } operatorMethod } && !property.IsIndexer
+        var userOperatorMethod = compound is { OperatorMethod: { } operatorMethod }
             ? operatorMethod : null;
         var delegateUpdate = compound != null && !property.IsIndexer && IsDelegateUpdate(compound);
+        // Lifted nullable compound (pinned Roslyn 4.14 ICompoundAssignmentOperation:
+        // IsLifted with no OperatorMethod, identity In/Out conversions): the same
+        // admission the local/parameter lifted-store arm uses, applied to the
+        // property place so the setter (or backing store) receives the
+        // materialized nullable instead of abstaining at the scalar gate below.
+        var liftedTarget = CSharpOperationSemantics.ModeledNullableUnderlying(property.Type);
+        var liftedValue = compound == null ? null :
+            CSharpOperationSemantics.ModeledNullableUnderlying(compound.Value.Type) ??
+            (liftedTarget != null && SymbolEqualityComparer.Default.Equals(compound.Value.Type, liftedTarget)
+                ? liftedTarget : null);
+        var liftedCompound = compound is { IsLifted: true, OperatorMethod: null } liftedAssignment &&
+            liftedTarget != null && liftedValue != null &&
+            (!liftedAssignment.InConversion.Exists || liftedAssignment.InConversion.IsIdentity) &&
+            (!liftedAssignment.OutConversion.Exists || liftedAssignment.OutConversion.IsIdentity) &&
+            LiftedShape(liftedAssignment.OperatorKind, liftedTarget, liftedValue, liftedTarget) != LiftedKind.None;
         var appends = AdmitStringAppend(operation);
         var lifted = increment != null && IsLiftedIncrement(increment);
         if (!HasPlainArguments(target.Arguments) ||
-            !appends && !lifted && userOperatorMethod == null && !delegateUpdate && (!IsLanguageOperator(increment, compound) ||
+            !appends && !lifted && !liftedCompound && userOperatorMethod == null && !delegateUpdate && (!IsLanguageOperator(increment, compound) ||
                 !CSharpOperationSemantics.IsScalar(property.Type) ||
                 _factory.GetTypeInfo(_context.Type(property.Type)).Kind is not (IrTypeKind.Integer or IrTypeKind.Boolean)))
         { return null; }
@@ -85,9 +100,29 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 var right = LowerBodyValue(compound!.Value, read.Continuation, depth + 1);
                 if (!right.Classification.IsExact)
                 { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
-                next = delegateUpdate
-                    ? ApplyDelegateUpdate(compound, old, right)
-                    : ApplyClassifiedRule(operation, CompoundRule(compound, old, right.Value, right.Continuation), right.Continuation);
+                if (liftedCompound)
+                {
+                    // Mirror LiftedMemberIncrement: decompose the getter value
+                    // and (when nullable-typed) the right operand, combine with
+                    // the shared lifted rule, and materialize null when any
+                    // lifted operand is null (pinned runtime lifted semantics
+                    // for Nullable<T> operators, Roslyn 4.14 IsLifted compound).
+                    var rightParts = CSharpOperationSemantics.ModeledNullableUnderlying(compound!.Value.Type) != null
+                        ? ReferenceParts(compound.Value.Type!, right.Value)
+                        : new NullableParts(_factory.Boolean(true), right.Value);
+                    var (hasValue, liftedRule) = LiftedValue(compound!.OperatorKind, compound.IsChecked,
+                        ReferenceParts(property.Type, old), rightParts);
+                    next = liftedRule.Classification.IsExact
+                        ? MaterializeNullable(compound, property.Type, hasValue,
+                            present => ApplyRule(compound, liftedRule, present), right.Continuation)
+                        : Approximate(compound, right.Continuation, liftedRule.Classification.Abstention);
+                }
+                else
+                {
+                    next = delegateUpdate
+                        ? ApplyDelegateUpdate(compound, old, right)
+                        : ApplyClassifiedRule(operation, CompoundRule(compound, old, right.Value, right.Continuation), right.Continuation);
+                }
             }
             if (!next.Classification.IsExact)
             { return next; }
