@@ -153,7 +153,7 @@ internal sealed partial class RoslynTotalProgramLowerer
 
         return _expressions.MetadataCallee?.Invoke(method) == null &&
             ReferenceArguments(invocation.Arguments, new HashSet<int>(), allowOpaqueStorage: true, includeReadOnly: true,
-                allowStaticStorage: !outOnly, allowImmutableArrayStorage: immutable, allowHeapOutputs: outOnly) is { } references
+                allowStaticStorage: !outOnly) is { } references
             ? _expressions.LowerDispatchedReferenceCall(invocation,
                 mutatedReceiver == null ? references : CombineExposedOutputs(references, null, mutatedReceiver), block, depth, allowReferenceReturn) : null;
     }
@@ -608,8 +608,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             // all-effects invalidates them, as for dynamic reference arguments.
             if (type.TypeKind != TypeKind.Class || !constructor.Parameters.All(IsOrdinaryOutputOrInput) ||
                 HasCapturedReferenceArgument(creation.Arguments, creation) ||
-                ReferenceArguments(creation.Arguments, [], allowOpaqueStorage: true,
-                    allowHeapFieldReferences: true) is not { } storage)
+                ReferenceArguments(creation.Arguments, [], allowOpaqueStorage: true) is not { } storage)
             { return null; }
             references = storage;
         }
@@ -1741,13 +1740,10 @@ internal sealed partial class RoslynTotalProgramLowerer
             method.MethodKind is MethodKind.Ordinary or MethodKind.LocalFunction &&
             !method.DeclaringSyntaxReferences.IsEmpty;
         var references = ReferenceArguments(callArguments, shared, allowOpaqueStorage: _expressions.AllowOpaqueCalls,
-            includeReadOnly: false, allowStaticStorage: false, allowImmutableArrayStorage: false,
-            allowHeapOutputs: allowSourceOpaqueRefs,
+            includeReadOnly: false, allowStaticStorage: false,
             allowSourceExtendedOutputs: allowSourceOpaqueRefs,
             mutatedStorage: ref mutatedStorage,
-            requiresUnexpanded: out var opaqueReferences,
-            allowHeapFieldReferences: _expressions.AllowOpaqueCalls &&
-                method.MethodKind is MethodKind.Ordinary or MethodKind.Constructor);
+            requiresUnexpanded: out var opaqueReferences);
         var protectedOutputs = references != null && !OutsideProtectedRegions();
         var opaqueReadOnly = false;
         var readOnly = method.MethodKind is MethodKind.UserDefinedOperator or MethodKind.Conversion && !operands.IsDefault
@@ -1806,8 +1802,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return null; }
         if (protectedOutputs && (!unexpanded || method.IsExtern && HasRefParameter(method.Parameters)))
         { return null; }
-        var referencesHeap = references != null && HasHeapReferenceArgument(callArguments);
-        if ((referencesHeap || opaqueReferences || opaqueReadOnly) && (!unexpanded || dispatchedReferences || method.IsExtern))
+        if ((opaqueReferences || opaqueReadOnly) && (!unexpanded || dispatchedReferences || method.IsExtern))
         { return null; }
         if (!unexpanded && (references != null && HasCapturedReferenceArgument(callArguments, invocation) ||
             liveReceiver != null && IsCapturedVariable(instance, invocation)))
@@ -1975,7 +1970,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             FirstObservableIsOwnStatic(method))
         { _expressions.InitializedAtEntry = method.ContainingType; }
         var callee = frame!;
-        if ((referencesHeap || opaqueReferences || opaqueReadOnly) && !callee.SourceCallPreconditions.IsEmpty)
+        if ((opaqueReferences || opaqueReadOnly) && !callee.SourceCallPreconditions.IsEmpty)
         { return null; }
         callee.CopiesReceiver = copiesReceiver;
         var site = _context.Site(invocation);
@@ -2125,7 +2120,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             SpendRegion();
             var parameter = argument.Parameter!;
-            if (referencesHeap && parameter.RefKind is RefKind.Ref or RefKind.Out &&
+            if (opaqueReferences && parameter.RefKind is RefKind.Ref or RefKind.Out &&
                 _expressions.HeapArgumentAddress(argument.Value, block, depth + 1) is { } address)
             {
                 if (!address.Classification.IsExact)
@@ -2641,19 +2636,17 @@ internal sealed partial class RoslynTotalProgramLowerer
     }
 
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReferenceArguments(ImmutableArray<IArgumentOperation> arguments, HashSet<int>? shared,
-        bool allowOpaqueStorage = false, bool includeReadOnly = false, bool allowStaticStorage = false, bool allowImmutableArrayStorage = false,
-        bool allowHeapOutputs = false, bool allowHeapFieldReferences = false)
+        bool allowOpaqueStorage = false, bool includeReadOnly = false, bool allowStaticStorage = false)
     {
         List<IrVarId>? mutatedStorage = null;
-        return ReferenceArguments(arguments, shared, allowOpaqueStorage, includeReadOnly, allowStaticStorage,
-            allowImmutableArrayStorage, allowHeapOutputs, allowSourceExtendedOutputs: false, ref mutatedStorage, out _,
-            allowHeapFieldReferences: allowHeapFieldReferences);
+        var references = ReferenceArguments(arguments, shared, allowOpaqueStorage, includeReadOnly, allowStaticStorage,
+            allowSourceExtendedOutputs: false, ref mutatedStorage, out _);
+        return references != null && mutatedStorage != null ? CombineExposedOutputs(references, null, null, mutatedStorage) : references;
     }
 
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReferenceArguments(ImmutableArray<IArgumentOperation> arguments, HashSet<int>? shared,
-        bool allowOpaqueStorage, bool includeReadOnly, bool allowStaticStorage, bool allowImmutableArrayStorage,
-        bool allowHeapOutputs, bool allowSourceExtendedOutputs, ref List<IrVarId>? mutatedStorage, out bool requiresUnexpanded,
-        bool allowHeapFieldReferences = false)
+        bool allowOpaqueStorage, bool includeReadOnly, bool allowStaticStorage, bool allowSourceExtendedOutputs,
+        ref List<IrVarId>? mutatedStorage, out bool requiresUnexpanded)
     {
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         requiresUnexpanded = false;
@@ -2687,107 +2680,25 @@ internal sealed partial class RoslynTotalProgramLowerer
                     (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                     continue;
                 }
-                if (value is IFieldReferenceOperation fieldReference &&
-                    ModeledFieldStorage(fieldReference) is { } containingStorage &&
-                    (variables ??= EmptySymbolSet.Default.ToBuilder()).Add(fieldReference.Field))
+            }
+            // An opaque call invalidates every heap location, so a place with no
+            // slot needs only its address evaluated. A ref to a component of a
+            // tracked struct aliases the complete value in the caller's slot, which
+            // the call must also forget. The callee must stay unexpanded in both
+            // cases: its parameters may alias each other.
+            if (allowOpaqueStorage && SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
+                CSharpOperationSemantics.IsValueDomain(parameter.Type))
+            {
+                var component = value as IFieldReferenceOperation;
+                var slot = component == null ? null : ModeledFieldStorage(component);
+                if (slot == null ? IsUntrackedPlace(value) : (variables ??= EmptySymbolSet.Default.ToBuilder()).Add(component!.Field))
                 {
-                    // A ref to a component aliases the complete value in the caller's slot.
-                    requiresUnexpanded = true;
-                    (mutatedStorage ??= []).Add(containingStorage);
-                    (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
-                    continue;
-                }
-                if (parameter.RefKind == RefKind.Out &&
-                    (value is IArrayElementReferenceOperation outElement &&
-                        CSharpOperationSemantics.IsModeledVectorElementAccess(outElement) ||
-                     value is IFieldReferenceOperation
-                     {
-                         Instance: ILocalReferenceOperation or IParameterReferenceOperation,
-                         Field: { IsStatic: false, IsReadOnly: false, IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None } outField
-                     } && outField.ContainingType.IsReferenceType && CSharpOperationSemantics.HasIndependentFieldStorage(outField) &&
-                        (variables ??= EmptySymbolSet.Default.ToBuilder()).Add(outField)))
-                {
+                    if (slot is { } containingStorage)
+                    { (mutatedStorage ??= []).Add(containingStorage); }
                     requiresUnexpanded = true;
                     (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                     continue;
                 }
-                if (value is IFieldReferenceOperation
-                    {
-                        Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance },
-                        Field: { IsStatic: false, IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None } ctorField
-                    } && _context.Target.MethodKind == MethodKind.Constructor && !_context.Target.IsStatic &&
-                    SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, ctorField.ContainingType) &&
-                    ctorField.ContainingType.TypeKind == TypeKind.Class &&
-                    CSharpOperationSemantics.HasIndependentFieldStorage(ctorField) &&
-                    (variables ??= EmptySymbolSet.Default.ToBuilder()).Add(ctorField))
-                {
-                    requiresUnexpanded = true;
-                    (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
-                    continue;
-                }
-            }
-            if (allowHeapOutputs && parameter.RefKind == RefKind.Out && CSharpOperationSemantics.IsScalar(parameter.Type) &&
-                SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
-                (value is IArrayElementReferenceOperation element &&
-                    CSharpOperationSemantics.IsModeledVectorElementAccess(element) ||
-                 value is IFieldReferenceOperation
-                 {
-                     Instance: ILocalReferenceOperation or IParameterReferenceOperation,
-                     Field: { IsStatic: false, RefKind: RefKind.None } destination
-                 } && CSharpOperationSemantics.IsSupportedFieldRead(destination) &&
-                    CSharpOperationSemantics.IsSupportedFieldWrite(destination, _context.Target.ContainingAssembly)))
-            {
-                (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
-                continue;
-            }
-            if (allowHeapFieldReferences && parameter.RefKind is RefKind.Ref or RefKind.Out &&
-                _context.Target.IsStatic &&
-                SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
-                CSharpOperationSemantics.IsValueDomain(parameter.Type) &&
-                value is IFieldReferenceOperation heapField &&
-                IsClassInstanceFieldPlace(heapField))
-            {
-                (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
-                continue;
-            }
-            if (allowOpaqueStorage && parameter.RefKind == RefKind.Ref &&
-                SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
-                (parameter.Type.TypeKind is TypeKind.Class or TypeKind.Interface &&
-                    value is IArrayElementReferenceOperation access &&
-                    CSharpOperationSemantics.IsModeledVectorElementAccess(access) ||
-                 value is IFieldReferenceOperation reference && CanAddressOpaqueField(reference, allowImmutableArrayStorage) &&
-                    (variables ??= EmptySymbolSet.Default.ToBuilder()).Add(reference.Field)))
-            {
-                (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
-                continue;
-            }
-            if (allowOpaqueStorage &&
-                value is IFieldReferenceOperation
-                {
-                    Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance },
-                    Field: { IsStatic: false, IsReadOnly: false, IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None } field
-                } && _context.Target.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet &&
-                !_context.Target.IsStatic && !_context.Target.IsInitOnly &&
-                SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
-                SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, field.ContainingType) &&
-                (field.ContainingType.TypeKind == TypeKind.Class || CSharpOperationSemantics.UnmodeledStructReadReceiver(value) != null) &&
-                (variables ??= EmptySymbolSet.Default.ToBuilder()).Add(field))
-            {
-                (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
-                continue;
-            }
-            // A struct field reached through this storage aliases the same
-            // receiver storage as a direct field of this.
-            if (allowOpaqueStorage && parameter.RefKind is RefKind.Ref or RefKind.Out &&
-                value is IFieldReferenceOperation chain &&
-                OwnStructFieldAddressRoot(chain, parameter.RefKind) == OwnStorageKind.This &&
-                _context.Target.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet &&
-                !_context.Target.IsStatic && !_context.Target.IsInitOnly &&
-                SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
-                (variables ??= EmptySymbolSet.Default.ToBuilder()).Add(chain.Field))
-            {
-                (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
-                continue;
             }
             if (allowStaticStorage &&
                 value is IFieldReferenceOperation { Instance: null, Field: { IsStatic: true } stored } &&
@@ -2841,28 +2752,24 @@ internal sealed partial class RoslynTotalProgramLowerer
             CSharpOperationSemantics.HasIndependentFieldStorage(field);
     }
 
-    private bool CanAddressOpaqueField(IFieldReferenceOperation reference, bool allowImmutableArrayStorage)
+    // Struct fields live in their owner's storage. The place is untracked when
+    // that owner is a class field, a vector element or an unmodeled struct receiver.
+    private bool IsUntrackedPlace(IOperation place)
     {
-        if (reference is not
-            {
-                Instance.Type.TypeKind: TypeKind.Class,
-                Field: { IsStatic: false, IsReadOnly: false, IsFixedSizeBuffer: false, RefKind: RefKind.None } field
-            } || !CSharpOperationSemantics.IsSupportedFieldRead(field))
-        { return false; }
-        if (field.Type.TypeKind is TypeKind.Class or TypeKind.Interface)
-        { return reference.Instance is ILocalReferenceOperation or IParameterReferenceOperation; }
-        // One further field hop through a local/parameter owner
-        // (other.owner.observers) addresses the same slot kind as the
-        // direct and through-this forms: forming the address evaluates
-        // the same modelled field hops, and the immutable callee only
-        // reads/writes the slot through the reference.
-        return allowImmutableArrayStorage &&
-            reference.Instance is ILocalReferenceOperation or IParameterReferenceOperation or
-                IFieldReferenceOperation
-                {
-                    Instance: IInstanceReferenceOperation or ILocalReferenceOperation or IParameterReferenceOperation
-                } &&
-            CSharpOperationSemantics.IsBoundImmutableType(field.Type, "System.Collections.Immutable.ImmutableArray`1", _context.Compilation);
+        var root = StructFieldChainRoot(place, static reference => HasStructOwner(reference) && IsWritablePlace(reference.Field));
+        return root switch
+        {
+            IArrayElementReferenceOperation element => CSharpOperationSemantics.IsModeledVectorElementAccess(element),
+            IFieldReferenceOperation { Field: { IsStatic: false, ContainingType.TypeKind: TypeKind.Class } field } => IsWritablePlace(field),
+            IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } => root != place && _context.Receiver == null &&
+                _context.Target.MethodKind != MethodKind.Constructor && !_context.Target.IsInitOnly,
+            _ => false
+        };
+    }
+
+    private static bool IsWritablePlace(IFieldSymbol field)
+    {
+        return field is { IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None };
     }
 
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReadOnlyArguments(ImmutableArray<IArgumentOperation> arguments,
@@ -3332,29 +3239,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         for (var index = 0; index < parameters.Length; index++)
         {
             if (parameters[index].RefKind == RefKind.Ref)
-            { return true; }
-        }
-        return false;
-    }
-
-    // A field place rooted in modeled struct storage has a tracked slot the
-    // opaque call cannot forget, so only class-instance field chains qualify.
-    // The shared walk stops at the first field its predicate rejects, so
-    // reaching a non-field root means every field in the chain qualified.
-    private static bool IsClassInstanceFieldPlace(IFieldReferenceOperation field)
-    {
-        return StructFieldChainRoot(field, static reference =>
-            reference.Field is { IsStatic: false, IsVolatile: false, RefKind: RefKind.None, ContainingType.TypeKind: TypeKind.Class })
-            is not IFieldReferenceOperation;
-    }
-
-    private static bool HasHeapReferenceArgument(ImmutableArray<IArgumentOperation> arguments)
-    {
-        for (var index = 0; index < arguments.Length; index++)
-        {
-            var argument = arguments[index];
-            if (argument.Parameter?.RefKind is RefKind.Ref or RefKind.Out &&
-                argument.Value is IFieldReferenceOperation or IArrayElementReferenceOperation)
             { return true; }
         }
         return false;

@@ -235,4 +235,86 @@ public sealed class RefOutSourceCallSoundnessTests
         Assert.That(afterReadResult.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
         Assert.That(afterReadResult.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
+
+    // An unmodeled struct receiver has no slot, so its field reads are never
+    // assumed stable. What a stale fact could survive in is the heap: the call
+    // must invalidate it, while values copied out beforehand stay known.
+    [TestCase("public struct Meter { public int Value; public double Scale; ")]
+    [TestCase("public struct Meter<T> { public int Value; public T Item; ")]
+    [TestCase("[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] public struct Meter { "
+        + "[System.Runtime.InteropServices.FieldOffset(0)] public int Value; [System.Runtime.InteropServices.FieldOffset(0)] public int Overlap; ")]
+    public async Task PassingAFieldOfAnUntrackedStructReceiverInvalidatesTheHeap(string declaration)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+
+        const string prefix = "(int[] a) { Contract.Ensures(Contract.Result<int>() == 1); if (a == null || a.Length == 0) return 1; ";
+        var source = "using SharpProof.Attributes; public sealed class Sink { public Sink(ref int n, int[] a) { n = 0; a[0] = 0; } } "
+            + declaration
+            + "static void Zero(ref int n, int[] a) { n = 0; a[0] = 0; } "
+            + "public int WithoutCall" + prefix + "a[0] = 1; return a[0]; } "
+            + "public int CopyBeforeCall" + prefix + "a[0] = 1; int copy = a[0]; Zero(ref Value, a); return copy; } "
+            + "public int CopyBeforeConstructor" + prefix + "a[0] = 1; int copy = a[0]; new Sink(ref Value, a); return copy; } "
+            + "public int ElementAfterCall" + prefix + "a[0] = 1; Zero(ref Value, a); return a[0]; } "
+            + "public int ElementAfterConstructor" + prefix + "a[0] = 1; new Sink(ref Value, a); return a[0]; } "
+            + "public int FieldAfterCall" + prefix + "if (Value != 1) return 1; Zero(ref Value, a); return Value; } "
+            + "public int FieldAfterFrameworkCall" + prefix + "if (Value != 1) return 1; System.Threading.Volatile.Write(ref Value, 0); return Value; } }";
+
+        await AssertPostconditions(source, ["WithoutCall", "CopyBeforeCall", "CopyBeforeConstructor"],
+            ["ElementAfterCall", "ElementAfterConstructor", "FieldAfterCall", "FieldAfterFrameworkCall"]);
+    }
+
+    // Each claim is proven without the call, and values copied out beforehand
+    // stay known. The verifier also makes field reads after an opaque call
+    // unknown by itself, so these results hold even for a call that forgot no
+    // slot. UntrackedReferencePlaceLoweringTests checks the slot in isolation.
+    [TestCase("Calls.Zero(ref @);")]
+    [TestCase("new Sink(ref @);")]
+    [TestCase("System.Threading.Volatile.Write(ref @, 0);")]
+    [TestCase("int.TryParse(\"0\", out @);")]
+    public async Task PassingAFieldOfATrackedStructLeavesNoStaleValue(string call)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+
+        const string ensures = "Contract.Ensures(Contract.Result<int>() == 1); ";
+        const string local = "() { " + ensures + "Point p = default; p.X = 1; ";
+        const string receiver = "() { " + ensures + "if (X != 1) return 1; ";
+        var localCall = call.Replace("@", "p.X", StringComparison.Ordinal);
+        var receiverCall = call.Replace("@", "X", StringComparison.Ordinal);
+        var source = "using SharpProof.Attributes; public sealed class Sink { public Sink(ref int n) { n = 0; } } "
+            + "public static class Calls { public static void Zero(ref int n) { n = 0; } } "
+            + "public struct Point { public int X; public int Y; } public static class Locals { "
+            + "public static int LocalWithoutCall" + local + "return p.X; } "
+            + "public static int LocalValueCopy" + local + "int copy = p.X; " + localCall + " return copy; } "
+            + "public static int LocalAfterCall" + local + localCall + " return p.X; } } "
+            + "public struct Receiver { public int X; "
+            + "public int ReceiverWithoutCall" + receiver + "return X; } "
+            + "public int ReceiverValueCopy" + receiver + "int copy = X; " + receiverCall + " return copy; } "
+            + "public int ReceiverAfterCall" + receiver + receiverCall + " return X; } }";
+
+        await AssertPostconditions(source, ["LocalWithoutCall", "LocalValueCopy", "ReceiverWithoutCall", "ReceiverValueCopy"],
+            ["LocalAfterCall", "ReceiverAfterCall"]);
+    }
+
+    private static async Task AssertPostconditions(string source, string[] proven, string[] stale)
+    {
+        using var project = await ShadowTestProject.CreateAsync(source);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        using (Assert.EnterMultipleScope())
+        {
+            foreach (var name in proven.Concat(stale))
+            {
+                var claim = response.Manifest.Claims.Single(item =>
+                    item.CallableId.Contains("." + name, StringComparison.Ordinal) && item.Kind == WorkerClaimKind.Postcondition
+                );
+                var result = response.ClaimResults.Single(item => item.ClaimId == claim.ClaimId);
+                Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven.Contains(name)), name + ": " + result.Reason);
+                // An abstaining body would satisfy the stale cases without testing them.
+                Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody), name);
+                Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedCallable), name);
+            }
+        }
+    }
 }

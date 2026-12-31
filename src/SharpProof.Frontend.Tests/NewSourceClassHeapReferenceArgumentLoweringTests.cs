@@ -34,7 +34,8 @@ public sealed class NewSourceClassHeapReferenceArgumentLoweringTests
     [TestCase("int Target(Holder h) { var r = new GenericRefRec<int>(ref h.Value); return r.X; }")]
     [TestCase("int Target(Holder h, Holder other) { var b = new RefOutBox(ref h.Value, out other.Value); return b.Value; }")]
     [TestCase("int Target(Holder h, int x) { var b = new RefPlusBox(ref h.Value, x); return b.Value; }")]
-    public void ClassFieldByReferenceConstructorArgumentsLowerAsOpaqueConstruction(string member)
+    [TestCase("int Target(int[] a) { var b = new RefBox(ref a[0]); return b.Value; }")]
+    public void HeapPlaceByReferenceConstructorArgumentsLowerAsOpaqueConstruction(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member, Supporting);
@@ -72,9 +73,8 @@ public sealed class NewSourceClassHeapReferenceArgumentLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
     }
 
-    [TestCase("int Target(int[] a) { var b = new RefBox(ref a[0]); return b.Value; }")]
     [TestCase("int Target(Holder h) { var b = new RefBox(ref h.RefProp); return b.Value; }")]
-    public void MutableArrayAndRefPropertyPlacesRemainRejected(string member)
+    public void RefPropertyPlacesRemainRejected(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member, Supporting);
