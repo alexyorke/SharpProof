@@ -145,7 +145,14 @@ internal static partial class CSharpOperationSemantics
             named.DeclaringSyntaxReferences.IsEmpty || named.ContainingType is { IsGenericType: true } ||
             named.GetAttributes().Any(static attribute => attribute.AttributeClass is
             {
-                Name: "StructLayoutAttribute", ContainingNamespace: { Name: "InteropServices" }
+                MetadataName: "StructLayoutAttribute", ContainingType: null,
+                ContainingNamespace:
+                {
+                    Name: "InteropServices", ContainingNamespace:
+                    {
+                        Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
+                    }
+                }
             }))
         { return false; }
         if (!named.IsReadOnly && named.DeclaringSyntaxReferences.Any(static reference =>

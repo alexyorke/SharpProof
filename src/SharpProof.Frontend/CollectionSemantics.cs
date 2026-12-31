@@ -33,6 +33,19 @@ internal static partial class CSharpOperationSemantics
         };
     }
 
+    internal static bool IsSystemCollectionsConcurrentNamespace(INamespaceSymbol? ns)
+    {
+        return ns is
+        {
+            Name: "Concurrent",
+            ContainingNamespace:
+            {
+                Name: "Collections",
+                ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
+            }
+        };
+    }
+
     internal static bool IsFrameworkGenericInterface(ITypeSymbol? type, string metadataName, int arity)
     {
         return type is INamedTypeSymbol { TypeKind: TypeKind.Interface } named &&
