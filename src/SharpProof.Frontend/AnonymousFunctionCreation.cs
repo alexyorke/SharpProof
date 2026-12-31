@@ -396,13 +396,9 @@ internal static partial class AnonymousFunctionCreation
             { newShape = true; }
             if (operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
             { usesThis = true; }
-            if (isQuery && !IsInsideNameOf(operation, function))
-            {
-                if (operation is ILocalReferenceOperation { Local.IsConst: false } local)
-                { (queryReferenced ??= new(SymbolEqualityComparer.Default)).Add(local.Local); }
-                else if (operation is IParameterReferenceOperation parameter)
-                { (queryReferenced ??= new(SymbolEqualityComparer.Default)).Add(parameter.Parameter); }
-            }
+            if (isQuery && !IsInsideNameOf(operation, function) &&
+                ReferencedStorage(operation) is { } referenced && referenced is not ILocalSymbol { IsConst: true })
+            { (queryReferenced ??= new(SymbolEqualityComparer.Default)).Add(referenced); }
         }
         if (RegionDataFlow.Analyze(model, expression) is not { Succeeded: true } flow)
         { return null; }
@@ -523,23 +519,13 @@ internal static partial class AnonymousFunctionCreation
             cancellationToken.ThrowIfCancellationRequested();
             if (--remaining < 0)
             { return false; }
-            switch (operation)
-            {
-                case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }:
-                    return false;
-                case IInvocationOperation { TargetMethod: { MethodKind: MethodKind.LocalFunction, IsStatic: false } callee }
-                    when !SymbolEqualityComparer.Default.Equals(callee.OriginalDefinition, function) &&
-                        !DeclaredWithin(callee.OriginalDefinition, function):
-                    if (!LocalFunctionHasNoCaptures(callee, compilation, ref remaining, cancellationToken, visited))
-                    { return false; }
-                    break;
-                case IMethodReferenceOperation { Method: { MethodKind: MethodKind.LocalFunction, IsStatic: false } referenced }
-                    when !SymbolEqualityComparer.Default.Equals(referenced.OriginalDefinition, function) &&
-                        !DeclaredWithin(referenced.OriginalDefinition, function):
-                    if (!LocalFunctionHasNoCaptures(referenced, compilation, ref remaining, cancellationToken, visited))
-                    { return false; }
-                    break;
-            }
+            if (operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
+            { return false; }
+            if (LocalFunctionCallee(operation) is { } callee &&
+                !SymbolEqualityComparer.Default.Equals(callee.OriginalDefinition, function) &&
+                !DeclaredWithin(callee.OriginalDefinition, function) &&
+                !LocalFunctionHasNoCaptures(callee, compilation, ref remaining, cancellationToken, visited))
+            { return false; }
         }
         return RegionDataFlow.Analyze(model, syntax) is { Succeeded: true } flow &&
             !flow.CapturedInside.Any(capture => !DeclaredWithin(capture, function));
@@ -730,6 +716,15 @@ internal static partial class AnonymousFunctionCreation
         }
         return false;
     }
+
+    // The non-static local-function callee of an invocation or method-group
+    // reference, under either operation shape.
+    private static IMethodSymbol? LocalFunctionCallee(IOperation operation) => operation switch
+    {
+        IInvocationOperation { TargetMethod: { MethodKind: MethodKind.LocalFunction, IsStatic: false } callee } => callee,
+        IMethodReferenceOperation { Method: { MethodKind: MethodKind.LocalFunction, IsStatic: false } referenced } => referenced,
+        _ => null
+    };
 
     private static ISymbol? ReferencedStorage(IOperation operation) => operation switch
     {
