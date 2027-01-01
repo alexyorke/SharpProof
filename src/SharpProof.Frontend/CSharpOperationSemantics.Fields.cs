@@ -58,7 +58,7 @@ internal static partial class CSharpOperationSemantics
     // Only the well-known System.Runtime.InteropServices.StructLayoutAttribute (dotnet/runtime
     // StructLayoutAttribute.cs; Roslyn WellKnownType.System_Runtime_InteropServices_StructLayoutAttribute)
     // carries layout; same-named nested or other-namespace types do not. ObjectStorage uses the same check.
-    private static bool IsStructLayoutAttribute(AttributeData attribute)
+    internal static bool IsStructLayoutAttribute(AttributeData attribute)
     { return MetadataTypeName.Matches(attribute.AttributeClass, "System.Runtime.InteropServices.StructLayoutAttribute"); }
 
     // ContainingSymbol walk: Roslyn honors a StructLayoutAttribute nested in an InteropServices-named
