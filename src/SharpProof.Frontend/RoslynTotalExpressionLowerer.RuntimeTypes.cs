@@ -121,7 +121,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             case IConversionOperation { OperatorMethod: null, IsTryCast: true } tryCast when IsReferenceInput(tryCast.Operand.Type) &&
                 tryCast.Type is { IsReferenceType: true } asType && asType is not ITypeParameterSymbol &&
                 (asType is not IArrayTypeSymbol || AllowOpaqueCalls &&
-                    (CSharpOperationSemantics.IsReferenceDomain(asType) || CSharpOperationSemantics.IsJaggedObjectCast(tryCast))):
+                    (CSharpOperationSemantics.IsReferenceDomain(asType) ||
+                        CSharpOperationSemantics.IsJaggedObjectCast(tryCast) && _context.SupportsArray(tryCast))):
                 return TryCast(operation, tryCast, block, depth);
             case IIsTypeOperation { ValueOperand: var tested, TypeOperand: var typeOperand } isType when
                 PatternInputType(tested.Type) is { IsReferenceType: true } testedType && TypeTestTarget(typeOperand) is { } matched:
@@ -233,7 +234,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 Type: { } target, Operand.Type: { } source
             } || target.SpecialType == SpecialType.System_Object ||
             !CSharpOperationSemantics.IsReferenceDomain(source) ||
-            !CSharpOperationSemantics.IsReferenceDomain(target) && !CSharpOperationSemantics.IsJaggedObjectCast(downcast))
+            !CSharpOperationSemantics.IsReferenceDomain(target) &&
+                !(CSharpOperationSemantics.IsJaggedObjectCast(downcast) && _context.SupportsArray(downcast)))
         { return null; }
         var operand = LowerBodyValue(downcast.Operand, block, depth + 1);
         if (!operand.Classification.IsExact)
@@ -242,25 +244,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var fits = !RuntimeTypeRelationsIsOpen(target)
             ? RuntimeTest(operand.Value, target, RuntimeTypeRelations.TestKind.Reference)
             : Unknown(downcast, current);
-        var isNull = _factory.Binary(IrBinaryOperator.Equal, operand.Value, _factory.Null(operand.Value.Type));
+        var nonNull = _factory.Binary(IrBinaryOperator.NotEqual, operand.Value, _factory.Null(operand.Value.Type));
         current = ApplyRule(downcast, new TotalScalarRule(_factory.Boolean(true),
-            [new(IrExceptionKind.InvalidCast, And(Not(isNull), Not(fits)))],
+            [new(IrExceptionKind.InvalidCast, And(nonNull, Not(fits)))],
             FrontendSubsetClassification.Exact), current).Continuation;
         var type = _context.Type(target);
         if (_factory.GetTypeInfo(type).Kind == IrTypeKind.Sequence && operand.Value.Type != type)
-        {
-            var site = _context.Site(downcast);
-            var result = _context.Temporary(type);
-            var nullBlock = _builder!.CreateBlock("downcast:null");
-            var nonNullBlock = _builder.CreateBlock("downcast:array");
-            var joinBlock = _builder.CreateBlock("downcast:join");
-            _builder.Branch(current, site, isNull, nullBlock, nonNullBlock);
-            _builder.Assign(nullBlock, site, result, _factory.Null(type));
-            _builder.Goto(nullBlock, site, joinBlock);
-            _builder.Assign(nonNullBlock, site, result, NonNullSequence(downcast, type, nonNullBlock));
-            _builder.Goto(nonNullBlock, site, joinBlock);
-            return new(_factory.Variable(result), joinBlock, FrontendSubsetClassification.Exact);
-        }
+        { return ProjectSequence(downcast, type, nonNull, current); }
         return Capture(downcast, new(_context.BridgeValue(operand.Value, type), current, FrontendSubsetClassification.Exact));
     }
 
@@ -278,21 +268,24 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var test = asks ? AskedTest(operation, source.Value, ref current)
             : RuntimeTest(source.Value, tryCast.Type!, RuntimeTypeRelations.TestKind.Reference);
         if (_factory.GetTypeInfo(type).Kind == IrTypeKind.Sequence && source.Value.Type != type)
-        {
-            var site = _context.Site(operation);
-            var result = _context.Temporary(type);
-            var matchedBlock = _builder!.CreateBlock("as:matched");
-            var missedBlock = _builder.CreateBlock("as:missed");
-            var joinBlock = _builder.CreateBlock("as:join");
-            _builder.Branch(current, site, test, matchedBlock, missedBlock);
-            _builder.Assign(matchedBlock, site, result, NonNullSequence(operation, type, matchedBlock));
-            _builder.Goto(matchedBlock, site, joinBlock);
-            _builder.Assign(missedBlock, site, result, _factory.Null(type));
-            _builder.Goto(missedBlock, site, joinBlock);
-            return new(_factory.Variable(result), joinBlock, FrontendSubsetClassification.Exact);
-        }
+        { return ProjectSequence(operation, type, test, current); }
         return Capture(operation, new(_factory.Conditional(test, _context.BridgeValue(source.Value, type), _factory.Null(type)),
             current, FrontendSubsetClassification.Exact));
+    }
+
+    private TotalBodyValue ProjectSequence(IOperation operation, IrTypeId type, IrTerm present, IrBlockId block)
+    {
+        var site = _context.Site(operation);
+        var result = _context.Temporary(type);
+        var matched = _builder!.CreateBlock("sequence:present");
+        var absent = _builder.CreateBlock("sequence:null");
+        var join = _builder.CreateBlock("sequence:join");
+        _builder.Branch(block, site, present, matched, absent);
+        _builder.Assign(matched, site, result, NonNullSequence(operation, type, matched));
+        _builder.Goto(matched, site, join);
+        _builder.Assign(absent, site, result, _factory.Null(type));
+        _builder.Goto(absent, site, join);
+        return new(_factory.Variable(result), join, FrontendSubsetClassification.Exact);
     }
 
     private TotalBodyValue VarPattern(IOperation operation, IDeclarationPatternOperation declaration, IOperation input,
