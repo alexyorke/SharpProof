@@ -3633,30 +3633,22 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             value = CSharpOperationSemantics.Literal(_factory, operation.Type, operation.ConstantValue.Value);
             return true;
         }
+        if (operation is IDefaultValueOperation || IsDefaultLiteral(operation))
+        {
+            var type = operation.Type;
+            value = _context.KnownScalarType(type) is { } scalar ? CSharpOperationSemantics.Literal(_factory, scalar, null)
+                : AllowOpaqueCalls && type?.TypeKind == TypeKind.Dynamic || CSharpOperationSemantics.IsAdmittedArray(type) ||
+                    _context.SpecializesToNullDefault(type) || CSharpOperationSemantics.IsModeledStruct(type) ||
+                    CSharpOperationSemantics.IsPointerType(type) ? _factory.Null(_context.Type(type))
+                : type is { TypeKind: not TypeKind.Dynamic } && !CSharpOperationSemantics.IsOpaqueDomain(type)
+                    ? CSharpOperationSemantics.Literal(_factory, type, null) : null;
+            return value != null;
+        }
         value = operation switch
         {
-            IDefaultValueOperation when _context.KnownScalarType(operation.Type) is { } scalar =>
-                CSharpOperationSemantics.Literal(_factory, scalar, null),
-            IDefaultValueOperation when _context.SpecializesToNullDefault(operation.Type) =>
-                _factory.Null(_context.Type(operation.Type)),
-            IDefaultValueOperation when AllowOpaqueCalls && operation.Type?.TypeKind == TypeKind.Dynamic =>
-                _factory.Null(_context.Type(operation.Type)),
-            IConversionOperation when IsDefaultLiteral(operation) &&
-                (AllowOpaqueCalls && operation.Type?.TypeKind == TypeKind.Dynamic ||
-                    CSharpOperationSemantics.IsAdmittedArray(operation.Type) || _context.SpecializesToNullDefault(operation.Type)) =>
-                _factory.Null(_context.Type(operation.Type)),
-            IDefaultValueOperation when !CSharpOperationSemantics.IsOpaqueDomain(operation.Type) =>
-                CSharpOperationSemantics.Literal(_factory, operation.Type!, null),
-            IDefaultValueOperation when CSharpOperationSemantics.IsModeledStruct(operation.Type) ||
-                CSharpOperationSemantics.IsPointerType(operation.Type) =>
-                _factory.Null(_context.Type(operation.Type)),
-            IConversionOperation when CSharpOperationSemantics.IsModeledStruct(operation.Type) && IsDefaultLiteral(operation) =>
-                _factory.Null(_context.Type(operation.Type)),
-            IConversionOperation conversion when CSharpOperationSemantics.IsPointerType(operation.Type) &&
-                conversion is { OperatorMethod: null, IsTryCast: false, Conversion.IsUserDefined: false } &&
-                (IsDefaultLiteral(conversion) ||
-                    conversion.Operand is ILiteralOperation { ConstantValue: { HasValue: true, Value: null } }) =>
-                _factory.Null(_context.Type(operation.Type)),
+            IConversionOperation { OperatorMethod: null, IsTryCast: false, Conversion.IsUserDefined: false,
+                Operand: ILiteralOperation { ConstantValue: { HasValue: true, Value: null } } }
+                when CSharpOperationSemantics.IsPointerType(operation.Type) => _factory.Null(_context.Type(operation.Type)),
             IFieldReferenceOperation field when field.Field.HasConstantValue => CSharpOperationSemantics.Literal(_factory, field.Type!, field.Field.ConstantValue),
             _ => null
         };
@@ -3711,27 +3703,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var unsupported = (projected ?? _context.Core(operation)).Kind is CoreKind.Special or CoreKind.Allocate
             ? FrontendAbstention.UnsupportedOperationKind : FrontendAbstention.UnsupportedType;
         return CSharpOperationSemantics.IsValueDomain(type) || CSharpOperationSemantics.IsAdmittedArray(type) ||
-            AllowOpaqueCalls && type?.TypeKind == TypeKind.Dynamic && IsDefaultLiteral(operation) ||
-            operation is IParameterReferenceOperation { Parameter: { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } } ||
-            operation is ISimpleAssignmentOperation { IsRef: false, Target: IParameterReferenceOperation { Parameter: { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } } } ||
-            operation is IParameterReferenceOperation output && _context.IsDynamicOutput(output.Parameter) ||
-            operation is ISimpleAssignmentOperation { IsRef: false, Target: IParameterReferenceOperation target } &&
-                _context.IsDynamicOutput(target.Parameter) ||
-            AllowOpaqueCalls && operation is IFlowCaptureReferenceOperation { Type.TypeKind: TypeKind.Dynamic } capture &&
-                !_context.IsStoreTargetCapture(capture.Id) ||
-            type?.TypeKind == TypeKind.Dynamic && AllowOpaqueCalls &&
-                operation is ILocalReferenceOperation { Local.RefKind: RefKind.None } or
-                    IFlowCaptureReferenceOperation or
-                    IArrayElementReferenceOperation or
-                    ISimpleAssignmentOperation { IsRef: false, Target: IFieldReferenceOperation } or
-                    ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } } or
-                    ISimpleAssignmentOperation { IsRef: false, Target: IArrayElementReferenceOperation } or
-                    ISimpleAssignmentOperation { IsRef: false, Target: IFlowCaptureReferenceOperation } or
-                    ISimpleAssignmentOperation { IsRef: false, Target: IDiscardOperation } or
-                    IConditionalOperation or
-                    IDefaultValueOperation or
-                    IFieldReferenceOperation { Field.HasConstantValue: true, ConstantValue: { HasValue: true, Value: null } } ||
-            operation is ILiteralOperation { ConstantValue.HasValue: true, ConstantValue.Value: null }
+            AllowOpaqueCalls && type?.TypeKind == TypeKind.Dynamic ||
+            operation is ILiteralOperation { ConstantValue.HasValue: true, ConstantValue.Value: null } ||
+            (operation is IParameterReferenceOperation dynamicParameter ? dynamicParameter.Parameter
+                : operation is ISimpleAssignmentOperation { IsRef: false, Target: IParameterReferenceOperation dynamicTarget }
+                    ? dynamicTarget.Parameter : null) is { Type.TypeKind: TypeKind.Dynamic } matched &&
+                (matched.RefKind == RefKind.None || _context.IsDynamicOutput(matched))
             ? FrontendAbstention.None : unsupported;
     }
 
