@@ -82,6 +82,37 @@ public sealed class DecimalOperatorLoweringTests
         Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(System.Numerics.BigInteger.Zero));
     }
 
+    [TestCase("a / 2m", false)]
+    [TestCase("a /= -1m", false)]
+    [TestCase("0.5m * a", false)]
+    [TestCase("a *= -0.5m", false)]
+    [TestCase("a % 5m", false)]
+    [TestCase("a %= -100m", false)]
+    [TestCase("0m - a", false)]
+    [TestCase("a += 0m", false)]
+    [TestCase("a / 0.5m", true)]
+    [TestCase("a *= 2m", true)]
+    [TestCase("a + 0.5m", true)]
+    public void DecimalMagnitudeDeterminesOverflow(string expression, bool mayOverflow)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        using var subject = TypedProgramSubject.Create("decimal Target(decimal a) => " + expression + ";");
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var faults = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrThrowInstruction>();
+        Assert.That(faults.SingleOrDefault()?.ExceptionKind, Is.EqualTo(mayOverflow ? IrExceptionKind.Overflow : null));
+        if (mayOverflow)
+        {
+            Assert.That(subject.Invoke([decimal.MaxValue]), Is.TypeOf<OverflowException>());
+            return;
+        }
+        foreach (var amount in new[] { decimal.MinValue, -1e-28m, 0m, 1e-28m, decimal.MaxValue })
+        {
+            Assert.That(subject.Invoke([amount]), Is.TypeOf<decimal>());
+        }
+    }
+
     [TestCase("decimal Target(decimal x, decimal y) => -x * y / 2 % +y - 1;")]
     [TestCase("bool Target(decimal x, decimal y) => x < y || x <= y || x > y || x >= y || x == y || x != y;")]
     [TestCase("bool Target(decimal x) => x is < 0 or > 1 and not 2 || x is 3;")]

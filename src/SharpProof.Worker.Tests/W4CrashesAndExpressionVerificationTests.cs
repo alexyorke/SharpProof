@@ -112,6 +112,7 @@ public sealed class W4CrashesAndExpressionVerificationTests
     [TestCase("[EnforcePure] [DoesNotThrow] [ZeroAllocations] public static Range M(Index a, Index b) => a..b;")]
     [TestCase("[EnforcePure] [DoesNotThrow] [ZeroAllocations] public static Index M(int n) { Contract.Requires(n >= 0); return ^n; }")]
     [TestCase("[DoesNotThrow] public static int M(int[] a) { Contract.Requires(a != null && a.Length >= 4); return a[0..4].Length; }")]
+    [TestCase("[DoesNotThrow] public static int M() { Thickness t = 5; return t.V; }")]
     public async Task ValidClaimsAreProven(string member, bool justComplete = false)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -131,6 +132,7 @@ public sealed class W4CrashesAndExpressionVerificationTests
     [TestCase("[DoesNotThrow] public static int M() { object o = new object(); return ((int[])o).Length; }")]
     [TestCase("[DoesNotThrow] public static int M() { object o = new object(); var a = (Action)o; return a != null ? 1 : 0; }")]
     [TestCase("[DoesNotThrow] public static Index M(int n) => ^n;")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() != 5); Thickness t = 5; return t.V; }")]
     [TestCase("[DoesNotThrow] public static int M(int[] a) { Contract.Requires(a != null && a.Length == 2); return a[0..5].Length; }")]
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 2); DayOfWeek? d = DayOfWeek.Monday; return (int?)d ?? 0; }"
@@ -172,7 +174,6 @@ public sealed class W4CrashesAndExpressionVerificationTests
     [TestCase(
         "public static bool M(object o) { Contract.Requires(o != null); Contract.Ensures(Contract.Result<bool>()); return o is true; }"
     )]
-    [TestCase("[DoesNotThrow] public static int M() { Thickness t = 5; return t.V; }")]
     public async Task UnmodeledOrAmbiguousClaimsStayUnknown(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

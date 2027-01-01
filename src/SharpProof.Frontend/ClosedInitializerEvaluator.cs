@@ -1269,23 +1269,17 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     private bool Create(IObjectCreationOperation creation, Frame frame, out object? value)
     {
         value = null;
-        if (creation.Initializer != null || creation.Constructor is not { } constructor || creation.Type is not INamedTypeSymbol type ||
-            !Arguments(creation.Arguments, frame, out var arguments))
+        if (creation.Initializer != null || creation.Constructor is not { } constructor || creation.Type is not INamedTypeSymbol type)
         { return false; }
-        if (CSharpOperationSemantics.IsCoreObjectCreation(creation))
+        if (CSharpOperationSemantics.IsCoreObjectCreation(creation) ||
+            TypeInitialization.CanEvaluateFrameworkCreation(_compilation, creation, cancellationToken))
         {
             Current.Allocates = true;
-            value = new ObjectValue(type, Current.Id);
+            value = type.IsReferenceType ? new ObjectValue(type, Current.Id) : new Opaque(type);
             return true;
         }
-        if (CSharpOperationSemantics.IsFrameworkValueCreation(creation, _compilation, out var frameworkType, out _) &&
-            frameworkType is { TypeArguments.IsEmpty: true } framework)
-        {
-            Current.Allocates = true;
-            value = framework.IsReferenceType ? new ObjectValue(framework, Current.Id) : new Opaque(framework);
-            return true;
-        }
-        if (type.TypeKind is not (TypeKind.Struct or TypeKind.Class) ||
+        if (!Arguments(creation.Arguments, frame, out var arguments) ||
+            type.TypeKind is not (TypeKind.Struct or TypeKind.Class) ||
             type.IsGenericType || !IsSource(type) || type.IsAbstract || type.IsRecord ||
             type.TypeKind == TypeKind.Class && type.BaseType?.SpecialType != SpecialType.System_Object &&
                 !CSharpOperationSemantics.HasSourceBaseChain(type, cancellationToken) ||
