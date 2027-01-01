@@ -921,24 +921,6 @@ internal static partial class CSharpOperationSemantics
             !IsDispatched(method) && target.Instance?.Type?.IsValueType != true;
     }
 
-    internal static IOperation? ClosedExtensionReceiver(IDelegateCreationOperation creation, Compilation? compilation)
-    {
-        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        if (compilation == null || creation.Type is not INamedTypeSymbol { DelegateInvokeMethod: { } invoke } ||
-            creation.Target is not IMethodReferenceOperation
-            {
-                Instance: null, Method: { IsExtensionMethod: true, IsStatic: true, ReducedFrom: null } method
-            } reference || method.Parameters.Length != invoke.Parameters.Length + 1 ||
-            method.Parameters[0] is not { RefKind: RefKind.None, Type.IsReferenceType: true } ||
-            !compilation.ContainsSyntaxTree(reference.Syntax.SyntaxTree))
-        { return null; }
-
-        var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, reference.Syntax.SyntaxTree);
-        return model.GetOperation(reference.Syntax) is IMethodReferenceOperation { Instance: { } receiver } original &&
-            SymbolEqualityComparer.Default.Equals(method, original.Method) && IsReferenceDomain(receiver.Type)
-            ? receiver : null;
-    }
-
     // Roslyn reports TypeKind.Delegate only for named delegate types: its
     // TypeSymbolExtensions.GetDelegateType casts any type whose TypeKind is
     // Delegate to NamedTypeSymbol, and every other symbol family (array,
