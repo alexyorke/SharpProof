@@ -237,6 +237,75 @@ public sealed class AsyncMethodTests
         Assert.That(target.Total, Is.Null);
     }
 
+    [TestCase("await When((dynamic)input);")]
+    [TestCase("await When((dynamic)input).ConfigureAwait(false);")]
+    public async Task SimpleNameDynamicAwaitWithInheritedStaticPreconditionIsNotLowered(string call)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        using var project = await ShadowTestProject.CreateAsync(
+            Types
+                + $$"""
+                public class Base
+                {
+                    protected static Task When(object input) { Contract.Requires(input != null); return Task.CompletedTask; }
+                }
+                public sealed class C : Base
+                {
+                    [EnforcePure] public async Task M(object input) { {{call}} }
+                    private Task When(string value) => Task.CompletedTask;
+                }
+                """
+        );
+        var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("C.M", StringComparison.Ordinal));
+
+        Assert.That(target.Total, Is.Null);
+    }
+
+    [TestCase("[EnforcePure] public static async Task<dynamic> M(dynamic value) => await value.Read();")]
+    [TestCase("[DoesNotThrow] public static async Task<dynamic> M(dynamic value) => await value.Read();")]
+    public async Task ValueReturningDynamicAwaitKeepsUnknownEffects(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var result = await ResultAsync(member, requireTotal: true);
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [TestCase("return Pos(x);", false)]
+    [TestCase("return Pos(seed);", true)]
+    public async Task DynamicAwaitWithOutArgumentInvalidatesOnlyExposedStorage(string returned, bool proven)
+    {
+        ArgumentNullException.ThrowIfNull(returned);
+        using var project = await ShadowTestProject.CreateAsync(
+            Types
+                + $$"""
+                public interface IService { Task TryRun(string item, out int written); }
+                public static class C
+                {
+                    private static int Pos(int n) { Contract.Requires(n > 0); return n; }
+                    public static async Task<int> M(IService service, object input)
+                    {
+                        int seed = 1;
+                        int x = 1;
+                        await service.TryRun((dynamic)input, out x);
+                        {{returned}}
+                    }
+                }
+                """
+        );
+        var callable = project.Snapshot.Callables.Single(item => item.Entry.CallableId.Contains("C.M", StringComparison.Ordinal));
+        Assert.That(callable.Total, Is.Not.Null);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var entry = response.Manifest.Claims.Single(item =>
+            item.CallableId.Contains("C.M", StringComparison.Ordinal) &&
+            item.Kind == WorkerClaimKind.CallPrecondition);
+        var claim = response.ClaimResults.Single(item => item.ClaimId == entry.ClaimId);
+        Assert.That(claim.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), claim.Reason.ToString());
+    }
+
     [TestCase("[EnforcePure] public async Task M(object value) { dynamic command = value; await Commands.Execute(command); }")]
     [TestCase("[DoesNotThrow] public async Task M(object value) { dynamic command = value; await Commands.Execute(command); }")]
     public async Task DynamicCommandAndAwaitKeepUnknownEffects(string member)
