@@ -164,6 +164,12 @@ internal static class TypeInitialization
         return new TypeInitializerClassifier(compilation, cancellationToken).IsLoadedType(elementType);
     }
 
+    // The runtime boxes a static struct that holds references when it first prepares the type.
+    internal static bool IsBoxedStatic(ISymbol member)
+    {
+        return member is IFieldSymbol { IsStatic: true, IsConst: false, Type: { IsReferenceType: false, IsUnmanagedType: false } };
+    }
+
     internal static bool CanEvaluateFrameworkCreation(CSharpCompilation compilation, IObjectCreationOperation creation,
         CancellationToken cancellationToken)
     {
@@ -254,11 +260,8 @@ internal static class TypeInitialization
                 {
                     IMethodSymbol { MethodKind: MethodKind.StaticConstructor, IsImplicitlyDeclared: false } constructor =>
                         StaticConstructor(constructor, owner),
-                    IFieldSymbol { IsStatic: true, IsConst: false } field =>
-                        StaticInitializers(field, owner, IsStaticTarget(field, owner), IsMutableStaticTarget(field, owner)),
-                    IPropertySymbol { IsStatic: true } property =>
-                        StaticInitializers(property, owner, IsStaticTarget(property, owner), IsMutableStaticTarget(property, owner)),
-                    IEventSymbol { IsStatic: true } staticEvent => StaticInitializers(staticEvent, owner, admitted: false, mutable: false),
+                    IFieldSymbol { IsStatic: true, IsConst: false } or IPropertySymbol { IsStatic: true } or
+                        IEventSymbol { IsStatic: true } => StaticInitializers(member, owner),
                     _ => InitializationEffect.None
                 });
                 if (effect == InitializationEffect.Effectful)
@@ -267,26 +270,20 @@ internal static class TypeInitialization
             return effect;
         }
 
-        private bool IsStaticTarget(ISymbol member, INamedTypeSymbol owner)
+        private InitializationEffect StaticTarget(ISymbol member, INamedTypeSymbol owner)
         {
-            return SymbolEqualityComparer.Default.Equals(member.ContainingType, owner) &&
-                (member is IFieldSymbol field
-                    ? IsInitializedOnly(field) || IsMutableStaticTarget(field, owner) ||
-                        admitThreadStaticFields && CSharpOperationSemantics.HasThreadStaticAttribute(field)
-                    : member is IPropertySymbol { IsStatic: true, SetMethod: null } property
-                        ? IsAutoProperty(property)
-                        : IsMutableStaticTarget(member, owner));
-        }
-
-        private bool IsMutableStaticTarget(ISymbol member, INamedTypeSymbol owner)
-        {
-            return SymbolEqualityComparer.Default.Equals(member.ContainingType, owner) && member switch
+            if (!SymbolEqualityComparer.Default.Equals(member.ContainingType, owner))
+            { return InitializationEffect.Effectful; }
+            return member switch
             {
-                IFieldSymbol { IsStatic: true, IsConst: false, IsReadOnly: false, AssociatedSymbol: null } field =>
-                    !CSharpOperationSemantics.HasThreadStaticAttribute(field),
-                IPropertySymbol { IsStatic: true, SetMethod: not null } property => IsAutoProperty(property) &&
-                    !CSharpOperationSemantics.HasThreadStaticAttribute(property),
-                _ => false
+                IFieldSymbol field when IsInitializedOnly(field) ||
+                    admitThreadStaticFields && CSharpOperationSemantics.HasThreadStaticAttribute(field) => InitializationEffect.None,
+                IFieldSymbol { IsStatic: true, IsConst: false, IsReadOnly: false, AssociatedSymbol: null } field
+                    when !CSharpOperationSemantics.HasThreadStaticAttribute(field) => InitializationEffect.FreshValues,
+                IPropertySymbol { IsStatic: true } property when IsAutoProperty(property) &&
+                    (property.SetMethod == null || !CSharpOperationSemantics.HasThreadStaticAttribute(property)) =>
+                    property.SetMethod == null ? InitializationEffect.None : InitializationEffect.FreshValues,
+                _ => InitializationEffect.Effectful
             };
         }
 
@@ -332,23 +329,20 @@ internal static class TypeInitialization
             return (initializer == null, initializer);
         }
 
-        private InitializationEffect StaticInitializers(ISymbol member, INamedTypeSymbol owner, bool admitted, bool mutable)
+        private InitializationEffect StaticInitializers(ISymbol member, INamedTypeSymbol owner)
         {
-            var effect = InitializationEffect.None;
+            var effect = IsBoxedStatic(member) ? InitializationEffect.FreshValues : InitializationEffect.None;
+            var target = StaticTarget(member, owner);
             foreach (var reference in member.DeclaringSyntaxReferences)
             {
                 if (!Spend())
                 { return InitializationEffect.Effectful; }
-                var (rejected, initializer) = InitializerOperation(reference, !admitted);
+                var (rejected, initializer) = InitializerOperation(reference, target == InitializationEffect.Effectful);
+                if (rejected)
+                { return InitializationEffect.Effectful; }
                 if (initializer == null)
-                {
-                    if (rejected)
-                    { return InitializationEffect.Effectful; }
-                    continue;
-                }
-                effect = Max(effect, Value(initializer.Value, owner, constructor: null));
-                if (mutable)
-                { effect = Max(effect, InitializationEffect.FreshValues); }
+                { continue; }
+                effect = Max(effect, Max(target, Value(initializer.Value, owner, constructor: null)));
                 if (effect == InitializationEffect.Effectful)
                 { return effect; }
             }
@@ -401,27 +395,19 @@ internal static class TypeInitialization
                         { break; }
                     }
                     return effect;
-                case IExpressionStatementOperation { Operation: ISimpleAssignmentOperation { IsRef: false } assignment }
-                    when constructor == null ? IsStaticStore(assignment.Target, owner) : IsInstanceStore(assignment.Target, constructor.ContainingType):
-                    var stored = Value(assignment.Value, owner, constructor, immutableValues);
-                    return constructor == null && IsMutableStore(assignment.Target, owner) ? Max(stored, InitializationEffect.FreshValues) : stored;
+                case IExpressionStatementOperation { Operation: ISimpleAssignmentOperation { IsRef: false } assignment }:
+                    var target = assignment.Target switch
+                    {
+                        IFieldReferenceOperation { Instance: null } field when constructor == null => StaticTarget(field.Field, owner),
+                        IPropertyReferenceOperation { Instance: null, Arguments.IsEmpty: true } property when constructor == null =>
+                            StaticTarget(property.Property, owner),
+                        _ when constructor != null && IsInstanceStore(assignment.Target, constructor.ContainingType) => InitializationEffect.None,
+                        _ => InitializationEffect.Effectful
+                    };
+                    return target == InitializationEffect.Effectful ? target : Max(target, Value(assignment.Value, owner, constructor, immutableValues));
                 default:
                     return InitializationEffect.Effectful;
             }
-        }
-
-        private bool IsMutableStore(IOperation target, INamedTypeSymbol owner)
-        { return IsStaticStoreTarget(target, owner, mutable: true); }
-
-        private bool IsStaticStore(IOperation target, INamedTypeSymbol owner)
-        { return IsStaticStoreTarget(target, owner, mutable: false); }
-
-        private bool IsStaticStoreTarget(IOperation target, INamedTypeSymbol owner, bool mutable)
-        {
-            return target is IFieldReferenceOperation { Instance: null } field
-                ? mutable ? IsMutableStaticTarget(field.Field, owner) : IsStaticTarget(field.Field, owner)
-                : target is IPropertyReferenceOperation { Instance: null, Arguments.IsEmpty: true } property &&
-                    (mutable ? IsMutableStaticTarget(property.Property, owner) : IsStaticTarget(property.Property, owner));
         }
 
         private bool IsInstanceStore(IOperation target, INamedTypeSymbol type)
@@ -487,13 +473,9 @@ internal static class TypeInitialization
                 case ITupleOperation tuple when !immutableValues && CSharpOperationSemantics.TupleLiteral(tuple) != null:
                     return Tuple(tuple, owner, constructor);
                 case ICollectionExpressionOperation collection when !immutableValues &&
-                    CSharpOperationSemantics.IsCallbackFreeEmptyCollectionExpression(collection):
-                    return InitializationEffect.FreshValues;
-                case ICollectionExpressionOperation collection when !immutableValues &&
-                    CSharpOperationSemantics.IsCallbackFreeStringSetExpression(collection):
-                    return Elements(collection.Elements, owner, constructor);
-                case ICollectionExpressionOperation { Type: IArrayTypeSymbol { Rank: 1 } arrayType, ConstructMethod: null } collection
-                    when !immutableValues && collection.Elements.Length <= MaximumArrayLength && IsLoadedType(arrayType.ElementType, owner, constructor):
+                    (collection is { Type: IArrayTypeSymbol { Rank: 1 } arrayType, ConstructMethod: null }
+                        ? collection.Elements.Length <= MaximumArrayLength && IsLoadedType(arrayType.ElementType, owner, constructor)
+                        : CSharpOperationSemantics.IsCallbackFreeCollectionExpression(collection, typeOf => IsLoadedTypeOf(typeOf, owner, constructor))):
                     return Elements(collection.Elements, owner, constructor);
                 case ITypeOfOperation typeOf when !immutableValues && IsLoadedTypeOf(typeOf, owner, constructor):
                     return InitializationEffect.FreshValues;
@@ -993,8 +975,9 @@ internal static class TypeInitialization
             if (creation.Constructor is not { } created)
             { return InitializationEffect.Effectful; }
             var type = created.ContainingType;
-            var effect = SymbolEqualityComparer.Default.Equals(type, owner)
-                ? InitializationEffect.FreshValues : Max(InitializationEffect.FreshValues, Classify(type));
+            var effect = type.IsReferenceType ? InitializationEffect.FreshValues : InitializationEffect.None;
+            if (!SymbolEqualityComparer.Default.Equals(type, owner))
+            { effect = Max(effect, Classify(type)); }
             foreach (var argument in creation.Arguments)
             {
                 if (effect == InitializationEffect.Effectful)

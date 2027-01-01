@@ -50,6 +50,26 @@ public sealed class GenericValueSpecializationCallTests
         }
         """;
 
+    private const string Make = "static T Make<T>() where T : new() => new T(); ";
+
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); return Make<int>(); } " + Make, true)]
+    [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); return Make<bool>(); } " + Make, true)]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); return Make<P>().V; } " + Make, true)]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() != 0); return Make<int>(); } " + Make, false)]
+    [TestCase(
+        "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); return Make<Counter>().Count; } "
+            + "public struct Counter { public int Count; public Counter() { Count = 4; } } " + Make, false
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static int M() => Make<Counter>().Count; "
+            + "public struct Counter { public int Count; public Counter() { throw new InvalidOperationException(); } } " + Make, false
+    )]
+    public async Task GenericParameterlessConstructionPreservesConstructorEffects(string member, bool proven)
+    {
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
     [TestCase("public static string M(string s) { Contract.Ensures(Contract.Result<string>() == s); return H.Id(s); }")]
     [TestCase("public static object M(object o) { Contract.Ensures(Contract.Result<object>() == o); return H.Id(o); }")]
     [TestCase("public static int[] M(int[] a) { Contract.Ensures(Contract.Result<int[]>() == a); return H.Id(a); }")]

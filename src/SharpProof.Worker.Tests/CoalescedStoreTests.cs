@@ -117,6 +117,13 @@ public sealed class CoalescedStoreTests
         "[System.ThreadStatic] static object slot; static int seed = System.Environment.TickCount; "
             + "public static object M(object value) { Contract.Requires(value != null); Contract.Ensures(Contract.Result<object>() != null); return slot ??= value; }"
     )]
+    [TestCase(
+        "public bool M(object x) { Contract.Requires(x != null); Contract.Ensures(Contract.Result<bool>()); var s = new Sv(); s.O ??= x; return s.O == x; }"
+    )]
+    [TestCase(
+        "public bool M(object x, object y) { Contract.Requires(x != null && y != null && x != y); Contract.Ensures(Contract.Result<bool>()); "
+            + "var s = new Sv(); s.O = y; int i = 0; s.O ??= (i++ == 0 ? x : x); return s.O == y && i == 0; }"
+    )]
     public async Task ACoalescedStoreStoresOnlyWhenTheTargetWasNull(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -139,7 +146,11 @@ public sealed class CoalescedStoreTests
         "public int M(Box b, object x) { Contract.Requires(b != null && x != null && b.O == null); Contract.Ensures(Contract.Result<int>() == 0); int i = 0; b.O ??= (i++ == 0 ? x : x); return i; }"
     )]
     [TestCase(
-        "public bool M(object x) { Contract.Requires(x != null); Contract.Ensures(Contract.Result<bool>()); var s = new Sv(); s.O ??= x; return s.O == x; }"
+        "public bool M(object x) { Contract.Requires(x != null); Contract.Ensures(Contract.Result<bool>() == false); var s = new Sv(); s.O ??= x; return s.O == x; }"
+    )]
+    [TestCase(
+        "public bool M(object x, object y) { Contract.Requires(x != null && y != null && x != y); Contract.Ensures(Contract.Result<bool>()); "
+            + "var s = new Sv(); s.O = y; int i = 0; s.O ??= (i++ == 0 ? x : x); return s.O == x && i == 1; }"
     )]
     [TestCase("[DoesNotThrow] public void M(string[] a, string x) { a[0] ??= x; }")]
     [TestCase(

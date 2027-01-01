@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
 using SharpProof.CompilerCollector;
+using SharpProof.Ir;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -1089,6 +1090,65 @@ public sealed class CallPreconditionClaimTests
 
         Assert.That(SingleCallClaim(response, "C.Caller").Result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)));
         Assert.That(response.Manifest.UncheckedCallSites, Is.Zero);
+    }
+
+    [TestCase(1, true)]
+    [TestCase(0, false)]
+    public async Task OverloadedBuildersPreserveBodyPreconditionsAndPublicationEffects(int seed, bool proven)
+    {
+        var builders = TaskLikeClassFixture.Source.Replace(
+            "public void SetResult(T value) { }",
+            "public static T Published; public void SetResult(T value) { Published = value; } "
+                + "public void Start(int id) { } public void SetResult(T value, int id) { }",
+            StringComparison.Ordinal
+        );
+        var source = Subject($$"""
+            [EnforcePure] public static async Work<int> Caller() {
+                int seed = {{seed}};
+                return F(seed);
+            }
+            """) + builders;
+        using var project = await ShadowTestProject.CreateAsync(source);
+        var caller = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Subject.Caller", StringComparison.Ordinal));
+        Assert.That(caller.Total, Is.Not.Null);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var result = SingleCallClaim(response, "Subject.Caller").Result;
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+        var effect = response.Manifest.Claims.Single(claim =>
+            claim.Kind == WorkerClaimKind.Effect && claim.CallableId.Contains("Subject.Caller", StringComparison.Ordinal));
+        Assert.That(response.ClaimResults.Single(claim => claim.ClaimId == effect.ClaimId).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+    }
+
+    [TestCase("", true)]
+    [TestCase("seed = 0;", false)]
+    public async Task DiscardedDynamicCommandsPreserveAnIndependentArgument(string mutation, bool proven)
+    {
+        ArgumentNullException.ThrowIfNull(mutation);
+        using var project = await ShadowTestProject.CreateAsync(Subject($$"""
+            public static class Commands { public static System.Threading.Tasks.Task Execute(string item) => System.Threading.Tasks.Task.CompletedTask; }
+            [EnforcePure] public static async System.Threading.Tasks.Task<int> Caller(object input) {
+                int seed = 1;
+                await Commands.Execute((dynamic)input);
+                {{mutation}}
+                return F(seed);
+            }
+            """));
+        var caller = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Subject.Caller", StringComparison.Ordinal));
+        Assert.That(caller.Total, Is.Not.Null);
+        var program = caller.Total!.Program;
+        var fullEffects = program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Where(call => IrOpaqueCallSite.Effects(program.Factory, call.Operation) == IrOpaqueCallEffects.All)
+            .Select(call => program.Factory.GetString(program.Factory.GetMemberInfo(call.Member).Name));
+        Assert.That(fullEffects, Does.Contain("opaque-call:dynamic-dispatch").And.Contain("opaque-call:await"));
+
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var result = SingleCallClaim(response, "Subject.Caller").Result;
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
     [Test]

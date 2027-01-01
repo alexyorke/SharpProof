@@ -41,7 +41,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("public sealed class Box { public int? Value { get; set; } = 64; public Box() { } }")]
     [TestCase("public sealed class Box { public int? Value = null; }")]
     [TestCase("public sealed class Box { public bool? Value { get; } = true; }")]
-    public void NullableInitializersRecordTheWriteWithoutModelingLaterReads(string declaration)
+    public void NullableInitializersReplayTypedFieldWrites(string declaration)
     {
         ArgumentNullException.ThrowIfNull(declaration);
 
@@ -50,12 +50,46 @@ public sealed class TypedSourceCallLoweringTests
 
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
 
-        var writes = lowering
-            .Program.Blocks.SelectMany(static block => block.Instructions)
-            .OfType<IrWriteInstruction>()
-            .Where(static write => write.Region == IrWriteRegion.Field && !write.IsFieldStore);
+        var writes = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrWriteInstruction>().Where(static write => write.Region == IrWriteRegion.Field).ToArray();
+        Assert.That(writes, Is.Not.Empty);
+        Assert.That(writes.All(static write => write.IsFieldStore), Is.True);
 
-        Assert.That(writes, Has.Exactly(1).Items);
+        var execution = subject.Execute(lowering, []);
+        Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), execution.Unsupported?.Detail);
+        Assert.That(execution.ConsumedApproximation, Is.False);
+        Assert.That(execution.ReturnValue!.Boolean, Is.EqualTo(subject.Invoke([])));
+    }
+
+    [TestCase("public sealed class Box { public int? Value = 64; }", "return new Box().Value.Value;", 64)]
+    [TestCase("public sealed class Box { public int? Value; }", "return new Box().Value.HasValue ? 1 : 0;", 0)]
+    [TestCase(
+        "public sealed class Box { public int? Value; }",
+        "var box = new Box { Value = 3 }; var saved = box.Value; box.Value = 8; return saved.Value * 10 + box.Value.Value;",
+        38
+    )]
+    [TestCase(
+        "public sealed class Box { public int? Value { get; set; } }",
+        "var box = new Box(); var alias = box; alias.Value = 8; var saved = box.Value.Value; alias.Value = null; " +
+            "return box.Value.HasValue ? 0 : saved;",
+        8
+    )]
+    [TestCase(
+        "public readonly record struct Cell(int Number); public sealed class Box { public Cell? Value; }",
+        "var box = new Box { Value = new Cell(5) }; return box.Value.Value.Number;",
+        5
+    )]
+    public void NullableFieldReadsReplayTheStoredValue(string declaration, string body, int expected)
+    {
+        using var subject = TypedProgramSubject.Create("int Target() { " + body + " }", declaration);
+        Assert.That(subject.Invoke([]), Is.EqualTo(expected));
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        var execution = subject.Execute(lowered, []);
+        Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), execution.Unsupported?.Detail);
+        Assert.That(execution.ConsumedApproximation, Is.False);
+        Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
     }
 
     [TestCase("public readonly record struct Box(int Value);", "return new Box().Value;", 0)]
@@ -1083,6 +1117,66 @@ public sealed class TypedSourceCallLoweringTests
         );
 
         Assert.That(LowerClaim(subject).IsExact, Is.False);
+    }
+
+    [TestCase(
+        "bool Target(Quote first, Quote other) => first.Equals(other);",
+        "public sealed record Quote(int Amount);", "Equals", 0
+    )]
+    [TestCase(
+        "int Target(Pair pair) { pair.Deconstruct(out var x, out var y); return x + y; }",
+        "public readonly record struct Pair(int X, int Y);", "Deconstruct", 2
+    )]
+    public void SynthesizedRecordMembersKeepOpaqueEffectsAndOutputs(string member, string declaration, string name, int outputs)
+    {
+        using var subject = TypedProgramSubject.Create(member, declaration);
+        var lowered = LowerClaim(subject);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name), Does.Contain(name));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(instructions.OfType<IrWriteInstruction>().Count(static write => write.Region == IrWriteRegion.Local), Is.EqualTo(outputs));
+    }
+
+    [Test]
+    public void DeclaredRecordEqualityRetainsItsStaticWrite()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "bool Target(Quote first, Quote other) => first.Equals(other);",
+            """
+            public readonly record struct Quote(int Amount)
+            {
+                public static int Calls;
+                public bool Equals(Quote other) { Calls++; return Amount == other.Amount; }
+            }
+            """
+        );
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        Assert.That(instructions.OfType<IrWriteInstruction>().Any(static write => write.Region == IrWriteRegion.Static), Is.True);
+    }
+
+    [Test]
+    public void RecordCloneRetainsEffectsOfItsCopyConstructor()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "Quote Target(Quote quote) => quote with { Amount = 4 };",
+            """
+            public sealed record Quote(int Amount)
+            {
+                public static int Copies;
+                private Quote(Quote previous) { Copies++; Amount = previous.Amount; }
+            }
+            """
+        );
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
     [TestCase("readonly record struct Pair(System.Type First, System.Type Second);")]
@@ -3915,7 +4009,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("Read(1, null)", "double[][,]? grid = null", true)]
     [TestCase("Read(1, new int[0, 0])", "int[,]? grid = null", true)]
     [TestCase("Read(1, new int[0, 0, 0])", "int[,,]? grid = null", true)]
-    [TestCase("Read(1, new System.Guid[0, 0, 0])", "System.Guid[,,]? grid = null", false)]
+    [TestCase("Read(1, new System.Guid[0, 0, 0])", "System.Guid[,,]? grid = null", true)]
     [TestCase("Read(1, default)", "int[][]? grid = null", true)]
     [TestCase("Read(1, default)", "double[][,]? grid = null", true)]
     [TestCase("Read(1, count: 2)", "int[][]? grid = null, int count = 0", true)]

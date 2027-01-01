@@ -121,6 +121,9 @@ public sealed class BranchingCompoundTests
         "public int M(byte[] data, bool h) { Contract.Requires(data != null && data.Length > 0); Contract.Ensures(Contract.Result<int>() == 1); int i = 0; data[i++] |= h ? (byte)4 : (byte)8; return i; }"
     )]
     [TestCase(
+        "public int M(bool h) { Contract.Ensures(Contract.Result<int>() == (h ? 8 : 4)); var a = new int[1]; a[0] = 3; a[0] += h ? (a[0] = 5) : 1; return a[0]; }"
+    )]
+    [TestCase(
         "public int M(bool h) { Contract.Ensures(Contract.Result<int>() == (h ? 9 : 5)); int? n = 4; n += h ? (n = 5) : 1; return n ?? -1; }"
     )]
     [TestCase(
@@ -256,6 +259,9 @@ public sealed class BranchingCompoundTests
         "[EnforcePure] public void M(byte[] data, bool h) { Contract.Requires(data != null && data.Length > 0); data[0] |= h ? (byte)4 : (byte)8; }"
     )]
     [TestCase("[DoesNotThrow] public void M(byte[] data, bool h) { data[0] |= h ? (byte)4 : (byte)8; }")]
+    [TestCase(
+        "public int M(bool h) { Contract.Ensures(Contract.Result<int>() == (h ? 10 : 4)); var a = new int[1]; a[0] = 3; a[0] += h ? (a[0] = 5) : 1; return a[0]; }"
+    )]
     [TestCase(
         "public int M(bool h) { Contract.Ensures(Contract.Result<int>() == (h ? 10 : 5)); int? n = 4; n += h ? (n = 5) : 1; return n ?? -1; }"
     )]

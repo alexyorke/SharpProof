@@ -156,6 +156,9 @@ public sealed class RuntimeTypeLoweringTests
     [TestCase("int Target(int x) { " + Maybe + "return n is { Next: { Count: 1 } } ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is { Next: Node } ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is { Count: var c } ? c : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Count: int c } ? c : -1; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Count: int c and > 0 } ? 10 / c : 0; }")]
+    [TestCase("int Target(int x) { string s = x > 0 ? \"ab\" : x < 0 ? null : \"\"; return s is { Length: > 0 and int n } ? 10 / n : 0; }")]
     public void PropertyPatternsReplayLikeTheRuntime(string members)
     {
         foreach (var input in new[] { -2, 0, 1, 3 })

@@ -418,7 +418,8 @@ internal sealed class PassiveCallableVcBuilder
                         }
                         var allocationReach = stringAllocation && arrayLength != null
                             ? And(reach, _factory.Binary(IrBinaryOperator.GreaterThan, arrayLength, _factory.Integer(0))) : reach;
-                        _allocations.Add((allocationReach, allocation.Operation));
+                        if (!_factory.IsValueStructType(allocation.AllocatedType))
+                        { _allocations.Add((allocationReach, allocation.Operation)); }
                         if (allocation.Target is { } allocatedTarget)
                         {
                             if (_inputBindings.TryGetValue(allocatedTarget, out var allocatedInput) && allocatedInput == allocatedTarget)
@@ -904,9 +905,10 @@ internal sealed class PassiveCallableVcBuilder
         IrTerm ElementRead(IrSequenceAccessTerm original, IrTerm sequence, IrTerm index, IrTerm snapshot)
         {
             Spend(storeCount);
+            var entry = _factory.SequenceAccess(sequence, index);
             if (snapshot is IrBooleanTerm { Value: true })
-            { return _factory.SequenceAccess(sequence, index); }
-            IrTerm read = _factory.SequenceAccess(sequence, index);
+            { return entry; }
+            var read = entry;
             for (var storeIndex = 0; storeIndex < storeCount; storeIndex++)
             {
                 var store = _heapStores[storeIndex];
@@ -941,8 +943,7 @@ internal sealed class PassiveCallableVcBuilder
                 }
                 read = _factory.Conditional(And(store.Reach, matches), storedValue, read);
             }
-            return snapshot is IrBooleanTerm { Value: false } ? read
-                : _factory.Conditional(snapshot, _factory.SequenceAccess(sequence, index), read);
+            return snapshot is IrBooleanTerm { Value: false } ? read : _factory.Conditional(snapshot, entry, read);
         }
         IrTerm? Position(IrTerm index)
         {
@@ -970,7 +971,8 @@ internal sealed class PassiveCallableVcBuilder
             return !_factory.IsTotalValueType(term.Type) || term is not (IrBooleanTerm or IrIntegerTerm or IrStringTerm or IrVariableTerm or IrNullTerm or IrEmptyArrayTerm or IrLengthTerm or IrSequenceAccessTerm or IrUnaryTerm or IrBinaryTerm or IrConditionalTerm or IrCastTerm or IrOpaqueTerm or IrTypeTestTerm) ||
                 term is IrOpaqueTerm opaque && !IrFieldSites.IsFieldRead(_factory, term) && !IrInvariantRelations.IsRelation(_factory, term) &&
                     IrOpaqueCallSite.DefaultComparerValueKind(_factory, opaque) == null ||
-                term is IrSequenceAccessTerm && !BvEncoder.IsBooleanOrInteger(_factory.GetTypeInfo(term.Type)) ||
+                term is IrSequenceAccessTerm && !BvEncoder.IsBooleanOrInteger(_factory.GetTypeInfo(term.Type)) &&
+                    !_factory.IsValueStructType(term.Type) ||
                 term is IrCastTerm cast && _factory.GetTypeInfo(cast.Operand.Type).Kind != IrTypeKind.Integer &&
                     !(cast.Type == _factory.ObjectType && BvEncoder.IsReference(_factory.GetTypeInfo(cast.Operand.Type)) ||
                         _factory.GetTypeInfo(cast.Operand.Type).Kind == IrTypeKind.Reference && _factory.GetTypeInfo(cast.Type).Kind is IrTypeKind.Reference or IrTypeKind.String) ||
@@ -985,7 +987,8 @@ internal sealed class PassiveCallableVcBuilder
     {
         var info = _factory.GetTypeInfo(type);
         return info.Kind == IrTypeKind.Boolean ? _factory.Boolean(false)
-            : info.Kind == IrTypeKind.Integer ? _factory.Integer(type, 0L) : null;
+            : info.Kind == IrTypeKind.Integer ? _factory.Integer(type, 0L)
+            : _factory.IsValueStructType(type) ? _factory.Null(type) : null;
     }
 
     private bool IsFieldStoreOnKnownClass(IrWriteInstruction write)

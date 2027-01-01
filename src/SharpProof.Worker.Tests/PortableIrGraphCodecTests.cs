@@ -49,6 +49,40 @@ public sealed class PortableIrGraphCodecTests
         Assert.That(replay.Status, Is.EqualTo(domain == -1 ? IrProgramExecutionStatus.Returned : IrProgramExecutionStatus.Unsupported));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ValueStructStorageRoundTripsWithAnOptionalCertificate(bool marked)
+    {
+        var factory = new IrFactory();
+        var type = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Cell");
+        if (marked)
+        { factory.RegisterValueStructType(type); }
+        var token = TestContext.CurrentContext.CancellationToken;
+        var graph = PortableIrGraphCodec.Encode(factory, null, [factory.Null(type)], variables: null, cancellationToken: token).Graph;
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(graph, WorkerProtocolJson.Options);
+        var decoded = PortableIrGraphCodec.Decode(JsonSerializer.Deserialize<PortableIrGraph>(bytes, WorkerProtocolJson.Options)!,
+            externalVariableIndices: null, cancellationToken: token);
+        var second = PortableIrGraphCodec.Encode(decoded.Factory, null, decoded.Roots, variables: null, cancellationToken: token).Graph;
+
+        Assert.That(decoded.Factory.IsValueStructType(decoded.Roots.Single().Type), Is.EqualTo(marked));
+        Assert.That(JsonSerializer.SerializeToUtf8Bytes(second, WorkerProtocolJson.Options), Is.EqualTo(bytes));
+    }
+
+    [Test]
+    public void ValueStructStorageRejectsBuiltInAndClassMetadata()
+    {
+        var factory = new IrFactory();
+        var type = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Box");
+        factory.RegisterClosedClassReferenceType(type, null);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var graph = PortableIrGraphCodec.Encode(factory, null, [factory.Null(type)], variables: null, cancellationToken: token).Graph;
+        foreach (var row in graph.Types)
+        {
+            var corrupted = graph with { Types = graph.Types.SetItem(graph.Types.IndexOf(row), row with { ValueStruct = true }) };
+            Assert.Throws<InvalidDataException>(() => PortableIrGraphCodec.Decode(corrupted, externalVariableIndices: null, cancellationToken: token));
+        }
+    }
+
     [Test]
     public void CompleteObjectStorageSurvivesPortableRoundTrip()
     {
@@ -228,6 +262,53 @@ public sealed class PortableIrGraphCodecTests
                     );
                 }
         );
+    }
+
+    [TestCase(0, false)]
+    [TestCase(1, true)]
+    [TestCase(2, true)]
+    [TestCase(3, true)]
+    [TestCase(4, true)]
+    [TestCase(5, true)]
+    [TestCase(6, true)]
+    public void ValueStructCertificatesRoundTripOnlyOnNominalRows(int kind, bool rejected)
+    {
+        var factory = new IrFactory();
+        var type = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Value");
+        factory.RegisterValueStructType(type);
+        var graph = PortableIrGraphCodec
+            .Encode(
+                factory,
+                null,
+                [factory.Variable(factory.CreateVariable("value", type))],
+                variables: null,
+                cancellationToken: TestContext.CurrentContext.CancellationToken
+            )
+            .Graph;
+        var index = graph.Types.IndexOf(graph.Types.Single(static row => row.ValueStruct));
+        var changed = kind == 5 ? 3 : index;
+        var row = graph.Types[changed];
+        row = kind switch
+        {
+            1 => row with { InterfaceReference = true },
+            2 => row with { DelegateReference = true },
+            3 => row with { ClosedClassBase = -1 },
+            4 => row with { ClosureFrameFields = [ResourceStorageKind.Word32] },
+            5 => row with { ValueStruct = true },
+            6 => row with { ClosedSealedReference = true },
+            _ => row,
+        };
+        graph = graph with { Types = graph.Types.SetItem(changed, row) };
+        DecodedPortableIrGraph Decode() =>
+            PortableIrGraphCodec.Decode(graph, externalVariableIndices: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+
+        if (rejected)
+        {
+            Assert.Throws<InvalidDataException>(() => Decode());
+            return;
+        }
+        var decoded = Decode();
+        Assert.That(decoded.Factory.IsValueStructType(decoded.Factory.GetVariableInfo(decoded.Variables.Single()).Type), Is.True);
     }
 
     [Test]
