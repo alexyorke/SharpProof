@@ -47,14 +47,15 @@ internal static partial class CSharpOperationSemantics
 
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    private TotalBodyValue? ArrayOrSpanConversion(IConversionOperation conversion, IrBlockId block, int depth)
+    private TotalBodyValue? SpanConversion(IConversionOperation conversion, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true)
         { return null; }
         var compilation = _context.Compilation ?? conversion.SemanticModel?.Compilation;
         var arraySpan = CSharpOperationSemantics.IsArraySpan(conversion, compilation);
-        if (!arraySpan && !CSharpOperationSemantics.IsSpanToReadOnlySpan(conversion, compilation))
+        if (!arraySpan && !CSharpOperationSemantics.IsSpanToReadOnlySpan(conversion, compilation) &&
+            !CSharpOperationSemantics.IsStringSpan(conversion, compilation))
         { return null; }
         var operand = LowerBodyValue(conversion.Operand, block, depth + 1);
         if (!operand.Classification.IsExact)
