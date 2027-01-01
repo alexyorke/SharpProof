@@ -221,6 +221,66 @@ internal sealed class TypeInitializationCoverageTests
         );
     }
 
+    [TestCase("static readonly string R = string.Empty;", "", true)]
+    [TestCase("static readonly string R = System.Environment.NewLine;", "", true)]
+    [TestCase("static readonly string R = default;", "", true)]
+    [TestCase("static readonly object R = default;", "", true)]
+    [TestCase("static readonly object R = 42;", "", true)]
+    [TestCase("static readonly object R = new object();", "", true)]
+    [TestCase(
+        "private static readonly Outer R = new Outer(new Inner(1));",
+        "sealed class Inner { private readonly int _v; public Inner(int v) { _v = v; } } "
+            + "sealed class Outer { private readonly Inner _inner; public Outer(Inner inner) { _inner = inner; } }",
+        true
+    )]
+    [TestCase(
+        "private static readonly Box R = new Box(1);",
+        "sealed class Box { private readonly object _v; public Box(object v) { _v = v; } }",
+        true
+    )]
+    [TestCase(
+        "private static readonly Box R = new Box(1);",
+        "sealed class Box { private readonly object _v = 1; public Box(int ignored) { } }",
+        true
+    )]
+    [TestCase("static readonly object R = new Mutable();", "struct Mutable { public int Value; }", false)]
+    [TestCase("static readonly object R = System.Environment.ProcessorCount;", "", false)]
+    [TestCase("static readonly System.Func<int, int> R = x => x + 1;", "", true)]
+    [TestCase("static readonly System.Func<int> R = new Plain().GetHashCode;", "", false)]
+    [TestCase("static readonly System.Func<int, int> R = Make(); static System.Func<int, int> Make() => x => x + 1;", "", false)]
+    [TestCase("static readonly System.Threading.Tasks.Task R = System.Threading.Tasks.Task.CompletedTask;", "", false)]
+    [TestCase("static readonly object R = System.Text.Encoding.UTF8;", "", false)]
+    [TestCase(
+        "private static readonly Outer R = new Outer(new Inner(1));",
+        "sealed class Inner { private readonly int _v; public Inner(int v) { _v = v; } void M() { int x = 0; ref int y = ref x; } } "
+            + "sealed class Outer { private readonly Inner _inner; public Outer(Inner inner) { _inner = inner; } }",
+        false
+    )]
+    [TestCase(
+        "private static readonly Outer R = new Outer(new Plain());",
+        "sealed class Outer { private readonly object _v; public Outer(object v) { _v = v; } }",
+        false
+    )]
+    [TestCase(
+        "private static readonly Box R = new Box(new int[1]);",
+        "sealed class Box { private readonly object _v; public Box(object v) { _v = v; } }",
+        false
+    )]
+    [TestCase(
+        "private static readonly Self R = new Self();",
+        "sealed class Self { private readonly Self _next = new Self(); }",
+        false
+    )]
+    public void UnifiedValueEvaluationClassifiesImmutableStaticsSoundly(string members, string types, bool expected)
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var (compilation, type) = Compile(members, types);
+        CompilationAssert.NoErrors(compilation);
+        var field = type.GetMembers("R").OfType<IFieldSymbol>().Single();
+
+        Assert.That(TypeInitialization.HoldsImmutableValue(compilation, field, token), Is.EqualTo(expected));
+    }
+
     private static (CSharpCompilation Compilation, INamedTypeSymbol Type) Compile(string members, string types = "")
     {
         var token = TestContext.CurrentContext.CancellationToken;
