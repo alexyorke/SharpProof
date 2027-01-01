@@ -37,17 +37,17 @@ internal sealed partial class TotalLoweringContext
     {
         builder = RepositoryParameterGuard.NotNull(builder, nameof(builder));
         // An arbitrary Start can drop, replace or run the state machine more than once.
-        var starts = builder.GetMembers("Start");
-        if (starts.Length != 1 || starts[0] is not IMethodSymbol
+        var starts = builder.GetMembers("Start").OfType<IMethodSymbol>()
+            .Where(static method => method.Parameters.FirstOrDefault()?.RefKind == RefKind.Ref).ToImmutableArray();
+        if (starts.Length != 1 || starts[0] is not
             {
                 IsStatic: false, IsExtern: false, IsVirtual: false, IsOverride: false, IsAbstract: false,
                 ReturnsVoid: true, Arity: 1, Parameters.Length: 1,
                 DeclaringSyntaxReferences.Length: 1, PartialDefinitionPart: null, PartialImplementationPart: null
             } start ||
-            start.Parameters[0] is not { RefKind: RefKind.Ref } parameter ||
             start.TypeParameters[0] is not { ConstraintTypes.Length: 1 } state ||
             state.ConstraintTypes[0] is not INamedTypeSymbol { ContainingAssembly: { } core } constraint ||
-            !SymbolEqualityComparer.Default.Equals(parameter.Type, state) ||
+            !SymbolEqualityComparer.Default.Equals(start.Parameters[0].Type, state) ||
             !IsCoreAssembly(core) ||
             !SymbolEqualityComparer.Default.Equals(constraint, core.GetTypeByMetadataName("System.Runtime.CompilerServices.IAsyncStateMachine")) ||
             // Only the framework conditional attribute suppresses the call:
@@ -75,41 +75,23 @@ internal sealed partial class TotalLoweringContext
                 Expression: IdentifierNameSyntax receiver,
                 Name: IdentifierNameSyntax { Identifier.ValueText: "MoveNext" }
             }
-        } && receiver.Identifier.ValueText == parameter.Name;
+        } && receiver.Identifier.ValueText == start.Parameters[0].Name;
     }
 
     internal static bool IsCustomTaskLike(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        // A fieldless completion token has no instance data to publish as a result;
-        // the builder's SetResult and the havoc after completion publish it instead.
-        return method.ReturnType is INamedTypeSymbol task &&
-            (task.TypeKind == TypeKind.Class ||
-                task is { TypeKind: TypeKind.Struct, Arity: <= 1, IsRefLikeType: false, DeclaringSyntaxReferences.IsEmpty: false } &&
-                !task.GetMembers().OfType<IFieldSymbol>().Any(static field => !field.IsStatic)) &&
-            TryGetTaskLikeCompletion(method, out _, out _);
-    }
-
-    internal static bool TryGetTaskLikeCompletion(IMethodSymbol method, out IPropertySymbol? taskProperty, out IMethodSymbol? result)
-    {
-        method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        taskProperty = null;
-        result = null;
-        if (method.ReturnType is not INamedTypeSymbol task ||
+        if (method.ReturnType is not INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct, IsRefLikeType: false } task ||
             IsTaskType(task) || !TryGetTaskLikeBuilder(method, out var builder) || builder == null ||
+            task.TypeKind == TypeKind.Struct && (task.DeclaringSyntaxReferences.IsEmpty ||
+                task.GetMembers().OfType<IFieldSymbol>().Any(static field => !field.IsStatic)) ||
             !HasDirectTaskLikeStart(builder))
         { return false; }
-        var properties = builder.GetMembers("Task");
-        var completions = builder.GetMembers("SetResult");
-        if (properties.Length != 1 || properties[0] is not IPropertySymbol { IsStatic: false, GetMethod: not null } property ||
-            !SymbolEqualityComparer.Default.Equals(property.Type, task) ||
-            completions.Length != 1 || completions[0] is not IMethodSymbol { IsStatic: false, ReturnsVoid: true, Arity: 0 } completion ||
-            completion.Parameters.Length != task.Arity ||
-            task.Arity == 1 && (completion.Parameters[0].RefKind != RefKind.None ||
-                !SymbolEqualityComparer.Default.Equals(completion.Parameters[0].Type, task.TypeArguments[0])))
-        { return false; }
-        taskProperty = property;
-        result = completion;
-        return true;
+        return builder.GetMembers("Task").OfType<IPropertySymbol>().Any(property =>
+                !property.IsStatic && property.GetMethod != null && SymbolEqualityComparer.Default.Equals(property.Type, task)) &&
+            builder.GetMembers("SetResult").OfType<IMethodSymbol>().Any(completion =>
+                !completion.IsStatic && completion.ReturnsVoid && completion.Arity == 0 && completion.Parameters.Length == task.Arity &&
+                (task.Arity == 0 || completion.Parameters[0].RefKind == RefKind.None &&
+                    SymbolEqualityComparer.Default.Equals(completion.Parameters[0].Type, task.TypeArguments[0])));
     }
 }
