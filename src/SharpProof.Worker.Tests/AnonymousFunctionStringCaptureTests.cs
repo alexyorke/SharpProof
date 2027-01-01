@@ -8,6 +8,19 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class AnonymousFunctionStringCaptureTests
 {
+    [TestCase("length", true)]
+    [TestCase("text.Length", false)]
+    public async Task AStringCallbackPreservesOnlyTheEarlierLength(string returned, bool proven)
+    {
+        var result = await ResultForSourceAsync(
+            "using SharpProof.Attributes; public static class C { public static int M() { "
+                + "Contract.Ensures(Contract.Result<int>() == 5); string text = \"ready\"; "
+                + "System.Action change = () => text = \"changed\"; int length = text.Length; change(); return "
+                + returned + "; } }"
+        );
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
     [TestCase(false, false)]
     [TestCase(false, true)]
     [TestCase(true, false)]
