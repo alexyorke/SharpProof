@@ -112,6 +112,10 @@ public sealed class CapturedStorageLoweringTests
     )]
     [TestCase("int x = n; string s = n.ToString(); System.Func<int> f = () => x++ + s.Length; sink(f); return x + s.Length;", "s,x")]
     [TestCase("var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); return s.Length;", "s")]
+    [TestCase(
+        "for (string label = n.ToString(); label != null;) { string copy = label; sink(() => label.Length); return copy == null ? 0 : copy.Length; } return 0;",
+        "label,copy"
+    )]
     [TestCase("var s = n.ToString(); int Read() => s.Length; sink(Read); return s.Length;", "s")]
     [TestCase("var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); if (s.Length > 0) { return 1; } else { return 0; }", "s")]
     [TestCase("var s = n.ToString(); for (var i = 0; i < 2; i++) { if (s.Length > 0) { sink(() => s.Length); } } return 0;", "s")]
@@ -159,6 +163,7 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("Counter c = default; sink(() => c.Value++); int.TryParse(\"1\", out c.Value); return c.Value;")]
     [TestCase("Counter c = default; sink(() => c.Value++); ref int r = ref c.Value; return r;")]
     [TestCase("string s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); s = \"changed\"; return s.Length;")]
+    [TestCase("for (string label = n.ToString(); label != null; label = null) { sink(() => label.Length); if (label.Length == 0) return 0; } return 1;")]
     [TestCase("string s = n.ToString(); System.Func<int> f = () => (s = \"changed\").Length; sink(f); return s.Length;")]
     public async Task OtherReferenceCapturesReadAfterExposureAreRefused(string body)
     {
