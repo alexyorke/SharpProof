@@ -297,7 +297,7 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
             var expression = operation is IExpressionStatementOperation statement ? statement.Operation : operation;
             if (_context.IsExcludedSpecificationCall(expression) ||
                 (owner == null ? !IsElidedSpecificationPart(expression) : !BelongsToCompilerElidedOwner(expression, owner)) ||
-                expression is IInvocationOperation && _emission?.IsElided(expression, requireOwningInvocation: owner != null) == true)
+                expression is IInvocationOperation && _emission?.IsElided(expression, requireOwningInvocation: true) == true)
             { return false; }
         }
         return true;
