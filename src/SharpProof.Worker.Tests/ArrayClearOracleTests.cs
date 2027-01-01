@@ -44,6 +44,17 @@ public sealed class ArrayClearOracleTests
         await CheckArrayClearClrAndIrAsync(body, null);
     }
 
+    [TestCase("int[][][]", "var alias = data; System.Array.Clear(data, 1, 1); return alias.Length;")]
+    [TestCase("int[][][]", "var alias = data; System.Array.Clear(alias); return data.Length;")]
+    [TestCase("dynamic[]", "object[] alias = data; System.Array.Clear(data); return alias.Length;")]
+    public async Task ArrayClearReferenceStoresMatchClr(string arrayType, string body)
+    {
+        object[] data = arrayType == "int[][][]"
+            ? new int[][][] { new int[0][], new int[0][] }
+            : new object[] { new object(), new object() };
+        await CheckArrayClearClrAndIrAsync(body, data, arrayType);
+    }
+
     [Test]
     public async Task ArrayClearSafeCovariantCastPreservesArgumentOrder()
     {
@@ -54,11 +65,11 @@ public sealed class ArrayClearOracleTests
         Assert.That(data[1], Is.EqualTo("second"));
     }
 
-    private static async Task CheckArrayClearClrAndIrAsync(string body, string[]? data)
+    private static async Task CheckArrayClearClrAndIrAsync(string body, object[]? data, string arrayType = "string[]")
     {
         ArgumentNullException.ThrowIfNull(body);
         var tree = CSharpSyntaxTree.ParseText(
-            "public static class Probe { public static int Target(" + (data == null ? "" : "string[] data") + ") { " + body + " } }"
+            "public static class Probe { public static int Target(" + (data == null ? "" : arrayType + " data") + ") { " + body + " } }"
         );
         var compilation = CSharpCompilation.Create(
             "ArrayClearOracle",
@@ -89,21 +100,41 @@ public sealed class ArrayClearOracleTests
         try
         {
             image.Position = 0;
-            var inputs =
-                data == null
-                    ? null
-                    : ImmutableDictionary<ScopedIrId<IrVariableTag>, IrValue>.Empty.Add(
-                        context.Parameters[0].Entry,
-                        factory.CreateSequenceValue(
-                            factory.GetVariableInfo(context.Parameters[0].Entry).Type,
-                            data.Select(factory.CreateStringValue)
-                        )
-                    );
+            ImmutableDictionary<ScopedIrId<IrVariableTag>, IrValue>? inputs = null;
+            if (data != null)
+            {
+                var entry = context.Parameters[0].Entry;
+                var type = factory.GetVariableInfo(entry).Type;
+                var element = factory.GetTypeInfo(type).ElementType!.Value;
+                var values = data.Select(value => value switch
+                {
+                    string text => factory.CreateStringValue(text),
+                    int[][] => factory.CreateSequenceValue(element, []),
+                    _ => factory.CreateReferenceValue(element, value)
+                });
+                inputs = ImmutableDictionary<ScopedIrId<IrVariableTag>, IrValue>.Empty.Add(
+                    entry,
+                    factory.CreateSequenceValue(type, values)
+                );
+            }
             var actual = runtime.LoadFromStream(image).GetType("Probe")!.GetMethod("Target")!.Invoke(null, data == null ? null : [data]);
             var result = new IrProgramInterpreter(factory).Execute(lowered.Program, inputs, 5000);
             Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), result.Unsupported?.Detail);
             Assert.That(result.ConsumedApproximation, Is.False);
             Assert.That(result.ReturnValue!.Integer, Is.EqualTo(actual));
+            if (data != null)
+            {
+                var sequence = inputs![context.Parameters[0].Entry];
+                for (var index = 0; index < data.Length; index++)
+                {
+                    Assert.That(result.Heap!.TryReadElement(sequence, index, out var stored), Is.True);
+                    Assert.That(stored.Kind == IrValueKind.Null, Is.EqualTo(data[index] == null));
+                    if (data[index] != null)
+                    {
+                        Assert.That(stored, Is.SameAs(sequence.Elements[index]));
+                    }
+                }
+            }
         }
         finally
         {
