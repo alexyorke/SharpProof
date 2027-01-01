@@ -596,11 +596,12 @@ public sealed class W4CrashesAndExpressionLoweringTests
         }
     }
 
-    [Test]
-    public void JaggedDowncastDistinguishesNullAndInvalidCast()
+    [TestCase("int[]")]
+    [TestCase("int[][]")]
+    public void ArrayLengthAfterDowncastDistinguishesNullAndInvalidCast(string type)
     {
         using var subject = TypedProgramSubject.Create(
-            "int Target(int x) { object o = x == 0 ? null : new object(); return ((int[][])o).Length; }",
+            "int Target(int x) { object o = x == 0 ? null : new object(); return ((" + type + ")o).Length; }",
             admitsUnknownCalls: true
         );
         var lowering = LowerClaim(subject);

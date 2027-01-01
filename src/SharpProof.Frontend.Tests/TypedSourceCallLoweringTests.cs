@@ -2455,20 +2455,31 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    [TestCase("System.Collections.ArrayList data, int[][] k", "n += k.Length;")]
-    [TestCase("object[] data, int[][] k", "n += k.Length;")]
-    [TestCase("object[,] data, int[][] k", "n += k.Length;")]
-    public void AForEachCastThatCanFailKeepsItsRefusal(string loop, string body)
+    [TestCase("System.Collections.ArrayList")]
+    [TestCase("object[]")]
+    [TestCase("object[,]")]
+    public void AForEachCastRetainsInvalidCastAndNullLengthFaults(string type)
     {
-        ArgumentNullException.ThrowIfNull(loop);
-        ArgumentNullException.ThrowIfNull(body);
-
-        var parts = loop.Split(", ");
         using var subject = TypedProgramSubject.Create(
-            "int Target(" + parts[0] + ") { int n = 0; foreach (" + parts[1] + " in data) { " + body + " } return n; }"
+            "int Target(" + type + " data) { int n = 0; foreach (int[][] k in data) { n += k.Length; } return n; }"
         );
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var faults = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrThrowInstruction>()
+            .Select(instruction => instruction.ExceptionKind).ToArray();
+        Assert.That(faults, Does.Contain(IrExceptionKind.InvalidCast));
+        Assert.That(faults, Does.Contain(IrExceptionKind.NullReference));
 
-        Assert.That(LowerClaim(subject).IsExact, Is.False);
+        Assert.That(subject.Invoke([Input(new object())]), Is.TypeOf<InvalidCastException>());
+        Assert.That(subject.Invoke([Input(null)]), Is.TypeOf<NullReferenceException>());
+        Assert.That(subject.Invoke([Input(new int[2][])]), Is.EqualTo(2));
+
+        object Input(object? item) => type switch
+        {
+            "System.Collections.ArrayList" => new System.Collections.ArrayList { item },
+            "object[]" => new[] { item },
+            _ => new[,] { { item } }
+        };
     }
 
     [TestCase("System.Collections.Generic.IEnumerable<int> Target() => Read<int>();")]
