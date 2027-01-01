@@ -609,7 +609,7 @@ public sealed class CoreIrAdvisoryInitialFactTests
 public sealed class CoreIrAdvisorySourceAdmissionTests
 {
     [TestCase("return value + 1;", -1L, 3L)]
-    [TestCase("if (value < 0) return 0; return value;", -2L, 2L)]
+    [TestCase("if (value < 0) return 0; return value;", 0L, 2L)]
     public async Task DetachedFrontendExceptionalExitDoesNotRejectOrdinarySource(string body, long lower, long upper)
     {
         ArgumentNullException.ThrowIfNull(body);
