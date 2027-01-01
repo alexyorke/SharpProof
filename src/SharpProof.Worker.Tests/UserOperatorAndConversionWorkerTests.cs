@@ -1,4 +1,7 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
+using SharpProof.CompilerCollector;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -132,6 +135,66 @@ public sealed class UserOperatorAndConversionWorkerTests
         var result = await ResultAsync(member, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("public static int M(Grid a, Grid b) { Contract.Ensures(Contract.Result<int>() == 1); var _ = a + b; return 1; }", true)]
+    [TestCase("public static int M(Grid a, int[][] b) { Contract.Ensures(Contract.Result<int>() == 1); a += b; return 1; }", true)]
+    [TestCase("[DoesNotThrow] public static int M(Grid a, int[][] b) { try { var _ = a - b; return 0; } catch (Exception) { return 1; } }", true)]
+    [TestCase("[EnforcePure] public static int M(Grid a, Grid b) { int[][] r = a + b; return r.Length; }", false)]
+    [TestCase("[DoesNotThrow] public static int M(Grid a, Grid b) { int[][] r = a + b; return r.Length; }", false)]
+    [TestCase("[ZeroAllocations] public static int M(Grid a, Grid b) { int[][] r = a + b; return r.Length; }", false)]
+    [TestCase("[EnforcePure] public static int M(Grid a, int[][] b) { a += b; return 0; }", false)]
+    [TestCase("public static int M(Grid a, int[][] b) { Contract.Requires(b != null && b.Length == 2); Contract.Ensures(Contract.Result<int>() == 2); var _ = a - b; return b.Length; }", false)]
+    public async Task ExternalBinaryJaggedOperatorsPreserveSoundness(string member, bool proven)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var cancellationToken = TestContext.CurrentContext.CancellationToken;
+        const string librarySource = """
+            public readonly struct Grid
+            {
+                public static int Calls;
+                public static int[][] operator +(Grid a, Grid b) { Calls++; return new int[2][]; }
+                public static Grid operator +(Grid a, int[][] b) { Calls++; return a; }
+                public static Grid operator -(Grid a, in int[][] b) { Calls++; return a; }
+            }
+            """;
+        var library = TestCompilation.Create("ExternalBinaryGridLibrary", librarySource);
+        using var directory = new TempDirectory("sharpproof-grid-");
+        var path = Path.Combine(directory.FullName, "GridLibrary.dll");
+        var emitted = library.Emit(path, cancellationToken: cancellationToken);
+        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        var empty = TestCompilation.Create("GridConsumer", "public static class Empty { }");
+        var compilation = empty
+            .AddReferences(MetadataReference.CreateFromFile(path))
+            .AddSyntaxTrees(
+                CSharpSyntaxTree.ParseText(
+                    Preamble + "public static class C { " + member + " }\n",
+                    (CSharpParseOptions)empty.SyntaxTrees[0].Options,
+                    "Subject.cs",
+                    cancellationToken: cancellationToken
+                )
+            );
+        CompilationAssert.NoErrors(compilation);
+        using var project = await ShadowTestProject.CreateAsync(
+            CompilerManifestArtifactProducer.Create(
+                compilation,
+                "/project",
+                "net10.0",
+                WorkerFeatureSet.All,
+                new ClaimManifestBuilder(compilation).Build(),
+                WorkerBudgets.DefaultMaximumExpressionDepth,
+                cancellationToken
+            )
+        );
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, cancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("C.M", StringComparison.Ordinal)
+            && claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect
+        );
+        var result = response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member, CancellationToken cancellationToken)
