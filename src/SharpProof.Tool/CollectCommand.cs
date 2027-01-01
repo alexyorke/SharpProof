@@ -20,73 +20,36 @@ internal static class CollectCommand
         cancellationToken.ThrowIfCancellationRequested();
 
         var expanded = await ExpandResponseFilesAsync(args.Skip(1), cancellationToken).ConfigureAwait(false);
-        string? outputPath = null;
-        string? assemblyName = null;
-        string? targetFramework = null;
-        string? projectDirectory = null;
-        string? captureRequest = null;
-        string? contractsExportPath = null;
-        var maxDepth = WorkerBudgets.DefaultMaximumExpressionDepth;
-        var trustExceptionMessages = false;
-        var sources = new List<string>();
-        var references = new List<string>();
-        var defines = new List<string>();
+        var options = CommandOptions.Parse(["collect", .. expanded], "source", "reference", "define");
+        options.Allow("output", "assembly-name", "target-framework", "project-directory",
+            "capture-request", "contracts-export", "max-expression-depth", "trust-exception-messages",
+            "source", "reference", "define");
 
-        for (var i = 0; i < expanded.Count; i++)
+        var maxDepth = WorkerBudgets.DefaultMaximumExpressionDepth;
+        if (options.Get("max-expression-depth") is { } depthText &&
+            (!int.TryParse(depthText, NumberStyles.None, CultureInfo.InvariantCulture, out maxDepth) ||
+             maxDepth is < 1 or > WorkerBudgets.MaximumAllowedExpressionDepth))
         {
-            var token = expanded[i];
-            switch (token)
-            {
-                case "--output":
-                    outputPath = RequireValue(expanded, ref i, token);
-                    break;
-                case "--assembly-name":
-                    assemblyName = RequireValue(expanded, ref i, token);
-                    break;
-                case "--target-framework":
-                    targetFramework = RequireValue(expanded, ref i, token);
-                    break;
-                case "--project-directory":
-                    projectDirectory = RequireValue(expanded, ref i, token);
-                    break;
-                case "--capture-request":
-                    captureRequest = RequireValue(expanded, ref i, token);
-                    break;
-                case "--contracts-export":
-                    contractsExportPath = RequireValue(expanded, ref i, token);
-                    break;
-                case "--max-expression-depth":
-                    var depthText = RequireValue(expanded, ref i, token);
-                    if (!int.TryParse(depthText, NumberStyles.None, CultureInfo.InvariantCulture, out maxDepth) ||
-                        maxDepth is < 1 or > WorkerBudgets.MaximumAllowedExpressionDepth)
-                    {
-                        throw new ArgumentException("Invalid --max-expression-depth value.");
-                    }
-                    break;
-                case "--trust-exception-messages":
-                    trustExceptionMessages = true;
-                    break;
-                case "--source":
-                    sources.Add(RequireValue(expanded, ref i, token));
-                    break;
-                case "--reference":
-                    references.Add(RequireValue(expanded, ref i, token));
-                    break;
-                case "--define":
-                    foreach (var sym in RequireValue(expanded, ref i, token).Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                    {
-                        defines.Add(sym);
-                    }
-                    break;
-                default:
-                    throw new ArgumentException("Unknown collect option: " + token);
-            }
+            throw new ArgumentException("Invalid --max-expression-depth value.");
         }
 
-        if (string.IsNullOrWhiteSpace(outputPath) || string.IsNullOrWhiteSpace(assemblyName) || sources.Count == 0)
+        var outputPath = options.Required("output");
+        var assemblyName = options.Required("assembly-name");
+        var sources = options.GetAll("source");
+        if (sources.Count == 0)
         {
             throw new ArgumentException("collect requires --output, --assembly-name, and at least one --source.");
         }
+
+        var targetFramework = options.Get("target-framework");
+        var projectDirectory = options.Get("project-directory");
+        var captureRequest = options.Get("capture-request");
+        var contractsExportPath = options.Get("contracts-export");
+        var trustExceptionMessages = options.Has("trust-exception-messages");
+        var references = options.GetAll("reference");
+        var defines = options.GetAll("define")
+            .SelectMany(static value => value.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .ToList();
 
         var fullOutput = Path.GetFullPath(outputPath);
         var resolvedProjectDir = string.IsNullOrWhiteSpace(projectDirectory)
@@ -184,14 +147,5 @@ internal static class CollectCommand
             }
         }
         return result;
-    }
-
-    private static string RequireValue(List<string> args, ref int index, string option)
-    {
-        if (++index >= args.Count)
-        {
-            throw new ArgumentException("Missing value for " + option);
-        }
-        return args[index];
     }
 }
