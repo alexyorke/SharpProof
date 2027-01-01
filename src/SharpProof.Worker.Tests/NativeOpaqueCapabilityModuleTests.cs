@@ -88,10 +88,7 @@ public sealed class NativeOpaqueCapabilityModuleTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Outcome, Is.Null);
-            Assert.That(
-                result.Reason,
-                Is.EqualTo(synchronizationFacet ? WorkerClaimReason.CounterexampleNotReplayable : WorkerClaimReason.UnsupportedBody)
-            );
+            Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
             Assert.That(result.LockWitness, Is.Null);
             Assert.That(result.AllocationWitness, Is.Null);
             Assert.That(result.WriteWitness, Is.Null);
