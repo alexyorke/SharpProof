@@ -8,6 +8,8 @@ namespace SharpProof.Host;
 internal sealed class PublicationLease : IAsyncDisposable
 {
     internal const int TimeoutMilliseconds = 30000;
+    private const int MaximumSymlinkExpansions = 40;
+    private static readonly char[] PathSeparators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
     private ImmutableList<FileStream> _members = [];
     private PublicationLease() { }
 
@@ -91,16 +93,80 @@ internal sealed class PublicationLease : IAsyncDisposable
                 throw new ArgumentException("SharpProof Windows paths must not have ambiguous trailing dots or spaces.");
             }
             ValidateWindowsMember(full);
+            var directory = Path.GetDirectoryName(full) ??
+                throw new ArgumentException("A verification publication member must name a file, not a root directory.", nameof(path));
+            return Path.Combine(CanonicalizeDirectory(directory), Path.GetFileName(full));
         }
-        var directory = Path.GetDirectoryName(full) ??
+        var fileName = Path.GetFileName(path);
+        var rawPath = fileName is "" or "." or ".."
+            ? full
+            : (Path.IsPathRooted(path) ? path : Path.Combine(Environment.CurrentDirectory, path));
+        var rawDirectory = Path.GetDirectoryName(rawPath) ??
             throw new ArgumentException("A verification publication member must name a file, not a root directory.", nameof(path));
-        var current = Path.GetPathRoot(directory)!;
-        foreach (var segment in directory[current.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        return Path.Combine(CanonicalizeDirectory(rawDirectory), Path.GetFileName(rawPath));
+    }
+
+    private static string CanonicalizeDirectory(string directory)
+    {
+        var root = Path.GetPathRoot(directory)!;
+        var pending = new Queue<string>(
+            directory[root.Length..].Split(PathSeparators, StringSplitOptions.RemoveEmptyEntries));
+        var resolved = new List<string>();
+        var expansions = 0;
+
+        while (pending.Count > 0)
         {
-            var next = new DirectoryInfo(Path.Combine(current, segment));
-            current = next.Exists ? next.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? next.FullName : next.FullName;
+            var segment = pending.Dequeue();
+            if (segment == ".")
+            {
+                continue;
+            }
+            if (segment == "..")
+            {
+                if (resolved.Count > 0)
+                {
+                    resolved.RemoveAt(resolved.Count - 1);
+                }
+                continue;
+            }
+
+            var current = resolved.Count == 0 ? root : Path.Combine([root, .. resolved]);
+            var candidate = Path.Combine(current, segment);
+            var linkTarget = new DirectoryInfo(candidate).LinkTarget;
+            if (linkTarget != null)
+            {
+                if (++expansions > MaximumSymlinkExpansions)
+                {
+                    throw new IOException($"Too many levels of symbolic links while resolving '{directory}'.");
+                }
+                var rest = pending.ToArray();
+                pending.Clear();
+                string targetPath;
+                if (Path.IsPathRooted(linkTarget))
+                {
+                    var targetRoot = Path.GetPathRoot(linkTarget)!;
+                    root = targetRoot;
+                    resolved.Clear();
+                    targetPath = linkTarget[targetRoot.Length..];
+                }
+                else
+                {
+                    targetPath = linkTarget;
+                }
+                foreach (var targetSegment in targetPath.Split(PathSeparators, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    pending.Enqueue(targetSegment);
+                }
+                foreach (var remaining in rest)
+                {
+                    pending.Enqueue(remaining);
+                }
+                continue;
+            }
+            resolved.Add(segment);
         }
-        return Path.Combine(current, Path.GetFileName(full));
+
+        return resolved.Count == 0 ? root : Path.Combine([root, .. resolved]);
     }
 
     internal static void ValidateWindowsMember(string full,
