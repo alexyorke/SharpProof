@@ -12,6 +12,13 @@ public sealed class DynamicConstructionLoweringTests
     [TestCase("Template Target(string sql, dynamic data) => new Template(sql, data);", 2)]
     [TestCase("Template Target(string sql, dynamic data) => new Template(parameters: data, sql: sql);", 2)]
     [TestCase("System.Version Target(int major, dynamic minor) => new System.Version(major, minor);", 2)]
+    [TestCase("System.DateTime Target(dynamic ticks) => new System.DateTime(ticks);", 1)]
+    [TestCase("System.Guid Target(dynamic key) => new System.Guid(key);", 1)]
+    [TestCase(
+        "Token Target(dynamic data, int version) => new Token(data, version); " +
+        "public readonly struct Token { public Token(object data, int version) { } }",
+        2
+    )]
     [TestCase(
         "Query Target(object owner, string sql, dynamic args = null) => new Query(owner, sql, args); " +
         "public class Query { public Query(object owner, string sql, dynamic args) { } }",
@@ -175,11 +182,12 @@ public sealed class DynamicConstructionLoweringTests
     [TestCase("new C(value) { X = 1 }")]
     [TestCase("new C(value, ref n)")]
     [TestCase("new C(value, ref n) { X = 1 }")]
-    public void AllConstructorCandidatesMustBeFreeOfUncheckedPreconditions(string expression)
+    [TestCase("new C(value, ref n)", "struct")]
+    public void AllConstructorCandidatesMustBeFreeOfUncheckedPreconditions(string expression, string declaration = "class")
     {
         ArgumentNullException.ThrowIfNull(expression);
         using var subject = TypedProgramSubject.Create(
-            "C Target(dynamic value, int n) => " + expression + "; public class C { public C(object value) { } " +
+            "C Target(dynamic value, int n) => " + expression + "; public " + declaration + " C { public C(object value) { } " +
             "public C(int value) { } public C(object value, ref int n) { } public int X; }");
         var result = RoslynProgramLowering.LowerCandidate(
             subject.Graph, subject.Context, static _ => false, null, TestContext.CurrentContext.CancellationToken, null, opaqueCalls: true);
