@@ -1922,85 +1922,74 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private TotalBodyValue? MetadataOperatorCall(IBinaryOperation operation, IMethodSymbol method, IrBlockId block, int depth)
     {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (operation.IsLifted ||
-            operation.OperatorKind is BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr)
-        { return null; }
-        return MetadataOperatorCall(operation, method, operation.LeftOperand, operation.RightOperand,
-            MetadataCallee, block, depth);
+        return operation.IsLifted || operation.OperatorKind is BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr
+            ? null
+            : MetadataOperatorCall(operation, method, [operation.LeftOperand, operation.RightOperand], MetadataCallee, block, depth);
     }
 
     private TotalBodyValue? MetadataOperatorCall(IOperation operation, IMethodSymbol method, IOperation left, IOperation right,
         Func<IMethodSymbol, TotalLoweringContext?>? callee, IrBlockId block, int depth)
-    {
-        if (!AllowOpaqueCalls ||
-            method.MethodKind != MethodKind.UserDefinedOperator || !method.IsStatic || method.IsAbstract || method.IsVirtual ||
-            !method.DeclaringSyntaxReferences.IsEmpty || IsSharpProofApi(method.ContainingNamespace) ||
-            ReturnsByRefOrReadonly(method) || method.Parameters.Length != 2 ||
-            method.Parameters.Any(parameter => parameter.Type.IsRefLikeType || !CSharpOperationSemantics.IsValueDomain(parameter.Type)) ||
-            method.ReturnType.IsRefLikeType || !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
-            !TryMetadataReadOnlyExposure(left, method.Parameters[0], out var leftExposure) ||
-            !TryMetadataReadOnlyExposure(right, method.Parameters[1], out var rightExposure))
-        { return null; }
-        var hasExposure = leftExposure != null || rightExposure != null;
-        var preconditions = hasExposure ? null : callee?.Invoke(method);
-        if (hasExposure && callee?.Invoke(method) != null)
-        { return null; }
-        var values = ImmutableArray.CreateBuilder<IrTerm>(2);
-        foreach (var operand in (ImmutableArray<IOperation>)[left, right])
-        {
-            var lowered = LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(operand), block, depth + 1);
-            if (!lowered.Classification.IsExact)
-            { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
-            values.Add(preconditions == null ? lowered.Value : Pin(operand, lowered.Value, lowered.Continuation));
-            block = lowered.Continuation;
-        }
-        var arguments = values.MoveToImmutable();
-        if (preconditions != null)
-        { MetadataPreconditions!(operation, preconditions, arguments, block); }
-        ImmutableArray<(int Ordinal, IrVarId? Local)> exposed = hasExposure
-            ? [.. new[] { leftExposure, rightExposure }.Where(static item => item != null).Select(static item => item!.Value)]
-            : default;
-        var effects = hasExposure ? IrOpaqueCallEffects.All : OpaqueEffects?.Invoke(method) ?? IrOpaqueCallEffects.All;
-        return EmitOpaqueCall(operation, method, arguments, block, null, effects, exposedOutputs: exposed);
-    }
+    { return MetadataOperatorCall(operation, method, [left, right], callee, block, depth); }
 
     private TotalBodyValue? MetadataUnaryCall(IOperation operation, IOperation operand, IMethodSymbol method, IrBlockId block, int depth)
+    { return MetadataOperatorCall(operation, method, [operand], MetadataCallee, block, depth); }
+
+    private TotalBodyValue? MetadataOperatorCall(IOperation operation, IMethodSymbol method, ImmutableArray<IOperation> operands,
+        Func<IMethodSymbol, TotalLoweringContext?>? callee, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (!AllowOpaqueCalls || !method.IsStatic || method.IsAbstract || method.IsVirtual ||
             !method.DeclaringSyntaxReferences.IsEmpty || IsSharpProofApi(method.ContainingNamespace) ||
-            ReturnsByRefOrReadonly(method) || method.Parameters.Length != 1 ||
-            method.Parameters[0] is not { Type: { IsRefLikeType: false } parameterType } parameter ||
-            method.ReturnType.IsRefLikeType ||
-            operand.Type is not { IsRefLikeType: false } operandType ||
-            operation.Type is not { IsRefLikeType: false } resultType ||
-            CompilerIdentityBridge.GetNullableUnderlyingType(operandType) != null && CompilerIdentityBridge.GetNullableUnderlyingType(parameterType) == null ||
-            !CSharpOperationSemantics.IsAdmittedReferenceReturnType(parameterType) ||
+            ReturnsByRefOrReadonly(method) || method.Parameters.Length != operands.Length ||
+            method.ReturnType.IsRefLikeType || operation.Type is not { IsRefLikeType: false } resultType ||
             !CSharpOperationSemantics.IsAdmittedReferenceReturnType(method.ReturnType) ||
-            !CSharpOperationSemantics.IsAdmittedReferenceReturnType(operandType) ||
-            !CSharpOperationSemantics.IsAdmittedReferenceReturnType(resultType) ||
-            MetadataCallee?.Invoke(method) != null)
+            !CSharpOperationSemantics.IsAdmittedReferenceReturnType(resultType))
         { return null; }
-        var exactInput = SymbolEqualityComparer.Default.Equals(operandType, parameterType);
-        (int Ordinal, IrVarId? Local)? exposure = null;
-        if (exactInput)
-        {
-            if (!TryMetadataReadOnlyExposure(operand, parameter, out exposure))
-            { return null; }
-        }
-        else if (IsWritableRefParameter(parameter.RefKind))
-        { return null; }
-        var lowered = LowerBodyValue(operand, block, depth + 1);
-        if (!lowered.Classification.IsExact)
-        { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
+        var exposures = ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>(operands.Length);
         var exactOutput = SymbolEqualityComparer.Default.Equals(resultType, method.ReturnType);
-        var argument = exactInput ? lowered.Value : Fresh(operation, _context.Type(parameterType), lowered.Continuation);
-        var effects = exactInput && exactOutput && exposure == null
-            ? OpaqueEffects?.Invoke(method) ?? IrOpaqueCallEffects.All
-            : IrOpaqueCallEffects.All;
-        ImmutableArray<(int Ordinal, IrVarId? Local)> exposed = exposure is { } item ? [item] : default;
-        var called = EmitOpaqueCall(operation, method, [argument], lowered.Continuation, null, effects, exposedOutputs: exposed);
+        var allExact = exactOutput;
+        for (var i = 0; i < operands.Length; i++)
+        {
+            var parameter = method.Parameters[i];
+            if (parameter.Type.IsRefLikeType || operands[i].Type is not { IsRefLikeType: false } operandType ||
+                !CSharpOperationSemantics.IsAdmittedReferenceReturnType(parameter.Type) ||
+                !CSharpOperationSemantics.IsAdmittedReferenceReturnType(operandType) ||
+                CompilerIdentityBridge.GetNullableUnderlyingType(operandType) != null &&
+                    CompilerIdentityBridge.GetNullableUnderlyingType(parameter.Type) == null)
+            { return null; }
+            var exactInput = SymbolEqualityComparer.Default.Equals(operandType, parameter.Type);
+            allExact &= exactInput;
+            if (!exactInput)
+            {
+                if (IsWritableRefParameter(parameter.RefKind))
+                { return null; }
+            }
+            else if (!TryMetadataReadOnlyExposure(operands[i], parameter, out var exposure))
+            { return null; }
+            else if (exposure is { } item)
+            { exposures.Add(item); }
+        }
+        var hasExposure = exposures.Count > 0;
+        var preconditions = callee?.Invoke(method);
+        if (preconditions != null && (!allExact || hasExposure))
+        { return null; }
+        var values = ImmutableArray.CreateBuilder<IrTerm>(operands.Length);
+        for (var i = 0; i < operands.Length; i++)
+        {
+            var exactInput = SymbolEqualityComparer.Default.Equals(operands[i].Type, method.Parameters[i].Type);
+            var lowered = LowerBodyValue(exactInput ? CSharpOperationSemantics.OpaqueArgument(operands[i]) : operands[i], block, depth + 1);
+            if (!lowered.Classification.IsExact)
+            { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
+            block = lowered.Continuation;
+            var value = exactInput ? lowered.Value : Fresh(operation, _context.Type(method.Parameters[i].Type), block);
+            values.Add(preconditions == null ? value : Pin(operands[i], value, block));
+        }
+        var arguments = values.MoveToImmutable();
+        if (preconditions != null)
+        { MetadataPreconditions!(operation, preconditions, arguments, block); }
+        var effects = allExact && !hasExposure ? OpaqueEffects?.Invoke(method) ?? IrOpaqueCallEffects.All : IrOpaqueCallEffects.All;
+        var called = EmitOpaqueCall(operation, method, arguments, block, null, effects,
+            exposedOutputs: hasExposure ? exposures.ToImmutable() : default);
         return exactOutput ? called
             : Capture(operation, new(Fresh(operation, _context.Type(resultType), called.Continuation), called.Continuation, FrontendSubsetClassification.Exact));
     }
