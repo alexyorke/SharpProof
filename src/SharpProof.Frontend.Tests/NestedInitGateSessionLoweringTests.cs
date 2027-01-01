@@ -16,31 +16,37 @@ public sealed class NestedInitGateSessionLoweringTests
             .Select(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name)).ToImmutableArray();
     }
 
-    private static void AssertConversionLowers(string entry, string seedInitializer, bool nestedStruct)
+    private static void AssertConversionLowers(string entry, bool wrapsResult, bool nestedStruct)
     {
         var kind = nestedStruct ? "struct" : "sealed class";
         using var subject = TypedProgramSubject.Create(
             entry,
-            EffectfulOuter + $"public {kind} Inner {{ public static int Seed = {seedInitializer}; public int X; public static implicit operator int(Inner v) => v.X + Seed; }} }}",
+            EffectfulOuter + $"public {kind} Inner {{ public static int Seed = 3; public int X; public static implicit operator int(Inner v) => v.X + Seed; }} }}",
             admitsUnknownCalls: true);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
 
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
-        Assert.That(CallNames(subject, lowered).Any(name => name.Contains("op_Implicit", StringComparison.Ordinal)), Is.True,
-            "conversion operator call expected");
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        Assert.That(instructions.OfType<IrHavocInstruction>()
+            .Count(read => IrOperationSites.ReadsStaticField(subject.Factory, read.Operation)), Is.EqualTo(1));
+        Assert.That(instructions.OfType<IrThrowInstruction>().Any(static t => t.ExceptionKind == IrExceptionKind.NullReference),
+            Is.EqualTo(!nestedStruct));
+        Assert.That(instructions.OfType<IrWriteInstruction>().Count(static write => write.IsFieldStore),
+            Is.EqualTo(wrapsResult ? 1 : 0));
     }
 
     [Test] public void PlainConversionOnCleanNestedClassLowersExactly() =>
-        AssertConversionLowers("int Target(Outer.Inner v) => v;", "3", nestedStruct: false);
+        AssertConversionLowers("int Target(Outer.Inner v) => v;", wrapsResult: false, nestedStruct: false);
 
     [Test] public void LiftedConversionOnCleanNestedClassLowersExactly() =>
-        AssertConversionLowers("int? Target(Outer.Inner v) => v;", "3", nestedStruct: false);
+        AssertConversionLowers("int? Target(Outer.Inner v) => v;", wrapsResult: true, nestedStruct: false);
 
     [Test] public void PlainConversionOnCleanNestedStructLowersExactly() =>
-        AssertConversionLowers("int Target(Outer.Inner v) => v;", "3", nestedStruct: true);
+        AssertConversionLowers("int Target(Outer.Inner v) => v;", wrapsResult: false, nestedStruct: true);
 
     [Test] public void LiftedConversionOnCleanNestedStructLowersExactly() =>
-        AssertConversionLowers("int? Target(Outer.Inner v) => v;", "3", nestedStruct: true);
+        AssertConversionLowers("int? Target(Outer.Inner v) => v;", wrapsResult: true, nestedStruct: true);
 
     [Test] public void PlainConversionOnEffectfulNestedClassStillAbstains()
     {
