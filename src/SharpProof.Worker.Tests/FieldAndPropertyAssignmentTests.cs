@@ -13,6 +13,15 @@ public sealed class FieldAndPropertyAssignmentTests
             public int Y;
         }
 
+        public struct Bucket
+        {
+            public Point Value;
+            public int Total;
+        }
+
+        public struct Cell { public int N { get; set; } }
+        public sealed class CellHolder { public Cell S; }
+
         public sealed class Box<T>
         {
             public T Value;
@@ -149,6 +158,9 @@ public sealed class FieldAndPropertyAssignmentTests
     }
 
     [TestCase("[EnforcePure] public static void M(StructHolder h, Point p) { Contract.Requires(h != null); h.P = p; }")]
+    [TestCase("[EnforcePure] public static void M(Bucket[] a) { Contract.Requires(a != null && a.Length > 0); a[0].Value.X = 42; }")]
+    [TestCase("[EnforcePure] public static void M(CellHolder[] hs) { Contract.Requires(hs != null && hs.Length > 0); hs[0].S.N++; }")]
+    [TestCase("[EnforcePure] public static void M(StructHolder[] hs, bool h) { Contract.Requires(hs != null && hs.Length > 0); hs[0].P.X += h ? 1 : 2; }")]
     [TestCase("[EnforcePure] public static void M<T>(Box<T> b, T v) { Contract.Requires(b != null); b.Value = v; }")]
     [TestCase("[EnforcePure] public static void M(VolatileFlag f) { Contract.Requires(f != null); f.Disposed = true; }")]
     [TestCase("[EnforcePure] public static void M() { var f = new VolatileFlag(); f.Disposed = true; }")]
@@ -162,6 +174,60 @@ public sealed class FieldAndPropertyAssignmentTests
         var result = await VerifySingleClaimAsync(member, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("Bucket b = default; b.Value.X = 2; b.Value.X += (b.Total = 4); return b.Value.X * 10 + b.Total;", 64, true)]
+    [TestCase("Bucket b = default; b.Value.X = 2; b.Value.X += (b.Total = 4); return b.Value.X * 10 + b.Total;", 60, false)]
+    [TestCase("var a = new Bucket[2]; int i = 0; a[0].Value.X = 2; a[i++].Value.X += (a[0].Total = 4); return a[0].Value.X * 100 + a[0].Total * 10 + i;", 641, true)]
+    [TestCase("var a = new Bucket[2]; int i = 0; a[0].Value.X = 2; a[i++].Value.X += (a[0].Total = 4); return a[0].Value.X * 100 + a[0].Total * 10 + i;", 601, false)]
+    [TestCase("var a = new Bucket[1]; int i = 0; try { a[1].Value.X = i++; } catch (System.IndexOutOfRangeException) { return i; } return -1;", 0, true)]
+    [TestCase("var a = new Bucket[1]; int i = 0; try { a[1].Value.X = i++; } catch (System.IndexOutOfRangeException) { return i; } return -1;", 1, false)]
+    [TestCase("var a = new Bucket[2]; var b = a; a[0].Value.X++; b[0].Value.X += 3; return a[0].Value.X + a[1].Value.X;", 4, true)]
+    [TestCase("var a = new Bucket[2]; var b = a; a[0].Value.X++; b[0].Value.X += 3; return a[0].Value.X + a[1].Value.X;", 1, false)]
+    [TestCase("var a = new Bucket[1]; var saved = a; a[0].Value.X = 2; a[0].Value.X += (a = new Bucket[3]).Length; return saved[0].Value.X;", 5, true)]
+    [TestCase("var a = new Bucket[1]; var saved = a; a[0].Value.X = 2; a[0].Value.X += (a = new Bucket[3]).Length; return saved[0].Value.X;", 2, false)]
+    [TestCase("Bucket b = default; bool h = true; b.Value.X = 3; b.Value.X += h ? (b.Value.X = 5) : 1; return b.Value.X;", 8, true)]
+    [TestCase("Bucket b = default; bool h = true; b.Value.X = 3; b.Value.X += h ? (b.Value.X = 5) : 1; return b.Value.X;", 10, false)]
+    [TestCase("var a = new Bucket[1]; bool h = true; int i = 0; try { a[1].Value.X = h ? i++ : 0; } catch (System.IndexOutOfRangeException) { return i; } return -1;", 0, true)]
+    [TestCase("var a = new Bucket[1]; bool h = true; int i = 0; try { a[1].Value.X = h ? i++ : 0; } catch (System.IndexOutOfRangeException) { return i; } return -1;", 1, false)]
+    [TestCase("var a = new Bucket[1]; var saved = a; ref int n = ref a[0].Value.X; a = new Bucket[1]; saved[0].Total = 4; n++; return saved[0].Value.X * 10 + saved[0].Total;", 14, true)]
+    [TestCase("var a = new Bucket[1]; var saved = a; ref int n = ref a[0].Value.X; a = new Bucket[1]; saved[0].Total = 4; n++; return saved[0].Value.X * 10 + saved[0].Total;", 4, false)]
+    [TestCase("var a = new Bucket[1]; ref Bucket b = ref a[0]; b.Value.X = 2; b.Value.X += (a[0].Total = 4); return a[0].Value.X * 10 + b.Total;", 64, true)]
+    [TestCase("var a = new Bucket[1]; ref Bucket b = ref a[0]; b.Value.X = 2; b.Value.X += (a[0].Total = 4); return a[0].Value.X * 10 + b.Total;", 60, false)]
+    public async Task NestedStructWritesPreserveTheOriginalAddressAndCurrentSiblings(string body, int expected, bool proven)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+
+        var member = "public static int M() { Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body + " }";
+        var result = await VerifySingleClaimAsync(member, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task WritingOneLeafDoesNotInitializeOtherFieldsOfACallerArray()
+    {
+        var result = await VerifySingleClaimAsync(
+            "public static int M(Bucket[] a) { Contract.Requires(a != null && a.Length > 0); Contract.Ensures(Contract.Result<int>() == 0); a[0].Value.X = 42; return a[0].Total; }",
+            TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("hs[i++].S.N += h ? 1 : 2;", 1, true)]
+    [TestCase("hs[i++].S.N += h ? 1 : 2;", 2, false)]
+    [TestCase("hs[i++].S.N += 3;", 1, true)]
+    [TestCase("hs[i++].S.N += 3;", 0, false)]
+    [TestCase("hs[i++].S.N++;", 1, true)]
+    [TestCase("hs[i++].S.N++;", 2, false)]
+    public async Task StructUpdatesOnIndexedReceiversEvaluateTheIndexOnce(string update, int expected, bool proven)
+    {
+        ArgumentNullException.ThrowIfNull(update);
+        var member = "public static int M(CellHolder[] hs, bool h) { Contract.Requires(hs != null && hs.Length > 0); "
+            + "Contract.Ensures(Contract.Result<int>() == " + expected + "); int i = 0; " + update + " return i; }";
+        var result = await VerifySingleClaimAsync(member, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
     }
 
     private static async Task<WorkerClaimResult> VerifySingleClaimAsync(string member, CancellationToken cancellationToken)
