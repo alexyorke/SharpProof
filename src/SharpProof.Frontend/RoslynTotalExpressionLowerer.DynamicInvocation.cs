@@ -26,15 +26,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             receiver = member.Instance;
             if (receiver?.Type?.TypeKind != TypeKind.Dynamic &&
-                ((receiver?.Type ?? member.ContainingType) is not INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, IsComImport: false } owner ||
+                ((receiver?.Type ?? member.ContainingType) is not INamedTypeSymbol owner ||
+                    receiver != null && !owner.IsReferenceType ||
                     !CanDispatchStaticallyNamedGroup(owner, member.MemberName, receiver == null)))
             { return null; }
         }
         else if (receiver.Type?.TypeKind != TypeKind.Dynamic &&
-            (receiver.Type is not INamedTypeSymbol { DelegateInvokeMethod: { RefKind: RefKind.None, IsVararg: false } invoke } ||
+            (receiver.Type is not INamedTypeSymbol { DelegateInvokeMethod: { IsVararg: false } invoke } delegateType ||
                 invoke.ReturnType.IsRefLikeType || !invoke.ReturnsVoid && !IsAdmittedCallType(invoke.ReturnType) ||
                 invoke.Parameters.Any(static p => p.RefKind.IsReadOnlyParameter() || p.Type.IsRefLikeType || !IsAdmittedCallType(p.Type)) ||
-                !CanBindDynamically(invoke)))
+                !CanBindDynamically(delegateType, [invoke], MethodKind.DelegateInvoke)))
         { return null; }
 
         // DynamicBinding validates each argument in evaluation order and exposes ref/out storage on both exits.
@@ -43,10 +44,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private TotalBodyValue? LowerDynamicConstruction(IDynamicObjectCreationOperation creation, IrBlockId block, int depth)
     {
-        if (creation is not { Type: INamedTypeSymbol { TypeKind: TypeKind.Class, IsComImport: false, IsAbstract: false } owner } ||
+        if (creation is not { Type: INamedTypeSymbol { IsAbstract: false } owner } ||
             creation.Language != LanguageNames.CSharp ||
             creation.Initializer != null && InRootConstructionInitializer?.Invoke() != true ||
-            owner.InstanceConstructors.IsEmpty || owner.InstanceConstructors.Any(constructor => !CanBindDynamically(constructor)))
+            !CanBindDynamically(owner, owner.InstanceConstructors, MethodKind.Constructor))
         { return null; }
         var constructed = DynamicBinding(creation, null, creation.Arguments, null, block, depth, DynamicConstructionBoundary);
         // The CFG emits initializer operations separately after capturing the
@@ -197,38 +198,26 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return null;
     }
 
-    private bool CanBindDynamically(IMethodSymbol method) =>
-        !IsSharpProofApi(method.ContainingNamespace) &&
-        (method.DeclaringSyntaxReferences.IsEmpty
-            ? MetadataCallee?.Invoke(method) == null
-            : HasNoPreconditions?.Invoke(method, _context) == true);
-
     private bool CanDispatchStaticallyNamedGroup(INamedTypeSymbol owner, string name, bool isStatic)
     {
-        var found = false;
-        // Interface inheritance has no BaseType chain. Check every inherited overload
-        // before allowing the runtime binder to select an instance method.
-        if (owner.TypeKind == TypeKind.Interface && (isStatic || !owner.AllInterfaces.All(CheckMembers)))
+        if (owner.TypeKind == TypeKind.Interface && isStatic)
         { return false; }
+        var types = owner.TypeKind == TypeKind.Interface ? owner.AllInterfaces.ToList() : new List<INamedTypeSymbol>();
         for (var type = owner; type != null; type = type.BaseType)
-        {
-            if (!CheckMembers(type))
-            { return false; }
-        }
-        return found;
+        { types.Add(type); }
+        var candidates = types.SelectMany(type => type.GetMembers(name))
+            .Where(member => member.IsStatic == isStatic).ToArray();
+        return CanBindDynamically(owner, candidates, MethodKind.Ordinary);
+    }
 
-        bool CheckMembers(INamedTypeSymbol type)
-        {
-            foreach (var candidate in type.GetMembers(name))
-            {
-                if (candidate.IsStatic != isStatic)
-                { continue; }
-                if (candidate is not IMethodSymbol { MethodKind: MethodKind.Ordinary } method ||
-                    method.ReturnsByRef || method.ReturnsByRefReadonly || !CanBindDynamically(method))
-                { return false; }
-                found = true;
-            }
-            return true;
-        }
+    private bool CanBindDynamically(INamedTypeSymbol owner, IReadOnlyCollection<ISymbol> candidates, MethodKind kind)
+    {
+        return !owner.IsComImport && !owner.IsRefLikeType && IsAdmittedCallType(owner) &&
+            candidates.Count > 0 && candidates.All(candidate =>
+                candidate is IMethodSymbol { RefKind: RefKind.None } method && method.MethodKind == kind &&
+                !IsSharpProofApi(method.ContainingNamespace) &&
+                (method.DeclaringSyntaxReferences.IsEmpty
+                    ? MetadataCallee?.Invoke(method) == null
+                    : HasNoPreconditions?.Invoke(method, _context) == true));
     }
 }

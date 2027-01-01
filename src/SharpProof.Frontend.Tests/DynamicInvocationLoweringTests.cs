@@ -18,6 +18,9 @@ public sealed class DynamicInvocationLoweringTests
     [TestCase("void Target(dynamic d) { d.Write(d.Value); }", 2)]
     [TestCase("void Target(Holder h) { h.Service.Write(1); } public class Holder { public readonly dynamic Service; }", 2)]
     [TestCase("object Target(Host host, dynamic d) => host.Ok(d); public class Host { public object Ok(object x) => x; }", 2)]
+    [TestCase("object Target(dynamic value) => System.Guid.Parse(value);", 1)]
+    [TestCase("object Target(dynamic value) => System.TimeSpan.FromSeconds(value);", 1)]
+    [TestCase("object Target(dynamic value) => Token.Parse(value); public struct Token { public static Token Parse(string s) => default; }", 1)]
     [TestCase(
         "object Target(ISerializer serializer, dynamic data, object writer) => serializer.Dictify(data, writer); " +
         "public interface ISerializer { System.Collections.Generic.Dictionary<string, dynamic> Dictify(dynamic value, object writer); }",
@@ -69,11 +72,12 @@ public sealed class DynamicInvocationLoweringTests
 
     [TestCase("Host.Run(d)")]
     [TestCase("Host.Run(d, ref i)")]
-    public void RuntimeOverloadSelectionCannotSkipAnUncheckedSourceContract(string expression)
+    [TestCase("Host.Run(d)", "struct")]
+    public void RuntimeOverloadSelectionCannotSkipAnUncheckedSourceContract(string expression, string declaration = "class")
     {
         using var subject = TypedProgramSubject.Create(
             "object Target(dynamic d, int i) => " + expression + "; " +
-            "public class Host { public static object Run(object x) => x; public static object Run(string x) => x; " +
+            "public " + declaration + " Host { public static object Run(object x) => x; public static object Run(string x) => x; " +
             "public static object Run(object x, ref int i) => x; }");
         var result = RoslynProgramLowering.LowerCandidate(
             subject.Graph, subject.Context, static _ => false, null, TestContext.CurrentContext.CancellationToken, null, opaqueCalls: true);
@@ -128,6 +132,7 @@ public sealed class DynamicInvocationLoweringTests
     [TestCase("int Target(dynamic d, int[] a, int i, bool flag) { d.Write(ref a[i++], flag ? 1 : 2); return i; }")]
     [TestCase("int Target(dynamic d, Box b, bool flag) { d.Write(out b.Value, flag ? 1 : 2); return 1; } public sealed class Box { public int Value; }")]
     [TestCase("void Target(dynamic d, int i) { Host.Run(d, ref i); } public class Host { public static void Run(object d, ref int i) { } }")]
+    [TestCase("int Target(dynamic text) { int.TryParse(text, out int value); return value; }")]
     [TestCase("object Target(Callback func, dynamic value, int n) => func(value, ref n); public delegate object Callback(dynamic value, ref int n);")]
     [TestCase("void Target(Callback func, dynamic value, int n) { func(value, ref n, ref n); } public delegate void Callback(object data, ref int a, ref int b);")]
     [TestCase("int Target(Callback func, dynamic value, int[] items, int i) { func(value, ref items[i++]); return i; } public delegate void Callback(object data, ref int n);")]
@@ -293,6 +298,7 @@ public sealed class DynamicInvocationLoweringTests
     [TestCase("void Target(dynamic d, int x) { d.Write(ref x); }", false)]
     [TestCase("void Target(dynamic d, int[] a) { ref int x = ref a[0]; d.Write(ref x); }", true)]
     [TestCase("void Target(dynamic d, int n) { System.Action f = () => n++; d.Write(ref n); f(); }", true)]
+    [TestCase("int Target(Counter c, dynamic n) { c.Add(n); return c.Value; } public struct Counter { public int Value; public void Add(int n) { Value += n; } }", true)]
     public void DynamicCallsRequireOpaqueCallsAndSupportedArguments(string member, bool opaque)
     {
         ArgumentNullException.ThrowIfNull(member);
