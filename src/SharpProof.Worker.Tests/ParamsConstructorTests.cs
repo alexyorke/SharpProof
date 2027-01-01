@@ -13,7 +13,15 @@ public sealed class ParamsConstructorTests
 
     [TestCase(
         "public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 2); var bag = new Bag(s, s); return bag.Size; }",
-        "Unknown"
+        "Proven"
+    )]
+    [TestCase(
+        "public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 3); var bag = new Bag(s, s, s); return bag.Size; }",
+        "Proven"
+    )]
+    [TestCase(
+        "public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 2); var bag = new Bag(s, s, s); return bag.Size; }",
+        "Refuted"
     )]
     [TestCase(
         "public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 0); Bag.Made = 0; var bag = new Bag(s); return Bag.Made; }",
