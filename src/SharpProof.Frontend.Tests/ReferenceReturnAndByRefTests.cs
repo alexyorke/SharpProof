@@ -112,6 +112,10 @@ public sealed class ReferenceReturnAndByRefTests
     [TestCase("ref readonly dynamic Target(in dynamic x) { ref readonly dynamic r = ref x; return ref r; }")]
     [TestCase("ref int[][] Target(ref int[][] x, ref int[][] y) { ref int[][] r = ref x; r = ref y; return ref r; }")]
     [TestCase("ref dynamic Target(ref dynamic x, ref dynamic y) => ref Helper(ref x, ref y); static ref dynamic Helper(ref dynamic x, ref dynamic y) { x = null; return ref y; }")]
+    [TestCase("ref readonly dynamic Target(in dynamic x) { object copy = x; return ref x; }")]
+    [TestCase("ref dynamic Target(ref dynamic x) { object copy = x; return ref x; }")]
+    [TestCase("ref readonly dynamic Target(ref readonly dynamic x) { object copy = x; return ref x; }")]
+    [TestCase("ref readonly dynamic Target(in dynamic x) { if (x is null) return ref x; return ref x; }")]
     public void ProjectedReferenceReturnsLowerExactly(string members)
     {
         ArgumentNullException.ThrowIfNull(members);
@@ -128,6 +132,76 @@ public sealed class ReferenceReturnAndByRefTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         var returns = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrReturnInstruction>();
         Assert.That(returns.All(static instruction => instruction.Value == null), Is.True);
+    }
+
+    [TestCase("ref readonly dynamic Target(in dynamic x) { if (x is null) return ref x; return ref x; }")]
+    [TestCase("ref readonly dynamic Target(ref readonly dynamic x) { object copy = x; return ref x; }")]
+    [TestCase("dynamic Target() => default(dynamic);")]
+    public void DynamicReadsAndDefaultsStillRequireOpaqueCalls(string members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+
+        using var subject = TypedProgramSubject.Create(members, HelperTypes);
+        subject.Context.AdmitsReferenceParameters = true;
+        subject.Context.ProjectReferenceReturn();
+
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: false);
+
+        Assert.That(lowering.IsExact, Is.False);
+    }
+
+    [Test]
+    public void ProjectedReadOnlyDynamicParameterDispatchRetainsAllOpaqueEffects()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "ref readonly dynamic Target(in dynamic x) { x.Mutate(); return ref x; }",
+            HelperTypes
+        );
+        subject.Context.AdmitsReferenceParameters = true;
+        subject.Context.ProjectReferenceReturn();
+
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var calls = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        Assert.That(calls, Has.Length.EqualTo(1));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, calls[0].Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
+    [Test]
+    public void DefaultLiteralOnUnmodeledStructDoesNotSynthesizeNull()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "OpaqueBox Target() => default;",
+            "public struct OpaqueBox { public float Value; }"
+        );
+
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var returned = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrReturnInstruction>().Single(static r => r.Value != null);
+        Assert.That(returned.Value, Is.Not.InstanceOf<IrNullTerm>());
+        var havocs = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrHavocInstruction>().ToArray();
+        Assert.That(havocs, Is.Not.Empty);
+    }
+
+    [Test]
+    public void SpecializedGenericDefaultLiteralWritesZeroWithoutOpaqueCall()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int n) { Clear(ref n); return n; } static void Clear<T>(ref T x) { x = default; }"
+        );
+
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+
+        var param = subject.Context.Parameters.Single().Entry;
+        var input = System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty
+            .Add(param, subject.Factory.CreateIntegerValue(subject.Factory.GetVariableInfo(param).Type, 42));
+        var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program, input);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(0));
     }
 
     [TestCase("int Target(ref InlineFour buffer, int index) => buffer[index];", true)]
