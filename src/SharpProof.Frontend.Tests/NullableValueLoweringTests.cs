@@ -224,6 +224,10 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { " + Maybe + "return (int?)(long?)n ?? -1; }")]
     [TestCase("int Target(int x) { " + Maybe + "return (int?)(long?)null ?? -1; }")]
     [TestCase("int Target(int x) { " + Maybe + "return checked((int?)(long?)n) ?? -1; }")]
+    [TestCase("int Target(int x) { int? n = x; System.DayOfWeek? d = (System.DayOfWeek?)n; return (int)(d ?? 0); }")]
+    [TestCase("int Target(int x) { int? n = x == 0 ? null : x * 256; return (int?)checked((Port?)n) ?? -1; } enum Port : byte { First = 1 }")]
+    [TestCase("int Target(int x) { int? n = x == 0 ? null : x * 256; return (int?)unchecked((Port?)n) ?? -1; } enum Port : byte { First = 1 }")]
+    [TestCase("int Target(int x) { int? n = x < 0 ? null : x; return (int)(checked((Port?)n) ?? Port.First); } enum Port : byte { First = 1 }")]
     [TestCase("int Target(int x) { " + Maybe + "return (n ?? null) ?? -1; }")]
     [TestCase("int Target(int x) { " + Maybe + "int? m = default; return (m ?? n) ?? -1; }")]
     [TestCase("int Target(int x) { " + Maybe + "int? m = default(int?); return m.HasValue ? 1 : 0; }")]
@@ -306,6 +310,8 @@ public sealed class NullableValueLoweringTests
 
     [TestCase("int Target(int x) { " + Maybe + "return n.Value; }")]
     [TestCase("int Target(int x) { " + Maybe + "return (int)n; }")]
+    [TestCase("int Target(int x) { System.DayOfWeek? d = x < 0 ? null : (System.DayOfWeek)x; return (int)(System.DayOfWeek)d; }")]
+    [TestCase("int Target(int x) { System.DayOfWeek? d = x < 0 ? null : (System.DayOfWeek)x; return checked((int)d); }")]
     public void ReadingAnEmptyValueDoesNotReturn(string members)
     {
         using var subject = TypedProgramSubject.Create(members);
@@ -398,7 +404,6 @@ public sealed class NullableValueLoweringTests
     }
 
     [TestCase("int Target(int x) { long? n = x; return n.GetHashCode(); }")]
-    [TestCase("int Target(int x) { int? n = x; System.DayOfWeek? d = (System.DayOfWeek?)n; return (int)(d ?? 0); }")]
     [TestCase("int Target(int x) { decimal? n = x; return n > 1 ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is System.ValueType { } ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n.Equals((object)(int)(double?)x) ? 1 : 0; }")]
