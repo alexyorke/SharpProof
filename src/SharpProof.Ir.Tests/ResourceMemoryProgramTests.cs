@@ -1246,4 +1246,151 @@ public sealed class ResourceMemoryProgramTests
         Assert.That(result.Bounds, Is.Null);
         Assert.That(result.UnknownReason, Is.EqualTo("MemoryAllocationUnsupported"));
     }
+
+    [TestCase("add")]
+    [TestCase("sub")]
+    [TestCase("mul")]
+    [TestCase("div")]
+    [TestCase("negate")]
+    [TestCase("shift-or")]
+    public void ConstantArithmeticAndNegationFoldForAllocationLengthsAndGuards(string operation)
+    {
+        var factory = new IrFactory();
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        var a = factory.CreateVariable("a", factory.IntegerType);
+        var b = factory.CreateVariable("b", factory.IntegerType);
+        var three = factory.CreateVariable("three", factory.IntegerType);
+        var n = factory.CreateVariable("n", factory.IntegerType);
+        IrTerm lengthTerm = operation switch
+        {
+            "add" => factory.Binary(IrBinaryOperator.Add, factory.Variable(a), factory.Variable(b)),
+            "sub" => factory.Binary(IrBinaryOperator.Subtract, factory.Integer(5), factory.Variable(b)),
+            "mul" => factory.Binary(IrBinaryOperator.Multiply, factory.Variable(a), factory.Variable(three)),
+            "div" => factory.Binary(IrBinaryOperator.Divide, factory.Integer(6), factory.Variable(b)),
+            "negate" => factory.Unary(IrUnaryOperator.Negate, factory.Unary(IrUnaryOperator.Negate, factory.Variable(three))),
+            "shift-or" => factory.Binary(
+                IrBinaryOperator.BitwiseOr,
+                factory.Binary(IrBinaryOperator.ShiftLeft, factory.Variable(a), factory.Variable(a)),
+                factory.Variable(a)
+            ),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation))
+        };
+        builder.Assign(entry, factory.CreateOperation(), a, factory.Integer(1));
+        builder.Assign(entry, factory.CreateOperation(), b, factory.Integer(2));
+        builder.Assign(entry, factory.CreateOperation(), three, factory.Integer(3));
+        builder.Assign(entry, factory.CreateOperation(), n, lengthTerm);
+        var array = factory.GetOrCreateSequenceType(factory.IntegerType);
+        var output = factory.CreateVariable("output", array);
+        builder.Allocate(entry, factory.CreateOperation(), array, output, factory.Variable(n));
+        builder.Return(entry, factory.CreateOperation(), factory.Variable(output));
+        var program = builder.Build();
+        var token = TestContext.CurrentContext.CancellationToken;
+        var result = ResourceMemoryProgram.Evaluate(program, Layout, token);
+
+        Assert.That(result.Verified, Is.True, result.UnknownReason);
+        Assert.That(result.Bounds, Is.EqualTo(new ResourceMemoryBounds(40, 40, 0, 0, 40, 40)));
+
+        var replay = new ResourceMemoryReplay(program);
+        var options = new IrProgramReplayOptions(static _ => null) { CompletedInstructionObserver = replay.Observe };
+        var execution = new IrProgramInterpreter(factory).Execute(program, null, 1000, options, token);
+        Assert.That(replay.Complete(execution, Layout, token).Bounds, Is.EqualTo(result.Bounds));
+    }
+
+    [TestCase("div-zero")]
+    [TestCase("rem-zero")]
+    [TestCase("byte-shift")]
+    [TestCase("unknown-add")]
+    [TestCase("unknown-negate")]
+    public void DivisionByZeroUnsupportedShiftAndUnknownArithmeticStayUnresolved(string operation)
+    {
+        var factory = new IrFactory();
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        var input = factory.CreateVariable("input", factory.IntegerType);
+        var zero = factory.CreateVariable("zero", factory.IntegerType);
+        var small = factory.GetOrCreateIntegerType(8, signed: false);
+        var byteVal = factory.CreateVariable("byteVal", small);
+        var target = operation == "byte-shift"
+            ? factory.CreateVariable("target", small)
+            : factory.CreateVariable("target", factory.IntegerType);
+        IrTerm expr = operation switch
+        {
+            "div-zero" => factory.Binary(IrBinaryOperator.Divide, factory.Integer(6), factory.Variable(zero)),
+            "rem-zero" => factory.Binary(IrBinaryOperator.Remainder, factory.Integer(6), factory.Variable(zero)),
+            "byte-shift" => factory.Binary(IrBinaryOperator.ShiftLeft, factory.Variable(byteVal), factory.Integer(small, 1)),
+            "unknown-add" => factory.Binary(IrBinaryOperator.Add, factory.Variable(input), factory.Integer(1)),
+            "unknown-negate" => factory.Unary(IrUnaryOperator.Negate, factory.Variable(input)),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation))
+        };
+        if (operation is "div-zero" or "rem-zero")
+        {
+            builder.Assign(entry, factory.CreateOperation(), zero, factory.Integer(0));
+        }
+        if (operation == "byte-shift")
+        {
+            builder.Assign(entry, factory.CreateOperation(), byteVal, factory.Integer(small, 1));
+        }
+        builder.Assign(entry, factory.CreateOperation(), target, expr);
+        builder.Return(entry, factory.CreateOperation());
+        var result = ResourceMemoryProgram.Evaluate(builder.Build(), Layout, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(result.Verified, Is.False);
+        Assert.That(result.Bounds, Is.Null);
+        Assert.That(result.UnknownReason, Is.EqualTo("MemoryScalarEffectUnsupported"));
+    }
+
+    [TestCase("false-and-unknown", 40)]
+    [TestCase("true-or-unknown", 32)]
+    [TestCase("true-and-not-false", 32)]
+    [TestCase("false-or-arith-true", 32)]
+    [TestCase("true-and-arith-false", 40)]
+    [TestCase("true-and-unknown", null)]
+    [TestCase("false-or-unknown", null)]
+    public void ShortCircuitAndCompoundBooleanGuardsPreserveSoundness(string shape, int? expectedRetained)
+    {
+        var factory = new IrFactory();
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        var yes = builder.CreateBlock();
+        var no = builder.CreateBlock();
+        var unknown = factory.CreateVariable("unknown", factory.BooleanType);
+        var t = factory.CreateVariable("t", factory.BooleanType);
+        var f = factory.CreateVariable("f", factory.BooleanType);
+        var two = factory.CreateVariable("two", factory.IntegerType);
+        builder.Assign(entry, factory.CreateOperation(), t, factory.Boolean(true));
+        builder.Assign(entry, factory.CreateOperation(), f, factory.Boolean(false));
+        builder.Assign(entry, factory.CreateOperation(), two, factory.Integer(2));
+        var twoPlusOne = factory.Binary(IrBinaryOperator.Add, factory.Variable(two), factory.Integer(1));
+        IrTerm condition = shape switch
+        {
+            "false-and-unknown" => factory.Binary(IrBinaryOperator.AndAlso, factory.Variable(f), factory.Variable(unknown)),
+            "true-or-unknown" => factory.Binary(IrBinaryOperator.OrElse, factory.Variable(t), factory.Variable(unknown)),
+            "true-and-not-false" => factory.Binary(IrBinaryOperator.AndAlso, factory.Variable(t), factory.Unary(IrUnaryOperator.Not, factory.Variable(f))),
+            "false-or-arith-true" => factory.Binary(IrBinaryOperator.OrElse, factory.Variable(f), factory.Binary(IrBinaryOperator.Equal, twoPlusOne, factory.Integer(3))),
+            "true-and-arith-false" => factory.Binary(IrBinaryOperator.AndAlso, factory.Variable(t), factory.Binary(IrBinaryOperator.Equal, twoPlusOne, factory.Integer(4))),
+            "true-and-unknown" => factory.Binary(IrBinaryOperator.AndAlso, factory.Variable(t), factory.Variable(unknown)),
+            "false-or-unknown" => factory.Binary(IrBinaryOperator.OrElse, factory.Variable(f), factory.Variable(unknown)),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape))
+        };
+        builder.Branch(entry, factory.CreateOperation(), condition, yes, no);
+        var array = factory.GetOrCreateSequenceType(factory.IntegerType);
+        var output = factory.CreateVariable("output", array);
+        builder.Allocate(yes, factory.CreateOperation(), array, output, factory.Integer(1));
+        builder.Return(yes, factory.CreateOperation(), factory.Variable(output));
+        builder.Allocate(no, factory.CreateOperation(), array, output, factory.Integer(3));
+        builder.Return(no, factory.CreateOperation(), factory.Variable(output));
+        var result = ResourceMemoryProgram.Evaluate(builder.Build(), Layout, TestContext.CurrentContext.CancellationToken);
+
+        if (expectedRetained is null)
+        {
+            Assert.That(result.Verified, Is.False);
+            Assert.That(result.Bounds, Is.Null);
+            Assert.That(result.UnknownReason, Is.EqualTo("MemoryControlFlowUnsupported"));
+            return;
+        }
+
+        Assert.That(result.Verified, Is.True, result.UnknownReason);
+        Assert.That(result.Bounds, Is.EqualTo(new ResourceMemoryBounds(expectedRetained.Value, expectedRetained.Value, 0, 0, expectedRetained.Value, expectedRetained.Value)));
+    }
 }
