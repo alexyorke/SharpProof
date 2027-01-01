@@ -106,6 +106,35 @@ public sealed class CapturedIndexerStoreTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("string[] a, bool x", "a[0] = x ? \"a\" : \"b\";")]
+    [TestCase("string[] a, string x", "int i = 0; a[i++] = x ?? \"b\";")]
+    [TestCase("C[] a, C x", "a[0] = x;")]
+    public async Task AReferenceStorePreservesIndependentScalarCells(string parameters, string store)
+    {
+        var result = await ResultAsync(
+            $"public int M({parameters}, int[] b) {{ "
+            + "Contract.Requires(a != null && a.Length > 0 && b != null && b.Length > 0); "
+            + "Contract.Ensures(Contract.Result<int>() == 7); "
+            + $"b[0] = 7; {store} return b[0]; }}"
+        );
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("b == c ? 8 : 7", true)]
+    [TestCase("7", false)]
+    public async Task AReferenceStorePreservesScalarAliasing(string expected, bool proven)
+    {
+        var result = await ResultAsync(
+            "public int M(string[] a, int[] b, int[] c, bool x) { "
+            + "Contract.Requires(a != null && a.Length > 0 && b != null && b.Length > 0 && c != null && c.Length > 0); "
+            + $"Contract.Ensures(Contract.Result<int>() == ({expected})); "
+            + "b[0] = 7; c[0] = 8; a[0] = x ? \"a\" : \"b\"; return b[0]; }"
+        );
+
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
