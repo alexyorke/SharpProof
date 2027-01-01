@@ -22,7 +22,15 @@ internal static class NullableCallerConstraintChecks
             ("NotNullValue", "public static object M(object value,int tag){Need(value);return value;}static void Need<T>(T value)where T:notnull{}public static object? Use(int? value)=>M(value,1);", "object M<T1>(object value, T1 tag)"),
             ("Class", "public static object M(object value,int tag){Need(value);return value;}static void Need<T>(T value)where T:class{}public static object? Use(string? value)=>M(value,1);", "object M<T1>(object value, T1 tag)"),
             ("Interface", "public static System.IComparable M(System.IComparable value,int tag){Need(value);return value;}static void Need<T>(T value)where T:System.IComparable{}public static System.IComparable? Use(string? value)=>M(value,1);", "global::System.IComparable M<T1>(global::System.IComparable value, T1 tag)"),
-            ("Base", "public class Base{}public static Base M(Base value,int tag){Need(value);return value;}static void Need<T>(T value)where T:Base{}public static Base? Use(Base? value)=>M(value,1);", "global::Cases.Base M<T1>(global::Cases.Base value, T1 tag)")
+            ("Base", "public class Base{}public static Base M(Base value,int tag){Need(value);return value;}static void Need<T>(T value)where T:Base{}public static Base? Use(Base? value)=>M(value,1);", "global::Cases.Base M<T1>(global::Cases.Base value, T1 tag)"),
+            ("AssignReturn", "public static string M(string value,int tag)=>value;public static string Use(string? value){string r=M(value,1);return r;}", "string M<T1>(string value, T1 tag)"),
+            ("AssignNoResidual", "public static string M(string value)=>value;public static string Use(string? value){string r=M(value);return r;}", null),
+            ("OutAssign", "public static void M(string source,out string target,int tag){target=source;}public static void Use(string? source,out string target){M(source,out target,1);}", "void M<T1>(string source, out string target, T1 tag)"),
+            ("OutNoResidual", "public static void M(string source,out string target){target=source;}public static void Use(string? source,out string target){M(source,out target);}", null),
+            ("DerefReturn", "public static string M(string value,int tag)=>value;public static int Use(string? value)=>M(value,1).Length;", "string M<T1>(string value, T1 tag)"),
+            ("DerefNoResidual", "public static string M(string value)=>value;public static int Use(string? value)=>M(value).Length;", null),
+            ("ExtensionDeref", "public static string M(this string value,int tag)=>value;public static int Use(string? value)=>value.M(1).Length;", "string M<T1>(this string value, T1 tag)"),
+            ("TupleDeconstruct", "public static (string left,int right) M(string value,int count,int tag)=>(value,count);public static string Use(string? value){(string l,_)=M(value,2,1);return l;}", "(string left, T1 right) M<T1, T2>(string value, T1 count, T2 tag)")
         ];
         var failures = new List<string>();
         foreach (var test in cases)
