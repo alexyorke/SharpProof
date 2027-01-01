@@ -829,6 +829,7 @@ internal sealed class ContractBinderTests
     [TestCase("int")]
     [TestCase("uint")]
     [TestCase("long")]
+    [TestCase("ulong")]
     public void PositiveClosedContractAcceptsEveryCatalogInteger(string typeName)
     {
         ArgumentNullException.ThrowIfNull(typeName);
@@ -846,7 +847,6 @@ internal sealed class ContractBinderTests
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
     }
 
-    [TestCase("ulong")]
     [TestCase("nint")]
     [TestCase("nuint")]
     public void PositiveClosedContractStillRejectsUnmodeledIntegers(string typeName)

@@ -29,7 +29,7 @@ internal static class ClosedContractAttributeBinding
             }
 
             var validation = ClosedContractAttributeValidator.Validate(
-                attribute, sourceType, refKind, symbols, includeUnsigned64: true);
+                attribute, sourceType, refKind, symbols);
             if (!validation.IsRecognized)
             {
                 continue;
@@ -81,8 +81,7 @@ internal static class ClosedContractAttributeBinding
                 cancellationToken.ThrowIfCancellationRequested();
                 if (symbols.IsRejectedClosedContract(attribute))
                 { return new([], ContractBindingFailure.InvalidClosedAttribute); }
-                var validation = ClosedContractAttributeValidator.Validate(attribute, type, refKind,
-                    symbols, includeUnsigned64: true);
+                var validation = ClosedContractAttributeValidator.Validate(attribute, type, refKind, symbols);
                 if (!validation.IsRecognized)
                 { continue; }
                 var constructor = attribute.AttributeConstructor;

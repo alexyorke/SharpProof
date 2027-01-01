@@ -293,8 +293,7 @@ internal sealed class ClosedContractAttributeBindingAdditionalDomainTests
                 attribute,
                 parameter.Type,
                 parameter.RefKind,
-                api.Selections,
-                includeUnsigned64: true
+                api.Selections
             );
             return ClosedContractAttributeBinding.FormatDiagnosticText(attribute, validation, valueName);
         }

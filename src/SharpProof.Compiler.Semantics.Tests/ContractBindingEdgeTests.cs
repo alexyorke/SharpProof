@@ -86,8 +86,7 @@ public sealed class ContractBindingEdgeTests
             attribute,
             parameter.Type,
             parameter.RefKind,
-            ContractApiSymbols.TryCreate(compilation)!.Selections,
-            includeUnsigned64: true
+            ContractApiSymbols.TryCreate(compilation)!.Selections
         );
 
         var text = ClosedContractAttributeBinding.FormatDiagnosticText(
