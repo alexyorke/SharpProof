@@ -399,7 +399,7 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["conversions"] = InitializationEffect.None,
         ["conversions-floating"] = InitializationEffect.None,
         ["enum-values"] = InitializationEffect.None,
-        ["fine-byte-0"] = InitializationEffect.Effectful,
+        ["fine-byte-0"] = InitializationEffect.None,
         ["fine-byte-1"] = InitializationEffect.None,
         ["fine-byte-10"] = InitializationEffect.None,
         ["fine-byte-11"] = InitializationEffect.None,
@@ -409,14 +409,14 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["fine-byte-15"] = InitializationEffect.None,
         ["fine-byte-16"] = InitializationEffect.None,
         ["fine-byte-2"] = InitializationEffect.None,
-        ["fine-byte-3"] = InitializationEffect.Effectful,
-        ["fine-byte-4"] = InitializationEffect.Effectful,
-        ["fine-byte-5"] = InitializationEffect.Effectful,
-        ["fine-byte-6"] = InitializationEffect.Effectful,
-        ["fine-byte-7"] = InitializationEffect.Effectful,
+        ["fine-byte-3"] = InitializationEffect.None,
+        ["fine-byte-4"] = InitializationEffect.None,
+        ["fine-byte-5"] = InitializationEffect.None,
+        ["fine-byte-6"] = InitializationEffect.None,
+        ["fine-byte-7"] = InitializationEffect.None,
         ["fine-byte-8"] = InitializationEffect.None,
         ["fine-byte-9"] = InitializationEffect.None,
-        ["fine-char-0"] = InitializationEffect.Effectful,
+        ["fine-char-0"] = InitializationEffect.None,
         ["fine-char-1"] = InitializationEffect.None,
         ["fine-char-10"] = InitializationEffect.None,
         ["fine-char-11"] = InitializationEffect.None,
@@ -426,14 +426,14 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["fine-char-15"] = InitializationEffect.None,
         ["fine-char-16"] = InitializationEffect.None,
         ["fine-char-2"] = InitializationEffect.None,
-        ["fine-char-3"] = InitializationEffect.Effectful,
-        ["fine-char-4"] = InitializationEffect.Effectful,
-        ["fine-char-5"] = InitializationEffect.Effectful,
-        ["fine-char-6"] = InitializationEffect.Effectful,
-        ["fine-char-7"] = InitializationEffect.Effectful,
+        ["fine-char-3"] = InitializationEffect.None,
+        ["fine-char-4"] = InitializationEffect.None,
+        ["fine-char-5"] = InitializationEffect.None,
+        ["fine-char-6"] = InitializationEffect.None,
+        ["fine-char-7"] = InitializationEffect.None,
         ["fine-char-8"] = InitializationEffect.None,
         ["fine-char-9"] = InitializationEffect.None,
-        ["fine-sbyte-0"] = InitializationEffect.Effectful,
+        ["fine-sbyte-0"] = InitializationEffect.None,
         ["fine-sbyte-1"] = InitializationEffect.None,
         ["fine-sbyte-10"] = InitializationEffect.None,
         ["fine-sbyte-11"] = InitializationEffect.None,
@@ -443,14 +443,14 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["fine-sbyte-15"] = InitializationEffect.None,
         ["fine-sbyte-16"] = InitializationEffect.None,
         ["fine-sbyte-2"] = InitializationEffect.None,
-        ["fine-sbyte-3"] = InitializationEffect.Effectful,
-        ["fine-sbyte-4"] = InitializationEffect.Effectful,
-        ["fine-sbyte-5"] = InitializationEffect.Effectful,
-        ["fine-sbyte-6"] = InitializationEffect.Effectful,
-        ["fine-sbyte-7"] = InitializationEffect.Effectful,
+        ["fine-sbyte-3"] = InitializationEffect.None,
+        ["fine-sbyte-4"] = InitializationEffect.None,
+        ["fine-sbyte-5"] = InitializationEffect.None,
+        ["fine-sbyte-6"] = InitializationEffect.None,
+        ["fine-sbyte-7"] = InitializationEffect.None,
         ["fine-sbyte-8"] = InitializationEffect.None,
         ["fine-sbyte-9"] = InitializationEffect.None,
-        ["fine-short-0"] = InitializationEffect.Effectful,
+        ["fine-short-0"] = InitializationEffect.None,
         ["fine-short-1"] = InitializationEffect.None,
         ["fine-short-10"] = InitializationEffect.None,
         ["fine-short-11"] = InitializationEffect.None,
@@ -460,14 +460,14 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["fine-short-15"] = InitializationEffect.None,
         ["fine-short-16"] = InitializationEffect.None,
         ["fine-short-2"] = InitializationEffect.None,
-        ["fine-short-3"] = InitializationEffect.Effectful,
-        ["fine-short-4"] = InitializationEffect.Effectful,
-        ["fine-short-5"] = InitializationEffect.Effectful,
-        ["fine-short-6"] = InitializationEffect.Effectful,
-        ["fine-short-7"] = InitializationEffect.Effectful,
+        ["fine-short-3"] = InitializationEffect.None,
+        ["fine-short-4"] = InitializationEffect.None,
+        ["fine-short-5"] = InitializationEffect.None,
+        ["fine-short-6"] = InitializationEffect.None,
+        ["fine-short-7"] = InitializationEffect.None,
         ["fine-short-8"] = InitializationEffect.None,
         ["fine-short-9"] = InitializationEffect.None,
-        ["fine-ushort-0"] = InitializationEffect.Effectful,
+        ["fine-ushort-0"] = InitializationEffect.None,
         ["fine-ushort-1"] = InitializationEffect.None,
         ["fine-ushort-10"] = InitializationEffect.None,
         ["fine-ushort-11"] = InitializationEffect.None,
@@ -477,16 +477,16 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["fine-ushort-15"] = InitializationEffect.None,
         ["fine-ushort-16"] = InitializationEffect.None,
         ["fine-ushort-2"] = InitializationEffect.None,
-        ["fine-ushort-3"] = InitializationEffect.Effectful,
-        ["fine-ushort-4"] = InitializationEffect.Effectful,
-        ["fine-ushort-5"] = InitializationEffect.Effectful,
-        ["fine-ushort-6"] = InitializationEffect.Effectful,
-        ["fine-ushort-7"] = InitializationEffect.Effectful,
+        ["fine-ushort-3"] = InitializationEffect.None,
+        ["fine-ushort-4"] = InitializationEffect.None,
+        ["fine-ushort-5"] = InitializationEffect.None,
+        ["fine-ushort-6"] = InitializationEffect.None,
+        ["fine-ushort-7"] = InitializationEffect.None,
         ["fine-ushort-8"] = InitializationEffect.None,
         ["fine-ushort-9"] = InitializationEffect.None,
         ["int-shifts"] = InitializationEffect.None,
-        ["integral-byte"] = InitializationEffect.Effectful,
-        ["integral-char"] = InitializationEffect.Effectful,
+        ["integral-byte"] = InitializationEffect.None,
+        ["integral-char"] = InitializationEffect.None,
         ["integral-checked-add-byte"] = InitializationEffect.Effectful,
         ["integral-checked-add-char"] = InitializationEffect.Effectful,
         ["integral-checked-add-int"] = InitializationEffect.Effectful,
@@ -524,20 +524,20 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["integral-compare-ushort"] = InitializationEffect.None,
         ["integral-int"] = InitializationEffect.None,
         ["integral-long"] = InitializationEffect.None,
-        ["integral-overflow-byte"] = InitializationEffect.Effectful,
-        ["integral-overflow-char"] = InitializationEffect.Effectful,
+        ["integral-overflow-byte"] = InitializationEffect.None,
+        ["integral-overflow-char"] = InitializationEffect.None,
         ["integral-overflow-int"] = InitializationEffect.None,
         ["integral-overflow-long"] = InitializationEffect.None,
-        ["integral-overflow-sbyte"] = InitializationEffect.Effectful,
-        ["integral-overflow-short"] = InitializationEffect.Effectful,
+        ["integral-overflow-sbyte"] = InitializationEffect.None,
+        ["integral-overflow-short"] = InitializationEffect.None,
         ["integral-overflow-uint"] = InitializationEffect.None,
         ["integral-overflow-ulong"] = InitializationEffect.None,
-        ["integral-overflow-ushort"] = InitializationEffect.Effectful,
-        ["integral-sbyte"] = InitializationEffect.Effectful,
-        ["integral-short"] = InitializationEffect.Effectful,
+        ["integral-overflow-ushort"] = InitializationEffect.None,
+        ["integral-sbyte"] = InitializationEffect.None,
+        ["integral-short"] = InitializationEffect.None,
         ["integral-uint"] = InitializationEffect.None,
         ["integral-ulong"] = InitializationEffect.None,
-        ["integral-ushort"] = InitializationEffect.Effectful,
+        ["integral-ushort"] = InitializationEffect.None,
         ["isnull-coalesce"] = InitializationEffect.Effectful,
         ["isnull-conditional"] = InitializationEffect.Effectful,
         ["isnull-conditional-value"] = InitializationEffect.Effectful,
@@ -807,6 +807,55 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
     public void TheEvaluatorFinishes(string body)
     {
         Assert.That(Finishes("static readonly int Done; static C() { " + body + " Done = 1; }"), Is.True);
+    }
+
+    [TestCase("byte n = 250; n += 10; Done = n;", 4)]
+    [TestCase("sbyte n = -128; n >>>= 1; Done = n;", -64)]
+    [TestCase("byte n = 128; n >>= 9; Done = n;", 0)]
+    [TestCase("short n = 1; n <<= 17; Done = n;", 0)]
+    [TestCase("ushort n = 255; n <<= 33; Done = n;", 510)]
+    [TestCase("char n = 'A'; n += (char)2; Done = n;", 67)]
+    [TestCase("sbyte n = sbyte.MinValue; n /= -1; Done = n;", -128)]
+    [TestCase("sbyte n = sbyte.MinValue; n %= -1; Done = n;", 0)]
+    [TestCase("byte n = 64; checked { n <<= 26; } Done = n;", 0)]
+    [TestCase("sbyte n = -1; checked { n >>>= 0; } Done = n;", -1)]
+    [TestCase("int n = int.MaxValue; checked { n <<= 1; } Done = n;", -2)]
+    [TestCase("long n = 1; n <<= 32; Done = (int)(n >> 32);", 1)]
+    [TestCase("byte n = 254; byte before = n++; n += 2; Done = before * 100 + n;", 25401)]
+    [TestCase("byte n = 250; checked { unchecked { n += 10; } } Done = n;", 4)]
+    [TestCase(
+        "byte[] data = { 250, 1 }; var alias = data; int i = 0; int stored = data[i++] += (data = new byte[] { 10 })[0]; "
+            + "Done = i * 1000 + alias[0] * 100 + data[0] * 10 + stored;",
+        1504
+    )]
+    public void ClosedIntegerUpdatesUsePromotedArithmeticAndTheOriginalSlot(string body, int expected)
+    {
+        var (compilation, type) = Compile("static readonly int Done; static C() { " + body + " }");
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var field = type.GetMembers("Done").OfType<IFieldSymbol>().Single();
+
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token)?.Value.Scalar, Is.EqualTo(expected));
+    }
+
+    [TestCase("byte n = 250; checked { n += 10; } Done = n;")]
+    [TestCase("byte n = 128; checked { n <<= 1; } Done = n;")]
+    [TestCase("sbyte n = -1; checked { n >>>= 1; } Done = n;")]
+    [TestCase("sbyte n = sbyte.MinValue; checked { n /= -1; } Done = n;")]
+    [TestCase("byte n = byte.MaxValue; checked { n++; } Done = n;")]
+    [TestCase("int n = int.MinValue; n /= -1; Done = n;")]
+    [TestCase("short n = 10, divisor = 0; n %= divisor; Done = n;")]
+    [TestCase("Num n = default; n += default(Num); Done = 1;")]
+    [TestCase("int n = 1; n += System.Environment.ProcessorCount; Done = n;")]
+    public void ClosedIntegerUpdatesRejectFaultsAndUnknownOperations(string body)
+    {
+        var (compilation, type) = Compile("static readonly int Done; static C() { " + body + " }");
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var field = type.GetMembers("Done").OfType<IFieldSymbol>().Single();
+
+        Assert.That(TypeInitialization.Classify(compilation, type, token), Is.EqualTo(InitializationEffect.Effectful));
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token), Is.Null);
     }
 
     [TestCase("s = default(S)")]
