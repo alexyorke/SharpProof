@@ -37,6 +37,16 @@ public sealed class AsyncIteratorCallTests
     [TestCase(
         "public static bool M() { Contract.Ensures(Contract.Result<bool>()); int n = 0; _ = Items(n++); return n == 1; static async IAsyncEnumerator<int> Items(int x) { await Task.Yield(); yield return x; } }"
     )]
+    [TestCase(
+        "[EnforcePure] public static bool M() { return Items(1) != null; } private static async IAsyncEnumerable<int> Items(int n) { yield return n; }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static object M() { return Items(); } private static async IAsyncEnumerable<int> Items() { yield return 1; }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static IAsyncEnumerable<int> M(Source source) { Contract.Requires(source != null); return source.Items(); } "
+            + "public sealed class Source { public async IAsyncEnumerable<int> Items() { await Task.Yield(); throw new InvalidOperationException(); yield break; } }"
+    )]
     public async Task AsyncIteratorCallsAreProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -65,13 +75,12 @@ public sealed class AsyncIteratorCallTests
         "[DoesNotThrow] public static async Task<int> M() { await foreach (var x in Items()) { return x; } return 0; } private static async IAsyncEnumerable<int> Items() { yield return 1; }"
     )]
     [TestCase(
-        "[EnforcePure] public static bool M() { return Items(1) != null; } private static async IAsyncEnumerable<int> Items(int n) { yield return n; }"
-    )]
-    [TestCase(
-        "[DoesNotThrow] public static object M() { return Items(); } private static async IAsyncEnumerable<int> Items() { yield return 1; }"
-    )]
-    [TestCase(
         "[EnforcePure] public static async Task<int> M() { await foreach (var x in Items()) { return x; } return 0; static async IAsyncEnumerable<int> Items() { count++; await Task.Yield(); yield return count; } } private static int count;"
+    )]
+    [TestCase(
+        "[EnforcePure] public static async Task M() { await Items(); } private static async IAsyncEnumerable<int> Items() { yield return 1; } "
+            + "private static int count; public static System.Runtime.CompilerServices.TaskAwaiter GetAwaiter(this IAsyncEnumerable<int> items) "
+            + "{ count++; return Task.CompletedTask.GetAwaiter(); }"
     )]
     public async Task AsyncIteratorEnumerationAndCallsStayUnknown(string member)
     {
@@ -92,6 +101,21 @@ public sealed class AsyncIteratorCallTests
         );
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase(
+        "[DoesNotThrow] public static IAsyncEnumerable<int> M(int n) => Items(10 / n); "
+            + "private static async IAsyncEnumerable<int> Items(int x) { await Task.Yield(); yield return x; }"
+    )]
+    [TestCase(
+        "[DoesNotThrow] public static IAsyncEnumerable<int> M(Source source) => source.Items(); "
+            + "public sealed class Source { public async IAsyncEnumerable<int> Items() { await Task.Yield(); yield return 1; } }"
+    )]
+    public async Task IteratorCreationStillEvaluatesTheArgumentsAndReceiver(string member)
+    {
+        var result = await ResultAsync(member);
+
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member, bool isStatic = true, int claimCount = 1)
