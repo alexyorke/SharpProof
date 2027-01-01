@@ -305,6 +305,7 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("int? Target(int? item) => Echo(item); static T Echo<T>(T value) => value;")]
     [TestCase("int? Target() => Empty<int?>(); static T Empty<T>() => default;")]
+    [TestCase("int? Target() => Get<int?>(); static T Get<T>() => default!;")]
     [TestCase("int? Target(bool take, int? item) => Choose(take, item, null); static T Choose<T>(bool take, T a, T b) => take ? a : b;")]
     [TestCase("bool Target(int? item) => Missing(item); static bool Missing<T>(T value) => value is null;")]
     [TestCase("int[,] Target(int[,] pixels) => Echo(pixels); static T Echo<T>(T value) => value;")]
@@ -3943,7 +3944,6 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("int[] Target() => Empty<int>(); static T[] Empty<T>() => System.Array.Empty<T>();")]
-    [TestCase("int? Target() => Get<int?>(); static T Get<T>() => default!;")]
     [TestCase("System.ReadOnlySpan<int> Target() => View(1); static System.ReadOnlySpan<T> View<T>(T n) => default;")]
     public void UnknownCallsUseTheConstructedResultType(string member)
     {

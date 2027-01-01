@@ -1430,13 +1430,25 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             (unexpanded || method.MethodKind == MethodKind.Constructor);
         if (sharesOwner || capturesReceiver)
         { frame.CaptureOwner = caller; }
+        ImmutableHashSet<ITypeParameterSymbol>? valueSlots = null;
         void BindTypeArguments(TotalLoweringContext boundFrame, ImmutableArray<ITypeParameterSymbol> parameters, ImmutableArray<ITypeSymbol> arguments)
         {
             for (var ordinal = 0; ordinal < arguments.Length; ordinal++)
             {
                 boundFrame.BindRuntimeTypeArgument(parameters[ordinal], caller.RuntimeType(arguments[ordinal]));
-                if (caller.KnownSourceSpecialization(arguments[ordinal]) is { } value)
-                { boundFrame.SpecializeTypeParameter(parameters[ordinal], value); }
+                if (caller.KnownSourceSpecialization(arguments[ordinal]) is not { } value)
+                { continue; }
+                // Open wrappers keep their declaration-side reference identity. A bare T slot
+                // must share the caller's symbolic domain to preserve its stored values.
+                if (value is ITypeParameterSymbol)
+                {
+                    valueSlots ??= method.OriginalDefinition.Parameters.Select(static p => p.Type)
+                        .Append(method.OriginalDefinition.ReturnType).OfType<ITypeParameterSymbol>()
+                        .ToImmutableHashSet<ITypeParameterSymbol>(SymbolEqualityComparer.Default);
+                    if (!valueSlots.Contains(parameters[ordinal]))
+                    { continue; }
+                }
+                boundFrame.SpecializeTypeParameter(parameters[ordinal], value);
             }
         }
         for (IMethodSymbol? scope = method; scope != null; scope = scope.ContainingSymbol as IMethodSymbol)
