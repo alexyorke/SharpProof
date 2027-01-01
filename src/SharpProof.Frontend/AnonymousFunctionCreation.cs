@@ -374,26 +374,21 @@ internal static partial class AnonymousFunctionCreation
         }
         HashSet<ISymbol>? queryReferenced = null;
         var captured = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-        HashSet<ISymbol>? counters = null;
+        (IMethodSymbol Owner, HashSet<ISymbol> Cells)? frame =
+            delegateType != null && !isQuery && owner != null ? (owner, captured) : null;
+        var counters = frame != null && owner?.IsAsync == true && !symbol.IsAsync
+            ? new HashSet<ISymbol>(SymbolEqualityComparer.Default) : null;
         foreach (var operation in function.Descendants())
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var local = LocalFunctionCallee(operation);
             if (--remaining < 0 ||
                 operation is ILocalFunctionOperation { Symbol: { IsStatic: false } localFunction } && !DeclaredWithin(localFunction, symbol) ||
-                operation is IInvocationOperation { TargetMethod: { MethodKind: MethodKind.LocalFunction, IsStatic: false } invokedLocal } &&
-                    !DeclaredWithin(invokedLocal, symbol) &&
-                    !LocalFunctionHasNoCaptures(invokedLocal.OriginalDefinition, compilation, ref remaining, cancellationToken) &&
-                    (delegateType == null || symbol.IsAsync || isQuery ||
-                        !CaptureAtomicHelper(invokedLocal.OriginalDefinition, owner, compilation, ref remaining, cancellationToken,
-                            captured, counters ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default))) ||
-                operation is IMethodReferenceOperation { Method: { MethodKind: MethodKind.LocalFunction, IsStatic: false } referencedLocal } &&
-                    !DeclaredWithin(referencedLocal, symbol) &&
-                    !LocalFunctionHasNoCaptures(referencedLocal.OriginalDefinition, compilation, ref remaining, cancellationToken))
+                local != null && !DeclaredWithin(local, symbol) &&
+                    !CollectLocalFunctionCaptures(local, compilation, ref remaining, cancellationToken,
+                        WithinFunction(operation, function) ? null : frame, operation is IInvocationOperation ? counters : null))
             { return null; }
-            if (operation is ILocalFunctionOperation or
-                IInvocationOperation { TargetMethod.MethodKind: MethodKind.LocalFunction } or
-                IMethodReferenceOperation { Method.MethodKind: MethodKind.LocalFunction })
-            { newShape = true; }
+            newShape |= local != null || operation is ILocalFunctionOperation;
             if (operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
             { usesThis = true; }
             if (isQuery && !IsInsideNameOf(operation, function) &&
@@ -496,8 +491,10 @@ internal static partial class AnonymousFunctionCreation
         return constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is TypeDeclarationSyntax { ParameterList: not null };
     }
 
-    internal static bool LocalFunctionHasNoCaptures(IMethodSymbol function, Compilation compilation, ref int remaining,
-        CancellationToken cancellationToken, HashSet<IMethodSymbol>? visited = null)
+    // Without an owner frame, the caller requires independence from all enclosing storage.
+    internal static bool CollectLocalFunctionCaptures(IMethodSymbol function, Compilation compilation, ref int remaining,
+        CancellationToken cancellationToken, (IMethodSymbol Owner, HashSet<ISymbol> Cells)? frame = null,
+        HashSet<ISymbol>? counters = null, HashSet<IMethodSymbol>? visited = null)
     {
         function = function.OriginalDefinition;
         if (function.MethodKind != MethodKind.LocalFunction)
@@ -514,21 +511,48 @@ internal static partial class AnonymousFunctionCreation
         var model = CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree);
         if (model.GetOperation(syntax, cancellationToken) is not { } body)
         { return false; }
+        // Only a direct continuation helper can update an async frame's counter.
+        var atomic = counters != null && frame is { } target && target.Owner is { MethodKind: MethodKind.Ordinary, IsAsync: true } &&
+            function is { IsAsync: false, ReturnsVoid: true, Parameters.IsEmpty: true } &&
+            SymbolEqualityComparer.Default.Equals(function.ContainingSymbol, target.Owner);
+        var updatesCounter = false;
         foreach (var operation in body.Descendants())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (--remaining < 0)
+            var callee = LocalFunctionCallee(operation);
+            if (--remaining < 0 || operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
             { return false; }
-            if (operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
+            if (callee != null || operation is IAnonymousFunctionOperation or ILocalFunctionOperation or IInstanceReferenceOperation)
+            { atomic = false; }
+            // A check performed with the owner frame cannot establish independence for a nested callback.
+            var nested = callee != null && frame != null && WithinFunction(operation, body);
+            if (callee != null && !DeclaredWithin(callee.OriginalDefinition, function) &&
+                !CollectLocalFunctionCaptures(callee, compilation, ref remaining, cancellationToken,
+                    nested ? null : frame, visited: nested ? null : visited))
             { return false; }
-            if (LocalFunctionCallee(operation) is { } callee &&
-                !SymbolEqualityComparer.Default.Equals(callee.OriginalDefinition, function) &&
-                !DeclaredWithin(callee.OriginalDefinition, function) &&
-                !LocalFunctionHasNoCaptures(callee, compilation, ref remaining, cancellationToken, visited))
+            if (frame == null || ReferencedStorage(operation) is not { } variable || DeclaredWithin(variable, function))
+            { continue; }
+            if (WithinFunction(operation, body) && !IsInsideNameOf(operation, body))
             { return false; }
+            if (!MayChange(operation, 0))
+            { continue; }
+            if (!atomic || !IsAtomicCounterUpdate(operation, compilation))
+            { return false; }
+            counters!.Add(variable);
+            updatesCounter = true;
         }
-        return RegionDataFlow.Analyze(model, syntax) is { Succeeded: true } flow &&
-            !flow.CapturedInside.Any(capture => !DeclaredWithin(capture, function));
+        if (updatesCounter && !atomic || RegionDataFlow.Analyze(model, syntax) is not { Succeeded: true } flow)
+        { return false; }
+        foreach (var capture in flow.CapturedInside)
+        {
+            if (DeclaredWithin(capture, function))
+            { continue; }
+            if (frame is not { } current || !IsOwnerStorageCapture(capture, current.Owner) ||
+                !updatesCounter && !SourceBodyGraphs.StableCapture(capture, current.Owner, model, cancellationToken))
+            { return false; }
+            current.Cells.Add(capture);
+        }
+        return true;
     }
 
     internal static IOperation? FrameCapture(IOperation body, IMethodSymbol owner, Func<IOperation, bool>? elided, CancellationToken cancellationToken,
@@ -717,12 +741,10 @@ internal static partial class AnonymousFunctionCreation
         return false;
     }
 
-    // The non-static local-function callee of an invocation or method-group
-    // reference, under either operation shape.
     private static IMethodSymbol? LocalFunctionCallee(IOperation operation) => operation switch
     {
-        IInvocationOperation { TargetMethod: { MethodKind: MethodKind.LocalFunction, IsStatic: false } callee } => callee,
-        IMethodReferenceOperation { Method: { MethodKind: MethodKind.LocalFunction, IsStatic: false } referenced } => referenced,
+        IInvocationOperation { TargetMethod: { MethodKind: MethodKind.LocalFunction } callee } => callee,
+        IMethodReferenceOperation { Method: { MethodKind: MethodKind.LocalFunction } referenced } => referenced,
         _ => null
     };
 

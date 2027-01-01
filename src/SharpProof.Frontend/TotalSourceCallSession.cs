@@ -463,7 +463,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 // A local can access the same cell through a capture and a by-reference argument.
                 // Check the entire local call chain before treating the arguments as independent.
                 var remaining = AnonymousFunctionCreation.MaximumWork;
-                var independent = AnonymousFunctionCreation.LocalFunctionHasNoCaptures(method, _compilation, ref remaining, cancellationToken);
+                var independent = AnonymousFunctionCreation.CollectLocalFunctionCaptures(method, _compilation, ref remaining, cancellationToken);
                 if (!Spend(AnonymousFunctionCreation.MaximumWork - remaining) || !independent)
                 { return false; }
             }
