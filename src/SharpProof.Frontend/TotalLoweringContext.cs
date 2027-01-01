@@ -469,11 +469,16 @@ internal sealed partial class TotalLoweringContext
             { return []; }
             var inputs = ImmutableArray.CreateBuilder<TotalInputBinding>(count);
             for (var index = 0; index < Parameters.Length; index++)
-            { inputs.Add(Parameters[index].Input); }
+            {
+                var binding = Parameters[index];
+                // An out slot can be unassigned and must retain its value if the call throws before writing it.
+                if (binding.Parameter.RefKind != RefKind.Out || !IsSharedReference(binding.Parameter))
+                { inputs.Add(binding.Input); }
+            }
             if (Receiver != null)
             { inputs.Add(Receiver); }
             inputs.AddRange(CaptureInputs);
-            return inputs.MoveToImmutable();
+            return inputs.Count == count ? inputs.MoveToImmutable() : inputs.ToImmutable();
         }
     }
     internal ImmutableArray<TotalMetadataPrecondition> MetadataCallPreconditions { get; set; } = [];
