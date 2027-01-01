@@ -11,6 +11,34 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class SourceAndFrameworkConstructionLoweringTests
 {
+    [TestCase("null", "\"default\"")]
+    [TestCase("\"user\"", "\"default\"")]
+    [TestCase("null", "(Enabled() && Available() ? \"backup\" : \"disabled\")")]
+    [TestCase("\"user\"", "new[] { \"backup\" }[1]")]
+    public void AConstructedFieldUsesItsSelectedValue(string primary, string fallback)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "string Target() => new Box().Name;",
+            $$"""
+            public sealed class Box
+            {
+                static string Primary() => {{primary}};
+                static bool Enabled() => true;
+                static bool Available() => false;
+                public string Name = Primary() ?? {{fallback}};
+                public Box() { }
+            }
+            """
+        );
+        var lowered = subject.LowerSourceCalls(arrayModels: true, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        var replay = subject.Execute(lowered, []);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.String, Is.EqualTo(subject.Invoke([])));
+    }
+
     [TestCase("33", false)]
     [TestCase("1 / Zero()", true)]
     public async Task DirectConstructorRunsMemberInitializersBeforeItsBody(string property, bool throws)
