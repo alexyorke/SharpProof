@@ -134,8 +134,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return parent is not IArgumentOperation;
     }
 
-    internal Func<IOperation, IMethodSymbol, ImmutableArray<IOperation>, IrBlockId, int, TotalBodyValue?>? SourceOperator { get; init; }
-    internal Func<IOperation, IMethodSymbol, IOperation, Func<IrTerm, IrBlockId, TotalBodyValue>, IrBlockId, int, TotalBodyValue?>? SourceConvertedOperator { get; init; }
+    internal Func<IOperation, IMethodSymbol, OperatorOperands, IrBlockId, int, TotalBodyValue?>? SourceOperator { get; init; }
 
     internal Func<IFieldSymbol, InitializedValue?>? InitializedStatic { get; init; }
 
@@ -4146,7 +4145,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             ? MetadataCallee?.Invoke(method) == null
                 ? MetadataOperatorCall(operation, method, operation.Target, operation.Value, null, block, depth)
                 : null
-            : SourceOperator?.Invoke(operation, method, [operation.Target, operation.Value], block, depth);
+            : SourceOperator?.Invoke(operation, method, new([operation.Target, operation.Value]), block, depth);
     }
 
     private bool IsDelegateUpdate(ICompoundAssignmentOperation operation)

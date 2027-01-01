@@ -1072,8 +1072,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         awaited = asynchronous && awaited;
         if (arguments.IsDefault)
         { throw new ArgumentNullException(nameof(arguments)); }
-        var conversion = contractOnly && unexpanded && method.MethodKind == MethodKind.Conversion;
-        var sourceOperator = method.MethodKind == MethodKind.UserDefinedOperator || conversion;
+        var sourceOperator = method.MethodKind is MethodKind.UserDefinedOperator or MethodKind.Conversion;
+        var opaqueOperator = contractOnly && unexpanded && sourceOperator;
         var mismatched = !operands.IsDefault && (!sourceOperator || !arguments.IsEmpty || assigned ||
             operands.Length != method.Parameters.Length || operands.Any(static operand => operand is null));
         var argumentCount = operands.IsDefault ? arguments.Length : operands.Length;
@@ -1081,11 +1081,6 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         graph = null;
         if (mismatched || !Spend(method.Parameters.Length + 1))
         { return false; }
-        readOnlyArguments |= conversion && !operands.IsDefault && operands.Length == 1 &&
-            operands[0].Type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false } &&
-            operands[0] is (IInvocationOperation { TargetMethod: { ReturnsByRef: false, ReturnsByRefReadonly: false } } or
-                IPropertyReferenceOperation { Property: { ReturnsByRef: false, ReturnsByRefReadonly: false } }) &&
-            method.Parameters[0].RefKind == RefKind.In;
         // A static helper can return the same nested vector as T, T[] or T[][].
         // Bind the corresponding type argument in both the parameter and result slots.
         var nestedVectorReturn = method.IsStatic && method.MethodKind == MethodKind.Ordinary &&
@@ -1148,8 +1143,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var opaqueConstructor = contractOnly && method.MethodKind == MethodKind.Constructor &&
             (method.ContainingType.TypeKind == TypeKind.Class ||
                 chainedConstructor && method.ContainingType.TypeKind == TypeKind.Struct);
-        var opaqueCallable = opaqueMethod || opaqueLocalCall || opaqueConstructor || conversion ||
-            contractOnly && unexpanded && method.MethodKind == MethodKind.UserDefinedOperator ||
+        var opaqueCallable = opaqueMethod || opaqueLocalCall || opaqueConstructor || opaqueOperator ||
             contractOnly && (unexpanded || unknownInitializer) &&
             method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet;
         var vectorCall = method.MethodKind is MethodKind.Ordinary or MethodKind.LocalFunction or
@@ -1593,7 +1587,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         frame.UsesCallSiteArguments = useCallSiteArguments;
         if (!represented || prepareCallee == null || !prepareCallee(frame))
         { frame = null; return false; }
-        if ((iterator || conversion || opaqueAsync || opaqueLocal || initializes || beforeFieldInitChainedConstructor || useCallSiteArguments ||
+        if ((iterator || method.MethodKind == MethodKind.Conversion || opaqueAsync || opaqueLocal ||
+            initializes || beforeFieldInitChainedConstructor || useCallSiteArguments ||
             unexpanded && Root?.MethodKind == MethodKind.AnonymousFunction) && !frame.SourceCallPreconditions.IsEmpty)
         { frame = null; return false; }
         if (contractOnly)

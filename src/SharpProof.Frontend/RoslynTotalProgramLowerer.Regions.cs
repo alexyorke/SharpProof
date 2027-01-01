@@ -153,7 +153,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             SourceCall = InlineSourceCall,
             AwaitedSourceCall = InlineAwaitedSourceCall,
             SourceOperator = InlineSourceOperator,
-            SourceConvertedOperator = InlineSourceConvertedOperator,
             TypeInitializationFree = IsTypeInitializationFree,
             UnknownStaticInitializer = TakeUnknownStaticInitializer,
             LeadingInitialization = _context.Target.IsAsync ? null : LeadingInitialization(leading),
