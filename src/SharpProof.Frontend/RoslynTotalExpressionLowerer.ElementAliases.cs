@@ -105,7 +105,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             var field = reference.Field;
             return !field.IsReadOnly &&
-                (CSharpOperationSemantics.IsSupportedFieldWrite(field, owner.ContainingAssembly, simpleAssignment: true) ||
+                (CSharpOperationSemantics.IsSupportedFieldWrite(field, owner.ContainingAssembly) ||
                     field.ContainingType.IsReferenceType && CSharpOperationSemantics.HasIndependentFieldStorage(field) &&
                     field.Type.TypeKind == TypeKind.Struct ||
                     StructArrayElement(reference, writable: true) != null);
@@ -634,7 +634,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 { return FieldRead(operation, field.Field, field.Instance, block, depth); }
                 if (operation is ISimpleAssignmentOperation fieldStore)
                 {
-                    if (!CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field.Field), _context.Target.ContainingAssembly, simpleAssignment: true))
+                    if (!CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field.Field), _context.Target.ContainingAssembly))
                     { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
                     return FieldWrite(fieldStore, field.Field, field.Instance, block, depth);
                 }

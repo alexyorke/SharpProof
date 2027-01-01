@@ -28,6 +28,8 @@ public sealed class TypeParameterConversionLoweringTests
     [TestCase("int? Target<T>(T input) where T : class { return input as int?; }", 0, new string[0], false)]
     [TestCase("System.IDisposable Target<T>(T x) { return x as System.IDisposable; }", 1, new string[0], true)]
     [TestCase("T Target<T>(T x) { return (T)x; }", 0, new string[0], false)]
+    [TestCase("T? Target<T>(int x) where T : struct { return (T?)(object)((nint)x + 1).ToString(); }", 0, new[] { Cast }, true)]
+    [TestCase("T Target<T>(int x) { return (T)(object)((nint)x + 1).ToString(); }", 0, new[] { Null, Cast }, true)]
     public void AConversionBoxesOrUnboxes(string members, int allocations, string[] thrown, bool asks)
     {
         ArgumentNullException.ThrowIfNull(members);
@@ -89,8 +91,8 @@ public sealed class TypeParameterConversionLoweringTests
         );
     }
 
-    [TestCase("T? Target<T>(int x) where T : struct { return (T?)(object)((nint)x + 1).ToString(); }")]
-    [TestCase("T Target<T>(int x) { return (T)(object)((nint)x + 1).ToString(); }")]
+    [TestCase("T? Target<T>(int x) where T : struct { return (T?)(object)((nint?)x + 1).ToString(); }")]
+    [TestCase("T Target<T>(int x) { return (T)(object)((nint?)x + 1).ToString(); }")]
     public void OtherConversionsStayUnlowered(string members)
     {
         ArgumentNullException.ThrowIfNull(members);

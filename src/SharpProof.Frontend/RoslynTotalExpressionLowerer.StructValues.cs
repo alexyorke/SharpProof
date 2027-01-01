@@ -135,8 +135,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { WriteFieldEffect(next.Continuation, ReceiverWriteSite(operation, ownInstance), _context.ReceiverValue()); }
             return MutationResult(operation, old, next.Value, next.Continuation);
         }
-        if (field == null || instance == null || _context.Target.MethodKind == MethodKind.Constructor && IsImplicitThis(instance) ||
-            operation is ICompoundAssignmentOperation delegated && IsDelegateUpdate(delegated))
+        if (field == null || instance == null || _context.Target.MethodKind == MethodKind.Constructor && IsImplicitThis(instance))
         { return null; }
         var place = AddressOfPlace(operation, field, instance, ref block, depth, out var failure);
         return place is { } address ? MutatePlace(operation, address, block, depth) : failure;
