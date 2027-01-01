@@ -179,4 +179,57 @@ internal sealed partial class NativeResourceContractTests
         Assert.That(result.ResourceBound!.CostModel, Is.EqualTo(WorkerResourceModels.StackCostModel));
         Assert.That(result.ResourceBound.MetadataAssumptions, Is.Empty);
     }
+
+    [TestCase("public void Target(int n) { if(n<=0) return; Target(n-1); }", 32, 32, WorkerClaimOutcome.Proven)]
+    [TestCase("public static int Target(int n) { if(n<=0) return 0; return Target(n-1); }", 32, 32, WorkerClaimOutcome.Proven)]
+    [TestCase("public int Target(int n) { if(n<=0) return 0; return Target(n-1); }", 40, 40, WorkerClaimOutcome.Proven)]
+    [TestCase("public int Target(int n) { if(n<=0) return 0; return Target(n-1); }", 39, 40, WorkerClaimOutcome.Unknown)]
+    public async Task RecursiveDispatchIncludesReceiverAndResultSlots(string method, int initial, int scale, WorkerClaimOutcome expected)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        var source =
+            "using SharpProof.Attributes; public sealed class C { "
+            + $"[ResourceUpperBound(ResourceMetric.SourceStackBytes, {initial}, nameof(n), {scale})] "
+            + method
+            + " }";
+        var target = Read(CreateArtifact(source));
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(result.Outcome, Is.EqualTo(expected), result.ResourceBound?.UnknownReason ?? target.ResourceUnknownReason);
+        if (expected == WorkerClaimOutcome.Proven)
+        {
+            Assert.That(result.ResourceBound!.CostModel, Is.EqualTo(WorkerResourceModels.StackCostModel));
+            Assert.That(result.ResourceBound.MetadataAssumptions, Is.Empty);
+        }
+    }
+
+    [TestCase(5, WorkerClaimOutcome.Proven)]
+    [TestCase(4, WorkerClaimOutcome.Unknown)]
+    public async Task RecursiveReceiverEffectsAreChargedOnEveryStep(int factor, WorkerClaimOutcome expected)
+    {
+        var source =
+            "using SharpProof.Attributes; public sealed class C { "
+            + $"[ResourceUpperBound(ResourceMetric.AllocatedElements, 0, nameof(n), {factor})] "
+            + "public int Target(int n) { if(n<=0) return 0; var a=new int[2]; return Next().Target(n-1); } "
+            + "private C Next() { var scratch=new int[3]; return this; } }";
+        var target = Read(CreateArtifact(source));
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(result.Outcome, Is.EqualTo(expected), result.ResourceBound?.UnknownReason ?? target.ResourceUnknownReason);
+        Assert.That(result.ResourceBound!.InferredUpperBound, Is.EqualTo(expected == WorkerClaimOutcome.Proven ? "(max(0, n) * 5)" : null));
+    }
 }
