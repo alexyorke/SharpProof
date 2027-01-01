@@ -52,22 +52,26 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return operand.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.WithExpressionSyntax with && with.Expression == operand;
     }
 
-    internal bool IsCopiedStructReceiver(IOperation instance)
+    internal bool IsCopiedStructReceiver(IOperation instance, IMethodSymbol method)
     {
         instance = RepositoryParameterGuard.NotNull(instance, nameof(instance));
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
         if (IsImplicitThis(instance))
         { return _context.Target.IsReadOnly && _context.Target.MethodKind != MethodKind.Constructor; }
         return instance is IInvocationOperation { TargetMethod: { ReturnsByRef: false, ReturnsByRefReadonly: false } } or
             IObjectCreationOperation or
             IPropertyReferenceOperation { Property: { ReturnsByRef: false, ReturnsByRefReadonly: false } } or
-            ILocalReferenceOperation { Local: { RefKind: RefKind.None } and ({ IsForEach: true } or { IsUsing: true }) };
+            ILocalReferenceOperation { Local: { RefKind: RefKind.None } and ({ IsForEach: true } or { IsUsing: true }) } ||
+            !method.IsReadOnly && (instance is IParameterReferenceOperation parameter && parameter.Parameter.RefKind.IsReadOnlyParameter() ||
+                instance is IFlowCaptureReferenceOperation capture &&
+                _context.StorageCaptureSymbol(capture.Id) is IParameterSymbol captured && captured.RefKind.IsReadOnlyParameter());
     }
 
     private bool MayMutateStructPlace(IMethodSymbol method, IOperation? instance)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         if (instance == null || _context.SpecializeSourceType(instance.Type) is not INamedTypeSymbol type || method.IsStatic || method.IsReadOnly ||
-            !CSharpOperationSemantics.IsMutableModeledStruct(type) || IsCopiedStructReceiver(instance))
+            !CSharpOperationSemantics.IsMutableModeledStruct(type) || IsCopiedStructReceiver(instance, method))
         { return false; }
         if (SymbolEqualityComparer.Default.Equals(method.ContainingType, type) || method.ContainingType.TypeKind == TypeKind.Interface)
         { return true; }
