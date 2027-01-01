@@ -26,6 +26,8 @@ public sealed class CapturedStoreReceiverLoweringTests
     )]
     [TestCase("int i = 0; var k = new K(); k.Q = i++ == 0 ? 7 : 8; return k.Q * 10 + i;")]
     [TestCase("int i = 0; var k = new K(); k.Z = i++ == 0 ? 7 : 8; return k.Z * 10 + i;")]
+    [TestCase("var s = new Sv(); var previous = s; int i = 0; s.N = i++ == 0 ? 1 : 2; return s.N * 100 + previous.N * 10 + i;")]
+    [TestCase("var s = new Sv(); s.N = 3; var previous = s; s.N = (s.N = 5) > 4 ? 1 : 2; return s.N * 10 + previous.N;")]
     public void AStoreThroughAReceiverWithABranchingValueRunsLikeTheCompiledCode(string body)
     {
         RunsLikeTheCompiledCode(body, opaqueCalls: false);
@@ -187,7 +189,7 @@ public sealed class CapturedStoreReceiverLoweringTests
     [TestCase("void Target(System.Func<K> f, bool x) { f().Q = x ? 1 : 2; }", true)]
     [TestCase("void Target(System.Func<K> f, bool x) { f().Z = x ? 1 : 2; }", true)]
     [TestCase("void Target(K k, K j, bool x, bool y) { (x ? k : j).Q = y ? 1 : 2; }", true)]
-    [TestCase("void Target(Sv s, bool x) { s.N = x ? 1 : 2; }", false)]
+    [TestCase("void Target(Sv s, bool x) { s.N = x ? 1 : 2; }", true)]
     [TestCase("void Target(System.Collections.Generic.Dictionary<string, K> d, string k, K j, bool x) { d[k] = x ? j : null; }", true)]
     [TestCase("void Target(System.Collections.Generic.IDictionary<string, K> d, string k, K j) { d[k] = j ?? d[k]; }", true)]
     [TestCase("void Target(System.Collections.Generic.List<K> d, int i, K j, bool x) { d[i + 1] = x ? j : null; }", true)]
@@ -199,7 +201,7 @@ public sealed class CapturedStoreReceiverLoweringTests
         false
     )]
     [TestCase("void Target(K k, bool x) { k.Q += x ? 1 : 2; }", true)]
-    public void AReceiverOfABranchingStoreLowersOnlyWhenItHoldsAReference(
+    public void ABranchingStoreRequiresAnAddressableReceiver(
         string member, bool admitted, bool leadingInitialization = false)
     {
         ArgumentNullException.ThrowIfNull(member);

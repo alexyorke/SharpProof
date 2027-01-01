@@ -24,7 +24,7 @@ public sealed class CapturedCompoundReceiverLoweringTests
     [TestCase("int Target(Box[] boxes, bool h, int v) { boxes[0].Count += v; return boxes[0].Count; }", true)] // control: non-branching (no capture)
     [TestCase("int Target(Box[] boxes, bool h) { int i = 0; boxes[i++].Count += h ? 1 : 2; return boxes[0].Count; }", true)] // captured, index side effect (lowering only)
     [TestCase("int Target(bool h) { HolderBox.Count += h ? 1 : 2; return HolderBox.Count; } static Box HolderBox = new Box();", true)] // captured static-field receiver
-    [TestCase("int Target(H2[] hs, bool h) { hs[0].S.N += h ? 1 : 2; return hs[0].S.N; }", false)] // negative: struct-field place
+    [TestCase("int Target(H2[] hs, bool h) { hs[0].S.N += h ? 1 : 2; return hs[0].S.N; }", true)]
     public void CapturedComputedReceiverFieldCompoundClassification(string member, bool expectExactAfterFix)
     {
         ArgumentNullException.ThrowIfNull(member);

@@ -1647,7 +1647,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         "Effectful"
     )]
     [TestCase("private static readonly System.Numerics.BigInteger TooBig = System.Numerics.BigInteger.One << 9000;", "Effectful")]
-    [TestCase("private static readonly System.Numerics.BigInteger NegShift = System.Numerics.BigInteger.One << -1;", "Effectful")]
+    [TestCase("private static readonly System.Numerics.BigInteger NegShift = System.Numerics.BigInteger.One << -1;", "FreshValues")]
     [TestCase("private static readonly char BadIdx; static C() { string s = \"a\"; BadIdx = s[5]; }", "Effectful")]
     [TestCase("private static readonly char NegIdx; static C() { string s = \"a\"; NegIdx = s[-1]; }", "Effectful")]
     [TestCase("private static readonly char NullIdx; static C() { string s = null; NullIdx = s[0]; }", "Effectful")]

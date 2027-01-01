@@ -576,7 +576,7 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["reference-equality-objects"] = InitializationEffect.FreshValues,
         ["static-field-write-other"] = InitializationEffect.Effectful,
         ["static-order"] = InitializationEffect.None,
-        ["static-order-bigint"] = InitializationEffect.None,
+        ["static-order-bigint"] = InitializationEffect.FreshValues,
         ["static-order-datetime"] = InitializationEffect.None,
         ["static-order-decimal"] = InitializationEffect.FreshValues,
         ["static-order-int128"] = InitializationEffect.None,
@@ -585,14 +585,14 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["static-property-reads"] = InitializationEffect.None,
         ["string-concat"] = InitializationEffect.Effectful,
         ["string-switch"] = InitializationEffect.Effectful,
-        ["struct-ctor"] = InitializationEffect.FreshValues,
+        ["struct-ctor"] = InitializationEffect.None,
         ["struct-receiver-reassigned"] = InitializationEffect.Effectful,
         ["struct-array-reassigned"] = InitializationEffect.Effectful,
         ["partial-initializer-throws"] = InitializationEffect.Effectful,
         ["struct-receiver-unchanged"] = InitializationEffect.None,
         ["partial-setter-throws"] = InitializationEffect.Effectful,
         ["auto-setter"] = InitializationEffect.FreshValues,
-        ["struct-ctor-default"] = InitializationEffect.FreshValues,
+        ["struct-ctor-default"] = InitializationEffect.None,
         ["struct-nonok-field"] = InitializationEffect.None,
         ["struct-readonly-field"] = InitializationEffect.None,
         ["switch-expression"] = InitializationEffect.Effectful,
@@ -764,6 +764,81 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
 
         Assert.That(TypeInitialization.InitializedStatic(compilation, field, token) is not null, Is.EqualTo(hasValue));
         Assert.That(TypeInitialization.HoldsImmutableValue(compilation, field, token), Is.EqualTo(immutable));
+    }
+
+    [TestCase("var bits = System.Numerics.BigInteger.One << 70; Done = (int)((bits | 9) & 15);", 9)]
+    [TestCase("var bits = System.Numerics.BigInteger.MinusOne; Done = (int)((bits ^ 3) & 15);", 12)]
+    [TestCase("var bits = System.Numerics.BigInteger.One << 70; Done = (int)((bits | 9) >> 70);", 1)]
+    [TestCase("var bits = System.Numerics.BigInteger.MinusOne; Done = (int)(bits >> 65);", -1)]
+    [TestCase("var bits = System.Numerics.BigInteger.One; Done = (int)(bits >> -3);", 8)]
+    [TestCase("var bits = System.Numerics.BigInteger.One; Done = (int)(bits << -3);", 0)]
+    [TestCase("var bits = System.Numerics.BigInteger.One << 8184; Done = (int)(bits & 1);", 0)]
+    [TestCase("var bits = System.Numerics.BigInteger.MinusOne << 63; Done = (int)((bits / -1) >> 63);", 1)]
+    [TestCase("var bits = System.Numerics.BigInteger.One << 70; Done = (bits | 9) > long.MaxValue ? 1 : 0;", 1)]
+    [TestCase("int n = 1; int shift = -1; Done = n << shift;", int.MinValue)]
+    [TestCase("int n = -16; int shift = 33; Done = n >>> shift;", 2147483640)]
+    [TestCase("int n = int.MaxValue; Done = unchecked(n + 1);", int.MinValue)]
+    [TestCase("int n = -7; Done = n / 3;", -2)]
+    public void ClosedIntegerAlgebraPreservesTheResultDomain(string body, int expected)
+    {
+        var (compilation, type) = Compile("static readonly int Done; static C() { " + body + " }");
+        var field = type.GetMembers("Done").OfType<IFieldSymbol>().Single();
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token)?.Value.Scalar, Is.EqualTo(expected));
+    }
+
+    [TestCase("var n = System.Numerics.BigInteger.One; var shifted = n << 8192; Done = 1;")]
+    [TestCase("var n = System.Numerics.BigInteger.One; var shifted = n >> -8192; Done = 1;")]
+    [TestCase("var n = System.Numerics.BigInteger.One; var shifted = n << int.MinValue; Done = 1;")]
+    [TestCase("var n = System.Numerics.BigInteger.One << 4096; var masked = (n * n) & 1; Done = 1;")]
+    [TestCase("var n = System.Numerics.BigInteger.One << 70; Done = unchecked((int)(n | 9));")]
+    [TestCase("var n = System.Numerics.BigInteger.One | 9; Done = (int)(n / System.Numerics.BigInteger.Zero);")]
+    [TestCase("var n = System.Numerics.BigInteger.One & 15; Done = (int)(n % System.Numerics.BigInteger.Zero);")]
+    [TestCase("int n = int.MaxValue; Done = checked(n + 1);")]
+    [TestCase("int n = int.MinValue; Done = n / -1;")]
+    [TestCase("int n = int.MinValue; Done = n % -1;")]
+    public void ClosedIntegerAlgebraRejectsFaultsAndExcessiveShifts(string body)
+    {
+        Assert.That(Finishes("static readonly int Done; static C() { " + body + " }"), Is.False);
+    }
+
+    [Test]
+    public void AForeignBigIntegerOperatorCannotUseFrameworkArithmetic()
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
+        var library = CSharpCompilation.Create(
+            "OtherNumbers",
+            [CSharpSyntaxTree.ParseText("""
+                namespace System.Numerics
+                {
+                    public struct BigInteger
+                    {
+                        public static BigInteger One => default;
+                        public static BigInteger operator &(BigInteger left, BigInteger right) => throw new System.Exception();
+                        public static explicit operator int(BigInteger value) => 7;
+                    }
+                }
+                """, cancellationToken: token)],
+            TestMetadataReferences.CoreLibraryOnly,
+            options
+        );
+        using var image = new MemoryStream();
+        Assert.That(library.Emit(image, cancellationToken: token).Success, Is.True);
+        var compilation = CSharpCompilation.Create(
+            "Consumer",
+            [CSharpSyntaxTree.ParseText("""
+                using System.Numerics;
+                public static class C { public static readonly int Done = (int)(BigInteger.One & BigInteger.One); }
+                """, cancellationToken: token)],
+            TestMetadataReferences.CoreLibraryOnly.Add(MetadataReference.CreateFromImage(image.ToArray())),
+            options
+        );
+        Assert.That(compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var field = compilation.GetTypeByMetadataName("C")!.GetMembers("Done").OfType<IFieldSymbol>().Single();
+
+        Assert.That(TypeInitialization.InitializedStatic(compilation, field, token), Is.Null);
     }
 
     [TestCase("int? x = 1; var y = x ?? 2;")]

@@ -120,6 +120,8 @@ public sealed class NonValueDomainSourceCallTests
     [TestCase("return new Batch(missing: 7).Count;", 7)]
     [TestCase("return new Batch(missing: 7, rows: new int[2][]).Count;", 2)]
     [TestCase("var rows = new int[2][]; return new Batch(rows: rows, missing: Batch.Replace(ref rows)).Count;", 2)]
+    [TestCase("var rows = new int[2][]; return new Batch(rows: rows, missing: (rows = new int[1][]).Length).Count;", 2)]
+    [TestCase("var rows = new int[2][]; return new Batch(rows: rows, missing: (rows = new int[1][]).Length).Count * 10 + rows.Length;", 21)]
     public void ByValueConstructorArgumentsReplayInTheirDeclaredSlots(string body, int expected)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -132,19 +134,6 @@ public sealed class NonValueDomainSourceCallTests
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ConsumedApproximation, Is.False);
         Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(expected));
-    }
-
-    [Test]
-    public void ALengthReadOnAnAssignmentKeepsItsOwnAdmissionCheck()
-    {
-        using var subject = TypedProgramSubject.Create(
-            "int Target() { var rows = new int[2][]; return new Batch(rows: rows, missing: (rows = new int[1][]).Length).Count; }",
-            BatchType
-        );
-        Assert.That(subject.Invoke([]), Is.EqualTo(2));
-        var lowered = subject.LowerSourceCalls(arrayModels: true);
-        Assert.That(lowered.IsExact, Is.False);
-        Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedOperationKind));
     }
 
     [TestCase(true)]

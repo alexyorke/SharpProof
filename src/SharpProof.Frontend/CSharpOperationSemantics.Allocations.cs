@@ -816,18 +816,6 @@ internal static partial class CSharpOperationSemantics
             type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
     }
 
-    internal static bool IsImplicitDefaultStructCreation(IObjectCreationOperation creation)
-    {
-        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return creation is
-        {
-            Type: { IsValueType: true, TypeKind: TypeKind.Struct } type,
-            Constructor.IsImplicitlyDeclared: true,
-            Arguments.IsEmpty: true
-        } && creation.Initializer is not { Initializers.IsEmpty: false } &&
-            IsOpaqueUnmodeledStruct(type);
-    }
-
     internal static bool IsOpaqueStringCreation(IObjectCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
