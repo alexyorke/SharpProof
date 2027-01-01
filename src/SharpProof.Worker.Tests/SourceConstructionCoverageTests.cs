@@ -245,11 +245,11 @@ public sealed class SourceConstructionCoverageTests
     )]
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var rows = new int[2][]; return new Batch(rows: rows, missing: (rows = new int[1][]).Length).Count; }",
-        "Unknown"
+        "Proven"
     )]
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var rows = new int[2][]; return new Batch(rows: rows, missing: (rows = new int[1][]).Length).Count; }",
-        "Unknown"
+        "Refuted"
     )]
     public async Task ByValueConstructorsPreserveTheSuppliedReferenceAndOmittedDefault(string member, string outcome)
     {
