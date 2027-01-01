@@ -6,6 +6,76 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class RefOutSourceCallSoundnessTests
 {
+    [Test]
+    public async Task ProtectedCallsExposeWritesAtThePointTheyOccur()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            public static class C
+            {
+                static void Fail(out int n) { throw new System.Exception(); }
+                static void Publish(out int n) { n = 3; throw new System.Exception(); }
+                static void Update(ref int n)
+                {
+                    try { n = 1; throw new System.Exception(); }
+                    finally { n = 2; }
+                }
+                static void Recurse(int depth, ref int n)
+                {
+                    if (depth == 0) { n = 1; throw new System.Exception(); }
+                    Recurse(depth - 1, ref n);
+                }
+
+                public static int BeforeWrite()
+                {
+                    Contract.Ensures(Contract.Result<int>() == 7);
+                    int n = 7;
+                    try { Fail(out n); } catch { return n; }
+                    return 0;
+                }
+                public static int AfterWrite()
+                {
+                    Contract.Ensures(Contract.Result<int>() == 3);
+                    int n = 7;
+                    try { Publish(out n); } catch { return n; }
+                    return 0;
+                }
+                public static int StaleOutput()
+                {
+                    Contract.Ensures(Contract.Result<int>() == 7);
+                    int n = 7;
+                    try { Publish(out n); } catch { return n; }
+                    return 0;
+                }
+                public static int FilterThenCleanup()
+                {
+                    Contract.Ensures(Contract.Result<int>() == 2);
+                    int n = 0;
+                    try { Update(ref n); }
+                    catch (System.Exception) when (n == 1) { return n; }
+                    return 0;
+                }
+                public static int StaleFilter()
+                {
+                    Contract.Ensures(Contract.Result<int>() == 0);
+                    int n = 0;
+                    try { Update(ref n); }
+                    catch (System.Exception) when (n == 1) { return n; }
+                    return 0;
+                }
+                public static int StaleRecursiveOutput()
+                {
+                    Contract.Ensures(Contract.Result<int>() == 0);
+                    int n = 0;
+                    try { Recurse(1, ref n); } catch { return n; }
+                    return 0;
+                }
+            }
+            """;
+        await AssertPostconditions(source, ["BeforeWrite", "AfterWrite", "FilterThenCleanup"],
+            ["StaleOutput", "StaleFilter", "StaleRecursiveOutput"]);
+    }
+
     [TestCase("try { S.Zero(ref x, true); } catch { return 10 / x; } return 0;")]
     [TestCase("try { S.Zero(ref x, false); } catch { return 0; } return 10 / x;")]
     [TestCase("try { S.FillZero(out x); } catch { return 0; } return 10 / x;")]

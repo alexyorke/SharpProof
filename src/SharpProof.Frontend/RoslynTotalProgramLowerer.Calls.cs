@@ -132,8 +132,7 @@ internal sealed partial class RoslynTotalProgramLowerer
 
         // An out call that writes only unprotected caller slots keeps its declared effects.
         if (method.Parameters.All(static parameter => parameter.RefKind is RefKind.None or RefKind.Out) &&
-            (!SymbolEqualityComparer.Default.Equals(_context.Target, _calls.Root) ||
-                mutatedReceiver == null && OwnedReferenceArguments(invocation.Arguments) != null))
+            mutatedReceiver == null && OwnedReferenceArguments(invocation.Arguments) != null)
         { return null; }
 
         var shared = new HashSet<int>();
@@ -1557,7 +1556,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 : _calls.RunsUnexpanded(method, invocation, _context, instance, callArguments, references != null, readOnly != null, dispatchedReferences));
         if (expansionFailed && !unexpanded)
         { return null; }
-        if (protectedOutputs && (!unexpanded || method.IsExtern && HasRefParameter(method.Parameters)))
+        if (protectedOutputs && method.IsExtern && HasRefParameter(method.Parameters))
         { return null; }
         if ((opaqueReferences || opaqueReadOnly) && (!unexpanded || dispatchedReferences || method.IsExtern))
         { return null; }
@@ -1578,10 +1577,13 @@ internal sealed partial class RoslynTotalProgramLowerer
             return _expressions.LowerDispatchedReferenceCall((IInvocationOperation)invocation, references ?? readOnly!.Value, block, depth,
                 allowReferenceReturn: projectReferenceReturn);
         }
+        // A filter or finally can observe a write before the callee returns.
         ImmutableArray<(int Ordinal, IrVarId Storage)> sharedArguments =
-            references == null && readOnly == null || shared.Count == 0
+            references == null && shared.Count == 0
                 ? []
-                : CollectSharedArguments(references, readOnly, shared);
+                : [.. (references ?? []).Where(item => item.Local != null && (!unexpanded || shared.Contains(item.Ordinal)))
+                    .Concat((readOnly ?? []).Where(item => shared.Contains(item.Ordinal)))
+                    .Select(item => (item.Ordinal, item.Local!.Value))];
         var unknownConstructorReads = constructedReceiver != null && readOnly != null && !protectedInputs;
         ImmutableArray<IFieldSymbol> positional = default;
         if (constructedReceiver != null && !opaqueConstructor && method.ContainingType.IsRecord &&
@@ -1888,13 +1890,13 @@ internal sealed partial class RoslynTotalProgramLowerer
                 { return address; }
                 block = address.Continuation;
             }
-            if (parameter.RefKind == RefKind.Out && !shared.Contains(parameter.Ordinal))
+            if (parameter.RefKind == RefKind.Out)
             {
                 argumentBuffer[parameter.Ordinal] = CSharpOperationSemantics.DefaultValue(_context.Factory,
                     _context.Factory.GetVariableInfo(callee.Parameters[parameter.Ordinal].Entry).Type);
                 continue;
             }
-            if (parameter.RefKind is RefKind.Ref or RefKind.Out && references != null ||
+            if (parameter.RefKind == RefKind.Ref && references != null ||
                 parameter.RefKind.IsReadOnlyParameter() && HasLocalReference(readOnly, parameter.Ordinal))
             { continue; }
             if (TotalSourceCallSession.IsOmittedNullReference(parameter, argument))
@@ -1977,7 +1979,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, input);
                 argumentBuffer[ordinal] = _context.Factory.Variable(input);
             }
-            else if (local is { } storage && (method.Parameters[ordinal].RefKind == RefKind.Ref || shared.Contains(ordinal)))
+            else if (local is { } storage && method.Parameters[ordinal].RefKind == RefKind.Ref)
             {
                 var input = _context.Factory.Variable(storage);
                 argumentBuffer[ordinal] = callee.UsesCallSiteArguments
@@ -2028,22 +2030,16 @@ internal sealed partial class RoslynTotalProgramLowerer
             var localCaptures = unexpanded && method.MethodKind == MethodKind.LocalFunction && !method.IsStatic
                 ? CapturedCells() : default;
             var exposed = CombineExposedOutputs(references, readOnly, mutatedReceiver, mutatedStorage, localCaptures);
-            if (!exposed.IsEmpty && (protectedOutputs || (unexpanded || usedUnknownInitializer) && !OutsideProtectedRegions()))
+            // A caller can catch an exception from an opaque re-entry even when this frame has no handler.
+            var recursive = references != null && writeBack == null && !awaited && !detached && !externalFilterSearch &&
+                _calls != null && _calls.IsActive(method) && exposed.All(static output => output.Local != null);
+            if (!exposed.IsEmpty && (protectedOutputs || recursive ||
+                (unexpanded || usedUnknownInitializer) && (references != null || !OutsideProtectedRegions())))
             {
                 return _expressions.EmitOpaqueCall(invocation, method, arguments, block, null, IrOpaqueCallEffects.All,
                     exposedOutputs: exposed);
             }
             if ((unexpanded || unknownConstructorReads || usedUnknownInitializer) && !exposed.IsEmpty)
-            {
-                var called = Opaque();
-                _expressions.ForgetOutputs(invocation, called.Continuation, exposed);
-                return called;
-            }
-            // A recursive re-entry cannot be expanded again, but its ref/out
-            // arguments still denote caller storage an opaque call can forget.
-            if (references != null && writeBack == null && !awaited && !detached && !externalFilterSearch &&
-                _calls != null && _calls.IsActive(method) && !exposed.IsEmpty &&
-                exposed.All(static output => output.Local != null))
             {
                 var called = Opaque();
                 _expressions.ForgetOutputs(invocation, called.Continuation, exposed);
@@ -2102,8 +2098,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 foreach (var obligation in composed._callPreconditions)
                 { AddCallPrecondition(obligation.Key, obligation.Value); }
             }
-            foreach (var parameter in callee.Parameters)
-            { _builder.Assign(block, site, parameter.Entry, arguments[parameter.Parameter.Ordinal]); }
+            BindArguments();
             _builder.Goto(block, site, composed._frame!.Entry);
             WriteBack(continued);
             Resumed(continued);
@@ -2155,8 +2150,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 (returned != null && sourceBlock.Terminator is IrReturnInstruction { Value: not null } ? 1 : 0);
             blocks[sourceBlock.Id.Value] = _builder.CreateCallBodyBlock(capacity);
         }
-        foreach (var parameter in callee.Parameters)
-        { _builder.Assign(block, site, parameter.Entry, arguments[parameter.Parameter.Ordinal]); }
+        BindArguments();
         _builder.Goto(block, site, blocks[program.Entry.Value]);
         var hasCallPreconditions = !lowering.CallPreconditions.IsEmpty;
         foreach (var source in program.Blocks)
@@ -2220,17 +2214,17 @@ internal sealed partial class RoslynTotalProgramLowerer
             { EmitAsyncResume(continued, invocation); }
         }
 
+        void BindArguments()
+        {
+            foreach (var parameter in callee.Parameters)
+            {
+                if (!callee.IsSharedReference(parameter.Parameter))
+                { _builder.Assign(block, site, parameter.Entry, arguments[parameter.Parameter.Ordinal]); }
+            }
+        }
+
         void WriteBack(IrBlockId continued)
         {
-            foreach (var (ordinal, local) in references ?? [])
-            {
-                if (local is not { } storage || shared.Contains(ordinal))
-                { continue; }
-                var value = Bridge(_context.Factory.Variable(callee.Parameters[ordinal].Input.Current),
-                    _context.Factory.GetVariableInfo(storage).Type);
-                var write = _builder.Assign(continued, site, storage, value);
-                _builder.Write(continued, write.Operation, IrWriteRegion.Local);
-            }
             if (writeBack is { } receiverStorage && callee.Receiver is { } mutated)
             {
                 var write = _builder.Assign(continued, site, receiverStorage,
@@ -2408,8 +2402,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             if (argument.Parameter is not { RefKind: RefKind.Ref or RefKind.Out } parameter)
             { continue; }
-            if (!_expressions.AllowOpaqueCalls && !OutsideProtectedRegions())
-            { return null; }
             var value = argument.Value is IDeclarationExpressionOperation { Expression: var declared } ? declared : argument.Value;
             IrVarId? slot = null;
             if (value is ILocalReferenceOperation or IParameterReferenceOperation)
@@ -2873,33 +2865,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             { return true; }
         }
         return false;
-    }
-
-    private static ImmutableArray<(int Ordinal, IrVarId Storage)> CollectSharedArguments(
-        ImmutableArray<(int Ordinal, IrVarId? Local)>? references,
-        ImmutableArray<(int Ordinal, IrVarId? Local)>? readOnly,
-        HashSet<int> shared)
-    {
-        var builder = ImmutableArray.CreateBuilder<(int Ordinal, IrVarId Storage)>();
-        if (references is { } refs)
-        {
-            for (var index = 0; index < refs.Length; index++)
-            {
-                var item = refs[index];
-                if (shared.Contains(item.Ordinal))
-                { builder.Add((item.Ordinal, item.Local!.Value)); }
-            }
-        }
-        if (readOnly is { } ins)
-        {
-            for (var index = 0; index < ins.Length; index++)
-            {
-                var item = ins[index];
-                if (shared.Contains(item.Ordinal))
-                { builder.Add((item.Ordinal, item.Local!.Value)); }
-            }
-        }
-        return builder.ToImmutable();
     }
 
     private static bool HasLocalReference(ImmutableArray<(int Ordinal, IrVarId? Local)>? readOnly, int ordinal)
