@@ -24,8 +24,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             IsLanguageOperator(increment, compound) && !AdmitStringAppend(operation) && !delegateUpdate &&
                 !CSharpOperationSemantics.IsScalar(property.Type))
         { return null; }
-        if (RootBody?.Invoke() == false)
-        { return null; }
         var receiver = target.Instance;
         if (!TryPinPropertyReceiver(target, captured == null, ref block, out var held, out var pinFailure))
         { return null; }
@@ -132,45 +130,26 @@ internal sealed partial class RoslynTotalExpressionLowerer
             : ApplyClassifiedRule(operation, CompoundRule(compound, old, right.Value, right.Continuation), right.Continuation);
     }
 
-    // Shared receiver discipline for property read-modify-write and captured
-    // property stores, for instance and static properties alike: a static
-    // property has no receiver to pin, an implicit `this` receiver needs a
-    // reference-type target, and any other receiver must be a reference-type
-    // place whose value is pinned before the getter or right-hand side can
-    // replace it. Returns false when the receiver shape is not admissible;
-    // a failed pin is reported through `failure` for the caller to abstain
-    // with its own operation. `held` follows the pin attempt so callers can
-    // release the pinned operand exactly as before.
+    // Keep the original receiver through the getter, RHS and setter. A captured
+    // place already holds its receiver, and the frame owns this directly.
     private bool TryPinPropertyReceiver(IPropertyReferenceOperation target, bool pin, ref IrBlockId block,
         out bool held, out TotalBodyValue? failure)
     {
-        held = false;
-        failure = null;
         var receiver = target.Instance;
+        var self = IsImplicitThis(receiver);
+        held = receiver != null && !self;
+        failure = null;
         if (target.Property.IsStatic)
+        { return receiver == null; }
+        var owner = self ? _context.Target.ContainingType : receiver?.Type;
+        if (owner is not { IsReferenceType: true } || receiver is IInstanceReferenceOperation && !self)
+        { return false; }
+        if (held && pin)
         {
-            return receiver == null;
+            var pinned = PinStoreReceiver(receiver!, block);
+            block = pinned.Continuation;
+            failure = pinned.Classification.IsExact ? null : pinned;
         }
-        if (IsImplicitThis(receiver))
-        {
-            return _context.Target.ContainingType.IsReferenceType;
-        }
-        if (receiver is null or IInstanceReferenceOperation || receiver.Type is not { IsReferenceType: true })
-        {
-            return false;
-        }
-        held = true;
-        if (!pin)
-        {
-            return true;
-        }
-        var pinned = PinStoreReceiver(receiver, block);
-        if (!pinned.Classification.IsExact)
-        {
-            failure = pinned;
-            return true;
-        }
-        block = pinned.Continuation;
         return true;
     }
 
