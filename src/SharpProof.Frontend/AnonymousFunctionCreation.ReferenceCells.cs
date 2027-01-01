@@ -72,7 +72,7 @@ internal static partial class AnonymousFunctionCreation
             var use = operation.Type is { } type && IsForgettableStruct(type) ? StructStorageUse(operation) : operation;
             if ((use.Parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } ||
                 use.Syntax.Parent is ArgumentSyntax { RefKindKeyword.RawKind: not 0 }) &&
-                (use != operation || !IsDirectRefHelperCall(use, root, compilation,
+                (use != operation || !IsCallbackUse(use, root, groups) || !IsDirectRefHelperCall(use, compilation,
                     (cell, type) => references.Contains(cell) || CSharpOperationSemantics.IsScalar(type),
                     () => --remaining >= 0)))
             { return null; }
@@ -90,33 +90,6 @@ internal static partial class AnonymousFunctionCreation
             MakeRefExpressionSyntax or RefValueExpressionSyntax ||
             CSharpOperationSemantics.IsPointerTypeSyntax(node) ||
             node.IsKind(SyntaxKind.AddressOfExpression);
-    }
-
-    // Shared shape of a synchronous source-helper call taking a closure cell
-    // by ref/out: an ordinary static method declared in this compilation with
-    // no ref-like return, invoked on the use itself from a synchronous lambda.
-    private static bool IsDirectRefHelperInvocation(IOperation use, IOperation body, Compilation compilation,
-        out IInvocationOperation call)
-    {
-        if (use.Parent is IArgumentOperation
-            {
-                Parameter.RefKind: RefKind.Ref or RefKind.Out,
-                Parent: IInvocationOperation
-                {
-                    TargetMethod: { MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false, IsAsync: false,
-                        RefKind: RefKind.None, IsVararg: false, DeclaringSyntaxReferences.Length: 1 } method
-                } invocation
-            } argument && ReferenceEquals(argument.Value, use) &&
-            compilation.ContainsSyntaxTree(method.DeclaringSyntaxReferences[0].SyntaxTree) &&
-            !TotalSourceCallSession.MayBeRefLike(method.ReturnType) &&
-            !CSharpOperationSemantics.IsPointerType(method.ReturnType) &&
-            IsSynchronousLambdaUse(use, body, requireAnonymousFunction: true))
-        {
-            call = invocation;
-            return true;
-        }
-        call = null!;
-        return false;
     }
 
     private static bool IsForgettableCell(ITypeSymbol type, ISymbol symbol, IMethodSymbol owner, SemanticModel model,
