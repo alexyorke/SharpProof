@@ -251,11 +251,6 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase(
-        "public sealed class Box { public int Value=7; public event System.Action Changed = () => { }; }",
-        "var box=new Box(); return box.Value;",
-        7
-    )]
-    [TestCase(
         "public sealed record Box(int X) { public int Value = X + 1; public Box() : this(3) { } }",
         "return new Box().Value;",
         4
@@ -267,7 +262,6 @@ public sealed class TypedSourceCallLoweringTests
     )]
     [TestCase("public sealed class Box { public decimal? Value = 7m; }", "var box=new Box(); return box.Value.HasValue ? 7 : 0;", 7)]
     [TestCase("public sealed class Box<T> { public int Value=7; }", "var box=new Box<int>(); return box.Value;", 7)]
-    [TestCase("public sealed record Box { public int Value=7; public event System.Action Changed = () => { }; public Box() { } }", "return new Box().Value;", 7)]
     [TestCase(
         "public sealed partial class Box { public int Value=Seed(); static int Seed()=>7; } " +
         "public sealed partial class Box { public int Other=Seed(); }",
@@ -292,6 +286,36 @@ public sealed class TypedSourceCallLoweringTests
 
         Assert.That(lowering.IsExact, Is.False);
         Assert.That(lowering.Classification.IsExact, Is.False);
+    }
+
+    [TestCase(
+        "public sealed class Box { public int Value=7; public event System.Action Changed = () => { }; }",
+        "var box=new Box(); return box.Value;",
+        7
+    )]
+    [TestCase("public sealed record Box { public int Value=7; public event System.Action Changed = () => { }; public Box() { } }", "return new Box().Value;", 7)]
+    public void EventInitializersExpandAtTheConstructionSite(string declaration, string body, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(body);
+
+        using var subject = TypedProgramSubject.Create("int Target() { " + body + " }", declaration);
+        var lowering = subject.LowerSourceCalls();
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        // The interpreter cannot replay a delegate value, so an event must
+        // behave exactly like the same initializer on a plain field.
+        using var fields = TypedProgramSubject.Create(
+            "int Target() { " + body + " }",
+            declaration.Replace("event ", "", StringComparison.Ordinal)
+        );
+        var plain = fields.LowerSourceCalls();
+        var execution = subject.Execute(lowering, []);
+
+        Assert.That(subject.Invoke([]), Is.EqualTo(expected));
+        Assert.That(plain.IsExact, Is.True);
+        Assert.That(execution.Status, Is.EqualTo(fields.Execute(plain, []).Status));
     }
 
     [TestCase(false, false)]
