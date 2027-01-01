@@ -6,12 +6,21 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class EnumArithmeticTests
 {
+    private const string Meter =
+        "public sealed class Meter { public Port Stored; public Port State { get { return Port.Last; } set { Stored = value; } } } ";
+
     [TestCase("public static Port M(Port p) { Contract.Ensures(Contract.Result<Port>() == p + 1); var next = p; next++; return next; }", true)]
     [TestCase("public static Port M(Port p) { Contract.Ensures(Contract.Result<Port>() == p + 1); var next = p; next--; return next; }", false)]
     [TestCase("[DoesNotThrow] public static Port M(Port p) { Contract.Requires(p != Port.Last); return checked(p += 1); }", true)]
     [TestCase("[DoesNotThrow] public static Port M(Port p) => checked(p += 1);", false)]
     [TestCase("[DoesNotThrow] public static Port? M(Port? p) { Contract.Requires(!p.HasValue); return checked(p + 1); }", true)]
     [TestCase("[DoesNotThrow] public static Port? M(Port? p) => checked(p + 1);", false)]
+    [TestCase(
+        Meter + "public static bool M(Meter m) { Contract.Requires(m != null && m.Stored == Port.First); "
+        + "Contract.Ensures(Contract.Result<bool>()); m.State += 1; return m.Stored == 0; }", true)]
+    [TestCase(
+        Meter + "public static bool M(Meter m) { Contract.Requires(m != null && m.Stored == Port.First); "
+        + "Contract.Ensures(Contract.Result<bool>()); m.State += 1; return m.Stored == Port.First; }", false)]
     public async Task UnderlyingWidthAndPresenceDetermineTheProof(string member, bool proven)
     {
         ArgumentNullException.ThrowIfNull(member);
