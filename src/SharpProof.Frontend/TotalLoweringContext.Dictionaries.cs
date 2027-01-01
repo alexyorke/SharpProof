@@ -7,41 +7,33 @@ internal static partial class CSharpOperationSemantics
         symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
         var method = symbol as IMethodSymbol ?? (symbol as IPropertySymbol)?.GetMethod;
         if (method == null || method.IsStatic || !IsFrameworkCollectionMember(method) ||
-            !IsFrameworkKeyedMapType(method.ContainingType))
+            !TotalLoweringContext.IsDictionaryReceiverType(method.ContainingType))
         { return false; }
         var type = method.ContainingType;
-        var key = type.TypeArguments[0];
-        var value = type.TypeArguments[1];
-        if (symbol is IPropertySymbol property)
-        {
-            return property.Name == "Count" && property.Parameters.IsEmpty && property.Type.SpecialType == SpecialType.System_Int32 ||
-                property.IsIndexer && property.Parameters.Length == 1 && property.Parameters[0].RefKind == RefKind.None &&
-                SymbolEqualityComparer.Default.Equals(property.Parameters[0].Type, key) &&
-                SymbolEqualityComparer.Default.Equals(property.Type, value);
-        }
         if (method.MethodKind == MethodKind.Constructor)
         { return IsParameterlessOrIntCapacityConstructor(method); }
-        if (method.AssociatedSymbol is IPropertySymbol associated)
-        { return IsDictionaryStateDeclaration(associated); }
-        return method.Name == "Add" && method.ReturnsVoid && method.Parameters.Length == 2 &&
-                method.Parameters[0].RefKind == RefKind.None && method.Parameters[1].RefKind == RefKind.None &&
-                SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, key) &&
-                SymbolEqualityComparer.Default.Equals(method.Parameters[1].Type, value) ||
-            method.Name == "ContainsKey" && method.ReturnType.SpecialType == SpecialType.System_Boolean &&
-                method.Parameters.Length == 1 && method.Parameters[0].RefKind == RefKind.None &&
-                SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, key);
+        if (method.AssociatedSymbol is IPropertySymbol { Name: "Count", Parameters.IsEmpty: true, SetMethod: null, Type.SpecialType: SpecialType.System_Int32 })
+        { return type.TypeKind == TypeKind.Class; }
+        var parameters = method.Parameters;
+        if (parameters.IsEmpty || parameters[0].RefKind != RefKind.None ||
+            !SymbolEqualityComparer.Default.Equals(parameters[0].Type, type.TypeArguments[0]))
+        { return false; }
+        if (method.AssociatedSymbol is IPropertySymbol { IsIndexer: true, Parameters.Length: 1, ReturnsByRef: false, ReturnsByRefReadonly: false } item)
+        { return SymbolEqualityComparer.Default.Equals(item.Type, type.TypeArguments[1]); }
+        return method.Name == "ContainsKey" && parameters.Length == 1 && method.ReturnType.SpecialType == SpecialType.System_Boolean ||
+            method.Name == "Add" && method.ReturnsVoid && parameters.Length == 2 && parameters[1].RefKind == RefKind.None &&
+                SymbolEqualityComparer.Default.Equals(parameters[1].Type, type.TypeArguments[1]);
     }
 
     internal static bool IsDefaultDictionaryStateMember(IMethodSymbol method, ITypeSymbol? knownKey = null, ITypeSymbol? knownValue = null)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return IsDictionaryStateDeclaration(method.AssociatedSymbol ?? method) && !method.IsStatic &&
-            method.ContainingType is { TypeArguments.Length: 2 } type &&
-            (IsComparisonIntegerType(knownKey ?? type.TypeArguments[0]) || method.MethodKind == MethodKind.Constructor ||
-                method.AssociatedSymbol is IPropertySymbol { Name: "Count" }) &&
-            (method.MethodKind == MethodKind.Constructor || method.Name == "ContainsKey" ||
-                method.AssociatedSymbol is IPropertySymbol { Name: "Count" } ||
-                IsValueDomain(knownValue ?? type.TypeArguments[1]));
+        if (!IsDictionaryStateDeclaration(method))
+        { return false; }
+        var type = method.ContainingType;
+        return method.MethodKind == MethodKind.Constructor || method.Parameters.IsEmpty ||
+            IsComparisonIntegerType(knownKey ?? type.TypeArguments[0]) &&
+            (method.MethodKind == MethodKind.Ordinary && !method.ReturnsVoid || IsValueDomain(knownValue ?? type.TypeArguments[1]));
     }
 
     internal static bool IsEmptyDefaultDictionaryCreation(IOperation operation)
@@ -69,7 +61,9 @@ internal sealed partial class TotalLoweringContext
 
     internal static bool IsDictionaryReceiverType(ITypeSymbol? type)
     {
-        return CSharpOperationSemantics.IsFrameworkKeyedMapType(type);
+        return CSharpOperationSemantics.IsFrameworkKeyedMapType(type) ||
+            type is INamedTypeSymbol { TypeKind: TypeKind.Interface, Arity: 2, DeclaringSyntaxReferences.IsEmpty: true } named &&
+            CSharpOperationSemantics.IsFrameworkAssembly(named.ContainingAssembly) && !named.GetMembers("ContainsKey").IsEmpty;
     }
 
     internal void SpecializeDictionaryOriginParameter(IParameterSymbol parameter)
