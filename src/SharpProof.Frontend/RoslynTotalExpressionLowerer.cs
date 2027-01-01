@@ -469,7 +469,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return runtimeTyped; }
         if (depth < 256 && operation is IPropertyReferenceOperation { Instance: { } text, Arguments.Length: 1 } chars &&
             CSharpOperationSemantics.IsStringCharsIndexer(chars.Property) && chars.Arguments[0].Value.Type?.SpecialType == SpecialType.System_Int32)
-        { return StringIndex(chars, text, chars.Arguments[0].Value, block, depth); }
+        { return StringIndex(chars, text, (chars.Arguments[0].Value, false), block, depth); }
         if (depth < 256 && operation is IConversionOperation
             { OperatorMethod: null, IsTryCast: false, Operand: ICollectionExpressionOperation converted } collectionConversion &&
             !collectionConversion.Conversion.IsUserDefined && SymbolEqualityComparer.Default.Equals(collectionConversion.Type, converted.Type) &&
@@ -1214,9 +1214,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             }
             return result;
         }
-        if (depth < 256 && operation is IImplicitIndexerReferenceOperation stringLast &&
-            CSharpOperationSemantics.IsLastStringIndex(stringLast))
-        { return LastStringIndex(stringLast, block, depth); }
+        if (depth < 256 && operation is IImplicitIndexerReferenceOperation
+            { Instance.Type.SpecialType: SpecialType.System_String, IndexerSymbol: IPropertySymbol indexer } stringIndex &&
+            CSharpOperationSemantics.IsStringCharsIndexer(indexer) && SliceBound(stringIndex.Argument) is { FromEnd: true } fromEnd)
+        { return StringIndex(stringIndex, stringIndex.Instance, fromEnd, block, depth); }
         if (depth < 256 && operation is IImplicitIndexerReferenceOperation slice && StringSlice(slice, block, depth) is { } sliced)
         { return sliced; }
         if (depth < 256 && operation is IImplicitIndexerReferenceOperation implicitIndexer &&
@@ -2657,34 +2658,21 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return deferred;
     }
 
-    private TotalBodyValue StringIndex(IPropertyReferenceOperation access, IOperation text, IOperation position, IrBlockId block, int depth)
+    private TotalBodyValue StringIndex(IOperation access, IOperation text, (IOperation Value, bool FromEnd) position,
+        IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var receiver = LowerBodyValue(text, block, depth + 1);
         if (!receiver.Classification.IsExact)
         { return Approximate(access, receiver.Continuation, receiver.Classification.Abstention); }
-        var index = LowerBodyValue(position, receiver.Continuation, depth + 1);
+        receiver = Capture(text, receiver);
+        var index = LowerBodyValue(position.Value, receiver.Continuation, depth + 1);
         if (!index.Classification.IsExact)
         { return Approximate(access, index.Continuation, index.Classification.Abstention); }
-        var guard = CSharpOperationSemantics.ElementGuard(_factory, receiver.Value, index.Value, null);
+        var offset = Offset(index.Value, position.FromEnd, _factory.Length(receiver.Value));
+        var guard = CSharpOperationSemantics.ElementGuard(_factory, receiver.Value, offset, null);
         var continuation = ApplyGuard(access, guard, index.Continuation);
-        var value = _context.Temporary(_context.Type(access.Type));
-        _builder!.Havoc(continuation, _context.Site(access), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
-        return new(_factory.Variable(value), continuation, FrontendSubsetClassification.Exact);
-    }
-
-    private TotalBodyValue LastStringIndex(IImplicitIndexerReferenceOperation access, IrBlockId block, int depth)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var receiver = LowerBodyValue(access.Instance, block, depth + 1);
-        if (!receiver.Classification.IsExact)
-        { return Approximate(access, receiver.Continuation, receiver.Classification.Abstention); }
-        var last = _factory.Binary(IrBinaryOperator.Subtract, _factory.Length(receiver.Value), _factory.Integer(1));
-        var guard = CSharpOperationSemantics.ElementGuard(_factory, receiver.Value, last, null);
-        var continuation = ApplyGuard(access, guard, receiver.Continuation);
-        var value = _context.Temporary(_context.Type(access.Type));
-        _builder!.Havoc(continuation, _context.Site(access), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
-        return new(_factory.Variable(value), continuation, FrontendSubsetClassification.Exact);
+        return new(Unknown(access, continuation, _context.Type(access.Type)), continuation, FrontendSubsetClassification.Exact);
     }
 
     internal TotalBodyValue? HeapArgumentAddress(IOperation location, IrBlockId block, int depth)

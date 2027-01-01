@@ -10,13 +10,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
-            access.Instance.Type?.SpecialType != SpecialType.System_String)
+            access.Instance.Type?.SpecialType != SpecialType.System_String || access.Argument is not IRangeOperation range)
         { return null; }
-        var range = access.Argument as IRangeOperation;
-        ImmutableArray<IOperation?> ends = range != null ? [range.LeftOperand, range.RightOperand] : [access.Argument];
+        ImmutableArray<IOperation?> ends = [range.LeftOperand, range.RightOperand];
         var written = ends.Select(StringSliceBound).ToImmutableArray();
-        if (ends.Zip(written, static (end, bound) => end != null && bound == null).Any(static unknown => unknown) ||
-            range == null && written[0] is not { FromEnd: true })
+        if (ends.Zip(written, static (end, bound) => end != null && bound == null).Any(static unknown => unknown))
         { return null; }
         var receiver = LowerBodyValue(access.Instance, block, depth + 1);
         if (!receiver.Classification.IsExact)
@@ -37,8 +35,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         var length = _factory.Length(receiver.Value);
         var isNull = _factory.Binary(IrBinaryOperator.Equal, receiver.Value, _factory.Null(receiver.Value.Type));
-        if (range == null)
-        { return SliceCharacter(access, receiver.Value, values[0]!, length, block); }
         IrTerm outside = _factory.Boolean(false);
         foreach (var value in values)
         {
@@ -109,17 +105,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         _builder.Assign(missed, site, result, _factory.Boolean(false));
         _builder.Goto(missed, site, join);
         return new(_factory.Variable(result), join, FrontendSubsetClassification.Exact);
-    }
-
-    private TotalBodyValue SliceCharacter(IImplicitIndexerReferenceOperation access, IrTerm receiver, IrTerm back, IrTerm length,
-        IrBlockId block)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var guard = CSharpOperationSemantics.ElementGuard(_factory, receiver, null, Outside(back, _factory.Integer(1), length));
-        block = ApplyGuard(access, guard, block);
-        var value = _context.Temporary(_context.Type(access.Type));
-        _builder!.Havoc(block, _context.Site(access), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
-        return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
     }
 
     private IrTerm Outside(IrTerm value, IrTerm least, IrTerm most)
