@@ -2662,7 +2662,7 @@ public sealed partial class BlockerCensusTests
     [TestCase("public static class C { public static ref dynamic M(ref dynamic x) => ref x; }", true)]
     [TestCase("public static class C { public static ref int[][] M(ref int[][] x) => ref x; }", true)]
     [TestCase("public static class C { public static ref readonly int[][] M(int[][][] a, int i) => ref a[i]; }", true)]
-    [TestCase("public static class C { public static ref int M(ref dynamic d, ref int x) => ref x; }", false)]
+    [TestCase("public static class C { public static ref int M(ref dynamic d, ref int x) => ref x; }", true)]
     public void ReferenceReturnsProjectSupportedAddresses(string source, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -2677,18 +2677,17 @@ public sealed partial class BlockerCensusTests
         );
     }
 
-    [TestCase("public static void M(ref dynamic value) { }", "Ref parameter of dynamic")]
-    [TestCase("public static void M(in dynamic value) { }", "In parameter of dynamic")]
-    public void UnsupportedSignatureNamesTheTypeThatBlocksTheBody(string member, string expected)
+    [TestCase("public static void M(ref dynamic value) { }")]
+    [TestCase("public static void M(in dynamic value) { }")]
+    public void ByReferenceDynamicParametersLowerExact(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
-        ArgumentNullException.ThrowIfNull(expected);
 
         var (compilation, declaration) = Compile("public static unsafe class C { " + member + " }");
         compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true));
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
 
-        Assert.That(labels, Is.EqualTo(new[] { "ContractBinding: UnsupportedTarget: " + expected }));
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
     [TestCase("public static void M(int* value) { }")]
