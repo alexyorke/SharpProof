@@ -31,21 +31,6 @@ internal static partial class CSharpOperationSemantics
                 (IsValueDomainOrDynamic(array.ElementType));
     }
 
-    internal static IConversionOperation? ReferenceUpcast(IOperation operation)
-    {
-        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return operation is IConversionOperation
-        {
-            IsTryCast: false, OperatorMethod: null,
-            Conversion: { IsReference: true, IsImplicit: true },
-            Type: { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not (SpecialType.System_String or SpecialType.System_Object) },
-            Operand.Type: { } operandType
-        } conversion &&
-            (operandType is { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Delegate, SpecialType: not SpecialType.System_String } ||
-                operandType is IArrayTypeSymbol && (IsReferenceDomain(operandType) || IsNestedVector(operandType)))
-            ? conversion : null;
-    }
-
     internal static IConversionOperation? ReferenceDowncast(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
