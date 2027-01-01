@@ -24,7 +24,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return null; }
         if (isInterlocked && returnsByRef)
         { return null; }
-        if (isUnsafe && returnsByRef && !IsUnsafeRefValueUse(invocation))
+        if (isUnsafe && returnsByRef && !IsValueUse(invocation))
         { return null; }
         var isRoot = RootBody?.Invoke() != false;
         if (!CanLowerFrameworkRefCall(invocation, compilation, isRoot, nesting: 0))
@@ -123,27 +123,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             IsStatic: true, MethodKind: MethodKind.Ordinary, IsVararg: false,
             DeclaringSyntaxReferences.IsEmpty: true, ReturnsByRef: true, ReturnsByRefReadonly: false
         } && CSharpOperationSemantics.IsFrameworkUnsafe(method.ContainingType, compilation);
-    }
-
-    private bool IsUnsafeRefValueUse(IInvocationOperation invocation)
-    {
-        if (!IsValueUse(invocation, rejectAnyTupleParent: false))
-        { return false; }
-        if (invocation.Parent is ITupleOperation tuple && IsDeconstructionTarget(tuple))
-        { return false; }
-        return true;
-
-        static bool IsDeconstructionTarget(IOperation current)
-        {
-            for (var cursor = current; cursor != null; cursor = cursor.Parent)
-            {
-                if (cursor.Parent is IDeconstructionAssignmentOperation deconstruction)
-                { return deconstruction.Target == cursor; }
-                if (cursor.Parent is not ITupleOperation)
-                { break; }
-            }
-            return false;
-        }
     }
 
     private static bool IsAdmittedCallType(ITypeSymbol? type)
