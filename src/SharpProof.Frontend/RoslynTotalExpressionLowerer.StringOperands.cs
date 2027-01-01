@@ -28,36 +28,22 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (CSharpOperationSemantics.FormattedConcatenationOperand(leaf) is not { } operand)
         { return LowerBodyValue(leaf, block, depth + 1); }
         var kind = CSharpOperationSemantics.HoleKind(operand.Type!) ?? InterpolationPart.Value;
-        var calls = kind != InterpolationPart.Boolean;
-        if (calls && (!AllowOpaqueCalls || ShadowCallSkeleton))
+        var (method, effects) = kind == InterpolationPart.Boolean ? default :
+            FormattingCall(kind, operand.Type!, _context.Compilation ?? leaf.SemanticModel?.Compilation);
+        if (effects != IrOpaqueCallEffects.None && (method == null || !AllowOpaqueCalls || ShadowCallSkeleton))
         { return Approximate(leaf, block, FrontendAbstention.UnsupportedInvocationShape); }
-        var independent = kind is InterpolationPart.Character or InterpolationPart.Integer ||
-            kind == InterpolationPart.OptionalFormatted && CompilerIdentityBridge.GetNullableUnderlyingType(operand.Type) is { TypeKind: TypeKind.Enum };
-        if (calls && !independent &&
+
+        // A primitive formatter cannot run user code or fault before a later operand.
+        var type = CompilerIdentityBridge.GetNullableUnderlyingType(operand.Type) ?? operand.Type;
+        if (method != null && !CSharpOperationSemantics.IsScalar(type) && !CSharpOperationSemantics.IsFloatingPoint(type) &&
             (deferred || !leaves.Skip(index + 1).All(IsUnaffectedByCalls)))
         { return Approximate(leaf, block, FrontendAbstention.UnsupportedControlFlow); }
         var value = LowerBodyValue(operand, block, depth + 1);
         if (!value.Classification.IsExact)
         { return value; }
         block = value.Continuation;
-        if (calls)
-        {
-            var compilation = (_context.Compilation ?? leaf.SemanticModel?.Compilation)!;
-            var format = kind switch
-            {
-                InterpolationPart.Reference or InterpolationPart.Value =>
-                    ParameterlessToString(compilation.GetSpecialType(SpecialType.System_Object)),
-                InterpolationPart.Formatted => FormattedToString(operand.Type!, compilation),
-                _ => ParameterlessToString(operand.Type!)
-            };
-            var effects = kind switch
-            {
-                InterpolationPart.Reference or InterpolationPart.Value => IrOpaqueCallEffects.All,
-                InterpolationPart.Character => IrOpaqueCallEffects.Allocates,
-                _ => IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Allocates
-            };
-            block = EmitOpaqueCall(leaf, format!, [value.Value], block, null, effects).Continuation;
-        }
+        if (method != null)
+        { block = EmitOpaqueCall(leaf, method, [value.Value], block, null, effects).Continuation; }
         var text = _context.Temporary(_factory.StringType);
         _builder!.Havoc(block, _context.Site(leaf), IrHavocKind.Variables, IrHavocOrigin.Approximation, text);
         return new(_factory.Variable(text), block, FrontendSubsetClassification.Exact);
