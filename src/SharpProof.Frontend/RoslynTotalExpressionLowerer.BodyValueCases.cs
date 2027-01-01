@@ -775,19 +775,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return operand; }
         if (_factory.GetTypeInfo(type).Kind == IrTypeKind.Sequence)
         {
-            var current = operand.Continuation;
-            var site = _context.Site(conversion);
-            var isNull = _factory.Binary(IrBinaryOperator.Equal, operand.Value, _factory.Null(operand.Value.Type));
-            var result = _context.Temporary(type);
-            var nullBlock = _builder!.CreateBlock("array-upcast:null");
-            var nonNullBlock = _builder.CreateBlock("array-upcast:array");
-            var joinBlock = _builder.CreateBlock("array-upcast:join");
-            _builder.Branch(current, site, isNull, nullBlock, nonNullBlock);
-            _builder.Assign(nullBlock, site, result, _factory.Null(type));
-            _builder.Goto(nullBlock, site, joinBlock);
-            _builder.Assign(nonNullBlock, site, result, NonNullSequence(conversion, type, nonNullBlock));
-            _builder.Goto(nonNullBlock, site, joinBlock);
-            return new(_factory.Variable(result), joinBlock, FrontendSubsetClassification.Exact);
+            var nonNull = _factory.Binary(IrBinaryOperator.NotEqual, operand.Value, _factory.Null(operand.Value.Type));
+            return ProjectSequence(conversion, type, nonNull, operand.Continuation);
         }
         return _factory.CanCast(type, operand.Value)
             ? new(_factory.Cast(type, operand.Value), operand.Continuation, operand.Classification)
