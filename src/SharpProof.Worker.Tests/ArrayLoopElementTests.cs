@@ -18,6 +18,12 @@ public sealed class ArrayLoopElementTests
         "public static int M(System.Collections.Generic.IList<int>[] a) { Contract.Ensures(Contract.Result<int>() == 0 || Contract.Result<int>() == 1); bool any = false; foreach (var l in a) { if (l == null) { any = true; } } return any ? 1 : 0; }"
     )]
     [TestCase("public static int M(string[] a) { Contract.Ensures(Contract.Result<int>() == 7); foreach (var s in a) { } return 7; }")]
+    [TestCase(
+        "public static int M(int[][][] batches) { Contract.Ensures(Contract.Result<int>() == 0 || Contract.Result<int>() == 1); foreach (var batch in batches) { if (batch != null) return 1; } return 0; }"
+    )]
+    [TestCase(
+        "public static int M(int[][][] batches) { Contract.Ensures(Contract.Result<int>() >= 0); foreach (var batch in batches) { if (batch != null) return batch.Length; } return 0; }"
+    )]
     public async Task AClaimThatHoldsForEveryElementIsProven(string member)
     {
         var result = await ResultAsync(member);
@@ -33,6 +39,9 @@ public sealed class ArrayLoopElementTests
     )]
     [TestCase(
         "public static int M(string[] a) { Contract.Ensures(Contract.Result<int>() == 0); string first = null; foreach (var s in a) { first = s; } return first == null ? 0 : 1; }"
+    )]
+    [TestCase(
+        "public static int M(int[][][] batches) { Contract.Ensures(Contract.Result<int>() == 0); foreach (var batch in batches) { if (batch != null) return 1; } return 0; }"
     )]
     public async Task AClaimThatDependsOnAnElementIsNotDecided(string member)
     {

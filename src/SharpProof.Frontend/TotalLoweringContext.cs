@@ -263,11 +263,6 @@ internal sealed partial class TotalLoweringContext
                 assembly.GetTypeByMetadataName(builderName) is { } builder && !SymbolEqualityComparer.Default.Equals(builder, coreBuilder));
     }
 
-    internal static bool IsStaticLocalAsyncIterator(IMethodSymbol method)
-    {
-        return method is { MethodKind: MethodKind.LocalFunction, IsStatic: true } && IsAsyncIterator(method);
-    }
-
     internal static bool IsAsyncIterator(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -976,10 +971,8 @@ internal sealed partial class TotalLoweringContext
     internal bool IsThisCapture(CaptureId capture)
     { return Contains(_thisCaptures, capture); }
 
-    internal void RecordFieldCapture(CaptureId capture, IFieldReferenceOperation field)
-    { field = RepositoryParameterGuard.NotNull(field, nameof(field)); RecordCaptureStore(capture, field); }
     internal IFieldReferenceOperation? CapturedField(IOperation operation)
-    { return CapturedStore<IFieldReferenceOperation>(operation); }
+    { return CapturedPlace(operation).Place as IFieldReferenceOperation; }
 
     // Symbol-valued capture store, deliberately separate from _capturedStores:
     // values are storage symbols resolved through Variable(), not operations.
@@ -1022,7 +1015,7 @@ internal sealed partial class TotalLoweringContext
     internal void TrackStringSliceCaptures(ControlFlowGraph graph)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
-        var flow = FactsOf(graph).Flow;
+        var flow = FactsOf(graph).Flow.Keys;
         Dictionary<CaptureId, IFlowCaptureOperation?>? definitions = null;
         foreach (var operation in flow)
         {

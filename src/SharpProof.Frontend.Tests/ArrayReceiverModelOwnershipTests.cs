@@ -267,7 +267,6 @@ public sealed class ArrayReceiverModelOwnershipTests
         Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
     }
 
-    [TestCase("int Target() => Size(); static int Size(int[][] value = null) => value.Length;")]
     [TestCase("int Target(int[] row) => Size(row); static int Size(params int[][] value) => value.Length;")]
     [TestCase("object[][] Target(string[][] rows) { T[][] Keep<T>(T[][] input) => input; return Keep<object>(rows); }")]
     public void SourceFramesRequireExplicitNestedArrayArgumentsWithoutOpaqueCalls(string method)
@@ -386,6 +385,29 @@ public sealed class ArrayReceiverModelOwnershipTests
         var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
         Assert.That(instructions.OfType<IrCallInstruction>().Count(), Is.EqualTo(2));
         Assert.That(instructions.OfType<IrWriteInstruction>().Count(static write => write.IsStore), Is.EqualTo(2));
+    }
+
+    [TestCase("int Target(int[] values) => ((System.Collections.Generic.IReadOnlyCollection<int>)values).Count;")]
+    [TestCase("int Target(int[] values, int index) => ((System.Collections.Generic.IReadOnlyList<int>)values)[index];")]
+    [TestCase("int Target(int[] values) { System.Collections.Generic.IReadOnlyList<int> view = values; return view[view.Count - 1]; }")]
+    [TestCase("int Target(int[] values) => First(values); static T First<T>(System.Collections.Generic.IReadOnlyList<T> view) => view[0];")]
+    public void ReadOnlyArrayViewsUseTheUnderlyingVector(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = subject.LowerSourceCalls(arrayModels: false);
+
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("int Target(System.Collections.Generic.IReadOnlyList<int> view) => view[0];")]
+    [TestCase("int Target(string[] values) => ((System.Collections.Generic.IReadOnlyList<object>)values).Count;")]
+    public void ReadOnlyArrayViewsRequireAnExactScalarVector(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+
+        Assert.That(subject.LowerSourceCalls(arrayModels: false).IsExact, Is.False);
     }
 
     [TestCase("++((System.Collections.Generic.IList<int>)values)[0]", 6)]

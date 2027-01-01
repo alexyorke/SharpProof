@@ -19,7 +19,7 @@ public sealed class RequiresOnlyNestedInitializerContinuationTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public async Task SeparateInitializerArmsRetainDistinctRegisteredStops(bool initializers)
+    public async Task SeparateInitializerArmsConvergeAtTheRegisteredCall(bool initializers)
     {
         var predicate = initializers
             ? "flag ? new System.Collections.Generic.List<int> { 1 }.Count > 0 : new System.Collections.Generic.List<int> { 2 }.Count > 0"
@@ -169,29 +169,32 @@ public sealed class RequiresOnlyNestedInitializerContinuationTests
         {
             Assert.That(context.IsSpecificationOperation(addition.Operation), Is.True);
         }
+        var planner = new CompilerElisionContinuationPlanner(
+            graph, context, emission, new TotalRegionWork(TestContext.CurrentContext.CancellationToken), compilation
+        );
+        Assert.That(planner.TryElidedSpecificationContinuation(conditionals[0], out var continuation), Is.True);
+        Assert.That(
+            continuation.Operations.OfType<IExpressionStatementOperation>()
+                .Any(statement => context.IsExcludedSpecificationCall(statement.Operation)),
+            Is.True
+        );
         var lowering = RoslynProgramLowering.LowerCandidate(graph, context);
 
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
-        Assert.That(lowering.IsExact, Is.EqualTo(!initializers));
-        Assert.That(
-            lowering.Classification.Abstention,
-            Is.EqualTo(initializers ? FrontendAbstention.UnsupportedControlFlow : FrontendAbstention.None)
-        );
-        if (!initializers)
+        Assert.That(lowering.IsExact, Is.True);
+        Assert.That(lowering.Classification.Abstention, Is.EqualTo(FrontendAbstention.None));
+        foreach (var input in RuntimeInputs)
         {
-            foreach (var input in RuntimeInputs)
-            {
-                var replay = new IrProgramInterpreter(factory).Execute(
-                    lowering.Program,
-                    global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
-                        context.Parameters.Single().Entry,
-                        factory.CreateBooleanValue(input)
-                    )
-                );
-                Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
-                Assert.That(replay.ConsumedApproximation, Is.False);
-                Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(7)));
-            }
+            var replay = new IrProgramInterpreter(factory).Execute(
+                lowering.Program,
+                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(
+                    context.Parameters.Single().Entry,
+                    factory.CreateBooleanValue(input)
+                )
+            );
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ConsumedApproximation, Is.False);
+            Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(7)));
         }
         var load = new AssemblyLoadContext("RequiresOnlyNestedInitializerContinuation", isCollectible: true);
         try

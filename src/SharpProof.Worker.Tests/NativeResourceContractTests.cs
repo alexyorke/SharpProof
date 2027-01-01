@@ -191,6 +191,29 @@ internal sealed partial class NativeResourceContractTests
         Assert.That(result.Assumptions.All(assumption => !assumption.Used), Is.True);
     }
 
+    [TestCase(5, WorkerClaimOutcome.Proven)]
+    [TestCase(4, WorkerClaimOutcome.Refuted)]
+    public async Task FixedInstanceDispatchChargesTheReceiverAndCalleeOnce(int bound, WorkerClaimOutcome expected)
+    {
+        var source = Source(
+            $"[ResourceUpperBound(ResourceMetric.AllocatedElements, {bound})]",
+            "new Buffer(new int[3]).Expand(2);"
+        ) + "public sealed class Buffer { public Buffer(int[] scratch) {} public void Expand(int size) { var data=new int[size]; } }";
+        var target = Read(CreateArtifact(source));
+        var result = (
+            await NativeEffectClaims.VerifyAsync(
+                target,
+                CallableEntryFeasibility.Feasible,
+                new WorkerBudgets(),
+                TestContext.CurrentContext.CancellationToken
+            )
+        ).Single();
+
+        Assert.That(result.Outcome, Is.EqualTo(expected), result.ResourceBound?.UnknownReason);
+        Assert.That(expected == WorkerClaimOutcome.Proven
+            ? result.ResourceBound!.InferredUpperBound : result.ResourceBound!.ObservedLowerBound, Is.EqualTo("5"));
+    }
+
     [Test]
     public async Task EachMetricHasAnIndependentClaimOutcome()
     {
