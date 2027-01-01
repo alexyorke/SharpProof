@@ -16,6 +16,7 @@ public sealed class StackStateDomainBoundaryTests
     [TestCase("object")]
     [TestCase("decimal")]
     [TestCase("System.Guid")]
+    [TestCase("int[][]")]
     public async Task StackStorageAdmitsScalarReferenceAndOpaqueDomains(string element)
     {
         ArgumentNullException.ThrowIfNull(element);
@@ -31,6 +32,21 @@ public sealed class StackStateDomainBoundaryTests
                 Is.True
             );
         }
+    }
+
+    [Test]
+    public async Task LinearCollectionStorageRejectsOverDeepJaggedArrays()
+    {
+        var element = "int" + string.Concat(Enumerable.Repeat("[]", IrTypeInfo.MaximumDepth + 1));
+        var (model, syntax, _) = await PrepareAsync(
+            "System.Collections.Generic.Stack<" + element + "> stack, System.Collections.Generic.Queue<" + element + "> queue",
+            "stack.Push(default(" + element + ")); queue.Enqueue(default(" + element + ")); return stack.Count + queue.Count;"
+        );
+        var methods = syntax.DescendantNodes().OfType<InvocationExpressionSyntax>()
+            .Select(invocation => ((IInvocationOperation)model.GetOperation(invocation)!).TargetMethod)
+            .ToArray();
+        Assert.That(CSharpOperationSemantics.IsStackStateMember(methods[0]), Is.False);
+        Assert.That(CSharpOperationSemantics.IsQueueStateMember(methods[1]), Is.False);
     }
 
     [TestCase("data.Count", 255)]
