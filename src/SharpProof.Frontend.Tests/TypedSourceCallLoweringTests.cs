@@ -41,7 +41,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("public sealed class Box { public int? Value { get; set; } = 64; public Box() { } }")]
     [TestCase("public sealed class Box { public int? Value = null; }")]
     [TestCase("public sealed class Box { public bool? Value { get; } = true; }")]
-    public void NullableInitializersRecordTheWriteWithoutModelingLaterReads(string declaration)
+    public void NullableInitializersReplayTypedFieldWrites(string declaration)
     {
         ArgumentNullException.ThrowIfNull(declaration);
 
@@ -50,12 +50,46 @@ public sealed class TypedSourceCallLoweringTests
 
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
 
-        var writes = lowering
-            .Program.Blocks.SelectMany(static block => block.Instructions)
-            .OfType<IrWriteInstruction>()
-            .Where(static write => write.Region == IrWriteRegion.Field && !write.IsFieldStore);
+        var writes = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrWriteInstruction>().Where(static write => write.Region == IrWriteRegion.Field).ToArray();
+        Assert.That(writes, Is.Not.Empty);
+        Assert.That(writes.All(static write => write.IsFieldStore), Is.True);
 
-        Assert.That(writes, Has.Exactly(1).Items);
+        var execution = subject.Execute(lowering, []);
+        Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), execution.Unsupported?.Detail);
+        Assert.That(execution.ConsumedApproximation, Is.False);
+        Assert.That(execution.ReturnValue!.Boolean, Is.EqualTo(subject.Invoke([])));
+    }
+
+    [TestCase("public sealed class Box { public int? Value = 64; }", "return new Box().Value.Value;", 64)]
+    [TestCase("public sealed class Box { public int? Value; }", "return new Box().Value.HasValue ? 1 : 0;", 0)]
+    [TestCase(
+        "public sealed class Box { public int? Value; }",
+        "var box = new Box { Value = 3 }; var saved = box.Value; box.Value = 8; return saved.Value * 10 + box.Value.Value;",
+        38
+    )]
+    [TestCase(
+        "public sealed class Box { public int? Value { get; set; } }",
+        "var box = new Box(); var alias = box; alias.Value = 8; var saved = box.Value.Value; alias.Value = null; " +
+            "return box.Value.HasValue ? 0 : saved;",
+        8
+    )]
+    [TestCase(
+        "public readonly record struct Cell(int Number); public sealed class Box { public Cell? Value; }",
+        "var box = new Box { Value = new Cell(5) }; return box.Value.Value.Number;",
+        5
+    )]
+    public void NullableFieldReadsReplayTheStoredValue(string declaration, string body, int expected)
+    {
+        using var subject = TypedProgramSubject.Create("int Target() { " + body + " }", declaration);
+        Assert.That(subject.Invoke([]), Is.EqualTo(expected));
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+
+        var execution = subject.Execute(lowered, []);
+        Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), execution.Unsupported?.Detail);
+        Assert.That(execution.ConsumedApproximation, Is.False);
+        Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
     }
 
     [TestCase("public readonly record struct Box(int Value);", "return new Box().Value;", 0)]
