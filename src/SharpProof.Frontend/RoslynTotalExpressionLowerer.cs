@@ -1821,7 +1821,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         argument = RepositoryParameterGuard.NotNull(argument, nameof(argument));
         var value = CSharpOperationSemantics.OpaqueArgument(argument.Value);
         if (RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
-            value.Type is not IArrayTypeSymbol { ElementType: { IsReferenceType: true } and not ITypeParameterSymbol } ||
+            value.Type is not IArrayTypeSymbol { IsSZArray: true, ElementType: { IsReferenceType: true } and not ITypeParameterSymbol } ||
             sourceSlot != null && !SymbolEqualityComparer.Default.Equals(sourceSlot.Type, value.Type))
         { return null; }
         if (value is IConversionOperation { OperatorMethod: null, IsTryCast: false, Operand: ICollectionExpressionOperation converted } conversion &&
@@ -1829,19 +1829,16 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { value = converted; }
         var elements = value switch
         {
-            IArrayCreationOperation array when CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(array) =>
-                array.Initializer!.ElementValues,
+            IArrayCreationOperation array => CSharpOperationSemantics.ArrayInitializerElements(array),
             ICollectionExpressionOperation collection when CSharpOperationSemantics.IsSupportedElementwiseArrayCollection(collection) =>
                 collection.Elements,
             _ => default
         };
-        if (elements.IsDefault)
-        { return null; }
-        var boundReferenceArray = sourceSlot is { RefKind: RefKind.None, Type: IArrayTypeSymbol { ElementType.IsReferenceType: true } } &&
-            CSharpOperationSemantics.IsReferenceDomain(sourceSlot.Type) &&
-            elements.All(static element => element is not IConversionOperation { Operand.Type.IsReferenceType: false });
-        if (!boundReferenceArray && (!AllowOpaqueCalls || argument.ArgumentKind == ArgumentKind.ParamArray ||
-            CSharpOperationSemantics.IsAdmittedArray(value.Type) && (sourceSlot == null || value is not IArrayCreationOperation)))
+        var opaque = AllowOpaqueCalls && argument.ArgumentKind != ArgumentKind.ParamArray &&
+            (!CSharpOperationSemantics.IsAdmittedArray(value.Type) || sourceSlot != null && value is IArrayCreationOperation);
+        if (elements.IsDefault || !opaque && (sourceSlot?.RefKind != RefKind.None ||
+            !CSharpOperationSemantics.IsReferenceDomain(value.Type) ||
+            elements.Any(static element => element is IConversionOperation { Operand.Type.IsReferenceType: false })))
         { return null; }
         return value is IArrayCreationOperation creation
             ? LowerVectorInitializer(creation, block, depth)
