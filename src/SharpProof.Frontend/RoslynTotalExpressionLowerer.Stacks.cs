@@ -2,124 +2,143 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    private readonly ImmutableDictionary<(string Name, IrTypeId Value), IrMemberId>.Builder _stackFields = ImmutableDictionary.CreateBuilder<(string Name, IrTypeId Value), IrMemberId>();
-
-    private IrMemberId StackField(string name, IrTypeId value)
+    private IrMemberId LinearField(string prefix, string name, IrTypeId value)
     {
         RepositoryParameterGuard.ThrowIfInvalid(value.IsDefault, nameof(value));
-        var storage = (Name: name, Value: value);
-        if (_stackFields.TryGetValue(storage, out var field))
-        { return field; }
-        var identity = _factory.InternExternalIdentity(("stack", name, value), EqualityComparer<(string, string, IrTypeId)>.Default);
-        field = _factory.GetOrCreateMemberSnapshot(identity, _factory.ObjectType, IrFieldSites.Prefix + "stack:" + name, value,
-            false, name == "count" ? [] : [_factory.IntegerType]);
-        _stackFields.AddUnique(storage, field);
-        return field;
+        var identity = _factory.InternExternalIdentity((prefix, name, value), EqualityComparer<(string, string, IrTypeId)>.Default);
+        return _factory.GetOrCreateMember(identity, _factory.ObjectType, IrFieldSites.Prefix + prefix + ":" + name, value,
+            false, name == "value" ? [_factory.IntegerType] : []);
     }
 
-    private IrTerm StackCount(IrTerm owner)
+    private IrTerm MaskNonNegative(IrTerm value)
     {
-        return _factory.Binary(IrBinaryOperator.BitwiseAnd,
-            _factory.PureOpaque(StackField("count", _factory.IntegerType), owner), _factory.Integer(int.MaxValue));
+        return _factory.Binary(IrBinaryOperator.BitwiseAnd, value, _factory.Integer(int.MaxValue));
     }
 
     private GuardedExpression? StackClause(IPropertyReferenceOperation property, TotalParameterState state, int depth)
+        => LinearClause(property, state, depth, isQueue: false);
+
+    private GuardedExpression? QueueClause(IPropertyReferenceOperation property, TotalParameterState state, int depth)
+        => LinearClause(property, state, depth, isQueue: true);
+
+    private GuardedExpression? LinearClause(IPropertyReferenceOperation property, TotalParameterState state, int depth, bool isQueue)
     {
         if (property.Instance is not { } instance || property.Property.GetMethod is not { } getter ||
-            !CSharpOperationSemantics.IsStackStateMember(getter))
+            !(isQueue ? CSharpOperationSemantics.IsQueueStateMember(getter) : CSharpOperationSemantics.IsStackStateMember(getter)))
         { return null; }
         var receiver = LowerClause(instance, state, depth + 1);
         if (!receiver.Classification.IsExact)
         { return Failed(property, receiver.Classification.Abstention); }
-        var safe = And(receiver.SafeCondition, Not(_factory.Binary(IrBinaryOperator.Equal, receiver.Value, _factory.Null(receiver.Value.Type))));
-        return new(StackCount(AsObject(receiver.Value)), safe, FrontendSubsetClassification.Exact);
+        var prefix = isQueue ? "queue" : "stack";
+        var count = MaskNonNegative(_factory.PureOpaque(LinearField(prefix, "count", _factory.IntegerType), AsObject(receiver.Value)));
+        return new(count, And(receiver.SafeCondition, Not(_factory.Binary(IrBinaryOperator.Equal, receiver.Value, _factory.Null(receiver.Value.Type)))),
+            FrontendSubsetClassification.Exact);
     }
 
     private TotalBodyValue? StackBody(IOperation operation, IrBlockId block, int depth)
+        => LinearBody(operation, block, depth, isQueue: false);
+
+    private TotalBodyValue? QueueBody(IOperation operation, IrBlockId block, int depth)
+        => LinearBody(operation, block, depth, isQueue: true);
+
+    private TotalBodyValue? LinearBody(IOperation operation, IrBlockId block, int depth, bool isQueue)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (ShadowCallSkeleton)
         { return null; }
-        if (operation is IObjectCreationOperation { Constructor: { } constructor } creation &&
-            CSharpOperationSemantics.IsStackStateMember(constructor))
-        {
-            var valueBuilder = ImmutableArray.CreateBuilder<IrTerm>(creation.Arguments.Length);
-            foreach (var argument in creation.Arguments)
-            {
-                var value = LowerBodyValue(argument.Value, block, depth + 1);
-                if (!value.Classification.IsExact)
-                { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
-                value = Pin(operation, value);
-                valueBuilder.Add(value.Value);
-                block = value.Continuation;
-            }
-            var values = valueBuilder.MoveToImmutable();
-            if (values.Length != 0)
-            {
-                block = StackExceptionalPath(operation, constructor, values,
-                    _factory.Binary(IrBinaryOperator.LessThan, values[0], _factory.Integer(0)), block);
-            }
-            block = ListRuntimeEffects(operation, constructor, values, _factory.Boolean(false), block, initialization: true);
-            return AllocateValue(operation, block);
-        }
+        var creation = operation as IObjectCreationOperation;
         var invocation = operation as IInvocationOperation;
         var property = operation as IPropertyReferenceOperation;
-        var method = invocation?.TargetMethod ?? property?.Property.GetMethod;
+        var method = creation?.Constructor ?? invocation?.TargetMethod ?? property?.Property.GetMethod;
         var instance = invocation?.Instance ?? property?.Instance;
-        if (method == null || instance == null || !CSharpOperationSemantics.IsStackStateMember(method,
-            _context.KnownValueType(method.ContainingType.TypeArguments.FirstOrDefault())))
+        var knownElement = method == null ? null : _context.KnownValueType(method.ContainingType.TypeArguments.FirstOrDefault());
+        var admitted = method != null && (isQueue
+            ? CSharpOperationSemantics.IsQueueStateMember(method, knownElement)
+            : CSharpOperationSemantics.IsStackStateMember(method, knownElement));
+        if (method == null || creation == null && instance == null || !admitted ||
+            creation?.Initializer is { Initializers.IsEmpty: false })
         { return null; }
-        var receiver = LowerBodyValue(instance, block, depth + 1);
-        if (!receiver.Classification.IsExact)
-        { return Approximate(operation, receiver.Continuation, receiver.Classification.Abstention); }
-        receiver = Pin(operation, receiver);
-        block = receiver.Continuation;
-        IrTerm? item = null;
-        if (invocation is { Arguments.Length: 1 })
+        TotalBodyValue? receiver = null;
+        if (creation == null)
         {
-            var value = LowerBodyValue(invocation.Arguments[0].Value, block, depth + 1);
+            receiver = LowerBodyValue(instance!, block, depth + 1);
+            if (!receiver.Value.Classification.IsExact)
+            { return Approximate(operation, receiver.Value.Continuation, receiver.Value.Classification.Abstention); }
+            receiver = Pin(operation, receiver.Value);
+            block = receiver.Value.Continuation;
+        }
+        var arguments = creation?.Arguments ?? invocation?.Arguments ?? property!.Arguments;
+        var valueBuffer = ImmutableArray.CreateBuilder<IrTerm>(arguments.Length);
+        valueBuffer.Count = arguments.Length;
+        foreach (var argument in arguments.OrderBy(argument => argument.Syntax.SpanStart))
+        {
+            var value = LowerBodyValue(argument.Value, block, depth + 1);
             if (!value.Classification.IsExact)
             { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
             value = Pin(operation, value);
-            item = value.Value;
+            valueBuffer[argument.Parameter!.Ordinal] = value.Value;
             block = value.Continuation;
         }
-        block = CheckReceiver(operation, receiver.Value, block);
-        var asksObject = item != null && CollectionStoreAsksObject(method, null, invocation!.Arguments);
+        var values = valueBuffer.MoveToImmutable();
+        if (creation != null)
+        {
+            block = ListRuntimeEffects(operation, method, values, values.Length == 0 ? _factory.Boolean(false) :
+                _factory.Binary(IrBinaryOperator.LessThan, values[0], _factory.Integer(0)), block, initialization: true);
+            return AllocateValue(operation, block);
+        }
+        block = CheckReceiver(operation, receiver!.Value.Value, block);
+        var asksObject = CollectionStoreAsksObject(method, null, arguments);
         if (asksObject && !AllowOpaqueCalls)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
-        var owner = AsObject(receiver.Value);
-        var count = StackCount(owner);
+        var prefix = isQueue ? "queue" : "stack";
+        var owner = AsObject(receiver.Value.Value);
+        var countField = LinearField(prefix, "count", _factory.IntegerType);
+        var count = MaskNonNegative(_factory.PureOpaque(countField, owner));
         var name = method.AssociatedSymbol?.Name ?? method.Name;
         if (name == "Count")
         { return new(count, block, FrontendSubsetClassification.Exact); }
-        var previous = Pin(operation, new(count, block, FrontendSubsetClassification.Exact));
-        block = previous.Continuation;
-        var countField = StackField("count", _factory.IntegerType);
-        var contents = StackField("value", _context.Type(method.ContainingType.TypeArguments[0]));
-        if (name == "Push")
+        var oldCount = Pin(operation, new(count, block, FrontendSubsetClassification.Exact));
+        block = oldCount.Continuation;
+        IrTerm? oldHead = null;
+        IrMemberId headField = default;
+        if (isQueue)
         {
-            block = ListRuntimeEffects(operation, method, [owner, item!],
-                _factory.Binary(IrBinaryOperator.Equal, previous.Value, _factory.Integer(int.MaxValue)), block);
-            _builder!.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, contents, item!, previous.Value);
-            _builder.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, countField,
-                _factory.Binary(IrBinaryOperator.Add, previous.Value, _factory.Integer(1)));
-            return new(_factory.Boolean(false), asksObject ? AskObject(operation, item!, block) : block, FrontendSubsetClassification.Exact);
+            headField = LinearField(prefix, "head", _factory.IntegerType);
+            var pinnedHead = Pin(operation, new(MaskNonNegative(_factory.PureOpaque(headField, owner)), block, FrontendSubsetClassification.Exact));
+            oldHead = pinnedHead.Value;
+            block = pinnedHead.Continuation;
         }
-        block = StackExceptionalPath(operation, method, [owner],
-            _factory.Binary(IrBinaryOperator.Equal, previous.Value, _factory.Integer(0)), block);
-        var index = _factory.Binary(IrBinaryOperator.Subtract, previous.Value, _factory.Integer(1));
+        var contents = LinearField(prefix, "value", _context.Type(method.ContainingType.TypeArguments[0]));
+        if (name is "Push" or "Enqueue")
+        {
+            block = ListRuntimeEffects(operation, method, [owner, values[0]],
+                _factory.Binary(IrBinaryOperator.Equal, oldCount.Value, _factory.Integer(int.MaxValue)), block);
+            var slot = isQueue ? MaskNonNegative(_factory.Binary(IrBinaryOperator.Add, oldHead!, oldCount.Value)) : oldCount.Value;
+            _builder!.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, contents, values[0], slot);
+            _builder.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, countField,
+                _factory.Binary(IrBinaryOperator.Add, oldCount.Value, _factory.Integer(1)));
+            return new(_factory.Boolean(false), asksObject ? AskObject(operation, values[0], block) : block, FrontendSubsetClassification.Exact);
+        }
+        block = LinearExceptionalPath(operation, method, [owner],
+            _factory.Binary(IrBinaryOperator.Equal, oldCount.Value, _factory.Integer(0)), block, prefix);
+        var index = isQueue ? oldHead! : _factory.Binary(IrBinaryOperator.Subtract, oldCount.Value, _factory.Integer(1));
         var popped = Pin(operation, new(_factory.PureOpaque(contents, owner, index), block, FrontendSubsetClassification.Exact));
-        _builder!.FieldStore(popped.Continuation, _context.Site(operation), IrWriteRegion.Field, owner, countField, index);
+        if (isQueue)
+        {
+            _builder!.FieldStore(popped.Continuation, _context.Site(operation), IrWriteRegion.Field, owner, headField,
+                MaskNonNegative(_factory.Binary(IrBinaryOperator.Add, oldHead!, _factory.Integer(1))));
+        }
+        _builder!.FieldStore(popped.Continuation, _context.Site(operation), IrWriteRegion.Field, owner, countField,
+            _factory.Binary(IrBinaryOperator.Subtract, oldCount.Value, _factory.Integer(1)));
         return popped;
     }
 
-    private IrBlockId StackExceptionalPath(IOperation operation, IMethodSymbol method, ImmutableArray<IrTerm> values, IrTerm invalid, IrBlockId block)
+    private IrBlockId LinearExceptionalPath(IOperation operation, IMethodSymbol method, ImmutableArray<IrTerm> values, IrTerm invalid, IrBlockId block, string prefix)
     {
         RepositoryParameterGuard.RequireInitialized(values.IsDefault, nameof(values), "Array must be initialized.");
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var failure = _builder!.CreateBlock("stack:invalid");
-        var normal = _builder.CreateBlock("stack:normal");
+        var failure = _builder!.CreateBlock(prefix + ":invalid");
+        var normal = _builder.CreateBlock(prefix + ":normal");
         var site = _context.Site(operation);
         _builder.Branch(block, site, invalid, failure, normal);
         var effects = EmitOpaqueCall(operation, method, values, failure, null,
